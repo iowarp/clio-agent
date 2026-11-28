@@ -1,5 +1,5 @@
-"""The working state CLIO offers back to the agent: the plan, plan mode, the todos and the
-session's open tasks.
+"""The working state CLIO offers back to the agent: the plan, plan mode, the todos, the
+session's open tasks and the skills it read that have changed since.
 
 Offered at every turn start (the turn-start injections) and right after any compaction,
 including one in the middle of a turn (:func:`reinject_after_compaction`, called by the
@@ -31,6 +31,7 @@ WORKING_STATE_SOURCES = frozenset(
         "plan",
         "todos",
         "open_tasks",
+        "skills_changed",
         "mcp_app_context",
         "file_view_context",
     }
@@ -129,7 +130,8 @@ def working_state_injections(
     app: Any, session_id: str, session: Any, *, force_full: bool = False
 ) -> list[tuple[str, str]]:
     """``(source, text)`` for the session's facts, the plan-mode reminder, the plan, the
-    todos, the open tasks and the live apps' reported context (non-empty)."""
+    todos, the open tasks, the changed skills and the live apps' reported context
+    (non-empty)."""
     from clio_agent.gact.agents.composition import (  # noqa: PLC0415
         _runtime_active_workspace_context,
     )
@@ -147,6 +149,10 @@ def working_state_injections(
         plan_injection,
         take_person_edit,  # noqa: PLC0415
     )
+    from clio_agent.gact.skills_changed import (  # noqa: PLC0415
+        SKILLS_CHANGED_SOURCE,
+        skills_changed_injection,
+    )
     from clio_agent.gact.task_progress import (  # noqa: PLC0415
         OPEN_TASKS_SOURCE,
         open_tasks_injection,
@@ -163,6 +169,8 @@ def working_state_injections(
         ("todos", todo_recitation(app, session_id, session)),
         # The session's unfinished tasks, each with its latest status line.
         (OPEN_TASKS_SOURCE, open_tasks_injection(app, session_id)),
+        # The skills read here whose text has changed since (an update, an edit).
+        (SKILLS_CHANGED_SOURCE, skills_changed_injection(app, session_id)),
         # What each live view the person has open reports (MA8), and the tools it offers.
         (APP_CONTEXT_SOURCE, app_context_injection(app, session_id)),
         # What each client-rendered file view on screen shows (FV-D5).

@@ -121,9 +121,8 @@ def open_session_ids(app: Any) -> list[str]:
 
     bus = getattr(app.state, "bus", None)
     watched = set(getattr(bus, "_subs", {}) or {}) if bus is not None else set()
-    running = {
-        str(sid) for sid, task in (getattr(app.state, "in_flight_turns", {}) or {}).items() if task
-    }
+    runner = getattr(app.state, "turn_runner", None)
+    running = set(runner.active_sessions()) if runner is not None else set()
     return sorted(sid for sid in watched | running if sid and app.state.sessions.get(sid))
 
 

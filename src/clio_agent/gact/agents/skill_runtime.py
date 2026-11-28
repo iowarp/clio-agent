@@ -159,9 +159,12 @@ def effective_declared_skills(
 
 
 def skill_runtime_for_agent(
-    app: "FastAPI | None", agent_def: "AgentDef", *, session_id: str = ""
+    app: "FastAPI | None", agent_def: "AgentDef", *, session_id: str = "", cache: bool = True
 ) -> SkillRuntime:
-    """Resolve the expert's skill surface against the session workspace."""
+    """Resolve the expert's skill surface against the session workspace.
+
+    ``cache=False`` only looks: the turn's own build stays the surface an app-less
+    rebuild reuses."""
 
     from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
 
@@ -209,7 +212,7 @@ def skill_runtime_for_agent(
     )
     runtime.prompt_block = skills_prompt_block(listed)
     runtime.bodies_block = skill_bodies_context(listed)
-    if aid:
+    if aid and cache:
         per_app_dict("skill_runtime_cache", app=app)[aid] = runtime
     for skill_id, res in resolutions.items():
         if res.status != "resolved":
@@ -294,12 +297,15 @@ def _declare_load_skill_structured_content(
     skill_description: str = "",
     skill_directory: str = "",
     file_paths: dict[str, str] | None = None,
+    checksum: str = "",
 ) -> None:
     """Declare ``load_skill``'s typed wire payload (P5 wire semantics — the
     ``wait_agent_tasks`` treatment): a ``message`` naming what loaded + its
     line count FIRST, then the id/scope/path facts. The model-facing return also
     names the resolved skill directory so executable helpers are addressable
-    without guessing an installation path; this payload curates the UI wire."""
+    without guessing an installation path; this payload curates the UI wire.
+    A whole-skill read keeps the SKILL.md ``checksum`` it read, so a later turn can
+    tell the agent the skill has changed since (:mod:`clio_agent.gact.skills_changed`)."""
 
     from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
         declare_structured_content,
@@ -331,6 +337,8 @@ def _declare_load_skill_structured_content(
         payload["bundled_files"] = bundled_files
     if file_paths:
         payload["file_paths"] = file_paths
+    if checksum:
+        payload["checksum"] = checksum
     declare_structured_content(payload)
 
 
@@ -620,6 +628,7 @@ def build_load_skill_tool(agent_def: "AgentDef", runtime: SkillRuntime) -> Any:
             skill_title=ref.title,
             skill_description=ref.description,
             skill_directory=ref.dir,
+            checksum=ref.checksum,
         )
         return f"# Skill: {skill_id}\nSkill directory (use as SKILL_ROOT): {skill_dir}\n{body}{listing}"
 

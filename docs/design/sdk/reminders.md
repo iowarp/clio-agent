@@ -50,6 +50,7 @@ template (pieces built from conditions are one template each):
 | `session_facts` | `gact/working_state.py` | when the session's facts change, and after a compaction |
 | `plan`, `todos`, `plan_mode` | `gact/session_plan.py`, `gact/todos.py`, `gact/plan_mode.py` | turn start when changed; after a compaction |
 | `open_tasks` | `gact/task_progress.py` | turn start when the session's unfinished tasks or their status lines changed; after a compaction |
+| `skills_changed` | `gact/skills_changed.py` | turn start when a skill read earlier in the conversation now loads different text (each whole-skill `load_skill` result keeps the SKILL.md checksum it read); after a compaction |
 | `plan_stale` | `gact/working_state.py` | after the reminder's `steps` setting (`x_param_steps`, 25) of tool-calling steps without a plan or todo write, outside plan mode |
 | `explore_nudge` | `gact/explore_nudge.py` | after `x_param_after` read-only calls without delegating, once per turn |
 | `replan` | `gact/replanning.py` | the turn after the stall monitor flags little progress in an approved playbook |
