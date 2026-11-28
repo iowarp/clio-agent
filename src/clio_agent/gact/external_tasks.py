@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import hashlib
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -33,6 +32,7 @@ from clio_agent.gact import (
     external_task_connections,
     external_task_inputs,
     external_task_records,
+    external_task_recovery,
     task_input_hold,
 )
 from clio_agent.gact import view_call_ledger as view_calls
@@ -214,19 +214,6 @@ class ExternalTasks:
                     ),
                 )
                 continue
-            stdio = "stdio" in current.backend.transport.casefold()
-            if stdio:
-                # The earlier agent process's stdio server ended with it. Opening the
-                # original server's client below starts it again through its launch
-                # path, and the new process's tasks/get decides custody, as when the
-                # server exits mid-task; nothing is resubmitted.
-                await self._record_or_defer(
-                    "external-relaunch:" + handle,
-                    lambda handle=handle, server=current.backend.server: self._attention(
-                        handle, relaunching_text(server, 1)
-                    ),
-                )
-
             self.recovery.defer("external-recovery:" + handle, partial(self._reattach, handle))
 
     async def _reattach(self, handle: str) -> bool:
@@ -245,7 +232,19 @@ class ExternalTasks:
             submission = SubmissionContext.model_validate(
                 await self.history.io.run(self.history.read_content, task.submission)
             )
-            configured = await self.history.io.run(self._recovery_client, task)
+            configured = await self.history.io.run(
+                external_task_recovery.recovery_client, self.app, task
+            )
+            if "stdio" in task.backend.transport.casefold() and task.status != (
+                "task_state_uncertain"
+            ):
+                # The earlier agent process's stdio server ended with it. Opening its
+                # client below starts it again through its launch path, and the new
+                # process's tasks/get decides custody, as when the server exits mid-task.
+                await self._record_or_defer(
+                    "external-relaunch:" + handle,
+                    lambda: self._attention(handle, relaunching_text(task.backend.server, 1)),
+                )
             host = await self.connection(
                 task.backend.server, configured, task.backend.auth_scope, original=task.backend
             )
@@ -286,6 +285,17 @@ class ExternalTasks:
             )
             self._drive(host, existing)
             return True  # the SDK observer now owns visibility, including reconnect failures
+        except external_task_recovery.RecoveryRefused as refusal:
+            logger.warning(
+                "Task boundary reason=%s task=%s server=%s",
+                refusal.reason,
+                handle,
+                task.backend.server,
+            )
+            await self._record_or_defer(
+                "external-unreachable:" + handle, partial(self._unreachable, handle, refusal)
+            )
+            return True
         except Exception as error:
             logger.exception(
                 "Task boundary reason=external_reconnection_failed error_type=%s",
@@ -297,38 +307,6 @@ class ExternalTasks:
                 lambda: self._attention(handle, reason),
             )
             return False
-
-    def _recovery_client(self, task: TaskSnapshot) -> Client:
-        """Resolve current trusted configuration and require its original auth scope."""
-        from functools import partial
-
-        from clio_agent.gact.agents.tool_executor_resolution import (
-            resolve_active_base_agent_tool_executor,
-        )
-        from clio_agent.gact.mcp_connection_observability import emit_downgrade_events_for_executor
-
-        assert task.backend is not None
-        executor = resolve_active_base_agent_tool_executor(
-            self.app.state.agent,
-            app=self.app,
-            session_id=task.owner.session_id,
-            emit_downgrade=partial(
-                emit_downgrade_events_for_executor, self.app, task.owner.session_id
-            ),
-        )
-        inner = getattr(executor, "_async_executor", executor)
-        specs = getattr(executor, "_clio_namespace_specs", {})
-        spec = specs.get(task.backend.server)
-        scope = hashlib.sha256(json.dumps(spec, sort_keys=True, default=str).encode()).hexdigest()
-        factory = getattr(inner, "_clio_namespace_direct_factories", {}).get(task.backend.server)
-        if spec is None or scope != task.backend.auth_scope or factory is None:
-            raise ValueError(
-                "Original server/auth configuration is unavailable; work was not resubmitted"
-            )
-        client = factory()
-        if type(client.transport).__name__ != task.backend.transport:
-            raise ValueError("Original external task transport changed")
-        return client
 
     async def call(
         self,
@@ -798,6 +776,12 @@ class ExternalTasks:
     def _disown(self, handle: str, text: str) -> None:
         """End a call its server has no record of, and publish that ending."""
         external_task_records.disowned(self.history, handle, text)
+        self.flagged.settled(self.app, handle, failed=True)
+        external_task_inputs.finish_terminal(self, handle)
+
+    def _unreachable(self, handle: str, refusal: external_task_recovery.RecoveryRefused) -> None:
+        """End a call its server's current configuration cannot own, and publish that."""
+        external_task_recovery.unreachable(self.history, handle, refusal)
         self.flagged.settled(self.app, handle, failed=True)
         external_task_inputs.finish_terminal(self, handle)
 

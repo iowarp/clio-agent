@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
 
-from clio_agent.tools import namespace_instances, shared_direct_connections
+from clio_agent.tools import namespace_instances, shared_direct_connections, task_scope
 from clio_agent.tools.launcher_cache_lock import (
     aacquire_launcher_cache_lock,
     uses_shared_launcher_cache,
@@ -499,9 +499,7 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                         if transport is None:
                             raise ValueError("Product Tasks require a native SDK client transport")
                         spec = {"server": server, "transport": type(transport).__name__}
-                    auth_scope = hashlib.sha256(
-                        json.dumps(spec, sort_keys=True, default=str).encode()
-                    ).hexdigest()
+                    auth_scope = task_scope.server_scope(server, spec)
                     end_proxy_call = (
                         namespace_instances.begin_proxy_call(self, namespace)
                         if proxy_route
@@ -695,9 +693,7 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
         """
         if hold is None:
             return await enter_connection(ctx), ctx
-        auth_scope = hashlib.sha256(
-            json.dumps(spec or {}, sort_keys=True, default=str).encode()
-        ).hexdigest()
+        auth_scope = task_scope.server_scope(namespace, spec)
         client, release = await hold(namespace, auth_scope, proxy, ctx)
         return client, shared_direct_connections.HeldConnection(release)
 
