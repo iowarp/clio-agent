@@ -163,6 +163,7 @@ def build_task_tools() -> list[Any]:
         pattern: str | None = None,
         timeout_s: float | None = None,
         notify: bool | None = None,
+        progress_every_s: float | None = None,
         view: str = "progress",
         history: str = "assignment",
         limit: int = 50,
@@ -177,6 +178,7 @@ def build_task_tools() -> list[Any]:
             pattern,
             timeout_s,
             notify,
+            progress_every_s=progress_every_s,
             view=view,
             history=history,
             limit=limit,
@@ -267,6 +269,10 @@ def build_task_tools() -> list[Any]:
                 "pattern": _STRING,
                 "timeout_s": _TIMEOUT,
                 "notify": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": None},
+                "progress_every_s": {
+                    "anyOf": [{"type": "number", "exclusiveMinimum": 0}, {"type": "null"}],
+                    "default": None,
+                },
                 "view": {
                     "type": "string",
                     "enum": ["progress", "transcript", "summary", "artifacts"],
@@ -280,7 +286,7 @@ def build_task_tools() -> list[Any]:
                 },
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
             },
-            "Peek without consuming completion: view progress (default), transcript, recorded summary, or linked artifacts. Transcript preserves typed source rows, IDs and resumable JSON fragments for large rows. history=session requires stable session read rights; assignment stays on the selected run. Content views return immediately; patterns/subscriptions use progress. Follow cursor while has_more. timeout_s ends only a progress wait; tasks continue.",
+            "Peek without consuming completion: view progress (default), transcript, recorded summary, or linked artifacts. Transcript preserves typed source rows, IDs and resumable JSON fragments for large rows. history=session requires stable session read rights; assignment stays on the selected run. Content views return immediately; patterns/subscriptions use progress. With notify=true, progress_every_s also wakes you with the task's own status line when it changes, at most once per that many seconds; leave it out for outcomes only. Follow cursor while has_more. timeout_s ends only a progress wait; tasks continue.",
             read=True,
         ),
         _tool(

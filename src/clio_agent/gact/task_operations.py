@@ -525,6 +525,7 @@ class TaskOperations:
         timeout_s: float | None = None,
         notify: bool | None = None,
         *,
+        progress_every_s: float | None = None,
         row_limit: int | None = None,
         include_state: bool = False,
         view: str = "progress",
@@ -533,6 +534,8 @@ class TaskOperations:
         artifact_id: str | None = None,
     ) -> dict[str, Any]:
         """Read available changes immediately, or explicitly await output/settlement."""
+        if progress_every_s is not None and (notify is not True or progress_every_s <= 0):
+            raise ValueError("progress_every_s needs notify=true and a positive number of seconds")
         if view != "progress":
             if self.app is None or pattern is not None or notify is not None:
                 raise ValueError(
@@ -591,7 +594,7 @@ class TaskOperations:
                 subscription_errors = []
                 if notify is not None:
                     subscription_errors = await self.history.io.run(
-                        self._subscribe, caller, handles, notify
+                        self._subscribe, caller, handles, notify, progress_every_s
                     )
                 while True:
                     if initial is not None:
@@ -674,9 +677,14 @@ class TaskOperations:
         )
 
     def _subscribe(
-        self, caller: TaskCaller, handles: tuple[str, ...], enabled: bool
+        self,
+        caller: TaskCaller,
+        handles: tuple[str, ...],
+        enabled: bool,
+        progress_every_s: float | None = None,
     ) -> list[dict[str, str]]:
         errors: list[dict[str, str]] = []
+        every = progress_every_s if enabled else None
         access = TaskAccess(self.history, caller)
         with self.history.serialized():
             for handle in handles:
@@ -701,6 +709,7 @@ class TaskOperations:
                     previous is not None
                     and previous.enabled == enabled
                     and previous.recipient_human == caller.human_id
+                    and previous.progress_every_s == every
                 ):
                     continue
                 generation = previous.generation if previous is not None else 1
@@ -714,17 +723,19 @@ class TaskOperations:
                         enabled=enabled,
                         updated_at=now(),
                         generation=generation,
+                        progress_every_s=every,
                     )
                 )
                 if enabled:
                     publish_task_notice(self.history, current)
-                elif task_owner_recipient(self.history, current) != caller.session_id:
+                else:
+                    owner = task_owner_recipient(self.history, current)
                     for item in self.history.pending_mail(caller.session_id):
-                        if item.handle == current.handle and item.kind in {
-                            "task_result",
-                            "attention",
-                            "question_answer",
-                        }:
+                        if item.handle == current.handle and (
+                            item.kind == "task_progress"
+                            or owner != caller.session_id
+                            and item.kind in {"task_result", "attention", "question_answer"}
+                        ):
                             self.history.withdraw_mail(caller.session_id, item.id)
         return errors
 
