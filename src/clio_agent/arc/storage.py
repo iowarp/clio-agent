@@ -29,7 +29,6 @@ from clio_agent import paths
 # ``_ensure_runtime_daemon`` reads the latch flag live, not a stale copy frozen at import time.
 from clio_agent.arc import (
     clio_core_attach,
-    clio_core_reap,
     clio_core_wal_repair,
     crashed_clients,
     home_runtime,
@@ -361,7 +360,6 @@ def _ensure_runtime_daemon(iowarp_core: object, config_path: str, log_level: str
             raise RuntimeShutdownInProgress("clio-core runtime is shutting down")
         if home_runtime.attach_only():  # the import exporter never spawns or replaces
             return home_runtime.attach_only_daemon(config_path)
-        clio_core_reap.reap_dead_owners()  # killed runtimes' segments (clio_core_reap)
         # A daemon every client crashed on may be wedged: replaced, never adopted.
         crashed_clients.replace_daemon_left_by_crashed_clients(config_path, log_level)
         # A daemon spinning in a log flood is surfaced, and replaced when nobody uses it.
