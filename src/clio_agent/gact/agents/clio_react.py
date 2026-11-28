@@ -593,13 +593,10 @@ class _Loop:
         )
 
     def _execute(self, calls: list[ToolCallPart]) -> list[_CallOutcome]:
-        """Run the step's calls concurrently within the per-server bound; in call order."""
+        """Run the step's calls concurrently on the bounded pool; in call order."""
         if len(calls) == 1:
             return [self._call(calls[0])]
-        servers = getattr(self.agent, "_clio_tool_servers", ()) or ()
-        return run_bounded(
-            calls, self._call, lambda c: c.name, servers, thread_name_prefix="clio-tool"
-        )
+        return run_bounded(calls, self._call, thread_name_prefix="clio-tool")
 
     def _call(self, call: ToolCallPart) -> _CallOutcome:
         if call.name == INVALID_TOOL_CALL:

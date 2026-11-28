@@ -1575,8 +1575,9 @@ hdf5.summary_attributes: 20
 hdf5.summary_text_chars: 200
 
 # CLIO_TOOLS_CALL_WORKERS  (int)  <- src/clio_agent/gact/agents/tool_concurrency.py
-# Threads one step's tool calls, or one run_code script's calls, run on;
-# tools.per_server_concurrency still bounds the calls to each server.
+# Threads one step's tool calls, or one run_code script's calls, run on.
+# CLIO does not bound or order the calls to one server; each server orders
+# its own work.
 tools.call_workers: 32
 
 # CLIO_TOOLS_CALLERS  (mapping)  <- src/clio_agent/tools/tool_settings.py
@@ -1619,7 +1620,7 @@ tools.file_policy.allow_symlinks: false
 # Root directories every tool file read/write must resolve inside (default:
 # system temp dir, plus the session's workspace, or cwd when no workspace is
 # bound); add a root to grant access.
-# tools.file_policy.allowed_roots:  # computed at runtime: _default_allowed_roots()
+# tools.file_policy.allowed_roots:  # default unset; resolved in code
 
 # CLIO_MAX_FILE_SIZE_BYTES  (str)  <- src/clio_agent/tools/file_policy.py
 # Byte-size cap (accepts K/M/G/T suffixes) on a file a tool loads whole into
@@ -1818,11 +1819,6 @@ tools.mcp_cache.temp_max_age_days: 3.0
 # Tools never deferred behind search_tools whatever a plugin declares (the
 # core loop); an entry ending in * names a prefix, such as fs_*.
 tools.never_defer: ["search_tools", "ask_user", "load_skill", "submit", "run_code", "wait_tasks", "spawn_agent_task", "spawn_agents_parallel", "write_todos", "plan_enter", "plan_update", "plan_exit", "fs_*", "shell_*", "memory_search", "memory_read"]
-
-# CLIO_TOOLS_PER_SERVER_CONCURRENCY  (int)  <- src/clio_agent/gact/agents/tool_concurrency.py
-# Tool calls to one server that run at once, for a step's calls and a
-# run_code script's calls alike; the others wait their turn.
-tools.per_server_concurrency: 8
 
 # CLIO_TOOLS_PERMISSIONS  (mapping)  <- src/clio_agent/tools/tool_settings.py
 # The deployment's default permission per tool name: allow, ask or deny.

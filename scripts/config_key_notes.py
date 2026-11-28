@@ -1467,10 +1467,6 @@ KEY_NOTES: dict[str, str] = {
         "advertises (polls start at 20 ms and double up to it). Replies that change nothing "
         "are recorded at most every 5 s, so a shorter ceiling does not add writes."
     ),
-    "tools.per_server_concurrency": (
-        "Tool calls to one server that run at once, for a step's calls and a run_code "
-        "script's calls alike; the others wait their turn."
-    ),
     "tools.defer_share": (
         "Share of the model's context window (0-1) an MCP server's tool schemas may take before "
         "its tools are deferred behind search_tools, when its plugin does not say; the smaller "
@@ -1492,8 +1488,8 @@ KEY_NOTES: dict[str, str] = {
         "of the context window applies."
     ),
     "tools.call_workers": (
-        "Threads one step's tool calls, or one run_code script's calls, run on; "
-        "tools.per_server_concurrency still bounds the calls to each server."
+        "Threads one step's tool calls, or one run_code script's calls, run on. CLIO does "
+        "not bound or order the calls to one server; each server orders its own work."
     ),
     "tools.never_defer": (
         "Tools never deferred behind search_tools whatever a plugin declares (the core loop); "

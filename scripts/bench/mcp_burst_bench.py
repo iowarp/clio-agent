@@ -12,7 +12,7 @@ rising: waiting on clio-core).
 Reproduces the P7 shape (a script gathering many ``get_record`` calls to a local MCP
 server whose own handler takes milliseconds) without a model or a turn: ``--calls``
 read-only calls go through :meth:`ExternalTasks.call` with at most ``--concurrency`` in
-flight (``tools.per_server_concurrency``), against an in-process FastMCP server. It
+flight, against an in-process FastMCP server. It
 reports:
 
 - **calls/s** and the per-call latency the caller sees (until ``call`` returns);

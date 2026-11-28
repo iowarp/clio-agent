@@ -13,8 +13,9 @@ its text), read from the observer's completed notification
 (:data:`clio_agent.tools.tool_observation.RESULT_SINK`), or a native tool's return
 value. The model never sees nested results; it sees what the script prints.
 
-No count bounds a script's calls (taskable run_code CT3); the per-server limit applies
-to this script's own calls (:mod:`clio_agent.gact.agents.tool_concurrency`).
+No count bounds a script's calls (taskable run_code CT3), and CLIO does not bound or
+order the calls to one server; they run on the pool of
+:func:`clio_agent.gact.agents.tool_concurrency.call_workers` threads.
 """
 
 from __future__ import annotations
@@ -29,16 +30,13 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from typing import Any
 
-from clio_agent.gact.agents.tool_concurrency import ServerGates, call_workers
-from clio_agent.gact.code_mode.stubs import tool_group
+from clio_agent.gact.agents.tool_concurrency import call_workers
 from clio_agent.runtime import trace
 
-__all__ = ["CODE_CALL_UNANSWERED", "CONCURRENCY_GROUP_ATTR", "CallRecord", "Dispatcher"]
+__all__ = ["CODE_CALL_UNANSWERED", "CallRecord", "Dispatcher"]
 
-#: The attribute a native tool's callable sets to share a concurrency cap with other tools.
-CONCURRENCY_GROUP_ATTR = "_clio_concurrency_group"
 #: Typed trace reason: a nested call failed outside its own error handling (entering its
-#: server's gate, say); the script gets the error instead of waiting for a reply.
+#: permission gate, say); the script gets the error instead of waiting for a reply.
 CODE_CALL_UNANSWERED = "code_call_failed_outside_call"
 
 _SEARCH = "__search__"
@@ -104,7 +102,6 @@ class Dispatcher:
     def __init__(
         self,
         tools: Mapping[str, Any],
-        servers: tuple[str, ...],
         context: contextvars.Context,
         search: Callable[[str, int], Any],
         reserved: Mapping[str, Callable[[Mapping[str, Any]], Any]] | None = None,
@@ -119,10 +116,8 @@ class Dispatcher:
         self.refuse = refuse
         #: Host calls a binding makes by a reserved name (a background task's ``task``).
         self.reserved = dict(reserved or {})
-        self.servers = servers
         self.context = context
         self.search = search
-        self.gates = ServerGates()
         self.pool = ThreadPoolExecutor(
             max_workers=call_workers(), thread_name_prefix="clio-code-call"
         )
@@ -250,9 +245,6 @@ class Dispatcher:
 
         bind_scope_stop(self.stopped)  # this call's own context copy (``submit``)
         target = self.tools[tool]
-        group, _ = tool_group(tool, self.servers)
-        # A native tool may declare the group it shares a concurrency cap with (the browser).
-        group = group or str(getattr(getattr(target, "func", None), CONCURRENCY_GROUP_ATTR, ""))
         sink: list[tuple[str | None, Any]] = []
         # This call's own observer id, not the script's; the model call that ran the
         # script still owns what it starts (``gact/spawn_invocation.py``).
@@ -263,7 +255,6 @@ class Dispatcher:
         started = time.monotonic()
         with (
             call_identity_scope(),
-            self.gates(group or tool),
             native_gate(target, tool, args) as refused,
         ):
             try:
