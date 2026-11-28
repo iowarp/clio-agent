@@ -332,7 +332,8 @@ async def test_a_crash_before_the_record_leaves_nothing_to_recover_unlike_a_writ
             lost[0].removeprefix("external-inline:") in p for p in app.state.task_recovery.pending
         )
         unknown = tasks["W1"]
-        assert unknown.status == "task_state_uncertain"
+        assert unknown.status == "interrupted" and unknown.settlement == "unknown"
+        assert unknown.terminal_at is not None and unknown.attention_episode is None
         assert "Acceptance identity is unknown" in unknown.progress.message
     finally:
         release.set()

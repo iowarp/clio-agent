@@ -208,10 +208,7 @@ class ExternalTasks:
             if current.backend is None or not current.backend.task_id:
                 await self._record_or_defer(
                     "external-recovery:" + handle,
-                    lambda handle=handle: self._attention(
-                        handle,
-                        "Acceptance identity is unknown. Inspect effects before deliberately retrying; nothing was resubmitted.",
-                    ),
+                    partial(external_task_recovery.plain_call_cut_off, self.history, handle),
                 )
                 continue
             self.recovery.defer("external-recovery:" + handle, partial(self._reattach, handle))

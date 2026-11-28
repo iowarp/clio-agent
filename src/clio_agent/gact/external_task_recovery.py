@@ -80,6 +80,44 @@ def recovery_client(app: Any, task: TaskSnapshot) -> Client:
     return client
 
 
+ACCEPTANCE_UNKNOWN = (
+    "Acceptance identity is unknown. Inspect effects before deliberately retrying; "
+    "nothing was resubmitted."
+)
+
+
+def plain_call_cut_off(history: Any, handle: str) -> None:
+    """End a plain (task-less) call that was in flight when CLIO stopped.
+
+    Without a server task id nothing can be asked again after a restart, so its record
+    cannot change: it ends ``interrupted`` with ``settlement: unknown`` and keeps its
+    text, and opens no attention episode at the next start.
+    """
+    with history.serialized():
+        current = history.task_snapshot(handle)
+        if current is None or current.terminal_at is not None:
+            return
+        kept = current.status == "task_state_uncertain" and current.progress.message
+        stamp = now()
+        history.record_snapshot(
+            current.model_copy(
+                update={
+                    "status": "interrupted",
+                    "activity": "",
+                    "settlement": "unknown",
+                    "attention_episode": None,
+                    "terminal_at": stamp,
+                    "updated_at": stamp,
+                    "progress": TaskProgress(
+                        message=current.progress.message if kept else ACCEPTANCE_UNKNOWN
+                    ),
+                    "supported_actions": (),
+                }
+            ),
+            observation_id=uuid4().hex,
+        )
+
+
 def unreachable(history: Any, handle: str, refusal: RecoveryRefused) -> None:
     """End CLIO's observation of a call its server's configuration cannot own. Its effects
     are unknown, as for a native task whose runtime is gone."""

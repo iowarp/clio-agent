@@ -380,9 +380,11 @@ async def _input(self: ExternalTasks, host: ExternalConnection, params: Any, req
                     and raw.get("params") == payload
                 ):
                     candidates.append((current, key, raw))
-        inline = host.inline.get() if host.pool is None else None
+        # A call's own input round (SEP-2322) runs in that call's context, which names
+        # it exactly, also when parallel calls share a kept-alive connection.
+        inline = host.inline.get()
         if inline is None and host.pool is not None and host.rpcs:
-            # Parallel calls share a kept-alive connection; inputs naming a task
+            # A request the server sent outside any call's context; inputs naming a task
             # (task-<id>-...) went above. The rest belong to the call waiting on a plain
             # reply, when only one is: several make it ambiguous, and it is refused.
             waiting = external_task_connections.waiting_inline(host)
