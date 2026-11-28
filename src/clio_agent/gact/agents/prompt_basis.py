@@ -24,8 +24,8 @@ Hooks always follow the pinned resolution. The tools that run, the skills
 ``load_skill`` accepts and the MCP servers a session mounts are the union of both,
 so nothing the model can still see, or was told about, fails to load. A skill or
 server both have comes from the pinned resolution: ``load_skill`` reads an updated
-plugin's installed copy, and the reminder ``clio.reminder.skills_changed`` tells the
-model when a skill it read has changed.
+plugin's installed copy, and a skill read earlier in the conversation shows its
+current text (:mod:`clio_agent.gact.agents.context_reader`).
 """
 
 from __future__ import annotations

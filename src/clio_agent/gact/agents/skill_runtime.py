@@ -44,6 +44,7 @@ from clio_agent.gact.agents.skill_json_fragment import (
 from clio_agent.gact.skills import (
     SkillBodyUnreadableError,
     SkillCatalog,
+    SkillRef,
     SkillResolution,
     read_skill_body,
 )
@@ -159,12 +160,9 @@ def effective_declared_skills(
 
 
 def skill_runtime_for_agent(
-    app: "FastAPI | None", agent_def: "AgentDef", *, session_id: str = "", cache: bool = True
+    app: "FastAPI | None", agent_def: "AgentDef", *, session_id: str = ""
 ) -> SkillRuntime:
-    """Resolve the expert's skill surface against the session workspace.
-
-    ``cache=False`` only looks: the turn's own build stays the surface an app-less
-    rebuild reuses."""
+    """Resolve the expert's skill surface against the session workspace."""
 
     from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
 
@@ -212,7 +210,7 @@ def skill_runtime_for_agent(
     )
     runtime.prompt_block = skills_prompt_block(listed)
     runtime.bodies_block = skill_bodies_context(listed)
-    if aid and cache:
+    if aid:
         per_app_dict("skill_runtime_cache", app=app)[aid] = runtime
     for skill_id, res in resolutions.items():
         if res.status != "resolved":
@@ -297,15 +295,12 @@ def _declare_load_skill_structured_content(
     skill_description: str = "",
     skill_directory: str = "",
     file_paths: dict[str, str] | None = None,
-    checksum: str = "",
 ) -> None:
     """Declare ``load_skill``'s typed wire payload (P5 wire semantics — the
     ``wait_agent_tasks`` treatment): a ``message`` naming what loaded + its
     line count FIRST, then the id/scope/path facts. The model-facing return also
     names the resolved skill directory so executable helpers are addressable
-    without guessing an installation path; this payload curates the UI wire.
-    A whole-skill read keeps the SKILL.md ``checksum`` it read, so a later turn can
-    tell the agent the skill has changed since (:mod:`clio_agent.gact.skills_changed`)."""
+    without guessing an installation path; this payload curates the UI wire."""
 
     from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
         declare_structured_content,
@@ -337,8 +332,6 @@ def _declare_load_skill_structured_content(
         payload["bundled_files"] = bundled_files
     if file_paths:
         payload["file_paths"] = file_paths
-    if checksum:
-        payload["checksum"] = checksum
     declare_structured_content(payload)
 
 
@@ -369,6 +362,73 @@ def _resolve_bundled_file(
     if not within_any_root:
         raise ValueError(f"file {file_path!r} is outside the {skill_id!r} skill directory")
     raise ValueError(f"bundled file {file_path!r} unreadable: not found")
+
+
+def whole_skill_read(skill_id: str, ref: SkillRef) -> tuple[str, list[str], str]:
+    """What a whole-skill ``load_skill`` reads now: the SKILL.md body (read fresh, so
+    edits since the scan are honored), the bundled files it lists, and the text it
+    returns. The model's context shows an earlier read as this text
+    (:func:`~clio_agent.gact.agents.context_reader.model_context_segments`)."""
+
+    body = read_skill_body(ref)
+    skill_dir = Path(ref.dir)
+    bundled: list[str] = []
+    if ref.layout == "skill_md":
+        skill_md = Path(ref.path).resolve(strict=False)
+        roots = [skill_dir, *(Path(extra) for extra in ref.extra_dirs)]
+        capped = False
+        for root in roots:
+            if capped or not root.is_dir():
+                continue
+            for p in sorted(root.rglob("*")):
+                rel = str(p.relative_to(root)).replace("\\", "/")
+                if not p.is_file() or p.resolve(strict=False) == skill_md:
+                    continue
+                parts = rel.split("/")
+                if any(part.startswith(".") or part == "__pycache__" for part in parts):
+                    continue  # private envs, VCS files, and bytecode caches are not skill assets
+                if p.suffix in {".pyc", ".pyo"}:
+                    continue
+                if rel in bundled:
+                    continue  # already listed from a higher-precedence root
+                bundled.append(rel)
+                if len(bundled) >= 50:
+                    bundled.append("... (listing capped at 50 files)")
+                    capped = True
+                    break
+    listing = (
+        "\n\nBundled files (use file=... for one or files=[...] for a batch):\n"
+        + "\n".join(f"- {name}" for name in bundled)
+        if bundled
+        else ""
+    )
+    text = f"{whole_skill_header(skill_id, ref)}{body}{listing}"
+    return body, bundled, text
+
+
+def whole_skill_header(skill_id: str, ref: SkillRef) -> str:
+    """The first lines of a whole-skill ``load_skill`` result."""
+
+    return f"# Skill: {skill_id}\nSkill directory (use as SKILL_ROOT): {Path(ref.dir)}\n"
+
+
+def current_skill_text(agent_id: str, skill_id: str) -> str:
+    """What a whole-skill read of ``skill_id`` returns now on ``agent_id``'s skill
+    surface for this turn ("" when it no longer resolves, cannot be read, or performs
+    an effect instead of returning its text)."""
+
+    from clio_agent.gact.agents.skill_effects import parse_skill_effect  # noqa: PLC0415
+    from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
+
+    runtime = per_app_dict("skill_runtime_cache").get(agent_id) if agent_id else None
+    resolution = runtime.resolved.get(skill_id) if isinstance(runtime, SkillRuntime) else None
+    ref = resolution.skill if resolution is not None else None
+    if ref is None or parse_skill_effect(ref.meta) is not None:
+        return ""
+    try:
+        return whole_skill_read(skill_id, ref)[2]
+    except (SkillBodyUnreadableError, OSError):
+        return ""
 
 
 def build_load_skill_tool(agent_def: "AgentDef", runtime: SkillRuntime) -> Any:
@@ -586,39 +646,9 @@ def build_load_skill_tool(agent_def: "AgentDef", runtime: SkillRuntime) -> Any:
         effect_output = maybe_apply_skill_effect(ref, agent_id=agent_id)
         if effect_output is not None:
             return effect_output
-        body = read_skill_body(ref)  # fresh read: edits since scan are honored
-        bundled: list[str] = []
-        if ref.layout == "skill_md":
-            skill_md = Path(ref.path).resolve(strict=False)
-            roots = [skill_dir, *(Path(extra) for extra in ref.extra_dirs)]
-            capped = False
-            for root in roots:
-                if capped or not root.is_dir():
-                    continue
-                for p in sorted(root.rglob("*")):
-                    rel = str(p.relative_to(root)).replace("\\", "/")
-                    if not p.is_file() or p.resolve(strict=False) == skill_md:
-                        continue
-                    parts = rel.split("/")
-                    if any(part.startswith(".") or part == "__pycache__" for part in parts):
-                        continue  # private envs, VCS files, and bytecode caches are not skill assets
-                    if p.suffix in {".pyc", ".pyo"}:
-                        continue
-                    if rel in bundled:
-                        continue  # already listed from a higher-precedence root
-                    bundled.append(rel)
-                    if len(bundled) >= 50:
-                        bundled.append("... (listing capped at 50 files)")
-                        capped = True
-                        break
+        body, bundled, text = whole_skill_read(skill_id, ref)
         trace.event("SKILLS", "agent %s loaded skill %s (%s)", agent_id, skill_id, ref.path)
         _emit_loaded(body)
-        listing = (
-            "\n\nBundled files (use file=... for one or files=[...] for a batch):\n"
-            + "\n".join(f"- {name}" for name in bundled)
-            if bundled
-            else ""
-        )
         _declare_load_skill_structured_content(
             skill_id=skill_id,
             scope=ref.scope,
@@ -628,9 +658,8 @@ def build_load_skill_tool(agent_def: "AgentDef", runtime: SkillRuntime) -> Any:
             skill_title=ref.title,
             skill_description=ref.description,
             skill_directory=ref.dir,
-            checksum=ref.checksum,
         )
-        return f"# Skill: {skill_id}\nSkill directory (use as SKILL_ROOT): {skill_dir}\n{body}{listing}"
+        return text
 
     from clio_agent.gact.agents.skill_presentation import skill_presentation
 

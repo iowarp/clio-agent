@@ -9,11 +9,17 @@ generation (a recorded op: compaction, delete, rollback) folds from the start ag
 
 Folding is split only at those boundary segments, where :func:`fold_steps` closes the
 open step and starts afresh, so ``fold(segs[:b]) + fold(segs[b:]) == fold(segs)``.
+
+A skill's text reaches the model as the result of its ``load_skill`` call, and the
+skill can change after that (a plugin update, an edit, CLIO upgraded under a running
+conversation). The model never sees the old text: each whole-skill read in context
+shows what that read returns now, resolved once per forward, so a read stays one
+read and the cached prefix changes only when a skill does.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from dspy.lm15 import Message
@@ -27,7 +33,7 @@ _BOUNDARY_KINDS = frozenset({"thought", "user", "summary"})
 class ContextReader:
     """Reads one (session, scope)'s context as messages, caching the closed steps."""
 
-    def __init__(self, arc: Any, session: str, scope: str) -> None:
+    def __init__(self, arc: Any, session: str, scope: str, *, expert_id: str = "") -> None:
         """Bind the reader to a context plane and scope.
 
         Args:
@@ -35,8 +41,11 @@ class ContextReader:
                 answer ``context_view(session, scope)``.
             session: The session id.
             scope: The run-keyed agent scope.
+            expert_id: The agent whose skill surface current skill text comes from.
         """
         self.arc = arc
+        self.expert_id = expert_id
+        self._skill_texts: dict[str, str] = {}
         self.session = session
         self.scope = scope
         self._generation: int | None = None
@@ -85,7 +94,12 @@ class ContextReader:
             else frozenset()
         )
         segments = model_context_segments(
-            snapshot.segments, history, self.session, self.scope, cache=self._input_messages
+            snapshot.segments,
+            history,
+            self.session,
+            self.scope,
+            cache=self._input_messages,
+            skill_text=self._skill_text,
         )
         self.snapshot = snapshot
         if (
@@ -105,6 +119,14 @@ class ContextReader:
             self._closed_upto = boundary
         return [*self._closed, *fold_steps(segments[self._closed_upto :])]
 
+    def _skill_text(self, skill_id: str) -> str:
+        """What a whole-skill read of ``skill_id`` returns now, once per forward."""
+        if skill_id not in self._skill_texts:
+            from clio_agent.gact.agents.skill_runtime import current_skill_text  # noqa: PLC0415
+
+            self._skill_texts[skill_id] = current_skill_text(self.expert_id, skill_id)
+        return self._skill_texts[skill_id]
+
 
 def model_context_segments(
     segments: Sequence[Any],
@@ -113,8 +135,12 @@ def model_context_segments(
     scope: str,
     *,
     cache: dict[str, list[Any]] | None = None,
+    skill_text: Callable[[str], str] | None = None,
 ) -> list[Any]:
-    """Resolve confirmed input references identically for model reads and compaction."""
+    """Resolve confirmed input references identically for model reads and compaction.
+
+    With ``skill_text`` (the skill id to what a whole-skill read returns now, "" if
+    unknown), each whole-skill ``load_skill`` result shows that text."""
     from types import SimpleNamespace
 
     from clio_agent.arc.task_types import CoreReference
@@ -125,7 +151,16 @@ def model_context_segments(
     )
     proofs = history.committed_observations(session, scope) if history is not None else frozenset()
     result = []
+    skill_reads: dict[str, str] = {}  # call id -> skill id, for whole-skill load_skill calls
     for segment in segments:
+        if skill_text is not None and segment.kind == "tool_call":
+            args = segment.content.get("args") or {}
+            if segment.content.get("name") == "load_skill" and not (
+                args.get("file") or args.get("files")
+            ):
+                skill_reads[str(segment.content.get("id") or "")] = str(
+                    args.get("skill_id") or ""
+                ).strip()
         if segment.kind in {"recipient_input", "user"} and segment.content.get("rendered_content"):
             if history is None:
                 raise ContextReadError(
@@ -172,6 +207,20 @@ def model_context_segments(
             and not set(segment.content["notification_ids"]) <= acknowledged
         ):
             continue  # historical staging is readable data, never an acknowledgement
+        elif (
+            skill_text is not None
+            and segment.kind == "observation"
+            and not segment.content.get("is_error")
+            and (skill_id := skill_reads.get(str(segment.content.get("call_id") or "")))
+            and str(segment.content.get("text") or "").startswith(f"# Skill: {skill_id}\n")
+            and (current := skill_text(skill_id))
+            and current != segment.content.get("text")
+        ):
+            result.append(
+                SimpleNamespace(
+                    id=segment.id, kind="observation", content={**segment.content, "text": current}
+                )
+            )
         else:
             result.append(segment)
     return result
