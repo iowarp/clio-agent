@@ -30,7 +30,7 @@
       - --with
       - install-jdk>=1.1,<2
       - --from
-      - git+https://github.com/JaimeCernuda/kicad-mcp-pro@ae47a2741df0877354671286a2d16c099cb65d47
+      - git+https://github.com/JaimeCernuda/kicad-mcp-pro@34240dc8d40cec0f53820c1dfdce3a13c516291f
       - kicad-mcp-pro
       - --transport
       - stdio
