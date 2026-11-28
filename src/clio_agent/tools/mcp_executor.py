@@ -93,6 +93,7 @@ class _MCPCallOutcome:
     model_text: str
     raw_result: Any
     source_namespace: str | None
+    note: str = ""  # the tools.server_changes note, already at the start of model_text
 
 
 # Call health limits come from server declarations; core supplies no hardcoded overrides.
@@ -453,6 +454,8 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                 captured = contextvars.copy_context()
 
                 async def product_call() -> _MCPCallOutcome:
+                    from clio_agent.tools import server_changes  # noqa: PLC0415
+
                     if name in {"bash", "shell_bash"}:
                         value = await app.state.builtin_boundary.native_call(
                             name, dict(args), captured
@@ -515,6 +518,7 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                         if pool_owner is not None
                         else None
                     )
+                    watch = server_changes.begin(pool_owner, name, self._mcp_tools.get(name))
                     try:
                         result = await app.state.external_tasks.call(
                             server,
@@ -548,9 +552,9 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                     self._namespace_succeeded(namespace if proxy is not None else None)
                     if pool_owner is not None and getattr(result, "is_error", False):
                         result = _with_held_note(result, name, namespace, proxy)
-                    return _MCPCallOutcome(
-                        _result_to_text(result), result, namespace if proxy is not None else None
-                    )
+                    note = server_changes.note(watch, namespace)
+                    ns = namespace if proxy is not None else None
+                    return _MCPCallOutcome(note + _result_to_text(result), result, ns, note)
 
                 coroutine = product_call()
                 if asyncio.get_running_loop() is loop:

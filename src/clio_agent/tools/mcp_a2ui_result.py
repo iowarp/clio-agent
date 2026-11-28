@@ -64,7 +64,9 @@ def model_result(name: str, outcome: Any, *, return_raw: bool) -> Any:
         if notes:
             from clio_agent.tools.mcp_result_text import result_to_text  # noqa: PLC0415
 
-            model_text = result_to_text(outcome.raw_result, a2ui_notes=notes)
+            model_text = getattr(outcome, "note", "") + result_to_text(
+                outcome.raw_result, a2ui_notes=notes
+            )
     return bounded_model_tool_result(model_text)
 
 
