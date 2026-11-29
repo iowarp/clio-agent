@@ -382,6 +382,9 @@ async def _restore_assignment(self: Conversations, handle: str) -> None:
                 boundary = None
             # A call left without a result is given one when the next forward folds the
             # scope (agents.context_repair), whatever state the assignment settled in.
+            # A call cut off before its step was recorded is not in the scope at all.
+            if boundary is not None and committed is not None:
+                _restore_lost_calls(self, task, boundary.scope, committed.turn_id)
             detail_ref = self.history.write_content(
                 task.owner.session_id,
                 details.model_copy(update={"context": boundary}).model_dump(mode="json"),
@@ -480,6 +483,27 @@ def _stop_interrupted_subagent(self: Conversations, handle: str) -> None:
             },
         )
         publish_task_notice(self.history, observed, episode=episode, attention_content=notice)
+
+
+def _restore_lost_calls(self: Conversations, task: TaskSnapshot, scope: str, turn_id: str) -> None:
+    """Write the interrupted turn's lost calls into the assignment's scope (lost_model_calls).
+
+    A scope that cannot be read or written keeps its calls missing, reported typed; the
+    recovery itself still continues the assignment.
+    """
+    from clio_agent.gact.agents.context_errors import ContextReadError, ContextWriteError
+    from clio_agent.gact.lost_model_calls import CONTEXT_RESTORED, restore_lost_calls
+
+    try:
+        restore_lost_calls(self.app, self.history, task.owner.session_id, scope, turn_id)
+    except (ContextReadError, ContextWriteError) as error:
+        logger.exception(
+            "Assignment recovery reason=%s_failed handle=%s scope=%s error_type=%s",
+            CONTEXT_RESTORED,
+            task.handle,
+            scope,
+            type(error).__name__,
+        )
 
 
 def _startup_unconfirmed(self: Conversations, handle: str, message: str) -> None:
