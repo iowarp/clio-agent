@@ -95,12 +95,15 @@ def result_page(
     position: dict[str, Any],
     select: list[str] | None = None,
     save: Callable[[Any, str], dict[str, Any]] | None = None,
+    report: Callable[[Any], Any] | None = None,
 ) -> dict[str, Any]:
     """Return a result whole, or saved to a file by ``save`` when it is too big (#1844).
 
     ``position`` is a version-1 cursor from an earlier release (they sit in committed
     delegation history); it still reads deterministic JSON pages whose fragments
     require concatenation before parsing. Without ``save`` a big result pages too.
+    ``report`` turns a whole read into the report delivered for it (a child agent's
+    run without its work record); a selection or cursor reads the retained record.
     """
     if position and CoreReference.model_validate(position["reference"]) != reference:
         raise ValueError("Pinned result reference changed")
@@ -111,7 +114,12 @@ def result_page(
             raise ValueError("Result cursor belongs to a different selection")
         selection = pinned
     original = history.read_content(reference)
-    value = select_fields(original, selection)
+    # A report is read whole or saved; only the retained record itself is paged.
+    value = (
+        report(original)
+        if report is not None and save is not None and selection is None and not position
+        else select_fields(original, selection)
+    )
     encoded = json.dumps(value, ensure_ascii=False, sort_keys=True)
     offset = position.get("offset", 0)
     if offset > len(encoded):

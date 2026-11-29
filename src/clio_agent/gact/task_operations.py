@@ -18,6 +18,7 @@ from clio_agent.gact.assignment_input import (
     awaiting_input_outcome,
     waiting_for_input,
 )
+from clio_agent.gact.assignment_report import assignment_report, reports_work
 from clio_agent.gact.native_work import now
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_cursors import decode_cursor as _decode
@@ -171,9 +172,16 @@ class TaskOperations:
         handle: str,
         cursor: str | None = None,
         select: list[str] | None = None,
+        *,
+        report: bool = False,
     ) -> dict[str, Any]:
-        """Read immutable result content outside the writer lock, then recheck disclosure."""
-        value = self._read_result(caller, handle, cursor, select)
+        """Read immutable result content outside the writer lock, then recheck disclosure.
+
+        ``report`` reads a finished child agent's result as its report, without its work
+        record (:mod:`clio_agent.gact.assignment_report`); a selection or cursor reads
+        the record itself.
+        """
+        value = self._read_result(caller, handle, cursor, select, report)
         if value.get("result_kind") == "shared_evidence":
             pin = committed_evidence(self.history, caller, value["handle"])
             if value.get("result_reference") != pin.result.model_dump(mode="json"):
@@ -183,7 +191,12 @@ class TaskOperations:
         return value
 
     def _read_result(
-        self, caller: TaskCaller, handle: str, cursor: str | None, select: list[str] | None
+        self,
+        caller: TaskCaller,
+        handle: str,
+        cursor: str | None,
+        select: list[str] | None,
+        report: bool = False,
     ) -> dict[str, Any]:
         """Capture a retained reference and read its bounded page without serializing writers."""
         canonical = self.history.resolve_handle(handle) or handle
@@ -267,6 +280,13 @@ class TaskOperations:
                 position,
                 select,
                 self._saver(caller, current.handle),
+                (
+                    lambda value: assignment_report(
+                        value, current.handle, session_id=caller.session_id
+                    )
+                )
+                if report and reports_work(current)
+                else None,
             )
         )
         return result
@@ -291,6 +311,7 @@ class TaskOperations:
         *,
         settle_awaiting_input: bool = False,
         interrupt_on_mail: bool = False,
+        report: bool = False,
     ) -> dict[str, Any]:
         """Await mixed owner observations; timeout/cancellation never cancels a member.
 
@@ -299,6 +320,8 @@ class TaskOperations:
         instead of waiting on it forever (:mod:`clio_agent.gact.assignment_input`).
         ``interrupt_on_mail`` returns a truthful snapshot when authorized
         coordination/input needs the caller. It never settles or consumes a task.
+        ``report`` (an agent's wait) returns a finished child agent's report without its
+        work record (:mod:`clio_agent.gact.assignment_report`).
         A member that has not finished is listed in ``unfinished`` with its own
         recorded ``status`` and ``activity``.
         """
@@ -330,7 +353,7 @@ class TaskOperations:
                 while True:
                     changed.clear()
                     outcomes, unfinished, awaiting = await self.history.io.run(
-                        self._outcomes, caller, handles, settle_awaiting_input, wake
+                        self._outcomes, caller, handles, settle_awaiting_input, wake, report
                     )
                     pending = [row["handle"] for row in unfinished]
                     for handle in pending:
@@ -369,7 +392,7 @@ class TaskOperations:
                         await asyncio.wait_for(changed.wait(), remaining)
                     except TimeoutError:
                         outcomes, unfinished, awaiting = await self.history.io.run(
-                            self._outcomes, caller, handles, settle_awaiting_input
+                            self._outcomes, caller, handles, settle_awaiting_input, None, report
                         )
                         return _wait_value(outcomes, unfinished, timed_out=True, awaiting=awaiting)
             finally:
@@ -432,6 +455,7 @@ class TaskOperations:
         handles: tuple[str, ...],
         settle_awaiting_input: bool = False,
         wake: Callable[[int], None] | None = None,
+        report: bool = False,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
         outcomes: list[dict[str, Any]] = []
         pending: list[str] = []
@@ -480,7 +504,7 @@ class TaskOperations:
                         checks[len(outcomes)] = (handle, "observe")
                         outcomes.append({"handle": handle, "status": "task_state_uncertain"})
                 elif "read" in access.rights(current):
-                    value = self.result(caller, handle)
+                    value = self.result(caller, handle, report=report)
                     checks[len(outcomes)] = (handle, "read")
                     outcomes.append(value)
                 else:

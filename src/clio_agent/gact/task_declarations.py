@@ -195,7 +195,12 @@ def build_task_tools() -> list[Any]:
         app, caller = _runtime()
         with report_room():
             value = await app.state.task_operations.wait(
-                caller, tasks, return_when, timeout_s, interrupt_on_mail=interrupt_on_mail
+                caller,
+                tasks,
+                return_when,
+                timeout_s,
+                interrupt_on_mail=interrupt_on_mail,
+                report=True,
             )
             return await app.state.task_history.io.run(_collected, app, caller, value)
 

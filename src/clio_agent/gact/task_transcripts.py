@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import HTTPException
 
 from clio_agent.arc.task_types import TaskSnapshot
+from clio_agent.gact.assignment_report import assignment_report, reports_work
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_cursors import decode_cursor, encode_cursor
 from clio_agent.gact.tool_observation import CollectedTaskResult
@@ -127,8 +128,14 @@ def matches_task_text(
     return all(term in haystack for term in terms)
 
 
-def _summary_rows(app: Any, task: TaskSnapshot, messages: list[Any]) -> list[dict[str, Any]]:
-    """Expose actual recorded summaries/outcomes with their source and coverage."""
+def _summary_rows(
+    app: Any, task: TaskSnapshot, messages: list[Any], reader: str = ""
+) -> list[dict[str, Any]]:
+    """Expose actual recorded summaries/outcomes with their source and coverage.
+
+    A child agent's outcome is its report, without its work record
+    (:mod:`clio_agent.gact.assignment_report`); ``reader`` is the reading session.
+    """
     from clio_agent.gact.summarization_record import as_summarization
 
     rows: list[dict[str, Any]] = []
@@ -149,13 +156,16 @@ def _summary_rows(app: Any, task: TaskSnapshot, messages: list[Any]) -> list[dic
                     }
                 )
     if task.result is not None:
+        outcome = app.state.task_history.read_content(task.result)
         rows.append(
             {
                 "id": "result:" + task.result.content_id,
                 "kind": "recorded_assignment_outcome",
                 "handle": task.handle,
                 "result_reference": task.result.model_dump(mode="json"),
-                "result": app.state.task_history.read_content(task.result),
+                "result": assignment_report(outcome, task.handle, session_id=reader)
+                if reports_work(task)
+                else outcome,
                 "whole_session": False,
             }
         )
@@ -379,7 +389,7 @@ def read_task_context(
             rows = (
                 [message.to_wire() for message in messages]
                 if view == "transcript"
-                else _summary_rows(app, task, messages)
+                else _summary_rows(app, task, messages, caller.session_id)
                 if view == "summary"
                 else _artifact_rows(app, task, messages)
             )
