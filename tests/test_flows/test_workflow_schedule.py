@@ -201,6 +201,136 @@ async def test_workflow_state_folds_in_definition_order(finish_first: str) -> No
 
 
 @pytest.mark.concurrency
+async def test_a_reference_carries_workflow_state_and_after_alone_does_not() -> None:
+    """``$a`` is the data edge. ``after`` only waits, so an input that does not
+    name ``$a`` does not receive ``a``'s state."""
+
+    ctx = ScriptedCtx()
+    module = _flow_module()
+    task = asyncio.create_task(
+        module.WorkflowFlow().forward(
+            {
+                "workflow": {
+                    "steps": [
+                        {"id": "a", "target": "writer"},
+                        {
+                            "id": "named",
+                            "target": "reader",
+                            "after": ["a"],
+                            "input": "sum $a",
+                        },
+                        {
+                            "id": "wait",
+                            "target": "reader",
+                            "after": ["a"],
+                            "input": "read the file",
+                        },
+                    ]
+                }
+            },
+            ctx,
+        )
+    )
+    writer = await ctx.wait_calls(1)
+    writer.finish(_child("ha", row_count=375, anomaly_count=4))
+    named = await ctx.wait_calls(2)
+    waiting = await ctx.wait_calls(3)
+    assert named.key == "step:named"
+    assert "row_count" in named.input and "375" in named.input
+    assert "anomaly_count" in named.input and "4" in named.input
+    assert waiting.key == "step:wait"
+    assert waiting.input == "read the file"
+    named.finish(_child("hn"))
+    waiting.finish(_child("hw"))
+    await asyncio.wait_for(task, 2)
+
+
+def test_a_whole_reference_is_the_final_answer_and_its_field_the_typed_state() -> None:
+    """A value position (a tool argument, a parser) gets the answer, not a record."""
+
+    module = _flow_module()
+    results = {"a": _child("/data/run.parquet", row_count=375)}
+    assert module._substitute({"path": "$a"}, "", results) == {"path": "/data/run.parquet"}
+    assert module._substitute("$a.workflow_state", "", results) == {"row_count": 375}
+    assert module._substitute("n=$a.workflow_state.", "", results) == 'n={"row_count": 375}.'
+    assert module._substitute("$task.workflow_state", "T", results) == "T.workflow_state"
+
+
+def test_a_reference_in_text_reads_the_whole_response_and_its_state() -> None:
+    """The answer may be only an addendum after a late result; a reader gets all of it."""
+
+    module = _flow_module()
+    result = CallResult(
+        {
+            "answer": "addendum",
+            "response_parts": [
+                {"type": "text", "text": "first findings"},
+                {"type": "text", "text": "addendum"},
+            ],
+            "workflow_state": {"rows": 3},
+        },
+        handle="ha",
+    )
+    assert module._substitute("Review $a.", "", {"a": result}) == (
+        'Review first findings\n\naddendum\n\nworkflow_state: {"rows": 3}.'
+    )
+    assert module._substitute("$a", "", {"a": result}) == "addendum"
+    plain = CallResult({"answer": "only", "response_parts": [{"type": "text", "text": "only"}]})
+    assert module._substitute("see $a", "", {"a": plain}) == "see only"
+
+
+def test_a_forked_reference_reads_the_family_in_each_form() -> None:
+    module = _flow_module()
+    results = {"d": _child("one", n=1), "d~1": _child("two", n=2)}
+    assert module._substitute("$d", "", results) == "[d]\none\n\n[d~1]\ntwo"
+    assert module._substitute("$d.workflow_state", "", results) == {
+        "d": {"n": 1},
+        "d~1": {"n": 2},
+    }
+    assert module._substitute("see $d", "", results) == (
+        'see [d]\none\n\nworkflow_state: {"n": 1}\n\n[d~1]\ntwo\n\nworkflow_state: {"n": 2}'
+    )
+
+
+async def test_a_step_without_input_waits_and_receives_no_dependency_record() -> None:
+    """A read after a write waits for it; nothing of the write's result is passed on."""
+
+    ctx = ScriptedCtx()
+    module = _flow_module()
+    task = asyncio.create_task(
+        module.WorkflowFlow().forward(
+            {
+                "workflow": {
+                    "steps": [
+                        {"id": "write", "target": "writer"},
+                        {
+                            "id": "read",
+                            "target": "reader",
+                            "after": ["write"],
+                            "description": "read out.txt",
+                        },
+                        {"id": "bare", "target": "reader", "after": ["write"]},
+                    ]
+                },
+                "task": "t",
+            },
+            ctx,
+        )
+    )
+    writer = await ctx.wait_calls(1)
+    await asyncio.sleep(0)
+    assert len(ctx.started) == 1
+    writer.finish(_child("hw", written="out.txt"))
+    read = await ctx.wait_calls(2)
+    bare = await ctx.wait_calls(3)
+    assert read.input == {"task": "t", "instructions": "read out.txt"}
+    assert bare.input == "t"
+    read.finish(_child("hr"))
+    bare.finish(_child("hb"))
+    await asyncio.wait_for(task, 2)
+
+
+@pytest.mark.concurrency
 async def test_a_dependent_waits_on_its_dependency_not_a_sibling() -> None:
     ctx = ScriptedCtx()
     module = _flow_module()

@@ -17,8 +17,15 @@ edits, the stall returns to the caller.
 
 A running step may ``fork`` itself (``gact/agent_fork.py``): the fork runs beside it as
 ``<step>~<n>``, counts as an added step, and the step's wait covers it, so its
-dependents wait on both and ``$<step>`` reads every answer of the family, labelled. A
+dependents wait on both and ``$<step>`` reads the whole family, labelled. A
 failed fork is offered to the editors like a failed step.
+
+``after`` only decides when a step may start; it passes no data. A step receives another
+step's result only where its ``input`` names it. A whole-string ``$<step>`` is the final
+answer, a value. Inside text it is the step's whole public response and its
+``workflow_state``. ``$<step>.workflow_state`` is the typed state. A step with no
+``input`` receives the task and its ``description``. So a read that waits on a write
+gets nothing from the write.
 
 With ``isolate`` the run gets ``<workspace>/runs/<run-id>/`` and each step its own
 folder in it, which is the only place that step's session may write
@@ -56,27 +63,62 @@ _EDIT_TOOLS = ("workflow_add_step", "workflow_cancel_step")
 
 
 #: ``$task`` or ``$<step id>``; step ids are lowercase letters, digits, ``-`` and ``_``,
-#: so a full stop ends the reference ("Check: $draft." refers to ``draft``).
-_REFERENCE = re.compile(r"\$([A-Za-z0-9_][A-Za-z0-9_-]*)")
+#: so a full stop ends the reference ("Check: $draft." refers to ``draft``) unless it
+#: begins ``.workflow_state``.
+_REFERENCE = re.compile(r"\$([A-Za-z0-9_][A-Za-z0-9_-]*)(\.workflow_state\b)?")
+
+
+def _state(result: Any) -> dict[str, Any]:
+    state = getattr(result, "workflow_state", None)
+    return state if isinstance(state, dict) else {}
+
+
+def _read(result: Any) -> str:
+    """A finished step as a reader gets it inside text: its whole public response
+    (the answer may be only a late addendum) and its ``workflow_state``."""
+
+    text = _text(getattr(result, "response_text", getattr(result, "answer", result)))
+    state = _state(result)
+    if not state:
+        return text
+    return (
+        f"{text}\n\nworkflow_state: {_text(state)}" if text else f"workflow_state: {_text(state)}"
+    )
 
 
 def _substitute(value: Any, task: Any, results: dict[str, Any]) -> Any:
-    """Replace ``$task`` and ``$<step>`` references: a whole-string reference keeps the
-    value itself; a reference inside text becomes the text of that value."""
+    """Replace ``$task`` and ``$<step>`` references.
+
+    A whole-string ``$<step>`` is that step's final answer, a value a tool argument or a
+    parser can use. Inside text it is what a reader needs (:func:`_read`).
+    ``$<step>.workflow_state`` is the typed state, itself when whole and its JSON in text.
+    Waiting on a step does not insert it into an input that does not name it.
+    """
 
     if isinstance(value, str):
 
-        def resolve(name: str) -> Any:
+        def family(name: str) -> list[str]:
+            return [name, *_fork_labels(name, results)]
+
+        def resolve(name: str, *, field: bool, inline: bool) -> Any:
             if name == "task":
                 return task
-            result = results[name]
-            forks = _fork_labels(name, results)
-            if not forks:
-                return getattr(result, "answer", result)
-            # A forked step's reference reads the whole family, each answer labelled.
+            labels = family(name)
+            if field:
+                states = {label: _state(results[label]) for label in labels}
+                return states[name] if len(labels) == 1 else states
+            if len(labels) == 1:
+                result = results[name]
+                return _read(result) if inline else getattr(result, "answer", result)
+            # A forked step's reference reads the whole family, each one labelled.
             return "\n\n".join(
-                f"[{label}]\n{_text(getattr(results[label], 'answer', results[label]))}"
-                for label in (name, *forks)
+                f"[{label}]\n"
+                + (
+                    _read(results[label])
+                    if inline
+                    else _text(getattr(results[label], "answer", results[label]))
+                )
+                for label in labels
             )
 
         def known(name: str) -> bool:
@@ -93,11 +135,16 @@ def _substitute(value: Any, task: Any, results: dict[str, Any]) -> Any:
             name = named(match.group(1))
             if not known(name):
                 return match.group(0)
-            return _text(resolve(name)) + match.group(1)[len(name) :]
+            rest = match.group(1)[len(name) :]
+            field = bool(match.group(2)) and name != "task" and not rest
+            text = _text(resolve(name, field=field, inline=True))
+            return text + rest + ("" if field else match.group(2) or "")
 
         whole = _REFERENCE.fullmatch(value)
         if whole and known(whole.group(1)):
-            return resolve(whole.group(1))
+            field = bool(whole.group(2)) and whole.group(1) != "task"
+            if field or not whole.group(2):
+                return resolve(whole.group(1), field=field, inline=False)
         return _REFERENCE.sub(replace, value)
     if isinstance(value, dict):
         return {k: _substitute(v, task, results) for k, v in value.items()}
@@ -218,35 +265,17 @@ class _WorkflowRun:
         ]
 
     def _input(self, step: Step) -> Any:
-        """A step's input: its own, or the task plus its instructions and dependencies' results."""
+        """A step's input: its own with references filled in, or the task and its instructions.
+
+        ``after`` adds nothing here: a step receives another step's record only where
+        its input names ``$<step>``.
+        """
 
         if step.input is not None:
             return _substitute(step.input, self.task, self.results)
-        if not step.after and not step.description:
+        if not step.description:
             return self.task
-        payload: dict[str, Any] = {"task": self.task}
-        if step.description:
-            payload["instructions"] = step.description
-        if step.after:
-            payload["inputs"] = {
-                label: self._dependency(label)
-                for dep in step.after
-                for label in (dep, *_fork_labels(dep, self.results))
-            }
-        return payload
-
-    def _dependency(self, step_id: str) -> Any:
-        result = self.results.get(step_id)
-        answer = getattr(result, "answer", "")
-        response = getattr(result, "response_text", answer)
-        state = getattr(result, "workflow_state", {}) if result is not None else {}
-        if state or response != answer:
-            return {
-                "answer": answer,
-                **({"response_text": response} if response != answer else {}),
-                **({"workflow_state": state} if state else {}),
-            }
-        return answer
+        return {"task": self.task, "instructions": step.description}
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -383,7 +412,8 @@ class _WorkflowRun:
                 "editing": (
                     "You are an editor of this running workflow. Only a workflow_add_step or "
                     "workflow_cancel_step call changes it; a step you describe in your answer "
-                    "is not added."
+                    "is not added. A step you add receives another step's results only where "
+                    "its input names $<step>."
                     + (
                         f" At most {self.max_added_steps - self.added} more steps may be added."
                         if self.max_added_steps is not None
@@ -582,7 +612,7 @@ class _WorkflowRun:
         after = [str(a) for a in args.get("after") or ()]
         base = origin.removeprefix("repair:")
         # A step an editor adds exists only once that step has finished, so it follows
-        # that step (and reads its answer). A repair stands in for the failed step instead.
+        # that step. A repair stands in for the failed step instead.
         if not repairing and base in self.steps and base not in after:
             after.append(base)
         elif not after and base in self.steps:
