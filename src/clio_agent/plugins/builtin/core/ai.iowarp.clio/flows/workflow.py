@@ -53,6 +53,7 @@ from clio_agent.flows.outcomes import (
 from clio_agent.flows.values import CallResult
 from clio_agent.flows.workflow_fold import (
     STALL_STEP_TIMEOUT,
+    STALL_STEP_UNREACHABLE,
     STALL_TIMEOUT_REQUIRES_TASK,
     deadline_cancelled,
     fold_workflow_state,
@@ -226,6 +227,8 @@ class _WorkflowRun:
         self.handles: dict[str, str] = {}
         self.invocations: dict[str, str] = {}
         self.awaiting: dict[str, dict[str, Any]] = {}
+        #: A repaired step's repair, which its dependents wait on instead.
+        self.stand_ins: dict[str, str] = {}
         #: A step's forks by label (``<step>~<n>``): the step it forked, handle, status.
         self.forks: dict[str, dict[str, Any]] = {}
 
@@ -253,6 +256,11 @@ class _WorkflowRun:
         if record:
             for conflict in conflicts:
                 await self.ctx.record_event({"event": "workflow_state_conflict", **conflict})
+
+    def _stand_in(self, step_id: str) -> str:
+        while step_id in self.stand_ins:
+            step_id = self.stand_ins[step_id]
+        return step_id
 
     def _blocked(self) -> list[str]:
         """Pending steps that can never run: a dependency failed or was cancelled."""
@@ -368,6 +376,13 @@ class _WorkflowRun:
                 step=step_id,
                 observed={"error": self.errors.get(step_id), "workflow": self.summary()},
                 handle=self.handles.get(step_id, ""),
+            )
+        if stranded := [n for n, s in self.status.items() if s == "pending"]:
+            raise FlowStall(
+                STALL_STEP_UNREACHABLE,
+                f"workflow step {stranded[0]!r} waits on steps that cannot complete",
+                step=stranded[0],
+                observed={"pending": stranded, "workflow": self.summary()},
             )
         sinks = [
             step_id
@@ -609,7 +624,8 @@ class _WorkflowRun:
     async def _add(self, args: dict[str, Any], origin: str, index: int, *, repairing: str) -> bool:
         step_id = str(args.get("step_id") or args.get("id") or "")
         target = str(args.get("target") or "")
-        after = [str(a) for a in args.get("after") or ()]
+        # A repaired step never completes, so waiting on it means waiting on its repair.
+        after = list(dict.fromkeys(self._stand_in(str(a)) for a in args.get("after") or ()))
         base = origin.removeprefix("repair:")
         # A step an editor adds exists only once that step has finished, so it follows
         # that step. A repair stands in for the failed step instead.
@@ -689,6 +705,7 @@ class _WorkflowRun:
                         timeout_s=other.timeout_s,
                     )
             self.status[repairing] = "repaired"
+            self.stand_ins[repairing] = step_id
         # `approved` records that the person was asked and said yes, so a client can show it.
         await self.ctx.record_event({**event, "event": "step_added", "approved": self.approve})
         return True

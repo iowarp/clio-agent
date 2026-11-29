@@ -408,3 +408,50 @@ async def test_a_step_deadline_is_passed_on_the_call() -> None:
     assert call.execution_deadline.endswith("+00:00")
     call.finish(_child("ha", done=True))
     await asyncio.wait_for(task, 2)
+
+
+async def test_a_step_named_after_a_repaired_step_waits_on_its_repair() -> None:
+    """2026-11-29 live: a repair of a failed repair named the first failed step in
+    ``after``. That step stays ``repaired``, so the new repair and the dependent moved
+    onto it never started, and the run ended completed. SABOTAGE: drop the stand-in
+    lookup in ``_add`` and ``r2`` waits on ``slow``."""
+    module = _flow_module()
+    workflow = Workflow.from_dict(
+        {
+            "steps": [
+                {"id": "slow", "target": "writer"},
+                {"id": "report", "target": "writer", "after": ["slow"]},
+                {"id": "editor", "target": "writer"},
+            ]
+        }
+    )
+    run = module._WorkflowRun(ScriptedCtx(), workflow, {"editors": ["critic"]})
+    run.status.update(slow="failed", editor="completed")
+    repair = {"target": "writer", "after": ["slow"]}
+    assert await run._add({**repair, "step_id": "r1"}, "repair:slow", 0, repairing="slow")
+    run.status["r1"] = "failed"
+    assert await run._add({**repair, "step_id": "r2"}, "repair:r1", 0, repairing="r1")
+    assert run.steps["r2"].after == ()
+    assert run.steps["report"].after == ("r2",)
+    assert await run._add({**repair, "step_id": "x"}, "editor", 0, repairing="")
+    assert run.steps["x"].after == ("r2", "editor")
+
+
+async def test_a_step_left_pending_stalls_instead_of_completing() -> None:
+    ctx = ScriptedCtx()
+    module = _flow_module()
+    workflow = Workflow.from_dict(
+        {
+            "steps": [
+                {"id": "a", "target": "writer"},
+                {"id": "b", "target": "writer", "after": ["a"]},
+            ]
+        }
+    )
+    run = module._WorkflowRun(ctx, workflow, {})
+    run.status["a"] = "repaired"
+    with pytest.raises(FlowStall) as raised:
+        await asyncio.wait_for(run.execute(), 2)
+    assert raised.value.stall == "step_unreachable"
+    assert raised.value.details["step"] == "b"
+    assert ctx.started == []
