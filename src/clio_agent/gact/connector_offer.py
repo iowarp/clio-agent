@@ -317,10 +317,12 @@ def join_running_turn(
     """Give the running turn the connector's tools; ``(tool names, typed reason)``.
 
     The tools are callable from the agent's next step: the namespace is mounted in the
-    turn's fleet and the turn's per-step tool refresh takes it whole. With
-    ``plugin_server`` the namespace is an MCP server a plain plugin added to this
-    conversation declares (:mod:`.plugin_offer`): it has no saved connection, and joins
-    with the spec the conversation's server set declares.
+    turn's fleet and the turn's per-step tool refresh takes it whole. Where they are is
+    the prompt build's rule (:func:`.agents.deferred_tools.place_server`): listed, or
+    behind ``search_tools`` when the server declares ``defer`` or its schemas are too
+    large to list. With ``plugin_server`` the namespace is an MCP server a plain plugin
+    added to this conversation declares (:mod:`.plugin_offer`): it has no saved
+    connection, and joins with the spec the conversation's server set declares.
     """
 
     from clio_agent.gact import connectors_service as service  # noqa: PLC0415
@@ -384,7 +386,32 @@ def join_running_turn(
             inner.move(connector_id, own)
         else:
             inner.take(connector_id)
+        _place(app, sid, program, connector_id, own or inner.executor)
     return sorted(tools), ""
+
+
+def _place(app: Any, sid: str, program: Any, namespace: str, executor: Any) -> str:
+    """Where the joined namespace's tools go: the prompt build's rule, measured on the
+    tools as the agent will take them (:func:`.agents.deferred_tools.place_server`)."""
+    from clio_agent.gact.agents.clio_react import active_loop  # noqa: PLC0415
+    from clio_agent.gact.agents.deferred_tools import place_server  # noqa: PLC0415
+    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        SessionAgentUnavailable,
+        session_resolution,
+    )
+
+    try:
+        row = session_resolution(app, sid).mcp_servers.get(namespace) or {}
+    except (SessionAgentUnavailable, RuntimeError):
+        row = {}
+    prefix = f"{namespace}_"
+    every: list[Any] = list(getattr(executor, "to_dspy_tools", list)())
+    tools = {str(t.name): t for t in every if str(t.name).startswith(prefix)}
+    placement = place_server(program, namespace, tools, row)
+    loop = active_loop()
+    if loop is not None and loop.agent is program:
+        loop.tools = loop._listed_tools()
+    return placement
 
 
 # -------------------------------------------------------------------- the tool
@@ -401,9 +428,15 @@ def _turned_on(
 ) -> dict[str, Any]:
     from clio_agent.connectors import state  # noqa: PLC0415
     from clio_agent.gact import connectors_service as service  # noqa: PLC0415
+    from clio_agent.gact.agents.deferred_tools import (  # noqa: PLC0415
+        FOUND_WITH_SEARCH,
+        placement_sentence,
+        running_placement,
+    )
     from clio_agent.tools.mcp_server_instructions import instructions_for  # noqa: PLC0415
 
     tools, reason = join_running_turn(app, found.id)
+    placement = running_placement(found.id)
     row = service.row(app, found, state.choice(found.id))
     status = row["state"]
     words = {
@@ -418,7 +451,7 @@ def _turned_on(
     else:
         said = f"The person added {found.name} to this conversation"
     if tools:
-        said += f"; its {len(tools)} tools are in your tool list from your next step"
+        said += "; " + placement_sentence(tools, tools if placement == FOUND_WITH_SEARCH else ())
     elif reason:
         said += f"; its tools could not join this turn ({reason}) and arrive with the next message"
     result: dict[str, Any] = {
@@ -430,6 +463,7 @@ def _turned_on(
         "state": status,
         "tool_count": row.get("tool_count"),
         "tools": tools,
+        "tools_placement": placement,
         "plugins": plugins,
         "message": f"{said}. The connector is {words}.",
     }

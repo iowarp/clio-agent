@@ -36,7 +36,7 @@ the step after the search instead (:mod:`clio_agent.gact.search_tools`).
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -45,12 +45,19 @@ from clio_agent.gact.tool_catalog import CatalogEntry, ToolCatalog
 from clio_agent.tools.mcp_server_instructions import instructions_excerpt, instructions_for
 
 __all__ = [
+    "FOUND_WITH_SEARCH",
+    "LISTED",
     "SEARCH_TOOLS",
     "TOOLS_DEFERRAL_UNAVAILABLE",
+    "TOOLS_SERVER_PLACED",
     "Disclosure",
     "apply_disclosure",
     "never_defer",
+    "place_server",
+    "placement_sentence",
     "plan_disclosure",
+    "running_placement",
+    "server_deferred",
     "sync_deferred_catalog",
 ]
 
@@ -88,7 +95,7 @@ class Disclosure:
     """An agent's deferred tools, their catalog and the prompt entry naming them."""
 
     deferred: frozenset[str] = frozenset()
-    catalog: ToolCatalog = field(default_factory=ToolCatalog)
+    catalog: ToolCatalog = field(default_factory=lambda: ToolCatalog(owner_text=instructions_for))
     entry: str = ""
     #: MCP servers deferred whole: a tool they add later is deferred too.
     deferred_servers: frozenset[str] = frozenset()
@@ -134,6 +141,26 @@ def _cap_tokens() -> int:
     )
 
 
+def _threshold(context_tokens: int) -> int:
+    """The schema size (tokens) above which an MCP server that declares nothing is deferred."""
+    threshold = _cap_tokens()
+    if context_tokens > 0:
+        threshold = min(threshold, int(context_tokens * _share()))
+    return threshold
+
+
+def server_deferred(
+    server: Mapping[str, Any], tools: Mapping[str, Any], names: Iterable[str], threshold: int
+) -> bool:
+    """The one rule for an MCP server, at prompt build and when it joins a running turn:
+    its plugin's ``defer`` declaration, else whether its schemas exceed ``threshold``."""
+    declared = server.get("defer")
+    if declared is None:
+        size = sum(len(json.dumps(_schema(tools[n]), default=str)) for n in names) // 4
+        declared = size > threshold
+    return bool(declared)
+
+
 def _schema(tool: Any) -> tuple[str, Mapping[str, Any]]:
     from clio_agent.gact.agents.clio_react import _function_tool  # noqa: PLC0415
 
@@ -176,9 +203,7 @@ def plan_disclosure(
     servers = _agent_servers(resolution, person_servers)
     rows = {row["name"]: row for row in getattr(resolution, "tools", []) or []}
     plugin_of = {name: str(row.get("plugin") or "") for name, row in rows.items()}
-    threshold = _cap_tokens()
-    if context_tokens > 0:
-        threshold = min(threshold, int(context_tokens * _share()))
+    threshold = _threshold(context_tokens)
     by_owner: dict[str, list[str]] = {}
     for name in tools:
         by_owner.setdefault(_owner(name, servers, plugin_of), []).append(name)
@@ -187,11 +212,7 @@ def plan_disclosure(
     for owner, names in by_owner.items():
         server = servers.get(owner)
         if server is not None:
-            declared = server.get("defer")
-            if declared is None:
-                size = sum(len(json.dumps(_schema(tools[n]), default=str)) for n in names) // 4
-                declared = size > threshold
-            if declared:
+            if server_deferred(server, tools, names, threshold):
                 deferred.update(names)
                 deferred_servers.add(owner)
             continue
@@ -353,10 +374,142 @@ def apply_disclosure(
     object.__setattr__(program, "_clio_disclosed_tools", frozenset(tools))
     object.__setattr__(program, "_clio_loaded_listed", frozenset(loaded))
     object.__setattr__(program, "_clio_owner_servers", servers)
+    # What a server that joins the running turn is placed by (:func:`place_server`).
+    from clio_agent.gact.code_mode.stubs import owning_server  # noqa: PLC0415
+
+    object.__setattr__(program, "_clio_defer_threshold", _threshold(context_tokens))
+    object.__setattr__(program, "_clio_server_rows", dict(agent_servers))
+    owners = {owning_server(name, agent_servers) for name in offered} - {""}
+    object.__setattr__(
+        program, "_clio_listed_servers", frozenset(owners - disclosure.deferred_servers)
+    )
     from clio_agent.gact.mcp_app_tools import attach_app_tools  # noqa: PLC0415
 
     attach_app_tools(program)  # the session's view tools: deferred, owned by their server
     return "\n\n".join(part for part in (disclosure.entry, listed_entry) if part)
+
+
+def _names(program: Any, attr: str) -> frozenset[str]:
+    return frozenset(getattr(program, attr, ()) or ())
+
+
+def _defer_names(program: Any, owner: str, names: Iterable[str]) -> list[str]:
+    """Put ``names``, tools of the deferred server ``owner`` the program has, behind
+    ``search_tools``; returns those placed. A code-only tool, a tool ``tools.never_defer``
+    names, or one this session loaded before stays where it is."""
+    from clio_agent.gact.mcp_app_tools import APP_TOOL_PREFIX  # noqa: PLC0415
+
+    catalog: ToolCatalog | None = getattr(program, "_clio_deferred_catalog", None)
+    tools: Mapping[str, Any] = getattr(program, "tools", {}) or {}
+    if catalog is None:
+        return []
+    keep = _names(program, "_clio_code_only") | _names(program, "_clio_loaded_listed")
+    never, never_prefixes = never_defer()
+    placed: list[str] = []
+    for name in names:
+        if name in catalog or name in keep or name in never or name not in tools:
+            continue
+        if name.startswith(never_prefixes) or name.startswith(APP_TOOL_PREFIX):
+            continue
+        catalog.add(CatalogEntry(name, owner, *_schema(tools[name])))
+        placed.append(name)
+    if placed:
+        object.__setattr__(
+            program, "_clio_unlisted", _names(program, "_clio_unlisted") | frozenset(placed)
+        )
+    return placed
+
+
+#: Where a server's tools are in a running turn (:func:`place_server`).
+LISTED = "listed"
+FOUND_WITH_SEARCH = "search_tools"
+#: Traced when an MCP server new to a running turn is placed.
+TOOLS_SERVER_PLACED = "tools_joined_server_placed"
+
+
+def _decide(
+    program: Any, server: str, tools: Mapping[str, Any], row: Mapping[str, Any] | None
+) -> str:
+    """Record where ``server``'s tools go in the running program; see :func:`place_server`."""
+    from clio_agent.runtime import trace  # noqa: PLC0415
+
+    if server in _names(program, "_clio_deferred_servers"):
+        return FOUND_WITH_SEARCH
+    if server in _names(program, "_clio_listed_servers"):
+        return LISTED
+    rows = dict(getattr(program, "_clio_server_rows", None) or {})
+    rows.setdefault(server, dict(row or {}))
+    object.__setattr__(program, "_clio_server_rows", rows)
+    owners = _names(program, "_clio_owner_servers") | {server}
+    object.__setattr__(program, "_clio_owner_servers", owners)
+    if not tools:  # placed when its tools arrive (sync_deferred_catalog)
+        return LISTED
+    recorded = getattr(program, "_clio_defer_threshold", None)
+    threshold = int(recorded) if recorded is not None else _threshold(0)
+    reason = "rule"
+    deferred = server_deferred(rows[server], tools, tools, threshold)
+    if deferred and not deferral_enabled():
+        deferred, reason = False, TOOLS_DEFERRAL_OFF
+    if deferred and SEARCH_TOOLS not in (getattr(program, "tools", {}) or {}):
+        deferred, reason = False, TOOLS_DEFERRAL_UNAVAILABLE
+    placement = FOUND_WITH_SEARCH if deferred else LISTED
+    trace.event(
+        "TOOLS",
+        "%s server=%s placement=%s tools=%d threshold=%d declared=%s reason=%s",
+        TOOLS_SERVER_PLACED,
+        server,
+        placement,
+        len(tools),
+        threshold,
+        rows[server].get("defer"),
+        reason,
+    )
+    if not deferred:
+        object.__setattr__(
+            program, "_clio_listed_servers", _names(program, "_clio_listed_servers") | {server}
+        )
+        return LISTED
+    object.__setattr__(
+        program, "_clio_deferred_servers", _names(program, "_clio_deferred_servers") | {server}
+    )
+    if getattr(program, "_clio_deferred_catalog", None) is None:
+        object.__setattr__(
+            program, "_clio_deferred_catalog", ToolCatalog(owner_text=instructions_for)
+        )
+    # Its tools are behind search_tools now, so the loader is listed even when nothing
+    # was deferred before.
+    object.__setattr__(
+        program, "_clio_unlisted", _names(program, "_clio_unlisted") - {SEARCH_TOOLS}
+    )
+    return FOUND_WITH_SEARCH
+
+
+def place_server(
+    program: Any, server: str, tools: Mapping[str, Any], row: Mapping[str, Any] | None = None
+) -> str:
+    """Where the tools of an MCP server that joins the running turn go: :data:`LISTED`, or
+    :data:`FOUND_WITH_SEARCH` (deferred: callable once ``search_tools`` loads them).
+
+    The decision :func:`plan_disclosure` makes at prompt build (:func:`server_deferred`:
+    the server's ``defer`` declaration, ``row`` when the build had none, else its
+    schemas in ``tools`` against the build's threshold), made once per server and
+    recorded beside the build's own: a server the build placed keeps its place. Its
+    tools the program has are placed now; the rest when the turn's live refresh brings
+    them (:func:`sync_deferred_catalog`).
+    """
+    placement = _decide(program, server, tools, row)
+    if placement == FOUND_WITH_SEARCH:
+        _defer_names(program, server, tools)
+    return placement
+
+
+def running_placement(server: str) -> str:
+    """Where the running turn has ``server``'s tools (:func:`place_server`)."""
+    from clio_agent.gact.agents.clio_react import active_loop  # noqa: PLC0415
+
+    program = getattr(active_loop(), "agent", None)
+    deferred = server in _names(program, "_clio_deferred_servers")
+    return FOUND_WITH_SEARCH if deferred else LISTED
 
 
 def sync_deferred_catalog(program: Any) -> list[str]:
@@ -367,7 +520,9 @@ def sync_deferred_catalog(program: Any) -> list[str]:
     Only a tool new since the last disclosure or sync is placed: one the agent already
     had keeps its place, so a tool loaded with ``search_tools`` (listed once the prompt
     was rebuilt) is not deferred again when its server refreshes. A new tool that
-    ``tools.never_defer`` names, or that this session loaded before, stays listed.
+    ``tools.never_defer`` names, or that this session loaded before, stays listed. An
+    MCP server whose first tools arrive now (one that joined the running turn) is
+    placed first, by the build's rule (:func:`place_server`).
 
     A tool a deferred server removed leaves the catalog; the prompt entry keeps naming
     the server's tools as they were until the prompt is rebuilt, and a search says
@@ -377,33 +532,48 @@ def sync_deferred_catalog(program: Any) -> list[str]:
     from clio_agent.gact.mcp_app_tools import APP_TOOL_PREFIX, place_app_tools  # noqa: PLC0415
 
     app_added = place_app_tools(program)  # a view's tools follow its list (MA12)
-    deferred_servers = frozenset(getattr(program, "_clio_deferred_servers", ()) or ())
-    catalog: ToolCatalog | None = getattr(program, "_clio_deferred_catalog", None)
-    if not deferred_servers or catalog is None:
-        return app_added
     tools: Mapping[str, Any] = getattr(program, "tools", {}) or {}
-    servers = deferred_servers | frozenset(getattr(program, "_clio_owner_servers", ()) or ())
     known: frozenset[str] | None = getattr(program, "_clio_disclosed_tools", None)
-    loaded = frozenset(getattr(program, "_clio_loaded_listed", frozenset()) or ())
-    code_only: frozenset[str] = getattr(program, "_clio_code_only", frozenset()) or frozenset()
-    never, never_prefixes = never_defer()
-    added = []
-    for name, tool in tools.items():
-        if name in catalog or name in code_only or (known is not None and name in known):
+    rows: Mapping[str, Any] = getattr(program, "_clio_server_rows", None) or {}
+    servers = (
+        _names(program, "_clio_owner_servers")
+        | _names(program, "_clio_deferred_servers")
+        | frozenset(rows)
+    )
+    by_owner: dict[str, list[str]] = {}
+    for name in tools:
+        if (known is not None and name in known) or name.startswith(APP_TOOL_PREFIX):
             continue
-        if name.startswith(APP_TOOL_PREFIX):
-            continue
-        if name in loaded or name in never or name.startswith(never_prefixes):
-            continue
-        owner = owning_server(name, servers)
-        if owner in deferred_servers:
-            catalog.add(CatalogEntry(name, owner, *_schema(tool)))
-            added.append(name)
-    for name in [n for n in catalog.names() if n not in tools]:
-        catalog.remove(name)
+        if owner := owning_server(name, servers):
+            by_owner.setdefault(owner, []).append(name)
+    added: list[str] = []
+    for owner, names in by_owner.items():
+        if owner in rows:
+            _decide(program, owner, {name: tools[name] for name in names}, None)
+        if owner in _names(program, "_clio_deferred_servers"):
+            added += _defer_names(program, owner, names)
+    catalog: ToolCatalog | None = getattr(program, "_clio_deferred_catalog", None)
+    if catalog is not None:
+        for name in [n for n in catalog.names() if n not in tools]:
+            catalog.remove(name)
     if known is not None:
         object.__setattr__(program, "_clio_disclosed_tools", frozenset(tools))
-    if added:
-        unlisted = frozenset(getattr(program, "_clio_unlisted", frozenset()))
-        object.__setattr__(program, "_clio_unlisted", unlisted | set(added))
     return [*app_added, *added]
+
+
+def placement_sentence(tools: Sequence[str], deferred: Iterable[str] = ()) -> str:
+    """Where joined ``tools`` are, for an offer's result: listed, or (those in
+    ``deferred``) found with search_tools."""
+    deferred = frozenset(deferred)
+    listed = [name for name in tools if name not in deferred]
+    found = [name for name in tools if name in deferred]
+    parts = []
+    if listed:
+        parts.append(f"its {len(listed)} tools are in your tool list from your next step")
+    if found:
+        parts.append(
+            f"its {len(found)} tools are not in your tool list: load the ones you need with "
+            "search_tools from your next step, by exact names (`select:name_a,name_b`) or "
+            "keywords, then call them"
+        )
+    return "; ".join(parts)

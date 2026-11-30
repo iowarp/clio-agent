@@ -441,6 +441,11 @@ def _joined(
     when it ran, the plugin's own tools are in this turn, not the next message.
     """
 
+    from clio_agent.gact.agents.deferred_tools import (  # noqa: PLC0415
+        FOUND_WITH_SEARCH,
+        placement_sentence,
+        running_placement,
+    )
     from clio_agent.gact.agents.resolution import session_resolution  # noqa: PLC0415
     from clio_agent.gact.connector_offer import join_running_turn  # noqa: PLC0415
 
@@ -450,10 +455,13 @@ def _joined(
         if row.get("plugin") == record.id
     )
     tools: list[str] = []
+    found: set[str] = set()  # behind search_tools (deferred_tools.place_server)
     reasons: list[str] = []
     for namespace in servers:
         joined, reason = join_running_turn(app, namespace, plugin_server=True)
         tools += joined
+        if running_placement(namespace) == FOUND_WITH_SEARCH:
+            found.update(joined)
         if reason:
             reasons.append(reason)
     skills = [{"id": skill.id, "description": skill.description} for skill in record.skills]
@@ -470,8 +478,9 @@ def _joined(
             f"{', '.join(skill['id'] for skill in skills)}"
         )
     joined_turn = bool(turn and (turn.get("joined") or turn.get("pending")))
-    if tools and not joined_turn:  # else the join's own sentence says where they are
-        parts.append(f"its {len(tools)} tools are in your tool list from your next step")
+    new = [name for name in tools if name not in set((turn or {}).get("joined") or ())]
+    if new:  # the server tools the turn's own join did not bring, and where they are
+        parts.append(placement_sentence(new, found))
     if reasons:
         parts.append(f"its servers could not join this turn ({', '.join(reasons)})")
     if later and not joined_turn:
@@ -498,6 +507,9 @@ def _joined(
         result["tools"] = sorted({*result["tools"], *(turn.get("joined") or ())})
         if said := joined_message(turn):
             result["message"] += " " + said
+        found.update(turn.get("deferred") or ())
+    if found:
+        result["tools_found_with_search"] = sorted(found)
     return result
 
 
