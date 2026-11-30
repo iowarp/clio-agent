@@ -445,6 +445,7 @@ def _joined(
         FOUND_WITH_SEARCH,
         placement_sentence,
         running_placement,
+        with_joined_entry,
     )
     from clio_agent.gact.agents.resolution import session_resolution  # noqa: PLC0415
     from clio_agent.gact.connector_offer import join_running_turn  # noqa: PLC0415
@@ -508,6 +509,9 @@ def _joined(
         if said := joined_message(turn):
             result["message"] += " " + said
         found.update(turn.get("deferred") or ())
+    # The server tools the turn's own join did not bring: their deferred servers
+    # (the turn's own are in joined_message).
+    result["message"] = with_joined_entry(result["message"], [n for n in new if n in found])
     if found:
         result["tools_found_with_search"] = sorted(found)
     return result

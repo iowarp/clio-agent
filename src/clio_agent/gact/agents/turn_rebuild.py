@@ -218,7 +218,10 @@ def refresh_running_tools(loop: Any) -> None:
 
 
 def joined_message(turn: dict[str, Any]) -> str:
-    """The sentence the offer's result adds about the join (``""`` when it did not run)."""
+    """The sentence the offer's result adds about the join (``""`` when it did not run);
+    a deferred server's tools are followed by what the prompt build says of it."""
+    from clio_agent.gact.agents.deferred_tools import with_joined_entry  # noqa: PLC0415
+
     mode = turn.get("apply")
     if turn.get("pending") == "compact_before_next_step":
         return "The conversation is compacted before your next step; then its tools join this turn."
@@ -244,4 +247,5 @@ def joined_message(turn: dict[str, Any]) -> str:
             "load the ones you need with search_tools from your next step, then call them."
         )
     intro = turn.get("introductions") or ""
-    return "\n".join([" ".join(texts), intro]) if intro else " ".join(texts)
+    said = "\n".join([" ".join(texts), intro]) if intro else " ".join(texts)
+    return with_joined_entry(said, found)

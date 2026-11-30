@@ -52,13 +52,16 @@ __all__ = [
     "TOOLS_SERVER_PLACED",
     "Disclosure",
     "apply_disclosure",
+    "joined_entry",
     "never_defer",
     "place_server",
     "placement_sentence",
+    "plugin_descriptions",
     "plan_disclosure",
     "running_placement",
     "server_deferred",
     "sync_deferred_catalog",
+    "with_joined_entry",
 ]
 
 SEARCH_TOOLS = "search_tools"
@@ -241,14 +244,10 @@ def plan_disclosure(
         ),
         owner_text=instructions_for,
     )
-    plugin_text = {
-        str(row.get("id") or ""): str(row.get("description") or "")
-        for row in getattr(resolution, "plugins", []) or []
-    }
     return Disclosure(
         frozenset(deferred),
         catalog,
-        _entry(catalog, servers, plugin_text),
+        _entry(catalog, servers, plugin_descriptions(resolution)),
         frozenset(deferred_servers),
     )
 
@@ -284,16 +283,36 @@ def _entry(
         "",
     ]
     for owner, entries in catalog.by_owner().items():
-        server = servers.get(owner) or {}
-        # The plugin's description of the server, else its plugin's description; what
-        # the server says about itself when it connects (MCP instructions) follows.
-        about = str(server.get("description") or "") or plugin_text.get(
-            str(server.get("plugin") or owner), ""
-        )
-        lines.append(f"- {owner}: {about}".rstrip(": ") if about else f"- {owner}")
-        lines.append("  " + ", ".join(entry.name for entry in entries))
-        lines += _instructions_lines(owner, deferred=True)
+        lines += _server_lines(owner, [entry.name for entry in entries], servers, plugin_text)
     return "\n".join(lines)
+
+
+def _server_lines(
+    owner: str,
+    names: Sequence[str],
+    servers: Mapping[str, Mapping[str, Any]],
+    plugin_text: Mapping[str, str],
+) -> list[str]:
+    """One deferred server in "Tools you load when needed": its name and description,
+    every tool name, then what it says about itself. Also what an offer's result says
+    of a deferred server that joined the running turn (:func:`joined_entry`)."""
+    server = servers.get(owner) or {}
+    # The plugin's description of the server, else its plugin's description; what
+    # the server says about itself when it connects (MCP instructions) follows.
+    about = str(server.get("description") or "") or plugin_text.get(
+        str(server.get("plugin") or owner), ""
+    )
+    lines = [f"- {owner}: {about}".rstrip(": ") if about else f"- {owner}"]
+    lines.append("  " + ", ".join(names))
+    return lines + _instructions_lines(owner, deferred=True)
+
+
+def plugin_descriptions(resolution: Any) -> dict[str, str]:
+    """Each plugin's description by id, from a session's resolution (or ``None``)."""
+    return {
+        str(row.get("id") or ""): str(row.get("description") or "")
+        for row in getattr(resolution, "plugins", []) or []
+    }
 
 
 def _listed_entry(
@@ -379,6 +398,7 @@ def apply_disclosure(
 
     object.__setattr__(program, "_clio_defer_threshold", _threshold(context_tokens))
     object.__setattr__(program, "_clio_server_rows", dict(agent_servers))
+    object.__setattr__(program, "_clio_plugin_text", plugin_descriptions(resolution))
     owners = {owning_server(name, agent_servers) for name in offered} - {""}
     object.__setattr__(
         program, "_clio_listed_servers", frozenset(owners - disclosure.deferred_servers)
@@ -485,7 +505,11 @@ def _decide(
 
 
 def place_server(
-    program: Any, server: str, tools: Mapping[str, Any], row: Mapping[str, Any] | None = None
+    program: Any,
+    server: str,
+    tools: Mapping[str, Any],
+    row: Mapping[str, Any] | None = None,
+    plugin_text: Mapping[str, str] | None = None,
 ) -> str:
     """Where the tools of an MCP server that joins the running turn go: :data:`LISTED`, or
     :data:`FOUND_WITH_SEARCH` (deferred: callable once ``search_tools`` loads them).
@@ -495,12 +519,43 @@ def place_server(
     schemas in ``tools`` against the build's threshold), made once per server and
     recorded beside the build's own: a server the build placed keeps its place. Its
     tools the program has are placed now; the rest when the turn's live refresh brings
-    them (:func:`sync_deferred_catalog`).
+    them (:func:`sync_deferred_catalog`). ``plugin_text`` (plugin id: description)
+    describes a server whose row has no description (:func:`joined_entry`).
     """
+    if plugin_text:
+        known = dict(getattr(program, "_clio_plugin_text", None) or {})
+        object.__setattr__(program, "_clio_plugin_text", {**plugin_text, **known})
     placement = _decide(program, server, tools, row)
     if placement == FOUND_WITH_SEARCH:
         _defer_names(program, server, tools)
     return placement
+
+
+def joined_entry(names: Iterable[str]) -> str:
+    """What "Tools you load when needed" says (:func:`_server_lines`) of the deferred
+    servers whose tools ``names`` joined the running turn; ``""`` when none is deferred.
+
+    For the offer's result only: the system prompt is not rebuilt for a join, so this
+    text is how the model learns each server, its description, every tool name and
+    what the server says about itself.
+    """
+    from clio_agent.gact.agents.clio_react import active_loop  # noqa: PLC0415
+    from clio_agent.gact.code_mode.stubs import owning_server  # noqa: PLC0415
+
+    program = getattr(active_loop(), "agent", None)
+    deferred = _names(program, "_clio_deferred_servers")
+    # By server, not by the catalog: a join's tools reach the catalog with the turn's
+    # live refresh, which may come after the offer's result is written.
+    by_owner: dict[str, list[str]] = {}
+    for name in sorted(frozenset(names)):
+        if owner := owning_server(name, deferred):
+            by_owner.setdefault(owner, []).append(name)
+    rows: Mapping[str, Mapping[str, Any]] = getattr(program, "_clio_server_rows", None) or {}
+    text: Mapping[str, str] = getattr(program, "_clio_plugin_text", None) or {}
+    lines: list[str] = []
+    for owner in sorted(by_owner):
+        lines += _server_lines(owner, by_owner[owner], rows, text)
+    return "\n".join(lines)
 
 
 def running_placement(server: str) -> str:
@@ -563,7 +618,8 @@ def sync_deferred_catalog(program: Any) -> list[str]:
 
 def placement_sentence(tools: Sequence[str], deferred: Iterable[str] = ()) -> str:
     """Where joined ``tools`` are, for an offer's result: listed, or (those in
-    ``deferred``) found with search_tools."""
+    ``deferred``) found with search_tools; :func:`with_joined_entry` then names the
+    deferred ones' servers."""
     deferred = frozenset(deferred)
     listed = [name for name in tools if name not in deferred]
     found = [name for name in tools if name in deferred]
@@ -577,3 +633,10 @@ def placement_sentence(tools: Sequence[str], deferred: Iterable[str] = ()) -> st
             "keywords, then call them"
         )
     return "; ".join(parts)
+
+
+def with_joined_entry(message: str, deferred: Iterable[str]) -> str:
+    """``message`` (an offer's result), then :func:`joined_entry` for the ``deferred``
+    tools that joined the running turn, after a blank line; unchanged when none did."""
+    entry = joined_entry(deferred)
+    return f"{message}\n\n{entry}" if entry else message

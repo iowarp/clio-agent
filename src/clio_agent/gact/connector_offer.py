@@ -394,20 +394,25 @@ def _place(app: Any, sid: str, program: Any, namespace: str, executor: Any) -> s
     """Where the joined namespace's tools go: the prompt build's rule, measured on the
     tools as the agent will take them (:func:`.agents.deferred_tools.place_server`)."""
     from clio_agent.gact.agents.clio_react import active_loop  # noqa: PLC0415
-    from clio_agent.gact.agents.deferred_tools import place_server  # noqa: PLC0415
+    from clio_agent.gact.agents.deferred_tools import (  # noqa: PLC0415
+        place_server,
+        plugin_descriptions,
+    )
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         SessionAgentUnavailable,
         session_resolution,
     )
 
     try:
-        row = session_resolution(app, sid).mcp_servers.get(namespace) or {}
+        resolution = session_resolution(app, sid)
     except (SessionAgentUnavailable, RuntimeError):
-        row = {}
+        resolution = None
+    row = (getattr(resolution, "mcp_servers", None) or {}).get(namespace) or {}
+    plugin_text = plugin_descriptions(resolution)
     prefix = f"{namespace}_"
     every: list[Any] = list(getattr(executor, "to_dspy_tools", list)())
     tools = {str(t.name): t for t in every if str(t.name).startswith(prefix)}
-    placement = place_server(program, namespace, tools, row)
+    placement = place_server(program, namespace, tools, row, plugin_text)
     loop = active_loop()
     if loop is not None and loop.agent is program:
         loop.tools = loop._listed_tools()
@@ -432,6 +437,7 @@ def _turned_on(
         FOUND_WITH_SEARCH,
         placement_sentence,
         running_placement,
+        with_joined_entry,
     )
     from clio_agent.tools.mcp_server_instructions import instructions_for  # noqa: PLC0415
 
@@ -481,6 +487,8 @@ def _turned_on(
         )
     if text := instructions_for(found.id):
         result["instructions"] = text
+    if placement == FOUND_WITH_SEARCH:
+        result["message"] = with_joined_entry(result["message"], tools)
     return result
 
 
