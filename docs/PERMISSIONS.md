@@ -503,6 +503,16 @@ direct host loopback separately; on macOS Codex and on Landlock/floor tiers egre
 proxy-ENV cooperation only (`env-cooperative`, raw sockets bypass) — the per-edge
 label never claims enforcement the tier can't provide.
 
+A fenced child must not reach CLIO's own server, where it could answer its own
+permission requests. The chokepoint refuses those ports for proxied traffic. On the
+Landlock tier the kernel also refuses them to raw sockets when its Landlock ABI is 4
+or later (Linux 6.7): the ruleset allows TCP connect on every port except the ones
+this CLIO process listens on, less the chokepoint's own. The rule names ports, not
+hosts, so those port numbers are refused on remote hosts too, and building it adds
+roughly 90 ms to each fenced spawn. The sandbox state reports
+`details.clio_port_fence`: `kernel`, or `landlock_net_unsupported` on an older ABI,
+where raw sockets still reach the server.
+
 On Linux the Codex fence runs each child in its own network namespace whose only
 route out is Codex's managed proxy (`[features] network_proxy`, SOCKS and local
 binding off), and that proxy chains every connection to the child's CLIO chokepoint
