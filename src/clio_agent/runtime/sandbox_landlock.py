@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Sequence
 
+from clio_agent.runtime import landlock_exec
+
 logger = logging.getLogger(__name__)
 
 # Landlock syscall numbers (stable across x86_64/aarch64/arm — assigned together in 5.13).
@@ -38,6 +40,9 @@ _LANDLOCK_CREATE_RULESET_VERSION = 1
 #: Typed reasons this rung reports onto the ladder (no silent fallback).
 REASON_LANDLOCK_UNAVAILABLE = "landlock_unavailable"
 REASON_KERNEL_TOO_OLD = "kernel_too_old"
+#: The kernel's Landlock ABI is below 4, so a fenced child can still connect to CLIO's own
+#: server port: the rung fences writes only.
+REASON_NET_UNSUPPORTED = "landlock_net_unsupported"
 
 #: The Landlock ABI at which the REFER access right (cross-dir rename/link) appears (5.19).
 _ABI_REFER = 2
@@ -174,6 +179,7 @@ def landlock_shim_prefix(
     write_roots: Sequence[Path] | Sequence[str],
     *,
     python_exe: Optional[str] = None,
+    refuse_connect_ports: Sequence[int] = (),
 ) -> list[str]:
     """Compose the Landlock launcher-shim argv PREFIX (the ladder appends the real argv).
 
@@ -181,16 +187,42 @@ def landlock_shim_prefix(
     concatenates ``<command> <args...>`` after the ``--``. The shim
     (:mod:`clio_agent.runtime.landlock_exec`) applies the fs write-fence to the roots then
     ``execvp``s the real argv, so the fence lands on the child, not the clio server.
+    ``refuse_connect_ports`` leads as ``--refuse-connect=<ports>``: the shim refuses TCP
+    connect to them where the kernel can (ABI >= 4).
     """
     interpreter = python_exe or sys.executable
     prefix = [interpreter, "-m", "clio_agent.runtime.landlock_exec"]
+    if refuse_connect_ports:
+        listed = ",".join(str(port) for port in sorted(set(refuse_connect_ports)))
+        prefix.append(f"{landlock_exec.REFUSE_CONNECT_OPTION}{listed}")
     prefix.extend(str(Path(r)) for r in write_roots)
     prefix.append("--")
     return prefix
 
 
+def clio_server_ports() -> set[int]:
+    """The TCP ports a fenced child must not connect to: CLIO's own, but not its proxy's.
+
+    That is every port this process listens on, plus the API port it claimed (a spawn can
+    come before the server binds), less the chokepoint's listeners, which a child on this
+    rung reaches through ``HTTP(S)_PROXY``. Raises ``OSError`` when the listening sockets
+    cannot be read, so the spawn fails rather than running without the rule.
+    """
+    from clio_agent.runtime.net_chokepoint import chokepoint_listener_ports  # noqa: PLC0415
+    from clio_agent.runtime.net_targets import clio_listening_ports  # noqa: PLC0415
+    from clio_agent.server_port import claimed_port  # noqa: PLC0415
+
+    ports = clio_listening_ports()
+    claimed = claimed_port()
+    if claimed is not None:
+        ports.add(claimed)
+    return ports - chokepoint_listener_ports()
+
+
 __all__ = [
     "REASON_KERNEL_TOO_OLD",
+    "REASON_NET_UNSUPPORTED",
+    "clio_server_ports",
     "REASON_LANDLOCK_UNAVAILABLE",
     "LandlockProbe",
     "landlock_shim_prefix",
