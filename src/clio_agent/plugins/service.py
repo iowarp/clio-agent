@@ -1,4 +1,4 @@
-﻿"""One entry point for installed plugins, agents and session resolutions.
+"""One entry point for installed plugins, agents and session resolutions.
 
 The server, the ``clio-agent plugin`` CLI and the pytest fixture all resolve
 through :class:`PluginService`, so a plugin that passes ``plugin check``
