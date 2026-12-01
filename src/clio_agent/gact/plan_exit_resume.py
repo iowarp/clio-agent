@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -10,7 +9,7 @@ _CONSTRAINT_LIFT_HEADER = "[STATE TRANSITION OVERRIDE]"
 
 
 def approved_plan_resume_text(
-    decision: str, plan_file: str, approved_plan: Mapping[str, Any]
+    decision: str, plan_file: str, approved_plan: Mapping[str, Any], feedback: str = ""
 ) -> str:
     """Compose the context that makes an approved plan the task the model now carries out.
 
@@ -38,15 +37,21 @@ def approved_plan_resume_text(
         "rule the plan states for it; where the plan has none and the choice is the person's, "
         "ask it with ask_user."
     )
+    note = f"\n\nThe person added this with their approval: {feedback}" if feedback.strip() else ""
     content = str(approved_plan.get("content") or "")
+    status = str(approved_plan.get("content_status") or "")
+    partial = (
+        ""
+        if status == "complete"
+        else f"\n\nThe copy below is not the whole approved plan; read {plan_file} for all of it."
+    )
     safe_content = content.replace("</approved-plan>", "[closing tag removed]")
-    context_metadata = {key: value for key, value in approved_plan.items() if key != "content"}
     return (
         base
         + consent
         + stop
-        + "\n\nApproved plan context: "
-        + json.dumps(context_metadata, ensure_ascii=False, sort_keys=True, default=str)
+        + note
+        + partial
         + "\n<approved-plan>\n"
         + safe_content
         + "</approved-plan>"

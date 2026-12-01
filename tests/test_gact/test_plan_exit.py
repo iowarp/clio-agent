@@ -113,6 +113,35 @@ def test_plan_exit_rejects_bad_recommended_mode(tmp_path: Path) -> None:
         _call_plan_exit(app, sess.id, summary="ok", recommendedMode="whatever")
 
 
+def test_plan_exit_waits_for_an_unanswered_ask_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ask_user returns at once, so a plan handed back before the answer would lack it.
+    SABOTAGE: drop the open-question check and the first plan_exit is accepted."""
+    app = _make_app(tmp_path)
+    monkeypatch.setattr("clio_agent.gact.plan_mode.observer_call_id", lambda: "call_plan_exit")
+    with TestClient(app) as client:
+        sess = _plan_session(app, tmp_path)
+        record_assignment_fixture(app, sess.id)
+        assignment = app.state.task_history.latest_assignment(sess.id)
+        assert assignment is not None
+        question = app.state.questions.create(
+            assignment.owner.model_copy(update={"parent_handle": assignment.handle}),
+            QuestionDefinition(prompt="Which venue?"),
+            invocation_id="ask-venue",
+        )
+        with pytest.raises(PlanExitError, match="has not answered") as exc:
+            _call_plan_exit(app, sess.id, summary="ship it")
+        assert question.handle in str(exc.value)
+        assert not app.state.sessions.get(sess.id).metadata.get("pending_plan_exit")
+        reply = client.post(
+            f"/v1/sessions/{sess.id}/questions/{question.handle}/answer",
+            json={"answer": "the hall"},
+        )
+        assert reply.status_code == 200, reply.text
+        assert "handed back to the user" in _call_plan_exit(app, sess.id, summary="ship it")
+
+
 def test_plan_exit_success_records_pending_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -292,6 +321,18 @@ def test_approval_decision_commits_posture_and_exact_resume_input(
     assert world.resume_items() == items
     history = world.app.state.task_history
     assert len(history.task_handles(kind="Question", session_id=world.sid)) == 1
+
+
+def test_a_note_typed_with_the_approval_reaches_the_agent(approval_world: ApprovalWorld) -> None:
+    """The approval card takes a note; the resume carries it, and no raw metadata JSON.
+    SABOTAGE: drop ``feedback`` from the approved resume and the note is lost."""
+    world = approval_world
+    answer(world, ["ask"], "keep the old venue as a backup")
+    (item,) = world.resume_items()
+    text = world.app.state.task_history.read_content(item.content)["text"]
+    assert "The person added this with their approval: keep the old venue as a backup" in text
+    assert "Approved plan context" not in text and "artifact_ref" not in text
+    assert "not the whole approved plan" not in text
 
 
 def test_approval_reuses_the_reviewed_immutable_plan_artifact(

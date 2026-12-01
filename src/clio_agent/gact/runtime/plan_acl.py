@@ -51,6 +51,7 @@ _TASK_CONTROLS: tuple[str, ...] = (
     "observe_tasks",
     "send_agent_message",
     "spawn_agent_task",
+    "spawn_agents_parallel",
     "spawn_skill_task",
     "pause_agent",
     "resume_agent",

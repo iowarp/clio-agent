@@ -1149,8 +1149,8 @@ def test_permission_gate_deny_message_surfaces_to_model():
 
     fake_client = FakeClient()
     plan_message = (
-        "You are in Plan Mode: read-only except the plan file at /repo/.clio/plans/*.md. "
-        "This tool (fake_echo) would modify the system, so it is blocked."
+        "You are in Plan Mode: until the plan is approved, the project, the deliverables "
+        "and outside systems stay unchanged, so this tool (fake_echo) is blocked."
     )
 
     def gate(_name: str, _args: Mapping[str, Any]) -> str:

@@ -205,7 +205,7 @@ def test_write_todos_forbidden_in_plan_mode(tmp_path: Path) -> None:
     with pytest.raises(TodoError) as exc:
         _run(app, sid, lambda: tool.func(todos=[{"content": "a", "status": "pending"}]))
     assert exc.value.reason == "plan_mode_forbidden"
-    assert "not allowed in Plan mode" in str(exc.value)
+    assert "not available in plan mode" in str(exc.value)
     # Nothing was recorded.
     assert recorded_todos(app.state.sessions.get(sid)) == []
 

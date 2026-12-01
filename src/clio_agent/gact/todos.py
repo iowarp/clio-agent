@@ -174,8 +174,8 @@ def _write_todos(app: "FastAPI", sid: str, session: Any, todos: Any) -> str:
     mode = str(getattr(session, "mode", "") or "edit")
     if mode == "plan":
         raise TodoError(
-            "TODO/checklist tool is not allowed in Plan mode — plan mode is for authoring the "
-            "plan file, not a task checklist. Write your plan to the plan file instead.",
+            "write_todos is not available in plan mode: the plan's work stages go in the plan, "
+            "written with plan_update, and become todos after the person approves it.",
             reason="plan_mode_forbidden",
         )
     normalized = _normalize_todos(todos)

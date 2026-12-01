@@ -5,7 +5,7 @@ The ``plan_workflow`` / ``plan_small`` enter_mode variants (skill_effects.py) re
 the variants changed nothing about planning. These tests pin the consumption contract:
 
   - ``plan_workflow`` shapes the FULL reminder into a workflow-grade scaffold (explicit
-    numbered steps + per-step verification + a Risks & Dependencies section);
+    numbered stages + per-stage checks + a closing risks paragraph);
   - ``plan_small`` shapes it into the lightweight scaffold (short plan, minimal structure)
     with sparser full-reminder cadence;
   - NO tag reproduces the pre-P1.6 reminder BYTE-FOR-BYTE (the regression lock);
@@ -46,61 +46,118 @@ _USER_TEXT = "investigate the failing test"
 _PLAN = "/tmp/plans/x.md"
 
 _GOLDEN_FULL_CREATE = (
-    "## Plan Mode active — read-only except the plan file\n\n"
-    "You are in plan mode. Investigate freely; nothing else changes until the plan is "
-    "approved, so every write, edit and file-mutating tool is blocked except plan_update.\n"
-    "- No plan file exists yet. Write your plan with plan_update(content=...); it is saved "
-    "at /tmp/plans/x.md, the only writable path in plan mode.\n"
-    "- Fit the plan to the task. A small change needs only Changes and Verification. Larger or "
-    "open-ended work: Objective (the question, what a complete answer contains, what counts "
-    "as done); Approach; Issues, the questions and pieces of work the plan leaves to do, one "
-    "per line, with the handles of any children working on them; after approval they become "
-    "todos (write_todos), where their progress is tracked, not in the plan; Findings, each a "
-    "claim with its references (call: refs, paths and lines, handles), a corrected finding "
-    "marked superseded rather than deleted; checking your claims as the last issue.\n"
-    "- The plan file holds your plan, not the deliverable the person asked for: it says how "
-    "the requested result will be made and checked after approval. The deliverable's names "
-    "and places come from the person's request; the plan file's path is CLIO's own.\n"
-    "- Keep what you know apart from what you still must find out: findings carry their "
-    "references, and what is unknown stays an open issue until you look it up.\n"
-    "- If a plan already exists, judge whether it still fits this task before editing it; "
-    "a new task gets a fresh plan.\n"
-    "- Show the plan to the person in your reply as well; they read your reply, not the file.\n"
-    "- Ending the turn: when the plan is complete, call plan_exit to hand the saved plan back "
-    "for approval and end your turn there. Nothing is carried out in plan mode; the work "
-    "starts after approval."
+    "## Plan Mode active — nothing changes until the plan is approved\n"
+    "\n"
+    "You are in plan mode. Until the person approves the plan, the project, the "
+    "deliverables and outside systems (jobs, installs, remote state) stay as they are, "
+    "so tools that write or change them are refused and plan_update is the one write. "
+    "Everything that finds things out stays open: reading and searching, the web and "
+    "literature, run_code in its scratch folder (to compute, parse or try something "
+    "out), child agents, and ask_user. They are how a plan's unknowns get settled before "
+    "approval rather than after.\n"
+    "- No plan file exists yet. Write your plan with plan_update(content=...) as soon as "
+    "you have something to record, even just the objective and what you are checking; it "
+    "is saved at /tmp/plans/x.md, the only writable path in plan mode.\n"
+    "- Fit the plan to the task, part by part: a part with nothing to say is left out, "
+    "and a one-line fix may need a line per part, while a multi-stage run spells out "
+    "every stage. Objective: what is asked, what a complete result contains, what counts "
+    "as done, and what is left out. Findings: what investigation established, each a "
+    "claim with its reference (a path and line, a source, a call, a child's handle), "
+    "including what already exists that the work can reuse. Decisions and assumptions: "
+    "what the person decided, and what you assumed, with the default taken and what "
+    "changes if it is wrong. Approach: the way chosen, the alternatives weighed and why "
+    "this one. Work: the stages in the order they run, each one item you could track and "
+    "check on its own, saying what it changes or produces and where, which stages it "
+    "needs first (or that it can run beside others), and how its result is checked; a "
+    "stage whose measurement decides a later choice (a test run, a pilot, a trial query, "
+    "a render) states the rule for choosing. After approval the stages are what the "
+    "todos (write_todos) track, and their progress lives there, not in the plan. Risks: "
+    "what can go wrong while carrying it out (a step that fails, runs long, costs more "
+    "than expected or is hard to undo), how you would notice, and what you would do.\n"
+    "- The plan file holds your plan, not the deliverable the person asked for: it says "
+    "how the requested result will be made and checked after approval. The deliverable's "
+    "names and places come from the person's request; the plan file's path is CLIO's own.\n"
+    "- Write the plan file early and keep it current as you learn: it is your working "
+    "memory, it survives compaction, and the person can follow it while you investigate.\n"
+    "- An unknown is working state. Before approval each one ends as a finding with its "
+    "reference, an answer from the person, an assumption with the default you took and "
+    "what changes if it is wrong, or a stage of the work whose measurement decides a "
+    "later choice, with the rule for choosing. A question the person must answer goes to "
+    "them with ask_user; one that a lookup, a calculation or a source can answer is "
+    "yours to answer.\n"
+    "- A plan is complete when someone with none of your context could carry it out "
+    "without guessing: each piece of work says what it changes or produces and where, "
+    "what it needs first, and how its result is checked. Before handing it back, read it "
+    "as that person would; every place they would have to guess is still open.\n"
+    "- If a plan already exists, judge whether it still fits this task before editing "
+    "it; a new task gets a fresh plan.\n"
+    "- Show the plan to the person in your reply as well; they read your reply, not the "
+    "file.\n"
+    "- Asking and handing back: planning can take several turns. A question for the "
+    "person goes to them with ask_user, never only in your reply, and plan_exit waits "
+    "until those answers are in; plan_exit hands the saved plan back for approval once "
+    "it is complete."
 )
 
 _GOLDEN_FULL_EDIT = (
-    "## Plan Mode active — read-only except the plan file\n\n"
-    "You are in plan mode. Investigate freely; nothing else changes until the plan is "
-    "approved, so every write, edit and file-mutating tool is blocked except plan_update.\n"
+    "## Plan Mode active — nothing changes until the plan is approved\n"
+    "\n"
+    "You are in plan mode. Until the person approves the plan, the project, the "
+    "deliverables and outside systems (jobs, installs, remote state) stay as they are, "
+    "so tools that write or change them are refused and plan_update is the one write. "
+    "Everything that finds things out stays open: reading and searching, the web and "
+    "literature, run_code in its scratch folder (to compute, parse or try something "
+    "out), child agents, and ask_user. They are how a plan's unknowns get settled before "
+    "approval rather than after.\n"
     "- A plan file already exists at /tmp/plans/x.md. Update it with plan_update as you "
     "learn (old and new replace one passage).\n"
-    "- Fit the plan to the task. A small change needs only Changes and Verification. Larger or "
-    "open-ended work: Objective (the question, what a complete answer contains, what counts "
-    "as done); Approach; Issues, the questions and pieces of work the plan leaves to do, one "
-    "per line, with the handles of any children working on them; after approval they become "
-    "todos (write_todos), where their progress is tracked, not in the plan; Findings, each a "
-    "claim with its references (call: refs, paths and lines, handles), a corrected finding "
-    "marked superseded rather than deleted; checking your claims as the last issue.\n"
-    "- The plan file holds your plan, not the deliverable the person asked for: it says how "
-    "the requested result will be made and checked after approval. The deliverable's names "
-    "and places come from the person's request; the plan file's path is CLIO's own.\n"
-    "- Keep what you know apart from what you still must find out: findings carry their "
-    "references, and what is unknown stays an open issue until you look it up.\n"
-    "- If a plan already exists, judge whether it still fits this task before editing it; "
-    "a new task gets a fresh plan.\n"
-    "- Show the plan to the person in your reply as well; they read your reply, not the file.\n"
-    "- Ending the turn: when the plan is complete, call plan_exit to hand the saved plan back "
-    "for approval and end your turn there. Nothing is carried out in plan mode; the work "
-    "starts after approval."
+    "- Fit the plan to the task, part by part: a part with nothing to say is left out, "
+    "and a one-line fix may need a line per part, while a multi-stage run spells out "
+    "every stage. Objective: what is asked, what a complete result contains, what counts "
+    "as done, and what is left out. Findings: what investigation established, each a "
+    "claim with its reference (a path and line, a source, a call, a child's handle), "
+    "including what already exists that the work can reuse. Decisions and assumptions: "
+    "what the person decided, and what you assumed, with the default taken and what "
+    "changes if it is wrong. Approach: the way chosen, the alternatives weighed and why "
+    "this one. Work: the stages in the order they run, each one item you could track and "
+    "check on its own, saying what it changes or produces and where, which stages it "
+    "needs first (or that it can run beside others), and how its result is checked; a "
+    "stage whose measurement decides a later choice (a test run, a pilot, a trial query, "
+    "a render) states the rule for choosing. After approval the stages are what the "
+    "todos (write_todos) track, and their progress lives there, not in the plan. Risks: "
+    "what can go wrong while carrying it out (a step that fails, runs long, costs more "
+    "than expected or is hard to undo), how you would notice, and what you would do.\n"
+    "- The plan file holds your plan, not the deliverable the person asked for: it says "
+    "how the requested result will be made and checked after approval. The deliverable's "
+    "names and places come from the person's request; the plan file's path is CLIO's own.\n"
+    "- Write the plan file early and keep it current as you learn: it is your working "
+    "memory, it survives compaction, and the person can follow it while you investigate.\n"
+    "- An unknown is working state. Before approval each one ends as a finding with its "
+    "reference, an answer from the person, an assumption with the default you took and "
+    "what changes if it is wrong, or a stage of the work whose measurement decides a "
+    "later choice, with the rule for choosing. A question the person must answer goes to "
+    "them with ask_user; one that a lookup, a calculation or a source can answer is "
+    "yours to answer.\n"
+    "- A plan is complete when someone with none of your context could carry it out "
+    "without guessing: each piece of work says what it changes or produces and where, "
+    "what it needs first, and how its result is checked. Before handing it back, read it "
+    "as that person would; every place they would have to guess is still open.\n"
+    "- If a plan already exists, judge whether it still fits this task before editing "
+    "it; a new task gets a fresh plan.\n"
+    "- Show the plan to the person in your reply as well; they read your reply, not the "
+    "file.\n"
+    "- Asking and handing back: planning can take several turns. A question for the "
+    "person goes to them with ask_user, never only in your reply, and plan_exit waits "
+    "until those answers are in; plan_exit hands the saved plan back for approval once "
+    "it is complete."
 )
 
 _GOLDEN_SPARSE = (
-    "## Plan Mode active — read-only except the plan file (/tmp/plans/x.md). Keep the plan "
-    "current with plan_update; end your turn to hand it back for approval with plan_exit rather than executing it "
-    "yourself."
+    "## Plan Mode active — nothing changes until the plan is approved (/tmp/plans/x.md). "
+    "Reading, the web, scratch run_code, child agents and ask_user stay open to settle "
+    "what the plan needs; keep the plan current with plan_update. Ask what the person "
+    "must decide with ask_user, and call plan_exit once the plan is complete and those "
+    "answers are in."
 )
 
 
@@ -136,19 +193,19 @@ def test_plan_workflow_full_reminder_is_workflow_scaffold(tmp_path: Path) -> Non
     out = plan_mode_reminder(app, sess.id, sess)
     # Numbered, per-step-verified workflow structure + an explicit risks/dependencies section.
     assert "numbered" in out.lower()
-    assert "Risks & Dependencies" in out
+    assert "End with the risks" in out
     # The generic default structure sentence is REPLACED by the workflow one.
-    assert "Fit the plan to the task. A small change" not in out
+    assert "Fit the plan to the task, part by part" not in out
     assert _USER_TEXT not in out  # the reminder is its own block, no user text glued on
 
 
 def test_plan_small_full_reminder_is_lightweight(tmp_path: Path) -> None:
     app, sess = _plan_session(tmp_path, variant=PLAN_VARIANT_SMALL)
     out = plan_mode_reminder(app, sess.id, sess)
-    assert "short and lightweight" in out
+    assert "Keep the plan short:" in out
     # No workflow scaffold and no heavy default structure sentence.
-    assert "Risks & Dependencies" not in out
-    assert "Fit the plan to the task. A small change" not in out
+    assert "End with the risks" not in out
+    assert "Fit the plan to the task, part by part" not in out
 
 
 def test_plan_small_full_reminder_cadence_is_sparser(tmp_path: Path) -> None:
@@ -163,8 +220,8 @@ def test_plan_small_full_reminder_cadence_is_sparser(tmp_path: Path) -> None:
 _BETWEEN_INTERVALS_DELTA = 15
 
 # Sentinels distinguishing the FULL contract from the SPARSE one-liner at the inject boundary.
-_FULL_ONLY = "Ending the turn:"
-_SPARSE_ONLY = "Keep the plan current with plan_update"
+_FULL_ONLY = "Asking and handing back:"
+_SPARSE_ONLY = "keep the plan current with plan_update"
 
 
 def _seed_reminder_window(app: Any, sid: str, *, delta: int) -> None:

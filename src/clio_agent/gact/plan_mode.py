@@ -349,6 +349,27 @@ def plan_exit_default_option(session: Any) -> str:
     return mode if mode in _PLAN_EXIT_MODE_VALUES else "ask"
 
 
+def _unanswered_asks(app: "FastAPI", sid: str) -> list[str]:
+    """Handles of this session's ``ask_user`` questions still waiting for the person.
+
+    ``ask_user`` returns at once with a handle, so a plan handed back before the answer
+    arrives would be written without it.
+    """
+    history = app.state.task_history
+    tasks = (
+        history.task_snapshot(handle)
+        for handle in history.task_handles(kind="Question", session_id=sid, active_only=True)
+    )
+    return sorted(
+        task.handle
+        for task in tasks
+        if task is not None
+        and task.tool == "ask_user"
+        and task.raw_status == "pending"
+        and task.owner.session_id == sid
+    )
+
+
 def _record_plan_exit_request(
     app: "FastAPI",
     sid: str,
@@ -374,9 +395,14 @@ def _record_plan_exit_request(
     plan_file = recorded_plan_file(session) or str(_compute_plan_file_path(app, sid, session))
     if not (plan_file and Path(plan_file).exists()):
         raise PlanExitError(
-            f"cannot exit plan mode: no plan file exists at {plan_file}. Write your plan there "
-            "(a *.md under the plans dir — the sole writable path in plan mode) before calling "
-            "plan_exit."
+            f"cannot exit plan mode: no plan file exists at {plan_file}. Write the plan with "
+            "plan_update before calling plan_exit."
+        )
+    if waiting := _unanswered_asks(app, sid):
+        raise PlanExitError(
+            f"cannot exit plan mode yet: the person has not answered your question "
+            f"{', '.join(waiting)}. Wait for the answer with wait_tasks, use it in the plan, "
+            "then call plan_exit."
         )
     clean_summary = str(summary or "").strip()
     if not clean_summary:

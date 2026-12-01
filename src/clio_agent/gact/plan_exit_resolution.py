@@ -289,7 +289,7 @@ def _frozen_plan_resolution(app: Any, question: Any) -> dict[str, Any]:
     resume_text = (
         (feedback if composer and feedback else rejected_plan_resume_text(feedback, path))
         if decision == "reject"
-        else approved_plan_resume_text(decision, path, approved)
+        else approved_plan_resume_text(decision, path, approved, feedback)
         if decision != "exit_only"
         else None
     )

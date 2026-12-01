@@ -172,26 +172,6 @@ def test_no_stale_note_in_plan_mode_and_deleted_sessions_are_pruned(
     assert "sess_gone" not in app.state.plan_quiet_steps and sid in app.state.plan_quiet_steps
 
 
-@pytest.mark.parametrize(
-    ("plan", "unfinished", "marked"),
-    [
-        ("- [closed] a\n- [active] b\n1. [open] c\n", 2, 3),
-        ("- bisect: open\n- config (active)\n- d (closed: commit 4)\n", 2, 3),
-        ("- e: dropped — not needed\n* f: closed.\n- note: open questions remain\n", 0, 2),
-        ("- just a list\n- of items\n", 0, 0),
-    ],
-)
-def test_thread_states_in_the_forms_plans_are_written(
-    app_session: Any, plan: str, unfinished: int, marked: int
-) -> None:
-    """The repo's own plans wrote ``- bisect: open``; only ``- [open]`` was counted.
-    SABOTAGE: restore the bracket-only pattern and the second case counts 0."""
-    app, sid, _ = app_session
-    update_plan(app, sid, content=f"# Objective\nx\n\n{plan}")
-    result = update_plan(app, sid, status="done")
-    assert (result["unfinished_threads"], result["marked_threads"]) == (unfinished, marked)
-
-
 def test_a_done_plan_reports_unfinished_todos_not_missing_markers(active: Any) -> None:
     """Progress lives in the todos, so a plan without state markers is not nudged to add them."""
     app, sid = active
@@ -200,4 +180,4 @@ def test_a_done_plan_reports_unfinished_todos_not_missing_markers(active: Any) -
     reply = tool.func(status="done")
     assert "state marker" not in reply
     tool.func(content="# Objective\nx\n\n- [open] one\n")
-    assert "still marks 1 thread open or active" in tool.func(status="done")
+    assert "thread" not in tool.func(status="done")

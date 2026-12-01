@@ -25,7 +25,6 @@ it (the person's edit).
 from __future__ import annotations
 
 import hashlib
-import re
 from pathlib import Path
 from typing import Any
 
@@ -299,35 +298,7 @@ def update_plan(
         "old": old if change == "passage" else None,
         "new": new if change == "passage" else None,
         "chars": len(text),
-        # A fact for a plan closed as done: threads its own text still marks open or
-        # active (the states core.plan names). On L1P two of seven runs closed a plan
-        # this way, its finished work never recorded. The agent decides what to do.
-        **(_thread_counts(text) if next_status == "done" else _NO_COUNT),
     }
-
-
-_NO_COUNT = {"unfinished_threads": 0, "marked_threads": 0}
-_STATE = r"(open|active|closed|dropped)"
-#: A list item's state marker, in the forms plans are written in: ``- [open] x`` (the
-#: form ``core.plan`` and the plan structure name), ``- x: open``, ``- x (open)`` and
-#: ``- x (closed: why)``. A colon form needs the state word to end the phrase, so
-#: ``- note: open questions remain`` is not a marker.
-_MARKER = re.compile(
-    rf"(?i)\[{_STATE}\]|\({_STATE}\b[^)\n]*\)|:\s*{_STATE}\s*(?=$|[(\-\u2013\u2014,.;])"
-)
-_ITEM = re.compile(r"(?m)^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
-
-
-def _thread_counts(text: str) -> dict[str, int]:
-    """``unfinished_threads`` (marked open or active) and ``marked_threads`` (marked any
-    state) among the plan's list items; the first marker on a line is its state."""
-    states = []
-    for item in _ITEM.findall(text):
-        found = _MARKER.search(item)
-        if found:
-            states.append(next(group for group in found.groups() if group).lower())
-    unfinished = sum(1 for state in states if state in {"open", "active"})
-    return {"unfinished_threads": unfinished, "marked_threads": len(states)}
 
 
 def _unfinished_todos(app: Any, session_id: str) -> int:
@@ -413,11 +384,6 @@ def build_plan_update_tool() -> Any:
         reply = f"{what} ({result['status']}, {result['plan_file']})."
         if result["status"] == "done" and (left := _unfinished_todos(app, session_id)):
             reply += f" The todos still list {left} item{'s' if left != 1 else ''} not completed."
-        if result["unfinished_threads"]:
-            count = result["unfinished_threads"]
-            reply += (
-                f" The plan still marks {count} thread{'s' if count != 1 else ''} open or active."
-            )
         return reply
 
     return native_tool(
