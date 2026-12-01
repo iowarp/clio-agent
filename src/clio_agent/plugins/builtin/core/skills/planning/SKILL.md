@@ -102,7 +102,9 @@ weigh, such as cost, queue time or convergence; a question for the person goes t
 
 The recommended posture is about how the person wants to oversee the work, not about
 what the plan left unsettled:
-- `auto`: the work runs, and the tools still ask where they always do (before spending,
-  installing or submitting for review).
-- `interactive`: the person asked to review each action as it happens.
+- `ask`: the person approves each edit or command.
+- `auto-edits`: workspace edits go ahead, and commands still ask.
+- `ai-review`: an AI reviews each action before it runs.
+- `spotter-ai`: an AI agent watches the session as it runs.
+- `bypass`: the work runs without asking.
 - `exit_only`: the person wants to leave Plan Mode without starting yet.
