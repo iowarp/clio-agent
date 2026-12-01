@@ -11,8 +11,9 @@ costly or hard to undo (jobs, spend, installs, deletions, a wide change), runs t
 several dependent stages whose details must be worked out first, has several sound
 approaches with real trade-offs, or depends on what the person wants where their answer
 changes the work. Then plan with plan_enter, write the document with plan_update and hand
-it back with plan_exit. Work the person has already authorized and that has one obvious
-way to do needs no plan, and a single missing detail is a question for ask_user. A list
+it back with plan_exit, entering before asking anything, since the plan's questions are
+asked there. Work the person has already authorized and that has one obvious way to do
+needs no plan, and its single missing detail is a question for ask_user. A list
 of steps and their progress is not a plan: keep it with
 write_todos, which the person sees as the conversation's todos. Do not write a plan with
 plan_update just to track your own steps.

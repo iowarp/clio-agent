@@ -514,7 +514,7 @@ def build_ask_user_tool(agent_def: Any = None) -> Any:
                 "description": "Released alias for allow_freeform; retained for one compatibility cycle.",
             },
         },
-        "Post a durable Question and return its handle immediately. Continue independent work; wait_tasks(handle) explicitly waits for the answer. Stop leaves it open; cancel_tasks dismisses it. To recommend an option, set recommended=true on it; the card marks it. Never write Recommended or a similar marker into a label or description. For visual context, create a surface first and pass surface_id. Only answer_action submits its answer; other controls remain ordinary feedback.",
+        "Post a durable Question and return its handle immediately. Continue independent work; wait_tasks(handle) explicitly waits for the answer. Stop leaves it open; cancel_tasks dismisses it. Ask what you need now in one call, several questions as `questions`. A question whose answers you can foresee is a choice: its options, the one you recommend set recommended=true (the card marks it), and allowFreeform true so the person can still write their own; freeform alone is for answers you cannot foresee. Never write Recommended or a similar marker into a label or description. For visual context, create a surface first and pass surface_id. Only answer_action submits its answer; other controls remain ordinary feedback.",
     )
 
 

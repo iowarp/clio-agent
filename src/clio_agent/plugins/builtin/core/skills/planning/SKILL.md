@@ -1,7 +1,7 @@
 ---
 name: planning
 title: Plan for the person's approval before acting
-description: Use when the person asks to plan something, or before work that is costly or hard to undo, runs through several dependent stages whose details must be worked out first, has several sound approaches, or depends on what the person wants where their answer changes the work (Plan Mode with plan_enter, plan_update and plan_exit). A single missing detail is a question for ask_user, and a list of steps you carry out yourself is not a plan; keep it with write_todos.
+description: Use when the person asks to plan something, or before work that is costly or hard to undo, runs through several dependent stages whose details must be worked out first, has several sound approaches, or depends on what the person wants where their answer changes the work (Plan Mode with plan_enter, plan_update and plan_exit). Enter Plan Mode before asking anything; the plan's questions are asked there. In work that needs no plan, a single missing detail is a question for ask_user, and a list of steps you carry out yourself is not a plan; keep it with write_todos.
 ---
 
 # Planning
@@ -18,8 +18,9 @@ undo, runs through several dependent stages whose details must be worked out fir
 several sound approaches with real trade-offs, depends on intent the person has not
 stated where their answer changes the work, or reaches across much of the project. Work
 the person already authorized, with one obvious way to do it, needs none; that includes
-routine reports, slides and other deliverables, and a single missing detail is a question
-for `ask_user`, not a reason to plan.
+routine reports, slides and other deliverables, and its single missing detail is a
+question for `ask_user`, not a reason to plan. When there is a plan to make, enter Plan
+Mode first and ask from there.
 
 ## Find out before you propose
 
@@ -45,11 +46,14 @@ work to match the request's wording.
 ## Ask what only the person can answer
 
 A question is for intent, preference or a trade-off the environment cannot settle, and
-it is asked with `ask_user`, after grounding, so it is informed: name the options you
-found and the one you recommend. A fact a lookup or a calculation can answer is not a
-question for the person. For large or open-ended work the strategy itself is such a
-question: put the direction to the person in an earlier turn, since their answer
-changes what the detail should be. Planning can take several turns.
+it is asked with `ask_user`, after grounding, so it is informed. A fact a lookup or a
+calculation can answer is not a question for the person, and neither is the plain
+meaning of the request. Put what you need now in one `ask_user` call, as several
+questions if there are several. Give each question whose answers you can foresee as
+options with the one you recommend marked. What you can propose yourself (a date, a
+size, a budget, a goal) is offered as that recommendation, not left as an open field;
+the person can still write their own. For large or open-ended work the direction is
+one of these questions, and a later round asks only what the answers newly open.
 
 ## Write the plan as you go
 
