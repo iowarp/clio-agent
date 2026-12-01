@@ -297,21 +297,22 @@ def generation(executor: Any, namespace: str) -> int:
     return int(getattr(inner, "__dict__", {}).get(_GENERATIONS, {}).get(namespace, 0))
 
 
-def stops_begun(executor: Any, namespace: str) -> int:
-    """How many stops of ``namespace``'s server behind ``executor`` have begun.
+def stops_begun(proxy: Any) -> int:
+    """How many stops of ``proxy``'s server have begun.
 
     Counted before the stop closes anything, so a call cut off by it (its reply is the
-    closed transport's error) can tell, even before :func:`generation` moves.
+    closed transport's error) can tell, even before :func:`generation` moves. It counts
+    stops of this server only: :func:`claim` re-stopping a superseded server of the same
+    namespace leaves the current one, and the calls it answers, running.
     """
 
-    inner = getattr(executor, "_async_executor", executor)
-    return int(getattr(inner, "__dict__", {}).get(_STOPS_BEGUN, {}).get(namespace, 0))
+    return int(getattr(proxy, _STOPS_BEGUN, 0))
 
 
-def stop_begun_since(executor: Any, namespace: str) -> Callable[[], bool]:
-    """A check of whether a stop of ``namespace``'s server has begun since this call."""
-    born = stops_begun(executor, namespace)
-    return lambda: stops_begun(executor, namespace) != born
+def stop_begun_since(proxy: Any) -> Callable[[], bool]:
+    """A check of whether a stop of ``proxy``'s server has begun since this call."""
+    born = stops_begun(proxy)
+    return lambda: stops_begun(proxy) != born
 
 
 def _bump(executor: Any, namespace: str, counter: str = "") -> None:
@@ -565,8 +566,10 @@ async def stop_instance(proxy: Any, reason: str, *, direct: bool = True) -> int:
         owners.append(owner)
     if owner is None and owners:
         owner = owners[0]
-    for routed in owners or ([owner] if owner is not None else []):
-        _bump(routed, namespace, _STOPS_BEGUN)
+    try:
+        setattr(proxy, _STOPS_BEGUN, stops_begun(proxy) + 1)
+    except (AttributeError, TypeError):
+        pass  # a proxy refusing attributes has no _KEY either: returned above
     stopped = 0
     for routed in owners:
         stopped += await _on(

@@ -514,7 +514,7 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                         else None
                     )
                     stopped_under = (
-                        namespace_instances.stop_begun_since(self, namespace)
+                        namespace_instances.stop_begun_since(pool_owner)
                         if pool_owner is not None
                         else None
                     )
