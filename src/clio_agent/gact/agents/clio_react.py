@@ -313,7 +313,9 @@ class _Loop:
         self.arc, self.session, self.scope = record.arc_scope()
         if self.arc is None:
             raise NoContextStoreError()
-        self.plan_effort = PlanEffortSwitch(self.session)  # plan_enter mid-turn
+        self.plan_effort = PlanEffortSwitch(  # plan_enter mid-turn
+            self.session, str(getattr(agent, "_clio_plan_effort", "") or "")
+        )
         from clio_agent.gact.compaction import note_system_prompt  # noqa: PLC0415
 
         note_system_prompt(self.session, self.scope, self.system)

@@ -153,7 +153,8 @@ def apply_turn_reasoning(
     """Overlay this turn's reasoning effort onto a LOCAL copy of ``agent_def``.
 
     A turn in plan mode runs at the plan-mode level (:mod:`clio_agent.gact.plan_reasoning`),
-    which replaces the message's normal level. Otherwise the message's own level wins,
+    which replaces the message's normal level. A turn outside plan mode carries the
+    message's plan level for a mid-turn ``plan_enter``. Otherwise the message's own level wins,
     then the effort a ``Prefers`` chose with the
     child's model (``model_choice.effort``). A spawned child without either inherits its
     parent turn's per-message level when it runs on the same provider+model
@@ -178,6 +179,9 @@ def apply_turn_reasoning(
             )
         record["reason"] = planned.reason
         metadata = {**agent_def.metadata, plan_reasoning.TURN_REASONING_PLAN_KEY: record}
+        agent_def = agent_def.model_copy(update={"metadata": metadata})
+    elif requested_plan := plan_reasoning.message_plan_effort(user_msg):
+        metadata = {**agent_def.metadata, plan_reasoning.TURN_PLAN_EFFORT_KEY: requested_plan}
         agent_def = agent_def.model_copy(update={"metadata": metadata})
     if level:
         return _with_level(agent_def, level, **{TURN_REASONING_SOURCE_KEY: "per_message"})

@@ -554,3 +554,13 @@ def test_plan_mode_without_a_level_keeps_the_message_level_and_says_why(
         "replaced_level": "low",
         "reason": "thinking_not_controllable",
     }
+
+
+def test_turn_outside_plan_mode_carries_the_message_plan_level_for_plan_enter() -> None:
+    resolved = apply_turn_reasoning(
+        _plan_message("low", "medium"),
+        AgentDef(id="main", title="Main"),
+        session=SimpleNamespace(mode="edit", metadata={}),
+    )
+    assert resolved.parameters["thinking_level"] == "low"
+    assert resolved.metadata["turn_plan_reasoning_effort"] == "medium"

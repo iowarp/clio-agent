@@ -35,6 +35,9 @@ if TYPE_CHECKING:
 
 #: ``AgentDef.metadata`` key holding the plan-mode record a turn's provenance shows.
 TURN_REASONING_PLAN_KEY = "turn_reasoning_plan"
+#: ``AgentDef.metadata`` key carrying the message's plan effort to a turn that
+#: starts outside plan mode, for :class:`PlanEffortSwitch` if it enters mid-turn.
+TURN_PLAN_EFFORT_KEY = "turn_plan_reasoning_effort"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -141,10 +144,12 @@ class PlanEffortSwitch:
 
     A loop that starts in plan mode already runs at the plan level (the turn's
     overlay), so only a loop that starts outside it is switched, once.
+    ``requested`` is the turn message's ``behavior.plan_reasoning_effort``.
     """
 
-    def __init__(self, sid: str) -> None:
+    def __init__(self, sid: str, requested: str = "") -> None:
         self._sid = sid
+        self._requested = requested
         self._stack = contextlib.ExitStack()
         self._settled = in_plan_mode(self._session())
 
@@ -172,6 +177,7 @@ class PlanEffortSwitch:
             str(config.provider),
             str(config.api_base or ""),
             str(config.model),
+            requested=self._requested,
         )
         if not planned.level or planned.level == config.thinking_level:
             self._record(lm, config, planned, applied=False)
@@ -220,6 +226,7 @@ class PlanEffortSwitch:
 
 
 __all__ = [
+    "TURN_PLAN_EFFORT_KEY",
     "TURN_REASONING_PLAN_KEY",
     "PlanEffortSwitch",
     "PlanLevel",
