@@ -148,11 +148,13 @@ def test_plan_exit_success_records_pending_request(
     app = _make_app(tmp_path)
     sess = _plan_session(app, tmp_path)
     monkeypatch.setattr("clio_agent.gact.plan_mode.observer_call_id", lambda: "call_plan_exit")
-    out = _call_plan_exit(app, sess.id, summary="ship it", recommendedMode="auto", riskNotes="none")
+    out = _call_plan_exit(
+        app, sess.id, summary="ship it", recommendedMode="auto-edits", riskNotes="none"
+    )
     assert "handed back to the user" in out
     pending = app.state.sessions.get(sess.id).metadata.get("pending_plan_exit")
     assert pending["summary"] == "ship it"
-    assert pending["recommended_mode"] == "auto"
+    assert pending["recommended_mode"] == "auto-edits"
     assert pending["invocation_id"] == "call_plan_exit"
     assert pending["surfaced"] is False
 
@@ -215,7 +217,7 @@ def surface_approval(
     # Context-frame finalization is independent of approval arbitration.
     monkeypatch.setattr("clio_agent.gact.enrichment._finalize_context_frame", lambda *a, **k: None)
     with active_turn_fixture(app, sid):
-        _call_plan_exit(app, sid, summary="ship it", recommendedMode="auto")
+        _call_plan_exit(app, sid, summary="ship it", recommendedMode="auto-edits")
         assert maybe_pause_for_plan_exit(state)
     history = app.state.task_history
     handles = history.session_handles(sid) & history.task_handles(kind="Question")
@@ -521,6 +523,8 @@ def test_the_card_offers_one_approve_option_per_approval_mode(
         ("clear_context", "Also clear context (modifier)"),
     ]
     assert definition["metadata"]["default_option"] == "ask"
+    # The agent recommended auto-edits; the card marks it without preselecting it.
+    assert [o["value"] for o in definition["options"] if o.get("recommended")] == ["auto-edits"]
 
 
 @pytest.mark.parametrize("mode", ["ask", "auto-edits", "ai-review", "spotter-ai", "bypass"])

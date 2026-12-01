@@ -300,8 +300,6 @@ _PLAN_EXIT_PENDING_KEY = "pending_plan_exit"
 #: Marks a ``UserQuestion`` as a Plan-exit N-way approval.
 PLAN_EXIT_APPROVAL_META = "plan_exit_approval"
 
-_PLAN_EXIT_RECOMMENDED_MODES = frozenset({"auto", "interactive", "exit_only"})
-
 #: The approval modes a plan can be approved into, in the order and with the labels and
 #: descriptions of the session's approval control (gact-tui ``SESSION_APPROVAL_OPTIONS``).
 #: Each option's value IS the ``approval_mode`` the session executes the plan under.
@@ -314,6 +312,12 @@ PLAN_EXIT_APPROVAL_MODES: tuple[tuple[str, str, str], ...] = (
 )
 _PLAN_EXIT_MODE_VALUES = frozenset(
     value for value, _label, _description in PLAN_EXIT_APPROVAL_MODES
+)
+
+#: The card options ``plan_exit``'s ``recommendedMode`` may name, in card order.
+_PLAN_EXIT_RECOMMENDED_MODES: tuple[str, ...] = (
+    *(value for value, _label, _description in PLAN_EXIT_APPROVAL_MODES),
+    "exit_only",
 )
 
 #: Decision values cards minted before per-mode approval still carry, and the mode each meant.
@@ -412,7 +416,7 @@ def _record_plan_exit_request(
     rec = str(recommended_mode or "").strip().lower()
     if rec and rec not in _PLAN_EXIT_RECOMMENDED_MODES:
         raise PlanExitError(
-            f"recommendedMode must be one of {sorted(_PLAN_EXIT_RECOMMENDED_MODES)} "
+            f"recommendedMode must be one of {', '.join(_PLAN_EXIT_RECOMMENDED_MODES)} "
             f"(got {recommended_mode!r})."
         )
     app.state.sessions.update(
@@ -454,14 +458,13 @@ def build_plan_exit_tool(agent_def: Any) -> Any:
 
         Call it once, at the end of planning, when the plan is complete. It reads the plan
         you wrote with plan_update from the session's plan file, so it takes no plan text. Provide a 1-2
-        sentence ``summary``, optionally a ``recommendedMode`` (``auto`` = execute automatically,
-        ``interactive`` = execute prompting per action, ``exit_only`` = leave plan mode but wait
-        before executing), and optional ``riskNotes``. The approval card preselects the
-        approval mode the session had before planning and shows your recommendation. The
-        recommendation is about how the person wants to oversee the work: ``auto`` runs it,
-        and the tools still ask where they always do (before spending, installing or
-        submitting for review); ``interactive`` when the person asked to review each action;
-        ``exit_only`` when they want to leave plan mode without starting. A question for the
+        sentence ``summary``, optionally a ``recommendedMode`` and optional ``riskNotes``.
+        ``recommendedMode`` names the approval option you recommend, and the card marks it:
+        ``ask`` asks before each edit or command, ``auto-edits`` edits workspace files without
+        asking, ``ai-review`` has AI review each action, ``spotter-ai`` has an AI agent watch
+        the session, ``bypass`` runs without asking, and ``exit_only`` leaves plan mode without
+        starting. Recommend from how the person wants to oversee the work. The card still
+        starts on the mode the session had before planning; the person chooses. A question for the
         person goes to ask_user before this call, not into riskNotes; riskNotes are execution
         risks the approver should weigh (cost, queue time, convergence, rollback). Your turn
         ends here: the user approves or rejects out-of-band. On approval you are resumed to
@@ -498,11 +501,13 @@ def build_plan_exit_tool(agent_def: Any) -> Any:
             },
             "recommendedMode": {
                 "type": "string",
+                "enum": list(_PLAN_EXIT_RECOMMENDED_MODES),
                 "description": (
-                    "How the person wants to oversee the work, shown on the approval card: "
-                    "'auto' runs it, with the tools still asking where they always do; "
-                    "'interactive' when the person asked to review each action; 'exit_only' "
-                    "when they want to leave plan mode without starting."
+                    "The approval option you recommend; the card marks it. 'ask' asks before "
+                    "each edit or command, 'auto-edits' edits workspace files without asking, "
+                    "'ai-review' has AI review each action, 'spotter-ai' has an AI agent watch "
+                    "the session, 'bypass' runs without asking, 'exit_only' leaves plan mode "
+                    "without starting."
                 ),
             },
             "riskNotes": {
@@ -516,21 +521,24 @@ def build_plan_exit_tool(agent_def: Any) -> Any:
     )
 
 
-def _plan_exit_options() -> list[Any]:
+def _plan_exit_options(recommended: str = "") -> list[Any]:
     """Build the N-way approval options for a plan-exit question (P1.4 #1066).
 
     One approve option per approval mode (:data:`PLAN_EXIT_APPROVAL_MODES`), then exit-only,
-    request-changes and the clear-context modifier.
+    request-changes and the clear-context modifier. The option ``recommended`` names is marked.
     """
 
     from clio_agent.gact.types import UserQuestionOption  # noqa: PLC0415
 
+    # A request recorded before per-mode approval still names auto / interactive.
+    recommended = _LEGACY_PLAN_EXIT_MODES.get(recommended, recommended)
     return [
         *(
             UserQuestionOption(
                 label=f"Approve — {label}",
                 value=value,
                 description=f"Leave plan mode and execute the plan. {description}",
+                recommended=value == recommended,
             )
             for value, label, description in PLAN_EXIT_APPROVAL_MODES
         ),
@@ -538,6 +546,7 @@ def _plan_exit_options() -> list[Any]:
             label="Approve — exit only",
             value="exit_only",
             description="Leave plan mode but do NOT execute; await further direction.",
+            recommended=recommended == "exit_only",
         ),
         UserQuestionOption(
             label="Request changes — keep planning",
@@ -639,7 +648,7 @@ def maybe_pause_for_plan_exit(
         prompt=_plan_exit_prompt(summary, plan_file, recommended, risk_notes),
         status="pending",
         kind="choice",
-        options=_plan_exit_options(),
+        options=_plan_exit_options(recommended),
         created_at=now_iso,
         updated_at=now_iso,
         source="plan_exit",

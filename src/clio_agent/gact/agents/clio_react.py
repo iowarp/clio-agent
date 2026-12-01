@@ -89,6 +89,7 @@ from clio_agent.gact.agents.tool_concurrency import run_bounded
 from clio_agent.gact.context import active_app
 from clio_agent.gact.highway_writer import flush_session
 from clio_agent.gact.injection_parts import emit_injection
+from clio_agent.gact.plan_reasoning import PlanEffortSwitch
 from clio_agent.lm.engines.text_tools import CALLABLE_TOOL_DEFS, CALLABLE_TOOLS, INVALID_TOOL_CALL
 from clio_agent.lm.request_builder import sendable_lm_kwargs
 from clio_agent.lm.request_config import config_from_lm_kwargs
@@ -312,6 +313,7 @@ class _Loop:
         self.arc, self.session, self.scope = record.arc_scope()
         if self.arc is None:
             raise NoContextStoreError()
+        self.plan_effort = PlanEffortSwitch(self.session)  # plan_enter mid-turn
         from clio_agent.gact.compaction import note_system_prompt  # noqa: PLC0415
 
         note_system_prompt(self.session, self.scope, self.system)
@@ -395,6 +397,7 @@ class _Loop:
             self.recorder.failed(exc, self.step, self.span)
             raise
         finally:
+            self.plan_effort.close()
             with _RUNNING_LOCK:
                 _RUNNING.discard(self)
             _ACTIVE_LOOP.reset(loop_token)
@@ -474,6 +477,9 @@ class _Loop:
         clock = _StepClock()  # CLIO's own time around the model call (stream audit)
         self._arrivals()
         self._refresh_tools()
+        if (lm := self.plan_effort.switch(self.lm)) is not self.lm:
+            self.lm = lm
+            self.config = _with_cache_key(config_from_lm_kwargs(sendable_lm_kwargs(lm)), lm)
         compacted = self.autocompact.compaction_id
         maybe_autocompact(self.autocompact)
         from clio_agent.gact import working_state  # noqa: PLC0415

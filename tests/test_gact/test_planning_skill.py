@@ -1,8 +1,8 @@
 """The ``core`` plugin's ``planning`` entry-skill + user toggle (P1.5 #1067).
 
 The shipped ``planning`` skill is the first ``enter_mode`` consumer (P1.0): the catalog scan
-finds it in the ``core`` plugin every agent carries, it declares ``effect: enter_mode:plan``, its body is the four-phase
-plan-mode workflow, and invoking it via the skill-effect path enters plan mode and engages the
+finds it in the ``core`` plugin every agent carries, it declares ``effect: enter_mode:plan``, its body is the plan-mode
+procedure, and invoking it via the skill-effect path enters plan mode and engages the
 plan machinery. The USER TOGGLE (``PATCH /v1/sessions`` mode=plan) drives the SAME machinery.
 """
 
@@ -55,21 +55,22 @@ def test_planning_skill_is_a_procedure_without_a_mode_effect() -> None:
     assert "plan_enter" in res.skill.description
 
 
-def test_planning_skill_body_has_four_phases_and_turn_ending_contract() -> None:
+def test_planning_skill_body_covers_grounding_asking_drafting_and_handback() -> None:
     res = _catalog().resolve("planning")
     assert res.skill is not None
     body = read_skill_body(res.skill)
-    for phase in ("Phase 1", "Phase 2", "Phase 3", "Phase 4"):
-        assert phase in body, f"planning body missing {phase}"
-    # Phase intents (grounding-before-asking, incremental drafting, epistemic ledger).
-    assert "do not ask" in body.lower()
-    assert "keep what you know apart from what you still must find out" in body.lower()
-    for section in ("Objective", "Approach", "Threads", "Findings"):
-        assert section in body
-    # Entry, drafting and the turn-ending contract use the plan tools.
+    for heading in (
+        "## Find out before you propose",
+        "## Ask what only the person can answer",
+        "## Write the plan as you go",
+        "## Hand it back",
+    ):
+        assert heading in body, f"planning body missing {heading}"
+    assert "not a question for the person" in body
+    for part in ("Objective", "Findings", "Decisions and assumptions", "Approach", "Work", "Risks"):
+        assert f"**{part}**" in body
     assert "plan_enter" in body and "plan_update" in body
     assert "plan_exit" in body
-    assert "end your turn" in body.lower()
 
 
 # ---- loading the skill leaves the mode alone; plan_enter enters plan mode ---------------
