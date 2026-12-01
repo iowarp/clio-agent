@@ -1,4 +1,4 @@
-"""One entry point for installed plugins, agents and session resolutions.
+﻿"""One entry point for installed plugins, agents and session resolutions.
 
 The server, the ``clio-agent plugin`` CLI and the pytest fixture all resolve
 through :class:`PluginService`, so a plugin that passes ``plugin check``
@@ -44,7 +44,7 @@ DEFAULT_MARKETPLACE_URL = "https://github.com/iowarp/clio-agent-marketplace.git"
 # The commit an installed product fetches: the checkout's submodule pin, never the
 # repository's default branch. tests/test_plugins/test_default_marketplace_pin.py keeps
 # it equal to the pin.
-DEFAULT_MARKETPLACE_COMMIT = "5accd61ed28e2b4f873c2def9fe514d344bbb822"
+DEFAULT_MARKETPLACE_COMMIT = "77409489eba7b40122427b30dd5d0b4f08949450"
 _SUBMODULE = Path(__file__).resolve().parents[3] / "external" / "clio-agent-marketplace"
 
 
