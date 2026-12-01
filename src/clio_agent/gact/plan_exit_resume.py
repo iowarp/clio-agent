@@ -12,24 +12,34 @@ _CONSTRAINT_LIFT_HEADER = "[STATE TRANSITION OVERRIDE]"
 def approved_plan_resume_text(
     decision: str, plan_file: str, approved_plan: Mapping[str, Any]
 ) -> str:
-    """Compose the constraint-lifting context for an approved plan exit."""
+    """Compose the context that makes an approved plan the task the model now carries out.
+
+    The approval replaces the original request: a request that asked only for a plan is
+    answered by doing the plan, through to completion and validation. Consent for later steps
+    reaches the person through CLIO's own asks (or, under ``ask``, a prompt for each action),
+    never through a prose "shall I proceed?".
+    """
 
     base = (
-        f"{_CONSTRAINT_LIFT_HEADER} Your plan at {plan_file} has been APPROVED. The previous "
-        "read-only / plan-mode constraints are now LIFTED — you are authorized to modify files to "
-        "implement the approved plan."
+        f"{_CONSTRAINT_LIFT_HEADER} The person approved your plan at {plan_file}. Plan mode is "
+        "over, and the approved plan is now the task, even where the original request asked only "
+        "for a plan. Carry it out yourself through to completion and validation, without stopping "
+        "to ask whether to proceed."
     )
-    instruction = (
-        " Begin implementing it; you will be prompted to approve each action."
+    consent = (
+        " Each action will be put to the person for approval as you take it."
         if decision in ("ask", "interactive")
-        else " Begin implementing the approved plan now."
+        else " Steps that need the person's consent reach them through CLIO's own asks as you "
+        "take them."
     )
+    stop = " Stop only for a real decision the plan leaves open, and ask it with ask_user."
     content = str(approved_plan.get("content") or "")
     safe_content = content.replace("</approved-plan>", "[closing tag removed]")
     context_metadata = {key: value for key, value in approved_plan.items() if key != "content"}
     return (
         base
-        + instruction
+        + consent
+        + stop
         + "\n\nApproved plan context: "
         + json.dumps(context_metadata, ensure_ascii=False, sort_keys=True, default=str)
         + "\n<approved-plan>\n"

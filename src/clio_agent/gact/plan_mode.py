@@ -406,8 +406,9 @@ def _record_plan_exit_request(
     )
     return (
         f"Plan submitted for approval. Your plan at {plan_file} has been handed back to the user for "
-        "an approve/reject decision. END YOUR TURN now — do NOT continue executing; you will be "
-        "resumed with explicit authorization if the plan is approved."
+        "an approve/reject decision. END YOUR TURN now — do NOT continue executing. If the plan is "
+        "approved you are resumed with it as your task, to carry out through to completion and "
+        "validation."
     )
 
 
@@ -435,8 +436,9 @@ def build_plan_exit_tool(agent_def: Any) -> Any:
         asked by the tools themselves when reached (a tool that asks before spending, installing
         or submitting for review still asks) or are steps of this plan. Recommend
         ``interactive`` only when the person asked to review each action. Your turn ends here:
-        the user approves or rejects out-of-band, and on approval you are resumed with
-        authorization to execute."""
+        the user approves or rejects out-of-band. On approval the approved plan becomes your
+        task, even when the request asked only for a plan: you are resumed to carry it out
+        through to completion and validation."""
 
         app = _ctx.active_app()
         sid = _ctx.active_session_id()

@@ -223,12 +223,12 @@ def answer(world: ApprovalWorld, selected: list[str], text: str = "") -> dict[st
 @pytest.mark.parametrize(
     "selection,mode,approval_mode,expected_text,expects_resume",
     [
-        (["ask"], "edit", "ask", "prompted to approve each action", True),
-        (["auto-edits"], "edit", "auto-edits", "Begin implementing the approved plan now.", True),
-        (["ai-review"], "edit", "ai-review", "Begin implementing the approved plan now.", True),
-        (["bypass"], "edit", "bypass", "Begin implementing the approved plan now.", True),
-        (["auto"], "edit", "auto-edits", "Begin implementing the approved plan now.", True),
-        (["interactive"], "edit", "ask", "prompted to approve each action", True),
+        (["ask"], "edit", "ask", "put to the person for approval as you take it", True),
+        (["auto-edits"], "edit", "auto-edits", "through CLIO's own asks as you take them.", True),
+        (["ai-review"], "edit", "ai-review", "through CLIO's own asks as you take them.", True),
+        (["bypass"], "edit", "bypass", "through CLIO's own asks as you take them.", True),
+        (["auto"], "edit", "auto-edits", "through CLIO's own asks as you take them.", True),
+        (["interactive"], "edit", "ask", "put to the person for approval as you take it", True),
         (["exit_only"], "edit", "ask", "", False),
         (["reject"], "plan", "ask", "add a rollback section", True),
         ([], "plan", "ask", "REJECTED", True),

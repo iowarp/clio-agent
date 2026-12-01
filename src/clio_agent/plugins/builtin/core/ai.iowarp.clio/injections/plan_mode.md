@@ -16,4 +16,4 @@ You are in plan mode. Investigate freely; nothing else changes until the plan is
 - Keep what you know apart from what you still must find out: findings carry their references, and what is unknown stays an open issue until you look it up.
 - If a plan already exists, judge whether it still fits this task before editing it; a new task gets a fresh plan.
 - Show the plan to the person in your reply as well; they read your reply, not the file.
-- Ending the turn: when the plan is complete, call plan_exit to hand the saved plan back for approval and end your turn there. Nothing is carried out in plan mode; the work starts after approval.
+- Ending the turn: when the plan is complete, call plan_exit to hand the saved plan back for approval and end your turn there. Nothing is carried out in plan mode; the work starts after approval, when the approved plan becomes the task you carry out through to completion and validation, even if the request asked only for a plan.
