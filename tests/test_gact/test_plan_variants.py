@@ -91,12 +91,17 @@ _GOLDEN_FULL_CREATE = (
     "as that person would; every place they would have to guess is still open.\n"
     "- If a plan already exists, judge whether it still fits this task before editing "
     "it; a new task gets a fresh plan.\n"
-    "- Show the plan to the person in your reply as well; they read your reply, not the "
-    "file.\n"
+    "- The person reviews the saved plan file itself when you hand it back, so the plan "
+    "lives whole in the file; your reply says what you found and what is still open.\n"
     "- Asking and handing back: planning can take several turns. A question for the "
     "person goes to them with ask_user, never only in your reply, and plan_exit waits "
     "until those answers are in; plan_exit hands the saved plan back for approval once "
-    "it is complete."
+    "it is complete.\n"
+    "- Ask only what the person alone knows: today's date, the files, the sources and "
+    "their earlier answers are already yours. Put what you need to know now in one "
+    "ask_user call, as several questions if there are several. Where you can foresee "
+    "the answers, give them as options with your recommended one marked, so the person "
+    "can pick it and still write their own."
 )
 
 _GOLDEN_FULL_EDIT = (
@@ -144,12 +149,17 @@ _GOLDEN_FULL_EDIT = (
     "as that person would; every place they would have to guess is still open.\n"
     "- If a plan already exists, judge whether it still fits this task before editing "
     "it; a new task gets a fresh plan.\n"
-    "- Show the plan to the person in your reply as well; they read your reply, not the "
-    "file.\n"
+    "- The person reviews the saved plan file itself when you hand it back, so the plan "
+    "lives whole in the file; your reply says what you found and what is still open.\n"
     "- Asking and handing back: planning can take several turns. A question for the "
     "person goes to them with ask_user, never only in your reply, and plan_exit waits "
     "until those answers are in; plan_exit hands the saved plan back for approval once "
-    "it is complete."
+    "it is complete.\n"
+    "- Ask only what the person alone knows: today's date, the files, the sources and "
+    "their earlier answers are already yours. Put what you need to know now in one "
+    "ask_user call, as several questions if there are several. Where you can foresee "
+    "the answers, give them as options with your recommended one marked, so the person "
+    "can pick it and still write their own."
 )
 
 _GOLDEN_SPARSE = (

@@ -431,10 +431,9 @@ def _record_plan_exit_request(
         },
     )
     return (
-        f"Plan submitted for approval. Your plan at {plan_file} has been handed back to the user for "
-        "an approve/reject decision. END YOUR TURN now — do NOT continue executing. If the plan is "
-        "approved you are resumed with it as your task, to carry out through to completion and "
-        "validation."
+        f"Plan handed back for approval. The person reviews {plan_file} and approves or rejects it, "
+        "so your turn ends here. If they approve, you are resumed with the plan as your task, to "
+        "carry out through to completion and its checks."
     )
 
 
