@@ -594,6 +594,7 @@ def _make_mcp_app_observer(app: FastAPI):
             record_opening_call,
             replaying,
         )
+        from clio_agent.tools.task_call_context import server_arguments  # noqa: PLC0415
 
         shown: list[MCPAppRecord] = []
         try:
@@ -602,7 +603,8 @@ def _make_mcp_app_observer(app: FastAPI):
                 source_namespace=source_namespace,
                 tool_name=name,
                 resource_uri=uri,
-                tool_input=args,
+                # The view gets, and a reopen replays, what the server took.
+                tool_input=server_arguments(args),
                 tool_result=result_wire,
                 on_same_view=None if replaying() else shown.append,
             )
