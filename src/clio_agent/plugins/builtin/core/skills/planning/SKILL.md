@@ -90,13 +90,14 @@ A list or prose is often clearer.
 
 A plan is complete when someone with none of your context could carry it out without
 guessing. Before handing it back, read it as that person: every stage they would have to
-guess at, every number without a source, every check that does not say what passing
-looks like, is still open.
+guess at, every output a later stage reads that has no name, every number without a
+source, every pair of numbers for the same thing that disagree, every check that does
+not say what passing looks like, is still open.
 
 ## Hand it back
 
-Show the plan in your reply, since a plan left only on disk is easy to miss, then call
-`plan_exit` with a short summary. `riskNotes` are for execution risks the approver should
+Call `plan_exit` with a short summary; the approval the person sees carries the plan
+itself. `riskNotes` are for execution risks the approver should
 weigh, such as cost, queue time or convergence; a question for the person goes to
 `ask_user` before the exit, not into the notes.
 
