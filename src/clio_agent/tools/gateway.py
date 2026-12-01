@@ -32,7 +32,6 @@ from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.runtime.fresh_loop import run_in_new_loop
-from clio_agent.tools.mcp_client_lifecycle import owned_transport_lifespan
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -128,7 +127,6 @@ def _proxy_for_spec(
     from dataclasses import replace  # noqa: PLC0415
 
     from fastmcp.server.providers.proxy import (  # noqa: PLC0415
-        FastMCPProxy,
         ProxyClient,
         _mirror_front_era_mode,
     )
@@ -136,6 +134,7 @@ def _proxy_for_spec(
     from clio_agent.plugins.host_semantics import spec_a2ui_catalogs  # noqa: PLC0415
     from clio_agent.tools.mcp_connection_era import instrument_client_era  # noqa: PLC0415
     from clio_agent.tools.mcp_runtime import make_mcp_client  # noqa: PLC0415
+    from clio_agent.tools.shared_backend_proxy import SharedBackendProxy  # noqa: PLC0415
 
     base_backend = make_mcp_client(
         transport,
@@ -174,11 +173,11 @@ def _proxy_for_spec(
         return instrument_client_era(fresh, server_id=spec.name)
 
     # Surface upstream connection failures and close the shared backend only
-    # when its owning proxy lifetime ends, after all borrowed call clients exit.
-    proxy = FastMCPProxy(
+    # when the proxy's last connected client exits.
+    proxy = SharedBackendProxy(
+        backend=transport,
         client_factory=_client_factory,
         provider_error_strategy="raise",
-        lifespan=owned_transport_lifespan(transport),
     )
     if spec.transport == "stdio":
         from clio_agent.tools import namespace_instances  # noqa: PLC0415

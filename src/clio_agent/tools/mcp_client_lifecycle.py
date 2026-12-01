@@ -1,8 +1,7 @@
 """Explicit ownership of FastMCP's kept-alive transports."""
 
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 logger = logging.getLogger(__name__)
@@ -22,21 +21,6 @@ async def close_mcp_context(context: Any, *, owns_transport: bool = False) -> No
     finally:
         if owns_transport:
             await disconnect_owned_transport(getattr(context, "transport", None))
-
-
-def owned_transport_lifespan(
-    transport: Any,
-) -> Callable[[Any], AbstractAsyncContextManager[None]]:
-    """Bind a proxy's shared backend transport to that proxy's server lifetime."""
-
-    @asynccontextmanager
-    async def lifespan(_server: Any) -> AsyncIterator[None]:
-        try:
-            yield
-        finally:
-            await disconnect_owned_transport(transport)
-
-    return lifespan
 
 
 def log_close_failure(what: str, exc: BaseException) -> None:
