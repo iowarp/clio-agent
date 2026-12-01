@@ -32,7 +32,12 @@ def approved_plan_resume_text(
         else " Steps that need the person's consent reach them through CLIO's own asks as you "
         "take them."
     )
-    stop = " Stop only for a real decision the plan leaves open, and ask it with ask_user."
+    stop = (
+        " Track the plan's work stages with write_todos as you carry them out. When a stage's "
+        "result changes what the plan assumed (a pilot reading, a failing check), follow the "
+        "rule the plan states for it; where the plan has none and the choice is the person's, "
+        "ask it with ask_user."
+    )
     content = str(approved_plan.get("content") or "")
     safe_content = content.replace("</approved-plan>", "[closing tag removed]")
     context_metadata = {key: value for key, value in approved_plan.items() if key != "content"}

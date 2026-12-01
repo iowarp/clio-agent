@@ -6,4 +6,4 @@ x_kind: reminder
 x_active: true
 x_trigger: plan_mode, in the full contract after the plan-file bullet, when the plan_workflow variant is active and no operator playbook is
 ---
-Structure the plan as an explicit, numbered implementation workflow: number every step in order, give each step its own concrete verification, and make cross-step ordering and dependencies explicit.
+Write the plan with its objective, findings, decisions and assumptions, and approach, and give the work as numbered stages in the order they run: each says what it changes or produces and where, which numbered stages it needs first, and how its own result is checked.

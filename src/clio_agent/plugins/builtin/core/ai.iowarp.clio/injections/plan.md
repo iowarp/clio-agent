@@ -9,6 +9,6 @@ x_variables: status, path, plan_text
 ---
 ## The plan ({{status}}, {{path}})
 
-If this plan is relevant to the current work and not finished, continue on it: track its steps with write_todos, and revise it with plan_update when a finding changes its approach.
+If this plan is relevant to the current work and not finished, continue on it: track its work stages with write_todos, revise it with plan_update when a finding changes its approach, and close it (status done or abandoned) when its work ends.
 
 {{plan_text}}

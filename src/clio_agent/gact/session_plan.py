@@ -355,7 +355,7 @@ def _active(tool: str) -> tuple[Any, str]:
 
 
 def build_plan_enter_tool() -> Any:
-    """``plan_enter``: start planning in plan mode (read-only except the plan)."""
+    """``plan_enter``: enter plan mode and return the session's plan file path."""
     from clio_agent.gact.agents.tool_instrumentation import native_tool  # noqa: PLC0415
 
     def plan_enter(reason: str = "") -> str:
@@ -371,10 +371,16 @@ def build_plan_enter_tool() -> Any:
         domain="planning",
         title="Enter plan mode",
         desc=(
-            "Enter plan mode when the person should approve a plan before anything changes: "
-            "you investigate with read tools, write the plan with plan_update, and hand it "
-            "back for approval with plan_exit. Nothing else is changed in plan mode. A list "
-            "of steps you carry out yourself is not a plan: keep it with write_todos."
+            "Enter plan mode when the person asks to plan something, or before work that is "
+            "costly or hard to undo (jobs, spend, installs, deletions, a wide change), runs "
+            "through several dependent stages whose details must be worked out first, has "
+            "several sound approaches, or depends on what the person wants where their answer "
+            "changes the work. Work already authorized, with one obvious way to do it, needs "
+            "no plan, and a single missing detail is a question for ask_user. "
+            "In plan mode the project and outside systems stay unchanged while you find out "
+            "what the plan needs (reading, the web, scratch run_code, child agents, ask_user) "
+            "and write it with plan_update; plan_exit hands it back for approval. A list of "
+            "steps you carry out yourself is not a plan: keep it with write_todos."
         ),
         args={"reason": {"type": "string", "description": "Why planning first helps here."}},
     )
@@ -422,11 +428,9 @@ def build_plan_update_tool() -> Any:
         domain="planning",
         title="Update plan",
         desc=(
-            "Write the plan document, the result of a planning phase (objective, approach, "
-            "findings, the issues left to work), and revise it when a finding changes it: "
-            "content writes the whole plan; old and new replace one exact passage; status "
-            "done or abandoned closes it. Not for step lists or progress: keep those with "
-            "write_todos."
+            "Write the plan document and keep it current as it grows: content writes the "
+            "whole plan; old and new replace one exact passage; status done or abandoned "
+            "closes it. Not for step lists or progress: keep those with write_todos."
         ),
         args={
             "content": {"type": "string", "description": "The whole plan, as Markdown."},

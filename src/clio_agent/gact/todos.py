@@ -246,8 +246,8 @@ def build_write_todos_tool(agent_def: Any) -> Any:
     def write_todos(todos: list) -> str:
         """Keep the conversation's todos: the steps of a multi-step job and their progress.
 
-        This is where step lists and progress go, including the issues an approved plan
-        leaves to work; the plan document (plan_update) is not a checklist.
+        This is where step lists and progress go, including the work stages of an approved
+        plan; the plan document (plan_update) is not a checklist.
         Each call replaces the whole list; each todo is
         ``{"content": <str>, "status": "pending"|"in_progress"|"completed"}``. It helps on
         work with three or more steps; a simple task does not need it. Mark an item

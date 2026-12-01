@@ -320,9 +320,11 @@ def plan_mode_deny_message(mode: str, tool_name: str = "") -> str:
         )
     if mode == "plan":
         return (
-            "You are in Plan Mode: read-only, except the plan, which plan_update writes. "
-            f"This tool{tool_ref} would modify the system, so it is blocked. "
-            "Write the plan with plan_update, or hand it back with plan_exit to execute."
+            "You are in Plan Mode: until the plan is approved, the project, the deliverables "
+            f"and outside systems stay unchanged, so this tool{tool_ref} is blocked. Reading, "
+            "the web and literature, run_code in its scratch folder, child agents and ask_user "
+            "stay open to settle what the plan needs; plan_update writes the plan, and "
+            "plan_exit hands it back for approval."
         )
     # ``architect`` is how the person's "Deep research" choice runs; the model and the
     # person read that name, never the internal mode value.

@@ -432,13 +432,15 @@ def build_plan_exit_tool(agent_def: Any) -> Any:
         sentence ``summary``, optionally a ``recommendedMode`` (``auto`` = execute automatically,
         ``interactive`` = execute prompting per action, ``exit_only`` = leave plan mode but wait
         before executing), and optional ``riskNotes``. The approval card preselects the
-        approval mode the session had before planning and shows your recommendation. Recommend ``auto`` when the plan's real decisions are either
-        asked by the tools themselves when reached (a tool that asks before spending, installing
-        or submitting for review still asks) or are steps of this plan. Recommend
-        ``interactive`` only when the person asked to review each action. Your turn ends here:
-        the user approves or rejects out-of-band. On approval the approved plan becomes your
-        task, even when the request asked only for a plan: you are resumed to carry it out
-        through to completion and validation."""
+        approval mode the session had before planning and shows your recommendation. The
+        recommendation is about how the person wants to oversee the work: ``auto`` runs it,
+        and the tools still ask where they always do (before spending, installing or
+        submitting for review); ``interactive`` when the person asked to review each action;
+        ``exit_only`` when they want to leave plan mode without starting. A question for the
+        person goes to ask_user before this call, not into riskNotes; riskNotes are execution
+        risks the approver should weigh (cost, queue time, convergence, rollback). Your turn
+        ends here: the user approves or rejects out-of-band. On approval you are resumed to
+        carry the plan out through to completion and validation."""
 
         app = _ctx.active_app()
         sid = _ctx.active_session_id()
@@ -472,14 +474,18 @@ def build_plan_exit_tool(agent_def: Any) -> Any:
             "recommendedMode": {
                 "type": "string",
                 "description": (
-                    "Posture you recommend, shown on the approval card: 'auto' when tools ask "
-                    "for their own decisions or they are plan steps; 'interactive' only when the "
-                    "person asked to review each action; 'exit_only' to leave without executing."
+                    "How the person wants to oversee the work, shown on the approval card: "
+                    "'auto' runs it, with the tools still asking where they always do; "
+                    "'interactive' when the person asked to review each action; 'exit_only' "
+                    "when they want to leave plan mode without starting."
                 ),
             },
             "riskNotes": {
                 "type": "string",
-                "description": "Optional notes on risks/caveats the approver should weigh.",
+                "description": (
+                    "Optional execution risks the approver should weigh (cost, queue time, "
+                    "convergence, rollback). Questions for the person go to ask_user first."
+                ),
             },
         },
     )

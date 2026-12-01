@@ -6,4 +6,4 @@ x_kind: reminder
 x_active: true
 x_trigger: plan_mode, in the full contract after the structure bullet, when the plan_workflow variant is active
 ---
-Add a Risks & Dependencies section to the plan: the risks, external/ordering dependencies, and a rollback or mitigation for each.
+End with the risks: what can go wrong while carrying it out, what outside the plan it depends on (other people, services, ordering), and for each how you would undo or work around it.
