@@ -24,6 +24,12 @@ from clio_agent.providers.copilot.errors import (
 #: when the GitHub account is signed out or its refresh was refused.
 TokenSource = Callable[[], tuple[str, int]]
 
+#: The runtime's ``session.create`` refuses a token with this many seconds left or fewer.
+RUNTIME_MIN_TOKEN_LIFETIME_S = 3600
+#: A token source refreshes a grant once its remaining life falls below this: the
+#: runtime's floor plus a margin, so a session never receives a token at the floor.
+TOKEN_REFRESH_LEAD_S = RUNTIME_MIN_TOKEN_LIFETIME_S + 900
+
 _LOCK = threading.Lock()
 _SOURCE: TokenSource | None = None
 
@@ -70,7 +76,10 @@ async def token_provider(args: Any) -> dict[str, Any]:
     """The runtime's per-session ``github_token_provider`` callback.
 
     A signed-out account answers ``cancelled``: the runtime then rejects the
-    session instead of falling back to any ambient login.
+    session instead of falling back to any ambient login. The lifetime is the
+    grant's real one; a token that could not be refreshed past
+    :data:`RUNTIME_MIN_TOKEN_LIFETIME_S` is still handed over, so the runtime's
+    own refusal is what the turn reports.
     """
     try:
         token, expires_in = await asyncio.to_thread(github_credential)
@@ -80,6 +89,8 @@ async def token_provider(args: Any) -> dict[str, Any]:
 
 
 __all__ = [
+    "RUNTIME_MIN_TOKEN_LIFETIME_S",
+    "TOKEN_REFRESH_LEAD_S",
     "TokenSource",
     "github_credential",
     "github_token",

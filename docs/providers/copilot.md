@@ -41,7 +41,10 @@ signing in from **Settings › Sources › GitHub** are the same sign-in:
   signed in to GitHub yet, and reuses the existing sign-in when it is.
 - The provider reads the vault token for the client's `github_token` and
   answers the runtime's per-session `github_token_provider` callback from it,
-  so a refreshed token reaches a long-lived session without a restart.
+  so a refreshed token reaches a long-lived session without a restart. The
+  runtime refuses a token with an hour or less left, so CLIO refreshes an
+  expiring grant 75 minutes before it expires; a non-expiring (OAuth) grant is
+  reported with an 8-hour lifetime.
 - Signing out of GitHub (Settings › Sources) releases every Copilot runtime;
   signing in to a different account marks the model list stale
   (`overlay_account_changed`) so it is listed again for the new seat.

@@ -40,8 +40,10 @@ from clio_agent.gact.storage.oauth_application import OAuthApplication, PendingS
 from clio_agent.gact.storage.oauth_return import StorageOAuthReturn
 from clio_agent.tools.atomic_json_store import AtomicJsonFileStore
 
-#: Lifetime reported for a grant with no expiry, so a consumer still re-reads it hourly.
-NON_EXPIRING_TOKEN_LIFETIME_S = 3600
+#: Lifetime reported for a grant with no expiry (a GitHub OAuth ``gho_`` token). It
+#: must stay well above any consumer's minimum (the Copilot runtime requires more
+#: than an hour) while still making a consumer re-read the vault periodically.
+NON_EXPIRING_TOKEN_LIFETIME_S = 8 * 3600
 
 
 class StorageAuth:
@@ -693,18 +695,26 @@ class StorageAuth:
                 self._vault.write_entries(entries)
             return str(tokens["access_token"])
 
-    def account_token(self, principal: str, clio_id: str, provider: str) -> tuple[str, int]:
+    def account_token(
+        self, principal: str, clio_id: str, provider: str, *, refresh_within: float = 60.0
+    ) -> tuple[str, int]:
         """The account's own credential and its remaining seconds, for a model provider.
 
         The same :meth:`token` path sources use (refresh included); there is no
-        source record, so the account itself is the lookup key. A non-expiring
-        grant reports :data:`NON_EXPIRING_TOKEN_LIFETIME_S`.
+        source record, so the account itself is the lookup key. A refreshable grant
+        is refreshed once it expires within ``refresh_within`` seconds, so a
+        consumer with a minimum lifetime passes that minimum plus a margin. A grant
+        that cannot be refreshed is returned as-is until it expires, with its real
+        remaining life, so the consumer's own rejection is what the caller sees. A
+        non-expiring grant reports :data:`NON_EXPIRING_TOKEN_LIFETIME_S`.
         """
         record = self.account_login(principal, clio_id, provider)
         with self._lock:
             if not self.connected(record):
                 raise PermissionError(f"Sign in to {provider} on this CLIO")
-            token = self.token(record)
+            current = (self._account(self._entries(), record) or {}).get("tokens")
+            refreshable = isinstance(current, dict) and bool(current.get("refresh_token"))
+            token = self.token(record, refresh_within=refresh_within if refreshable else 60.0)
             entry = self._account(self._entries(), record) or {}
             tokens = entry.get("tokens")
             if not isinstance(tokens, dict) or tokens.get("non_expiring"):
