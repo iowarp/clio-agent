@@ -911,7 +911,7 @@ requires-dist = [
     { name = "adios2", marker = "sys_platform != 'win32' and extra == 'adios'", specifier = ">=2.10.0" },
     { name = "claude-agent-sdk", marker = "extra == 'claude-code'", specifier = ">=0.2.187" },
     { name = "clio-agent", extras = ["optimizers", "adios", "argonne", "claude-code", "copilot", "desktop", "flowcept", "dev"], marker = "extra == 'all'" },
-    { name = "clio-kit", git = "https://github.com/iowarp/clio-kit?rev=fa0eae2c40dc539e55746e17c669678a644d4644" },
+    { name = "clio-kit", git = "https://github.com/iowarp/clio-kit?rev=3cb6d75f5fc2444ff3c9a4b0dda3f8f0cbdafb4d" },
     { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas?rev=b20595a044a12e6ab0c90db0d2272f5da56f36e5" },
     { name = "distlib", marker = "sys_platform == 'win32'", specifier = ">=0.4,<1" },
     { name = "dspy", specifier = "==3.4.0" },
@@ -1004,7 +1004,7 @@ install-bootstrap = [
 [[package]]
 name = "clio-kit"
 version = "2.13.1"
-source = { git = "https://github.com/iowarp/clio-kit?rev=fa0eae2c40dc539e55746e17c669678a644d4644#fa0eae2c40dc539e55746e17c669678a644d4644" }
+source = { git = "https://github.com/iowarp/clio-kit?rev=3cb6d75f5fc2444ff3c9a4b0dda3f8f0cbdafb4d#3cb6d75f5fc2444ff3c9a4b0dda3f8f0cbdafb4d" }
 dependencies = [
     { name = "click" },
     { name = "pyyaml" },
