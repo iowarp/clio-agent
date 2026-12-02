@@ -291,7 +291,7 @@ def build_task_tools() -> list[Any]:
                 },
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
             },
-            "Peek without consuming completion: view progress (default), transcript, recorded summary, or linked artifacts. Transcript preserves typed source rows, IDs and resumable JSON fragments for large rows. history=session requires stable session read rights; assignment stays on the selected run. Content views return immediately; patterns/subscriptions use progress. With notify=true, progress_every_s also wakes you with the task's own status line when it changes, at most once per that many seconds; leave it out for outcomes only. Follow cursor while has_more. timeout_s ends only a progress wait; tasks continue.",
+            "Peek without consuming completion: view progress (default), transcript, recorded summary, or linked artifacts. Transcript preserves typed source rows, IDs and resumable JSON fragments for large rows. history=session requires stable session read rights; assignment stays on the selected run. Content views return immediately; patterns/subscriptions use progress. With notify=true, progress_every_s also wakes you with the task's own status line when it changes, at most once per that many seconds; a running task's line changes on almost every reading, so each window is a full turn. Leave it out for outcomes only; a task you started already wakes you when it ends, fails or asks. Follow cursor while has_more. timeout_s ends only a progress wait; tasks continue.",
             read=True,
         ),
         _tool(
