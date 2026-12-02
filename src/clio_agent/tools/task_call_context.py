@@ -171,6 +171,11 @@ def begin_backend_call(
     return forwarded, token
 
 
+def server_arguments(args: Mapping[str, Any]) -> dict[str, Any]:
+    """The arguments the tool's server takes: the call without CLIO's task description."""
+    return {key: value for key, value in args.items() if key != "_clio_task_description"}
+
+
 def capture_approval(tool: str, arguments: dict[str, Any]) -> InvocationApproval | None:
     """Capture pre-gate custody; bind only after that gate allows these arguments."""
     from clio_agent.arc.task_types import argument_digest
@@ -182,8 +187,7 @@ def capture_approval(tool: str, arguments: dict[str, Any]) -> InvocationApproval
     workspaces = getattr(app.state, "workspaces", None) if app is not None else None
     workspace = workspaces.get(session.workspace_id) if session and workspaces else None
     if turn.assignment_handle and session is not None and workspace is not None:
-        public = dict(arguments)
-        public.pop("_clio_task_description", None)
+        public = server_arguments(arguments)
         permissions = permission_snapshot(app, sid)
         return InvocationApproval(
             app=app,

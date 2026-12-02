@@ -102,7 +102,7 @@ _GUIDANCE_BY_VARIANT: dict[str, PlanVariantGuidance] = {
 
 #: The heading the built-in ``plan_mode`` reminders open with (stable + greppable; #881
 #: discipline). The wording is the templates': a person's edit of it changes the heading.
-PLAN_MODE_REMINDER_MARKER = "## Plan Mode active — read-only except the plan file"
+PLAN_MODE_REMINDER_MARKER = "## Plan Mode active — nothing changes until the plan is approved"
 #: The plan-mode reminder (the full contract) and its one-line form between full ones.
 PLAN_MODE_SOURCE = "plan_mode"
 PLAN_MODE_SHORT_SOURCE = "plan_mode_short"

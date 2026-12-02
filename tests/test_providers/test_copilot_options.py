@@ -97,6 +97,15 @@ def test_session_has_no_tools_of_its_own() -> None:
     assert kwargs["mcp_servers"] == {}
 
 
+def test_session_allowlists_exactly_clios_client_tools() -> None:
+    """CLIO's tools ride as client tools, and the allowlist names only them."""
+    tool = object()
+    kwargs = _session(tools=[tool], available_tools=["search"])
+    assert kwargs["tools"] == [tool]
+    assert kwargs["available_tools"] == ["search"]
+    assert kwargs["mcp_servers"] == {}
+
+
 @pytest.mark.parametrize(
     ("flag", "value"),
     [

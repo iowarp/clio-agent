@@ -174,8 +174,8 @@ def _write_todos(app: "FastAPI", sid: str, session: Any, todos: Any) -> str:
     mode = str(getattr(session, "mode", "") or "edit")
     if mode == "plan":
         raise TodoError(
-            "TODO/checklist tool is not allowed in Plan mode — plan mode is for authoring the "
-            "plan file, not a task checklist. Write your plan to the plan file instead.",
+            "write_todos is not available in plan mode: the plan's work stages go in the plan, "
+            "written with plan_update, and become todos after the person approves it.",
             reason="plan_mode_forbidden",
         )
     normalized = _normalize_todos(todos)
@@ -246,8 +246,8 @@ def build_write_todos_tool(agent_def: Any) -> Any:
     def write_todos(todos: list) -> str:
         """Keep the conversation's todos: the steps of a multi-step job and their progress.
 
-        This is where step lists and progress go, including the issues an approved plan
-        leaves to work; the plan document (plan_update) is not a checklist.
+        This is where step lists and progress go, including the work stages of an approved
+        plan; the plan document (plan_update) is not a checklist.
         Each call replaces the whole list; each todo is
         ``{"content": <str>, "status": "pending"|"in_progress"|"completed"}``. It helps on
         work with three or more steps; a simple task does not need it. Mark an item

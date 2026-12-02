@@ -28,7 +28,7 @@ async def wait_for_batch(outcomes: list[dict[str, Any]]) -> Any:
     app, caller = _runtime()
     with report_room():
         value = await app.state.task_operations.wait(
-            caller, handles, "all", None, interrupt_on_mail=True
+            caller, handles, "all", None, interrupt_on_mail=True, report=True
         )
         if failed:
             value = {**value, "not_started": failed}

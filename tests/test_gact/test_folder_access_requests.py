@@ -427,3 +427,38 @@ def test_a_servers_declared_local_paths_need_folder_access(
         assert requested_folders("h5_open_file", {"remote": str(outside / "r.h5")}) == []
         # Only the running call's tool has its declaration bound.
         assert requested_folders("other_tool", {"path": str(outside / "run.h5")}) == []
+
+
+def test_a_path_the_call_puts_on_a_remote_machine_needs_no_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live failure: ParaView's ``open_view.path`` is ``local`` unless the call names a
+    ``pvserver``; with one, the path is on that server's machine and asks for no folder."""
+    from clio_agent.tools import tool_path_contract as tool_paths
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    monkeypatch.setenv("CLIO_ALLOWED_ROOTS", str(root))
+    monkeypatch.setitem(conf.store().data["tools"]["file_policy"], "allowed_roots", [str(root)])
+    entry = {"machine": "local", "access": "read", "remote_when_set": "pvserver"}
+    definition = {"_meta": {tool_paths.PATHS_META_KEY: {"path": entry}}}
+    remote = "/mnt/common/jcernudagarcia/clio-relay-runs/op_1/run/solver/XZ_0000002198.vtr"
+    local = tmp_path / "elsewhere" / "XZ_0000002198.vtr"
+    local.parent.mkdir()
+    with tool_workspace_context(root):
+        tool_paths.bind_call("paraview_open_view", definition)
+        call = {"path": remote, "pvserver": "127.0.0.1:54748"}
+        assert requested_folders("paraview_open_view", call) == []
+        assert requested_folders("paraview_open_view", {"path": str(local)}) == [str(local.parent)]
+        assert requested_folders("paraview_open_view", {"path": str(local), "pvserver": ""}) == [
+            str(local.parent)
+        ]
+        # The same path inside an object argument, declared by its dotted key.
+        nested = {"view.path": entry}
+        tool_paths.bind_call("paraview_open_view", {"_meta": {tool_paths.PATHS_META_KEY: nested}})
+        glob = str(local.parent / "XZ_*.vtr")
+        assert requested_folders("paraview_open_view", {"view": {"path": glob}}) == [
+            str(local.parent)
+        ]
+        remote_view = {"view": {"path": remote}, "pvserver": "127.0.0.1:54748"}
+        assert requested_folders("paraview_open_view", remote_view) == []

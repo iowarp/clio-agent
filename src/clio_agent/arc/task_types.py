@@ -62,6 +62,7 @@ MailKind = Literal[
     "peer",
     "delegation",
     "task_result",
+    "task_progress",  # a running task's changed status line (gact/task_progress.py)
     "attention",
     "question_answer",
     "control",
@@ -418,6 +419,9 @@ class TaskSubscription(TaskRecord):
     enabled: bool
     updated_at: str
     generation: int = Field(default=1, ge=1)
+    #: Opt-in progress wakes: at most one ``task_progress`` mail per this many seconds,
+    #: carrying the task's changed status line. ``None``: outcomes and attention only.
+    progress_every_s: float | None = Field(default=None, gt=0)
 
 
 class AssignmentEvidence(TaskRecord):

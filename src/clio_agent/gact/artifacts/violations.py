@@ -223,20 +223,23 @@ def local_write_targets(
 
     Structure only: the designated output args (:func:`grounded_output_paths`) and the args
     the tool's server declared as ``local`` ``write`` paths
-    (:mod:`clio_agent.tools.tool_path_contract`). A relative declared path is the server's
-    own, resolved against the workspace root it was started in (``workspace_root`` is asked
-    only then). A path declared ``remote`` or ``none`` is never a local target.
+    (:mod:`clio_agent.tools.tool_path_contract`), as they apply to this call. A relative
+    declared path is the server's own, resolved against the workspace root it was started
+    in (``workspace_root`` is asked only then). A path declared ``remote`` or ``none``, or
+    one this call puts on another machine through ``remote_when_set``, is never a local
+    target.
     """
     from clio_agent.gact.artifacts.designation import grounded_output_paths  # noqa: PLC0415
     from clio_agent.tools.tool_path_contract import (  # noqa: PLC0415
         ACCESS_WRITE,
         MACHINE_LOCAL,
-        declared_args,
+        call_paths,
     )
 
     targets = dict(grounded_output_paths(args))
-    for arg in declared_args(tool_name, machine=MACHINE_LOCAL, access=ACCESS_WRITE):
-        value = args.get(arg)
+    for arg, declared, value in call_paths(tool_name, args):
+        if declared.machine != MACHINE_LOCAL or declared.access != ACCESS_WRITE:
+            continue
         if not isinstance(value, str) or not value.strip():
             continue
         path = Path(value.strip()).expanduser()

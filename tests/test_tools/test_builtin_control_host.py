@@ -161,6 +161,53 @@ async def test_cancelled_short_rpc_retains_its_actual_server_worker(
 
 
 @pytest.mark.asyncio
+async def test_cancelled_short_rpc_leaves_the_shared_transport_usable(
+    arc: ARCMemory, tmp_path: Path
+) -> None:
+    """A stopped call's retirement wait must not tear down the app-wide built-in session.
+
+    The peer cancel interrupts the server handler's scope at every wakeup while its
+    worker thread retires; the next call from any turn still has to reach its tool.
+    """
+    entered, release = threading.Event(), threading.Event()
+
+    def held() -> str:
+        entered.set()
+        release.wait()
+        return "retired"
+
+    def read() -> str:
+        return "still served"
+
+    held_tool, read_tool = (
+        native_tool(
+            function,
+            name=name,
+            desc="A control.",
+            args={},
+            presentation="text",
+            domain="tasks",
+            read_only=True,
+        )
+        for function, name in ((held, "held_control"), (read, "read_control"))
+    )
+    async with _control_context(arc, tmp_path) as boundary:
+        caller = asyncio.create_task(boundary.call(held_tool, {}, contextvars.copy_context()))
+        async with asyncio.timeout(5):
+            while not entered.is_set():
+                await asyncio.sleep(0.01)
+        caller.cancel()
+        await asyncio.sleep(0.3)
+        release.set()
+        async with asyncio.timeout(5):
+            outcomes = await asyncio.gather(caller, return_exceptions=True)
+            assert isinstance(outcomes[0], asyncio.CancelledError)
+            assert await boundary.call(read_tool, {}, contextvars.copy_context()) == (
+                "still served"
+            )
+
+
+@pytest.mark.asyncio
 async def test_short_rpc_authorization_failure_retires_claimed_invocation(
     arc: ARCMemory, tmp_path: Path
 ) -> None:

@@ -204,7 +204,8 @@ class Conversations:
                 # Retain owner-local notices without turning cancellation into a successor.
                 return False
             if (
-                item.kind in {"task_result", "attention", "question_answer", "approval"}
+                item.kind
+                in {"task_result", "task_progress", "attention", "question_answer", "approval"}
                 and item.handle
             ):
                 source = self.history.task_snapshot(item.handle)

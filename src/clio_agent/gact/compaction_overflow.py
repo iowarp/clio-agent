@@ -16,7 +16,8 @@ Here the running scope is compacted instead, and the loop sends the step again:
   to :data:`SUMMARY_RESULT_CHARS` (saying so), because the whole context is what did
   not fit; it is asked outside any provider conversation, on the loop's model;
 - a compaction that cannot run or fails is reported typed (the trace and the stream
-  audit), and the loop then stops with ``context_window_exceeded`` as before.
+  audit), and the loop then stops with ``context_window_exceeded`` as before, the
+  provider's refusal text carried to the turn's error unchanged.
 
 The loop retries once per step: a second refusal after a compaction stops the turn.
 """
@@ -45,6 +46,16 @@ def _report(stage: str, session: str, /, **fields: Any) -> None:
         " ".join(f"{k}={v}" for k, v in fields.items()),
     )
     stream_audit(stage, session_id=session, **fields)
+
+
+def carry_refusal(prediction: Any, refusal: BaseException) -> Any:
+    """Put the provider's refusal, verbatim, on the prediction of a loop it stopped.
+
+    The turn's ``context_window_exceeded`` error shows it
+    (:func:`clio_agent.gact.turn_unfinished.unfinished_turn_error`).
+    """
+    prediction.provider_error = str(refusal)
+    return prediction
 
 
 def compact_after_overflow(guard: Any, lm: Any) -> bool:

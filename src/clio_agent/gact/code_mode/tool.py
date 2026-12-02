@@ -287,7 +287,6 @@ def execute_script(
     host_calls = {**dict(getattr(agent, "_clio_host_calls", None) or {}), **(reserved or {})}
     dispatcher = Dispatcher(
         callable_tools,
-        prepared.servers,
         prepared.context,
         _search(callable_tools),
         host_calls,

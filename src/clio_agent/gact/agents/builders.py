@@ -51,6 +51,7 @@ from clio_agent.gact.agents.tool_recording import (
 from clio_agent.gact.agents.tool_recording import (
     recording_tool as _recording_tool,
 )
+from clio_agent.gact.plan_reasoning import TURN_PLAN_EFFORT_KEY
 from clio_agent.gact.runtime.context_tokens import _resolve_expert_context_window
 from clio_agent.gact.runtime.globals import (
     _emit_semantic_event,
@@ -661,6 +662,11 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                 # An agent stripped to zero tools (tool_allowlist == []) answers directly.
                 self.program = ClioReAct(self.signature, tools=[])
             object.__setattr__(self.program, "_clio_expert_id", agent_def.id)
+            object.__setattr__(
+                self.program,
+                "_clio_plan_effort",
+                str(agent_def.metadata.get(TURN_PLAN_EFFORT_KEY) or ""),
+            )
             object.__setattr__(self.program, "_clio_tool_refresh", agent_tool_refresher(live))
             object.__setattr__(
                 self.program,

@@ -53,9 +53,12 @@ from functools import partial
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-import numpy  # noqa: E402, F401
+from clio_agent.runtime.blas_threads import single_thread_pool
+
+with single_thread_pool():  # numpy and pyarrow load OpenBLAS; see blas_threads
+    import numpy  # noqa: F401
+    import pyarrow  # noqa: F401
 import openai  # noqa: E402, F401
-import pyarrow  # noqa: E402, F401
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 

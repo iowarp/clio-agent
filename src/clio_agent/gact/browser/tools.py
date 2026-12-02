@@ -395,11 +395,8 @@ _PAGE = {"type": "string", "description": "The page id, such as p2."}
 def _native(func: Callable[..., Any], *, read_only: bool, title: str, args: dict[str, Any]) -> Any:
     from clio_agent.gact.agents.tool_instrumentation import native_tool  # noqa: PLC0415
     from clio_agent.gact.browser.presentation import presenter_for, starting_for  # noqa: PLC0415
-    from clio_agent.gact.code_mode.dispatch import CONCURRENCY_GROUP_ATTR  # noqa: PLC0415
 
-    # One concurrency group for every browser tool; calls on one page are serialized by the
-    # service, calls on different pages run at once (plan, "Concurrency").
-    setattr(func, CONCURRENCY_GROUP_ATTR, "browser")
+    # Calls on one page are serialized by the service; calls on different pages run at once.
     return native_tool(
         func,
         name=func.__name__,

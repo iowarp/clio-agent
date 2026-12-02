@@ -3,12 +3,15 @@
 Pins, against the fake SDK (``tests/_fake_copilot_sdk.py``) through the REAL pooled
 transport (:mod:`clio_agent.providers.copilot.sessions`):
 
-* the request crosses as text (tools rendered, the reminder appended) with the system
-  prompt replacing Copilot's own; images and PDFs ride as inline ``blob`` attachments;
-* streaming: reasoning as thinking, text, the fenced tool block as typed calls, usage
-  with cache reads and writes; ``finish_reason: length`` is a ``length`` finish;
+* the request's tools are registered as handler-less client tools and the system prompt
+  replaces Copilot's own; images and PDFs ride as inline ``blob`` attachments;
+* streaming: reasoning as thinking, text, the runtime's ``external_tool.requested`` as
+  typed calls, usage with cache reads and writes; ``finish_reason: length`` is a
+  ``length`` finish;
 * one Copilot session per conversation inside an agent loop (a delta send continues
-  it); outside a loop every call is a fresh session and the previous one is deleted;
+  it, and a delta answering the open turn's calls continues that turn natively);
+  outside a loop every call is a fresh session and the previous one is deleted;
+* a full send records past calls in prose, never as call syntax;
 * a ``session.error`` raises its typed CLIO error and burns the runtime; a stall is a
   ``dspy.lm15`` timeout and a dead transport a ``ServerError``;
 * the sync twin and the quota read after a call.
@@ -36,7 +39,6 @@ from dspy.lm15 import (
 from dspy.lm15 import TimeoutError as LMTimeoutError
 
 from clio_agent.gact import context as gact_context
-from clio_agent.lm.engines.text_tools import FENCE, TURN_REMINDER
 from clio_agent.providers import stateful_common
 from clio_agent.providers.copilot.engine import CopilotEngine, blob_attachments
 from clio_agent.providers.copilot.errors import (
@@ -57,13 +59,11 @@ SEARCH = FunctionTool(
     parameters={"type": "object", "properties": {"q": {"type": "string"}}},
 )
 HEAD = Message.user("what?")
-BLOCK = f'\n{FENCE}\n[{{"name": "search", "arguments": {{"q": "x"}}}}]\n```'
 
 
 @pytest.fixture(autouse=True)
-def _clean(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """The fenced JSON call protocol; an empty pool, registry and usage board."""
-    monkeypatch.setenv("CLIO_TEXT_TOOL_PROTOCOL", "json")
+def _clean() -> Iterator[None]:
+    """An empty pool, registry and usage board."""
     fake.reset()
     USAGE_BOARD.clear()
     yield
@@ -98,7 +98,7 @@ def _step(i: int) -> tuple[Message, Message]:
     )
 
 
-async def test_the_request_crosses_as_text_with_the_system_replacing_copilots(
+async def test_tools_are_native_client_tools_and_their_calls_come_from_the_runtime(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sdk = fake.install(
@@ -106,9 +106,13 @@ async def test_the_request_crosses_as_text_with_the_system_replacing_copilots(
         script=[
             [
                 fake.reasoning("plan"),
-                fake.text("Looking." + BLOCK),
-                fake.usage(
-                    input_tokens=20, output_tokens=5, cache_read_tokens=300, cache_write_tokens=12
+                *fake.tool_round(
+                    ("call_1", "search", {"q": "x"}),
+                    reply="Looking.",
+                    input_tokens=20,
+                    output_tokens=5,
+                    cache_read_tokens=300,
+                    cache_write_tokens=12,
                 ),
             ]
         ],
@@ -116,17 +120,21 @@ async def test_the_request_crosses_as_text_with_the_system_replacing_copilots(
     response = await fake.drive(_request(HEAD))
 
     [(prompt, attachments, _sid)] = sdk.sends()
-    assert prompt == f"[user]\nwhat?\n\n{TURN_REMINDER}"
+    assert prompt == "[user]\nwhat?"  # no call protocol rides the prompt
     assert attachments is None
     [session] = sdk.sessions()
-    system = session.kwargs["system_message"]
-    assert system["mode"] == "replace"
-    assert system["content"].startswith("# How you act")
-    assert system["content"].endswith("You are clio.")
+    assert session.kwargs["system_message"] == {"mode": "replace", "content": "You are clio."}
+    [tool] = session.kwargs["tools"]
+    assert (tool.name, tool.handler, tool.skip_permission) == ("search", None, True)
+    assert tool.overrides_built_in_tool is True  # a same-named runtime built-in loses
+    assert tool.parameters == SEARCH.parameters
+    assert session.kwargs["available_tools"] == ["custom:search"]  # client tools only
     parts = response.message.parts
     assert parts[0] == ThinkingPart(text="plan")
     assert parts[1] == TextPart(text="Looking.")
-    assert (parts[2].name, parts[2].input) == ("search", {"q": "x"})
+    call = parts[2]
+    assert isinstance(call, ToolCallPart)
+    assert (call.id, call.name, call.input) == ("call_1", "search", {"q": "x"})
     assert response.finish_reason == "tool_call"
     usage = response.usage
     assert (usage.input_tokens, usage.cache_read_tokens, usage.cache_write_tokens) == (20, 300, 12)
@@ -208,9 +216,88 @@ async def test_in_a_loop_the_second_call_is_a_delta_on_the_same_session(
 
     (first, _a1, sid1), (second, _a2, sid2) = sdk.sends()
     assert first.startswith("[user]\nwhat?")
-    assert second.startswith("[tool results]\n[c0 search]\nr0")
+    assert second == "[tool search returned (call c0)]\nr0"
     assert sid1 == sid2
     assert len(sdk.clients) == 1 and len(sdk.sessions()) == 1
+
+
+def _called(call_id: str) -> Message:
+    return Message.assistant([ToolCallPart(id=call_id, name="search", input={"q": "x"})])
+
+
+def _result(call_id: str, text: str = "found", *, is_error: bool = False) -> Message:
+    part = ToolResultPart(
+        id=call_id, name="search", content=(TextPart(text=text),), is_error=is_error
+    )
+    return Message(role="tool", parts=(part,))
+
+
+async def test_the_next_step_answers_the_open_turns_calls_natively(
+    monkeypatch: pytest.MonkeyPatch, loop_scope: None
+) -> None:
+    sdk = fake.install(
+        monkeypatch,
+        script=[fake.tool_round(("call_1", "search", {"q": "x"})), fake.answer("done")],
+    )
+    await fake.drive(_request(HEAD))
+    response = await fake.drive(
+        _request(HEAD, _called("call_1"), _result("call_1", is_error=True), Message.user("note"))
+    )
+
+    [session] = sdk.sessions()
+    assert [prompt for prompt, _a in session.sends] == ["[user]\nwhat?"]  # one message
+    assert session.steered == [("[user]\nnote", None)]  # the note joins the same turn
+    [(request_id, result)] = session.answers
+    assert request_id == "req-call_1"
+    assert (result.text_result_for_llm, result.result_type) == ("found", "failure")
+    assert [p.text for p in response.message.parts if isinstance(p, TextPart)] == ["done"]
+
+
+async def test_a_step_that_leaves_the_calls_unanswered_starts_over(
+    monkeypatch: pytest.MonkeyPatch, loop_scope: None
+) -> None:
+    sdk = fake.install(monkeypatch, script=[fake.tool_round(("call_1", "search", {"q": "x"}))])
+    await fake.drive(_request(HEAD))
+    await fake.drive(_request(HEAD, _called("call_1"), Message.user("never mind")))
+
+    first, second = sdk.sessions()
+    assert first.disconnected and second.answers == []
+    [(prompt, _a)] = second.sends
+    assert prompt.startswith("[user]\nwhat?")  # the whole transcript, as a record
+    assert "(I ran the tool search with arguments" in prompt
+
+
+async def test_a_changed_tool_set_is_replaced_on_the_live_session(
+    monkeypatch: pytest.MonkeyPatch, loop_scope: None
+) -> None:
+    sdk = fake.install(monkeypatch)
+    more = FunctionTool(name="read", description="Read.", parameters={"type": "object"})
+    await fake.drive(_request(HEAD))
+    await fake.drive(
+        Request(
+            model="copilot/gpt-5",
+            system="You are clio.",
+            messages=(HEAD, *_step(0)),
+            tools=(SEARCH, more),
+        )
+    )
+    [session] = sdk.sessions()
+    assert session.tool_sets == [["search", "read"]]
+    assert all(tool.overrides_built_in_tool for tool in session.replaced_tools[0])
+    assert session.allowlists == [["custom:search", "custom:read"]]
+
+
+async def test_a_full_send_records_past_calls_without_call_syntax(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sdk = fake.install(monkeypatch)
+    await fake.drive(_request(HEAD, *_step(0)))
+    [(prompt, _a, _sid)] = sdk.sends()
+    assert prompt == (
+        "[user]\nwhat?\n\n[assistant]\nstep 0\n"
+        '(I ran the tool search with arguments {"q": "0"}; call c0.)\n\n'
+        "[tool search returned (call c0)]\nr0"
+    )
 
 
 async def test_outside_a_loop_every_call_is_a_fresh_session_and_the_old_one_is_deleted(

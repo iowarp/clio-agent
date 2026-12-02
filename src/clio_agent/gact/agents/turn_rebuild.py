@@ -91,6 +91,11 @@ def _adopt(loop: Any, module: Any, *, prompt: bool) -> list[str]:
     return sorted(set(loop.agent.tools) - before)
 
 
+def _deferred(loop: Any) -> Any:
+    """The running program's deferred tools (its ``search_tools`` catalog)."""
+    return getattr(loop.agent, "_clio_deferred_catalog", None) or ()
+
+
 def _introductions(loop: Any, names: list[str]) -> str:
     """The note-mode introduction of tools that joined unlisted (``""`` if none)."""
     from clio_agent.gact.agents.prompt_basis import (  # noqa: PLC0415
@@ -99,7 +104,12 @@ def _introductions(loop: Any, names: list[str]) -> str:
     )
 
     listed = {tool.name for tool in loop.tools}
-    tools = [loop.agent.tools[n] for n in names if n in loop.agent.tools and n not in listed]
+    deferred = _deferred(loop)  # found with search_tools, not introduced one by one
+    tools = [
+        loop.agent.tools[n]
+        for n in names
+        if n in loop.agent.tools and n not in listed and n not in deferred
+    ]
     if not tools:
         return ""
     return with_tool_introductions([(PLUGIN_CHANGE_SOURCE, "")], tools)[0][1].strip()
@@ -145,6 +155,7 @@ def join_running_turn(app: Any, session_id: str, mode: str) -> dict[str, Any]:
         "apply": mode,
         "joined": joined,
         "listed": [n for n in joined if n in listed],
+        "deferred": [n for n in joined if n in _deferred(loop)],
         "introductions": _introductions(loop, joined) if mode == "note" else "",
     }
 
@@ -207,23 +218,34 @@ def refresh_running_tools(loop: Any) -> None:
 
 
 def joined_message(turn: dict[str, Any]) -> str:
-    """The sentence the offer's result adds about the join (``""`` when it did not run)."""
+    """The sentence the offer's result adds about the join (``""`` when it did not run);
+    a deferred server's tools are followed by what the prompt build says of it."""
+    from clio_agent.gact.agents.deferred_tools import with_joined_entry  # noqa: PLC0415
+
     mode = turn.get("apply")
     if turn.get("pending") == "compact_before_next_step":
-        return (
-            "The conversation is compacted before your next step; then its tools are in "
-            "your tool list."
-        )
+        return "The conversation is compacted before your next step; then its tools join this turn."
     if turn.get("join_reason"):
         return f"Its tools could not join this turn ({turn['join_reason']})."
     joined = turn.get("joined") or []
     if not joined:
         return ""
-    if mode == "now":
-        return f"Its tools are in your tool list from your next step: {', '.join(joined)}."
-    text = (
-        "Its tools joined this turn without changing your tool list; call them by name "
-        f"with these arguments: {', '.join(joined)}."
-    )
+    deferred = set(turn.get("deferred") or ())
+    found = [n for n in joined if n in deferred]
+    joined = [n for n in joined if n not in deferred]
+    texts = []
+    if joined and mode == "now":
+        texts.append(f"Its tools are in your tool list from your next step: {', '.join(joined)}.")
+    elif joined:
+        texts.append(
+            "Its tools joined this turn without changing your tool list; call them by name "
+            f"with these arguments: {', '.join(joined)}."
+        )
+    if found:
+        texts.append(
+            f"Its {'other ' if joined else ''}{len(found)} tools are not in your tool list: "
+            "load the ones you need with search_tools from your next step, then call them."
+        )
     intro = turn.get("introductions") or ""
-    return f"{text}\n{intro}" if intro else text
+    said = "\n".join([" ".join(texts), intro]) if intro else " ".join(texts)
+    return with_joined_entry(said, found)

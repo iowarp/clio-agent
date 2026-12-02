@@ -94,7 +94,12 @@ pagination. `observe_tasks` accepts an optional output pattern and timeout.
 Its returned cursor supports subsequent incremental reads. Reads default to the
 caller's conversation and descendants. Authorized peer reads use an explicit
 `scope="authorized"` and human-recorded grants; `observe_tasks(..., notify=True)` creates an
-independent result subscription. Peer reads and messaging do not grant permission
+independent result subscription. Adding `progress_every_s` to it wakes the agent with
+the task's own status line when it changes, at most once per that many seconds. A
+running task's line changes on almost every reading, so each window is a full turn
+whether or not anything changed that the agent would act on; the task's end, failure
+and questions arrive without it. Each turn also lists your open tasks with the status
+each last reported. Peer reads and messaging do not grant permission
 to cancel, pause or restart that peer. See [Session coordination](docs/tasks/session-coordination.md).
 
 </details>

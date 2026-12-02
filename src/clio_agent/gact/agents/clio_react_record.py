@@ -128,7 +128,7 @@ class StepRecorder:
         self.expert_span_id = ""
         self.head_id = ""  # this forward's user message on the scope
         self._mail_head: dict[str, Any] | None = None
-        self._reader = ContextReader(arc, session, scope)
+        self._reader = ContextReader(arc, session, scope, expert_id=expert_id)
 
     def read_steps(self) -> list[Message]:
         """The scope's context as messages; only the open tail step is re-folded."""

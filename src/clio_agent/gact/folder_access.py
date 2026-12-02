@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact import permission_timeout
+from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.permission_comment import AllowDecision, person_comment
 from clio_agent.gact.permission_delivery import publish_permission_event, publish_waiting_call
 from clio_agent.gact.permission_evidence import permission_identity
@@ -58,7 +59,9 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
     """Return denied folders for declared path arguments, without reading files.
 
     Built-in file tools and the shell name theirs here; any other tool's are the
-    arguments its server declares as ``local`` paths (``ai.iowarp.clio/paths``).
+    arguments its server declares as ``local`` paths (``ai.iowarp.clio/paths``), as they
+    apply to this call: a path whose ``remote_when_set`` argument the call sets is on
+    another machine and asks for no folder here.
     """
     paths: list[tuple[str, bool]] = []
     declared_reads: set[str] = set()
@@ -82,11 +85,10 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
         from clio_agent.tools.tool_path_contract import (  # noqa: PLC0415
             ACCESS_READ,
             MACHINE_LOCAL,
-            call_declared_paths,
+            call_paths,
         )
 
-        for arg, spec in call_declared_paths(name).items():
-            value = args.get(arg)
+        for _arg, spec, value in call_paths(name, args):
             if spec.machine == MACHINE_LOCAL and isinstance(value, str) and value:
                 if "://" not in value:  # a URL is not a file on this computer
                     paths.append((value, Path(value).expanduser().is_dir()))
@@ -145,7 +147,7 @@ def request_folder_access(
     wid = str(getattr(session, "workspace_id", "") or "")
     if not sid or not wid or app.state.workspaces.get(wid) is None:
         return DenyDecision("Folder access needs an active workspace and user approval")
-    cancelled = app.state.cancel_events.get(sid)
+    cancelled = question_cancel_token(app, sid)
     for folder in folders:
         if (
             resolve(

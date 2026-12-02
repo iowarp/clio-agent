@@ -39,9 +39,15 @@ def active_background_task() -> BackgroundTask | None:
 def question_cancel_token(app: Any, session_id: str) -> threading.Event | None:
     """What ends a permission question's wait (CT8): a background script's question ends
     only when its task is cancelled, never on Stop of whatever turn the session runs
-    then; any other question ends with its turn, as before."""
+    then; a view's own call's question ends with that call's request, never with a turn
+    (the event of a stopped turn stays tripped until the next turn); any other question
+    ends with its turn, as before."""
+    from clio_agent.gact import view_call_cancel  # noqa: PLC0415 - kept import-light
+
     task = _BACKGROUND_TASK.get()
     if task is not None:
         return task.stop
+    if view_call_cancel.bound_here():
+        return view_call_cancel.event()
     events = getattr(app.state, "cancel_events", None) or {}
     return events.get(session_id)

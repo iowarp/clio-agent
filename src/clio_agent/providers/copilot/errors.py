@@ -104,6 +104,16 @@ class CopilotSessionError(CopilotError):
     reason = "copilot_session_error"
 
 
+class CopilotContextLimitError(CopilotError):
+    """The request does not fit the model's prompt budget; compacting can make room.
+
+    The engine re-raises it as ``dspy.lm15.ContextLengthError`` with the runtime's
+    words, so the agent loop compacts and sends the step again.
+    """
+
+    reason = "copilot_context_limit"
+
+
 class CopilotPlanLimitError(CopilotError):
     """The account's premium-request allowance is exhausted -- terminal, never retried."""
 
@@ -192,12 +202,37 @@ def _remediation(data: Any) -> str:
     return str(getattr(value, "value", value) or "")
 
 
+#: Typed codes the runtime and its provider give a request larger than the model's budget.
+_CONTEXT_LIMIT_CODES = frozenset({"context_limit", "context_length_exceeded"})
+#: The runtime's own fixed messages for its pre-send prompt-budget check
+#: (``validate_request_context_budget``), which reaches the session as
+#: ``error_type="query"`` with no typed code (seen live, runtime 1.0.112):
+#: "Request exceeds the model's prompt budget after reserving output (N tokens;
+#: limit M). ..." and "The request still exceeds the model's context limit after
+#: automatic recovery (...)". The same constant-marker mechanism as Claude Code's
+#: "prompt is too long"; never model prose.
+_CONTEXT_LIMIT_MARKERS = (
+    "prompt budget after reserving output",
+    "exceeds the model's context limit",
+)
+
+
+def _is_context_limit(data: Any, kind: str, code_text: str) -> bool:
+    provider_kind = str(getattr(data, "provider_error_type", "") or "").lower()
+    if _CONTEXT_LIMIT_CODES & {kind, code_text, provider_kind}:
+        return True
+    message = str(getattr(data, "message", "") or "").lower()
+    return any(marker in message for marker in _CONTEXT_LIMIT_MARKERS)
+
+
 def classify_session_error(data: Any, *, resets_at: str | None = None) -> CopilotError:
     """Map one ``session.error`` payload to its typed CLIO error.
 
-    Classification reads only the runtime's typed fields (``remediation``,
-    ``status_code``, ``error_type``, ``error_code``); the free-text message is
-    carried verbatim as ``detail`` and never parsed.
+    Classification reads the runtime's typed fields (``remediation``,
+    ``status_code``, ``error_type``, ``error_code``, ``provider_error_type``). The one
+    exception is the runtime's own fixed prompt-budget messages
+    (:data:`_CONTEXT_LIMIT_MARKERS`), which carry no typed code. The free-text message
+    is carried verbatim as ``detail``.
     """
     detail = str(getattr(data, "message", "") or "")
     status = getattr(data, "status_code", None)
@@ -224,6 +259,13 @@ def classify_session_error(data: Any, *, resets_at: str | None = None) -> Copilo
     if "model_not" in code_text or kind == "model_not_available":
         return CopilotModelUnavailableError(
             COPILOT_MODEL_UNAVAILABLE_MESSAGE, detail=detail, status_code=status, error_code=code
+        )
+    if _is_context_limit(data, kind, code_text):
+        return CopilotContextLimitError(
+            f"GitHub Copilot failed: {kind or 'context_limit'}",
+            detail=detail,
+            status_code=status,
+            error_code=code,
         )
     return CopilotSessionError(
         f"GitHub Copilot failed: {kind or 'error'}",
@@ -259,6 +301,7 @@ __all__ = [
     "COPILOT_RUNTIME_MISSING_MESSAGE",
     "COPILOT_SIGNED_OUT_MESSAGE",
     "CopilotAuthRequiredError",
+    "CopilotContextLimitError",
     "CopilotError",
     "CopilotModelUnavailableError",
     "CopilotNoSeatError",

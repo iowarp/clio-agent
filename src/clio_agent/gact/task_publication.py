@@ -13,6 +13,7 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
     TaskSubscription,
 )
+from clio_agent.gact.assignment_report import assignment_report, reports_work
 from clio_agent.gact.native_work import now
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_history import TaskHistory
@@ -232,6 +233,16 @@ def _publish_task_notice(
                     **(kept_refusals(history, current) if episode else {}),
                 },
             )
+        # A child's run reaches its parent as its report; the work record stays in the
+        # result the notice names (clio_agent.gact.assignment_report).
+        run = (
+            history.read_content(current.result)
+            if kind == "task_result"
+            and reports_work(current)
+            and current.result is not None
+            and content is current.result
+            else None
+        )
         for recipient, notice_id in recipients.items():
             outcome = (
                 history.read_content(current.result)
@@ -248,12 +259,20 @@ def _publish_task_notice(
             # Publication retries reuse the recipient's confirmed content/reference.
             if history.mail_item(recipient, notice_id) is not None:
                 continue
+            notice = (
+                history.write_content(
+                    current.owner.session_id,
+                    assignment_report(run, current.handle, session_id=recipient),
+                )
+                if isinstance(run, dict)
+                else content
+            )
             history.record_mail(
                 MailItem(
                     id=notice_id,
                     recipient_session=recipient,
                     kind=kind,
-                    content=content,
+                    content=notice,
                     created_at=stamp,
                     handle=current.handle,
                     episode=episode or None,

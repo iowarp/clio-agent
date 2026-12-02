@@ -89,6 +89,7 @@ from clio_agent.gact.agents.tool_concurrency import run_bounded
 from clio_agent.gact.context import active_app
 from clio_agent.gact.highway_writer import flush_session
 from clio_agent.gact.injection_parts import emit_injection
+from clio_agent.gact.plan_reasoning import PlanEffortSwitch
 from clio_agent.lm.engines.text_tools import CALLABLE_TOOL_DEFS, CALLABLE_TOOLS, INVALID_TOOL_CALL
 from clio_agent.lm.request_builder import sendable_lm_kwargs
 from clio_agent.lm.request_config import config_from_lm_kwargs
@@ -312,6 +313,9 @@ class _Loop:
         self.arc, self.session, self.scope = record.arc_scope()
         if self.arc is None:
             raise NoContextStoreError()
+        self.plan_effort = PlanEffortSwitch(  # plan_enter mid-turn
+            self.session, str(getattr(agent, "_clio_plan_effort", "") or "")
+        )
         from clio_agent.gact.compaction import note_system_prompt  # noqa: PLC0415
 
         note_system_prompt(self.session, self.scope, self.system)
@@ -395,6 +399,7 @@ class _Loop:
             self.recorder.failed(exc, self.step, self.span)
             raise
         finally:
+            self.plan_effort.close()
             with _RUNNING_LOCK:
                 _RUNNING.discard(self)
             _ACTIVE_LOOP.reset(loop_token)
@@ -465,7 +470,7 @@ class _Loop:
     def _one_step(self) -> dspy.Prediction | None:
         from clio_agent.gact import context as _ctx  # noqa: PLC0415
         from clio_agent.gact.compaction import maybe_autocompact  # noqa: PLC0415
-        from clio_agent.gact.compaction_overflow import compact_after_overflow  # noqa: PLC0415
+        from clio_agent.gact.compaction_overflow import carry_refusal, compact_after_overflow  # noqa: PLC0415
 
         _raise_if_cancelled()
         from clio_agent.gact.run_limits import check_before_step  # noqa: PLC0415
@@ -474,6 +479,9 @@ class _Loop:
         clock = _StepClock()  # CLIO's own time around the model call (stream audit)
         self._arrivals()
         self._refresh_tools()
+        if (lm := self.plan_effort.switch(self.lm)) is not self.lm:
+            self.lm = lm
+            self.config = _with_cache_key(config_from_lm_kwargs(sendable_lm_kwargs(lm)), lm)
         compacted = self.autocompact.compaction_id
         maybe_autocompact(self.autocompact)
         from clio_agent.gact import working_state  # noqa: PLC0415
@@ -507,8 +515,8 @@ class _Loop:
                     raise
                 working_state.reinject_after_compaction(self.recorder)
                 response = recover_stream(self.lm, request, _call_lm, _raise_if_cancelled)
-        except (ContextWindowExceededError, ContextLengthError):
-            return self._stop("context_window_exceeded")
+        except (ContextWindowExceededError, ContextLengthError) as exc:
+            return carry_refusal(self._stop("context_window_exceeded"), exc)
         finally:
             CALLABLE_TOOLS.reset(callable_token)
             CALLABLE_TOOL_DEFS.reset(defs_token)
@@ -593,13 +601,10 @@ class _Loop:
         )
 
     def _execute(self, calls: list[ToolCallPart]) -> list[_CallOutcome]:
-        """Run the step's calls concurrently within the per-server bound; in call order."""
+        """Run the step's calls concurrently on the bounded pool; in call order."""
         if len(calls) == 1:
             return [self._call(calls[0])]
-        servers = getattr(self.agent, "_clio_tool_servers", ()) or ()
-        return run_bounded(
-            calls, self._call, lambda c: c.name, servers, thread_name_prefix="clio-tool"
-        )
+        return run_bounded(calls, self._call, thread_name_prefix="clio-tool")
 
     def _call(self, call: ToolCallPart) -> _CallOutcome:
         if call.name == INVALID_TOOL_CALL:

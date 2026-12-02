@@ -29,6 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
+from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.runtime.permission_actions import POLICY_ALLOWING
 
 __all__ = [
@@ -256,7 +257,7 @@ def _layered(
             "native tool",
             mode,
             "ask",
-            app.state.cancel_events.get(sid),
+            question_cancel_token(app, sid),
         )
     if decision != "allow":
         message = f"{name} was not run: the person did not approve it."

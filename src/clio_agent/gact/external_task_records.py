@@ -14,6 +14,8 @@ from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
+from fastmcp_tasks.client_models import ClientGetTaskResult
+
 from clio_agent.arc.task_types import TaskProgress
 from clio_agent.gact.native_work import now
 from clio_agent.gact.task_publication import publish_task_notice
@@ -110,7 +112,8 @@ def keep_refusals(history: Any, handle: str) -> None:
 def record_progress(
     history: Any, handle: str, done: float, total: float | None, message: str | None
 ) -> None:
-    """Persist this invocation's progress; progress alone cannot wake a model."""
+    """Persist this invocation's progress; it wakes a model only through a subscription
+    that asked for progress wakes (``progress_every_s``, gact/task_progress.py)."""
     with history.serialized():
         current = history.task_snapshot(handle)
         if current is None or current.terminal_at is not None:
@@ -123,6 +126,47 @@ def record_progress(
             current.model_copy(update={"progress": progress, "updated_at": now()}),
             observation_id=uuid4().hex,
         )
+
+
+def disowned(history: Any, handle: str, text: str) -> None:
+    """End an accepted call its server says it has no record of: cancelled, with that
+    answer as the reason. The server, not CLIO, decided; nothing ran again."""
+    with history.serialized():
+        current = history.task_snapshot(handle)
+        if current is None or current.terminal_at is not None:
+            return
+        stamp = now()
+        # The result is read back as a tasks/get reply, so it is written in that shape.
+        reply = ClientGetTaskResult.model_validate(
+            {
+                "taskId": current.backend.task_id,
+                "status": "cancelled",
+                "createdAt": current.created_at,
+                "lastUpdatedAt": stamp,
+                "statusMessage": text,
+                "resultType": "complete",
+            }
+        )
+        result = history.write_content(current.owner.session_id, reply.model_dump(mode="json"))
+        history.record_snapshot(
+            current.model_copy(
+                update={
+                    "status": "cancelled",
+                    "raw_status": "unknown_to_server",
+                    "activity": "",
+                    "settlement": "external_acknowledged",
+                    "connection_freshness": "fresh",
+                    "attention_episode": None,
+                    "terminal_at": stamp,
+                    "updated_at": stamp,
+                    "result": result,
+                    "progress": TaskProgress(message=text),
+                    "supported_actions": ("get_result",),
+                }
+            ),
+            observation_id=uuid4().hex,
+        )
+    net_refusals.settled(handle)
 
 
 def rejected(history: Any, handle: str, reason: str) -> None:

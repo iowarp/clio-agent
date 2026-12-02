@@ -25,7 +25,7 @@ def _dispatcher(release: threading.Event) -> Dispatcher:
         return "done"
 
     return Dispatcher(
-        {}, (), contextvars.copy_context(), lambda _q, _n: [], reserved={"__slow__": slow}
+        {}, contextvars.copy_context(), lambda _q, _n: [], reserved={"__slow__": slow}
     )
 
 
@@ -77,7 +77,7 @@ def test_stopping_a_script_cancels_its_calls_in_flight() -> None:
             time.sleep(0.02)
         return "held"
 
-    dispatcher = Dispatcher({"probe_hold": hold}, (), contextvars.copy_context(), lambda *_: [])
+    dispatcher = Dispatcher({"probe_hold": hold}, contextvars.copy_context(), lambda *_: [])
     replies: list[dict[str, Any]] = []
     ended = threading.Event()
     dispatcher.submit(

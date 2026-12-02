@@ -911,7 +911,7 @@ requires-dist = [
     { name = "adios2", marker = "sys_platform != 'win32' and extra == 'adios'", specifier = ">=2.10.0" },
     { name = "claude-agent-sdk", marker = "extra == 'claude-code'", specifier = ">=0.2.187" },
     { name = "clio-agent", extras = ["optimizers", "adios", "argonne", "claude-code", "copilot", "desktop", "flowcept", "dev"], marker = "extra == 'all'" },
-    { name = "clio-kit", git = "https://github.com/iowarp/clio-kit?rev=61ef5e5362884c5e40c8cd2cf7e8c7c7725ad4c9" },
+    { name = "clio-kit", git = "https://github.com/iowarp/clio-kit?rev=9964eacd60a378e449224aa5fb46beb3430d35d8" },
     { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas?rev=b20595a044a12e6ab0c90db0d2272f5da56f36e5" },
     { name = "distlib", marker = "sys_platform == 'win32'", specifier = ">=0.4,<1" },
     { name = "dspy", specifier = "==3.4.0" },
@@ -932,7 +932,7 @@ requires-dist = [
     { name = "httpx", extras = ["socks"], specifier = ">=0.27.0" },
     { name = "httpx2", specifier = ">=2.9.1" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6" },
-    { name = "iowarp-core", specifier = "~=2.5.0" },
+    { name = "iowarp-core", specifier = "~=2.5.2" },
     { name = "jinja2", specifier = ">=3.1.6,<4" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "litellm", specifier = "==1.110.2" },
@@ -1004,7 +1004,7 @@ install-bootstrap = [
 [[package]]
 name = "clio-kit"
 version = "2.13.1"
-source = { git = "https://github.com/iowarp/clio-kit?rev=61ef5e5362884c5e40c8cd2cf7e8c7c7725ad4c9#61ef5e5362884c5e40c8cd2cf7e8c7c7725ad4c9" }
+source = { git = "https://github.com/iowarp/clio-kit?rev=9964eacd60a378e449224aa5fb46beb3430d35d8#9964eacd60a378e449224aa5fb46beb3430d35d8" }
 dependencies = [
     { name = "click" },
     { name = "pyyaml" },
@@ -2469,29 +2469,29 @@ wheels = [
 
 [[package]]
 name = "iowarp-core"
-version = "2.5.0"
+version = "2.5.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "msgpack" },
     { name = "pyyaml" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8a/0f/1664987f5e4b5d8e919b9c2d5400408355cb982efe5d43321de3bc760302/iowarp_core-2.5.0-cp312-cp312-macosx_15_0_arm64.whl", hash = "sha256:d745d7b20bfc3e9befd1cd532b054140d56a18d814eaad13363e4a7b0fcee5a3", size = 14361733, upload-time = "2026-11-21T19:54:48.784Z" },
-    { url = "https://files.pythonhosted.org/packages/67/0d/e6d132279480717e34517a249b6de7c3b83319f320c9b5cf222a37d38d5b/iowarp_core-2.5.0-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:4a4c0bbe714ec66c960a95308d8a62406bd8a39eb821eeed5b455d936f794c9a", size = 15379739, upload-time = "2026-11-21T19:54:51.001Z" },
-    { url = "https://files.pythonhosted.org/packages/4c/eb/4629b1c20bfe5adc2759ee569a3c0b625ab0e59f0fc7c9af2c63856da442/iowarp_core-2.5.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:508b599fec1f52062abccf512c30b25acc59f687082a3d7fe56e59b2157ffdb1", size = 16698126, upload-time = "2026-11-21T19:54:53.613Z" },
-    { url = "https://files.pythonhosted.org/packages/db/aa/5769b44651295d594f267ab489525add84a5e766997894514b02b72a93b6/iowarp_core-2.5.0-cp312-cp312-win_amd64.whl", hash = "sha256:5d80d951a50d0d0a80c728cabc6f3314f7203539b86973183b185d674d9f197e", size = 31843511, upload-time = "2026-11-21T19:54:55.9Z" },
-    { url = "https://files.pythonhosted.org/packages/ad/f5/11517d1618c5bb3ad645deea0c388cbf517c238668e110e55767424800df/iowarp_core-2.5.0-cp313-cp313-macosx_15_0_arm64.whl", hash = "sha256:44243ffa1f617fa4a30688dfd42e840adc9683d5d5183194939be29074fff21c", size = 14361737, upload-time = "2026-11-21T19:54:58.583Z" },
-    { url = "https://files.pythonhosted.org/packages/19/39/26ef7f43f64c0b9b0f82e7ae5cc7da97c06095b325a7504047d319b98b2c/iowarp_core-2.5.0-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:b0f85f4743ffdb51d6b318181c3d6f430f695c07ef3aa9f02b2c7d85ebe00aa3", size = 15379710, upload-time = "2026-11-21T19:55:01.146Z" },
-    { url = "https://files.pythonhosted.org/packages/e9/53/e02c968de79048f4a280d782fdfe5e919a3da5581ea60dc92cc219b55e31/iowarp_core-2.5.0-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:f5acb9a56d7a370d610648a6655c3616480ec25ee181d7ffc53895428540294c", size = 16698096, upload-time = "2026-11-21T19:55:03.456Z" },
-    { url = "https://files.pythonhosted.org/packages/6d/00/e81456dcfb1b62947e450c652dc414766eb009ec1f99331fb3bed550083d/iowarp_core-2.5.0-cp313-cp313-win_amd64.whl", hash = "sha256:b3d97b889e546a7ac05d8a2c350608adba187acbc91c465560dbe9df1a5d4a01", size = 31843354, upload-time = "2026-11-21T19:55:06.305Z" },
-    { url = "https://files.pythonhosted.org/packages/ea/7b/d54e441de1a13c161603ad606179a907ef762a29bbde993a88acda816e06/iowarp_core-2.5.0-cp314-cp314-macosx_15_0_arm64.whl", hash = "sha256:593b7d9d174a26beb777b6bf1b5134c9f6f40272ba3e575e42e80a6329934970", size = 14361721, upload-time = "2026-11-21T19:55:09.066Z" },
-    { url = "https://files.pythonhosted.org/packages/33/d7/6f82b75002b96a37b5a4b81f02f36b85be9c439af2322f9cfe78fe408374/iowarp_core-2.5.0-cp314-cp314-manylinux_2_28_aarch64.whl", hash = "sha256:644b0065711397decfa82fb5d3ad1d62c68f3a40ba54f2f91d59e577a9fb0cad", size = 15379987, upload-time = "2026-11-21T19:55:11.277Z" },
-    { url = "https://files.pythonhosted.org/packages/30/81/4551bd9d6f6b237d970e8d7ec65bc07f16dfa6f0cec1eefaf1256ee1c4bd/iowarp_core-2.5.0-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:2d887506cb6f7650f97e88769cf5420665d7ad3c4dd1f0db471d5a337fe0b90c", size = 16698041, upload-time = "2026-11-21T19:55:13.474Z" },
-    { url = "https://files.pythonhosted.org/packages/91/df/f180244ce7bbe9ecaef332ce530aa68dde78929ace766a6a2256b7c7c2c0/iowarp_core-2.5.0-cp314-cp314-win_amd64.whl", hash = "sha256:29ce6bd7636a831f7a1437c2048ba791f48e01f54e6067df94f04bd4354ec3f6", size = 32205266, upload-time = "2026-11-21T19:55:16.189Z" },
-    { url = "https://files.pythonhosted.org/packages/bf/f6/23d61bde2ca6feb7fea99c92bce57296bf819d540ad8f3a44ce06ac0b6bb/iowarp_core-2.5.0-cp315-cp315-macosx_15_0_arm64.whl", hash = "sha256:64a4fb90d3013b23835dc68f4c5c8b461cad05efa9e40e672201c21d8ea1aeb3", size = 14361744, upload-time = "2026-11-21T19:55:18.44Z" },
-    { url = "https://files.pythonhosted.org/packages/ef/44/a49cd35d910cde9293ebe15dd680fef1d7ed57d5e7a518d2100340b4fb1f/iowarp_core-2.5.0-cp315-cp315-manylinux_2_28_aarch64.whl", hash = "sha256:679c13c99dcc22e0da3e6f7b4a677f3f8884ebaa45c930a961455dac16205cb5", size = 15379994, upload-time = "2026-11-21T19:55:20.835Z" },
-    { url = "https://files.pythonhosted.org/packages/a6/b5/32626196699c614cc72012b996491dbb01b5b702c8357c53740ae58d45a7/iowarp_core-2.5.0-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:603c62aa9c4df9996ad3e2f4f13912ba65f58eace55d3b50e451da88d3f723f1", size = 16698049, upload-time = "2026-11-21T19:55:23.087Z" },
-    { url = "https://files.pythonhosted.org/packages/20/9f/c7c3a55ec025bddc918d8a8f44d6bccde7f2ec0c012024157342b9eb406f/iowarp_core-2.5.0-cp315-cp315-win_amd64.whl", hash = "sha256:6148a86211da3f91757efdcd70f15f794dfc6f7758f5f12c817c0736350a2c03", size = 32205232, upload-time = "2026-11-21T19:55:25.754Z" },
+    { url = "https://files.pythonhosted.org/packages/3a/b0/73280948a5b9171e2c419b0034043ebe13ae8cd1660d41d09d8e3808e75e/iowarp_core-2.5.2-cp312-cp312-macosx_15_0_arm64.whl", hash = "sha256:c176192004e716bab9e00a2f6dead62c96b48ffc682c643f966a07b761fb52c3", size = 14361780, upload-time = "2026-11-28T16:47:19.474Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/04/d6e09b709a47f51d7176366f73b1bb65ed268712821a87b0d85152da747f/iowarp_core-2.5.2-cp312-cp312-manylinux_2_28_aarch64.whl", hash = "sha256:06387c0aecf8448581cc85b1a4bd4043260607ecd44f3a21c8aa6029dd09920c", size = 15379791, upload-time = "2026-11-28T16:47:21.952Z" },
+    { url = "https://files.pythonhosted.org/packages/37/8f/d1f323a02c567761a54e65211d7a84fa49a93e01c25f6c2edfe1d838070f/iowarp_core-2.5.2-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:6c758cf5bc3c4ed8821c72f33eae203575c809e97eb7abdb5435bb0df9eb2d85", size = 16698199, upload-time = "2026-11-28T16:47:24.842Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/d3/c90096722fc1bcb0265d7cc7a2d5ccd6029277ce01d107bbc3ac75b280ab/iowarp_core-2.5.2-cp312-cp312-win_amd64.whl", hash = "sha256:4daddd034342778a141abbe717804551e41df49966fa532ed582c40f13530b48", size = 31846526, upload-time = "2026-11-28T16:47:28.057Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/5e/48f9767c927cf26372504d45881a6c13ef5f28c775c3a286c02737ad8fa8/iowarp_core-2.5.2-cp313-cp313-macosx_15_0_arm64.whl", hash = "sha256:0ee87fe5b3d3d280885b149f64b652cabc7399aa27511125b48ede4a8d599f53", size = 14361771, upload-time = "2026-11-28T16:47:31.082Z" },
+    { url = "https://files.pythonhosted.org/packages/0b/65/07dfa259f4516950d1d30c7eba3be3c8ed56674a07c690f4f7beec315430/iowarp_core-2.5.2-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:7d595a0dedf4f5f7d1eda29e93585e7083fb6791b0a764874c2becdc6ce79aeb", size = 15379759, upload-time = "2026-11-28T16:47:33.932Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/6f/8c707ca494404a2e3093cf06f3b4e72d0d74b64f8b94b9662c2a402ea658/iowarp_core-2.5.2-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:7b64fc01dd64c2d16ad6739842134c4dd44181f7237a68bfea3d1dee02f1c462", size = 16698167, upload-time = "2026-11-28T16:47:36.493Z" },
+    { url = "https://files.pythonhosted.org/packages/08/b2/182b7a0c6c089f3270187dc4b8a2c0816d63200744e6ebd4addd0b57681d/iowarp_core-2.5.2-cp313-cp313-win_amd64.whl", hash = "sha256:dfa97e2117c16ac40c6edae827566a003f74488079517204c9898c231c75416d", size = 31846356, upload-time = "2026-11-28T16:47:39.907Z" },
+    { url = "https://files.pythonhosted.org/packages/65/b2/29c07c4bb745df68976364ddebe7fceb9611530ecdc154b4c1b2b48cac02/iowarp_core-2.5.2-cp314-cp314-macosx_15_0_arm64.whl", hash = "sha256:984682e0598c76fe9b329cf954cef95b0939f7a5b317955385bc4051e1b75998", size = 14361758, upload-time = "2026-11-28T16:47:43.266Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/78/5886210591a625d39d04fa2ef9ab65a4613b960135d1076094328da41f95/iowarp_core-2.5.2-cp314-cp314-manylinux_2_28_aarch64.whl", hash = "sha256:3caa909b39580eacf646903900135392289098b1cbbf9d2cc1435046601cadda", size = 15380034, upload-time = "2026-11-28T16:47:46.107Z" },
+    { url = "https://files.pythonhosted.org/packages/02/cf/27f7c86e80519065676aeb40451d642af7714b362c5c381660ab43d51b7b/iowarp_core-2.5.2-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:e8db7d8d582ff631cdd9ff0862611a4944daeaa6272ad38ee924c50a5b358583", size = 16698117, upload-time = "2026-11-28T16:47:48.551Z" },
+    { url = "https://files.pythonhosted.org/packages/92/2e/fed1dde011b867b85bc8f5d7592c6dac5599c791031bfc95f0653cc54ba2/iowarp_core-2.5.2-cp314-cp314-win_amd64.whl", hash = "sha256:0b124ed0192a7e9109dec322bc4ddc3213fb75fb2a3214fdc929314f824f35e3", size = 32208302, upload-time = "2026-11-28T16:47:52.015Z" },
+    { url = "https://files.pythonhosted.org/packages/e0/1a/9b8bb8c776d8ee596fb315cd0078efc8e7162d73bdfd34bbca1ff22e2cbd/iowarp_core-2.5.2-cp315-cp315-macosx_15_0_arm64.whl", hash = "sha256:96e0754d6ee1535c60f4686e103ed96ac351c3122da3585ed50523db06259d6f", size = 14361787, upload-time = "2026-11-28T16:47:54.73Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/75/9e75b031311d009059b552ed0ac940a0943cb83f251c3722078e09f1f056/iowarp_core-2.5.2-cp315-cp315-manylinux_2_28_aarch64.whl", hash = "sha256:4af245c0928d1bea35863c458b3ec91f201a84a2e7518efade5c4c72f8afc6d9", size = 15380034, upload-time = "2026-11-28T16:47:57.378Z" },
+    { url = "https://files.pythonhosted.org/packages/92/a0/e873813c8930ca9b97637c4f72717f12e0b87ab66483abed005f2ca204f3/iowarp_core-2.5.2-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:4413dbad1026c515ee4f1a411bb3bb37cffb1b2124ad059c90f13f5a84318226", size = 16698120, upload-time = "2026-11-28T16:48:01.146Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/0a/cf7ec449b9cfa3514953c6d649429681b14c80a06447b674bae1c0792e4a/iowarp_core-2.5.2-cp315-cp315-win_amd64.whl", hash = "sha256:d5eb4c205035d47c4672ce1bdd2838181d87676a6a091c38b93476ae2fdb62c5", size = 32208311, upload-time = "2026-11-28T16:48:04.258Z" },
 ]
 
 [[package]]

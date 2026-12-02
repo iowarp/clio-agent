@@ -348,6 +348,33 @@ records a remote read in the result's provenance without trying to read the file
 here. A server whose machine is a setting computes this when it lists its tools; CLIO
 restarts it when the setting changes.
 
+When another argument of the call picks the machine (a server address, a host, a
+session), name that argument in `remote_when_set`:
+
+```json
+"path": {"machine": "local", "access": "read", "remote_when_set": "pvserver"}
+```
+
+If a call gives `pvserver` a non-empty value, `path` is a file on the machine that
+value reaches: CLIO treats it as `remote` and shows the value as its host. It asks for
+no folder on this computer, and records the read as a remote input. If the call leaves
+`pvserver` out or empty, the entry's own `machine` applies. `access` is the same either
+way. The value must be the name of an argument; anything else (not a string, empty,
+more than one line) makes CLIO ignore that entry with `path_declaration_invalid`.
+`remote_when_set` always names a top-level argument of the call.
+
+A path inside an object argument is declared by its dotted key. For a call with
+`{"view": {"path": "/data/run_*.vtr"}}`, declare `"view.path"`:
+
+```json
+"view.path": {"machine": "local", "access": "read", "remote_when_set": "pvserver"}
+```
+
+CLIO first looks for an argument named exactly `view.path`, so an argument whose name
+has a dot keeps working. Otherwise it follows `view`, then `path`. If a step is missing
+or is not an object, the call doesn't set that path. Folder access, provenance and the
+sandbox note all read the path the same way.
+
 ### Looks and comments
 
 The agent's `look_at_view` and people's comments on a view use a picture CLIO takes

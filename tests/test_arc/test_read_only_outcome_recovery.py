@@ -254,7 +254,7 @@ async def test_a_record_lost_in_the_queue_is_not_resurrected_or_resubmitted(
         tasks = await asyncio.to_thread(_mcp_tasks, app, sid)
         assert set(tasks) == {"R0", "W1"}
         assert history.index.handle(lost) is None
-        assert tasks["W1"].status == "task_state_uncertain"
+        assert tasks["W1"].status == "interrupted" and tasks["W1"].settlement == "unknown"
         assert "nothing was resubmitted" in tasks["W1"].progress.message
         assert not any(lost in pending for pending in app.state.task_recovery.pending)
         assert sent == ["R0", "C1", "W1"]  # nothing went to the server again

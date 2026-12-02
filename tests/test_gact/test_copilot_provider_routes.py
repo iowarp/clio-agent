@@ -29,7 +29,7 @@ from clio_agent.gact.providers.bind_configuration import (
 )
 from clio_agent.gact.routes import provider_auth_copilot as adapter
 from clio_agent.gact.storage import github_oauth
-from clio_agent.gact.storage.auth import NON_EXPIRING_TOKEN_LIFETIME_S
+from clio_agent.gact.storage.auth import NON_EXPIRING_TOKEN_LIFETIME_S, StorageAuth
 from clio_agent.gact.storage.github_access import GitHubAccess
 from clio_agent.gact.storage.service import StorageService
 from clio_agent.gact.stream_failures import forward_error_info, provider_auth_failure
@@ -442,7 +442,9 @@ async def test_sign_in_without_connected_storage_is_a_typed_503() -> None:
     assert caught.value.detail["error"]["error"] == "github_sign_in_unavailable"
 
 
-async def test_a_non_expiring_grant_reports_a_bounded_lifetime(github: SimpleNamespace) -> None:
+async def test_a_non_expiring_grant_reports_a_lifetime_above_the_runtime_floor(
+    github: SimpleNamespace,
+) -> None:
     github.grant.pop("expires_in")
     github.grant.pop("refresh_token")
     await _sign_in(github)
@@ -451,6 +453,46 @@ async def test_a_non_expiring_grant_reports_a_bounded_lifetime(github: SimpleNam
         "ghu_private",
         NON_EXPIRING_TOKEN_LIFETIME_S,
     )
+    assert auth.github_credential()[1] > auth.RUNTIME_MIN_TOKEN_LIFETIME_S
+
+
+async def test_copilot_refreshes_an_expiring_grant_before_the_runtime_floor(
+    github: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refreshed: list[dict[str, str]] = []
+
+    def exchange(_app: Any, payload: dict[str, str], *_args: Any, **_kwargs: Any) -> Any:
+        refreshed.append(payload)
+        return github_oauth.token_bundle(
+            {"access_token": "ghu_new", "refresh_token": "ghr_new", "expires_in": 28800}
+        )
+
+    monkeypatch.setattr(StorageAuth, "_exchange", staticmethod(exchange))
+    await _sign_in(github)
+    github.now[0] += 28800 - (auth.RUNTIME_MIN_TOKEN_LIFETIME_S + 100)
+    service = github.service
+    # A source reader keeps the still-valid token; only Copilot needs the floor.
+    assert service.auth.account_token(service.principal, service.store.clio_id, "github") == (
+        "ghu_private",
+        auth.RUNTIME_MIN_TOKEN_LIFETIME_S + 100,
+    )
+    assert refreshed == []
+    assert auth.github_credential() == ("ghu_new", 28800)
+    assert refreshed[0]["refresh_token"] == "ghr_private"
+
+
+async def test_an_unrefreshable_grant_under_the_floor_reaches_the_runtime_unchanged(
+    github: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def exchange(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("a grant without a refresh token is never refreshed")
+
+    monkeypatch.setattr(StorageAuth, "_exchange", staticmethod(exchange))
+    github.grant.pop("refresh_token")
+    await _sign_in(github)
+    github.now[0] += 28800 - 1800
+    # Handed over with its real life: the runtime's own refusal names the problem.
+    assert auth.github_credential() == ("ghu_private", 1800)
 
 
 def test_a_signed_out_account_has_no_token(github: SimpleNamespace) -> None:

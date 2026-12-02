@@ -2,7 +2,8 @@
 
 Moved out of :mod:`clio_agent.gact.mcp_apps` (its size ratchet). A record leaves the
 registry when its view is closed, cleaned up, expired, or when its server stopped
-(:mod:`clio_agent.gact.mcp_app_fleet`); :func:`publish_closed` tells the session's UI,
+(:mod:`clio_agent.gact.mcp_app_fleet`); :func:`app_closed` withdraws its view's tools and
+answers what waits on it, then :func:`publish_closed` tells the session's UI,
 so a card or a tab whose app the server closed shows the app ended and offers Reopen
 (MA19) instead of keeping a dead frame.
 """
@@ -45,6 +46,21 @@ def publish_closed(app: Any, record: Any, reason: str) -> None:
             transient=True,
         )
     )
+
+
+def app_closed(app: Any, record: Any, reason: str) -> None:
+    """``record`` left the registry: its tools and looks end where it closed.
+
+    The view's tools leave the agent's list and every call or look waiting on it is
+    answered not-open (naming the tool that opens it again) now, by whatever closed it
+    (a close, an expiry, its server stopping), not by a later poll. Then the UI is told.
+    """
+    from clio_agent.gact.mcp_app_look import look_table  # noqa: PLC0415
+    from clio_agent.gact.mcp_app_tools import app_tool_table  # noqa: PLC0415
+
+    app_tool_table(app).drop_app(record.session_id, record.app_instance_id)
+    look_table(app).drop_app(record.session_id, record.app_instance_id)
+    publish_closed(app, record, reason)
 
 
 async def _cleanup_record(app: "FastAPI", record: "MCPAppRecord") -> None:
@@ -148,6 +164,7 @@ async def cleanup_all_mcp_apps(app: "FastAPI") -> None:
 __all__ = [
     "APP_CLOSED_EVENT",
     "_schedule_rejected_cleanup",
+    "app_closed",
     "cleanup_all_mcp_apps",
     "cleanup_session_mcp_apps",
     "publish_closed",

@@ -502,3 +502,65 @@ def test_sonnet_to_opus_apply_runs_opus_on_its_own_default(monkeypatch: pytest.M
         provider="claude_code", model="opus", thinking_level=requested_thinking_level(app, req)
     )
     assert opus.thinking_level is None
+
+
+def _plan_message(effort: str | None, plan_effort: str | None = None) -> Message:
+    message = _message(effort)
+    if plan_effort is not None:
+        message.metadata["behavior"]["plan_reasoning_effort"] = plan_effort
+    return message
+
+
+_PLAN_SESSION = SimpleNamespace(mode="plan", metadata={})
+
+
+def test_plan_mode_setting_replaces_the_message_level(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("clio_agent.gact.plan_reasoning.configured_plan_level", lambda: "xhigh")
+    resolved = apply_turn_reasoning(
+        _plan_message("low"), AgentDef(id="main", title="Main"), session=_PLAN_SESSION
+    )
+    assert resolved.parameters["thinking_level"] == "xhigh"
+    assert resolved.metadata["turn_reasoning_source"] == "plan_setting"
+    assert resolved.metadata["turn_reasoning_plan"] == {"applied": True, "replaced_level": "low"}
+
+
+def test_plan_mode_message_level_wins_over_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("clio_agent.gact.plan_reasoning.configured_plan_level", lambda: "xhigh")
+    resolved = apply_turn_reasoning(
+        _plan_message("low", "medium"), AgentDef(id="main", title="Main"), session=_PLAN_SESSION
+    )
+    assert resolved.parameters["thinking_level"] == "medium"
+    assert resolved.metadata["turn_reasoning_source"] == "plan_message"
+
+
+def test_plan_mode_without_a_level_keeps_the_message_level_and_says_why(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from clio_agent.gact import plan_reasoning
+
+    monkeypatch.setattr(plan_reasoning, "configured_plan_level", lambda: "")
+    monkeypatch.setattr(
+        plan_reasoning,
+        "highest_offered_level",
+        lambda *_args: plan_reasoning.PlanLevel(reason="thinking_not_controllable"),
+    )
+    resolved = apply_turn_reasoning(
+        _plan_message("low"), AgentDef(id="main", title="Main"), session=_PLAN_SESSION
+    )
+    assert resolved.parameters["thinking_level"] == "low"
+    assert resolved.metadata["turn_reasoning_source"] == "per_message"
+    assert resolved.metadata["turn_reasoning_plan"] == {
+        "applied": False,
+        "replaced_level": "low",
+        "reason": "thinking_not_controllable",
+    }
+
+
+def test_turn_outside_plan_mode_carries_the_message_plan_level_for_plan_enter() -> None:
+    resolved = apply_turn_reasoning(
+        _plan_message("low", "medium"),
+        AgentDef(id="main", title="Main"),
+        session=SimpleNamespace(mode="edit", metadata={}),
+    )
+    assert resolved.parameters["thinking_level"] == "low"
+    assert resolved.metadata["turn_plan_reasoning_effort"] == "medium"

@@ -163,6 +163,7 @@ def build_task_tools() -> list[Any]:
         pattern: str | None = None,
         timeout_s: float | None = None,
         notify: bool | None = None,
+        progress_every_s: float | None = None,
         view: str = "progress",
         history: str = "assignment",
         limit: int = 50,
@@ -177,6 +178,7 @@ def build_task_tools() -> list[Any]:
             pattern,
             timeout_s,
             notify,
+            progress_every_s=progress_every_s,
             view=view,
             history=history,
             limit=limit,
@@ -193,7 +195,12 @@ def build_task_tools() -> list[Any]:
         app, caller = _runtime()
         with report_room():
             value = await app.state.task_operations.wait(
-                caller, tasks, return_when, timeout_s, interrupt_on_mail=interrupt_on_mail
+                caller,
+                tasks,
+                return_when,
+                timeout_s,
+                interrupt_on_mail=interrupt_on_mail,
+                report=True,
             )
             return await app.state.task_history.io.run(_collected, app, caller, value)
 
@@ -267,6 +274,10 @@ def build_task_tools() -> list[Any]:
                 "pattern": _STRING,
                 "timeout_s": _TIMEOUT,
                 "notify": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": None},
+                "progress_every_s": {
+                    "anyOf": [{"type": "number", "exclusiveMinimum": 0}, {"type": "null"}],
+                    "default": None,
+                },
                 "view": {
                     "type": "string",
                     "enum": ["progress", "transcript", "summary", "artifacts"],
@@ -280,7 +291,7 @@ def build_task_tools() -> list[Any]:
                 },
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
             },
-            "Peek without consuming completion: view progress (default), transcript, recorded summary, or linked artifacts. Transcript preserves typed source rows, IDs and resumable JSON fragments for large rows. history=session requires stable session read rights; assignment stays on the selected run. Content views return immediately; patterns/subscriptions use progress. Follow cursor while has_more. timeout_s ends only a progress wait; tasks continue.",
+            "Peek without consuming completion: view progress (default), transcript, recorded summary, or linked artifacts. Transcript preserves typed source rows, IDs and resumable JSON fragments for large rows. history=session requires stable session read rights; assignment stays on the selected run. Content views return immediately; patterns/subscriptions use progress. With notify=true, progress_every_s also wakes you with the task's own status line when it changes, at most once per that many seconds; a running task's line changes on almost every reading, so each window is a full turn. Leave it out for outcomes only; a task you started already wakes you when it ends, fails or asks. Follow cursor while has_more. timeout_s ends only a progress wait; tasks continue.",
             read=True,
         ),
         _tool(
@@ -503,7 +514,7 @@ def build_ask_user_tool(agent_def: Any = None) -> Any:
                 "description": "Released alias for allow_freeform; retained for one compatibility cycle.",
             },
         },
-        "Post a durable Question and return its handle immediately. Continue independent work; wait_tasks(handle) explicitly waits for the answer. Stop leaves it open; cancel_tasks dismisses it. To recommend an option, set recommended=true on it; the card marks it. Never write Recommended or a similar marker into a label or description. For visual context, create a surface first and pass surface_id. Only answer_action submits its answer; other controls remain ordinary feedback.",
+        "Post a durable Question and return its handle immediately. Continue independent work; wait_tasks(handle) explicitly waits for the answer. Stop leaves it open; cancel_tasks dismisses it. Ask what you need now in one call, several questions as `questions`. A question whose answers you can foresee is a choice: its options, the one you recommend set recommended=true (the card marks it), and allowFreeform true so the person can still write their own; freeform alone is for answers you cannot foresee. Never write Recommended or a similar marker into a label or description. For visual context, create a surface first and pass surface_id. Only answer_action submits its answer; other controls remain ordinary feedback.",
     )
 
 

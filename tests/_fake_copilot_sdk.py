@@ -9,7 +9,12 @@ GitHub token, and returns a :class:`FakeSDK` recorder:
 * every ``session.send(prompt, attachments=...)`` is recorded and answered from a
   script (the same reply each time by default): each event is delivered to the
   session's handlers, then ``session.idle`` -- unless the turn ends in
-  ``session.error`` or is a :data:`HANG` (nothing at all, for stall tests);
+  ``session.error``, is a :data:`HANG` (nothing at all, for stall tests), or ends
+  waiting on client tool calls (:func:`tool_round`);
+* a turn waiting on client calls continues once every call is answered through
+  ``session.rpc.tools.handle_pending_tool_call`` (the next scripted turn plays); a
+  ``send(..., mode="immediate")`` during it is recorded as steering and plays nothing;
+* ``set_tools`` and ``rpc.options.update`` record the tool replacements;
 * ``get_auth_status``, ``list_models`` and ``rpc.account.get_quota`` answer from the
   recorder's fields.
 
@@ -56,6 +61,40 @@ def usage(**fields: Any) -> SimpleNamespace:
 def error(**fields: Any) -> SimpleNamespace:
     fields.setdefault("message", "runtime said no")
     return event("session.error", **fields)
+
+
+def tool_round(
+    *calls: tuple[str, str, dict[str, Any]], reply: str = "", **usage_fields: Any
+) -> list[Any]:
+    """A model call that ends on client tool calls ``(call_id, name, arguments)``.
+
+    As the runtime sends it: the assistant message naming the calls, the usage, then one
+    ``external_tool.requested`` per call (request ids ``req-<call_id>``); no idle.
+    """
+    requests = [
+        SimpleNamespace(tool_call_id=call_id, name=name, arguments=arguments)
+        for call_id, name, arguments in calls
+    ]
+    return [
+        *([text(reply)] if reply else []),
+        event(
+            "assistant.message",
+            content=reply,
+            parent_tool_call_id=None,
+            tool_requests=requests,
+        ),
+        usage(**usage_fields),
+        *(
+            event(
+                "external_tool.requested",
+                request_id=f"req-{call_id}",
+                tool_call_id=call_id,
+                tool_name=name,
+                arguments=arguments,
+            )
+            for call_id, name, arguments in calls
+        ),
+    ]
 
 
 def answer(reply: str = "Answer", **usage_fields: Any) -> list[Any]:
@@ -163,30 +202,78 @@ def _modules(state: FakeSDK) -> dict[str, ModuleType]:
         def __init__(self, *, git_hub_token: str) -> None:
             self.git_hub_token = git_hub_token
 
+    class Params(SimpleNamespace):
+        """Stands in for the generated RPC dataclasses (keyword fields only)."""
+
+    class BinaryType:
+        IMAGE = "image"
+        RESOURCE = "resource"
+
+    class Tool(SimpleNamespace):
+        """Stands in for ``copilot.tools.Tool``."""
+
+    def _waits_on_tools(turn: list[Any]) -> list[str]:
+        return [
+            item.data.request_id
+            for item in turn
+            if getattr(item.type, "value", "") == "external_tool.requested"
+        ]
+
     class Session:
         def __init__(self, session_id: str, kwargs: dict[str, Any]) -> None:
             self.session_id = session_id
             self.kwargs = kwargs
             self.sends: list[tuple[str, Any]] = []
+            self.steered: list[tuple[str, Any]] = []
+            self.answers: list[tuple[str, Any]] = []
+            self.tool_sets: list[list[str]] = []
+            self.replaced_tools: list[list[Any]] = []
+            self.allowlists: list[list[str]] = []
+            self.waiting: list[str] = []  # request ids of the calls the open turn waits on
             self.handlers: list[Callable[[Any], None]] = []
             self.aborted = 0
             self.disconnected = False
+            self.rpc = SimpleNamespace(
+                options=SimpleNamespace(update=self._update_options),
+                tools=SimpleNamespace(handle_pending_tool_call=self._handle_pending),
+            )
 
         def on(self, handler: Callable[[Any], None]) -> Callable[[], None]:
             self.handlers.append(handler)
             return lambda: self.handlers.remove(handler)
 
-        async def send(self, prompt: str, *, attachments: Any = None) -> str:
+        async def send(self, prompt: str, *, attachments: Any = None, mode: Any = None) -> str:
+            if mode == "immediate" and self.waiting:
+                self.steered.append((prompt, attachments))
+                return "message-id"
             self.sends.append((prompt, attachments))
-            turn = state.next_turn()
+            self._play(state.next_turn())
+            return "message-id"
+
+        def _play(self, turn: list[Any]) -> None:
             for item in turn:
                 for handler in list(self.handlers):
                     handler(item)
+            self.waiting = _waits_on_tools(turn)
             ended = turn and getattr(turn[-1].type, "value", "") == "session.error"
-            if turn is not HANG and not ended:
+            if turn is not HANG and not ended and not self.waiting:
                 for handler in list(self.handlers):
                     handler(event("session.idle"))
-            return "message-id"
+
+        async def _handle_pending(self, request: Any) -> Any:
+            if request.request_id not in self.waiting:
+                return SimpleNamespace(success=False)
+            self.answers.append((request.request_id, request.result))
+            if len([a for a in self.answers if a[0] in self.waiting]) == len(self.waiting):
+                self._play(state.next_turn())
+            return SimpleNamespace(success=True)
+
+        async def set_tools(self, tools: list[Any]) -> None:
+            self.tool_sets.append([tool.name for tool in tools])
+            self.replaced_tools.append(list(tools))
+
+        async def _update_options(self, params: Any) -> None:
+            self.allowlists.append(list(params.available_tools))
 
         async def abort(self) -> None:
             self.aborted += 1
@@ -254,6 +341,16 @@ def _modules(state: FakeSDK) -> dict[str, ModuleType]:
     rpc = ModuleType("copilot.generated.rpc")
     rpc.PermissionDecisionReject = PermissionDecisionReject  # type: ignore[attr-defined]
     rpc.AccountGetQuotaRequest = AccountGetQuotaRequest  # type: ignore[attr-defined]
+    for name in (
+        "SessionUpdateOptionsParams",
+        "HandlePendingToolCallRequest",
+        "ExternalToolTextResultForLlm",
+        "ExternalToolTextResultForLlmBinaryResultsForLlm",
+    ):
+        setattr(rpc, name, Params)
+    rpc.ExternalToolTextResultForLlmBinaryResultsForLlmType = BinaryType  # type: ignore[attr-defined]
+    tools = ModuleType("copilot.tools")
+    tools.Tool = Tool  # type: ignore[attr-defined]
     jsonrpc = ModuleType("copilot._jsonrpc")
     jsonrpc.JsonRpcError = JsonRpcError  # type: ignore[attr-defined]
     jsonrpc.ProcessExitedError = ProcessExitedError  # type: ignore[attr-defined]
@@ -265,6 +362,7 @@ def _modules(state: FakeSDK) -> dict[str, ModuleType]:
         "copilot.generated.rpc": rpc,
         "copilot._jsonrpc": jsonrpc,
         "copilot.client": client,
+        "copilot.tools": tools,
     }
     for name, module in modules.items():
         # ``importlib.util.find_spec`` (the readiness check) needs a spec.

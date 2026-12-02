@@ -5,7 +5,8 @@ nothing visible, or its conversation outgrew the model's context window
 (``termination_reason="context_window_exceeded"``). Without an error the second
 looked like a normal ``end_turn`` after its last tool call, so the person saw tool
 results and no reply and nothing said why. Both now reach the message as an
-``ErrorInfo`` with the stop reason in its details.
+``ErrorInfo`` with the stop reason in its details; a provider's refusal text rides in
+the message and ``details["provider_error"]`` unchanged.
 """
 
 from __future__ import annotations
@@ -31,9 +32,16 @@ def unfinished_turn_error(state: Any, pred: Any, has_operation_output: bool) -> 
         "termination_reason": termination,
     }
     if termination == "context_window_exceeded" and not state.answer_text:
+        provider_error = str(getattr(pred, "provider_error", "") or "")
+        if provider_error:
+            details["provider_error"] = provider_error
         return ErrorInfo(
             error="context_window_exceeded",
-            message=CONTEXT_FULL_MESSAGE,
+            message=(
+                f"{CONTEXT_FULL_MESSAGE} The provider said: {provider_error}"
+                if provider_error
+                else CONTEXT_FULL_MESSAGE
+            ),
             details=details,
             recoverable=True,
         )

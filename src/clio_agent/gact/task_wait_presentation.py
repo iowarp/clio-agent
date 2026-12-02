@@ -138,8 +138,9 @@ def wait_start_presentation(args: Mapping[str, Any]) -> dict[str, Any]:
 def _result_text(value: Any) -> str:
     """Use returned text when available; retain structured results otherwise.
 
-    A child agent's result is its run (``answer``, ``selected_expert``, ``tools_called``,
-    ...): its report is the ``answer``; the whole run stays in the technical details.
+    A child agent's report (``answer``, ``selected_expert``, ...) is shown by its
+    ``answer``; the rest stays in the technical details, and its work record (the tool
+    calls it made) stays in the retained result (:mod:`clio_agent.gact.assignment_report`).
     """
     if isinstance(value, str):
         return value

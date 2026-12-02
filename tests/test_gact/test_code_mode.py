@@ -605,7 +605,7 @@ def test_a_finished_script_waits_for_the_calls_it_sent(monkeypatch: pytest.Monke
         ran.append(str(args["name"]))
         return "ok"
 
-    dispatcher = Dispatcher({}, (), contextvars.copy_context(), lambda q, n: [], {"__w__": slow})
+    dispatcher = Dispatcher({}, contextvars.copy_context(), lambda q, n: [], {"__w__": slow})
     replies: list[dict[str, Any]] = []
     for call_id, name in ((1, "first"), (2, "queued")):
         dispatcher.submit({"id": call_id, "tool": "__w__", "args": {"name": name}}, replies.append)
@@ -626,7 +626,7 @@ def test_a_call_that_raises_outside_its_own_handling_still_answers_the_script() 
         raise SystemExit("host call gone")
 
     tools = {"records_get_record": object()}
-    dispatcher = Dispatcher(tools, (), contextvars.copy_context(), lambda q, n: [], {"__h__": gone})
+    dispatcher = Dispatcher(tools, contextvars.copy_context(), lambda q, n: [], {"__h__": gone})
 
     def broken(tool: str, args: dict[str, Any]) -> Any:
         raise RuntimeError("gate unavailable")

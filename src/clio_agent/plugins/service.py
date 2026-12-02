@@ -44,7 +44,7 @@ DEFAULT_MARKETPLACE_URL = "https://github.com/iowarp/clio-agent-marketplace.git"
 # The commit an installed product fetches: the checkout's submodule pin, never the
 # repository's default branch. tests/test_plugins/test_default_marketplace_pin.py keeps
 # it equal to the pin.
-DEFAULT_MARKETPLACE_COMMIT = "3741c928407816ffb03e089429ff0fe134b04995"
+DEFAULT_MARKETPLACE_COMMIT = "6967520d95851d957cd070d231dfa58a00aa91ed"
 _SUBMODULE = Path(__file__).resolve().parents[3] / "external" / "clio-agent-marketplace"
 
 
@@ -219,6 +219,18 @@ class PluginService:
                     exc,
                 )
             self._ready = True
+
+    def retry_ready(self) -> None:
+        """Run :meth:`ready` again after its default-marketplace install failed.
+
+        The person's retry from the boot status (``POST
+        /v1/plugins/marketplaces/default/retry``); a no-op once the install succeeded.
+        """
+
+        with self._ready_lock:
+            if self.ready_error is not None:
+                self._ready = False
+        self.ready()
 
     def _migrate_authored(self) -> None:
         """Move plugins an older CLIO wrote (``<store>/authored``) into ``private-local``."""

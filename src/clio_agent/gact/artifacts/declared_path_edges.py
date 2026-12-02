@@ -12,7 +12,9 @@ input lives, without reading, hashing or minting anything:
     evidence = schema-arg, note = "remote_input_not_observed"
 
 A declared local read stays in the local scan, as an explicit file-input contract
-(:func:`clio_agent.gact.artifacts.external_inputs.external_file_input_args`).
+(:func:`clio_agent.gact.artifacts.external_inputs.external_file_input_args`). Every entry is
+read as it applies to this call (``remote_when_set``,
+:meth:`clio_agent.tools.tool_path_contract.DeclaredPath.for_call`).
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from clio_agent.tools.tool_path_contract import (
     ACCESS_READ,
     MACHINE_LOCAL,
     MACHINE_REMOTE,
-    call_declared_paths,
+    call_paths,
 )
 
 #: The ``note`` of a used edge for an input on another machine.
@@ -68,13 +70,13 @@ def declared_path_scan(
     edges: list[ProvEdge] = []
     skip: set[str] = set()
     seen: set[str] = set()
-    for arg, declared in call_declared_paths(tool_name).items():
+    for arg, declared, value in call_paths(tool_name, args):
         if declared.machine == MACHINE_LOCAL and declared.access == ACCESS_READ:
             continue  # an explicit local file input: the local scan owns it
         skip.add(arg)
         if not ok or declared.machine != MACHINE_REMOTE or declared.access != ACCESS_READ:
             continue
-        for raw in _values(args.get(arg)):
+        for raw in _values(value):
             ref = remote_ref(raw, declared.host)
             if ref in seen:
                 continue

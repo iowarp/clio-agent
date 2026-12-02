@@ -240,6 +240,12 @@ class TaskHistory:
             task_history_group.after_commit(
                 self, lambda: task_history_group.observation_hint(self, snapshot)
             )
+            if snapshot.terminal_at is None and snapshot.progress.message != (
+                previous.progress.message if previous is not None else ""
+            ):
+                from clio_agent.gact.task_progress import publish_task_progress  # noqa: PLC0415
+
+                task_history_group.after_commit(self, lambda: publish_task_progress(self, snapshot))
 
     def record_mail(self, item: MailItem, *, max_pending_messages: int = 0) -> MailItem:
         """Accept durable session mail; only pending peer messages count toward a cap."""
