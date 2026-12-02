@@ -16,8 +16,9 @@ Every Copilot agent feature that could act on the machine or read ambient state
 is disabled explicitly in `providers/copilot/options.py`, and
 `tests/test_providers/test_copilot_options.py` pins each flag:
 
-- no built-in, custom or MCP tools (`available_tools=[]`), no skills, memory,
-  hooks, custom instructions or config discovery;
+- no built-in or MCP tools, no skills, memory, hooks, custom instructions or
+  config discovery; the only tools are CLIO's own, allowlisted by name
+  (`available_tools`);
 - no git operations, session store, autopilot continuation or infinite-session
   compaction;
 - the client runs in `empty` mode under a CLIO-owned `COPILOT_HOME`
@@ -25,10 +26,23 @@ is disabled explicitly in `providers/copilot/options.py`, and
 - `use_logged_in_user=False`: the machine's own `copilot login` is never read.
 
 CLIO's agent loop (`ClioReAct`) and its MCP/tool gateway stay the only tool
-path. The engine renders the request's tools as text
-(`lm/engines/text_tools.py`), and the model ends a message with one fenced
-`tool_calls` block, which comes back as typed tool calls. Images and PDFs are
-sent as inline `blob` attachments.
+path. The engine registers the request's tools on the Copilot session as client
+tools without handlers (`providers/copilot/native_tools.py`), so the model calls
+them natively and the runtime never runs one. Each call comes back as the
+runtime's own `external_tool.requested` event (its call id, name and arguments)
+and becomes a typed tool call; the reply's text is never read for calls. The
+runtime holds the turn open while CLIO runs the calls through its gateway. The
+next step answers each pending call in that turn
+(`rpc.tools.handle_pending_tool_call`), and steers any messages CLIO added after
+the results into the same turn, so past calls stay in the runtime's history in
+its native form. A tool loaded mid-run (`search_tools`) is added to the live
+session (`set_tools` plus the allowlist). Images and PDFs are sent as inline
+`blob` attachments, and tool-result media as the result's binary parts.
+
+A new runtime session cannot be seeded with past calls: the SDK has no history
+import. So a full send (the first call, a reset, after compaction) carries the
+transcript as a prose record ("I ran the tool X with arguments ..."), never as
+call syntax a model could copy.
 
 ## Sign-in: one GitHub account for sources and Copilot
 
@@ -101,7 +115,10 @@ provider panel's client update moves them forward between CLIO releases.
 Each GACT session gets one Copilot runtime process. Inside an agent loop the
 engine keeps one Copilot session per conversation and sends only the new
 messages; anything else starts a new session with the whole transcript, with a
-typed reset reason on the `provider.stateful` audit row. Any failure burns the
+typed reset reason on the `provider.stateful` audit row. A step that does not
+answer exactly the calls the open turn waits on (`tool_calls_unanswered`), or
+whose answers or new tools the runtime refuses (`tool_calls_lost`,
+`tools_not_replaced`), starts a new session the same way. Any failure burns the
 runtime, so the next call starts fresh with a freshly read credential. Idle
 runtimes are reaped after `providers.copilot.session_idle_ttl_s`
 (`CLIO_COPILOT_SESSION_IDLE_TTL_S`, default 300 s).
