@@ -87,14 +87,21 @@ def install_copilot_token_source(service: Any) -> None:
     """Point the Copilot provider at this CLIO's GitHub account (once, at startup).
 
     The token is read on every use through the vault's own refresh path, so a
-    sign-in, refresh or sign-out takes effect without a restart. Dropping the
+    sign-in, refresh or sign-out takes effect without a restart. An expiring grant
+    is refreshed ahead of the runtime's minimum token lifetime
+    (:data:`~clio_agent.providers.copilot.auth.TOKEN_REFRESH_LEAD_S`). Dropping the
     GitHub clients (sign-out, a rejected token, a new grant) releases the
     Copilot sessions and marks its model list unverified.
     """
     from clio_agent.providers.copilot import auth  # noqa: PLC0415
 
     def token() -> tuple[str, int]:
-        return service.auth.account_token(service.principal, service.store.clio_id, _GITHUB)
+        return service.auth.account_token(
+            service.principal,
+            service.store.clio_id,
+            _GITHUB,
+            refresh_within=auth.TOKEN_REFRESH_LEAD_S,
+        )
 
     auth.set_token_source(token)
     service.github.on_client_dropped(_github_grant_changed)
