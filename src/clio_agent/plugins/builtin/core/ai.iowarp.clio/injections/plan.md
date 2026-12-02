@@ -9,6 +9,6 @@ x_variables: status, path, plan_text
 ---
 ## The plan ({{status}}, {{path}})
 
-If this plan is relevant to the current work and not finished, continue on it: track its work stages with write_todos, revise it with plan_update when a finding changes its approach, and close it (status done or abandoned) when its work ends.
+If this plan is relevant to the current work and not finished, continue on it: track its work stages with write_todos, revise it with plan_update when a finding changes its approach, and close it when its work ends: done once each acceptance checklist item is checked against its evidence, or abandoned with what was reached. When an observation changes the course, record what changed and keep the first expectation beside it rather than rewriting it away.
 
 {{plan_text}}

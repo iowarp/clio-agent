@@ -6,4 +6,4 @@ x_kind: reminder
 x_active: true
 x_trigger: plan_mode, in the full contract after the plan-file bullet, when the plan_small variant is active and no operator playbook is
 ---
-Keep the plan short: the work, a line each saying what changes and where, how the result is checked, and any assumption you took; a small task needs no more scaffolding than that.
+Keep the plan short: the work, a line each saying what changes and where, what must stay as it is, how the finished result is checked and with what evidence, and any assumption you took; a small task needs no more scaffolding than that.

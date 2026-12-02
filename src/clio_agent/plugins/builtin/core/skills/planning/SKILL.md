@@ -70,19 +70,41 @@ a pilot job's readings pick a production layout, a trial query decides whether a
 is usable, a render decides a layout. Nothing else is left open for after approval.
 
 The parts of a plan, each scaled to the task and left out when it has nothing to say:
-- **Objective**: what is asked, what a complete result contains, what counts as done,
-  and what is left out.
+- **Objective**: what is asked and the problem or question it answers, what a complete
+  result contains, and what is left out, so the work does not grow past the request.
+- **What stays as it is**: the behaviour, files, data, settings or conditions the work
+  must not change. Naming them keeps the work from breaking what it passes through, and
+  gives the checklist its regression items.
 - **Findings**: each a claim with its reference (a path and line, a source, a call, a
   child's handle), including what already exists that the work can reuse.
+- **Names**: when the work introduces, renames or tells apart things that are easy to
+  confuse, the one name each goes by and what it means.
 - **Decisions and assumptions**: what the person decided; what you assumed, its default,
   and what changes if it is wrong.
-- **Approach**: the way chosen, the alternatives weighed, and why this one.
+- **Approach**: the way chosen, the alternatives weighed, and why this one. When the
+  result has distinct parts, describe each as it will be: what it holds, where it meets
+  the others, how it fails.
 - **Work**: the stages in the order they run, each one item you could track and check on
   its own. Each says what it changes or produces and where, which stages it needs first
   (or that it can run beside others), and how its result is checked. After approval these
-  stages are what the todos track.
+  stages are what the todos track. When the work touches many places, one list of what it
+  changes, creates and only reads shows its reach.
+- **Acceptance checklist**: the end results that show the whole request is met, each
+  with the evidence that will show it: a test result, a job's final state and its
+  output, a figure or page inspected, a measurement with its analysis, a citation
+  checked. It includes that what stays as it is still holds. A stage's check shows one
+  step worked; this list shows the result does what was asked.
 - **Risks**: what can go wrong while carrying it out, how you would notice, and what you
   would do.
+
+When the work answers a question by measurement or tests a hypothesis, the plan is built
+on that question: the competing explanations, each with the result it predicts and the
+result that would refute it, and the experiments that tell them apart, with what is held
+fixed and how large each is. Its checklist says each explanation was tested and how, not
+which one wins. `experimental-design` and, with the science log, `run-a-study` cover this
+in depth when the session has them. An observation that changes the course does not
+erase the plan's first expectation: the plan records what changed (refuted, superseded,
+a new question, a branch pursued beside the first) and keeps the original for comparison.
 
 A Mermaid diagram can clarify dependencies, a protocol or a workflow; the active Mermaid
 component entry documents its syntax and `create-diagram` covers selection and review.
@@ -92,7 +114,8 @@ A plan is complete when someone with none of your context could carry it out wit
 guessing. Before handing it back, read it as that person: every stage they would have to
 guess at, every output a later stage reads that has no name, every number without a
 source, every pair of numbers for the same thing that disagree, every check that does
-not say what passing looks like, is still open.
+not say what passing looks like, every checklist item without the evidence that will
+show it, is still open.
 
 ## Hand it back
 
@@ -109,3 +132,9 @@ what the plan left unsettled:
 - `spotter-ai`: an AI agent watches the session as it runs.
 - `bypass`: the work runs without asking.
 - `exit_only`: the person wants to leave Plan Mode without starting yet.
+
+## Close it
+
+The plan is done when its checklist is: each item checked against its evidence, then
+`plan_update` with status `done`. An item that cannot be shown stays open and is reported
+as open; when the work stops short, the plan is `abandoned` with what was reached.
