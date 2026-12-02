@@ -74,11 +74,114 @@ def test_a_malformed_declaration_is_ignored_with_a_typed_reason(
 
 def test_the_binding_answers_only_for_the_bound_tool() -> None:
     _bind("viewer_open_view", REMOTE_READ)
-    assert contract.declared_args("viewer_open_view", machine="remote") == {"path"}
-    assert contract.declared_args("viewer_open_view", machine="local") == frozenset()
-    assert contract.declared_args("other_tool") == frozenset()
+    assert contract.declared_args("viewer_open_view", {}, machine="remote") == {"path"}
+    assert contract.declared_args("viewer_open_view", {}, machine="local") == frozenset()
+    assert contract.declared_args("other_tool", {}) == frozenset()
     _bind("other_tool", None)  # the next call rebinds
-    assert contract.declared_args("viewer_open_view") == frozenset()
+    assert contract.declared_args("viewer_open_view", {}) == frozenset()
+
+
+PER_CALL = {"path": {"machine": "local", "access": "read", "remote_when_set": "pvserver"}}
+
+
+@pytest.mark.parametrize("value", [123, "", "a\nb", ["pvserver"]])
+def test_an_invalid_remote_when_set_is_ignored_with_its_own_detail(
+    value: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    entry = {"machine": "local", "remote_when_set": value}
+    with caplog.at_level(logging.WARNING, logger=contract.__name__):
+        declared = contract.declared_paths({"_meta": {KEY: {"path": entry}}}, "t")
+    assert dict(declared) == {}
+    assert "reason=path_declaration_invalid" in caplog.text
+    assert "remote_when_set_invalid" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("args", "machine", "host"),
+    [
+        ({"pvserver": " 127.0.0.1:54748 "}, "remote", "127.0.0.1:54748"),
+        ({}, "local", ""),
+        ({"pvserver": ""}, "local", ""),
+        ({"pvserver": "   "}, "local", ""),
+        ({"pvserver": None}, "local", ""),
+        ({"pvserver": 54748}, "local", ""),
+    ],
+)
+def test_remote_when_set_picks_the_machine_per_call(
+    args: dict[str, Any], machine: str, host: str
+) -> None:
+    """The argument named by ``remote_when_set`` moves the path for this call only;
+    every reader sees the same per-call machine. SABOTAGE: return ``self`` from
+    ``DeclaredPath.for_call`` -> red."""
+    _bind("viewer_open_view", PER_CALL)
+    call = {"path": "/mnt/common/run/solver/XZ_0000002198.vtr", **args}
+    resolved = contract.call_declared_paths("viewer_open_view", call)["path"]
+    assert (resolved.machine, resolved.access, resolved.host) == (machine, "read", host)
+    assert contract.declared_args("viewer_open_view", call, machine=machine) == {"path"}
+    scan = declared_path_scan("viewer_open_view", call)
+    if machine == "remote":
+        assert scan.skip == {"path"}
+        assert [edge.external_ref for edge in scan.edges] == [
+            "remote:127.0.0.1:54748:/mnt/common/run/solver/XZ_0000002198.vtr"
+        ]
+    else:
+        assert scan.skip == frozenset() and scan.edges == []
+
+
+def test_the_sandbox_note_sees_the_per_call_machine(tmp_path: Path) -> None:
+    from clio_agent.gact.artifacts.violations import local_write_targets
+
+    entry = {"machine": "local", "access": "write", "remote_when_set": "pvserver"}
+    _bind("viewer_save", {"target": entry})
+    target = str(tmp_path / "state.bin")
+    assert local_write_targets("viewer_save", {"target": target}, lambda: tmp_path) == {
+        "target": target
+    }
+    remote_call = {"target": target, "pvserver": "127.0.0.1:54748"}
+    assert local_write_targets("viewer_save", remote_call, lambda: tmp_path) == {}
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ({"view": {"path": "/data/run_*.vtr"}}, "/data/run_*.vtr"),
+        ({"view.path": "/exact.vtr", "view": {"path": "/nested.vtr"}}, "/exact.vtr"),
+        ({"view": "not an object"}, None),
+        ({"view": {}}, None),
+        ({"view": [{"path": "/in/a/list.vtr"}]}, None),
+        ({}, None),
+    ],
+)
+def test_a_dotted_key_names_a_nested_argument(args: dict[str, Any], expected: Any) -> None:
+    assert contract.argument_value(args, "view.path") == expected
+
+
+def test_every_reader_sees_a_nested_path_and_its_per_call_machine(tmp_path: Path) -> None:
+    """``view.path`` is read through the one resolver by provenance and the sandbox note:
+    remote when the call names a ``pvserver``, local otherwise. SABOTAGE: read
+    ``args.get(arg)`` in ``call_paths`` -> red."""
+    from clio_agent.gact.artifacts.violations import local_write_targets
+
+    _bind(
+        "viewer_open_view",
+        {
+            "view.path": {"machine": "local", "access": "read", "remote_when_set": "pvserver"},
+            "view.state": {"machine": "local", "access": "write"},
+        },
+    )
+    remote = "/mnt/common/run/solver/XZ_*.vtr"
+    call = {"pvserver": "127.0.0.1:54748", "view": {"path": remote, "state": "s.bin"}}
+    scan = declared_path_scan("viewer_open_view", call)
+    assert [edge.external_ref for edge in scan.edges] == [f"remote:127.0.0.1:54748:{remote}"]
+    assert scan.skip == {"view.path", "view.state"}
+    local = _scan(tmp_path, "viewer_open_view", call)
+    assert [edge.external_ref for edge in local.edges] == [f"remote:127.0.0.1:54748:{remote}"]
+    assert local.notes == []  # the nested remote path never reaches the local scan
+    assert local_write_targets("viewer_open_view", call, lambda: tmp_path) == {
+        "view.state": str(tmp_path / "s.bin")
+    }
+    local_call = {"view": {"path": remote}}
+    assert declared_path_scan("viewer_open_view", local_call).edges == []
 
 
 # --------------------------------------------------------------------------- #

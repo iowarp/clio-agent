@@ -177,6 +177,9 @@ A server declares which arguments of a tool are paths, and on which machine they
 
 - `machine`: `local` (the machine CLIO runs on), `remote` (another machine the server reaches; `host` optionally names it for display, at most 255 characters, one line) or `none` (path-shaped but not a file, such as a name inside a dataset).
 - `access`: `read` (the default) or `write`.
+- `remote_when_set` (optional): the name of another top-level argument of the same tool that picks the machine per call (a server address, a host, a session). When the call sets that argument to a non-empty string, the path is `remote` and its display `host` is that value (dropped if over 255 characters or not one line); otherwise the entry's own `machine` and `host` apply. `access` is unchanged. A value that is not a non-empty one-line string is `path_declaration_invalid` with detail `remote_when_set_invalid`.
+- A path inside an object argument is declared by its dotted key (`"view.path"` for `arguments["view"]["path"]`). The exact top-level key is tried first (an argument name may contain a dot); otherwise the nested objects are walked, and a missing or non-object step means not set.
+- Every reader (folder access, provenance, the sandbox note) resolves the entries against the call's arguments through one resolver, `tool_path_contract.call_paths` (value by `argument_value`, machine by `DeclaredPath.for_call`).
 - An argument not declared keeps CLIO's existing reading (its own contract table for built-in tools; a path-named argument of an unknown tool is `external_input_contract_unknown`).
 - A malformed declaration, or a malformed entry, is ignored with the log reason `path_declaration_invalid`; the call is never refused for it.
 - A server whose machine is a setting (an SSH host) computes the declaration when it lists its tools. CLIO restarts the server when that setting changes, so the listing names the current machine.

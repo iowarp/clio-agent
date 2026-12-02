@@ -8,7 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent.tools.file_policy import _is_relative_to
-from clio_agent.tools.tool_path_contract import ACCESS_READ, MACHINE_LOCAL, declared_args
+from clio_agent.tools.tool_path_contract import (
+    ACCESS_READ,
+    MACHINE_LOCAL,
+    argument_value,
+    declared_args,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -90,16 +95,18 @@ _PATH_SCHEMA_ARG_NAMES = frozenset(
 )
 
 
-def external_file_input_args(tool_name: str) -> frozenset[str]:
+def external_file_input_args(tool_name: str, args: Mapping[str, Any]) -> frozenset[str]:
     """Return file-consuming argument names for an exact tool contract.
 
     The contract is CLIO's own table for its tools, plus the arguments the called tool's
     server declared as ``local`` ``read`` paths in its definition's ``_meta``
-    (:mod:`clio_agent.tools.tool_path_contract`). A path the server declared on another
-    machine is never a local input (:mod:`clio_agent.gact.artifacts.declared_path_edges`).
+    (:mod:`clio_agent.tools.tool_path_contract`), as they apply to the call with ``args``.
+    A path the server declared on another machine, or that this call puts there through
+    ``remote_when_set``, is never a local input
+    (:mod:`clio_agent.gact.artifacts.declared_path_edges`).
     """
 
-    declared = declared_args(tool_name, machine=MACHINE_LOCAL, access=ACCESS_READ)
+    declared = declared_args(tool_name, args, machine=MACHINE_LOCAL, access=ACCESS_READ)
     return _EXTERNAL_FILE_INPUT_ARGS.get(tool_name, frozenset()) | declared
 
 
@@ -107,8 +114,8 @@ def declared_consumed_file_paths(tool_name: str, args: Mapping[str, Any]) -> set
     """Return normalized absolute paths declared as consumed by a tool."""
 
     paths: set[str] = set()
-    for arg_name in external_file_input_args(tool_name):
-        value = args.get(arg_name)
+    for arg_name in external_file_input_args(tool_name, args):
+        value = argument_value(args, arg_name)
         values = value if isinstance(value, (list, tuple)) else (value,)
         for raw in values:
             if not isinstance(raw, str) or not raw.strip():
