@@ -108,6 +108,31 @@ STATEFUL_RESET_REASONS: dict[str, dict[str, Any]] = {
             "next call is a full send of what clio recorded, without the invented part."
         ),
     },
+    "tool_calls_unanswered": {
+        "category": "stateful_reset",
+        "description": (
+            "The provider's turn is held open on native tool calls, but the next call "
+            "does not answer exactly those calls (the loop moved on without running "
+            "them). The open turn cannot be continued, so the next call is a full "
+            "send on a fresh session."
+        ),
+    },
+    "tool_calls_lost": {
+        "category": "stateful_reset",
+        "description": (
+            "The provider no longer held a native tool call clio answered (its pending "
+            "request was gone or refused). The answers could not reach the open turn, "
+            "so the call is retried once as a full send on a fresh session."
+        ),
+    },
+    "tools_not_replaced": {
+        "category": "stateful_reset",
+        "description": (
+            "The tool set changed between calls (a deferred tool was loaded) and the "
+            "provider refused to replace the live session's tools. The call is retried "
+            "once as a full send on a fresh session that carries the new tools."
+        ),
+    },
 }
 
 

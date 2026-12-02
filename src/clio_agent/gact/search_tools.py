@@ -16,9 +16,9 @@ compaction does not list them: it keeps the cached system prompt and tool list, 
 change there would cost a whole-prompt cache write at the next turn.
 
 Only a text call-block engine (``tool_protocol = "text_block"``) reads a call to a tool
-it was not sent. Every other engine (native function calling: codex, LiteLLM) calls
-only the tools in its request, so for those the running loop lists every loaded tool,
-pending ones included, from the step after the search (``_Loop.list_loaded``).
+it was not sent. Every other engine (native function calling: codex, Copilot, LiteLLM)
+calls only the tools in its request, so for those the running loop lists every loaded
+tool, pending ones included, from the step after the search (``_Loop.list_loaded``).
 """
 
 from __future__ import annotations

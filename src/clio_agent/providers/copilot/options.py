@@ -2,9 +2,11 @@
 
 Every Copilot agent feature that could act on the machine or read ambient
 state is switched off explicitly, so CLIO's gateway stays the only tool path:
-no built-in, custom or MCP tools, no skills, memory, file hooks, custom
-instructions, config discovery, git operations, session store, autopilot
-continuation or infinite-session compaction. The client runs in ``empty``
+no built-in or MCP tools, no skills, memory, file hooks, custom instructions,
+config discovery, git operations, session store, autopilot continuation or
+infinite-session compaction. The only tools are CLIO's own, registered as client
+tools without handlers (:mod:`.native_tools`) and allowlisted by name: the
+runtime asks CLIO for each call and never runs one itself. The client runs in ``empty``
 mode under a CLIO-owned ``COPILOT_HOME`` and never uses the runtime's stored
 login (``use_logged_in_user=False``). ``tests/test_providers/test_copilot_options.py``
 pins every flag here.
@@ -18,14 +20,15 @@ from typing import Any, Callable
 from clio_agent import paths
 from clio_agent.providers.copilot.runtime import runtime_env
 
-#: Fed back to the runtime if it ever asks to run something despite no tools.
+#: Fed back to the runtime if it ever asks to run something itself.
 PERMISSION_DENIED_FEEDBACK = (
     "CLIO runs every tool through its own gateway; Copilot tools are disabled."
 )
 
 
 def deny_permission(request: Any, invocation: Any) -> Any:
-    """Refuse every runtime permission request (there is no tool CLIO lets it run)."""
+    """Refuse every runtime permission request (CLIO's client tools skip permission;
+    there is no tool CLIO lets the runtime run)."""
     from copilot.generated.rpc import PermissionDecisionReject  # noqa: PLC0415
 
     return PermissionDecisionReject(feedback=PERMISSION_DENIED_FEEDBACK)
@@ -64,14 +67,20 @@ def session_kwargs(
     on_event: Callable[[Any], None],
     github_token_provider: Callable[..., Any],
     reasoning_effort: str | None = None,
+    tools: list[Any] | None = None,
+    available_tools: list[str] | None = None,
 ) -> dict[str, Any]:
-    """``client.create_session(...)`` keyword arguments for one Copilot session."""
+    """``client.create_session(...)`` keyword arguments for one Copilot session.
+
+    ``tools`` are CLIO's handler-less client tools and ``available_tools`` their names:
+    the allowlist hides every tool it does not name, built-in ones included.
+    """
     kwargs: dict[str, Any] = {
         "on_permission_request": deny_permission,
         "model": model,
         "system_message": {"mode": "replace", "content": system_prompt},
-        "available_tools": [],
-        "tools": [],
+        "available_tools": list(available_tools or ()),
+        "tools": list(tools or ()),
         "mcp_servers": {},
         "working_directory": working_directory,
         "streaming": True,

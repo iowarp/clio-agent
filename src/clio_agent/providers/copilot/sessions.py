@@ -9,7 +9,10 @@ machine's logged-in user (:mod:`.options`). A Copilot *session* is one conversat
 * a **delta send** continues the entry's current session, whose id the conversation
   plan (:mod:`clio_agent.providers.claude_code_conversation`) carries as its handle.
 
-A query yields the session's events until ``session.idle``. A ``session.error`` raises
+A query yields the session's events until ``session.idle``, or until every client tool
+call of the model call is pending on CLIO (:mod:`.native_tools`): the turn then stays
+open on the runtime and the next delta answers those calls instead of sending a new
+message. A ``session.error`` raises
 its typed CLIO error (:func:`.errors.classify_session_error`); any failure burns the
 entry, so the next call starts a fresh runtime with a freshly read credential.
 
@@ -37,6 +40,13 @@ from clio_agent.providers.copilot.errors import (
     CopilotSessionError,
     classify_session_error,
     teardown_errors,
+)
+from clio_agent.providers.copilot.native_tools import (
+    NativeContinuationLost,
+    NativeTools,
+    ToolRound,
+    answer_pending,
+    replace_tools,
 )
 from clio_agent.providers.copilot.options import client_kwargs, session_kwargs
 from clio_agent.providers.copilot.runtime import runtime_path
@@ -119,6 +129,10 @@ class CopilotEntry:
         #: the next kept call must start over with (``claude_code_conversation``).
         self.conversation: Any = None
         self.pending_reset: str | None = None
+        #: The calls the session's open turn waits on CLIO for (tool_call_id ->
+        #: request_id); empty when its last send ended idle (:mod:`.native_tools`).
+        self.pending_calls: dict[str, str] = {}
+        self._tools_fingerprint = ""
 
     @property
     def dead(self) -> bool:
@@ -168,6 +182,7 @@ class CopilotEntry:
 
     async def _open_session(self, client: Any, handle: str, settings: dict[str, Any]) -> Any:
         await self._drop_session()
+        tools: NativeTools = settings["tools"]
         session = await client.create_session(
             session_id=handle,
             **session_kwargs(
@@ -177,14 +192,31 @@ class CopilotEntry:
                 on_event=lambda _event: None,
                 github_token_provider=token_provider,
                 reasoning_effort=settings["reasoning_effort"],
+                tools=tools.sdk_tools(),
+                available_tools=tools.names,
             ),
         )
         self._session, self._session_id, self._model = session, handle, settings["model"]
+        self._tools_fingerprint = tools.fingerprint
+        return session
+
+    async def _continue_session(self, tools: NativeTools) -> Any:
+        """The held session, with this step's tools when they changed (search_tools)."""
+        session = self._session
+        if tools.fingerprint != self._tools_fingerprint:
+            await replace_tools(session, tools)
+            self._tools_fingerprint = tools.fingerprint
+            logger.info(
+                "copilot tools replaced reason=tools_changed session=%s tools=%d",
+                self._session_id,
+                len(tools.tools),
+            )
         return session
 
     async def _drop_session(self) -> None:
         session, session_id = self._session, self._session_id
         self._session = self._session_id = None
+        self.pending_calls = {}
         if session is None:
             return
         try:
@@ -233,15 +265,29 @@ class CopilotEntry:
         session: Any,
         payload: str,
         attachments: list[dict[str, Any]],
+        answers: tuple[tuple[str, Any], ...] | None,
         idle_s: float | None,
         put: Callable[[Any], None],
         abandon: threading.Event,
     ) -> None:
+        """Relay one model call: until idle, or until its tool calls all wait on CLIO.
+
+        ``answers`` continue the turn the session holds open on CLIO's calls: the
+        payload (CLIO's messages after the results) is steered into the turn's next
+        model request, then each pending call gets its result.
+        """
         events: asyncio.Queue[Any] = asyncio.Queue()
         loop = asyncio.get_running_loop()
         unsubscribe = session.on(lambda event: loop.call_soon_threadsafe(events.put_nowait, event))
         try:
-            await session.send(payload, attachments=attachments or None)
+            if answers is None:
+                await session.send(payload, attachments=attachments or None)
+            else:
+                if payload:
+                    await session.send(payload, attachments=attachments or None, mode="immediate")
+                await answer_pending(session, answers)
+            self.pending_calls = {}
+            tool_round = ToolRound()
             while True:
                 try:
                     event = await asyncio.wait_for(events.get(), idle_s)
@@ -257,6 +303,10 @@ class CopilotEntry:
                 if kind == _IDLE:
                     return
                 put(event)
+                if tool_round.note(kind, getattr(event, "data", None)):
+                    # The turn now waits on CLIO's calls; the next step answers them.
+                    self.pending_calls = dict(tool_round.pending)
+                    return
                 if abandon.is_set():
                     return
         finally:
@@ -275,8 +325,11 @@ class CopilotEntry:
         reasoning_effort: str | None,
         idle_timeout: float | None,
         on_construct: Callable[[], None],
+        tools: NativeTools,
+        answers: tuple[tuple[str, Any], ...] | None = None,
     ) -> AsyncGenerator[Any, None]:
-        """Yield SDK events for one send (cross-loop) until the session goes idle."""
+        """Yield SDK events for one model call (cross-loop): until the session goes idle,
+        or until the turn waits on CLIO's tool calls (``answers`` continue it)."""
         if self._dead:
             raise RuntimeError(DEAD_ENTRY_MARKER)
         self._ensure_loop()
@@ -296,6 +349,7 @@ class CopilotEntry:
             "system_prompt": system_prompt,
             "cwd": cwd,
             "reasoning_effort": reasoning_effort,
+            "tools": tools,
         }
 
         async def _pump() -> None:
@@ -321,11 +375,12 @@ class CopilotEntry:
                             detail=f"held={self._session_id} asked={handle}",
                         )
                     else:
-                        session = self._session
+                        session = await self._continue_session(tools)
                     await self._relay(
                         session,
                         payload,
                         attachments,
+                        None if fresh else answers,
                         idle_timeout,
                         lambda event: chunks.put(("event", event)),
                         abandon,
@@ -335,6 +390,10 @@ class CopilotEntry:
                 self._quota_task = asyncio.get_running_loop().create_task(
                     read_copilot_quota(client, self._token)
                 )
+            except NativeContinuationLost as exc:
+                # The runtime is alive and nothing was relayed: the caller starts over.
+                clean = True
+                chunks.put(("exc", exc))
             except BaseException as exc:  # noqa: BLE001 - forwards: the caller loop re-raises it
                 chunks.put(("exc", exc))
             finally:
