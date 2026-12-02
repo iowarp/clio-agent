@@ -51,6 +51,16 @@ def bound_here() -> bool:
     return _EVENT.get() is not None
 
 
+def event() -> threading.Event | None:
+    """The cancel event of the view call running in this context (``None`` outside one).
+
+    A question such a call asks (a permission prompt) ends with this event, never with
+    the session's turn (``code_task_context.question_cancel_token``).
+    """
+
+    return _EVENT.get()
+
+
 @contextmanager
 def bound(event: threading.Event) -> Iterator[None]:
     """Bind ``event`` as the cancel of the view call run in this context."""
@@ -128,6 +138,7 @@ __all__ = [
     "bound",
     "bound_here",
     "cancel_all",
+    "event",
     "requested",
     "run",
 ]

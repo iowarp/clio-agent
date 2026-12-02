@@ -39,6 +39,9 @@ logger = logging.getLogger(__name__)
 
 PENDING_KEY = "view_call_pending"
 PENDING_UNKNOWN = "mcp_app_pending_unknown"
+#: A view's call failed with an error no handler types: it answers ``502`` with this code,
+#: so the view's bridge reports an MCP error naming the cause, not an unhandled ``500``.
+VIEW_CALL_FAILED = "mcp_app_call_failed"
 #: How long a request waits for the answer before it answers ``202`` (unless ``wait=N``).
 DEFAULT_WAIT_S = 2.0
 MAX_WAIT_S = 10.0
@@ -145,6 +148,46 @@ def _pending_answer(sid: str, pid: str, route: str) -> JSONResponse:
     )
 
 
+def _has_own_handler(app: FastAPI, exc: Exception) -> bool:
+    """Whether the app types ``exc`` itself (an ``HTTPException``, a recording refusal)."""
+
+    handlers = getattr(app, "exception_handlers", None) or {}
+    return any(cls in handlers for cls in type(exc).__mro__ if cls is not Exception)
+
+
+def _typed(
+    app: FastAPI, route: str, operation: Callable[[Any], Awaitable[Any]]
+) -> Callable[[Any], Awaitable[Any]]:
+    """``operation`` whose untyped failure answers ``502`` with :data:`VIEW_CALL_FAILED`."""
+
+    async def typed(cancel_source: Any) -> Any:
+        try:
+            return await operation(cancel_source)
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001 - forwards: as the view's typed 502 answer
+            if _has_own_handler(app, exc):
+                raise
+            logger.warning(
+                "%s route=%s error=%s: %s",
+                VIEW_CALL_FAILED,
+                route,
+                type(exc).__name__,
+                exc,
+                exc_info=True,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail={
+                    "error": VIEW_CALL_FAILED,
+                    "message": f"The view's {route} failed: {type(exc).__name__}: {exc}",
+                    "recoverable": True,
+                },
+            ) from exc
+
+    return typed
+
+
 async def respond(
     app: FastAPI,
     request: Request,
@@ -156,9 +199,11 @@ async def respond(
 
     ``cancel_source`` is what the call is bound to for cancellation
     (:func:`view_call_cancel.run`'s ``request``): the request itself when the client
-    holds it, else a lease the polls renew.
+    holds it, else a lease the polls renew. A failure no handler types answers ``502``
+    :data:`VIEW_CALL_FAILED` on either path.
     """
 
+    operation = _typed(app, route, operation)
     wait = preferred_wait(request)
     if wait is None:
         return await operation(request)
@@ -240,6 +285,7 @@ __all__ = [
     "LEASE_S",
     "PENDING_KEY",
     "PENDING_UNKNOWN",
+    "VIEW_CALL_FAILED",
     "cancel_all",
     "preferred_wait",
     "register_view_pending_routes",

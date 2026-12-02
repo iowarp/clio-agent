@@ -6,12 +6,14 @@ shapes are the "App context and app tools" section of ``mcp-apps-contracts.md``.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 import time
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -291,6 +293,147 @@ def test_a_call_to_a_closed_view_returns_at_once_naming_its_opening_tool(
         assert "board_open_board" in text
 
 
+class _Fleet:
+    """A fleet the reaper closed (``mcp_app_fleet.server_stopped`` reads ``closed``)."""
+
+    closed = False
+
+
+def _waiting_call(app: Any, sid: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[str]]:
+    """An agent call of the board view's tool, published to the view and waiting."""
+    seen = threading.Event()
+    original = app.state.bus.publish
+
+    def publish(event: Any) -> None:
+        if event.type == APP_TOOL_CALL_EVENT:
+            seen.set()
+        original(event)
+
+    monkeypatch.setattr(app.state.bus, "publish", publish)
+    answers: list[str] = []
+
+    def agent_call() -> None:
+        tokens = _bound(app, sid)
+        try:
+            answers.append(call_app_tool("app__board__set_highlight", {"reading": "inlet"}))
+        finally:
+            _unbind(tokens)
+
+    worker = threading.Thread(target=agent_call, daemon=True)
+    worker.start()
+    assert seen.wait(30)
+    return worker, answers
+
+
+def test_a_stopped_server_answers_its_views_waiting_call_where_it_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An outside-sandbox rebind stopped the server mid-call (seen live: the call to the
+    dead instance never returned). The stop withdraws the view's tools at once and the
+    call is answered not-open, naming the tool that opens it again."""
+    from clio_agent.tools import namespace_instances
+
+    app = _app(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8100") as client:
+        sid = client.post("/v1/sessions", json={"title": "board"}).json()["id"]
+        record = _record(app, sid)
+        prefix, cap = _prefix(sid, record)
+        client.put(f"{prefix}/app-tools", params=cap, json={"tools": [_HIGHLIGHT]})
+        fleet = _Fleet()
+        record.fleet = weakref.ref(fleet)
+        worker, answers = _waiting_call(app, sid, monkeypatch)
+        worker.join(0.6)
+        assert worker.is_alive()  # the view holds it: the call waits
+
+        fleet.closed = True
+        namespace_instances._tell_stopped("board")
+        assert app_tool_table(app).offered(sid) == {}
+        worker.join(10)
+        assert answers and "the board view is not open" in answers[0]
+        assert "board_open_board" in answers[0]
+
+
+def test_a_claimed_view_holds_its_call_only_while_a_window_and_a_mount_hold_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A held view keeps the call waiting; no window, or a lapsed claim, answers it."""
+    from clio_agent.gact.mcp_app_look import HOLDER_LEASE_SECONDS, look_table
+
+    app = _app(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8100") as client:
+        sid = client.post("/v1/sessions", json={"title": "board"}).json()["id"]
+        record = _record(app, sid)
+        prefix, cap = _prefix(sid, record)
+        client.put(f"{prefix}/app-tools", params=cap, json={"tools": [_HIGHLIGHT]})
+        windows = [1]
+        monkeypatch.setattr(
+            app.state.bus, "subscriber_count", lambda _sid: windows[0], raising=False
+        )
+        now = [1000.0]
+        monkeypatch.setattr(look_table(app), "_clock", lambda: now[0])
+        claim = {"shown": True, "holder": "tab"}
+        assert client.put(f"{prefix}/shown", params=cap, json=claim).json() == {"shown": True}
+
+        worker, answers = _waiting_call(app, sid, monkeypatch)
+        worker.join(1.0)
+        assert worker.is_alive()
+        windows[0] = 0  # the window went away
+        worker.join(10)
+        assert answers and "the board view is not open" in answers[0]
+
+        windows[0] = 1
+        client.put(f"{prefix}/shown", params=cap, json=claim)
+        worker, answers = _waiting_call(app, sid, monkeypatch)
+        worker.join(0.6)
+        assert worker.is_alive()
+        now[0] += HOLDER_LEASE_SECONDS + 1  # its browser closed without unloading
+        worker.join(10)
+        assert answers and "the board view is not open" in answers[0]
+
+
+def test_a_stopped_turns_cancel_never_cancels_a_views_own_call(tmp_path: Path) -> None:
+    """The session's cancel event stays tripped after a Stop; a view's call is not the turn's
+    (seen live: every tools/call the view made after a Stop answered 500)."""
+    from clio_agent.gact import view_call_cancel
+    from clio_agent.gact.cancellation_check import call_cancel_requested
+
+    app = _app(tmp_path)
+    tripped = threading.Event()
+    tripped.set()
+    app.state.cancel_events["s"] = tripped
+    assert call_cancel_requested(app, "s")
+    own = threading.Event()
+    with view_call_cancel.bound(own):
+        assert not call_cancel_requested(app, "s")
+        own.set()
+        assert call_cancel_requested(app, "s")
+
+
+class _Unreadable(Exception):
+    """A failure no handler of the app types."""
+
+
+def test_an_untyped_failure_of_a_views_call_answers_a_typed_502(tmp_path: Path) -> None:
+    from fastapi import HTTPException
+
+    from clio_agent.gact.view_pending import VIEW_CALL_FAILED, _typed
+
+    app = _app(tmp_path)
+
+    async def broken(_source: Any) -> Any:
+        raise _Unreadable("the server's reply was not JSON")
+
+    async def answer() -> Any:
+        return await _typed(app, "tools/call", broken)(None)
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(answer())
+    assert caught.value.status_code == 502
+    detail = cast(dict[str, Any], caught.value.detail)
+    assert detail["error"] == VIEW_CALL_FAILED
+    assert "_Unreadable" in detail["message"]
+
+
 def _program(tools: dict[str, Any]) -> Any:
     program = SimpleNamespace(tools=tools, _clio_unlisted=frozenset({"search_tools"}))
     program._clio_deferred_catalog = ToolCatalog()
@@ -372,9 +515,12 @@ def test_presentation_names_the_view_tool_and_its_outcome() -> None:
 def test_a_call_after_reopening_waits_for_the_new_view_to_list_its_tools(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The view was closed and opened again: the call waits for the new view's first list
-    and runs there; a new view without the tool says it no longer offers it."""
+    """The view was closed and opened again: the call waits for the new view to list its
+    tools while a window shows the conversation, and runs there; a new view without the
+    tool says it no longer offers it; one no window can mount answers that it is not open."""
     app = _app(tmp_path)
+    windows = [1]
+    monkeypatch.setattr(app.state.bus, "subscriber_count", lambda _sid: windows[0], raising=False)
     with TestClient(app, base_url="http://127.0.0.1:8100") as client:
         sid = client.post("/v1/sessions", json={"title": "board"}).json()["id"]
         old = _record(app, sid)
@@ -438,6 +584,19 @@ def test_a_call_after_reopening_waits_for_the_new_view_to_list_its_tools(
         client.put(f"{third_prefix}/app-tools", params=third_cap, json={"tools": [_NOTE]})
         worker.join(30)
         assert answers and "no longer offers set_highlight" in answers[0]
+
+        # Closed and reopened while a window shows it; then the window goes (seen live:
+        # the call waited for a list no window could post).
+        assert client.delete(third_prefix, params=third_cap).status_code == 204
+        _record(app, sid)
+        answers.clear()
+        worker = threading.Thread(target=agent_call)
+        worker.start()
+        worker.join(1.0)
+        assert worker.is_alive()
+        windows[0] = 0
+        worker.join(10)
+        assert answers and "the board view is not open" in answers[0]
 
 
 def test_a_view_counts_as_listed_only_once_its_tools_are_on_offer(

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact import permission_timeout
+from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.permission_comment import AllowDecision, person_comment
 from clio_agent.gact.permission_delivery import publish_permission_event, publish_waiting_call
 from clio_agent.gact.permission_evidence import permission_identity
@@ -146,7 +147,7 @@ def request_folder_access(
     wid = str(getattr(session, "workspace_id", "") or "")
     if not sid or not wid or app.state.workspaces.get(wid) is None:
         return DenyDecision("Folder access needs an active workspace and user approval")
-    cancelled = app.state.cancel_events.get(sid)
+    cancelled = question_cancel_token(app, sid)
     for folder in folders:
         if (
             resolve(

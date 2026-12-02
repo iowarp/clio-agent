@@ -79,12 +79,15 @@ Stopper = Callable[[tuple[Any, ...], str], Awaitable[int]]
 InUseProbe = Callable[[Any, str], str]
 #: ``namer(executor, namespace)``: labels of the open views that server draws.
 ViewNamer = Callable[[Any, str], list[str]]
+#: ``listener(namespace)``: a namespace's server stopped (what it drew is not live).
+StopListener = Callable[[str], None]
 
 _LOCK = threading.Lock()
 _PROXIES: dict[tuple[str, ...], weakref.WeakSet[Any]] = {}
 _STOPPERS: list[tuple[asyncio.AbstractEventLoop, Stopper]] = []
 _PROBES: list[InUseProbe] = []
 _NAMERS: list[ViewNamer] = []
+_ON_STOPPED: list[StopListener] = []
 #: Every executor that started a namespace through a registered proxy.
 _EXECUTORS: weakref.WeakSet[Any] = weakref.WeakSet()
 #: Superseded proxies kept for their open views or calls, with the loop their stop runs on.
@@ -288,6 +291,23 @@ def add_view_namer(namer: ViewNamer) -> Callable[[], None]:
     """Register a reader of the open views a namespace's server draws, by label."""
 
     return _listen(_NAMERS, namer)
+
+
+def add_stop_listener(listener: StopListener) -> Callable[[], None]:
+    """Register who learns, where the stop happens, that a namespace's server stopped."""
+    return _listen(_ON_STOPPED, listener)
+
+
+def _tell_stopped(namespace: str) -> None:
+    with _LOCK:
+        listeners = list(_ON_STOPPED)
+    for listener in listeners:
+        try:
+            listener(namespace)
+        except (RuntimeError, OSError) as exc:  # typed; one listener never blocks a stop
+            trace.event(
+                "TOOLS", "mcp_namespace_stop_listener_failed namespace=%s error=%r", namespace, exc
+            )
 
 
 def generation(executor: Any, namespace: str) -> int:
@@ -606,6 +626,7 @@ async def stop_instance(proxy: Any, reason: str, *, direct: bool = True) -> int:
             reason,
             stopped,
         )
+        _tell_stopped(namespace)
     return stopped
 
 
@@ -734,6 +755,7 @@ __all__ = [
     "MCP_NAMESPACE_ROUTE_SWITCH_DEFERRED",
     "SUPERSEDED_VIEWS_CLOSED",
     "add_in_use_probe",
+    "add_stop_listener",
     "add_stopper",
     "add_view_namer",
     "adopt",

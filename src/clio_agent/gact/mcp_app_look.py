@@ -13,9 +13,10 @@ The pixels come from the surface that holds the view, as an app tool's answer do
 sandbox document for a snapshot of the view
 (:mod:`clio_agent.gact.mcp_app_snapshot_script`) and posts it to
 ``POST .../mcp-apps/{app_id}/looks/{call_id}``. The call waits with no timeout (rule 6);
-cancelling the turn releases it. A surface says it holds a view through
-``PUT .../mcp-apps/{app_id}/shown``; a view no surface holds is answered at once, naming
-how to show it.
+cancelling the turn releases it, and so does the view no longer being held
+(:func:`clio_agent.gact.mcp_app_held.view_held`, the one answer view tools share). A
+surface says it holds a view through ``PUT .../mcp-apps/{app_id}/shown``; a view no
+surface holds is answered at once, naming how to show it.
 
 The image reaches the model as the call's native image part: the result is a
 ``view_image`` descriptor (:mod:`clio_agent.gact.view_image_tool`) whose ``model_text`` is
@@ -39,9 +40,10 @@ import secrets
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
+from clio_agent.gact.mcp_app_held import view_held, watched
 from clio_agent.runtime import trace
 from clio_agent.tools.result_errors import ToolFailure
 
@@ -124,6 +126,8 @@ class ViewLooks:
         # Every mount that holds the view now, with when it last said so (a card and a tab
         # can overlap while a frame moves); the view is shown while any claim is current.
         self._holders: dict[tuple[str, str], dict[str, float]] = {}
+        #: Views a mount has claimed at least once: their claims say whether they are held.
+        self._claimed: set[tuple[str, str]] = set()
         self._looks: dict[str, PendingLook] = {}
 
     def set_shown(self, sid: str, app_id: str, holder: str, shown: bool) -> bool:
@@ -138,6 +142,7 @@ class ViewLooks:
             holders.pop(holder, None)
             if shown:
                 holders[holder] = self._clock()
+                self._claimed.add(key)
             elif not holder:
                 holders.clear()
             return self._current(key)
@@ -145,6 +150,11 @@ class ViewLooks:
     def shown(self, sid: str, app_id: str) -> bool:
         with self._lock:
             return self._current((sid, app_id))
+
+    def claimed(self, sid: str, app_id: str) -> bool:
+        """Whether a mount ever claimed this view (its claims, current or not, then count)."""
+        with self._lock:
+            return (sid, app_id) in self._claimed
 
     def _current(self, key: tuple[str, str]) -> bool:
         """Drop the claims that lapsed; whether one is left."""
@@ -190,6 +200,7 @@ class ViewLooks:
         """The app closed: no surface holds it, and every waiting look learns so."""
         with self._lock:
             self._holders.pop((sid, app_id), None)
+            self._claimed.discard((sid, app_id))
             looks = self.pending_for_app(sid, app_id)
             for look in looks:
                 self._looks.pop(look.call_id, None)
@@ -453,13 +464,6 @@ def _refusal(reason: str, text: str, **extra: Any) -> ToolFailure:
     return row
 
 
-def _watched(app: Any, sid: str) -> bool:
-    """Whether a window shows this conversation now (one is subscribed to its events)."""
-    bus = getattr(app.state, "bus", None)
-    count = getattr(bus, "subscriber_count", None)
-    return bool(count(sid)) if callable(count) else True
-
-
 def _not_shown_text(view: ViewIdentity) -> str:
     if view.kind == "file":
         return (
@@ -612,34 +616,33 @@ def look_at_view(view: str = "") -> dict[str, Any]:
         )
         return _refusal(reason, text, views=[_identity_fields(item) for item in views])
     table, publish = _look_route(app, chosen)
-    if not chosen.shown or not _watched(app, sid):
+    if not chosen.shown or not watched(app, sid):
         return _refusal(VIEW_NOT_SHOWN, _not_shown_text(chosen), view=_identity_fields(chosen))
     look = table.begin(sid, chosen.app_instance_id)
     publish(app, look)
     unwatched = False
     try:
         # No timeout (rule 6): the look ends when the surface answers, the app closes, the
-        # turn is cancelled, no window shows the conversation any more, or no mount still
-        # holds the view (a browser closed without unloading its frames cannot answer, and
-        # its claim lapses after HOLDER_LEASE_SECONDS).
+        # turn is cancelled, or the view is no longer held (mcp_app_held.view_held: no
+        # window shows the conversation, or no mount's claim on the view is current).
         while not look.done.wait(0.25):
             if _cancelled(app):
                 from clio_agent.gact.agents.clio_react import _turn_cancelled  # noqa: PLC0415
 
                 raise _turn_cancelled()
-            # No window shows the conversation, or no mount still holds the view (its
-            # window went away without unloading, and its claim lapsed).
-            if not _watched(app, sid) or not table.shown(sid, chosen.app_instance_id):
+            if not view_held(app, sid, chosen.app_instance_id, table):
                 unwatched = True
                 break
     finally:
         table.forget(look)
     identity = _identity_fields(chosen)
-    if unwatched:
-        table.set_shown(sid, chosen.app_instance_id, "", False)
-        return _refusal(VIEW_NOT_SHOWN, _not_shown_text(chosen), view=identity)
-    if look.closed:
-        return _refusal(VIEW_CLOSED, _not_shown_text(chosen), view=identity)
+    if unwatched or look.closed:
+        # Described as it is now: the view stopped being on screen while the look waited.
+        gone = replace(chosen, shown=False)
+        if unwatched:
+            table.set_shown(sid, chosen.app_instance_id, "", False)
+            return _refusal(VIEW_NOT_SHOWN, _not_shown_text(gone), view=identity)
+        return _refusal(VIEW_CLOSED, _not_shown_text(gone), view=identity)
     answer = look.answer or {}
     error = answer.get("error")
     if isinstance(error, Mapping) or not answer.get("image"):
