@@ -323,7 +323,23 @@ def review_activity_result(since: str = "") -> dict[str, Any]:
         return _error(
             "invalid_argument", str(exc), "Pass since exactly as the previous next_since, or ''."
         )
-    return {"session_id": watched, "recording": source, **result}
+    return {
+        "session_id": watched,
+        "recording": source,
+        "plan": _watched_plan(app, watched),
+        **result,
+    }
+
+
+def _watched_plan(app: Any, watched: str) -> dict[str, Any]:
+    """The watched session's plan, whole, with its status (``{"status": "none"}`` without one)."""
+    from clio_agent.gact.session_plan import plan_state  # noqa: PLC0415
+
+    session = app.state.sessions.get(watched)
+    state = plan_state(session) if session is not None else {"exists": False}
+    if not state["exists"]:
+        return {"status": "none"}
+    return {"status": state["status"] or "draft", "path": state["path"], "text": state["text"]}
 
 
 # --------------------------------------------------------------------------- #
@@ -579,7 +595,8 @@ def build_review_activity_tool(agent_def: Any = None) -> Any:
         title="Review watched activity",
         representation="row",
         desc=(
-            "Read what the watched session did since `since` (ISO; '' = from the start): the "
+            "Read what the watched session did since `since` (ISO; '' = from the start): its "
+            "session plan (status and whole text; status 'none' when it has none), the "
             "user's requests (whole, up to 8000 chars), assistant answers (message_id, excerpt, "
             "has_thinking), tool calls (input/output excerpts, errors), writes (paths/artifacts), "
             "and model calls. It reports what happened, not what is suspicious. Pass the returned "

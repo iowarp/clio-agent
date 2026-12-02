@@ -244,21 +244,29 @@ def update_plan(
     old: str | None = None,
     new: str | None = None,
     status: str | None = None,
+    evidence: list[Any] | None = None,
 ) -> dict[str, Any]:
-    """Write the plan or one exact passage of it, and/or set its status."""
+    """Write the plan or one exact passage of it, record checklist evidence, set its status.
+
+    ``done`` is refused while an acceptance checklist item has no evidence
+    (:mod:`clio_agent.gact.plan_checklist`); ``abandoned`` is always accepted.
+    """
+    from clio_agent.gact import plan_checklist as checklist  # noqa: PLC0415
+
     session = _session(app, session_id)
-    if content is None and old is None and not status:
-        raise PlanError("Give content, an old/new passage, or a status.", "plan_update_empty")
+    if content is None and old is None and not status and evidence is None:
+        raise PlanError(
+            "Give content, an old/new passage, evidence, or a status.", "plan_update_empty"
+        )
     if status and status not in _SETTABLE:
         raise PlanError("status may be done or abandoned.", "plan_status_invalid")
     path = _plan_path(app, session_id, session)
     before = path.read_text(encoding="utf-8") if path.exists() else ""
-    change = ""
+    change, after = "", before
     if content is not None:
         if not content.strip():
             raise PlanError("content is empty; give the whole plan.", "plan_content_empty")
-        path.write_text(content.rstrip() + "\n", encoding="utf-8")
-        change = "whole"
+        change, after = "whole", content.rstrip() + "\n"
     elif old is not None:
         if new is None:
             raise PlanError("Give new with old.", "plan_passage_incomplete")
@@ -268,13 +276,32 @@ def update_plan(
                 f"old must appear exactly once in the plan; it appears {count} times.",
                 "plan_passage_not_unique" if count else "plan_passage_missing",
             )
-        path.write_text(before.replace(old, new, 1), encoding="utf-8")
-        change = "passage"
+        change, after = "passage", before.replace(old, new, 1)
     metadata = getattr(session, "metadata", None) or {}
     current = str(metadata.get(PLAN_STATUS_KEY) or "")
+    reopened = bool(change) and (current in _SETTABLE or not current)
+    items = checklist.checklist_items(after)
+    given = checklist.parse_evidence(evidence, items)
+    if status == "done" and items:
+        held = {} if reopened else checklist.evidence_of(session)
+        rows = checklist.rows_with(items, {**held, **given})
+        if checklist.unanswered_items(rows):
+            if not change:  # nothing else in this call: keep what was given for the retry
+                checklist.record_evidence(app, session_id, session, items, given)
+            raise PlanError(
+                checklist.unanswered_message(rows, current, kept=not change),
+                "plan_checklist_unanswered",
+            )
+    if change:
+        path.write_text(after, encoding="utf-8")
+    if reopened:
+        checklist.clear_evidence(app, session_id)
+        session = _session(app, session_id)
+    if items and (given or change):
+        checklist.record_evidence(app, session_id, session, items, given)
     if status:
         next_status = status
-    elif current in _SETTABLE or not current:
+    elif reopened or not current:
         # Writing a plan after it was closed (or before any) makes it current again.
         next_status = "draft" if str(getattr(session, "mode", "")) == "plan" else "active"
     else:
@@ -291,14 +318,19 @@ def update_plan(
         set_plan_status(app, session_id, next_status)
     _publish_work(app, session_id)
     text = path.read_text(encoding="utf-8") if path.exists() else ""
-    return {
+    result: dict[str, Any] = {
         "plan_file": str(path),
         "status": next_status,
-        "change": change or "status",
+        "change": change or ("status" if status else "evidence"),
         "old": old if change == "passage" else None,
         "new": new if change == "passage" else None,
         "chars": len(text),
     }
+    if items:
+        result["checklist"] = checklist.rows_with(
+            items, checklist.evidence_of(_session(app, session_id))
+        )
+    return result
 
 
 def _unfinished_todos(app: Any, session_id: str) -> int:
@@ -371,18 +403,37 @@ def build_plan_update_tool() -> Any:
         old: str | None = None,
         new: str | None = None,
         status: str | None = None,
+        evidence: list[Any] | None = None,
     ) -> str:
-        """Write the whole plan, replace one exact passage, or mark it done or abandoned."""
+        """Write the whole plan, replace one exact passage, give checklist evidence, or close it."""
         app, session_id = _active("plan_update")
-        result = update_plan(app, session_id, content=content, old=old, new=new, status=status)
-        if result["change"] != "status":  # the agent holds this text as this call
+        result = update_plan(
+            app,
+            session_id,
+            content=content,
+            old=old,
+            new=new,
+            status=status,
+            evidence=evidence,
+        )
+        if result["change"] in {"whole", "passage"}:  # the agent holds this text as this call
             text = Path(result["plan_file"]).read_text(encoding="utf-8")
             app.state.sessions.update(session_id, metadata_patch={WRITTEN_KEY: _digest(text)})
         declare_structured_content(result)
-        what = {"whole": "Plan written", "passage": "Plan passage replaced"}.get(
-            result["change"], "Plan status set"
-        )
+        what = {
+            "whole": "Plan written",
+            "passage": "Plan passage replaced",
+            "evidence": "Checklist evidence recorded",
+        }.get(result["change"], "Plan status set")
         reply = f"{what} ({result['status']}, {result['plan_file']})."
+        rows = result.get("checklist") or []
+        if rows:
+            answered = sum(1 for row in rows if row["evidence"])
+            reply += (
+                f" Acceptance checklist: {len(rows)} item{'s' if len(rows) != 1 else ''}, "
+                f"{answered} with evidence"
+            )
+            reply += "." if result["status"] == "done" else "; done takes evidence for each."
         if result["status"] == "done" and (left := _unfinished_todos(app, session_id)):
             reply += f" The todos still list {left} item{'s' if left != 1 else ''} not completed."
         return reply
@@ -397,12 +448,33 @@ def build_plan_update_tool() -> Any:
         desc=(
             "Write the plan document and keep it current as it grows: content writes the "
             "whole plan; old and new replace one exact passage; status done or abandoned "
-            "closes it. Not for step lists or progress: keep those with write_todos."
+            "closes it. Not for step lists or progress: keep those with write_todos. The "
+            "plan's acceptance checklist is the section headed 'Acceptance checklist' (a "
+            "heading or a bold line); its items are that section's top-level list items or "
+            "table rows, numbered from 1. Status done needs evidence for every item: give "
+            'evidence=[{"item": <number>, "evidence": "what showed it"}], with done or '
+            "before it as you check each item. Abandoned needs none."
         ),
         args={
             "content": {"type": "string", "description": "The whole plan, as Markdown."},
             "old": {"type": "string", "description": "A passage that appears once in the plan."},
             "new": {"type": "string", "description": "What replaces old."},
             "status": {"type": "string", "enum": ["done", "abandoned"]},
+            "evidence": {
+                "type": "array",
+                "description": "What showed each acceptance checklist item is met.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "item": {"type": "integer", "description": "The item's number, from 1."},
+                        "evidence": {
+                            "type": "string",
+                            "description": "The result that showed it: a test, a measurement, "
+                            "an inspected output, a job's final state.",
+                        },
+                    },
+                    "required": ["item", "evidence"],
+                },
+            },
         },
     )

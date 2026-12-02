@@ -43,6 +43,23 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
         )
         blocks.append({"id": "new", "type": "markdown", "text": str(row.get("new") or "")})
         summary = "Plan passage replaced"
+    elif change == "evidence":
+        summary = "Checklist evidence recorded"
     else:
         summary = f"Plan {status}" if status else "Plan unchanged"
+    rows = row.get("checklist")
+    if isinstance(rows, list) and rows and change in {"evidence", "status"}:
+        blocks.append({"id": "checklist", "type": "markdown", "text": _checklist_text(rows)})
     return {"subject": "plan-file" if path else "status", "summary": summary, "blocks": blocks}
+
+
+def _checklist_text(rows: list[Any]) -> str:
+    """Each acceptance checklist item with the evidence given for it, or that none is."""
+    lines = ["**Acceptance checklist**", ""]
+    for entry in rows:
+        if not isinstance(entry, Mapping):
+            continue
+        evidence = str(entry.get("evidence") or "")
+        lines.append(f"{entry.get('item')}. {entry.get('text')}")
+        lines.append(f"   - Evidence: {evidence}" if evidence else "   - No evidence yet")
+    return "\n".join(lines)
