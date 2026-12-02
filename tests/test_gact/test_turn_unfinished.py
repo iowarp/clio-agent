@@ -25,6 +25,15 @@ def test_context_window_stop_after_tool_calls_is_a_typed_error() -> None:
     error = unfinished_turn_error(_state(), pred, has_operation_output=True)
     assert error is not None and error.error == "context_window_exceeded"
     assert error.recoverable and error.details["termination_reason"] == "context_window_exceeded"
+    assert "provider_error" not in error.details
+
+
+def test_context_window_stop_carries_the_providers_refusal_unchanged() -> None:
+    words = "Request exceeds the model's prompt budget after reserving output (9; limit 8)."
+    pred = SimpleNamespace(termination_reason="context_window_exceeded", provider_error=words)
+    error = unfinished_turn_error(_state(), pred, has_operation_output=True)
+    assert error is not None and error.details["provider_error"] == words
+    assert words in error.message
 
 
 def test_context_window_stop_with_an_answer_keeps_the_answer() -> None:

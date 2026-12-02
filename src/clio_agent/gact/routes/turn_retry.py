@@ -2,7 +2,8 @@
 
 A retry is a ``POST /messages`` sibling: it records a :class:`TurnAttempt` and, when
 asked to execute, queues the source user message again (with optional notes, and
-refusing a different model than the active one). A2UI actions reuse the same handler
+refusing a model other than the one the session's turns run on: its pinned model, else
+the active global LM). A2UI actions reuse the same handler
 through ``app.state.retry_turn_action`` so both share its provenance and gates.
 """
 
@@ -19,6 +20,7 @@ from clio_agent.gact.message_submission import _apply_a2ui_client_metadata_guard
 from clio_agent.gact.message_submission_errors import session_not_found
 from clio_agent.gact.messaging import raise_on_reserved_metadata
 from clio_agent.gact.off_loop import join_off_loop
+from clio_agent.gact.providers.config import _model_ref_dict, _model_ref_is_empty
 from clio_agent.gact.runtime.globals import _new_attempt_id
 from clio_agent.gact.runtime.retention import enforce_dict_bound
 from clio_agent.gact.types import (
@@ -90,11 +92,15 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
         if req.model_id:
             model_payload["model_id"] = req.model_id
         active_model = deps.active_lm_model_ref(app)
+        # A retry runs as the session's own turn: on its pinned model, else the global LM.
+        turn_model = (
+            active_model if _model_ref_is_empty(sess.model) else _model_ref_dict(sess.model)
+        )
         model_changed = bool(
             (model_payload.get("provider_id") or model_payload.get("model_id"))
             and (
-                model_payload.get("provider_id", "") != active_model.get("provider_id", "")
-                or model_payload.get("model_id", "") != active_model.get("model_id", "")
+                model_payload.get("provider_id", "") != turn_model.get("provider_id", "")
+                or model_payload.get("model_id", "") != turn_model.get("model_id", "")
             )
         )
         warning = ""
@@ -147,6 +153,7 @@ def register_turn_retry_routes(app: FastAPI, deps: "GactDeps") -> None:
                 envelope.error.details.update(
                     {
                         "message_id": message_id,
+                        "session_model": turn_model,
                         "notes_present": bool(req.notes.strip()),
                         "warning": warning,
                         "recovery_actions": [
