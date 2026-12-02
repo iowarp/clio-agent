@@ -75,13 +75,29 @@ class NativeTools:
         return [t.name for t in self.tools]
 
     @property
+    def allowlist(self) -> list[str]:
+        """The session's ``available_tools``: exactly these tools, as client tools.
+
+        ``custom:`` entries match only tools the runtime registered as client tools, so a
+        runtime built-in or a built-in MCP server's tool (the GitHub MCP server's
+        ``web_search``) that shares one of these names cannot ride the allowlist in.
+        """
+        return [f"custom:{name}" for name in self.names]
+
+    @property
     def fingerprint(self) -> str:
         """Changes whenever a name, description or schema does."""
         rows = [[t.name, t.description or "", t.parameters or _EMPTY_SCHEMA] for t in self.tools]
         return hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
 
     def sdk_tools(self) -> list[Any]:
-        """SDK ``Tool`` definitions without handlers: the runtime asks CLIO for each call."""
+        """SDK ``Tool`` definitions without handlers: the runtime asks CLIO for each call.
+
+        CLIO's tools are the agent's tools, so each overrides a runtime built-in of the
+        same name (``web_fetch``, ``view``, ...). Without the flag the runtime refuses the
+        whole tool set, at create and on a live replacement. The flag is harmless on a
+        name no built-in has, so no list of built-in names is needed.
+        """
         from copilot.tools import Tool  # noqa: PLC0415
 
         return [
@@ -90,6 +106,7 @@ class NativeTools:
                 description=t.description or "",
                 handler=None,
                 parameters=dict(t.parameters or _EMPTY_SCHEMA),
+                overrides_built_in_tool=True,
                 skip_permission=True,
             )
             for t in self.tools
@@ -215,8 +232,10 @@ async def replace_tools(session: Any, tools: NativeTools) -> None:
 
     try:
         await session.set_tools(tools.sdk_tools())
-        # A custom tool the session's allowlist does not name is hidden from the model.
-        await session.rpc.options.update(SessionUpdateOptionsParams(available_tools=tools.names))
+        # A client tool the session's allowlist does not name is hidden from the model.
+        await session.rpc.options.update(
+            SessionUpdateOptionsParams(available_tools=tools.allowlist)
+        )
     except _rpc_refusals() as exc:
         raise NativeContinuationLost("tools_not_replaced", f"{type(exc).__name__}: {exc}") from exc
 

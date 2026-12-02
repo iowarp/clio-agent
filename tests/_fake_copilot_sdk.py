@@ -227,6 +227,7 @@ def _modules(state: FakeSDK) -> dict[str, ModuleType]:
             self.steered: list[tuple[str, Any]] = []
             self.answers: list[tuple[str, Any]] = []
             self.tool_sets: list[list[str]] = []
+            self.replaced_tools: list[list[Any]] = []
             self.allowlists: list[list[str]] = []
             self.waiting: list[str] = []  # request ids of the calls the open turn waits on
             self.handlers: list[Callable[[Any], None]] = []
@@ -269,6 +270,7 @@ def _modules(state: FakeSDK) -> dict[str, ModuleType]:
 
         async def set_tools(self, tools: list[Any]) -> None:
             self.tool_sets.append([tool.name for tool in tools])
+            self.replaced_tools.append(list(tools))
 
         async def _update_options(self, params: Any) -> None:
             self.allowlists.append(list(params.available_tools))
