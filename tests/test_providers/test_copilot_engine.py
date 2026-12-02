@@ -126,8 +126,9 @@ async def test_tools_are_native_client_tools_and_their_calls_come_from_the_runti
     assert session.kwargs["system_message"] == {"mode": "replace", "content": "You are clio."}
     [tool] = session.kwargs["tools"]
     assert (tool.name, tool.handler, tool.skip_permission) == ("search", None, True)
+    assert tool.overrides_built_in_tool is True  # a same-named runtime built-in loses
     assert tool.parameters == SEARCH.parameters
-    assert session.kwargs["available_tools"] == ["search"]
+    assert session.kwargs["available_tools"] == ["custom:search"]  # client tools only
     parts = response.message.parts
     assert parts[0] == ThinkingPart(text="plan")
     assert parts[1] == TextPart(text="Looking.")
@@ -282,7 +283,8 @@ async def test_a_changed_tool_set_is_replaced_on_the_live_session(
     )
     [session] = sdk.sessions()
     assert session.tool_sets == [["search", "read"]]
-    assert session.allowlists == [["search", "read"]]
+    assert all(tool.overrides_built_in_tool for tool in session.replaced_tools[0])
+    assert session.allowlists == [["custom:search", "custom:read"]]
 
 
 async def test_a_full_send_records_past_calls_without_call_syntax(

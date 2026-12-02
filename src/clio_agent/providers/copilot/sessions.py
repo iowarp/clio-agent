@@ -193,7 +193,7 @@ class CopilotEntry:
                 github_token_provider=token_provider,
                 reasoning_effort=settings["reasoning_effort"],
                 tools=tools.sdk_tools(),
-                available_tools=tools.names,
+                available_tools=tools.allowlist,
             ),
         )
         self._session, self._session_id, self._model = session, handle, settings["model"]

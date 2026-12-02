@@ -17,8 +17,9 @@ is disabled explicitly in `providers/copilot/options.py`, and
 `tests/test_providers/test_copilot_options.py` pins each flag:
 
 - no built-in or MCP tools, no skills, memory, hooks, custom instructions or
-  config discovery; the only tools are CLIO's own, allowlisted by name
-  (`available_tools`);
+  config discovery; the only tools are CLIO's own, allowlisted as client tools
+  (`available_tools` entries `custom:<name>`), so a runtime built-in or a
+  built-in GitHub MCP tool that shares a name (`web_search`) stays out;
 - no git operations, session store, autopilot continuation or infinite-session
   compaction;
 - the client runs in `empty` mode under a CLIO-owned `COPILOT_HOME`
@@ -28,7 +29,10 @@ is disabled explicitly in `providers/copilot/options.py`, and
 CLIO's agent loop (`ClioReAct`) and its MCP/tool gateway stay the only tool
 path. The engine registers the request's tools on the Copilot session as client
 tools without handlers (`providers/copilot/native_tools.py`), so the model calls
-them natively and the runtime never runs one. Each call comes back as the
+them natively and the runtime never runs one. Every CLIO tool is registered with
+`overrides_built_in_tool`: CLIO's tools are the agent's tools, so `web_fetch`
+wins over the runtime's built-in `web_fetch`, at create and when `search_tools`
+adds it mid-run. Without the flag the runtime refuses the whole tool set. Each call comes back as the
 runtime's own `external_tool.requested` event (its call id, name and arguments)
 and becomes a typed tool call; the reply's text is never read for calls. The
 runtime holds the turn open while CLIO runs the calls through its gateway. The

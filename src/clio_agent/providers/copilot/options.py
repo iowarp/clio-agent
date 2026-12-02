@@ -5,8 +5,10 @@ state is switched off explicitly, so CLIO's gateway stays the only tool path:
 no built-in or MCP tools, no skills, memory, file hooks, custom instructions,
 config discovery, git operations, session store, autopilot continuation or
 infinite-session compaction. The only tools are CLIO's own, registered as client
-tools without handlers (:mod:`.native_tools`) and allowlisted by name: the
-runtime asks CLIO for each call and never runs one itself. The client runs in ``empty``
+tools without handlers (:mod:`.native_tools`) that override any same-named
+built-in, and allowlisted as client tools (``custom:<name>``) so no built-in or
+built-in MCP tool sharing a name gets in: the runtime asks CLIO for each call and
+never runs one itself. The client runs in ``empty``
 mode under a CLIO-owned ``COPILOT_HOME`` and never uses the runtime's stored
 login (``use_logged_in_user=False``). ``tests/test_providers/test_copilot_options.py``
 pins every flag here.
@@ -72,8 +74,9 @@ def session_kwargs(
 ) -> dict[str, Any]:
     """``client.create_session(...)`` keyword arguments for one Copilot session.
 
-    ``tools`` are CLIO's handler-less client tools and ``available_tools`` their names:
-    the allowlist hides every tool it does not name, built-in ones included.
+    ``tools`` are CLIO's handler-less client tools and ``available_tools`` their
+    source-qualified names (``NativeTools.allowlist``): the allowlist hides every tool
+    it does not name, built-in and MCP ones included, even when they share a name.
     """
     kwargs: dict[str, Any] = {
         "on_permission_request": deny_permission,
