@@ -39,6 +39,7 @@ from urllib.parse import urlsplit
 
 from clio_agent.gact.browser import settings
 from clio_agent.gact.browser.settings import BrowserError
+from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.runtime import net_refusals, trace
 
 if TYPE_CHECKING:
@@ -206,7 +207,7 @@ def _ask(app: Any, record: "PageRecord", host: str, url: str) -> bool:
             row,
             event,
             tool_name=BROWSER_HOST_REQUEST_KIND,
-            cancelled=app.state.cancel_events.get(sid),
+            cancelled=question_cancel_token(app, sid),
         )
     return refused is None and allows(str(row.get("action") or "deny"))
 

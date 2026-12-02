@@ -23,7 +23,7 @@ from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact import context as gact_context
 from clio_agent.gact import mcp_app_fleet, view_call_cancel, view_call_transcript
-from clio_agent.gact.mcp_app_cleanup import publish_closed
+from clio_agent.gact.mcp_app_cleanup import app_closed
 from clio_agent.gact.mcp_app_fleet import MCP_APP_SERVER_STOPPED, server_stopped
 from clio_agent.gact.mcp_app_label import view_label
 from clio_agent.gact.mcp_app_observer_reasons import (
@@ -301,8 +301,9 @@ class MCPAppRegistry:
         self._cleanup_records: OrderedDict[str, MCPAppRecord] = OrderedDict()
         self._closing_records: dict[str, MCPAppRecord] = {}
         self._lock = threading.RLock()
-        #: Told of every record that leaves (``mcp_app_cleanup.publish_closed``): the UI
-        #: then shows the app ended instead of keeping a dead frame.
+        #: Told of every record that leaves (``mcp_app_cleanup.app_closed``): its view's
+        #: tools are withdrawn and what waits on it is answered, then the UI shows the app
+        #: ended instead of keeping a dead frame.
         self.on_closed: Callable[[MCPAppRecord, str], None] | None = None
 
     def _closed(self, record: MCPAppRecord | None, reason: str) -> None:
@@ -523,6 +524,11 @@ class MCPAppRegistry:
         ):
             self._closed(self._records.pop(key, None), reason)
 
+    def sweep(self) -> None:
+        """Close now what is no longer live (expired, or its server stopped)."""
+        with self._lock:
+            self._expire_locked()
+
 
 def _not_found() -> HTTPException:
     """Return a non-oracular capability lookup error."""
@@ -545,7 +551,7 @@ def _registry(app: FastAPI) -> MCPAppRegistry:
         registry = MCPAppRegistry()
         app.state.mcp_app_registry = registry
     if registry.on_closed is None:
-        registry.on_closed = lambda record, reason: publish_closed(app, record, reason)
+        registry.on_closed = lambda record, reason: app_closed(app, record, reason)
         mcp_app_fleet.watch_views(registry)
     return registry
 

@@ -21,6 +21,7 @@ from clio_agent.gact.artifacts.observer_bridge import report_observer_call
 from clio_agent.gact.artifacts.observer_provenance import tool_provenance_metadata
 from clio_agent.gact.artifacts.provenance_presentation import with_provenance_blocks
 from clio_agent.gact.call_effects import effects_result, record_call_effects
+from clio_agent.gact.cancellation_check import call_cancel_requested
 from clio_agent.gact.delegation import _expert_handoff_fields
 from clio_agent.gact.events import Event
 from clio_agent.gact.evidence import _bounded_tool_call_result
@@ -646,10 +647,7 @@ def _make_tool_observer(app: "FastAPI"):
             completed_epoch = time.time()
             duration_ms = (completed_epoch - t0) * 1000 if t0 else 0.0
             _OBSERVER_CALL_T0.set(None)  # The tool returned, even if recording fails.
-            cancel_event = app.state.cancel_events.get(sid)
-            completed_after_cancel = sid in app.state.cancel_flags or (
-                cancel_event is not None and cancel_event.is_set()
-            )
+            completed_after_cancel = call_cancel_requested(app, sid)
             completion_error = error
             prev, whole = effects_result(result)  # the write's record, before any bounding
             if completion_error is None and result is not None:

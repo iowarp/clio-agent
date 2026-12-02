@@ -10,6 +10,8 @@ from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
+import anyio
+
 logger = logging.getLogger(__name__)
 
 
@@ -42,24 +44,30 @@ async def run_owned_callable(
 
     worker = threading.Thread(target=execute, name=name)
     worker.start()
-    stopped = False
     # The worker result wakes the waiter; only final thread teardown needs
     # liveness checks. Cancellation still waits for physical retirement.
-    while not result.done():
-        try:
-            await asyncio.wait({result})
-        except asyncio.CancelledError:
-            stopped = True
-    while worker.is_alive():
-        try:
+    try:
+        await asyncio.wait({result})
+        while worker.is_alive():
             await asyncio.sleep(0.005)
-        except asyncio.CancelledError:
-            stopped = True
-    if stopped:
-        if result.done() and not result.cancelled():
-            result.exception()
-        raise asyncio.CancelledError
-    return await asyncio.shield(result)
+    except asyncio.CancelledError as error:
+        stopped = error
+    else:
+        return await asyncio.shield(result)
+    # An anyio scope (an MCP handler's peer cancel) redelivers its cancel at
+    # every wakeup; absorbing thousands of them leaves the task's cancel count
+    # beyond what the scope can settle, and the escaping cancel tears down the
+    # whole MCP session. Shield the retirement wait from that redelivery, then
+    # raise the one cancel this call received.
+    with anyio.CancelScope(shield=True):
+        while not result.done() or worker.is_alive():
+            try:
+                await asyncio.sleep(0.005)
+            except asyncio.CancelledError:
+                pass
+    if not result.cancelled():
+        result.exception()
+    raise stopped
 
 
 def _start_application_call(

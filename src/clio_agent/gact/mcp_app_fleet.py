@@ -15,6 +15,11 @@ stopped server, and showing it mounted a dead service (seen live:
   the record with the typed reason :data:`MCP_APP_SERVER_STOPPED` and tells the
   session's UI (``mcp_app_closed``), so the card and the tab show the app ended and
   offer Reopen, which replays the opening call and starts the server again.
+* :func:`watch_views` has the registry sweep where a server stops (a connector rebind,
+  a heal, a fleet close), so the view's tools leave the agent's list and a call waiting
+  on the view is answered not-open at once. A rebind does not move an open view to the
+  new server: its service, if any, belongs to the old process, and replaying the
+  opening call is the person's Reopen, not the host's.
 
 The fleet is not kept alive for an open view the person cannot see: the reap happens
 only when no one views the conversation, so no open view is lost (plan rule 6).
@@ -103,12 +108,13 @@ def server_stopped(record: Any) -> bool:
 
 
 def watch_views(registry: Any) -> None:
-    """Tell the tools layer which namespaces' servers draw open views (MI1).
+    """Tell the tools layer which namespaces' servers draw open views (MI1), and sweep
+    the registry where one stops.
 
     A route heal does not replace a server whose views are open; it is retried once
     they close. Registered once per registry, for its lifetime.
     """
-    from clio_agent.tools import namespace_instances  # noqa: PLC0415
+    from clio_agent.tools import fleet_close_listeners, namespace_instances  # noqa: PLC0415
 
     ref = weakref.ref(registry)
     remove: list[Any] = []
@@ -148,6 +154,16 @@ def watch_views(registry: Any) -> None:
 
     remove.append(namespace_instances.add_in_use_probe(open_views))
     remove.append(namespace_instances.add_view_namer(view_labels))
+
+    def stopped(*_args: Any) -> None:
+        # Where a server stops (a rebind, a heal, a fleet close), the views it drew close
+        # at once: their tools leave the agent's list and waiting calls are answered.
+        current = ref()
+        if current is not None:
+            current.sweep()
+
+    remove.append(namespace_instances.add_stop_listener(stopped))
+    remove.append(fleet_close_listeners.listen(stopped))
 
 
 def views_left() -> None:

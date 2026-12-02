@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.hooks.wire import record_hook_reason
 from clio_agent.gact.permission_delivery import publish_permission_event
 from clio_agent.gact.runtime.permission_actions import allows
@@ -198,7 +199,7 @@ def park_pretool_defer(
 
     from clio_agent.gact.permission_timeout import wait_for_permission
 
-    cancelled = app.state.cancel_events.get(sid)
+    cancelled = question_cancel_token(app, sid)
     defer_reason = str(getattr(outcome, "reason", "") or "") or (
         f"tool call {name!r} was deferred by a PreToolUse hook for out-of-band approval"
     )
