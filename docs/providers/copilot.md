@@ -106,6 +106,21 @@ runtime, so the next call starts fresh with a freshly read credential. Idle
 runtimes are reaped after `providers.copilot.session_idle_ttl_s`
 (`CLIO_COPILOT_SESSION_IDLE_TTL_S`, default 300 s).
 
+## Context and compaction
+
+The runtime's own compaction is off, so CLIO compacts. Its auto-compaction runs
+against the prompt budget the account's model list reports (`max_prompt_tokens`,
+or the total window less the reported output limit). That budget also caps any
+larger window from a handshake or a saved working context. Compacting resets the
+Copilot conversation, so the next send is a new session that carries only the
+compacted transcript.
+
+If the runtime still refuses a request as over the model's prompt budget,
+CLIO raises a `ContextLengthError` that keeps the runtime's words. It then
+compacts and sends the step once more. If compaction cannot make room, the turn
+ends with `context_window_exceeded`. The runtime's text is included in the
+message and in `details.provider_error`.
+
 ## Usage and quota
 
 Premium models draw on the seat's monthly premium-request allowance. CLIO reads

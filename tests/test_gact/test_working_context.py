@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -67,6 +69,36 @@ def test_an_unreadable_config_never_fails_a_turn() -> None:
     set_config("providers.working_context", "not-a-list")
     assert working_context.saved_working_contexts() == {}
     assert _resolve_expert_context_window(_cfg()) == 400_000
+
+
+def test_the_provider_reported_prompt_budget_is_the_window_and_its_bound(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A Copilot binding carries no window of its own; its listing reports the prompt
+    # budget, so auto-compaction runs against it (and never above it).
+    rows = [
+        {"id": "gpt-x", "context_window": 272_000, "context_source": "copilot_models"},
+        {
+            "id": "gpt-total",
+            "context_window": 200_000,
+            "output_limit": 32_000,
+            "context_window_field": "max_context_window_tokens",
+            "context_source": "copilot_models",
+        },
+        {"id": "gpt-guess", "context_window": 999_000, "context_source": "catalog"},
+    ]
+    catalog = tmp_path / "overlay.json"
+    catalog.write_text(
+        json.dumps({"copilot": {"models": rows, "source": "copilot_models"}}), encoding="utf-8"
+    )
+    monkeypatch.setenv("CLIO_MODEL_CATALOG", str(catalog))
+    copilot = {"provider_id": "copilot", "provider": "copilot", "api_base": ""}
+    bare = {"context_window": None, "native_context_window": None, "chosen_context": None}
+    resolve = _resolve_expert_context_window
+    assert resolve(_cfg(**copilot, **bare, model="gpt-x")) == 272_000
+    assert resolve(_cfg(**copilot, chosen_context=400_000, model="gpt-x")) == 272_000
+    assert resolve(_cfg(**copilot, **bare, model="gpt-total")) == 168_000
+    assert resolve(_cfg(**copilot, chosen_context=50_000, model="gpt-guess")) == 50_000
 
 
 def test_model_controls_offer_max_and_a_number_but_never_fit_to_gpu() -> None:

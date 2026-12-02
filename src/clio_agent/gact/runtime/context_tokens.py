@@ -311,28 +311,89 @@ def _estimate_text_tokens(text: str) -> int:
     return _heuristic_text_tokens(text)
 
 
+#: Traced (once per provider and error) when the refreshed model list cannot be read
+#: for the prompt budget the provider reported.
+PROVIDER_PROMPT_BUDGET_UNREADABLE = "provider_prompt_budget_unreadable"
+
+
+def _provider_prompt_budget(cfg: Any) -> int | None:
+    """The prompt budget the provider itself reported for the bound model, or None.
+
+    Read from the provider's refreshed model list (the model-catalog overlay), only
+    for a row whose limit came from that same listing (its ``context_source`` is the
+    entry's discovery ``source``), never a catalog guess recorded beside it. A row
+    that reports the total window (``context_window_field`` =
+    ``max_context_window_tokens``) has its reported output limit reserved out of it,
+    as the provider does before it admits a prompt.
+    """
+    from clio_agent.providers.model_discovery.overlay import (  # noqa: PLC0415
+        OverlayMalformedError,
+        overlay_models_wire,
+    )
+
+    provider_id = str(getattr(cfg, "provider_id", "") or "")
+    kind = str(getattr(cfg, "provider", "") or "")
+    model = str(getattr(cfg, "model", "") or "")
+    if not (provider_id or kind) or not model:
+        return None
+    try:
+        wire = overlay_models_wire(provider_id or kind, kind)
+    except OverlayMalformedError as exc:
+        _report_invalid(PROVIDER_PROMPT_BUDGET_UNREADABLE, provider_id or kind, str(exc), None)
+        return None
+    if wire is None:
+        return None
+    bare = model.split("/", 1)[1] if kind and model.startswith(f"{kind}/") else model
+    row = next(
+        (
+            m
+            for m in wire["models"]
+            if isinstance(m, Mapping) and str(m.get("id") or "") in (model, bare)
+        ),
+        None,
+    )
+    if row is None or row.get("context_source") != wire["source"]:
+        return None
+    window = row.get("context_window")
+    if not isinstance(window, int) or window <= 0:
+        return None
+    output = row.get("output_limit")
+    if row.get("context_window_field") == "max_context_window_tokens" and isinstance(output, int):
+        return window - output if 0 < output < window else window
+    return window
+
+
 def _resolve_expert_context_window(cfg: Any) -> int:
     """Resolve the expert model's context window (the auto-compaction denominator).
 
     Ladder: (0) the working context a person chose for this provider/model
     (:mod:`clio_agent.gact.providers.working_context`, bounded by the model's
     reported maximum); (1) handshake-discovered ``chosen_context``/``context_window`` on the
-    config; (2) the offline catalog ladder
+    config; (2) the prompt budget the provider reported in its own model list
+    (:func:`_provider_prompt_budget`); (3) the offline catalog ladder
     (:func:`clio_agent.providers.handshake.sources.lookup_native_context`: the
-    fetched LiteLLM cost map's disk cache, then the model-limits DB). Never a
-    copy bundled in a wheel, never a network call on this hot path. Returns 0
-    when unknown (auto-compaction stays off; dspy's reactive truncation remains
-    the backstop).
+    fetched LiteLLM cost map's disk cache, then the model-limits DB). The
+    provider's reported budget also bounds rungs (0) and (1): a window above what
+    the provider admits would let a prompt grow past its limit before compacting.
+    Never a copy bundled in a wheel, never a network call on this hot path.
+    Returns 0 when unknown (auto-compaction stays off; dspy's reactive truncation
+    remains the backstop).
     """
-    from clio_agent.gact.providers.working_context import working_context_for  # noqa: PLC0415
+    from clio_agent.gact.providers.working_context import (  # noqa: PLC0415
+        bounded,
+        working_context_for,
+    )
 
+    reported = _provider_prompt_budget(cfg)
     chosen = working_context_for(cfg)
     if chosen:
-        return chosen
+        return bounded(chosen, reported)
     for attr in ("chosen_context", "context_window"):
         v = getattr(cfg, attr, None)
         if v:
-            return int(v)
+            return bounded(int(v), reported)
+    if reported:
+        return reported
     model = str(getattr(cfg, "model", "") or "")
     if not model:
         return 0

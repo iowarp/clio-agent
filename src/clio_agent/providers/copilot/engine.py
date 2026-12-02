@@ -16,8 +16,10 @@ request across the same way the Claude Code engine does:
 * **Streaming.** Reasoning deltas as thinking, text deltas held back at the tool-call
   block, then the calls, then usage.
 * **Errors.** Transport failures and stalls raise ``dspy.lm15`` types, so DSPy owns
-  retries; a refused sign-in, a missing seat, a policy-disabled model and an exhausted
-  premium allowance raise the typed errors in :mod:`.errors` (never retried).
+  retries, and a request over the model's prompt budget raises ``ContextLengthError``
+  with the runtime's words, so the agent loop compacts and retries; a refused sign-in,
+  a missing seat, a policy-disabled model and an exhausted premium allowance raise the
+  typed errors in :mod:`.errors` (never retried).
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from contextlib import aclosing
 from typing import Any
 
 from dspy.lm15 import (
+    ContextLengthError,
     DocumentPart,
     FunctionTool,
     ImagePart,
@@ -61,7 +64,11 @@ from clio_agent.providers.claude_code_engine import (
     _Turn,
 )
 from clio_agent.providers.claude_code_multimodal import native_blocks
-from clio_agent.providers.copilot.errors import CopilotError, sdk_transport_errors
+from clio_agent.providers.copilot.errors import (
+    CopilotContextLimitError,
+    CopilotError,
+    sdk_transport_errors,
+)
 from clio_agent.providers.copilot.sessions import (
     DEAD_ENTRY_MARKER,
     SESSION_POOL,
@@ -206,6 +213,16 @@ class AsyncCopilotEngine:
                     send = plan(entry, request, system, identity, kept=kept)
                     body, blobs = _payload(request, send)
                     handle = send.handle or send.call_id
+        except CopilotContextLimitError as exc:
+            # Too long for the model: the loop compacts and sends the step again,
+            # as a fresh session carrying the compacted transcript.
+            _reset(entry, send)
+            raise ContextLengthError(
+                exc.detail or str(exc),
+                provider="copilot",
+                provider_code=exc.error_code,
+                status=exc.status_code,
+            ) from exc
         except CopilotError:
             _reset(entry, send)
             raise

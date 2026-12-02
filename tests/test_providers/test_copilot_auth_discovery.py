@@ -390,6 +390,8 @@ def test_a_shim_on_path_is_not_a_runtime(monkeypatch: pytest.MonkeyPatch, tmp_pa
         ({"error_code": "quota_exceeded"}, CopilotPlanLimitError),
         ({"error_code": "model_policy_disabled"}, CopilotPolicyDisabledError),
         ({"error_code": "model_not_supported"}, CopilotModelUnavailableError),
+        ({"error_type": "context_limit"}, errors.CopilotContextLimitError),
+        ({"provider_error_type": "context_length_exceeded"}, errors.CopilotContextLimitError),
         ({"error_type": "server", "message": "upstream 500"}, errors.CopilotSessionError),
     ],
 )
@@ -403,6 +405,16 @@ def test_session_errors_classify_by_typed_fields(data: dict[str, Any], kind: typ
 def test_the_free_text_message_is_never_parsed() -> None:
     error = errors.classify_session_error(SimpleNamespace(message="401 sign in, quota, policy"))
     assert type(error) is errors.CopilotSessionError
+
+
+def test_the_runtimes_prompt_budget_refusal_is_a_context_limit_with_its_words() -> None:
+    words = (
+        "Execution failed: Request exceeds the model's prompt budget after reserving output "
+        "(276469 tokens; limit 272000). Reduce context or compact before continuing."
+    )
+    error = errors.classify_session_error(SimpleNamespace(error_type="query", message=words))
+    assert type(error) is errors.CopilotContextLimitError
+    assert error.detail == words
 
 
 def test_a_plan_limit_carries_its_reset_and_clean_message() -> None:

@@ -470,7 +470,7 @@ class _Loop:
     def _one_step(self) -> dspy.Prediction | None:
         from clio_agent.gact import context as _ctx  # noqa: PLC0415
         from clio_agent.gact.compaction import maybe_autocompact  # noqa: PLC0415
-        from clio_agent.gact.compaction_overflow import compact_after_overflow  # noqa: PLC0415
+        from clio_agent.gact.compaction_overflow import carry_refusal, compact_after_overflow  # noqa: PLC0415
 
         _raise_if_cancelled()
         from clio_agent.gact.run_limits import check_before_step  # noqa: PLC0415
@@ -515,8 +515,8 @@ class _Loop:
                     raise
                 working_state.reinject_after_compaction(self.recorder)
                 response = recover_stream(self.lm, request, _call_lm, _raise_if_cancelled)
-        except (ContextWindowExceededError, ContextLengthError):
-            return self._stop("context_window_exceeded")
+        except (ContextWindowExceededError, ContextLengthError) as exc:
+            return carry_refusal(self._stop("context_window_exceeded"), exc)
         finally:
             CALLABLE_TOOLS.reset(callable_token)
             CALLABLE_TOOL_DEFS.reset(defs_token)
