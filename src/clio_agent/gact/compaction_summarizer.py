@@ -19,13 +19,21 @@ cache (0 and 789 cached tokens on the H5 compactions, against 33k to 158k on the
 steps around them) and no sight of the request it was summarizing
 (``docs/design/compaction-review-2026-11.md``).
 
-Outside a loop (the manual trigger between turns) no conversation is kept to continue,
-so the scope's context is read once and sent with the prompt on the session's model.
+Outside a loop (the manual trigger between turns, and the recovery from a refused
+request in :mod:`clio_agent.gact.compaction_overflow`) no conversation is kept to
+continue, so the segments the compaction replaces are read once and sent with the
+prompt on the session's model.
+
+Whatever the trigger, the summary request fits: one the model refuses is folded in
+parts, each with the checkpoint so far (:mod:`clio_agent.gact.compaction_stages`).
+Nothing is cut from what the checkpoint is written from.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.runtime.stream_audit import stream_audit
@@ -36,10 +44,10 @@ if TYPE_CHECKING:  # the model stack loads with a turn, not with the app (lazy i
 __all__ = [
     "TOOL_CALL_REASON",
     "Summarize",
-    "clip_tool_results",
     "loop_summarizer",
     "reply_text",
     "scope_summarizer",
+    "summarizing",
 ]
 
 #: Writes the checkpoint for one rendered compaction prompt.
@@ -90,6 +98,10 @@ def _with_prompt(messages: Any, prompt: str) -> tuple[Message, ...]:
 def loop_summarizer(lm: Callable[[], Any], next_request: Callable[[], Request]) -> Summarize:
     """The summarizer of a running loop: its next request, plus the compaction prompt.
 
+    A refused request is folded in parts outside the loop's provider conversation
+    (:func:`~clio_agent.gact.compaction_stages.fold_to_fit`), so the checkpoint is
+    written whatever the size.
+
     Args:
         lm: The loop's current model (its provider conversation is continued).
         next_request: Builds the request the loop would send now, without committing
@@ -99,68 +111,78 @@ def loop_summarizer(lm: Callable[[], Any], next_request: Callable[[], Request]) 
     def summarize(prompt: str) -> str:
         from dspy.lm15 import Request  # noqa: PLC0415
 
+        from clio_agent.gact.compaction_stages import fold_to_fit  # noqa: PLC0415
+        from clio_agent.gact.context import active_react_context_window  # noqa: PLC0415
+
         base = next_request()
-        return _ask(
-            lm(),
-            Request(
-                model=base.model,
-                system=base.system,
-                messages=_with_prompt(base.messages, prompt),
-                tools=base.tools,
-                config=base.config,
-            ),
-        )
+        model = lm()
+
+        def whole() -> str:
+            return _ask(
+                model,
+                Request(
+                    model=base.model,
+                    system=base.system,
+                    messages=_with_prompt(base.messages, prompt),
+                    tools=base.tools,
+                    config=base.config,
+                ),
+            )
+
+        window = active_react_context_window()
+        return fold_to_fit(_one_shot(model), base.messages, prompt, window=window, whole=whole)
 
     return summarize
 
 
-def clip_tool_results(messages: Any, limit: int) -> tuple[Message, ...]:
-    """``messages`` with each tool result's text longer than ``limit`` cut, saying so.
+def _one_shot(lm: Any) -> Callable[[tuple[Message, ...]], str]:
+    """Sends plain messages on ``lm``, outside any provider conversation."""
 
-    Only the copy a summary is written from is cut; the context itself is unchanged.
-    """
-    from dataclasses import replace  # noqa: PLC0415
+    def send(messages: tuple[Message, ...]) -> str:
+        from dspy.lm15 import Request  # noqa: PLC0415
 
-    from dspy.lm15 import TextPart, ToolResultPart  # noqa: PLC0415
+        from clio_agent.providers.stateful_common import outside_stateful_scope  # noqa: PLC0415
 
-    def clip(part: Any) -> Any:
-        if not isinstance(part, ToolResultPart):
-            return part
-        content = []
-        for piece in part.content:
-            text = getattr(piece, "text", None)
-            if isinstance(piece, TextPart) and isinstance(text, str) and len(text) > limit:
-                piece = replace(
-                    piece,
-                    text=f"{text[:limit]}\n[cut for this summary: {len(text):,} characters in all]",
-                )
-            content.append(piece)
-        return replace(part, content=tuple(content))
+        with outside_stateful_scope():  # not a step of the agent's conversation
+            return _ask(lm, Request(model=lm.model, messages=messages))
 
-    return tuple(replace(m, parts=tuple(clip(p) for p in m.parts)) for m in messages)
+    return send
 
 
-def scope_summarizer(
-    app: Any, sid: str, scope: str, lm: Any, *, clip_results: int = 0
-) -> Summarize:
-    """The summarizer outside a loop: ``scope``'s context read once, on ``lm``.
+#: The live ids the running compaction summarizes (``()``: the whole scope).
+_SUMMARIZED: ContextVar[tuple[str, ...]] = ContextVar("compaction_summarized", default=())
 
-    ``clip_results`` > 0 cuts each tool result to that many characters in the copy the
-    summary is written from (recovering from a request that outgrew the window).
-    """
+
+@contextmanager
+def summarizing(ids: tuple[str, ...]) -> Iterator[None]:
+    """Within this block a :func:`scope_summarizer` reads only the segments ``ids``."""
+    token = _SUMMARIZED.set(tuple(ids))
+    try:
+        yield
+    finally:
+        _SUMMARIZED.reset(token)
+
+
+def scope_summarizer(app: Any, sid: str, scope: str, lm: Any) -> Summarize:
+    """The summarizer outside a loop: on ``lm``, the segments the compaction replaces
+    (:func:`summarizing`; else the scope's whole context), read once and folded in
+    parts when one request cannot hold them
+    (:func:`~clio_agent.gact.compaction_stages.fold_to_fit`). Nothing is cut."""
     from clio_agent.gact.agents.clio_react_record import fold_steps  # noqa: PLC0415
     from clio_agent.gact.agents.context_reader import model_context_segments  # noqa: PLC0415
+    from clio_agent.gact.compaction_stages import fold_to_fit  # noqa: PLC0415
+    from clio_agent.gact.context import active_react_context_window  # noqa: PLC0415
     from clio_agent.lm.hooked_lm import wrap_lm_with_hooks  # noqa: PLC0415 - model hooks
 
     def summarize(prompt: str) -> str:
-        from dspy.lm15 import Request  # noqa: PLC0415
-
         # The loop's own read, with the app's content resolver for confirmed input.
         segments = app.state.arc.context_view(sid, scope).segments
+        if wanted := set(_SUMMARIZED.get()):
+            segments = tuple(s for s in segments if s.id in wanted)
         history = getattr(app.state, "task_history", None)
         messages = fold_steps(model_context_segments(segments, history, sid, scope))
-        sent = clip_tool_results(messages, clip_results) if clip_results > 0 else messages
         model = wrap_lm_with_hooks(lm)
-        return _ask(model, Request(model=model.model, messages=_with_prompt(sent, prompt)))
+        window = active_react_context_window()
+        return fold_to_fit(_one_shot(model), messages, prompt, window=window)
 
     return summarize

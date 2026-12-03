@@ -23,9 +23,15 @@ request across the same way the Claude Code engine does:
   calls, then usage.
 * **Errors.** Transport failures and stalls raise ``dspy.lm15`` types, so DSPy owns
   retries, and a request over the model's prompt budget raises ``ContextLengthError``
-  with the runtime's words, so the agent loop compacts and retries; a refused sign-in,
-  a missing seat, a policy-disabled model and an exhausted premium allowance raise the
-  typed errors in :mod:`.errors` (never retried).
+  with the runtime's words, so the agent loop compacts and retries. So does a call on
+  which the runtime cut its own history to fit (:mod:`.native_turn`): the conversation
+  is dropped with the typed ``provider_truncated`` reset, never continued over a
+  history CLIO did not choose, and never resent in full before CLIO compacts. A
+  refused sign-in, a missing seat, a policy-disabled model and an exhausted premium
+  allowance raise the typed errors in :mod:`.errors` (never retried).
+* **Size.** The runtime's own count of the prompt (``session.usage_info``) rides on
+  the response's ``provider_data``; CLIO's auto compaction reads it, so it compacts on
+  the size the runtime enforces rather than the smaller billed count.
 """
 
 from __future__ import annotations
@@ -57,6 +63,7 @@ from clio_agent.providers.claude_code_multimodal import native_blocks
 from clio_agent.providers.copilot.errors import (
     CopilotContextLimitError,
     CopilotError,
+    CopilotHistoryTruncatedError,
     sdk_transport_errors,
 )
 from clio_agent.providers.copilot.native_tools import (
@@ -197,11 +204,14 @@ class AsyncCopilotEngine:
                     body, blobs = _payload(send, cont)
                     handle = send.handle or send.call_id
         except CopilotContextLimitError as exc:
-            # Too long for the model: the loop compacts and sends the step again,
-            # as a fresh session carrying the compacted transcript.
-            _reset(entry, send)
+            # Too long for the model, or the runtime cut its own history to fit: the
+            # loop compacts and sends the step again, as a fresh session carrying the
+            # compacted transcript.
+            truncated = isinstance(exc, CopilotHistoryTruncatedError)
+            if send.kept:
+                reset_conversation(entry, "provider_truncated" if truncated else "provider_error")
             raise ContextLengthError(
-                exc.detail or str(exc),
+                str(exc) if truncated else (exc.detail or str(exc)),
                 provider="copilot",
                 provider_code=exc.error_code,
                 status=exc.status_code,
@@ -237,9 +247,7 @@ class AsyncCopilotEngine:
             )
         closing = turn.finish()
         # A one-shot session is replaced by the next one-shot call: nothing to record.
-        if send.kept and turn.provider_compacted:
-            reset_conversation(entry, "provider_compacted")
-        elif send.kept:
+        if send.kept:
             record_sent(entry, send, handle, request, system)
         for out in closing:
             yield out

@@ -3,6 +3,15 @@
 Text and reasoning deltas stream as they arrive. The calls are the runtime's own
 ``external_tool.requested`` events (its tool-call ids, names and arguments), emitted
 as typed ``ToolCallDelta`` events: the reply's text is never read for calls.
+
+The runtime measures its prompt with its own count, which runs well above the tokens
+it bills (about 1.4x on long tool histories), and cuts its history when that count
+passes its limit. Its ``session.usage_info`` reading (``current_tokens`` of
+``token_limit``) rides on the end event's ``provider_data`` so CLIO compacts on the
+size the runtime enforces. A ``session.truncation`` or ``session.compaction_complete``
+means the runtime dropped history CLIO sent: the call is refused as a context limit
+with the runtime's numbers (:class:`.errors.CopilotHistoryTruncatedError`), never
+answered over a history CLIO did not choose.
 """
 
 from __future__ import annotations
@@ -20,6 +29,8 @@ from dspy.lm15 import (
     Usage,
 )
 
+from clio_agent.lm.provider_measure import CONTEXT_LIMIT_KEY, CONTEXT_TOKENS_KEY
+from clio_agent.providers.copilot.errors import CopilotHistoryTruncatedError
 from clio_agent.providers.copilot.sessions import event_type
 
 __all__ = ["NativeTurn", "QUIET_EVENTS"]
@@ -44,7 +55,6 @@ QUIET_EVENTS = frozenset(
         "external_tool.completed",
         "user.message",
         "pending_messages.modified",
-        "session.usage_info",
         "session.usage_checkpoint",
         "session.quota_observation",
         "session.info",
@@ -52,7 +62,28 @@ QUIET_EVENTS = frozenset(
         "session.tools_updated",
     }
 )
-_COMPACTION_EVENTS = frozenset({"session.compaction_complete", "session.truncation"})
+#: The runtime's history-dropping events and the fields of each that say how much went.
+_DROPPED_HISTORY_FIELDS: dict[str, tuple[str, ...]] = {
+    "session.truncation": (
+        "performed_by",
+        "token_limit",
+        "pre_truncation_tokens_in_messages",
+        "post_truncation_tokens_in_messages",
+        "tokens_removed_during_truncation",
+        "pre_truncation_messages_length",
+        "post_truncation_messages_length",
+        "messages_removed_during_truncation",
+    ),
+    "session.compaction_complete": (
+        "trigger",
+        "token_limit",
+        "pre_compaction_tokens",
+        "post_compaction_tokens",
+        "tokens_removed",
+        "pre_compaction_messages_length",
+        "messages_removed",
+    ),
+}
 
 
 class NativeTurn:
@@ -64,8 +95,8 @@ class NativeTurn:
         self.fallback = ""
         self.usage: dict[str, Any] = {}
         self.stop_reason = ""
-        # The runtime compacted its own history: it no longer matches CLIO's transcript.
-        self.provider_compacted = False
+        # The runtime's latest own count of its prompt, and the limit it enforces.
+        self.context: dict[str, int] = {}
         self.calls: list[tuple[str, str, Any]] = []  # (tool_call_id, name, arguments)
 
     def handle(self, message: Any) -> list[Any]:
@@ -87,9 +118,10 @@ class NativeTurn:
             self.calls.append((str(data.tool_call_id), str(data.tool_name), data.arguments))
         elif kind == "assistant.usage":
             self._note_usage(data)
-        elif kind in _COMPACTION_EVENTS:
-            self.provider_compacted = True
-            _audit_event("provider.compacted", self.model, kind)
+        elif kind == "session.usage_info":
+            self._note_context(data)
+        elif kind in _DROPPED_HISTORY_FIELDS:
+            raise self._dropped_history(kind, data)
         elif kind not in QUIET_EVENTS:
             _audit_event("provider.message_unhandled", self.model, kind)
         return out
@@ -107,6 +139,27 @@ class NativeTurn:
         self.usage = {key: value for key, value in usage.items() if value is not None}
         if getattr(data, "finish_reason", None) == "length":
             self.stop_reason = "max_tokens"
+
+    def _note_context(self, data: Any) -> None:
+        tokens = getattr(data, "current_tokens", None)
+        limit = getattr(data, "token_limit", None)
+        if isinstance(tokens, int) and isinstance(limit, int) and tokens > 0 and limit > 0:
+            self.context = {CONTEXT_TOKENS_KEY: tokens, CONTEXT_LIMIT_KEY: limit}
+
+    def _dropped_history(self, kind: str, data: Any) -> CopilotHistoryTruncatedError:
+        """The typed refusal for a history the runtime cut, with every number it gave."""
+        numbers = {
+            field: _plain(getattr(data, field, None))
+            for field in _DROPPED_HISTORY_FIELDS[kind]
+            if getattr(data, field, None) is not None
+        }
+        _audit_event("provider.history_dropped", self.model, kind, numbers)
+        said = ", ".join(f"{field}={value}" for field, value in numbers.items())
+        return CopilotHistoryTruncatedError(
+            "GitHub Copilot cut its conversation history to fit the model's prompt budget",
+            detail=f"{kind}: {said}" if said else kind,
+            error_code=kind,
+        )
 
     def _end_usage(self) -> Usage:
         # OpenAI-style usage: the runtime's ``input_tokens`` counts the whole prompt,
@@ -142,6 +195,7 @@ class NativeTurn:
             StreamEndEvent(
                 finish_reason=finish or ("tool_call" if self.calls else "stop"),
                 usage=self._end_usage(),
+                provider_data=dict(self.context) or None,
             )
         )
         return out
@@ -166,8 +220,24 @@ def _arguments_json(arguments: Any) -> str:
     return arguments
 
 
-def _audit_event(stage: str, model: str, kind: str) -> None:
+def _plain(value: Any) -> Any:
+    """A field value as plain JSON (an SDK enum as its value)."""
+    return (
+        value
+        if isinstance(value, int | str | float | bool)
+        else str(getattr(value, "value", value))
+    )
+
+
+def _audit_event(stage: str, model: str, kind: str, numbers: dict[str, Any] | None = None) -> None:
     """Record a session event the engine does not turn into output (never a silent drop)."""
     from clio_agent.runtime.stream_audit import stream_audit  # noqa: PLC0415
 
-    stream_audit(stage, provider=PROVIDER_LABEL, model=model, message_type=kind, subtype="")
+    stream_audit(
+        stage,
+        provider=PROVIDER_LABEL,
+        model=model,
+        message_type=kind,
+        subtype="",
+        **(numbers or {}),
+    )

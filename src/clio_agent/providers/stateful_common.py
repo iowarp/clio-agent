@@ -99,6 +99,16 @@ STATEFUL_RESET_REASONS: dict[str, dict[str, Any]] = {
             "and the next call is a full send on a fresh session."
         ),
     },
+    "provider_truncated": {
+        "category": "stateful_reset",
+        "description": (
+            "The provider cut its own server-side history to fit the model's prompt "
+            "budget (a Copilot ``session.truncation``), so the conversation no longer "
+            "holds what clio sent. The call is refused as a context limit carrying the "
+            "provider's numbers; clio compacts its own transcript and the step is "
+            "sent again as a full send of that compacted transcript on a fresh session."
+        ),
+    },
     "reply_past_calls": {
         "category": "stateful_reset",
         "description": (

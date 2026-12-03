@@ -1,29 +1,39 @@
-"""Recover from a request that outgrew the model's context window: compact, then retry.
+"""Recover from a request that outgrew the model's context window: hold the delta,
+compact what fit, then send both.
 
-Auto compaction runs between steps when the measured prompt crosses the session's
-threshold of the context window (:func:`clio_agent.gact.compaction.maybe_autocompact`).
-That cannot help when the window is unknown or wrong (a catalog maximum the provider
-does not serve), or when one step's results jump past the window at once. The model
-then refuses the request (``ContextWindowExceededError``/``ContextLengthError``), and the
-loop used to stop with ``context_window_exceeded``: the turn ended with tool results
-and no reply, though nothing was lost but room.
+Auto compaction runs between steps when the provider's own count of the prompt crosses
+the session's threshold of the context window
+(:func:`clio_agent.gact.compaction.maybe_autocompact`). That cannot help when one step
+jumps past the window at once, when the window is unknown or wrong, or when the
+provider cuts its history itself (GitHub Copilot's ``session.truncation``, raised as a
+refusal by :mod:`clio_agent.providers.copilot.native_turn`). The model then refuses
+the request (``ContextWindowExceededError``/``ContextLengthError``).
 
-Here the running scope is compacted instead, and the loop sends the step again:
+The rule: the last request x fit and the next one y does not. Between two model calls
+the loop adds one step (the reply and its tool results), so that step is the delta
+y - x. The turn does not end on the refusal:
 
-- every step is summarized, the last one too (:func:`overflow_keep_policy`), since the
-  last step is usually what overflowed;
-- the summary is written from a copy of the context in which each tool result is cut
-  to :data:`SUMMARY_RESULT_CHARS` (saying so), because the whole context is what did
-  not fit; it is asked outside any provider conversation, on the loop's model;
+- the delta is held whole and everything before it (x) is summarized
+  (:func:`~clio_agent.gact.compaction_policy.overflow_keep_policy`). The person's
+  messages and the working state stay verbatim as in every compaction;
+- the summary is written outside any provider conversation, on the loop's model, from
+  the replaced segments whole. One request that cannot hold them is folded in parts
+  that each fit (:mod:`clio_agent.gact.compaction_stages`). Nothing is cut;
+- the loop then sends the step again: the summary of x, then the delta;
+- if that is refused too, the delta alone does not fit beside the summary. The turn
+  stops with ``context_window_exceeded`` and its error names the delta: each tool
+  result's size and the window (:func:`carry_refusal`). The provider's refusal text
+  rides along unchanged;
 - a compaction that cannot run or fails is reported typed (the trace and the stream
-  audit), and the loop then stops with ``context_window_exceeded`` as before, the
-  provider's refusal text carried to the turn's error unchanged.
+  audit), and the loop stops with ``context_window_exceeded`` and the refusal text.
 
-The loop retries once per step: a second refusal after a compaction stops the turn.
+The loop retries once per step.
 """
 
 from __future__ import annotations
 
+import json
+from contextvars import ContextVar
 from typing import Any
 
 from clio_agent.runtime import trace
@@ -33,8 +43,12 @@ from clio_agent.runtime.stream_audit import stream_audit
 OVERFLOW_COMPACTED = "context_overflow_compacted"
 #: Traced when a refused request could not be compacted (reason in the record).
 OVERFLOW_NOT_COMPACTED = "context_overflow_not_compacted"
-#: Characters of one tool result kept in the copy the overflow summary is written from.
-SUMMARY_RESULT_CHARS = 4_000
+#: Traced when the held delta could not be described for the turn's error.
+DELTA_UNDESCRIBED = "context_overflow_delta_undescribed"
+
+_MEDIA_TYPES = frozenset({"image", "audio", "video", "document", "binary"})
+#: What the step being sent again holds, set by the compaction that kept it whole.
+_HELD_DELTA: ContextVar[str] = ContextVar("context_overflow_held_delta", default="")
 
 
 def _report(stage: str, session: str, /, **fields: Any) -> None:
@@ -49,17 +63,21 @@ def _report(stage: str, session: str, /, **fields: Any) -> None:
 
 
 def carry_refusal(prediction: Any, refusal: BaseException) -> Any:
-    """Put the provider's refusal, verbatim, on the prediction of a loop it stopped.
+    """Put the provider's refusal, verbatim, on the prediction of a loop it stopped,
+    and, when the refusal came after the step's history was compacted, what the held
+    delta is (``overflow_delta``).
 
-    The turn's ``context_window_exceeded`` error shows it
+    The turn's ``context_window_exceeded`` error shows both
     (:func:`clio_agent.gact.turn_unfinished.unfinished_turn_error`).
     """
     prediction.provider_error = str(refusal)
+    prediction.overflow_delta = _HELD_DELTA.get()
     return prediction
 
 
 def compact_after_overflow(guard: Any, lm: Any) -> bool:
-    """Compact the running scope after the model refused a too-long request.
+    """Compact the running scope after the model refused a too-long request, holding
+    the newest step (the delta) whole.
 
     Args:
         guard: The loop's :class:`~clio_agent.gact.compaction.AutoCompactionGuard`; its
@@ -77,6 +95,7 @@ def compact_after_overflow(guard: Any, lm: Any) -> bool:
     from clio_agent.gact.compaction_summarizer import scope_summarizer  # noqa: PLC0415
     from clio_agent.providers.stateful_common import outside_stateful_scope  # noqa: PLC0415
 
+    _HELD_DELTA.set("")
     arc, session, scope = arc_scope()
     app = _ctx.active_app()
     if arc is None or app is None:
@@ -85,7 +104,7 @@ def compact_after_overflow(guard: Any, lm: Any) -> bool:
     if history_mode.active():
         _report(OVERFLOW_NOT_COMPACTED, session, reason="history_mode")
         return False
-    ask = scope_summarizer(app, session, scope, lm, clip_results=SUMMARY_RESULT_CHARS)
+    ask = scope_summarizer(app, session, scope, lm)
 
     def summarize(prompt: str) -> str:
         with outside_stateful_scope():  # not a step of the agent's conversation
@@ -104,5 +123,61 @@ def compact_after_overflow(guard: Any, lm: Any) -> bool:
         return False
     guard.compaction_id = str(result["compactions"][-1]["compaction_id"])
     guard.awaiting_measurement = True
+    _HELD_DELTA.set(_held_delta(app, session, scope))
     _report(OVERFLOW_COMPACTED, session, scope=scope, compaction_id=guard.compaction_id)
     return True
+
+
+def _held_delta(app: Any, session: str, scope: str) -> str:
+    """The app's sentence naming the held step and its sizes (``""``: none, traced)."""
+    try:
+        parts = _delta_parts(app, session, scope)
+    except Exception as exc:  # noqa: BLE001 - reported; the refusal text still reaches the turn
+        _report(DELTA_UNDESCRIBED, session, scope=scope, error=repr(exc))
+        return ""
+    if parts is None:
+        return ""
+    from clio_agent.gact.context import active_react_context_window  # noqa: PLC0415
+
+    window = active_react_context_window()
+    results, own = parts
+    held = "; ".join(results) if results else "no tool results"
+    fit = f"the model's {window:,}-token context window" if window else "the model's window"
+    return (
+        f"Everything before the agent's newest step was summarized, and that step was "
+        f"sent again whole beside the summary. It still does not fit {fit}. "
+        f"The step holds: {held}; the agent's own text and tool calls, "
+        f"{own:,} characters."
+    )
+
+
+def _delta_parts(app: Any, session: str, scope: str) -> tuple[list[str], int] | None:
+    from clio_agent.gact.agents.clio_react_record import fold_steps  # noqa: PLC0415
+    from clio_agent.gact.agents.context_reader import model_context_segments  # noqa: PLC0415
+    from clio_agent.gact.compaction import _open_turn_id  # noqa: PLC0415
+    from clio_agent.gact.compaction_policy import newest_step  # noqa: PLC0415
+
+    live = list(app.state.arc.render_working_set(session, scope))
+    ids = set(newest_step(live, open_turn_id=_open_turn_id(app, session)))
+    if not ids:
+        return None
+    history = getattr(app.state, "task_history", None)
+    held = [s for s in live if s.id in ids]
+    results: list[str] = []
+    own = 0
+    for message in fold_steps(model_context_segments(held, history, session, scope)):
+        part: Any
+        for part in message.parts:
+            kind = str(getattr(part, "type", ""))
+            if kind == "tool_result":
+                chars = sum(len(getattr(p, "text", "") or "") for p in part.content)
+                media = sum(1 for p in part.content if getattr(p, "type", "") in _MEDIA_TYPES)
+                extra = f" and {media} attachment(s)" if media else ""
+                results.append(f"{part.name} result, {chars:,} characters{extra}")
+            elif kind == "tool_call":
+                own += len(json.dumps(dict(part.input), ensure_ascii=False, default=str))
+            elif kind in ("text", "thinking"):
+                own += len(part.text)
+            elif kind in _MEDIA_TYPES:
+                results.append(f"an attached {kind}")
+    return results, own

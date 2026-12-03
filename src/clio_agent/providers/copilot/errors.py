@@ -114,6 +114,17 @@ class CopilotContextLimitError(CopilotError):
     reason = "copilot_context_limit"
 
 
+class CopilotHistoryTruncatedError(CopilotContextLimitError):
+    """The runtime cut its own history to fit the model's budget before sending.
+
+    The model would answer over a history CLIO never chose, so the call is refused as
+    a context limit (``detail`` carries the runtime's numbers): CLIO compacts its own
+    transcript and sends the step again on a fresh session.
+    """
+
+    reason = "copilot_history_truncated"
+
+
 class CopilotPlanLimitError(CopilotError):
     """The account's premium-request allowance is exhausted -- terminal, never retried."""
 

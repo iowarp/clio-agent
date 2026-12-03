@@ -6,7 +6,9 @@ nothing visible, or its conversation outgrew the model's context window
 looked like a normal ``end_turn`` after its last tool call, so the person saw tool
 results and no reply and nothing said why. Both now reach the message as an
 ``ErrorInfo`` with the stop reason in its details; a provider's refusal text rides in
-the message and ``details["provider_error"]`` unchanged.
+the message and ``details["provider_error"]`` unchanged. When the refusal came after
+everything but the newest step was summarized, that step (the delta held whole) is
+named with its sizes in the message and ``details["overflow_delta"]``.
 """
 
 from __future__ import annotations
@@ -33,15 +35,16 @@ def unfinished_turn_error(state: Any, pred: Any, has_operation_output: bool) -> 
     }
     if termination == "context_window_exceeded" and not state.answer_text:
         provider_error = str(getattr(pred, "provider_error", "") or "")
+        delta = str(getattr(pred, "overflow_delta", "") or "")
+        message = f"{CONTEXT_FULL_MESSAGE} {delta}" if delta else CONTEXT_FULL_MESSAGE
+        if delta:
+            details["overflow_delta"] = delta
         if provider_error:
             details["provider_error"] = provider_error
+            message = f"{message} The provider said: {provider_error}"
         return ErrorInfo(
             error="context_window_exceeded",
-            message=(
-                f"{CONTEXT_FULL_MESSAGE} The provider said: {provider_error}"
-                if provider_error
-                else CONTEXT_FULL_MESSAGE
-            ),
+            message=message,
             details=details,
             recoverable=True,
         )

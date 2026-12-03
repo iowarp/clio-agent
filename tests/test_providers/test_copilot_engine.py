@@ -25,6 +25,7 @@ from typing import Any
 
 import pytest
 from dspy.lm15 import (
+    ContextLengthError,
     DocumentPart,
     FunctionTool,
     ImagePart,
@@ -315,17 +316,23 @@ async def test_outside_a_loop_every_call_is_a_fresh_session_and_the_old_one_is_d
     assert client.sessions[0].disconnected
 
 
-async def test_a_compacting_runtime_resets_the_kept_conversation(
+async def test_a_runtime_that_cuts_its_history_refuses_the_call_with_its_numbers(
     monkeypatch: pytest.MonkeyPatch, loop_scope: None
 ) -> None:
-    sdk = fake.install(
-        monkeypatch, script=[[*fake.answer(), fake.event("session.compaction_complete")]]
+    dropped = fake.event(
+        "session.truncation",
+        token_limit=272000,
+        tokens_removed_during_truncation=154444,
+        messages_removed_during_truncation=300,
     )
+    sdk = fake.install(monkeypatch, script=[fake.answer(), [dropped, *fake.answer()]])
     await fake.drive(_request(HEAD))
-    await fake.drive(_request(HEAD, *_step(0)))
-    (_f, _a1, sid1), (second, _a2, sid2) = sdk.sends()
-    assert second.startswith("[user]\nwhat?")  # compacted: the whole transcript again
-    assert sid1 != sid2
+    with pytest.raises(ContextLengthError, match="tokens_removed_during_truncation=154444"):
+        await fake.drive(_request(HEAD, *_step(0)))
+    await fake.drive(_request(HEAD, *_step(0)))  # the loop's resend after compaction
+    (_f, _a1, sid1), (_s, _a2, sid2), (third, _a3, sid3) = sdk.sends()
+    assert sid1 == sid2  # the refused call continued the kept session
+    assert third.startswith("[user]\nwhat?") and sid3 != sid2  # a fresh one, whole
 
 
 @pytest.mark.parametrize(

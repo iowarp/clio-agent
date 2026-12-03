@@ -170,7 +170,12 @@ def _last_prompt_usage_from_turn_calls(start: int) -> dict[str, Any]:
     if not isinstance(usage, dict):
         usage = {}
     model = str(entry.get("model") or "")
-    used_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+    from clio_agent.gact.runtime.context_tokens import _provider_prompt_tokens  # noqa: PLC0415
+
+    # The provider's own count of the prompt wins when it enforces its limit on that.
+    used_tokens = _provider_prompt_tokens(entry) or int(
+        usage.get("prompt_tokens") or usage.get("input_tokens") or 0
+    )
     cache_read, cache_write, cache_measured = _usage_cache_tokens(usage)
     source = "provider" if used_tokens > 0 else ""
     if used_tokens <= 0:
