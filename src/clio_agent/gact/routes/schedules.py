@@ -102,7 +102,7 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         )
         snapshot["schedules"] = current_schedules
-        snapshot["plan"] = rail_plan(session)
+        snapshot["plan"] = await run_off_loop(rail_plan, session, app)
         return snapshot
 
     @app.put("/v1/sessions/{sid}/plan")
@@ -124,7 +124,7 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
         except PlanError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         await join_off_loop(mark_person_edit, app, sid)
-        return {"plan": rail_plan(app.state.sessions.get(sid))}
+        return {"plan": await run_off_loop(rail_plan, app.state.sessions.get(sid), app)}
 
     @app.get("/v1/sessions/{sid}/schedules")
     async def list_schedules(sid: str) -> dict[str, Any]:
