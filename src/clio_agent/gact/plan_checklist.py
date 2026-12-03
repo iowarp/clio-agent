@@ -217,6 +217,8 @@ def unanswered_message(rows: list[dict[str, Any]], status: str, *, kept: bool) -
         f"item{'s have' if len(missing) != 1 else ' has'} no evidence yet:\n{listed}\n"
         "Check each one and give what showed it when you set status done, as "
         'evidence=[{"item": <number>, "evidence": "..."}].'
-        f"{held} An item that cannot be shown stays open: report it as open, or set status "
-        "abandoned with what was reached."
+        f"{held} Until every item has evidence the plan stays open: keep working on the open "
+        "items, ask the person with ask_user about a real blocker, or link running work it "
+        "waits on with waiting_on. Status abandoned is only for when the work changed course "
+        "from the plan, with reason."
     )
