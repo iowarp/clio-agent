@@ -282,8 +282,8 @@ def update_plan(
     if status == "abandoned" and not (reason or "").strip():
         raise PlanError(
             "Status abandoned needs reason: what was reached, and how the work changed course "
-            "from the plan (findings changed the question, or the person redirected it). The "
-            "plan stays open.",
+            "from the plan (findings changed the question, or the person told you to stop or "
+            "set a different goal; a no to one request is not that). The plan stays open.",
             "plan_abandon_unexplained",
         )
     waits = reminder.check_wait(app, session_id, waiting_on) if waiting_on is not None else None
@@ -520,8 +520,8 @@ def build_plan_update_tool() -> Any:
             "carried out ends in one of two ways. Status done needs evidence for every item: "
             'give evidence=[{"item": <number>, "evidence": "what showed it"}], with done or '
             "before it as you check each item. Status abandoned is for when the work changed "
-            "course from the plan (findings changed the question, or the person redirected "
-            "it): give reason, what was reached and why the plan no longer holds. It is not "
+            "course from the plan (findings changed the question, or the person told you to "
+            "stop or set a different goal; a no to one request is not that): give reason, what was reached and why the plan no longer holds. It is not "
             "a way out of unfinished items. While the plan is open, a turn that ends is "
             "reminded of it, unless it ends on a question to the person or waits on running "
             "work: waiting_on links the plan to async tasks you started that are still "
