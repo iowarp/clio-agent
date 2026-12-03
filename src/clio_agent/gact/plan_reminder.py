@@ -175,7 +175,8 @@ def _reminder_text(state: dict[str, Any], rows: list[dict[str, Any]], again: boo
         "A plan ends in one of two ways, with plan_update: status done, with evidence for "
         'every checklist item (evidence=[{"item": <number>, "evidence": "..."}]); or status '
         "abandoned, when the work changed course from the plan (findings changed the "
-        "question, or the person redirected it), recording what was reached and why the plan "
+        "question, or the person told you to stop or set a different goal; a no to one "
+        "request is not that), recording what was reached and why the plan "
         "no longer holds. Abandoning is not a way out of unfinished items.\n"
         "Until then: keep working on the open items; ask the person about a real blocker "
         "with ask_user; or, when running work must finish first (a background command, a "
