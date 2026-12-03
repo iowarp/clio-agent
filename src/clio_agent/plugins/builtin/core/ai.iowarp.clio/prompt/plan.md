@@ -20,6 +20,6 @@ write_todos, which the person sees as the conversation's todos. Do not write a p
 plan_update just to track your own steps.
 Once a plan is approved, its stages are what the todos track. Revise the plan with
 plan_update only when a finding changes its approach or findings, and set it done once
-its acceptance checklist is checked against its evidence, or abandoned when the work
-stops short. The session plan stays in view across compaction, which a
+its acceptance checklist is checked against its evidence, or abandoned, with what was
+reached and why, when findings or the person change its course. The session plan stays in view across compaction, which a
 plan written only in a reply does not.
