@@ -18,8 +18,8 @@ same forward: the next ones are a typed skip with one ``notice``
 Per compacted scope:
 
 1. ``compaction.started`` (highway semantic event, served to the UI);
-2. the summary (one LM call: the agent's next request, or the scope's context between
-   turns, with the compaction prompt appended);
+2. the summary (the agent's next request, or the replaced segments between turns,
+   with the compaction prompt appended; folded in parts if the model refuses it);
 3. the record, written durably where it happened (:mod:`clio_agent.gact.
    compaction_record`): mid-turn a summarization injection in the open turn's
    assistant message at this step boundary, between turns its own row;
@@ -59,7 +59,7 @@ from clio_agent.gact.compaction_policy import (
     transcript_rows,
 )
 from clio_agent.gact.compaction_session import compaction_slot, usage_after_fold
-from clio_agent.gact.compaction_summarizer import Summarize
+from clio_agent.gact.compaction_summarizer import Summarize, summarizing
 from clio_agent.gact.conversation_projection import model_context_messages
 from clio_agent.gact.delegation import _compact_exact_evidence_index
 from clio_agent.gact.runtime.context_tokens import _estimate_text_tokens
@@ -437,8 +437,8 @@ def compact_session_context(
         scope: The agent scope to compact; ``""`` means the running scope inside a
             turn, else every agent scope of the session (one compaction each).
         summarize: The running loop's summarizer (the auto trigger), which continues
-            the loop's own request; ``None`` reads each scope's context once and asks
-            the session's model (:mod:`clio_agent.gact.compaction_summarizer`).
+            the loop's own request; ``None`` reads the segments each scope's compaction
+            replaces and asks the session's model (:mod:`clio_agent.gact.compaction_summarizer`).
 
     Returns:
         ``{session_id, compacted, compactions: [...]}``, one entry per compacted scope
@@ -651,13 +651,12 @@ def _summary(app: Any, sid: str, plan: _ScopePlan, focus: str, summarize: Summar
     ask = summarize or _scope_summarize(app, sid, plan.scope, agent)
 
     def _call() -> str:
-        return ask(prompt)
+        with summarizing(plan.summarize):  # a scope summarizer reads only these
+            return ask(prompt)
 
-    retry_call = getattr(agent, "_call_with_transient_provider_retries", None)
+    retry = getattr(agent, "_call_with_transient_provider_retries", None)
     try:
-        summary = (
-            cast(str, retry_call("compact_summary", _call)) if callable(retry_call) else _call()
-        )
+        summary = cast(str, retry("compact_summary", _call)) if callable(retry) else _call()
     except Exception as exc:  # noqa: BLE001 - re-raised typed, never silently dropped
         raise CompactionError(
             502, "upstream_error", f"compact summarisation failed: {exc!r}"

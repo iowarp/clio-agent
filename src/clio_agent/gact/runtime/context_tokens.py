@@ -194,11 +194,39 @@ def _heuristic_message_tokens(messages: Any) -> int:
     return max(1, total // 4)
 
 
+def _provider_prompt_tokens(entry: Mapping[str, Any] | None = None) -> int:
+    """A call's prompt by the provider's own count, in the window's units.
+
+    ``entry`` is a turn-ledger call entry (the turn's newest call by default). The
+    provider's count is read against the limit it enforces
+    (:mod:`clio_agent.lm.provider_measure`) and stated as the same share of the active
+    context window, so a threshold over that window fires when the provider's prompt
+    nears its own limit. 0 when the call carries no such reading.
+    """
+    from clio_agent.gact import context as _ctx  # noqa: PLC0415
+    from clio_agent.lm.provider_measure import provider_prompt_reading  # noqa: PLC0415
+    from clio_agent.runtime.turn_lm_ledger import last_call  # noqa: PLC0415
+
+    if entry is None:
+        entry = last_call()
+    reading = provider_prompt_reading(entry.get("response")) if entry else None
+    if reading is None:
+        return 0
+    tokens, limit = reading
+    window = _ctx.active_react_context_window()
+    if not window or window == limit:
+        return tokens
+    return -(-tokens * window // limit)
+
+
 def _last_prompt_tokens() -> int:
     """The LAST LM call's prompt-token count (0 if it cannot be determined).
 
     Each send is the full prompt, so this single value IS current window fullness
-    (not a running sum). Primary source is the provider-exact ``prompt_tokens`` from
+    (not a running sum). A provider that enforces its limit on its own count of the
+    prompt reports that count (:func:`_provider_prompt_tokens`), and it wins: it is
+    the size the provider acts on. Otherwise the source is the provider-exact
+    ``prompt_tokens`` from
     ``dspy.track_usage()``. Some providers (e.g. the ALCF/Argonne vLLM endpoint)
     report ``prompt_tokens: 0`` — in that case we fall back to a client-side
     ``litellm.token_counter`` over the LAST call's actual messages (the turn's newest
@@ -216,6 +244,11 @@ def _last_prompt_tokens() -> int:
     lm = resolve_active_lm(site="context_tokens._last_prompt_tokens")
     model = str(getattr(lm, "model", "") or "")
 
+    # 0. The provider's own count of the prompt it held, when it reports one: it
+    # enforces its limit on that count, which can run well above the billed tokens.
+    provider_tokens = _provider_prompt_tokens()
+    if provider_tokens > 0:
+        return provider_tokens
     # 1. Provider-exact prompt_tokens from the usage tracker.
     tracker = getattr(dspy.settings, "usage_tracker", None)
     data = getattr(tracker, "usage_data", None) if tracker is not None else None
