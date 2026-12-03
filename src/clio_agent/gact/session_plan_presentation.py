@@ -45,8 +45,22 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
         summary = "Plan passage replaced"
     elif change == "evidence":
         summary = "Checklist evidence recorded"
+    elif change == "wait":
+        summary = "Plan waits on running work" if row.get("waiting_on") else "Plan wait ended"
     else:
         summary = f"Plan {status}" if status else "Plan unchanged"
+    waits = row.get("waiting_on")
+    if isinstance(waits, list) and waits:
+        named = "\n".join(
+            f"- {w.get('label') or w.get('kind')} ({w.get('handle')})"
+            for w in waits
+            if isinstance(w, Mapping)
+        )
+        blocks.append(
+            {"id": "waiting-on", "type": "markdown", "text": f"**Waiting on**\n\n{named}"}
+        )
+    if row.get("reason"):
+        blocks.append({"id": "reason", "type": "text", "label": "Why", "text": str(row["reason"])})
     rows = row.get("checklist")
     if isinstance(rows, list) and rows and change in {"evidence", "status"}:
         blocks.append({"id": "checklist", "type": "markdown", "text": _checklist_text(rows)})

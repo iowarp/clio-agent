@@ -136,5 +136,8 @@ what the plan left unsettled:
 ## Close it
 
 The plan is done when its checklist is: each item checked against its evidence, then
-`plan_update` with status `done`. An item that cannot be shown stays open and is reported
-as open; when the work stops short, the plan is `abandoned` with what was reached.
+`plan_update` with status `done`. An item not yet shown is work still to do: keep at it,
+ask the person about a real blocker with `ask_user`, or link the running work it waits on
+with `plan_update(waiting_on=[...])`. A plan is `abandoned` only when the work changes
+course from it (a finding changes the question, or the person redirects it), with what
+was reached and why the plan no longer holds.

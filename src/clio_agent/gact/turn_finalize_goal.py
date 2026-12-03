@@ -93,6 +93,16 @@ async def finalize_turn_async(
         trace_id=state.trace_id,
         caller_model=state.user_msg.metadata.get("effective_model"),
     )
+    # After the goal step: a goal's re-drive, queued above, is input the reminder defers to.
+    from clio_agent.gact.plan_reminder import dispatch_plan_reminder
+
+    await join_off_loop(
+        dispatch_plan_reminder,
+        state.app,
+        state.sid,
+        state.turn_id,
+        failed=getattr(state, "error_info", None) is not None,
+    )
 
 
 __all__ = ["finalize_turn_async"]
