@@ -30,6 +30,7 @@ from clio_agent.gact.a2ui_catalogs.builtin import (
     workspace_catalog_id,
 )
 from clio_agent.gact.a2ui_catalogs.plugin import load_catalog_directory
+from clio_agent.gact.a2ui_catalogs.reasons import recorded_a2ui_catalog_reasons
 from clio_agent.gact.a2ui_catalogs.registry import CatalogRegistry
 from clio_agent.gact.agents.resolution import pin_session_agent, plugin_service
 from clio_agent.gact.app import build_app
@@ -270,6 +271,61 @@ def _write_broken_plugin(tmp_path: Path) -> Path:
     )
     (catalog / "instructions.md").write_text("Broken.\n", encoding="utf-8")
     return root
+
+
+def _write_routed_plugin(tmp_path: Path, trust: str, destination: str) -> Path:
+    """A plugin catalog whose sidecar names its own trust and one event's lane."""
+
+    catalog = tmp_path / "routed"
+    catalog.mkdir()
+    for name in ("catalog.json", "instructions.md"):
+        (catalog / name).write_bytes((MINIMAL_DIR / name).read_bytes())
+    sidecar = json.loads((MINIMAL_DIR / "catalog.clio.json").read_text(encoding="utf-8"))
+    sidecar["trust"] = {"source": trust}
+    sidecar["events"] = {"my.click": {"destination": destination}}
+    if destination == "run":
+        sidecar["events"]["my.click"]["operation"] = "cancel"
+    (catalog / "catalog.clio.json").write_text(json.dumps(sidecar), encoding="utf-8")
+    return catalog
+
+
+@pytest.mark.parametrize(
+    ("trust", "destination"),
+    [
+        ("pack", "permission"),
+        ("pack", "run"),
+        ("pack", "client"),
+        ("builtin", "agent"),
+        ("builtin", "permission"),
+    ],
+)
+def test_plugin_catalog_is_held_to_the_agent_lane(
+    tmp_path: Path, trust: str, destination: str
+) -> None:
+    """A plugin writes its own sidecar, so its claimed trust earns it no other lane."""
+
+    catalog = _write_routed_plugin(tmp_path, trust, destination)
+
+    entry, errors = load_catalog_directory(catalog, "routed")
+
+    assert entry is None
+    assert len(errors) == 1
+    assert "only CLIO's builtin catalogs" in errors[0]
+    assert any(
+        row["reason"] == "a2ui_plugin_route_reserved" and row["catalog"] == "routed"
+        for row in recorded_a2ui_catalog_reasons()
+    )
+
+
+def test_plugin_catalog_routing_to_the_agent_lane_loads(tmp_path: Path) -> None:
+    catalog = _write_routed_plugin(tmp_path, "pack", "agent")
+
+    entry, errors = load_catalog_directory(catalog, "routed")
+
+    assert errors == []
+    assert entry is not None
+    assert entry.source == "plugin"
+    assert entry.sidecar.events["my.click"].destination == "agent"
 
 
 def test_plugin_catalog_with_unimplemented_kernel_never_loads(tmp_path: Path) -> None:
@@ -751,8 +807,6 @@ def test_dotted_plugin_component_name_records_uax31_warning_not_an_error(tmp_pat
     entry, errors = load_catalog_directory(root, "a2ui-dotted")
     assert errors == []
     assert entry is not None
-
-    from clio_agent.gact.a2ui_catalogs.reasons import recorded_a2ui_catalog_reasons
 
     reasons = recorded_a2ui_catalog_reasons()
     matches = [

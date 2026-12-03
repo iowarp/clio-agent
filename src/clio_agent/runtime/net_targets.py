@@ -95,20 +95,28 @@ def _reaches_clio_listener(upstream: socket.socket) -> bool:
         return False
     if _address_network(str(ip)) != NETWORK_LOOPBACK:
         return False
+    try:
+        ports = clio_listening_ports()
+    except OSError as exc:
+        logger.warning("net egress listener check failed (refusing loopback) error=%r", exc)
+        return True
+    return int(port) in ports
+
+
+def clio_listening_ports() -> set[int]:
+    """The TCP ports this CLIO process listens on. Raises ``OSError`` when they cannot be read."""
     import psutil  # noqa: PLC0415
 
     try:
         process = psutil.Process()
         listing = getattr(process, "net_connections", None) or process.connections
-        ports = {
+        return {
             conn.laddr.port
             for conn in listing(kind="inet")
             if conn.status == psutil.CONN_LISTEN and conn.laddr
         }
-    except (psutil.Error, OSError) as exc:
-        logger.warning("net egress listener check failed (refusing loopback) error=%r", exc)
-        return True
-    return int(port) in ports
+    except psutil.Error as exc:
+        raise OSError(f"cannot read this process's listening sockets: {exc}") from exc
 
 
 def _parse_connect_target(header: bytes) -> Optional[tuple[str, int]]:
