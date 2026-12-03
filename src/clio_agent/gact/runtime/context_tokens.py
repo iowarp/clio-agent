@@ -399,6 +399,23 @@ def _provider_prompt_budget(cfg: Any) -> int | None:
 def _resolve_expert_context_window(cfg: Any) -> int:
     """Resolve the expert model's context window (the auto-compaction denominator).
 
+    The window :func:`_listed_context_window` resolves, bounded by the prompt limit
+    the provider last enforced for this model in this process (a response's own
+    count or a refusal, :func:`clio_agent.lm.provider_measure.enforced_window`): a
+    provider may admit less than its model list reports (GitHub Copilot lists
+    1,050,000 for gpt-6.2-sol and refuses above 272,000).
+    """
+    from clio_agent.lm.provider_measure import enforced_window  # noqa: PLC0415
+
+    kind = str(getattr(cfg, "provider", "") or "")
+    model = str(getattr(cfg, "model", "") or "")
+    keys = (model, f"{kind}/{model}") if kind and not model.startswith(f"{kind}/") else (model,)
+    return enforced_window(_listed_context_window(cfg), *keys)
+
+
+def _listed_context_window(cfg: Any) -> int:
+    """Resolve the expert model's context window from configuration and model lists.
+
     Ladder: (0) the working context a person chose for this provider/model
     (:mod:`clio_agent.gact.providers.working_context`, bounded by the model's
     reported maximum); (1) handshake-discovered ``chosen_context``/``context_window`` on the

@@ -54,6 +54,7 @@ from dspy.lm15 import (
 from dspy.lm15 import TimeoutError as LMTimeoutError
 
 from clio_agent.lm.engines.conversations import conversation_key
+from clio_agent.lm.provider_measure import attach_reading
 from clio_agent.providers.claude_code_clear import side_key
 from clio_agent.providers.claude_code_conversation import Send, plan, record_sent
 from clio_agent.providers.claude_code_conversation import reset as reset_conversation
@@ -210,12 +211,15 @@ class AsyncCopilotEngine:
             truncated = isinstance(exc, CopilotHistoryTruncatedError)
             if send.kept:
                 reset_conversation(entry, "provider_truncated" if truncated else "provider_error")
-            raise ContextLengthError(
+            refused = ContextLengthError(
                 str(exc) if truncated else (exc.detail or str(exc)),
                 provider="copilot",
                 provider_code=exc.error_code,
                 status=exc.status_code,
-            ) from exc
+            )
+            if exc.reading is not None:
+                attach_reading(refused, *exc.reading)
+            raise refused from exc
         except CopilotError:
             _reset(entry, send)
             raise

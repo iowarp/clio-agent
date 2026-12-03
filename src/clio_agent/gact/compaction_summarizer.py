@@ -24,9 +24,11 @@ request in :mod:`clio_agent.gact.compaction_overflow`) no conversation is kept t
 continue, so the segments the compaction replaces are read once and sent with the
 prompt on the session's model.
 
-Whatever the trigger, the summary request fits: one the model refuses is folded in
-parts, each with the checkpoint so far (:mod:`clio_agent.gact.compaction_stages`).
-Nothing is cut from what the checkpoint is written from.
+Whatever the trigger, the summary request fits: it is sized before it is sent, in the
+provider's own count against the limit the provider enforces, and a context that does
+not fit one request is folded in parts that each fit, each with the checkpoint so far
+(:mod:`clio_agent.gact.compaction_stages`). Nothing is cut from what the checkpoint is
+written from.
 """
 
 from __future__ import annotations
@@ -98,9 +100,9 @@ def _with_prompt(messages: Any, prompt: str) -> tuple[Message, ...]:
 def loop_summarizer(lm: Callable[[], Any], next_request: Callable[[], Request]) -> Summarize:
     """The summarizer of a running loop: its next request, plus the compaction prompt.
 
-    A refused request is folded in parts outside the loop's provider conversation
-    (:func:`~clio_agent.gact.compaction_stages.fold_to_fit`), so the checkpoint is
-    written whatever the size.
+    A request too large for the model is folded in parts outside the loop's provider
+    conversation (:func:`~clio_agent.gact.compaction_stages.fold_to_fit`), so the
+    checkpoint is written whatever the size.
 
     Args:
         lm: The loop's current model (its provider conversation is continued).
@@ -112,27 +114,44 @@ def loop_summarizer(lm: Callable[[], Any], next_request: Callable[[], Request]) 
         from dspy.lm15 import Request  # noqa: PLC0415
 
         from clio_agent.gact.compaction_stages import fold_to_fit  # noqa: PLC0415
-        from clio_agent.gact.context import active_react_context_window  # noqa: PLC0415
+        from clio_agent.lm.provider_measure import request_chars  # noqa: PLC0415
 
         base = next_request()
         model = lm()
-
-        def whole() -> str:
-            return _ask(
-                model,
-                Request(
-                    model=base.model,
-                    system=base.system,
-                    messages=_with_prompt(base.messages, prompt),
-                    tools=base.tools,
-                    config=base.config,
-                ),
-            )
-
-        window = active_react_context_window()
-        return fold_to_fit(_one_shot(model), base.messages, prompt, window=window, whole=whole)
+        request = Request(
+            model=base.model,
+            system=base.system,
+            messages=_with_prompt(base.messages, prompt),
+            tools=base.tools,
+            config=base.config,
+        )
+        window, rate = _sizing(model)
+        return fold_to_fit(
+            _one_shot(model),
+            base.messages,
+            prompt,
+            window=window,
+            rate=rate,
+            whole=lambda: _ask(model, request),
+            whole_chars=request_chars(request),
+        )
 
     return summarize
+
+
+def _sizing(lm: Any) -> tuple[int, float]:
+    """``(window, chars per token)`` a summary request on ``lm`` is sized by: the
+    session's window bounded by the limit the provider enforced, and the provider's
+    measured characters per token (:mod:`clio_agent.lm.provider_measure`)."""
+    from clio_agent.gact.compaction_stages import CHARS_PER_TOKEN  # noqa: PLC0415
+    from clio_agent.gact.context import active_react_context_window  # noqa: PLC0415
+    from clio_agent.lm.provider_measure import chars_per_token, enforced_window  # noqa: PLC0415
+
+    model = str(getattr(lm, "model", "") or "")
+    return (
+        enforced_window(active_react_context_window(), model),
+        chars_per_token(CHARS_PER_TOKEN, model),
+    )
 
 
 def _one_shot(lm: Any) -> Callable[[tuple[Message, ...]], str]:
@@ -171,7 +190,6 @@ def scope_summarizer(app: Any, sid: str, scope: str, lm: Any) -> Summarize:
     from clio_agent.gact.agents.clio_react_record import fold_steps  # noqa: PLC0415
     from clio_agent.gact.agents.context_reader import model_context_segments  # noqa: PLC0415
     from clio_agent.gact.compaction_stages import fold_to_fit  # noqa: PLC0415
-    from clio_agent.gact.context import active_react_context_window  # noqa: PLC0415
     from clio_agent.lm.hooked_lm import wrap_lm_with_hooks  # noqa: PLC0415 - model hooks
 
     def summarize(prompt: str) -> str:
@@ -181,8 +199,9 @@ def scope_summarizer(app: Any, sid: str, scope: str, lm: Any) -> Summarize:
             segments = tuple(s for s in segments if s.id in wanted)
         history = getattr(app.state, "task_history", None)
         messages = fold_steps(model_context_segments(segments, history, sid, scope))
-        model = wrap_lm_with_hooks(lm)
-        window = active_react_context_window()
-        return fold_to_fit(_one_shot(model), messages, prompt, window=window)
+        window, rate = _sizing(lm)
+        return fold_to_fit(
+            _one_shot(wrap_lm_with_hooks(lm)), messages, prompt, window=window, rate=rate
+        )
 
     return summarize

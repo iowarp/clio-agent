@@ -8,6 +8,7 @@ as text (the same marker mechanism as Codex and Claude Code plan limits).
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from clio_agent.providers.terminal_signal import (
@@ -112,6 +113,9 @@ class CopilotContextLimitError(CopilotError):
     """
 
     reason = "copilot_context_limit"
+    #: ``(tokens, limit)``: the runtime's own count of the refused prompt and the limit
+    #: it enforces, when it said them (:func:`refused_prompt_count`).
+    reading: tuple[int, int] | None = None
 
 
 class CopilotHistoryTruncatedError(CopilotContextLimitError):
@@ -226,6 +230,19 @@ _CONTEXT_LIMIT_MARKERS = (
     "prompt budget after reserving output",
     "exceeds the model's context limit",
 )
+#: The count and limit in the runtime's fixed prompt-budget message ("(N tokens; limit
+#: M)"); the limit the runtime enforces, which its model list does not report
+#: (``max_prompt_tokens`` 1,050,000 listed, 272,000 enforced for gpt-6.2-sol).
+_PROMPT_COUNT = re.compile(r"\((\d+) tokens; limit (\d+)\)")
+
+
+def refused_prompt_count(message: str) -> tuple[int, int] | None:
+    """``(tokens, limit)`` from one of the runtime's fixed prompt-budget messages."""
+    lowered = message.lower()
+    if not any(marker in lowered for marker in _CONTEXT_LIMIT_MARKERS):
+        return None
+    match = _PROMPT_COUNT.search(message)
+    return (int(match.group(1)), int(match.group(2))) if match else None
 
 
 def _is_context_limit(data: Any, kind: str, code_text: str) -> bool:
@@ -272,12 +289,14 @@ def classify_session_error(data: Any, *, resets_at: str | None = None) -> Copilo
             COPILOT_MODEL_UNAVAILABLE_MESSAGE, detail=detail, status_code=status, error_code=code
         )
     if _is_context_limit(data, kind, code_text):
-        return CopilotContextLimitError(
+        refused = CopilotContextLimitError(
             f"GitHub Copilot failed: {kind or 'context_limit'}",
             detail=detail,
             status_code=status,
             error_code=code,
         )
+        refused.reading = refused_prompt_count(detail)
+        return refused
     return CopilotSessionError(
         f"GitHub Copilot failed: {kind or 'error'}",
         detail=detail,

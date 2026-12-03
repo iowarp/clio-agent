@@ -6,8 +6,9 @@ the session's threshold of the context window
 (:func:`clio_agent.gact.compaction.maybe_autocompact`). That cannot help when one step
 jumps past the window at once, when the window is unknown or wrong, or when the
 provider cuts its history itself (GitHub Copilot's ``session.truncation``, raised as a
-refusal by :mod:`clio_agent.providers.copilot.native_turn`). The model then refuses
-the request (``ContextWindowExceededError``/``ContextLengthError``).
+refusal by :mod:`clio_agent.providers.copilot.native_turn`; the Claude Code CLI's
+``compact_boundary``, raised by :mod:`clio_agent.providers.claude_code_engine`). The
+model then refuses the request (``ContextWindowExceededError``/``ContextLengthError``).
 
 The rule: the last request x fit and the next one y does not. Between two model calls
 the loop adds one step (the reply and its tool results), so that step is the delta
@@ -17,8 +18,10 @@ y - x. The turn does not end on the refusal:
   (:func:`~clio_agent.gact.compaction_policy.overflow_keep_policy`). The person's
   messages and the working state stay verbatim as in every compaction;
 - the summary is written outside any provider conversation, on the loop's model, from
-  the replaced segments whole. One request that cannot hold them is folded in parts
-  that each fit (:mod:`clio_agent.gact.compaction_stages`). Nothing is cut;
+  the replaced segments whole. Every summary request is sized before it is sent, in the
+  provider's count against the limit it enforces; a context too large for one request
+  is folded in parts that each fit (:mod:`clio_agent.gact.compaction_stages`). Nothing
+  is cut;
 - the loop then sends the step again: the summary of x, then the delta;
 - if that is refused too, the delta alone does not fit beside the summary. The turn
   stops with ``context_window_exceeded`` and its error names the delta: each tool
@@ -43,8 +46,6 @@ from clio_agent.runtime.stream_audit import stream_audit
 OVERFLOW_COMPACTED = "context_overflow_compacted"
 #: Traced when a refused request could not be compacted (reason in the record).
 OVERFLOW_NOT_COMPACTED = "context_overflow_not_compacted"
-#: Traced when the held delta could not be described for the turn's error.
-DELTA_UNDESCRIBED = "context_overflow_delta_undescribed"
 
 _MEDIA_TYPES = frozenset({"image", "audio", "video", "document", "binary"})
 #: What the step being sent again holds, set by the compaction that kept it whole.
@@ -123,23 +124,20 @@ def compact_after_overflow(guard: Any, lm: Any) -> bool:
         return False
     guard.compaction_id = str(result["compactions"][-1]["compaction_id"])
     guard.awaiting_measurement = True
-    _HELD_DELTA.set(_held_delta(app, session, scope))
+    _HELD_DELTA.set(_held_delta(app, session, scope, lm))
     _report(OVERFLOW_COMPACTED, session, scope=scope, compaction_id=guard.compaction_id)
     return True
 
 
-def _held_delta(app: Any, session: str, scope: str) -> str:
-    """The app's sentence naming the held step and its sizes (``""``: none, traced)."""
-    try:
-        parts = _delta_parts(app, session, scope)
-    except Exception as exc:  # noqa: BLE001 - reported; the refusal text still reaches the turn
-        _report(DELTA_UNDESCRIBED, session, scope=scope, error=repr(exc))
-        return ""
+def _held_delta(app: Any, session: str, scope: str, lm: Any) -> str:
+    """The app's sentence naming the held step and its sizes (``""``: no step held)."""
+    parts = _delta_parts(app, session, scope)
     if parts is None:
         return ""
     from clio_agent.gact.context import active_react_context_window  # noqa: PLC0415
+    from clio_agent.lm.provider_measure import enforced_window  # noqa: PLC0415
 
-    window = active_react_context_window()
+    window = enforced_window(active_react_context_window(), str(getattr(lm, "model", "") or ""))
     results, own = parts
     held = "; ".join(results) if results else "no tool results"
     fit = f"the model's {window:,}-token context window" if window else "the model's window"
