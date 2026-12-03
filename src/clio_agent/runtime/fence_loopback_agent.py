@@ -13,7 +13,9 @@ keeps one connection out to CLIO's publisher (``CLIO_FENCE_LOOPBACK=<port>:<toke
   origin still accepts it. Host ports CLIO sends back are rewritten the other way, so the
   server keeps seeing its own ports;
 * when CLIO asks it to dial one of those listeners, the agent connects to it from inside the
-  container, opens a second connection out to CLIO and splices the two.
+  container, opens a second connection out to CLIO and splices the two;
+* when CLIO closes a published port for good (the server's listener on it closed and was not
+  bound again in time), the agent forgets it, so a later mention is published afresh.
 
 Nothing here listens. Without the publisher the server runs as before, unchanged.
 """
@@ -81,10 +83,25 @@ class Control:
                     with self.answered:
                         self.refused[int(parts[1])] = time.monotonic()
                         self.answered.notify_all()
+                elif len(parts) == 3 and parts[0] == "DROP" and (parts[1] + parts[2]).isdigit():
+                    self._forget(int(parts[1]), int(parts[2]))
                 elif len(parts) == 4 and parts[0] == "DIAL":
                     threading.Thread(
                         target=self._dial, args=(parts[1], parts[2], int(parts[3])), daemon=True
                     ).start()
+
+    def _forget(self, port: int, host_port: int) -> None:
+        """Drop ``port``'s publication on ``host_port``, which CLIO has closed.
+
+        The port's listener closed and was not bound again in time, so the next mention of it
+        asks CLIO to publish it afresh.
+        """
+
+        with self.answered:
+            if self.outward.get(port, (None,))[0] == host_port:
+                del self.outward[port]
+            if self.inward.get(host_port) == port:
+                del self.inward[host_port]
 
     def published(self, port: int) -> tuple[int, bool] | None:
         """How the host reaches ``port``, asking CLIO to publish it first if needed."""

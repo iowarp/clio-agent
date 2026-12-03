@@ -5,13 +5,21 @@ from __future__ import annotations
 import os
 import socket
 import sys
+import threading
+import time
 from types import SimpleNamespace
 
 import psutil
 import pytest
 
 from clio_agent.runtime import fence_loopback
-from clio_agent.runtime.fence_loopback import LoopbackPublisher, _listener_address, _Server
+from clio_agent.runtime.fence_loopback import (
+    LoopbackPublisher,
+    _listener_address,
+    _Published,
+    _Server,
+)
+from clio_agent.runtime.fence_loopback_agent import Control
 
 AGENT = 4000
 FORWARD = 5000
@@ -85,3 +93,88 @@ def test_an_unfenced_process_has_no_container() -> None:
 def test_other_platforms_have_no_container(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
     assert fence_loopback._container_sid(os.getpid()) == ""
+
+
+@pytest.fixture
+def published(monkeypatch: pytest.MonkeyPatch):
+    """A running server with PORT published on a real host port; the watch is driven by hand."""
+
+    monkeypatch.setattr(fence_loopback, "_WATCH_S", 3600.0)
+    monkeypatch.setattr(fence_loopback, "_tree", lambda pid: {pid})
+    monkeypatch.setattr(fence_loopback, "_container_sid", lambda pid: "")
+    publisher = LoopbackPublisher()
+    ours, theirs = socket.socketpair()
+    server = _Server(token="t", pid=AGENT, control=ours)
+    entry = _Published(
+        token="t",
+        port=PORT,
+        listeners=[socket.create_server(("127.0.0.1", 0))],
+        address="127.0.0.1",
+        server=server,
+    )
+    publisher._servers["k"] = server
+    publisher._published[("t", PORT)] = entry
+    yield publisher, entry, theirs
+    publisher._listener.close()
+    for sock in (*entry.listeners, ours, theirs):
+        sock.close()
+
+
+def _refused(port: int) -> bool:
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=5).close()
+    except ConnectionRefusedError:
+        return True
+    return False
+
+
+def test_a_closed_listener_is_refused_until_the_same_port_listens_again(published) -> None:
+    publisher, entry, _control = published
+    host_port = entry.host_port[0]
+
+    publisher._check(entry, [entry.server], [])
+    assert not entry.listening
+    assert _refused(host_port)
+
+    publisher._check(entry, [entry.server], [_listening(AGENT)])
+    assert entry.listening
+    assert entry.host_port[0] == host_port
+    assert not _refused(host_port)
+
+
+def test_a_port_not_listened_on_again_in_time_is_released_and_the_agent_told(
+    published, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publisher, entry, control = published
+    host_port = entry.host_port[0]
+
+    publisher._check(entry, [entry.server], [])
+    monkeypatch.setattr(fence_loopback, "_REBIND_WAIT_S", -1.0)
+    publisher._check(entry, [entry.server], [])
+
+    assert ("t", PORT) not in publisher._published
+    control.settimeout(5)
+    assert control.recv(64) == f"DROP {PORT} {host_port}\n".encode()
+
+
+def test_a_gone_server_never_relaunched_has_its_port_released(published) -> None:
+    publisher, entry, _control = published
+    entry.server, entry.gone = None, time.monotonic() - fence_loopback._RELAUNCH_WAIT_S - 1
+
+    publisher._check(entry, [], [])
+
+    assert ("t", PORT) not in publisher._published
+
+
+def test_the_agent_forgets_only_the_publication_dropped() -> None:
+    control = Control.__new__(Control)
+    control.answered = threading.Condition()
+    control.outward = {PORT: (51257, True)}
+    control.inward = {51257: PORT}
+
+    control._forget(PORT, 60000)
+    assert control.outward == {PORT: (51257, True)}
+
+    control._forget(PORT, 51257)
+    assert control.outward == {}
+    assert control.inward == {}
