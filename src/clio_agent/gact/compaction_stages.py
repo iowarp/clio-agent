@@ -3,22 +3,30 @@
 A summary request carries what it summarizes, so it can outgrow the model as the
 context did. t3n-12 (``sess_b69037939b41``) shows how: the overflow recovery sent the
 whole history in one request (998 KB, 317,225 tokens on a 272,000-token model) and
-its retries grew. A session in that state could never recover.
+its retries grew. A session in that state could never recover. Once it folded, the
+first request was still the whole transcript (1.22 MB, refused at 408,060 tokens): it
+was sized against the 1,050,000 tokens GitHub Copilot lists for the model, not the
+272,000 it enforces.
 
-:func:`fold_to_fit` never cuts content to make it fit. It first sends the whole
-context in one request when that is the loop's own next request (which was measured as
-a prompt), when it is estimated to fit, or when the window is unknown. When the model
-refuses it, or it is estimated too large, the context is rendered as a
-transcript and sent in parts, oldest first. Each part goes with the checkpoint written
-so far and the compaction prompt, and its reply is the checkpoint of everything up to
-that part. The last reply is the summary.
+:func:`fold_to_fit` never cuts content to make it fit, and sizes every request before
+sending it, in the provider's own count: the window is the limit the provider enforced
+(:func:`clio_agent.lm.provider_measure.enforced_window`) and the characters per token
+are the ones it measured (:func:`clio_agent.lm.provider_measure.chars_per_token`, at
+most :data:`CHARS_PER_TOKEN`). A request may fill :data:`FILL_SHARE` of the window;
+the rest holds the reply and the estimate's error.
 
-A part sized from the window (:data:`STAGE_SHARE` of it at :data:`CHARS_PER_TOKEN`) is
-an estimate; the refusal is the measure. A refused part is sent again at half the
-size. Text longer than a part is split into consecutive pieces, and attached images
-and documents travel whole with the part that names them. Below :data:`MIN_STAGE_CHARS`
-the refusal is raised: then the prompt and checkpoint alone do not fit, and the
-compaction fails typed.
+The whole context goes in one request when it fits that room, or when the window is
+unknown. Otherwise the context is rendered as a transcript and sent in parts, oldest
+first. Each part goes with the checkpoint written so far and the compaction prompt, and
+is sized so the three together fit; its reply is the checkpoint of everything up to
+that part. The last reply is the summary. Text longer than a part is split into
+consecutive pieces, and attached images and documents travel whole with the part that
+names them.
+
+A refusal is a backstop, traced: the room is re-measured from the provider's count
+and limit when the refusal carries them, else halved. When the compaction prompt and
+the checkpoint leave less than :data:`MIN_STAGE_CHARS` of room the compaction fails
+typed (``ContextLengthError``) and names the sizes.
 """
 
 from __future__ import annotations
@@ -29,6 +37,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.lm.provider_measure import MEDIA_CHARS, provider_prompt_reading
 from clio_agent.runtime import trace
 from clio_agent.runtime.stream_audit import stream_audit
 
@@ -37,29 +46,32 @@ if TYPE_CHECKING:  # the model stack loads with a turn, not with the app (lazy i
 
 __all__ = [
     "CHARS_PER_TOKEN",
+    "FILL_SHARE",
     "MIN_STAGE_CHARS",
     "STAGED",
     "STAGE_REFUSED",
-    "STAGE_SHARE",
     "WHOLE_REFUSED",
+    "WHOLE_SIZED_OUT",
     "fold_to_fit",
     "refusals",
 ]
 
-#: Share of the context window one part of the transcript may fill. The rest holds the
-#: compaction prompt, the checkpoint so far, the reply, and the gap between this
-#: estimate and the provider's own count.
-STAGE_SHARE = 0.4
-#: Characters per token for the estimate. Tool output (JSON, numbers, paths) is denser
-#: than prose; GitHub Copilot counted 3.1 characters per token on t3n-12's history.
+#: Share of the context window one request of the fold may fill, in the provider's
+#: count. The rest holds the reply and the gap between the estimate and that count.
+FILL_SHARE = 0.7
+#: Characters per token for the estimate when the provider measured none denser. Tool
+#: output (JSON, numbers, paths) is denser than prose; GitHub Copilot counted 3.0
+#: characters per token on t3n-12's whole transcript and 2.8 on one part of it.
 CHARS_PER_TOKEN = 3
-#: Estimated transcript characters of one attached image or document.
-MEDIA_CHARS = 6_000
-#: Smallest part sent; a refusal below it is raised.
+#: Characters the part's own framing (which part, the checkpoint's heading) takes.
+FRAME_CHARS = 600
+#: Smallest part sent; with less room the compaction fails typed.
 MIN_STAGE_CHARS = 2_000
+#: Traced when the whole context does not fit one request and is folded in parts.
+WHOLE_SIZED_OUT = "compaction_whole_sized_out"
 #: Traced when the whole context was refused and it is folded in parts instead.
 WHOLE_REFUSED = "compaction_whole_refused"
-#: Traced when a part was refused and is sent again at half the size.
+#: Traced when a part was refused and is sent again in a re-measured room.
 STAGE_REFUSED = "compaction_stage_refused"
 #: Traced when a checkpoint was written in parts (how many, and the part size).
 STAGED = "compaction_staged"
@@ -132,7 +144,7 @@ def _take(queue: deque[_Piece], budget: int) -> list[_Piece]:
             part.append(queue.popleft())
             used += piece.size
             continue
-        room = budget - used
+        room = budget - used - 1  # the piece's own line break
         if piece.media is None and room >= MIN_STAGE_CHARS // 2:
             queue[0] = _Piece(text=f"(continued) {piece.text[room:]}")
             part.append(_Piece(text=piece.text[:room]))
@@ -178,62 +190,115 @@ def _report(stage: str, /, **fields: Any) -> None:
     stream_audit(stage, **fields)
 
 
+def _room(window: int, rate: float) -> int:
+    """Characters one request may hold in ``window`` tokens at ``rate`` chars/token."""
+    return int(window * FILL_SHARE * rate) if window > 0 else 0
+
+
+def _room_after(exc: BaseException, sent: int, room: int, rate: float) -> tuple[int, int, int]:
+    """``(room, tokens, limit)`` after a request of ``sent`` characters was refused: from
+    the provider's count and limit when the refusal carries them, else half of it."""
+    reading = provider_prompt_reading(exc)
+    if reading is None:
+        return max(1, min(room, sent) // 2 if room else sent // 2), 0, 0
+    tokens, limit = reading
+    measured = min(rate, sent / tokens) if tokens else rate
+    return min(_room(limit, measured), sent - 1), tokens, limit
+
+
+def _no_room(room: int, prompt: str, checkpoint: str, window: int) -> BaseException:
+    from dspy.lm15 import ContextLengthError  # noqa: PLC0415
+
+    fit = f"the model's {window:,}-token context window" if window else "the model's window"
+    return ContextLengthError(
+        f"The compaction prompt ({len(prompt):,} characters) and the checkpoint written "
+        f"so far ({len(checkpoint):,} characters) leave less than {MIN_STAGE_CHARS:,} "
+        f"characters of the {room:,} one summary request may hold in {fit}."
+    )
+
+
 def fold_to_fit(
     send: Send,
     messages: Sequence[Message],
     prompt: str,
     *,
     window: int,
+    rate: float = CHARS_PER_TOKEN,
     whole: Callable[[], str] | None = None,
+    whole_chars: int = 0,
 ) -> str:
-    """The checkpoint of ``messages`` written by ``prompt``, every request fitting.
+    """The checkpoint of ``messages`` written by ``prompt``, every request sized to fit.
 
     Args:
         send: Sends one request of plain messages (no tools) and returns its text.
         messages: What the checkpoint covers, whole.
         prompt: The rendered compaction prompt.
-        window: The model's context window in tokens (``0``: unknown, measured by
-            refusals alone).
-        whole: Sends the loop's own request with the prompt appended, always tried
-            first (default: ``messages`` then the prompt through ``send``, tried only
-            when estimated to fit or the window is unknown).
+        window: The prompt limit the provider enforces, in tokens (``0``: unknown,
+            measured by refusals alone).
+        rate: Characters per token of the provider's count.
+        whole: Sends the loop's own request with the prompt appended, in place of
+            ``messages`` then the prompt through ``send``, when it fits.
+        whole_chars: Characters of the request ``whole`` sends (system and tool
+            schemas included); default the transcript's size.
 
     Raises:
         ValueError: a part's reply had no text (a checkpoint would lose that part).
-        ContextLengthError: a part of :data:`MIN_STAGE_CHARS` was refused.
+        ContextLengthError: the prompt and checkpoint leave no room for a part.
     """
     pieces = _pieces(messages)
     size = sum(p.size for p in pieces) + len(prompt)
-    budget = int(window * STAGE_SHARE * CHARS_PER_TOKEN) if window > 0 else 0
-    if whole is not None or not budget or size <= budget:
+    whole_size = whole_chars or size
+    room = _room(window, rate)
+    if not room or whole_size <= room:
         from dspy.lm15 import Message, TextPart  # noqa: PLC0415
 
         prompted = (*messages, Message(role="user", parts=(TextPart(text=prompt),)))
         try:
             return whole() if whole is not None else send(prompted)
         except refusals() as exc:
-            _report(WHOLE_REFUSED, chars=size, window=window, error=type(exc).__name__)
-            if not budget or size <= budget:  # estimated to fit, and it did not
-                budget = size // 2
-            budget = max(MIN_STAGE_CHARS, budget)
+            room, tokens, limit = _room_after(exc, whole_size, room, rate)
+            window = limit or window
+            _report(
+                WHOLE_REFUSED,
+                chars=whole_size,
+                tokens=tokens,
+                limit=limit,
+                room=room,
+                error=type(exc).__name__,
+            )
+    else:
+        _report(WHOLE_SIZED_OUT, chars=whole_size, room=room, window=window, rate=round(rate, 2))
     queue = deque(pieces)
     checkpoint = ""
     number = 0
+    largest = 0
     while queue:
+        budget = room - len(prompt) - len(checkpoint) - FRAME_CHARS
+        if budget < MIN_STAGE_CHARS:
+            raise _no_room(room, prompt, checkpoint, window)
         part = _take(queue, budget)
         request = _stage_messages(part, checkpoint, prompt, number + 1, last=not queue)
+        sent = sum(p.size for p in part) + len(prompt) + len(checkpoint) + FRAME_CHARS
         try:
             reply = send(request)
         except refusals() as exc:
             queue.extendleft(reversed(part))
-            _report(STAGE_REFUSED, part=number + 1, chars=budget, error=type(exc).__name__)
-            if budget <= MIN_STAGE_CHARS:
-                raise
-            budget = max(MIN_STAGE_CHARS, budget // 2)
+            room, tokens, limit = _room_after(exc, sent, room, rate)
+            window = limit or window
+            _report(
+                STAGE_REFUSED,
+                part=number + 1,
+                chars=sent,
+                tokens=tokens,
+                limit=limit,
+                room=room,
+                error=type(exc).__name__,
+            )
             continue
         if not reply.strip():
             raise ValueError(f"the summary LM returned no text for part {number + 1}")
         checkpoint = reply
         number += 1
-    _report(STAGED, parts=number, part_chars=budget, chars=size, window=window)
+        largest = max(largest, sent)
+    _report(STAGED, parts=number, largest_chars=largest, chars=size, room=room, window=window)
     return checkpoint

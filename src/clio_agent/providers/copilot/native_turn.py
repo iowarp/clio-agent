@@ -155,11 +155,18 @@ class NativeTurn:
         }
         _audit_event("provider.history_dropped", self.model, kind, numbers)
         said = ", ".join(f"{field}={value}" for field, value in numbers.items())
-        return CopilotHistoryTruncatedError(
+        refused = CopilotHistoryTruncatedError(
             "GitHub Copilot cut its conversation history to fit the model's prompt budget",
             detail=f"{kind}: {said}" if said else kind,
             error_code=kind,
         )
+        before = numbers.get("pre_truncation_tokens_in_messages") or numbers.get(
+            "pre_compaction_tokens"
+        )
+        limit = numbers.get("token_limit")
+        if isinstance(before, int) and isinstance(limit, int):
+            refused.reading = (before, limit)
+        return refused
 
     def _end_usage(self) -> Usage:
         # OpenAI-style usage: the runtime's ``input_tokens`` counts the whole prompt,
