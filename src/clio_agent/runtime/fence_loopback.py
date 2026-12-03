@@ -17,7 +17,12 @@ rewritten to it. Each connection to that port is spliced to a connection the age
 the server's listener from inside the container. The host port belongs to the server's spawn
 plan, not one process: when the server dies and is started again (same token), the relaunch
 takes the port over once it listens on it again, so an address it gave out, such as a
-pvserver forward a viewer holds, keeps working. CLIO itself reaches a declared MCP App
+pvserver forward a viewer holds, keeps working. The host port listens only while the
+server's launch does: when its listener closes (a served port's forward ended with its
+job, say) the host port stops listening, so a connection is refused as a closed port would
+be, and stays reserved for a while in case the same port is bound again; then it is
+released and the agent forgets it, so the next time the server names that port it is
+published afresh. CLIO itself reaches a declared MCP App
 service the same way without a host listener (:func:`connect`). Only ports the server's
 launch listens on are ever published or dialed, and only on loopback. Linux and macOS are
 unchanged.
@@ -48,6 +53,11 @@ _LISTEN_WAIT_S = 2.0
 _ADOPT_S = 30.0
 #: How long a gone server's published ports stay open with no relaunch of it started.
 _RELAUNCH_WAIT_S = 120.0
+#: How often the publisher checks that each published port is still listened on.
+_WATCH_S = 1.0
+#: How long a port whose listener closed keeps its host port, refusing connections, before
+#: it is released; a forward restarted on the same port within it gets its address back.
+_REBIND_WAIT_S = 45.0
 _DIAL_S = 10.0
 _QUERY_LIMITED = 0x1000
 _TOKEN_QUERY = 0x0008
@@ -101,6 +111,11 @@ class _Published:
     server: _Server | None
     #: When the server went (``time.monotonic``), while it is gone.
     gone: float | None = None
+    #: Whether ``listeners`` listen. When the server's launch stops listening on ``port``
+    #: they are bound only, which refuses connections and keeps the host ports reserved.
+    listening: bool = True
+    #: When they stopped listening (``time.monotonic``), while they do not.
+    parked: float | None = None
 
     @property
     def host_port(self) -> tuple[int, bool]:
@@ -183,21 +198,54 @@ def _container_sid(pid: int) -> str:
         kernel32.CloseHandle(process)
 
 
-def _listener_address(pid: int, port: int, container: str = "") -> str | None:
-    """The address to dial for loopback ``port`` when ``pid``'s launch listens on it.
-
-    The launch is ``pid``'s process tree, and, given its ``container`` SID, every process in
-    that AppContainer: a listener started by a launcher that has since exited (a detached port
-    forward) is no longer in the tree but stays in the container.
-    """
+def _connections() -> list[Any] | None:
+    """This host's TCP sockets, or ``None`` when they cannot be read."""
 
     import psutil  # noqa: PLC0415
 
     try:
-        table = psutil.net_connections(kind="tcp")
+        return list(psutil.net_connections(kind="tcp"))
     except (psutil.Error, OSError) as exc:
         logger.warning("fence loopback listeners unreadable reason=net_table_error error=%r", exc)
         return None
+
+
+def _close_listener(listener: socket.socket) -> None:
+    """Close ``listener`` so that a thread blocked accepting on it returns.
+
+    Closing alone wakes such a thread on Windows; on Linux only a shutdown does.
+    """
+
+    try:
+        listener.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # Not listening, or the platform refuses a shutdown of a listener.
+    listener.close()
+
+
+def _listener_address(
+    pid: int,
+    port: int,
+    container: str = "",
+    table: list[Any] | None = None,
+    *,
+    quiet: bool = False,
+) -> str | None:
+    """The address to dial for loopback ``port`` when ``pid``'s launch listens on it.
+
+    The launch is ``pid``'s process tree, and, given its ``container`` SID, every process in
+    that AppContainer: a listener started by a launcher that has since exited (a detached port
+    forward) is no longer in the tree but stays in the container. ``table`` is a read of
+    :func:`_connections` to reuse; without one it is read here. ``quiet`` drops the per-call
+    log of a listener found through the container, for the publisher's once-a-second watch.
+    """
+
+    import psutil  # noqa: PLC0415
+
+    if table is None:
+        table = _connections()
+        if table is None:
+            return None
     tree = _tree(pid)
     for conn in table:
         if conn.status != psutil.CONN_LISTEN or not conn.laddr or conn.laddr.port != port:
@@ -205,7 +253,7 @@ def _listener_address(pid: int, port: int, container: str = "") -> str | None:
         if not _is_loopback(conn.laddr.ip):
             continue
         if conn.pid in tree or (container and conn.pid and _container_sid(conn.pid) == container):
-            if conn.pid not in tree:
+            if conn.pid not in tree and not quiet:
                 logger.info(
                     "fence loopback listener outside tree via=container port=%s pid=%s agent=%s",
                     port,
@@ -233,6 +281,7 @@ class LoopbackPublisher:
         self._published: dict[tuple[str, int], _Published] = {}
         self._dials: dict[str, tuple[str, threading.Event, list[socket.socket]]] = {}
         threading.Thread(target=self._accept, name="fence-loopback", daemon=True).start()
+        threading.Thread(target=self._watch, name="fence-loopback-watch", daemon=True).start()
 
     def register(self) -> str:
         """A token for one server's spawn plan (every respawn of it reuses the token)."""
@@ -329,7 +378,7 @@ class LoopbackPublisher:
 
         with self._lock:
             entry = self._published.get((server.token, port))
-        if entry is not None and entry.server is server:
+        if entry is not None and entry.server is server and entry.listening:
             return entry.host_port
         if entry is None and self._owns(port):
             # Another server's published address (e.g. a pvserver handed to a client).
@@ -343,8 +392,7 @@ class LoopbackPublisher:
         if address is None:
             logger.info("fence loopback not published reason=not_listening port=%s", port)
             return None
-        if entry is not None:
-            self._adopt(entry, server, address)
+        if entry is not None and self._reopen(entry, server, address):
             return entry.host_port
         listeners = [socket.create_server(("127.0.0.1", 0))]
         try:
@@ -382,6 +430,157 @@ class LoopbackPublisher:
             entry.port,
             entry.host_port[0],
             server.pid,
+        )
+
+    def _watch(self) -> None:
+        """Keep each published port listening exactly while its server's launch listens on it."""
+
+        while True:
+            time.sleep(_WATCH_S)
+            with self._lock:
+                entries = list(self._published.values())
+                servers = list(self._servers.values())
+            if not entries:
+                continue
+            table = _connections()
+            if table is None:
+                continue
+            for entry in entries:
+                try:
+                    self._check(entry, servers, table)
+                except Exception:  # noqa: BLE001 - one entry must not stop the watch
+                    logger.exception("fence loopback watch failed port=%s", entry.port)
+
+    def _check(self, entry: _Published, servers: list[_Server], table: list[Any]) -> None:
+        """Bring ``entry`` in line with what its server's launch listens on now."""
+
+        running = entry.server
+        candidates = (
+            [running] if running is not None else [s for s in servers if s.token == entry.token]
+        )
+        for server in candidates:
+            container = self._container(server, quiet=True)
+            address = _listener_address(server.pid, entry.port, container, table, quiet=True)
+            if address is not None:
+                if not entry.listening or entry.server is not server:
+                    self._reopen(entry, server, address)
+                return
+        now = time.monotonic()
+        if not entry.listening:
+            parked = entry.parked
+            if parked is not None and now - parked > _REBIND_WAIT_S:
+                self._release(entry, "not_listening")
+            return
+        if running is not None:
+            # The server runs but its launch no longer listens on the port: the forward
+            # ended with its job, say.
+            self._park(entry)
+        elif candidates:
+            # A relaunch that has not listened on the port since it started has dropped it.
+            if all(now - s.started > _ADOPT_S for s in candidates):
+                self._park(entry)
+        elif entry.gone is not None and now - entry.gone > _RELAUNCH_WAIT_S:
+            # No relaunch of the server started (its connector was turned off, say).
+            self._release(entry, "no_relaunch")
+
+    def _park(self, entry: _Published) -> None:
+        """Stop ``entry``'s host listeners listening, keeping their ports bound.
+
+        A connection to them is then refused as a closed port's would be, and the address
+        given out comes back if the server's launch listens on the port again within
+        :data:`_REBIND_WAIT_S`. A port that cannot be held is released instead.
+        """
+
+        with self._lock:
+            if not entry.listening or self._published.get((entry.token, entry.port)) is not entry:
+                return
+            bound = [(listener.family, listener.getsockname()) for listener in entry.listeners]
+            for listener in entry.listeners:
+                _close_listener(listener)
+            held: list[socket.socket] = []
+            failure: OSError | None = None
+            for family, address in bound:
+                placeholder = socket.socket(family, socket.SOCK_STREAM)
+                try:
+                    if sys.platform != "win32":
+                        # As socket.create_server does: a closed connection's TIME_WAIT on
+                        # the port must not stop it being bound again.
+                        placeholder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    placeholder.bind(address)
+                except OSError as exc:
+                    placeholder.close()
+                    failure = exc
+                    break
+                held.append(placeholder)
+            entry.listeners = held
+            entry.listening = False
+            entry.parked = time.monotonic()
+            self._changed.notify_all()
+        if failure is not None:
+            logger.info("fence loopback not kept port=%s error=%r", entry.port, failure)
+            self._release(entry, "not_listening")
+            return
+        logger.info(
+            "fence loopback stopped listening reason=not_listening port=%s host_port=%s",
+            entry.port,
+            entry.host_port[0],
+        )
+
+    def _reopen(self, entry: _Published, server: _Server, address: str) -> bool:
+        """Hand ``entry`` to ``server``, making its host ports listen again if they do not.
+
+        Returns whether ``entry`` is published, else it has been (or already was) released.
+        """
+
+        with self._lock:
+            if self._published.get((entry.token, entry.port)) is not entry:
+                return False
+            reopened = not entry.listening
+            failure: OSError | None = None
+            if reopened:
+                try:
+                    for listener in entry.listeners:
+                        listener.listen()
+                except OSError as exc:
+                    failure = exc
+                else:
+                    entry.listening = True
+                    entry.parked = None
+        if failure is not None:
+            logger.info("fence loopback not reopened port=%s error=%r", entry.port, failure)
+            self._release(entry, "listen_error")
+            return False
+        self._adopt(entry, server, address)
+        if reopened:
+            for listener in entry.listeners:
+                threading.Thread(target=self._relay, args=(entry, listener), daemon=True).start()
+        return True
+
+    def _release(self, entry: _Published, reason: str) -> None:
+        """Close ``entry``'s host ports for good, and tell its server's agent to forget them.
+
+        The agent then asks to publish the port again the next time the server names it,
+        so a later listener on the same port gets an address of its own.
+        """
+
+        with self._lock:
+            if self._published.get((entry.token, entry.port)) is not entry:
+                return
+            self._published.pop((entry.token, entry.port))
+            host_port = entry.listeners[0].getsockname()[1] if entry.listeners else 0
+            listeners, entry.listeners = entry.listeners, []
+            entry.listening = False
+            server = entry.server
+            self._changed.notify_all()
+        for listener in listeners:
+            _close_listener(listener)
+        if server is not None and host_port:
+            try:
+                server.send(f"DROP {entry.port} {host_port}")
+            except OSError as exc:
+                logger.debug("fence loopback drop unsent port=%s error=%r", entry.port, exc)
+        logger.info(
+            "fence loopback closed reason=%s port=%s host_port=%s", reason, entry.port, host_port
         )
 
     def _owns(self, port: int) -> bool:
@@ -438,21 +637,9 @@ class LoopbackPublisher:
                     return entry.server, entry.address
                 relaunched = [s for s in self._servers.values() if s.token == entry.token]
                 gone = entry.gone
-                if (
-                    not relaunched
-                    and gone is not None
-                    and time.monotonic() - gone > _RELAUNCH_WAIT_S
-                ):
-                    host_port = entry.host_port[0]
-                    self._published.pop((entry.token, entry.port), None)
-                    for listener in entry.listeners:
-                        listener.close()
-                    logger.info(
-                        "fence loopback closed reason=no_relaunch port=%s host_port=%s",
-                        entry.port,
-                        host_port,
-                    )
-                    return None
+            if not relaunched and gone is not None and time.monotonic() - gone > _RELAUNCH_WAIT_S:
+                self._release(entry, "no_relaunch")
+                return None
             for server in relaunched:
                 address = _listener_address(server.pid, entry.port, self._container(server))
                 if address is not None:
@@ -522,11 +709,11 @@ class LoopbackPublisher:
                 return server, address
         return None
 
-    def _container(self, server: _Server) -> str:
+    def _container(self, server: _Server, *, quiet: bool = False) -> str:
         """``server``'s container SID, when no other running server shares it (else ``""``).
 
         A shared SID would no longer single out one server's launch, so its listeners are then
-        found through its process tree only.
+        found through its process tree only. ``quiet`` drops the warning, for the watch.
         """
 
         if not server.container:
@@ -534,6 +721,8 @@ class LoopbackPublisher:
         with self._lock:
             others = [other for other in self._servers.values() if other is not server]
         if any(other.container == server.container for other in others):
+            if quiet:
+                return ""
             logger.warning(
                 "fence loopback container shared reason=ambiguous_container pid=%s", server.pid
             )

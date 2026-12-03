@@ -643,8 +643,14 @@ marked by `CLIO_FENCE_LOOPBACK`), and a host publisher in CLIO
   - a bare address, such as a serve-route forward port for an IPv4-only client, becomes
     `127.0.0.1:<new port>`.
 - On the way in, published addresses are mapped back to the server's own port.
-- The published listeners close when the server exits. A port no process in that tree
-  listens on is never published, so the fence gains no general inbound path.
+- A published port listens only while the server's launch listens on it. When that listener
+  closes (a forward ended with its job, say), the host port stops listening within about a
+  second, so a connection is refused at once, as to a closed port. If the launch listens on
+  the same port again within 45 seconds, the same host address listens again; otherwise it is
+  released, and the agent publishes the port afresh the next time the server names it.
+  When the server exits, its ports wait for a relaunch of it, and close if none starts within
+  two minutes. A port no process in that tree listens on is never published, so the fence
+  gains no general inbound path.
 - The MCP App service probe and proxies use the same publisher (`fence_service.py`).
 
 `inbound_loopback: "published"` in the fence details reports this.
