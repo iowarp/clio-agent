@@ -273,6 +273,10 @@ def _resolve_backend(
 
     # Linux fallback: the native Landlock rung → floor. (win32/darwin have no fallback rung.)
     if platform.startswith("linux"):
+        from clio_agent.runtime import landlock_exec  # noqa: PLC0415
+        from clio_agent.runtime.sandbox_landlock import (  # noqa: PLC0415
+            REASON_NET_UNSUPPORTED as REASON_LANDLOCK_NET_UNSUPPORTED,
+        )
         from clio_agent.runtime.sandbox_landlock import probe_landlock  # noqa: PLC0415
 
         probe = landlock if landlock is not None else probe_landlock(platform=platform)
@@ -290,6 +294,12 @@ def _resolve_backend(
                     **base_details,
                     "net_enforcement": NET_ENFORCEMENT_ENV_COOPERATIVE,
                     "landlock_abi": probe.abi,
+                    # Whether the kernel refuses a child's connect to CLIO's own server.
+                    "clio_port_fence": (
+                        "kernel"
+                        if probe.abi >= landlock_exec.ABI_NET
+                        else REASON_LANDLOCK_NET_UNSUPPORTED
+                    ),
                 },
             )
         if codex_probe_failure:
@@ -577,9 +587,14 @@ def _compose_fence_prefix(
                 windows_sandbox=str(state.details.get("codex", {}).get("implementation", "")),
             )
         if mechanism == MECHANISM_LANDLOCK:
-            from clio_agent.runtime import sandbox_landlock  # noqa: PLC0415
+            from clio_agent.runtime import landlock_exec, sandbox_landlock  # noqa: PLC0415
 
-            prefix = sandbox_landlock.landlock_shim_prefix(roots)
+            refused = (
+                sandbox_landlock.clio_server_ports()
+                if int(state.details.get("landlock_abi", 0)) >= landlock_exec.ABI_NET
+                else set()
+            )
+            prefix = sandbox_landlock.landlock_shim_prefix(roots, refuse_connect_ports=refused)
             return prefix[0], [*prefix[1:], command, *args]
     except Exception as exc:  # noqa: BLE001 — re-raised typed; a fence hole must never be silent
         raise SandboxCompositionError(

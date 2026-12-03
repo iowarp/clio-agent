@@ -230,6 +230,84 @@ def test_landlock_shim_prefix_form() -> None:
     assert prefix == ["/py", "-m", "clio_agent.runtime.landlock_exec", str(Path("/ws")), "--"]
 
 
+def test_landlock_exec_reads_the_refused_ports_only_as_the_first_argument() -> None:
+    from clio_agent.runtime import landlock_exec
+
+    refused, roots, command = landlock_exec.parse_shim_argv(
+        ["--refuse-connect=17800,41000", "/ws", "--", "sh", "-c", "x"]
+    )
+    assert (refused, roots, command) == ([17800, 41000], ["/ws"], ["sh", "-c", "x"])
+    # Elsewhere it is a root like any other, never an option.
+    refused, roots, _ = landlock_exec.parse_shim_argv(["/ws", "--refuse-connect=1", "--", "sh"])
+    assert refused == []
+    assert roots == ["/ws", "--refuse-connect=1"]
+
+
+@pytest.mark.parametrize("option", ["--refuse-connect=http", "--refuse-connect=0"])
+def test_landlock_exec_rejects_a_malformed_port_list(option: str) -> None:
+    from clio_agent.runtime import landlock_exec
+
+    with pytest.raises(ValueError):
+        landlock_exec.parse_shim_argv([option, "/ws", "--", "sh"])
+    assert landlock_exec.main([option, "/ws", "--", "true"]) == landlock_exec.EXIT_FENCE_FAILED
+
+
+def test_landlock_shim_prefix_leads_with_the_refused_ports() -> None:
+    prefix = sandbox_landlock.landlock_shim_prefix(
+        [Path("/ws")], python_exe="/py", refuse_connect_ports={41000, 17800}
+    )
+    assert prefix == [
+        "/py",
+        "-m",
+        "clio_agent.runtime.landlock_exec",
+        "--refuse-connect=17800,41000",
+        str(Path("/ws")),
+        "--",
+    ]
+
+
+@pytest.mark.parametrize(("abi", "refused"), [(4, True), (10, True), (3, False), (0, False)])
+def test_wrap_confined_refuses_clio_ports_where_the_kernel_can(
+    monkeypatch: pytest.MonkeyPatch, abi: int, refused: bool
+) -> None:
+    monkeypatch.setattr(sandbox_landlock, "clio_server_ports", lambda: {17800})
+    state = _landlock_state()
+    state = sandbox.SandboxResult(
+        mechanism=state.mechanism,
+        active=True,
+        reason=state.reason,
+        details={**state.details, "landlock_abi": abi},
+    )
+    confined = sandbox.wrap_confined(
+        "mytool", [], write_roots=["/ws"], profile=sandbox.PROFILE_SHELL, state=state
+    )
+    assert ("--refuse-connect=17800" in confined.args) is refused
+
+
+def test_clio_server_ports_keep_the_proxy_reachable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from clio_agent import server_port
+    from clio_agent.runtime import net_chokepoint, net_targets
+
+    monkeypatch.setattr(net_targets, "clio_listening_ports", lambda: {17800, 41000, 41001})
+    monkeypatch.setattr(net_chokepoint, "chokepoint_listener_ports", lambda: {41000, 41001})
+    monkeypatch.setattr(server_port, "_CLAIMED", 17900)
+    assert sandbox_landlock.clio_server_ports() == {17800, 17900}
+
+
+@pytest.mark.parametrize(
+    ("abi", "fence"), [(4, "kernel"), (3, sandbox_landlock.REASON_NET_UNSUPPORTED)]
+)
+def test_the_landlock_rung_reports_whether_clio_ports_are_fenced(abi: int, fence: str) -> None:
+    result = sandbox._resolve_backend(
+        env={"CLIO_SANDBOX_ENABLED": "true"},
+        platform="linux",
+        codex_detection=_codex(sc.REASON_CODEX_NOT_INSTALLED),
+        landlock=LandlockProbe(True, abi, True, ""),
+    )
+    assert result.mechanism == sandbox.MECHANISM_LANDLOCK
+    assert result.details["clio_port_fence"] == fence
+
+
 def test_landlock_probe_non_linux_is_unavailable() -> None:
     probe = sandbox_landlock.probe_landlock(platform="win32")
     assert probe.available is False

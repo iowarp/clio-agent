@@ -59,6 +59,13 @@ _A2UI_CATALOG_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
         "severity": "warning",
         "detail": "a pack's catalog.clio.json does not validate as CatalogSidecar",
     },
+    "a2ui_plugin_route_reserved": {
+        "severity": "warning",
+        "detail": (
+            "a plugin catalog's sidecar claims builtin trust or routes an event to the "
+            "permission, run or client lane, which only CLIO's builtin catalogs may use"
+        ),
+    },
     "a2ui_component_unimplemented": {
         "severity": "warning",
         "detail": (

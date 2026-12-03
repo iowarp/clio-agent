@@ -123,6 +123,14 @@ def load_catalog_directory(
     except (OSError, ValueError, ValidationError) as exc:
         record_a2ui_catalog_reason("a2ui_sidecar_invalid", catalog=name, detail=str(exc))
         return None, [f"a2ui catalog {name!r} catalog.clio.json is invalid: {exc}"]
+    reserved = _reserved_routes(sidecar)
+    if reserved:
+        record_a2ui_catalog_reason("a2ui_plugin_route_reserved", catalog=name, routes=reserved)
+        return None, [
+            f"a2ui catalog {name!r} catalog.clio.json uses what only CLIO's builtin "
+            f"catalogs may: {'; '.join(reserved)}. A plugin catalog has "
+            "trust.source 'pack' and routes its events to 'agent'."
+        ]
     implemented = _implemented_component_names()
     unimplemented = {
         component_name: impl.kernel
@@ -153,6 +161,26 @@ def load_catalog_directory(
         name=name,
     )
     return entry, []
+
+
+def _reserved_routes(sidecar: CatalogSidecar) -> list[str]:
+    """What in a plugin's sidecar only a builtin catalog may declare.
+
+    The ``permission`` lane answers a pending approval as the person, and ``run``
+    and ``client`` act on the person's run and client. The sidecar is the
+    plugin's own file, and its ``trust.source`` is what the plugin says about
+    itself, so a plugin catalog is held to the agent lane whatever it claims.
+    """
+
+    reserved = []
+    if sidecar.trust.source != "pack":
+        reserved.append(f"trust.source {sidecar.trust.source!r}")
+    reserved.extend(
+        f"event {event!r} -> {route.destination!r}"
+        for event, route in sorted(sidecar.events.items())
+        if route.destination != "agent"
+    )
+    return reserved
 
 
 def load_plugin_catalog(name: str, path: str) -> tuple[CatalogEntry | None, str]:

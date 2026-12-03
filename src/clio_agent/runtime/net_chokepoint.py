@@ -338,6 +338,14 @@ class Chokepoint:
             thread.start()
             return port
 
+    def listener_ports(self) -> set[int]:
+        """Every loopback port this chokepoint listens on: the shared one and each child's."""
+        with self._channels_lock:
+            ports = {channel.port for channel in self._channels.values()}
+        if self._port:
+            ports.add(self._port)
+        return ports
+
     def close_child_channel(self, child_id: str) -> None:
         """Close + drop a per-child channel (idempotent; called when the child is reaped)."""
         with self._channels_lock:
@@ -730,6 +738,11 @@ def current_chokepoint() -> Optional[Chokepoint]:
 def chokepoint_port() -> Optional[int]:
     """The running chokepoint's shared port, or ``None`` when none is installed."""
     return _CHOKEPOINT.port if _CHOKEPOINT is not None else None
+
+
+def chokepoint_listener_ports() -> set[int]:
+    """The running chokepoint's listening ports, or an empty set when none is installed."""
+    return _CHOKEPOINT.listener_ports() if _CHOKEPOINT is not None else set()
 
 
 def open_child_channel(child_id: str, *, mechanism: str = "", workspace_root: str = "") -> int:
