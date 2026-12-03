@@ -1,10 +1,8 @@
 {
   "name": "CLIO",
   "wordmark": "CLIO",
-  "tagline": "An agent by Gnosis Research Center",
-  "taglineAccent": "Gnosis Research Center",
+  "tagline": "by iowarp.ai",
   "homeUrl": "https://iowarp.ai",
-  "taglineAccentUrl": "https://grc.iit.edu",
   "landing": {
     "eyebrow": "Scientific intelligence workspace",
     "headline": "From scientific question to defensible result.",
@@ -85,7 +83,7 @@
   "faviconSvg": "mark.svg",
   "locales": {
     "es": {
-      "tagline": "Un agente de Gnosis Research Center",
+      "tagline": "por iowarp.ai",
       "landing": {
         "eyebrow": "Espacio de trabajo de inteligencia cient\u00edfica",
         "headline": "De la pregunta cient\u00edfica al resultado defendible.",
@@ -97,7 +95,7 @@
       }
     },
     "ja": {
-      "tagline": "Gnosis Research Center \u306e\u30a8\u30fc\u30b8\u30a7\u30f3\u30c8",
+      "tagline": "iowarp.ai \u306b\u3088\u308b",
       "landing": {
         "eyebrow": "\u79d1\u5b66\u30a4\u30f3\u30c6\u30ea\u30b8\u30a7\u30f3\u30b9\u30fb\u30ef\u30fc\u30af\u30b9\u30da\u30fc\u30b9",
         "headline": "\u79d1\u5b66\u7684\u306a\u554f\u3044\u304b\u3089\u3001\u6839\u62e0\u306e\u3042\u308b\u7d50\u679c\u3078\u3002",
@@ -109,7 +107,7 @@
       }
     },
     "el": {
-      "tagline": "\u0388\u03bd\u03b1\u03c2 \u03c0\u03c1\u03ac\u03ba\u03c4\u03bf\u03c1\u03b1\u03c2 \u03c4\u03bf\u03c5 Gnosis Research Center",
+      "tagline": "\u03b1\u03c0\u03cc \u03c4\u03bf iowarp.ai",
       "landing": {
         "eyebrow": "\u03a7\u03ce\u03c1\u03bf\u03c2 \u03b5\u03c1\u03b3\u03b1\u03c3\u03af\u03b1\u03c2 \u03b5\u03c0\u03b9\u03c3\u03c4\u03b7\u03bc\u03bf\u03bd\u03b9\u03ba\u03ae\u03c2 \u03bd\u03bf\u03b7\u03bc\u03bf\u03c3\u03cd\u03bd\u03b7\u03c2",
         "headline": "\u0391\u03c0\u03cc \u03c4\u03bf \u03b5\u03c0\u03b9\u03c3\u03c4\u03b7\u03bc\u03bf\u03bd\u03b9\u03ba\u03cc \u03b5\u03c1\u03ce\u03c4\u03b7\u03bc\u03b1 \u03c3\u03c4\u03bf \u03c4\u03b5\u03ba\u03bc\u03b7\u03c1\u03b9\u03c9\u03bc\u03ad\u03bd\u03bf \u03b1\u03c0\u03bf\u03c4\u03ad\u03bb\u03b5\u03c3\u03bc\u03b1.",
