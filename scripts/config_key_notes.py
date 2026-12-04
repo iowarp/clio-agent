@@ -1517,8 +1517,9 @@ KEY_NOTES: dict[str, str] = {
     ),
     "tools.result_share": (
         "Share of the model's context window (0-1] one tool result may use before it is saved "
-        "to a file and the model gets its head; never more than the room left before "
-        "compaction. 0.125 is 25,000 tokens on a 200k window; also sizes file reads, searches, "
+        "to a file and the model gets its head. A result past the room left before "
+        "compaction is still shown whole: the context before it is compacted first. 0.125 "
+        "is 25,000 tokens on a 200k window; also sizes file reads, searches, "
         "shell output, task pages, mail per step and the offered plan."
     ),
     "tools.unknown_window_result_tokens": (

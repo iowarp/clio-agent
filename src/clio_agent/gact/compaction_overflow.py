@@ -28,39 +28,30 @@ y - x. The turn does not end on the refusal:
   result's size and the window (:func:`carry_refusal`). The provider's refusal text
   rides along unchanged;
 - a compaction that cannot run or fails is reported typed (the trace and the stream
-  audit), and the loop stops with ``context_window_exceeded`` and the refusal text.
+  audit); a summary that failed is first written again in smaller parts
+  (:mod:`clio_agent.gact.compaction_fallback`). When that fails too, the loop stops with
+  ``context_window_exceeded`` and the refusal text: the request does not fit, so it
+  cannot be sent.
 
 The loop retries once per step.
 """
 
 from __future__ import annotations
 
-import json
 from contextvars import ContextVar
+from functools import partial
 from typing import Any
 
-from clio_agent.runtime import trace
-from clio_agent.runtime.stream_audit import stream_audit
+from clio_agent.gact.compaction_trigger import delta_description
+from clio_agent.gact.compaction_trigger import report as _report
 
 #: Traced when a refused request was compacted and the step is sent again.
 OVERFLOW_COMPACTED = "context_overflow_compacted"
 #: Traced when a refused request could not be compacted (reason in the record).
 OVERFLOW_NOT_COMPACTED = "context_overflow_not_compacted"
 
-_MEDIA_TYPES = frozenset({"image", "audio", "video", "document", "binary"})
 #: What the step being sent again holds, set by the compaction that kept it whole.
 _HELD_DELTA: ContextVar[str] = ContextVar("context_overflow_held_delta", default="")
-
-
-def _report(stage: str, session: str, /, **fields: Any) -> None:
-    trace.event(
-        "COMPACT",
-        "%s session=%s %s",
-        stage,
-        session,
-        " ".join(f"{k}={v}" for k, v in fields.items()),
-    )
-    stream_audit(stage, session_id=session, **fields)
 
 
 def carry_refusal(prediction: Any, refusal: BaseException) -> Any:
@@ -92,9 +83,9 @@ def compact_after_overflow(guard: Any, lm: Any) -> bool:
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
     from clio_agent.gact.agents.clio_react_record import arc_scope  # noqa: PLC0415
     from clio_agent.gact.compaction import CompactionError, compact_session_context  # noqa: PLC0415
+    from clio_agent.gact.compaction_fallback import compact_with_fallback  # noqa: PLC0415
     from clio_agent.gact.compaction_policy import overflow_keep_policy  # noqa: PLC0415
-    from clio_agent.gact.compaction_summarizer import scope_summarizer  # noqa: PLC0415
-    from clio_agent.providers.stateful_common import outside_stateful_scope  # noqa: PLC0415
+    from clio_agent.gact.compaction_trigger import held_summarizer  # noqa: PLC0415
 
     _HELD_DELTA.set("")
     arc, session, scope = arc_scope()
@@ -105,16 +96,19 @@ def compact_after_overflow(guard: Any, lm: Any) -> bool:
     if history_mode.active():
         _report(OVERFLOW_NOT_COMPACTED, session, reason="history_mode")
         return False
-    ask = scope_summarizer(app, session, scope, lm)
-
-    def summarize(prompt: str) -> str:
-        with outside_stateful_scope():  # not a step of the agent's conversation
-            return ask(prompt)
-
     try:
         with overflow_keep_policy():
-            result = compact_session_context(
-                app, session, trigger="auto", scope=scope, summarize=summarize
+            result = compact_with_fallback(
+                partial(
+                    compact_session_context,
+                    app,
+                    session,
+                    trigger="auto",
+                    scope=scope,
+                    summarize=held_summarizer(app, session, scope, lm),
+                ),
+                session,
+                scope,
             )
     except CompactionError as exc:
         _report(OVERFLOW_NOT_COMPACTED, session, reason=exc.error, message=exc.message)
@@ -131,7 +125,7 @@ def compact_after_overflow(guard: Any, lm: Any) -> bool:
 
 def _held_delta(app: Any, session: str, scope: str, lm: Any) -> str:
     """The app's sentence naming the held step and its sizes (``""``: no step held)."""
-    parts = _delta_parts(app, session, scope)
+    parts = delta_description(app, session, scope)
     if parts is None:
         return ""
     from clio_agent.gact.context import active_react_context_window  # noqa: PLC0415
@@ -147,35 +141,3 @@ def _held_delta(app: Any, session: str, scope: str, lm: Any) -> str:
         f"The step holds: {held}; the agent's own text and tool calls, "
         f"{own:,} characters."
     )
-
-
-def _delta_parts(app: Any, session: str, scope: str) -> tuple[list[str], int] | None:
-    from clio_agent.gact.agents.clio_react_record import fold_steps  # noqa: PLC0415
-    from clio_agent.gact.agents.context_reader import model_context_segments  # noqa: PLC0415
-    from clio_agent.gact.compaction import _open_turn_id  # noqa: PLC0415
-    from clio_agent.gact.compaction_policy import newest_step  # noqa: PLC0415
-
-    live = list(app.state.arc.render_working_set(session, scope))
-    ids = set(newest_step(live, open_turn_id=_open_turn_id(app, session)))
-    if not ids:
-        return None
-    history = getattr(app.state, "task_history", None)
-    held = [s for s in live if s.id in ids]
-    results: list[str] = []
-    own = 0
-    for message in fold_steps(model_context_segments(held, history, session, scope)):
-        part: Any
-        for part in message.parts:
-            kind = str(getattr(part, "type", ""))
-            if kind == "tool_result":
-                chars = sum(len(getattr(p, "text", "") or "") for p in part.content)
-                media = sum(1 for p in part.content if getattr(p, "type", "") in _MEDIA_TYPES)
-                extra = f" and {media} attachment(s)" if media else ""
-                results.append(f"{part.name} result, {chars:,} characters{extra}")
-            elif kind == "tool_call":
-                own += len(json.dumps(dict(part.input), ensure_ascii=False, default=str))
-            elif kind in ("text", "thinking"):
-                own += len(part.text)
-            elif kind in _MEDIA_TYPES:
-                results.append(f"an attached {kind}")
-    return results, own

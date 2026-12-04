@@ -9,11 +9,19 @@ head excerpt instead of the content: the parent's context is not flooded, the mo
 can read the file with its file tools, and the user gets an "Open full result" link
 (:func:`saved_result_block`).
 
+The file name is short (``r-<digest>``) and the write goes through
+:func:`clio_agent.platform_paths.win_extended_path`: a deep home on a Windows host
+without long-path support put the handle-named file past MAX_PATH, the write failed,
+and the parent got only a 2,000-character excerpt. A result that still cannot be
+written is returned whole, never cut, with the typed reason
+:data:`TASK_RESULT_SAVE_FAILED_REASON` and the error beside it; the parent's next step
+compacts its context first if the report pushes it past the threshold.
+
 A string result is saved as text; any other result as indented JSON whose parse
 equals the result, and each long multi-line text field in it (a child's report) is
 also saved beside it as its own text file, so the report reads as written instead of
 as one escaped JSON line. The file name carries the handle and a digest of the
-content, so reading the same result again reuses the file.
+content, so reading the same result again reuses the file; the handle is in the trace.
 """
 
 from __future__ import annotations
@@ -27,13 +35,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from clio_agent.platform_paths import win_extended_path
 from clio_agent.runtime import trace
 from clio_agent.tools.servers.shell_spill_store import spill_directory, spill_root
 from clio_agent.tools.shell_spill_presentation import format_size
 
 #: Typed reason on a result written to a file instead of returned whole.
 TASK_RESULT_SAVED_REASON = "task_result_saved_to_file"
-#: Typed reason when the file could not be written; only the excerpt is returned.
+#: Typed reason when the file could not be written; the result is returned whole.
 TASK_RESULT_SAVE_FAILED_REASON = "task_result_save_failed"
 #: Characters of the result's head returned beside the file.
 RESULT_EXCERPT_CHARS = 2000
@@ -52,14 +61,16 @@ def _workspace_root(app: Any, session_id: str) -> Path:
 
 
 def _write_once(path: Path, text: str) -> None:
-    if path.is_file():
+    target = win_extended_path(path)  # a deep home passes MAX_PATH; no-op off win32
+    if os.path.isfile(target):
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".partial-")
+    folder = win_extended_path(path.parent)
+    os.makedirs(folder, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(dir=folder, prefix=".partial-")
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
             stream.write(text)
-        os.replace(temporary, path)
+        os.replace(temporary, target)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
@@ -72,7 +83,7 @@ def _text_fields(path: Path, value: Any) -> dict[str, str]:
     texts: dict[str, str] = {}
     for key, field in value.items():
         if isinstance(field, str) and "\n" in field and len(field) > RESULT_EXCERPT_CHARS:
-            target = path.with_name(f"{path.stem}.{_UNSAFE.sub('_', str(key))[:32]}.md")
+            target = path.with_name(f"{path.stem}.{_UNSAFE.sub('_', str(key))[:24]}.md")
             _write_once(target, field)
             texts[str(key)] = str(target)
     return texts
@@ -86,13 +97,15 @@ def save_task_result(
     Args:
         app: The GACT app (resolves the session's workspace).
         session_id: The session reading the result; it owns the file.
-        handle: The task handle, used in the file name.
+        handle: The task handle, traced with the file.
         value: The (selected) result.
         encoded: ``value`` as the compact JSON the size bound was measured on.
 
     Returns:
         ``result`` (``None``), ``result_file`` (path, size, reason) and
-        ``result_excerpt`` (the head of ``encoded``), with no ``next_cursor``.
+        ``result_excerpt`` (the head of ``encoded``), with no ``next_cursor``. When the
+        file cannot be written, ``result`` is ``value`` whole and ``result_file`` carries
+        :data:`TASK_RESULT_SAVE_FAILED_REASON` with the error.
     """
 
     text, suffix = (
@@ -100,8 +113,8 @@ def save_task_result(
         if isinstance(value, str)
         else (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True), ".json")
     )
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
-    name = f"task-result-{_UNSAFE.sub('_', handle)[:64]}-{digest}{suffix}"
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    name = f"r-{digest}{suffix}"
     path = spill_directory(_workspace_root(app, session_id), session_id=session_id) / name
     size = len(text.encode("utf-8"))
     saved: dict[str, Any] = {
@@ -120,16 +133,19 @@ def save_task_result(
         first = next(iter(texts.values()), str(path))
         saved["read_with"] = f'fs_read_file(path="{first}", offset=1)'
     except OSError as exc:
-        saved = {**saved, "path": "", "reason": TASK_RESULT_SAVE_FAILED_REASON, "error": str(exc)}
+        saved = {**saved, "reason": TASK_RESULT_SAVE_FAILED_REASON, "error": str(exc)}
     trace.event(
         "TOOLS",
-        "task result saved reason=%s session=%s handle=%s chars=%d path=%s",
+        "task result saved reason=%s session=%s handle=%s chars=%d path=%s error=%s",
         saved["reason"],
         session_id,
         handle,
         len(encoded),
         saved["path"],
+        saved.get("error", ""),
     )
+    if saved["reason"] == TASK_RESULT_SAVE_FAILED_REASON:
+        return {"result": value, "result_file": saved, "next_cursor": None}
     return {
         "result": None,
         "result_file": saved,
@@ -151,10 +167,15 @@ def saved_result_block(row: Mapping[str, Any], index: int) -> dict[str, Any] | N
         "type": "link",
         "target": "file",
         "uri": str(saved.get("path") or "") if ok else "",
-        "label": f"Full result {'saved' if ok else 'could not be saved'} ({size})",
+        "label": (
+            f"Full result saved ({size})"
+            if ok
+            else f"Full result returned whole; it could not be saved ({size}): "
+            f"{saved.get('error') or 'unknown error'}"
+        ),
         "action_label": "Open full result" if ok else "",
         "text": str(row.get("result_excerpt") or ""),
-        "detail": "Beginning of the result",
+        "detail": "Beginning of the result" if ok else "",
     }
 
 

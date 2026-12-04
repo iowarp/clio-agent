@@ -34,12 +34,14 @@ __all__ = [
     "CONTEXT_LIMIT_KEY",
     "CONTEXT_TOKENS_KEY",
     "MEDIA_CHARS",
+    "MEDIA_TYPES",
     "Measure",
     "attach_reading",
     "chars_per_token",
     "enforced_window",
     "measure_of",
     "observe_call",
+    "part_chars",
     "provider_prompt_reading",
     "request_chars",
 ]
@@ -50,8 +52,8 @@ CONTEXT_TOKENS_KEY = "context_tokens"
 CONTEXT_LIMIT_KEY = "context_limit"
 #: Estimated characters of one attached image or document.
 MEDIA_CHARS = 6_000
-
-_MEDIA_TYPES = frozenset({"image", "audio", "video", "document", "binary"})
+#: Part types counted as one attachment of :data:`MEDIA_CHARS`.
+MEDIA_TYPES = frozenset({"image", "audio", "video", "document", "binary"})
 
 
 @dataclass(frozen=True)
@@ -111,18 +113,20 @@ def request_chars(request: Any) -> int:
         )
     for message in getattr(request, "messages", None) or ():
         for part in getattr(message, "parts", ()):
-            total += _part_chars(part)
+            total += part_chars(part)
     return total
 
 
-def _part_chars(part: Any) -> int:
+def part_chars(part: Any) -> int:
+    """Characters of one message part as a provider holds it (an attachment counts
+    :data:`MEDIA_CHARS`)."""
     kind = str(getattr(part, "type", ""))
-    if kind in _MEDIA_TYPES:
+    if kind in MEDIA_TYPES:
         return MEDIA_CHARS
     if kind == "tool_call":
         return len(str(part.name)) + len(json.dumps(dict(part.input), default=str))
     if kind == "tool_result":
-        return len(str(part.name)) + sum(_part_chars(p) for p in part.content)
+        return len(str(part.name)) + sum(part_chars(p) for p in part.content)
     return len(getattr(part, "text", "") or "")
 
 

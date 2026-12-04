@@ -31,13 +31,19 @@ timeout, a cut connection, a server error) resends the same request
 (:func:`clio_agent.gact.compaction_retry.until_sent`) and keeps every checkpoint
 already written: on ``sess_0c5abb1fa9c2`` one timed-out part threw away the 365 s
 part before it and ended the turn.
+
+Within :func:`smaller_parts` every request fills a smaller share of the window and the
+context always goes in parts: the retry of a summary that failed whole or in its usual
+parts (:mod:`clio_agent.gact.compaction_fallback`).
 """
 
 from __future__ import annotations
 
 import json
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -60,6 +66,7 @@ __all__ = [
     "WHOLE_SIZED_OUT",
     "fold_to_fit",
     "refusals",
+    "smaller_parts",
 ]
 
 #: Share of the context window one request of the fold may fill, in the provider's
@@ -86,6 +93,19 @@ STAGED = "compaction_staged"
 Send = Callable[[tuple["Message", ...]], str]
 
 _MEDIA_TYPES = frozenset({"image", "audio", "video", "document", "binary"})
+#: The share of :data:`FILL_SHARE` one request fills (below 1 inside :func:`smaller_parts`).
+_SCALE: ContextVar[float] = ContextVar("compaction_part_scale", default=1.0)
+
+
+@contextmanager
+def smaller_parts(scale: float) -> Iterator[None]:
+    """Within this block each request of a fold fills ``scale`` of its usual room, and a
+    context of known window is always sent in parts, never as one request."""
+    token = _SCALE.set(scale)
+    try:
+        yield
+    finally:
+        _SCALE.reset(token)
 
 
 def refusals() -> tuple[type[BaseException], ...]:
@@ -198,7 +218,7 @@ def _report(stage: str, /, **fields: Any) -> None:
 
 def _room(window: int, rate: float) -> int:
     """Characters one request may hold in ``window`` tokens at ``rate`` chars/token."""
-    return int(window * FILL_SHARE * rate) if window > 0 else 0
+    return int(window * FILL_SHARE * _SCALE.get() * rate) if window > 0 else 0
 
 
 def _room_after(exc: BaseException, sent: int, room: int, rate: float) -> tuple[int, int, int]:
@@ -255,7 +275,7 @@ def fold_to_fit(
     size = sum(p.size for p in pieces) + len(prompt)
     whole_size = whole_chars or size
     room = _room(window, rate)
-    if not room or whole_size <= room:
+    if not room or (whole_size <= room and _SCALE.get() >= 1):
         from dspy.lm15 import Message, TextPart  # noqa: PLC0415
 
         prompted = (*messages, Message(role="user", parts=(TextPart(text=prompt),)))

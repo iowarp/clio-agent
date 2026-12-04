@@ -50,7 +50,6 @@ from typing import Any, Literal
 
 from clio_agent import injections
 from clio_agent.arc import history_mode
-from clio_agent.errors import ClioError
 from clio_agent.gact import context as _ctx
 from clio_agent.gact.compaction_audit import stream_audit
 from clio_agent.gact.compaction_policy import (
@@ -83,7 +82,6 @@ __all__ = [
     "SKIP_ABOVE_THRESHOLD_AFTER_COMPACTION",
     "SKIP_NO_LIVE_CONTEXT",
     "SKIP_NOTHING_NEW",
-    "AutoCompactionFailedError",
     "AutoCompactionGuard",
     "CompactionError",
     "compact_session_context",
@@ -121,8 +119,8 @@ class CompactionError(Exception):
     """One typed error surface for both triggers.
 
     The manual route turns it into an HTTP response (``HTTPException(exc.status,
-    exc.envelope())``); the auto trigger fails the turn with
-    :class:`AutoCompactionFailedError`.
+    exc.envelope())``); the auto trigger carries the turn on whole
+    (:func:`~clio_agent.gact.compaction_fallback.carry_on`).
     """
 
     def __init__(
@@ -151,19 +149,6 @@ class CompactionError(Exception):
                 recoverable=self.recoverable,
             )
         ).model_dump(exclude_none=True)
-
-
-class AutoCompactionFailedError(ClioError):
-    """The proactive compaction a turn needed failed: the turn fails typed, nothing folded."""
-
-    reason = "auto_compaction_failed"
-
-    def __init__(self, exc: CompactionError, session_id: str) -> None:
-        super().__init__(
-            f"automatic context compaction failed ({exc.error}): {exc.message}",
-            error_type=self.reason,
-            details={"session_id": session_id, "compaction_error": exc.error},
-        )
 
 
 def _skip(sid: str, reason: str) -> dict[str, Any]:
@@ -774,6 +759,9 @@ class AutoCompactionGuard:
         noticed: The person was told once that the context stayed over the threshold.
         summarize: Writes the checkpoint as a continuation of the loop's own request
             (:func:`~clio_agent.gact.compaction_summarizer.loop_summarizer`).
+        loop: The running loop: a compaction that holds the newest step whole summarizes
+            only what it replaces on ``loop.lm``, and ``loop.recorder`` tells the agent a
+            compaction failed (``None``: :attr:`summarize`, and no agent notice).
     """
 
     summarize: Summarize
@@ -781,6 +769,7 @@ class AutoCompactionGuard:
     awaiting_measurement: bool = False
     floor: int = 0
     noticed: bool = False
+    loop: Any = None
 
 
 def compaction_limit(window: int, threshold: float, floor: int) -> float:
@@ -799,10 +788,14 @@ def maybe_autocompact(guard: AutoCompactionGuard) -> None:
     """Compact the running scope between ReAct steps when its context is too full.
 
     The loop calls this at every step boundary with its forward's ``guard``. When the
-    last measured prompt size over the context window crosses the session's
-    threshold, the running scope is compacted with ``trigger="auto"`` (the same
-    operation as a manual compact). A failed compaction is audited and traced
-    (:mod:`.compaction_audit`) and raised as :class:`AutoCompactionFailedError`. With no measured count yet in this binding, the previous turn's durable
+    last measured prompt size, or that size plus the step recorded since
+    (:func:`~clio_agent.gact.compaction_trigger.crosses`, which then holds that step
+    whole), crosses the session's threshold of the context window, the running scope
+    is compacted with ``trigger="auto"`` (the same operation as a manual compact). A
+    failed compaction is audited and traced (:mod:`.compaction_audit`), retried in
+    smaller parts when its summary failed, and otherwise carried on whole: the turn
+    continues and the agent is told (:mod:`.compaction_fallback`). With no measured
+    count yet in this binding, the previous turn's durable
     per-scope usage stands in (subscription providers bind a fresh LM per turn).
     History mode has no compaction; no active app is an audited skip. When the first
     measurement after an auto compaction is still over the threshold, it becomes the
@@ -811,6 +804,8 @@ def maybe_autocompact(guard: AutoCompactionGuard) -> None:
     (:data:`SKIP_ABOVE_THRESHOLD_AFTER_COMPACTION`), and a ``notice`` says so once.
     """
     from clio_agent.gact.agents.clio_react_record import arc_scope  # noqa: PLC0415
+    from clio_agent.gact.compaction_fallback import carry_on  # noqa: PLC0415
+    from clio_agent.gact.compaction_trigger import compact_auto, crosses  # noqa: PLC0415
     from clio_agent.gact.runtime.context_tokens import (  # noqa: PLC0415
         _last_prompt_tokens,
         _session_autocompact_preferences,
@@ -840,7 +835,8 @@ def maybe_autocompact(guard: AutoCompactionGuard) -> None:
             guard.noticed = True
             _notice_above_threshold(app, session, scope, guard.compaction_id)
     limit = compaction_limit(window, threshold, guard.floor)
-    if last < limit:
+    held = last < limit and crosses(guard, app, session, scope, last, limit)
+    if last < limit and not held:
         if guard.floor and last >= threshold * window:
             stream_audit(
                 AUDIT_AUTO_SKIPPED,
@@ -856,12 +852,12 @@ def maybe_autocompact(guard: AutoCompactionGuard) -> None:
             )
         return
     try:
-        result = compact_session_context(
-            app, session, trigger="auto", scope=scope, summarize=guard.summarize
-        )
+        result = compact_auto(guard, app, session, scope, held=held)
     except CompactionError as exc:
         stream_audit(AUDIT_AUTO_FAILED, session_id=session, error=exc.error, message=exc.message)
-        raise AutoCompactionFailedError(exc, session) from exc
+        return carry_on(
+            guard, exc, app, session, scope, last=last, window=window, threshold=threshold
+        )
     if not result["compacted"]:  # over the threshold yet nothing folded: say why
         return stream_audit(AUDIT_AUTO_SKIPPED, reason=result["reason"], session_id=session)
     guard.compaction_id = str(result["compactions"][-1]["compaction_id"])
@@ -870,8 +866,8 @@ def maybe_autocompact(guard: AutoCompactionGuard) -> None:
 
 def _notice_above_threshold(app: Any, sid: str, scope: str, compaction_id: str) -> None:
     """Record, once per forward, that the next auto compaction waits above the floor (a
-    ``notice`` the model is never told). A notice that cannot be written fails the turn
-    typed."""
+    ``notice`` the model is never told). A notice that cannot be written is audited and
+    traced typed; the audit records each skip, so the turn goes on."""
     from clio_agent.gact.compaction_record import write_notice  # noqa: PLC0415
 
     text = injections.render(COMPACTION_SKIPPED_SOURCE, {}, app=app, session_id=sid)
@@ -885,16 +881,16 @@ def _notice_above_threshold(app: Any, sid: str, scope: str, compaction_id: str) 
     )
     try:
         write_notice(app, sid, notice)
-    except Exception as exc:  # noqa: BLE001 - raised typed: the skip must be visible
-        error = CompactionError(
-            500,
-            "compaction_skip_unrecorded",
-            f"auto compaction waits above its floor but its notice could not be written: {exc!r}",
-            {"compaction_id": compaction_id, "scope": scope},
-            recoverable=False,
+    except Exception as exc:  # noqa: BLE001 - audited typed: the skip must be visible
+        message = f"auto compaction waits above its floor but its notice was not written: {exc!r}"
+        stream_audit(
+            AUDIT_AUTO_FAILED,
+            session_id=sid,
+            error="compaction_skip_unrecorded",
+            message=message,
+            compaction_id=compaction_id,
+            scope=scope,
         )
-        stream_audit(AUDIT_AUTO_FAILED, session_id=sid, error=error.error, message=error.message)
-        raise AutoCompactionFailedError(error, sid) from exc
 
 
 def _durable_prompt_tokens(metadata: Any, scope: str) -> int:

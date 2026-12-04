@@ -66,30 +66,22 @@ def test_a_result_past_the_share_is_spilled_with_the_note(window: Any, tmp_path:
     assert told == [("result_spilled", shown)]
 
 
-def test_the_room_left_before_compaction_caps_the_share(window: Any) -> None:
-    """170,000 tokens before compaction less a 165,000-token prompt leaves 5,000.
-    SABOTAGE: ignore ``room_left`` in ``_measure`` and the share (25,000) is used."""
+def test_the_room_left_before_compaction_never_cuts_a_result(
+    window: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Near or past the compaction point a result keeps the window's share, shown whole,
+    and the pending compaction is traced (the next boundary holds it whole and compacts
+    what came before it). SABOTAGE: cap the share by ``room_left`` again -> 5,000 or the
+    500-token floor -> red."""
+    events: list[str] = []
+    monkeypatch.setattr(trace, "event", lambda _area, message, *args: events.append(message % args))
     window(200_000, prompt=165_000)
     room = result_room.result_room()
-    assert (room.tokens, room.reason) == (5_000, "room_left")
-    assert not room.fits("x" * 21_000)
-
-
-def test_the_room_never_falls_below_its_floor(window: Any, tmp_path: Path) -> None:
-    """A8: past the compaction point a short result is still shown whole and a cut one
-    keeps a useful head. SABOTAGE: return the room left (0) again -> "ok" is spilled with
-    an empty head -> red."""
+    assert (room.tokens, room.reason) == (25_000, "window_share")
+    assert room.fits("x" * 21_000)
     window(200_000, prompt=180_000)
-    room = result_room.result_room()
-    assert (room.tokens, room.reason) == (result_room.ROOM_FLOOR_TOKENS, "room_floor")
-    assert bounded_model_tool_result("ok") == "ok"
-    text = "\n".join(f"row-{i:06d},{'x' * 40}" for i in range(2_400))
-    with tool_workspace_context(str(tmp_path)), injections.collect():
-        shown = bounded_model_tool_result(text)
-    head = shown.split("\n\n", 1)[1]
-    assert head.startswith("row-000000") and len(head) > 500
-    window(2_000, prompt=1_900)  # a share below the floor stays the limit
-    assert result_room.result_room().tokens == 250
+    assert result_room.result_room().tokens == 25_000
+    assert [e for e in events if e.startswith("compaction_pending")]
 
 
 def test_an_unknown_window_uses_the_configured_tokens_and_is_traced(

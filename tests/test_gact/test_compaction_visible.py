@@ -360,7 +360,7 @@ def _live(app: Any, sid: str) -> list[Any]:
     return list(app.state.arc.render_working_set(sid, SCOPE))
 
 
-def test_a_record_that_cannot_be_written_fails_typed_and_folds_nothing(
+def test_a_record_that_cannot_be_written_fails_typed_folds_nothing_and_the_turn_carries_on(
     app_env: tuple[Any, TestClient, SummarizerAgent, list[Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from clio_agent.gact import part_atom_minter
@@ -382,9 +382,10 @@ def test_a_record_that_cannot_be_written_fails_typed_and_folds_nothing(
     _patch_tokens(monkeypatch, high_on={2})
     status = post_turn_and_wait(client, sid, {"parts": [{"type": "text", "text": "near LA?"}]})
 
-    assert status == "error"  # the turn fails typed (auto_compaction_failed)
+    # The prompt still fit the window: the turn goes on whole, the agent told why.
+    assert status == "completed"
     seq = _compaction_events(events)
-    assert [e.event_type for e in seq] == ["compaction.started", "compaction.failed"]
+    assert [e.event_type for e in seq][:2] == ["compaction.started", "compaction.failed"]
     failed = seq[1].payload
     assert failed["compaction_id"] == seq[0].payload["compaction_id"]
     assert failed["trigger"] == "auto"

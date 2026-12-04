@@ -93,7 +93,7 @@ def _task_blocks(
     saved = saved_result_block(row, index) if result_body else None
     if saved is not None:
         blocks.append(saved)  # #1844: too big to return whole, so it went to a file
-    elif result_body and result is not None:
+    if result_body and result is not None:  # also a result whose save failed: it is whole
         # The shared presentation projector owns paging and complete-text references.
         blocks.append(
             {
