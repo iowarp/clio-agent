@@ -1,8 +1,11 @@
-"""In-fence side of a Windows fenced server's loopback publishing (stdlib only, run by path).
+"""The server side of a fenced server's loopback publishing (stdlib only, run by path).
 
-CLIO starts a fenced stdio MCP server as ``python -I fence_loopback_agent.py -- <argv>``
-inside Codex's native MXC container, which drops connections from the host to the
-container's loopback listeners. This agent runs the server with its stdio piped through, and
+CLIO starts a fenced stdio MCP server as ``python -I fence_loopback_agent.py -- <argv>``.
+On Windows it runs inside Codex's native MXC container, which drops connections from the
+host to the container's loopback listeners; on Linux it runs outside, around the fenced argv,
+since the fence's network namespace cannot reach the host's loopback (there CLIO dials the
+server's listeners itself, by joining that namespace, and never sends ``DIAL``). This agent
+runs the server with its stdio piped through, and
 keeps one connection out to CLIO's publisher (``CLIO_FENCE_LOOPBACK=<port>:<token>``):
 
 * when the server writes a loopback address (``127.0.0.1:<port>``, ``localhost:<port>`` or

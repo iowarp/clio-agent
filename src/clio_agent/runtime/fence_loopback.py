@@ -1,31 +1,30 @@
-"""Reach a fenced server's loopback listeners from outside Windows' native MXC fence.
+"""Reach a fenced server's loopback listeners from outside the fence (Windows MXC, Linux).
 
-Codex's MXC container lets a confined child dial out to the host's loopback, but drops
-connections from the host to the container's own loopback listeners (Microsoft documents
-host-to-container ingress as unresolved), and the two share one port space, so the host
-cannot listen on the same port either. A fenced MCP server's sign-in page or port forward
-on ``127.0.0.1:<port>`` would be unreachable from the desktop and from CLIO.
+Codex's MXC container drops host connections to its own loopback listeners (Microsoft
+documents host-to-container ingress as unresolved) and shares the host's port space; Linux's
+fence gives each launch a network namespace of its own, whose loopback the host cannot reach.
+A fenced MCP server's sign-in page or port forward on ``127.0.0.1:<port>`` would be
+unreachable from the desktop and from CLIO.
 
-So on that fence, CLIO starts each stdio MCP server behind
-:mod:`clio_agent.runtime.fence_loopback_agent`, which keeps one connection out to the
-:class:`LoopbackPublisher` here. When the server writes a loopback address in its output, the
-agent asks to publish that port. The publisher checks that the server's own launch listens on
-it (a process in its tree, or in the AppContainer the fence started it in, which is how a
-detached port forward whose launcher has exited stays attributed to it), opens a host listener
-on a fresh loopback port, and the address is
-rewritten to it. Each connection to that port is spliced to a connection the agent makes to
-the server's listener from inside the container. The host port belongs to the server (its
-name, connector and folder), not one launch: a respawn, or a new proxy superseding the old,
-takes it over once it listens on it, so an address it gave out, such as a
-pvserver forward a viewer holds, keeps working. The host port listens only while the
-server's launch does: when its listener closes (a served port's forward ended with its
-job, say) the host port stops listening, so a connection is refused as a closed port would
-be, and stays reserved for a while in case the same port is bound again; then it is
-released and the agent forgets it, so the next time the server names that port it is
-published afresh. CLIO itself reaches a declared MCP App
-service the same way without a host listener (:func:`connect`). Only ports the server's
-launch listens on are ever published or dialed, and only on loopback. Linux and macOS are
-unchanged.
+So CLIO starts each stdio MCP server behind :mod:`clio_agent.runtime.fence_loopback_agent`,
+which keeps one connection out to the :class:`LoopbackPublisher` here. When the server writes
+a loopback address in its output, the agent asks to publish that port. The publisher checks
+that the server's own launch listens on it: a process in its tree or its AppContainer (so a
+detached forward whose launcher exited stays attributed to it), or on Linux the network
+namespace the fence started under the agent. It opens a host listener on loopback (on Linux
+the same port when the host has it free), and the address is rewritten to it. Each
+connection is spliced to one made to the server's listener inside the fence: by the agent in
+the container on Windows; on Linux, where the agent runs outside around the fenced argv, by
+a helper joining the launch's namespace (:mod:`clio_agent.runtime.fence_service`).
+
+The host port belongs to the server (its name, connector and folder), not one launch: a
+respawn, or a new proxy superseding the old, takes it over once it listens on it, so an
+address it gave out (a pvserver forward a viewer holds) keeps working. It listens only while
+the launch does: when the listener closes, connections are refused as by a closed port and
+the port stays reserved in case it is bound again; then it is released and the agent forgets
+it. CLIO reaches a declared MCP App service the same way without a host listener
+(:func:`connect`). Only ports the launch listens on are published or dialed, only on
+loopback. macOS's fence shares the host's loopback, so it is unchanged.
 """
 
 from __future__ import annotations
@@ -41,6 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from clio_agent.runtime.fence_appcontainer import container_sid as _container_sid
 from clio_agent.runtime.fence_loopback_agent import VARIABLE, splice
 
 logger = logging.getLogger(__name__)
@@ -59,23 +59,26 @@ _WATCH_S = 1.0
 #: it is released; a forward restarted on the same port within it gets its address back.
 _REBIND_WAIT_S = 45.0
 _DIAL_S = 10.0
-_QUERY_LIMITED = 0x1000
-_TOKEN_QUERY = 0x0008
-_TOKEN_APP_CONTAINER_SID = 31
+#: Linux's fence gives each launch a network namespace: the agent runs outside, around it.
+_LINUX = sys.platform.startswith("linux")
+AGENT_OUTSIDE = _LINUX
 
 
 def publishing_applies(state: Any) -> bool:
-    """Whether ``state`` is Windows' native MXC fence, whose loopback listeners need this."""
+    """Whether ``state`` is a fence whose loopback listeners the host cannot reach.
 
-    from clio_agent.runtime.sandbox import MECHANISM_CODEX  # noqa: PLC0415 - import cycle
+    That is Windows' native MXC fence, and the Linux fence that proved each launch has a
+    network namespace of its own (``net_enforcement`` ``proxy``). macOS shares the host's.
+    """
+
+    from clio_agent.runtime.sandbox import MECHANISM_CODEX, NET_ENFORCEMENT_PROXY  # noqa: PLC0415
 
     details = getattr(state, "details", {}) or {}
-    return bool(
-        sys.platform == "win32"
-        and getattr(state, "active", False)
-        and getattr(state, "mechanism", "") == MECHANISM_CODEX
-        and details.get("codex", {}).get("implementation") == "mxc"
-    )
+    if not (getattr(state, "active", False) and getattr(state, "mechanism", "") == MECHANISM_CODEX):
+        return False
+    if sys.platform == "win32":
+        return details.get("codex", {}).get("implementation") == "mxc"
+    return _LINUX and details.get("net_enforcement") == NET_ENFORCEMENT_PROXY
 
 
 @dataclass
@@ -139,70 +142,13 @@ def _tree(pid: int) -> set[int]:
         return set()
 
 
-def _container_sid(pid: int) -> str:
-    """The AppContainer SID on ``pid``'s token, or ``""`` (not one, gone, or not Windows).
-
-    The MXC fence runs each launch in an AppContainer of its own, and Windows stamps that SID
-    on every process started inside it, whatever becomes of its parent.
-    """
-
-    if sys.platform != "win32" or pid <= 0:
-        return ""
-    import ctypes  # noqa: PLC0415
-    from ctypes import wintypes  # noqa: PLC0415
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
-    advapi32.OpenProcessToken.argtypes = [
-        wintypes.HANDLE,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.HANDLE),
-    ]
-    advapi32.GetTokenInformation.argtypes = [
-        wintypes.HANDLE,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.DWORD),
-    ]
-    advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)]
-    process = kernel32.OpenProcess(_QUERY_LIMITED, False, pid)
-    if not process:
-        return ""
-    token = wintypes.HANDLE()
-    try:
-        if not advapi32.OpenProcessToken(process, _TOKEN_QUERY, ctypes.byref(token)):
-            return ""
-        try:
-            buffer = ctypes.create_string_buffer(256)
-            size = wintypes.DWORD()
-            if not advapi32.GetTokenInformation(
-                token, _TOKEN_APP_CONTAINER_SID, buffer, len(buffer), ctypes.byref(size)
-            ):
-                return ""
-            sid = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_void_p))[0]
-            text = wintypes.LPWSTR()
-            if not sid or not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(text)):
-                return ""
-            try:
-                return text.value or ""
-            finally:
-                kernel32.LocalFree(text)
-        finally:
-            kernel32.CloseHandle(token)
-    finally:
-        kernel32.CloseHandle(process)
-
-
 def _connections() -> list[Any] | None:
-    """This host's TCP sockets, or ``None`` when they cannot be read."""
+    """This host's TCP sockets, or ``None`` when they cannot be read (Linux: not needed)."""
 
     import psutil  # noqa: PLC0415
 
+    if _LINUX:
+        return []
     try:
         return list(psutil.net_connections(kind="tcp"))
     except (psutil.Error, OSError) as exc:
@@ -223,6 +169,24 @@ def _close_listener(listener: socket.socket) -> None:
     listener.close()
 
 
+def _host_listener(port: int) -> socket.socket:
+    """A host listener on ``127.0.0.1`` for a server's loopback ``port``.
+
+    On Linux the server's port space is its own namespace's, so the host takes the same port
+    when it is free there and the address the server gives out works unchanged; else (and on
+    Windows, whose container shares the host's port space) a fresh port, rewritten in.
+    """
+
+    if _LINUX:
+        try:
+            return socket.create_server(("127.0.0.1", port))
+        except OSError as exc:
+            logger.info(
+                "fence loopback same port taken reason=host_port_taken port=%s %r", port, exc
+            )
+    return socket.create_server(("127.0.0.1", 0))
+
+
 def _listener_address(
     pid: int,
     port: int,
@@ -238,10 +202,16 @@ def _listener_address(
     forward) is no longer in the tree but stays in the container. ``table`` is a read of
     :func:`_connections` to reuse; without one it is read here. ``quiet`` drops the per-call
     log of a listener found through the container, for the publisher's once-a-second watch.
+    On Linux the launch is the network namespace the fence started under the agent ``pid``.
     """
 
     import psutil  # noqa: PLC0415
 
+    if _LINUX:
+        from clio_agent.runtime.fence_service import launch_listener  # noqa: PLC0415
+
+        found = launch_listener(pid, port)
+        return found[1] if found is not None else None
     if table is None:
         table = _connections()
         if table is None:
@@ -384,8 +354,9 @@ class LoopbackPublisher:
             entry = self._published.get((server.token, port))
         if entry is not None and entry.server is server and entry.listening:
             return entry.host_port
-        if entry is None and self._owns(port):
-            # Another server's published address (e.g. a pvserver handed to a client).
+        if entry is None and not _LINUX and self._owns(port):
+            # Another server's published address (e.g. a pvserver handed to a client). On
+            # Linux the server's ports are its own namespace's, never the host's.
             return None
         deadline = time.monotonic() + _LISTEN_WAIT_S
         container = self._container(server)
@@ -398,7 +369,7 @@ class LoopbackPublisher:
             return None
         if entry is not None and self._reopen(entry, server, address):
             return entry.host_port
-        listeners = [socket.create_server(("127.0.0.1", 0))]
+        listeners = [_host_listener(port)]
         try:
             listeners.append(socket.create_server(("::1", port), family=socket.AF_INET6))
         except OSError as exc:
@@ -656,12 +627,22 @@ class LoopbackPublisher:
                 self._changed.wait(0.5)
 
     def dial(self, server: _Server, address: str, port: int, timeout: float) -> socket.socket:
-        """A connection to ``address:port`` made by ``server``'s agent inside the container.
+        """A connection to ``address:port`` made inside ``server``'s fence.
+
+        On Windows its agent makes it from inside the container; on Linux, where the agent
+        runs outside, a helper joins the launch's network namespace and makes it there.
 
         Raises:
             OSError: The agent could not connect, or did not answer in time.
         """
 
+        if _LINUX:
+            from clio_agent.runtime import fence_service  # noqa: PLC0415
+
+            found = fence_service.launch_listener(server.pid, port)
+            if found is None:
+                raise OSError(f"the fenced server does not listen on port {port}")
+            return fence_service.connect_in_namespace(found[0], port, timeout, found[1])
         ident = secrets.token_hex(8)
         ready = threading.Event()
         slot: list[socket.socket] = []
@@ -747,9 +728,12 @@ def publisher() -> LoopbackPublisher:
 def wrap_publishing(
     command: str, args: list[str], state: Any, lineage: str = ""
 ) -> tuple[str, list[str], dict[str, str], str]:
-    """``(command, args, env, token)``: ``command`` behind the agent on the MXC fence.
+    """``(command, args, env, token)``: ``command`` behind the agent on a publishing fence.
 
-    Elsewhere the argv is unchanged, with no env and an empty token. ``lineage``: register.
+    On Windows ``command`` is the server's own argv (the agent runs inside the container); on
+    Linux it is the whole fenced argv (the agent runs outside, around the fence: see
+    :data:`AGENT_OUTSIDE`). Elsewhere the argv is unchanged, with no env and an empty token.
+    ``lineage``: register.
     """
 
     if not publishing_applies(state):
@@ -805,6 +789,7 @@ def _read_line(conn: socket.socket) -> str:
 
 __all__ = [
     "AGENT",
+    "AGENT_OUTSIDE",
     "LoopbackPublisher",
     "connect",
     "find_server",

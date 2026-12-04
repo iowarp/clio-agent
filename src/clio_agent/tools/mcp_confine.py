@@ -62,8 +62,8 @@ def confine_stdio_server(
     from clio_agent.runtime.session_scratch import socket_safe_temp  # noqa: PLC0415
 
     env = {**env, **fence_ssh_environment(env), **socket_safe_temp(env)}
-    command, args, loopback_env, loopback_token = _publishing(name, connector, cwd, command, args)
-    env.update(loopback_env)
+    lineage = _lineage(name, connector, cwd)
+    command, args, loopback_token = _publishing(lineage, command, args, env)
     confined = sandbox.wrap_confined(
         command,
         args,
@@ -74,6 +74,7 @@ def confine_stdio_server(
         cwd=cwd if cwd is not None else os.getcwd(),
         egress_root=cwd,
     )
+    confined, loopback_token = _publishing_outside(lineage, confined, env, loopback_token)
     _label(loopback_token, confined)
     return confined, env
 
@@ -87,8 +88,8 @@ def confine_spec_server(name: str, command: str, args: Sequence[str], env: dict[
     from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
 
     cwd = os.getcwd()
-    command, args, loopback_env, loopback_token = _publishing(name, "", cwd, command, args)
-    env.update(loopback_env)
+    lineage = _lineage(name, "", cwd)
+    command, args, loopback_token = _publishing(lineage, command, args, env)
     confined = sandbox.wrap_confined(
         command,
         list(args),
@@ -98,23 +99,62 @@ def confine_spec_server(name: str, command: str, args: Sequence[str], env: dict[
         pdeathsig=True,
         cwd=cwd,
     )
+    confined, loopback_token = _publishing_outside(
+        lineage, confined, env, loopback_token, pdeathsig=True
+    )
     _label(loopback_token, confined)
     return confined
 
 
-def _publishing(
-    name: str, connector: str, cwd: str | None, command: str, args: Sequence[str]
-) -> tuple[str, list[str], dict[str, str], str]:
-    """Windows' MXC fence drops host connections to the server's loopback listeners, so the
-    server runs behind CLIO's loopback agent, which publishes them (fence_loopback). They
-    belong to the server's lineage (name, connector, folder), which outlives this proxy:
-    a superseding or re-added launch keeps the addresses it gave out."""
-    from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
-    from clio_agent.runtime.fence_loopback import wrap_publishing  # noqa: PLC0415
-
+def _lineage(name: str, connector: str, cwd: str | None) -> str:
+    """The server's loopback lineage (name, connector, folder), which outlives one proxy: a
+    superseding or re-added launch keeps the addresses it gave out (fence_loopback)."""
     folder = os.path.normcase(os.path.abspath(cwd or os.getcwd()))
+    return "\0".join((name, connector, folder))
+
+
+def _publishing(
+    lineage: str, command: str, args: Sequence[str], env: dict[str, str]
+) -> tuple[str, list[str], str]:
+    """Windows' MXC fence drops host connections to the server's loopback listeners, so the
+    server runs behind CLIO's loopback agent inside the container, which publishes them. On
+    Linux the agent goes around the fenced argv instead (:func:`_publishing_outside`)."""
+    from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.runtime.fence_loopback import AGENT_OUTSIDE, wrap_publishing  # noqa: PLC0415
+
+    if AGENT_OUTSIDE:
+        return command, list(args), ""
     state = sandbox.current_state()
-    return wrap_publishing(command, list(args), state, "\0".join((name, connector, folder)))
+    command, wrapped, loopback_env, token = wrap_publishing(command, list(args), state, lineage)
+    env.update(loopback_env)
+    return command, wrapped, token
+
+
+def _publishing_outside(
+    lineage: str, confined: Any, env: dict[str, str], token: str, *, pdeathsig: bool = False
+) -> tuple[Any, str]:
+    """Linux's fence gives the server a network namespace of its own, out of the host's reach,
+    so CLIO's loopback agent runs outside it, around the whole fenced argv; the publisher
+    dials the server's listeners by joining that namespace. ``pdeathsig`` is reapplied
+    outermost, so the agent dies with CLIO and the fence with the agent."""
+    from dataclasses import replace  # noqa: PLC0415
+
+    from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.runtime.fence_loopback import AGENT_OUTSIDE, wrap_publishing  # noqa: PLC0415
+
+    if not AGENT_OUTSIDE or not confined.result.active:
+        return confined, token
+    command, args, loopback_env, token = wrap_publishing(
+        confined.command, confined.args, sandbox.current_state(), lineage
+    )
+    if not token:
+        return confined, token
+    if pdeathsig:
+        from clio_agent.tools.mcp_config import pdeathsig_wrapped_command  # noqa: PLC0415
+
+        command, args = pdeathsig_wrapped_command(command, args)
+    env.update(loopback_env)
+    return replace(confined, command=command, args=args), token
 
 
 def _label(loopback_token: str, confined: Any) -> None:
