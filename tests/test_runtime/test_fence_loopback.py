@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import sys
@@ -14,7 +15,7 @@ import pytest
 
 from clio_agent.runtime import fence_loopback, fence_ownership
 from clio_agent.runtime.fence_loopback import LoopbackPublisher, _Published, _Server
-from clio_agent.runtime.fence_loopback_agent import Control, rewrite
+from clio_agent.runtime.fence_loopback_agent import Control, Failed, rewrite
 from clio_agent.runtime.fence_ownership import Fences, own_listener, server_identity
 
 AGENT = 4000
@@ -234,3 +235,78 @@ def test_the_agent_advertises_only_an_address_clio_bound(
     control.refused = {}
 
     assert rewrite(text, control.outbound) == expected
+
+
+def _control(**answers) -> Control:
+    """A control connection with the answers CLIO gave already in place."""
+
+    control = Control.__new__(Control)
+    control.answered = threading.Condition()
+    control.outward, control.refused, control.failed = {}, {}, {}
+    control.closed = ""
+    control.sock = None
+    for name, value in answers.items():
+        setattr(control, name, value)
+    return control
+
+
+def test_a_publish_clio_could_not_make_gives_out_its_notice_page_and_says_why() -> None:
+    reason = "OSError: [WinError 10013] access forbidden"
+    control = _control(failed={PORT: (time.monotonic(), Failed(61000, reason))})
+    line = (
+        b'{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text",'
+        b'"text":"open http://127.0.0.1:%d/login"}]}}\n' % PORT
+    )
+
+    out = json.loads(control.outgoing(line))
+
+    first, note = out["result"]["content"]
+    assert first["text"] == "open http://127.0.0.1:61000/login"
+    assert f"127.0.0.1:{PORT}" in note["text"]
+    assert reason in note["text"]
+    assert "http://127.0.0.1:61000/" in note["text"]
+
+
+def test_without_clio_the_address_is_kept_and_an_elicitation_says_why() -> None:
+    control = _control(closed="CLIO's loopback publisher closed its connection")
+    line = (
+        b'{"jsonrpc":"2.0","id":1,"method":"elicitation/create","params":{"mode":"url",'
+        b'"url":"http://127.0.0.1:%d/a","message":"Sign in"}}\r\n' % PORT
+    )
+
+    out = control.outgoing(line)
+
+    assert out.endswith(b"}\r\n")
+    params = json.loads(out)["params"]
+    assert params["url"] == f"http://127.0.0.1:{PORT}/a"
+    assert params["message"].startswith("Sign in\n\nCLIO could not publish")
+    assert "closed its connection" in params["message"]
+
+
+def test_a_publish_that_raises_is_answered_with_the_error_and_a_notice_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    publisher = LoopbackPublisher()
+    ours, theirs = socket.socketpair()
+    server = _Server(token="t", pid=AGENT, control=ours, identity="user\0clio-relay\0stdio")
+
+    def refuse(_server, _port):
+        raise PermissionError("bind refused")
+
+    monkeypatch.setattr(publisher, "_publish", refuse)
+    try:
+        publisher._command(server, ["PUB", str(PORT)])
+        answer = theirs.makefile("rb").readline().decode().split()
+        assert answer[:2] == ["ERR", str(PORT)]
+        assert " ".join(answer[3:]) == "PermissionError: bind refused"
+        with socket.create_connection(("127.0.0.1", int(answer[2])), timeout=5) as page:
+            page.sendall(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+            reply = page.makefile("rb").read()
+        assert reply.startswith(b"HTTP/1.1 502 ")
+        assert b"clio-relay" in reply
+        assert b"PermissionError: bind refused" in reply
+    finally:
+        publisher.notices.withdraw("t", PORT)
+        publisher._listener.close()
+        ours.close()
+        theirs.close()

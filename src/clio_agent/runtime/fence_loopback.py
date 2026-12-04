@@ -32,6 +32,8 @@ port gets the same host port, and a launch of a different server is refused it. 
 while the listener does: when it closes, connections are refused as by a closed port and the
 port stays reserved in case it is bound again; then it is released and every launch it was
 given to forgets it.
+Every request to publish is answered, never left to a clock; a failure is answered with the
+error and a CLIO page saying why (:mod:`clio_agent.runtime.fence_loopback_notice`).
 CLIO reaches a declared MCP App service the same way without a host listener
 (:func:`connect`). Only ports the server listens on are published or dialed, only on
 loopback. macOS's fence shares the host's loopback, so it is unchanged.
@@ -51,6 +53,7 @@ from typing import Any
 
 from clio_agent.runtime.fence_appcontainer import container_sid as _container_sid
 from clio_agent.runtime.fence_loopback_agent import VARIABLE, splice
+from clio_agent.runtime.fence_loopback_notice import NoticePages, reason_text, refuse
 from clio_agent.runtime.fence_ownership import Fences, connections, dial_launch, own_listener
 
 logger = logging.getLogger(__name__)
@@ -196,6 +199,7 @@ class LoopbackPublisher:
         self._dials: dict[str, tuple[str, threading.Event, list[socket.socket]]] = {}
         #: The fences each server's launches have had, to find its listeners in them.
         self.fences = Fences()
+        self.notices = NoticePages()
         threading.Thread(target=self._accept, name="fence-loopback", daemon=True).start()
         threading.Thread(target=self._watch, name="fence-loopback-watch", daemon=True).start()
 
@@ -243,7 +247,12 @@ class LoopbackPublisher:
         if len(parts) == 3 and parts[0] == "DATA":
             self._attach(conn, parts[1], parts[2])
         elif len(parts) == 3 and parts[0] == "HELLO" and parts[2].isdigit():
-            self._serve(conn, parts[1], int(parts[2]))
+            try:
+                self._serve(conn, parts[1], int(parts[2]))
+            except Exception as exc:  # noqa: BLE001 - forwards: the agent's REFUSED answer
+                logger.warning("fence loopback agent dropped reason=serve_error", exc_info=exc)
+                refuse(conn, reason_text(exc))
+            conn.close()  # so the agent never waits on a connection nobody serves
         else:
             conn.close()
 
@@ -259,7 +268,10 @@ class LoopbackPublisher:
             ours = False
         if child_id is None or not ours:
             logger.warning("fence loopback agent refused reason=unknown_agent pid=%s", pid)
-            conn.close()
+            mine = child_id is not None
+            refuse(
+                conn, f"process {pid} is not one CLIO started" if mine else "unknown launch token"
+            )
             return
         conn.settimeout(None)
         container = _container_sid(pid)
@@ -290,7 +302,12 @@ class LoopbackPublisher:
     def _command(self, server: _Server, parts: list[str]) -> None:
         if len(parts) == 2 and parts[0] == "PUB" and parts[1].isdigit():
             port = int(parts[1])
-            published = self._publish(server, port)
+            try:
+                published = self._publish(server, port)
+            except Exception as exc:  # noqa: BLE001 - forwards: the agent's ERR answer
+                server.send(self.notices.failed(server.token, server.identity, port, exc))
+                return
+            self.notices.withdraw(server.token, port)
             if published is None:
                 server.send(f"NONE {port}")
             else:
@@ -346,11 +363,12 @@ class LoopbackPublisher:
         """:meth:`_locate` ``server``'s listener on ``port``, giving it time to start listening."""
 
         deadline = time.monotonic() + _LISTEN_WAIT_S
-        found = self._locate(server, port)
-        while found is None and time.monotonic() < deadline:
+        while True:
+            # An unreadable table raises: whether it listens is unknown, not "it does not".
+            found = self._locate(server, port, None if _LINUX else connections(strict=True))
+            if found is not None or time.monotonic() >= deadline:
+                return found
             time.sleep(0.2)
-            found = self._locate(server, port)
-        return found
 
     def _shared(self, server: _Server, port: int) -> _Published | None:
         """Another lineage of ``server``'s server's publication of ``port``, if there is one.
