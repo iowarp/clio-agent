@@ -91,6 +91,11 @@ def open_child_egress(
     if not port:
         return "", None, _closed_upstream(state)
     overlay = _proxy_overlay(f"http://{_LOOPBACK_HOST}:{port}")
+    from clio_agent.runtime import net_udp_client  # noqa: PLC0415
+
+    # UDP leaves through the same proxy, in a tunnel the chokepoint answers (see net_udp).
+    overlay[net_udp_client.UDP_VARIABLE] = net_udp_client.UDP_AUTHORITY
+    overlay[net_udp_client.HELPER_VARIABLE] = str(Path(net_udp_client.__file__).resolve())
     if _linux_proxy_fence(state):
         # Codex's proxy passes only public hosts on; the SSH helper reaches the rest through
         # the relay tunnel CLIO's chokepoint answers itself (see net_connect).

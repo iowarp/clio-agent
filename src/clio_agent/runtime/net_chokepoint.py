@@ -78,6 +78,7 @@ from clio_agent.runtime.net_targets import (
     _reaches_clio_listener,
     _resolve_target,
 )
+from clio_agent.runtime.net_udp import is_udp_association, serve_udp_association
 from clio_agent.runtime.net_upstream import _dial_tunnel, _upstream_proxy
 
 _refused = _refusals.refused
@@ -121,8 +122,8 @@ class EgressRecord:
     proxy resolves, the fenced child never issues raw UDP/53). ``child_id`` is the per-child
     channel the connection arrived on (``""`` = the shared/unattributed listener).
     ``mechanism`` is the tier's honest net enforcement (:data:`MECHANISM_PROXY_ENFORCED` vs
-    :data:`MECHANISM_ENV_COOPERATIVE`). ``transport`` is ``connect`` (HTTPS tunnel) or
-    ``http`` (absolute-form plain HTTP).
+    :data:`MECHANISM_ENV_COOPERATIVE`). ``transport`` is ``connect`` (HTTPS tunnel),
+    ``http`` (absolute-form plain HTTP) or ``udp`` (a UDP destination, see :mod:`net_udp`).
 
     ``method`` is the plain-HTTP request VERB (``GET``/``POST``/… uppercased), the first token
     of the absolute-form request head — the ONLY write-classification signal clio has (N2). For
@@ -394,7 +395,11 @@ class Chokepoint:
                 if target is None or _is_relay(target):
                     client.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
                     return
-                addresses, network = _resolve_target(*target)
+                if not is_udp_association(target):
+                    addresses, network = _resolve_target(*target)
+            if target is not None and is_udp_association(target):
+                serve_udp_association(self, client, child_id)  # gated + recorded per datagram peer
+                return
             if target is not None:
                 # HTTPS: open the tunnel, then pump opaque TLS bytes (domain-level only).
                 host, port = target
@@ -469,11 +474,12 @@ class Chokepoint:
         child_id: str,
         host: str,
         port: int,
-        upstream: socket.socket,
+        upstream: Optional[socket.socket],
         transport: str,
         method: str = "",
         *,
         network: str = "",
+        resolved_ip: str = "",
     ) -> None:
         """Mint ONE ``net.egress`` record at connection OPEN — off the pump, fully guarded.
 
@@ -486,11 +492,11 @@ class Chokepoint:
         if recorder is None:
             return
         try:
-            resolved_ip = ""
-            try:
-                resolved_ip = str(upstream.getpeername()[0])
-            except OSError:
-                pass
+            if upstream is not None and not resolved_ip:
+                try:
+                    resolved_ip = str(upstream.getpeername()[0])
+                except OSError:
+                    pass
             mechanism, workspace_root = self._channel_attribution(child_id)
             recorder(
                 EgressRecord(

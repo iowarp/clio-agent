@@ -178,6 +178,7 @@ def test_only_the_linux_proxy_fence_names_the_relay_tunnel(
         fence_service,
         net_chokepoint,
         net_connect,
+        net_udp_client,
         sandbox_net,
     )
 
@@ -186,6 +187,9 @@ def test_only_the_linux_proxy_fence_names_the_relay_tunnel(
     child, port, overlay = sandbox_net.open_child_egress(state, ["/ws"])
     assert port == 4321
     assert overlay["HTTPS_PROXY"] == "http://127.0.0.1:4321"
+    # UDP rides the same proxy on every OS (net_udp), not only behind the Linux relay.
+    assert overlay[net_udp_client.UDP_VARIABLE] == "[2001:db8::c111]:443"
+    assert Path(overlay[net_udp_client.HELPER_VARIABLE]).name == "net_udp_client.py"
     if platform == "linux":
         assert overlay[net_connect.RELAY_VARIABLE] == "[2001:db8::c110]:443"
         assert overlay[fence_service.FENCE_CHILD_VARIABLE] == child

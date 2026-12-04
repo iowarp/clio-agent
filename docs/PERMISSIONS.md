@@ -568,6 +568,31 @@ forwarded without a declaration. A client with a
 short connect timeout (Slurm's `MessageTimeout`) may give up while the person is
 deciding; its retry goes through on the held answer.
 
+**UDP.** No fence has a direct UDP route out: MXC drops it, the Linux fence's namespace
+bridges only TCP to the proxy, and Codex's own SOCKS5 UDP relay (`enable_socks5_udp`)
+sends from the Codex process with no upstream, so it would bypass the chokepoint and
+stays off. UDP instead crosses the chokepoint like TCP, on every OS through one code
+path. A fenced child opens `CONNECT [2001:db8::c111]:443` through its proxy (inside the
+relay tunnel when `CLIO_EGRESS_RELAY` is set); that never-routed documentation address
+reaches the child's chokepoint port, which answers it itself (`runtime/net_udp.py`) and
+gives the tunnel ONE UDP socket, so every destination sees one source address and port
+(what STUN reports and a UDP hole punch needs). The tunnel then carries SOCKS5 UDP
+datagrams (RFC 1928 section 7), each behind a two-byte length. Each new destination
+is decided by the same egress gate as a TCP connection (workspace host policies, deny
+mode, the person's `network_egress` approval; a private, link-local or loopback address
+always needs consent) and recorded once as `net.egress` with `transport: "udp"` and the
+address it resolved to. Only datagrams from addresses the tunnel has sent to come back.
+Every fenced child gets `CLIO_UDP_EGRESS` (the tunnel's authority) and
+`CLIO_UDP_HELPER` (the path of `runtime/net_udp_client.py`). A program uses the route by
+importing `UdpAssociation` from that file, by speaking the framed tunnel itself, or
+through the in-fence SOCKS5 proxy the helper runs (`python -I "$CLIO_UDP_HELPER" socks5
+-- PROGRAM ARGS`; the program gets the proxy in `CLIO_UDP_SOCKS5`, whose `UDP ASSOCIATE`
+opens one tunnel and whose `CONNECT` takes the same route as SSH).
+`python -I "$CLIO_UDP_HELPER" stun HOST:PORT` checks the route and prints the address
+the STUN server saw. A program that sends raw UDP without one of these still has no
+route out under an enforcing fence; on macOS, whose fence records only what uses its
+proxy, raw UDP stays unrecorded, as raw TCP does there (`env-cooperative`).
+
 The Linux fence allows Unix-domain sockets, because `ssh -o ControlMaster`, munge and
 other local IPC need them and they carry no route off the machine (abstract sockets
 belong to the child's own network namespace). A child can bind a socket only where it
