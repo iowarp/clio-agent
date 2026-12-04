@@ -332,6 +332,16 @@ ParaView declares the scene's id, so a view first opened with `new: true` reopen
 scene the person built. Make your opening tool restore from these arguments; CLIO
 keeps no copy of the view's state.
 
+An address in these arguments that a relay `serve` published (a port's `host:port`,
+or the `host:port` of a port URL) is not replayed as saved. A served port can move
+when the relay agent restarts and its forward binds a new local port. CLIO remembers
+which served operation and port each address came from. On reopen it asks the same
+relay server's `describe` for that operation and puts the port's current address in
+its place, and keeps every other argument, the scene included. This holds for every
+link relay carries a port on. If the service has ended or no longer lists the port,
+the reopen fails with `served_address_unavailable` and says why, instead of dialling
+the old port.
+
 **`ai.iowarp.clio/paths`**, in a tool's definition (`tools/list`), not a result. Which
 arguments are paths, and on which machine:
 
