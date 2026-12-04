@@ -30,10 +30,10 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from clio_agent import paths
+from clio_agent.runtime import read_rules
 from clio_agent.runtime.fence_loopback_agent import MXC_LOOPBACK_DETAILS
 from clio_agent.runtime.fence_powershell import execution_policy_env
 from clio_agent.runtime.fenced_removal import remove_tree
-from clio_agent.runtime.private_data import REASON_PRIVATE_READ_UNENFORCED, fence_private_keep
 from clio_agent.runtime.sandbox_codex_layers import LayerHold, layer_hold
 
 logger = logging.getLogger(__name__)
@@ -556,6 +556,7 @@ def _compose_fence_prefix(
     cwd: Path | str | None = None,
     office: bool = False,
     office_pipe_dir: str | None = None,
+    requested: Sequence[str] = (),
 ) -> tuple[str, list[str]]:
     """Compose the active fence's argv prefix around ``(command, args)`` (B-codex / Landlock).
 
@@ -567,18 +568,17 @@ def _compose_fence_prefix(
     mechanism = state.mechanism
     roots: list[str] = [str(r) for r in write_roots]
     try:
-        # CLIO's private data is denied to reads too, as the file tools refuse it.
-        keep = fence_private_keep(profile) if mechanism == MECHANISM_CODEX else ()
         if mechanism == MECHANISM_CODEX and office and sys.platform == "darwin":
             # #2139: AppKit LibreOffice needs two mach services Codex cannot grant.
             from clio_agent.runtime import sandbox_office_seatbelt  # noqa: PLC0415
 
             return sandbox_office_seatbelt.office_seatbelt_prefix(
-                roots, command, args, pipe_dir=office_pipe_dir, private_keep=keep
+                roots, command, args, pipe_dir=office_pipe_dir
             )
         if mechanism == MECHANISM_CODEX:
             from clio_agent.runtime import sandbox_codex  # noqa: PLC0415
 
+            reads = read_rules.fence_read_spec(profile, roots, command, [*args, *requested])
             binary = str(state.details.get("codex_binary") or sandbox_codex.CODEX_BINARY_NAME)
             return sandbox_codex.compose_codex_spawn(
                 roots,
@@ -588,7 +588,7 @@ def _compose_fence_prefix(
                 version=str(state.details.get("codex_version", "")),
                 cwd=cwd,
                 windows_sandbox=str(state.details.get("codex", {}).get("implementation", "")),
-                private_keep=keep,
+                read_spec=reads,
             )
         if mechanism == MECHANISM_LANDLOCK:
             from clio_agent.runtime import landlock_exec, sandbox_landlock  # noqa: PLC0415
@@ -651,6 +651,7 @@ def wrap_confined(
         )
 
     cmd: str = command
+    requested = [command, *args]  # the read rules see it before helpers fold it into one string
     from clio_agent.runtime.storage_access import require_storage_fence  # noqa: PLC0415
 
     try:
@@ -731,6 +732,7 @@ def wrap_confined(
                 cwd=cwd,
                 office=office,
                 office_pipe_dir=office_pipe_dir,
+                requested=requested,
             )
         except BaseException:
             if office_pipe_dir is not None:
@@ -756,11 +758,10 @@ def wrap_confined(
             # B4: the per-child egress channel id (empty on the floor) — so a caller can close it.
             "net_child_id": net_child_id,
             "office_seatbelt": office_seatbelt,
-            # Codex denies reads of CLIO's private data; Landlock and the floor fence writes.
-            "private_data_read": (
-                "enforced"
-                if resolved_state.active and resolved_state.mechanism == MECHANISM_CODEX
-                else REASON_PRIVATE_READ_UNENFORCED
+            # Codex applies the read rules, Office Seatbelt only its blocks (others typed).
+            **read_rules.fence_detail(
+                blocks=resolved_state.active and resolved_state.mechanism == MECHANISM_CODEX,
+                scopes=not office_seatbelt,
             ),
         },
     )

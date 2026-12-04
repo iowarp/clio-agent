@@ -160,8 +160,15 @@ def mark_real_server(app: "FastAPI") -> None:
     from clio_agent.gact.runtime.default_network_rules import (  # noqa: PLC0415
         seed_default_network_rules,
     )
+    from clio_agent.gact.runtime.default_read_rules import seed_default_read_rules  # noqa: PLC0415
 
     seed_default_network_rules(app)  # the served product's shipped rules; test apps get none
+    seed_default_read_rules(app)
+    from clio_agent.gact.mcp_user_configuration import (  # noqa: PLC0415
+        move_user_mcp_secrets_out,
+    )
+
+    move_user_mcp_secrets_out()  # secrets live under the read rule's blocked store
 
 
 async def close_request_owners(app: "FastAPI") -> None:

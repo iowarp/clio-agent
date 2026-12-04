@@ -403,8 +403,27 @@ class FileAccessPolicy:
                 next_action="Provide an existing file inside an allowed root.",
             ) from exc
 
-        # Reads go anywhere but CLIO's private data (checked above); the OS fence draws
-        # the same line for shell commands, so a tool and a command get one answer.
+        # The person's read rules (runtime.read_rules) decide, as the OS fence does for a
+        # shell command, so a tool and a command get one answer. Blocked paths were
+        # refused above; a path no rule allows asks for its folder.
+        from clio_agent.runtime import read_rules  # noqa: PLC0415 - avoid import cycle
+
+        decision = read_rules.read_decision(resolved, (*self.allowed_roots, *self.write_roots))
+        if decision.action == read_rules.ACTION_ASK and not self.allows_source_read(resolved):
+            raise self._error(
+                code="outside_allowed_roots",
+                message=(
+                    f"Path is outside the folders this conversation may read: {resolved}. "
+                    "Reading anywhere is turned off in the read rules."
+                ),
+                field=field,
+                path=str(resolved),
+                next_action="Ask the person for read access to the folder.",
+                details={
+                    "allowed_roots": [str(root) for root in self.allowed_roots],
+                    "access": "read",
+                },
+            )
         return resolved
 
     def allows_source_read(self, path: Path) -> bool:
@@ -491,24 +510,23 @@ class FileAccessPolicy:
         )
 
     def _check_connected_storage(self, path: Path, *, field: str, write: bool = False) -> None:
-        from clio_agent.runtime.private_data import PrivateDataError  # noqa: PLC0415
+        from clio_agent.runtime.read_rules import ReadBlockedError  # noqa: PLC0415
         from clio_agent.runtime.storage_access import check_storage_access  # noqa: PLC0415
 
         try:
-            check_storage_access(
-                path, write=write, private_keep=(*self.allowed_roots, *self.write_roots)
-            )
-        except PrivateDataError as exc:
+            check_storage_access(path, write=write)
+        except ReadBlockedError as exc:
             raise self._error(
                 code=exc.reason,
                 message=str(exc),
                 field=field,
                 path=str(path),
                 next_action=(
-                    "Do not read or change CLIO's own settings, sign-in data, traces or other "
-                    "conversations' files; the person cannot grant them. Work from the "
-                    "workspace, or ask the person for what you need."
+                    "This path is blocked by the person's read rules (stored sign-in "
+                    "tokens and API keys by default); no folder grant opens it. Work "
+                    "without it, or ask the person for what you need."
                 ),
+                details={"rule": exc.rule.pattern, "rule_reason": exc.rule.reason},
             ) from exc
         except PermissionError as exc:
             raise self._error(

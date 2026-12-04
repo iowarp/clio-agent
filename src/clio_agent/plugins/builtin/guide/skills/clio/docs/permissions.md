@@ -142,14 +142,26 @@ hashing and version tracking; allowing a folder does not bulk-index its contents
 
 ### Requests for another folder
 
-Tools read anywhere on the computer, with one exception: CLIO's own private data.
-That is its settings (`config.yaml`, `mcp.yaml`), its sign-in data, its traces and
-session records, and other conversations' workspaces and scratch folders. A shell
-command, a tool server and the file tools all get the same answer there: the read is
-refused with `clio_private_data`, and it is not something you can approve per call.
-What tools run from stays readable: CLIO's cache (tool environments, the ParaView
-client), its plugins and installed services, and the conversation's own workspace,
-scratch and approved folders.
+What tools may read is set by two rules in **Settings > Permissions**, which you can
+edit or remove like any other rule:
+
+- **Allow: read anywhere** (on by default). Tools read anywhere on the computer
+  without asking.
+- **Block: read stored secrets**. Sign-in tokens and API keys are never read. A
+  Block rule wins over an Allow rule.
+
+A shell command, a tool server and the file tools all follow the same rules. A
+blocked read fails with `read_blocked` and is not something you can approve per
+call. Your settings, histories and other conversations are ordinary data that tools
+can read. Secrets are kept apart from them in CLIO's secret store, so a key you put
+in `mcp.yaml` is moved there and the file keeps a `${secret.<name>}` reference.
+
+If you turn **read anywhere** off, tools read only the permitted folders and what
+they run from: CLIO's cache (tool environments, the ParaView client), its plugins
+and installed services, and for a shell command its own program, the folders on
+`PATH` and the system's own files. A read elsewhere asks you for the folder, with
+CLIO's reason, the same as a write. After you allow it, the agent runs the call
+again.
 
 When a built-in file tool needs to write an unpermitted path, CLIO asks before
 running it.
@@ -162,8 +174,8 @@ Workspaces with the same primary folder share that boundary.
 
 For shell commands, the agent declares `access_paths` and `access_reason` before
 execution for what the command writes, moves or deletes outside the permitted
-folders. A move includes both source and destination. Reads need no declaration.
-When an undeclared write
+folders. A move includes both source and destination. Reads need no declaration
+while **read anywhere** is on. When an undeclared write (or, with it off, a read)
 hits the OS fence, the failed call's result says so: it names the folder that was
 refused and tells the agent to run the command again with that folder in
 `access_paths` and a reason, which brings you the same approval request. Nothing is
@@ -172,16 +184,16 @@ partly run. A Python script (`run_code`) refused the same way is told to make th
 write through a shell command with `access_paths`, and a tool server's refusal gets
 the same advice, worded as a likely cause. A command that needs administrator
 rights, such as an installer, cannot be approved from CLIO: the agent tells you the
-exact file to run yourself. Folder approval cannot override CLIO's private data,
+exact file to run yourself. Folder approval cannot override a Block read rule,
 connected-source credential protection, read-only source storage, or disabled symlinks.
 
 Remove a folder in the editor and save to withdraw that additional grant. This
 does not delete files or remove access supplied by another rule. Already-running
 tool processes keep their sandbox until they finish and restart; new processes
-use the updated boundary. The OS sandbox controls writes and keeps CLIO's private
-data unreadable, the same as the file tools. On Linux hosts that fall back to
-Landlock, the sandbox controls writes only, and the process records that its reads
-of private data are not enforced. A permitted folder is not a read-only source
+use the updated boundary. The OS sandbox controls writes and applies the read
+rules, the same as the file tools. On Linux hosts that fall back to Landlock, the
+sandbox controls writes only, and the process records that the read rules are not
+enforced (`read_rule_unenforced`). A permitted folder is not a read-only source
 connection.
 
 Workspaces using the same primary folder share its file-tool boundary. Removing

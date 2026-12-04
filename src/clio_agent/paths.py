@@ -173,6 +173,38 @@ def user_config_dir_for(home: Path, env: Mapping[str, str]) -> Path:
     return _root("config", home=home, env=env)
 
 
+def secret_store_dir() -> Path:
+    """Return the folder every stored sign-in token and API key lives in (``storage-auth``).
+
+    One folder, so one read rule (``read-stored-secrets``) keeps every secret from tools.
+    """
+    return user_config_dir() / "storage-auth"
+
+
+def secret_file(name: str) -> Path:
+    """Return the secret file ``name`` in :func:`secret_store_dir`, moving it there in place
+    from the config root, where releases before the read rules kept it."""
+    target = secret_store_dir() / name
+    legacy = user_config_dir() / name
+    if not target.exists() and legacy.is_file():
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if os.name != "nt":
+                target.parent.chmod(0o700)
+            os.replace(legacy, target)
+        except OSError as exc:
+            # Another process moved it first, or the folder is unwritable. Keep using the
+            # legacy file rather than reading a missing one, and say why.
+            if not target.exists() and legacy.is_file():
+                import logging  # noqa: PLC0415
+
+                logging.getLogger(__name__).warning(
+                    "reason=secret_file_not_moved name=%s error=%s", name, type(exc).__name__
+                )
+                return legacy
+    return target
+
+
 def user_data_dir(env: Mapping[str, str] | None = None) -> Path:
     """Return the durable Agent data root."""
     return _root("data", env=env)

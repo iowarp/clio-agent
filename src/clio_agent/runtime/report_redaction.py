@@ -176,13 +176,15 @@ def stored_secrets(config_dir: Path) -> set[str]:
     """Secrets saved in CLIO's credential stores and ``config.yaml`` under ``config_dir``."""
 
     found: set[str] = set()
-    for name in ("provider_api_keys.json", "mcp_oauth_tokens.json", "codex_credentials.json"):
-        path = config_dir / name
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue  # Absent or unreadable: nothing of it can reach the report either.
-        found.update(_walk_secret_values(data))
+    names = ("provider_api_keys.json", "mcp_oauth_tokens.json", "codex_credential.json")
+    # The secret store (``storage-auth``), and the config root where older releases kept them.
+    for folder in (config_dir / "storage-auth", config_dir):
+        for name in names:
+            try:
+                data = json.loads((folder / name).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue  # Absent or unreadable: nothing of it can reach the report either.
+            found.update(_walk_secret_values(data))
     config = config_dir / "config.yaml"
     try:
         loaded = yaml.safe_load(config.read_text(encoding="utf-8"))

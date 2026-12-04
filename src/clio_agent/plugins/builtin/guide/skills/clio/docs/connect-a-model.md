@@ -140,7 +140,7 @@ You can also set the provider in `config.yaml` with the keys `lm.provider`, `lm.
 
 ## How API keys are stored
 
-When you save a key in the app, CLIO writes it to `provider_api_keys.json` in your user configuration folder, readable only by you. For each provider, CLIO looks for a key in this order:
+When you save a key in the app, CLIO writes it to `provider_api_keys.json` in its secret store (`storage-auth` in your user configuration folder), readable only by you and blocked to every tool. For each provider, CLIO looks for a key in this order:
 
 1. The key saved in the app.
 2. The provider's own environment variable, such as `OPENAI_API_KEY`.

@@ -38,7 +38,7 @@ _lock = threading.Lock()
 
 
 def _default_path() -> Path:
-    return paths.user_config_dir() / _FILE_BASENAME
+    return paths.secret_file(_FILE_BASENAME)
 
 
 class DurableFileTokenStorage:
@@ -49,7 +49,7 @@ class DurableFileTokenStorage:
             scoped to -- never shared across a different ``server_url`` (H8:
             credentials never reused across authorization servers).
         path: Override for the backing JSON file (tests only; defaults to
-            ``paths.user_config_dir() / "mcp_oauth_tokens.json"``).
+            ``paths.secret_store_dir() / "mcp_oauth_tokens.json"``).
         connection_id: Saved connection name; isolates separate accounts at the same URL.
     """
 

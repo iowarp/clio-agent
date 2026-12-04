@@ -226,8 +226,8 @@ def _resolve_cwd(cwd: str | None) -> Path:
     # out-of-root write is DENIED (EROFS/EACCES) and minted as a ``policy_violation``; on the
     # floor it succeeds and is recorded as a ``gap``. This check remains the advisory twin.
     policy = FileAccessPolicy.from_env()
-    # A command may start anywhere but CLIO's private data: the fence lets it read
-    # anywhere else, as the file tools do. Writes stay fenced to the permitted folders.
+    # A command may start wherever the read rules let it read (a blocked path is refused
+    # typed, as by the file tools). Writes stay fenced to the permitted folders.
     policy._check_connected_storage(resolved, field="cwd")
     if not policy.allow_symlinks:
         from clio_agent.tools.file_policy import _has_symlink
@@ -468,7 +468,7 @@ async def bash(
     access_paths: Annotated[
         list[str] | None,
         Field(
-            description="Files or folders outside the permitted folders this command writes, moves or deletes (for a move, both source and destination); CLIO asks the person to approve them before it runs. Reads need none: commands read anywhere except CLIO's own private data, which no tool can read."
+            description="Files or folders outside the permitted folders this command writes, moves or deletes (for a move, both source and destination); CLIO asks the person to approve them before it runs. With reading anywhere turned off, also name the files or folders it reads there. Stored sign-in tokens and API keys are never readable."
         ),
     ] = None,
     access_reason: Annotated[

@@ -244,6 +244,12 @@ def register_permissions_routes(app: FastAPI, deps: "GactDeps") -> None:
         # highest), so the stored order is the resolver's highest-wins band order and reload is a
         # no-op. Explicit priorities the client sent are preserved verbatim.
         migrate_priorities(clean)
+        before = list(app.state.permission_policies)
         app.state.permission_policies = clean
         _flush_permission_policies(app)
+        from clio_agent.gact.runtime.default_read_rules import (  # noqa: PLC0415
+            restart_fleets_on_read_change,
+        )
+
+        restart_fleets_on_read_change(app, before, clean)
         return {"policies": clean}
