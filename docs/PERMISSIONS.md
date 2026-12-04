@@ -586,6 +586,17 @@ is decided by the same egress gate as a TCP connection (workspace host policies,
 mode, the person's `network_egress` approval; a private, link-local or loopback address
 always needs consent) and recorded once as `net.egress` with `transport: "udp"` and the
 address it resolved to. Only datagrams from addresses the tunnel has sent to come back.
+A destination is decided apart from the others: while it waits for the person, its newest
+few datagrams are held for it alone (older ones are dropped, as UDP allows) and every
+other destination keeps flowing, so a hole punch's public candidate and its reply are not
+stuck behind a consent question about a peer's private address. A grant sends the held
+datagrams in order; a refusal drops them. The destinations of one association that wait
+at the same time reach the person as ONE ask (`gact/runtime/egress_group.py`): the first
+opens it, later ones are added to its list while it is open, and the answer covers each
+listed destination (an "Allow for this workspace" answer adds a host rule for each). A
+destination that arrives after the answer is asked about anew. Nothing is decided by
+address class; each destination still needs the person unless a rule or held answer
+already covers it.
 Every fenced child gets `CLIO_UDP_EGRESS` (the tunnel's authority) and
 `CLIO_UDP_HELPER` (the path of `runtime/net_udp_client.py`), and starts behind its own
 SOCKS5 endpoint: the fenced launch (`sandbox_net.wrap_udp_proxy`, on every OS) runs the

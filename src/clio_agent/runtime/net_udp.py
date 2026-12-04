@@ -16,14 +16,24 @@ destination is decided by the same egress gate as a TCP ``CONNECT`` (host polici
 the person's approval; a private, link-local or loopback address always needs consent) and
 recorded once as ``net.egress`` with ``transport="udp"``. Only datagrams from an address the
 tunnel has sent to are delivered back, so the socket answers nobody the child did not reach.
+
+A destination is decided on its own thread, so one awaiting the person never holds up the
+others: a hole punch sends to private candidates and a public one at once, and the public one
+must leave (and its reply come back) while the person is asked about the rest. Until its
+decision a destination keeps its newest few datagrams and drops older ones (UDP is lossy); once
+allowed they are sent, once refused they are dropped. The tunnel's destinations waiting at the
+same time share one ask (``EgressRecord.group``, see ``gact.runtime.egress_group``).
 """
 
 from __future__ import annotations
 
+import collections
 import ipaddress
 import logging
 import socket
 import threading
+import uuid
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Optional
 
 from clio_agent.runtime.net_targets import _address_network
@@ -48,6 +58,11 @@ _MAX_DESTINATIONS = 4096
 #: one peer is gated per port but recorded up to this count, then logged once.
 _MAX_RECORDS = 64
 _MAX_DATAGRAM = 65535
+#: Datagrams one destination keeps while its decision is pending (the newest; older ones drop).
+_MAX_HELD = 4
+#: Destinations one tunnel may have awaiting a decision at once; beyond it a new destination's
+#: datagram is dropped (typed log) and the destination is decided when it is sent to again.
+_MAX_DECIDING = 256
 
 
 def is_udp_association(target: tuple[str, int]) -> bool:
@@ -136,33 +151,47 @@ class _Association:
         self._pinned = False
         self._inbound_thread: Optional[threading.Thread] = None
         self._child_id = child_id
+        #: Names this tunnel to the gate, so its destinations awaiting the person share one ask.
+        self._group = f"udp_{uuid.uuid4().hex[:12]}"
+        #: Guards the socket, the decisions and the held datagrams; never held across the gate.
+        self._lock = threading.Lock()
+        self._closed = False
         #: ``(host, port)`` → the sockaddr to send to, or ``None`` when refused/unresolvable.
         self._destinations: dict[tuple[str, int], Optional[tuple]] = {}
+        #: ``(host, port)`` awaiting a decision → its newest datagrams.
+        self._held: dict[tuple[str, int], collections.deque[bytes]] = {}
         self._peers: set[str] = set()
         self._peers_lock = threading.Lock()
         self._recorded = 0
         self.sent = 0
         self.received = 0
         self.unsolicited = 0
+        self.dropped_undecided = 0
 
     def run(self) -> None:
-        logger.info("net udp association opened child=%s", self._child_id)
+        logger.info("net udp association opened child=%s group=%s", self._child_id, self._group)
         try:
             self._outbound()
         finally:
-            if self._sock is not None:
+            with self._lock:
+                self._closed = True
+                sock = self._sock
+                self._held.clear()
+            if sock is not None:
                 try:
-                    self._sock.close()
+                    sock.close()
                 except OSError:
                     pass
             if self._inbound_thread is not None:
                 self._inbound_thread.join(timeout=1.0)
             logger.info(
-                "net udp association closed child=%s sent=%d received=%d dropped_unsolicited=%d",
+                "net udp association closed child=%s sent=%d received=%d dropped_unsolicited=%d "
+                "dropped_undecided=%d",
                 self._child_id,
                 self.sent,
                 self.received,
                 self.unsolicited,
+                self.dropped_undecided,
             )
 
     def _open(self, sockaddr: tuple) -> Optional[socket.socket]:
@@ -218,53 +247,114 @@ class _Association:
             except ValueError as exc:
                 logger.debug("net udp datagram dropped reason=udp_bad_datagram error=%s", exc)
                 continue
-            sockaddr = self._decide(host, port)
-            if sockaddr is None:
-                continue
-            sock = self._sock or self._open(sockaddr)
-            if sock is None:
-                return
-            target = self._target(sock, sockaddr)
-            if target is None:
-                continue
-            try:
-                sock.sendto(payload, target)
-                self.sent += 1
-            except OSError as exc:
-                logger.debug(
-                    "net udp send failed reason=udp_send_failed host=%s port=%d error=%r",
-                    host,
-                    port,
-                    exc,
-                )
+            key = (host.lower(), port)
+            with self._lock:
+                if key not in self._destinations:
+                    self._hold(key, host, port, payload)
+                    continue
+                sockaddr, sock = self._destinations[key], self._sock
+            if sockaddr is not None and sock is not None:
+                self._send(sock, sockaddr, payload, host, port)
 
-    def _decide(self, host: str, port: int) -> Optional[tuple]:
-        """The address to send ``host:port``'s datagrams to, deciding a new one once."""
-        key = (host.lower(), port)
-        if key in self._destinations:
-            return self._destinations[key]
-        if len(self._destinations) >= _MAX_DESTINATIONS:
+    def _send(
+        self, sock: socket.socket, sockaddr: tuple, payload: bytes, host: str, port: int
+    ) -> None:
+        target = self._target(sock, sockaddr)
+        if target is None:
+            return
+        try:
+            sock.sendto(payload, target)
+            self.sent += 1
+        except OSError as exc:
+            logger.debug(
+                "net udp send failed reason=udp_send_failed host=%s port=%d error=%r",
+                host,
+                port,
+                exc,
+            )
+
+    def _hold(self, key: tuple[str, int], host: str, port: int, payload: bytes) -> None:
+        """Keep a datagram for a destination not decided yet, starting its decision once
+        (called under :attr:`_lock`; the decision runs on its own thread)."""
+        held = self._held.get(key)
+        if held is not None:
+            if len(held) == _MAX_HELD:
+                self.dropped_undecided += 1
+            held.append(payload)
+            return
+        reason = ""
+        if len(self._destinations) + len(self._held) >= _MAX_DESTINATIONS:
+            reason = "udp_destination_cap"
+        elif len(self._held) >= _MAX_DECIDING:
+            reason = "udp_deciding_cap"
+        if reason:
+            self.dropped_undecided += 1
             logger.warning(
-                "net udp destination dropped reason=udp_destination_cap child=%s host=%s port=%d",
+                "net udp destination dropped reason=%s child=%s host=%s port=%d",
+                reason,
                 self._child_id,
                 host,
                 port,
             )
-            return None
-        sockaddr = self._resolve(host, port)
-        decided: Optional[tuple] = None
-        if sockaddr is not None:
-            ip = _plain_ip(str(sockaddr[0]))
-            network = _address_network(ip)
-            if self._chokepoint._gate_allows(
-                self._child_id, host, port, TRANSPORT_UDP, network=network
-            ):
-                decided = sockaddr
-                with self._peers_lock:
-                    self._peers.add(ip)
-                self._record(host, port, ip, network)
-        self._destinations[key] = decided
-        return decided
+            return
+        self._held[key] = collections.deque([payload], maxlen=_MAX_HELD)
+        threading.Thread(
+            target=self._decide, args=(key, host, port), name="clio-net-udp-gate", daemon=True
+        ).start()
+
+    def _decide(self, key: tuple[str, int], host: str, port: int) -> None:
+        """Decide one new destination (may wait for the person), then send what it kept."""
+        sockaddr: Optional[tuple] = None
+        allowed = sent = False
+        ip = network = ""
+        try:
+            sockaddr = self._resolve(host, port)
+            if sockaddr is not None:
+                ip = _plain_ip(str(sockaddr[0]))
+                network = _address_network(ip)
+                allowed = self._chokepoint._gate_allows(
+                    self._child_id, host, port, TRANSPORT_UDP, network=network, group=self._group
+                )
+        finally:
+            # A gate that raised leaves the destination refused (the error itself propagates).
+            with self._lock:
+                held = self._held.pop(key, None) or ()
+                if not self._closed:
+                    sent = self._settle(key, sockaddr if allowed else None, held, ip, host, port)
+        if sent:
+            self._record(host, port, ip, network)
+
+    def _settle(
+        self,
+        key: tuple[str, int],
+        sockaddr: Optional[tuple],
+        held: Iterable[bytes],
+        ip: str,
+        host: str,
+        port: int,
+    ) -> bool:
+        """Store a decision and send the datagrams kept for it, before any later one (called
+        under :attr:`_lock`, which :meth:`_outbound` takes before sending). ``True`` = allowed."""
+        held = list(held)
+        sock = self._sock
+        if sockaddr is not None and sock is None:
+            sock = self._open(sockaddr)
+            if sock is None:
+                self._destinations[key] = None
+                try:
+                    self._client.shutdown(socket.SHUT_RDWR)  # ends the tunnel (bind failed)
+                except OSError:
+                    pass
+                return False
+        self._destinations[key] = sockaddr
+        if sockaddr is None or sock is None:
+            self.dropped_undecided += len(held)
+            return False
+        with self._peers_lock:
+            self._peers.add(ip)
+        for payload in held:
+            self._send(sock, sockaddr, payload, host, port)
+        return True
 
     def _resolve(self, host: str, port: int) -> Optional[tuple]:
         """The first address of ``host`` the tunnel's socket can send to (``None`` when none);

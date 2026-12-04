@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.runtime.default_network_rules import SEEDED_KEY, read_seeded
+from clio_agent.gact.runtime.egress_group import listed_hosts
 from clio_agent.gact.runtime.grant_resolver import (
     _VALID_KINDS as VALID_KINDS,  # kind enumeration owner (B4 #1057 — validate at the boundary)
 )
@@ -398,6 +399,9 @@ def _append_permission_policy_from_resolution(
         policy["host_pattern"] = host
         policy["kind"] = KIND_DOMAIN
         policy.pop("tool_name_pattern", None)
+        # A UDP association's ask (egress_group) covers each destination host it listed.
+        for other in listed_hosts(args)[1:]:
+            _appended(app, {**policy, "host_pattern": other})
         return _appended(app, policy)
     if str(row.get("kind") or "") == BROWSER_HOST_REQUEST_KIND:
         host = _permission_host_from_args(args)

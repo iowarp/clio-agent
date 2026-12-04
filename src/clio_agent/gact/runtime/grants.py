@@ -597,12 +597,13 @@ def _prompt_egress(
     A "Deny" answer holds for that host for the rest of its turn, "Allow once" for that host and
     port for the rest of its turn, and "Allow for this session" for the session
     (:mod:`egress_holds`): a client that opens many connections (ssh retries, a scheduler's
-    submit and status commands) is asked once.
+    submit and status commands) is asked once. A UDP association's destinations (``rec.group``)
+    that wait together share one ask instead, listing each (:mod:`egress_group`).
     """
-    from clio_agent.gact.runtime import egress_holds  # noqa: PLC0415
+    from clio_agent.gact.runtime import egress_group, egress_holds  # noqa: PLC0415
 
     host = (rec.host or "").strip().lower()
-    key = (workspace_id, host)
+    key = egress_group.prompt_key(workspace_id, host, rec)
     port = int(rec.port or 0)
     if egress_holds.denied_this_turn(app, workspace_id, host, write):
         return _record_egress_denied(app, workspace_id, host, reason=REASON_EGRESS_DENIED_THIS_TURN)
@@ -611,7 +612,7 @@ def _prompt_egress(
         return "allow"
     with _PENDING_EGRESS_LOCK:
         prompt = _PENDING_EGRESS.get(key)
-        is_creator = prompt is None
+        is_creator = not egress_group.reusable(prompt, rec)
         if is_creator:
             if len(_PENDING_EGRESS) >= _MAX_CONCURRENT_EGRESS_PROMPTS:
                 return _record_egress_denied(
@@ -661,6 +662,9 @@ def _prompt_egress(
             _PENDING_EGRESS[key] = prompt
         # Non-creator path took an existing (non-None) entry; creator path just built one.
         assert prompt is not None
+        joined = egress_group.join(prompt["row"], rec, host) if rec.group else ""
+        if joined == egress_group.FULL:
+            return _record_egress_denied(app, workspace_id, host, reason=REASON_EGRESS_PROMPT_CAP)
         prompt["waiters"] += 1
     row = prompt["row"]
     evt = prompt["event"]
@@ -681,31 +685,23 @@ def _prompt_egress(
                 app, workspace_id, host, reason=REASON_EGRESS_PROMPT_UNWRITABLE
             )
         _emit_egress_requested(app, str(row.get("session_id") or ""), row)
+    elif joined == egress_group.ADDED:  # the open ask now lists this destination too
+        publish_permission(
+            app, "permission.requested", owner_session_id=row["session_id"], payload=row
+        )
     with track(True, session_id=str(row.get("session_id") or "") or None):
         resolved = evt.wait(timeout=_EGRESS_GATE_TIMEOUT_S)
     with _PENDING_EGRESS_LOCK:
         prompt["waiters"] -= 1
-        if prompt["waiters"] <= 0:
+        if prompt["waiters"] <= 0 and _PENDING_EGRESS.get(key) is prompt:
             _PENDING_EGRESS.pop(key, None)
     if not resolved:
         row["status"] = "timeout"
         return _record_egress_denied(app, workspace_id, host, reason=REASON_EGRESS_TIMEOUT)
-    action = str(row.get("action") or "deny")
-    session_id = str(row.get("session_id") or "")
-    if allows(action):
-        if is_creator and action in {"allow", "allow_session"}:
-            egress_holds.hold_allow(
-                app,
-                workspace_id,
-                host,
-                port,
-                write,
-                session_id,
-                for_session=action == "allow_session",
-            )
-        return "allow"
     if is_creator:
-        egress_holds.hold_denial(app, workspace_id, host, write, session_id)
+        egress_group.hold_answer(app, workspace_id, row, host, port, write)
+    if allows(str(row.get("action") or "deny")):
+        return "allow"
     return EgressDenial(REASON_EGRESS_PERSON_DENIED)  # the answer itself is already recorded
 
 
