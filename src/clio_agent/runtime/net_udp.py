@@ -36,6 +36,7 @@ import uuid
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Optional
 
+from clio_agent.runtime import egress_origin
 from clio_agent.runtime.net_targets import _address_network
 from clio_agent.runtime.net_udp_client import (
     UDP_HOST,
@@ -170,9 +171,12 @@ class _Association:
 
     def run(self) -> None:
         logger.info("net udp association opened child=%s group=%s", self._child_id, self._group)
+        # The calls using the channel now opened this flow: its asks go to their conversation.
+        egress_origin.flow_opened(self._group, self._child_id)
         try:
             self._outbound()
         finally:
+            egress_origin.flow_closed(self._group)
             with self._lock:
                 self._closed = True
                 sock = self._sock

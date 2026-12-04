@@ -5,7 +5,9 @@ Top-level navigation is gated per host (:mod:`.host_gate`). When the workspace t
 a profile's browser runs deny-mode egress, Chromium is launched with a per-child channel of
 :mod:`clio_agent.runtime.net_chokepoint` as its proxy, so subresources meet the same
 chokepoint and the same egress records. The channel is attributed to that workspace; a
-profile later shared by a session of another workspace keeps it (BR24). Outside deny mode
+profile later shared by a session of another workspace keeps it (BR24). Each launch and
+each agent call records the conversation driving the browser, so its asks reach that
+conversation (:func:`drives`). Outside deny mode
 subresources load as in any browser.
 """
 
@@ -16,7 +18,7 @@ from typing import Any
 
 from clio_agent.runtime import trace
 
-__all__ = ["close_channel", "proxy_for"]
+__all__ = ["close_channel", "drives", "proxy_for"]
 
 
 def _workspace(app: Any, session_id: str) -> tuple[str, str]:
@@ -55,8 +57,31 @@ def proxy_for(app: Any, session_id: str) -> tuple[dict[str, str] | None, str]:
             "this workspace runs deny-mode egress and CLIO could not open a proxy channel",
         )
     trace.event("BROWSER", "browser egress through chokepoint channel=%s port=%s", channel, port)
+    from clio_agent.tools.caller_scope import active_caller  # noqa: PLC0415
+
+    caller = active_caller()
+    drives(app, channel, session_id, caller if caller[0] == session_id else ("", ""))
     # Chromium bypasses the proxy for loopback unless told not to.
     return {"server": f"http://127.0.0.1:{port}", "bypass": "<-loopback>"}, channel
+
+
+def drives(app: Any, channel: str, session_id: str, caller: tuple[str, str] = ("", "")) -> None:
+    """Record that ``session_id`` drives the browser on ``channel`` now.
+
+    The profile's pages serve several conversations, so its egress outside any call is
+    attributed to the conversation that drove the browser last; ``caller`` is the calling
+    ``(session, root)`` when known (:mod:`clio_agent.runtime.egress_origin`).
+    """
+    if not channel:
+        return
+    from clio_agent.runtime import egress_origin  # noqa: PLC0415
+
+    session, root = caller if caller[0] else (session_id, "")
+    if session and not root:
+        from clio_agent.gact.runtime.tool_session import _tree_root  # noqa: PLC0415
+
+        root = _tree_root(app, session)
+    egress_origin.opened(channel, session, root)
 
 
 def close_channel(channel: str) -> None:

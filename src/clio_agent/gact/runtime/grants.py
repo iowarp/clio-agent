@@ -606,10 +606,10 @@ def _prompt_egress(
     from clio_agent.gact.runtime import egress_group, egress_holds  # noqa: PLC0415
 
     host = (rec.host or "").strip().lower()
-    key = egress_group.prompt_key(workspace_id, host, rec)
     port = int(rec.port or 0)
-    # The ask, and its records, go to the conversation that launched the program.
-    attributed, attribution = ask_session(app, workspace_id, rec.child_id)
+    # The ask, and its records, go to the conversation whose call caused the egress.
+    attributed, attribution = ask_session(app, workspace_id, rec.child_id, rec.group)
+    key = egress_group.prompt_key(workspace_id, host, rec, attributed)
     deny = partial(_record_egress_denied, app, workspace_id, host, session_id=attributed)
     if egress_holds.denied_this_turn(app, workspace_id, host, write):
         return deny(reason=REASON_EGRESS_DENIED_THIS_TURN)
