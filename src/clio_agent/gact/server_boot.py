@@ -125,6 +125,29 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
     return task
 
 
+def start_browser_prepare(app: FastAPI) -> asyncio.Task:
+    """Fetch the managed Chromium when this server starts without it, as a timed step.
+
+    The step's outcome is ``ok`` or its typed reason (``GET /v1/health``'s boot block shows
+    it running while the download runs). It is not part of readiness, and the download's
+    own daemon thread never holds a stop (``gact/browser/install.py``).
+    """
+    from clio_agent.gact import boot_timing  # noqa: PLC0415
+    from clio_agent.gact.browser import install  # noqa: PLC0415
+
+    def judge(outcome: dict[str, Any]) -> str:
+        return "ok" if outcome["status"] == "ready" else str(outcome["reason"])
+
+    task = asyncio.create_task(
+        boot_timing.timed(
+            app, "browser_runtime", asyncio.wrap_future(install.prepare_at_start()), judge
+        ),
+        name="clio-browser-prepare",
+    )
+    app.state.browser_prepare_task = task
+    return task
+
+
 def start_provider_catalog(app: FastAPI) -> asyncio.Task | None:
     """Refresh provider discovery off the request path when enabled for this server."""
     if not getattr(app.state, "refresh_provider_catalog_on_startup", False):

@@ -744,6 +744,8 @@ def allow_pytest_tmp_path(request, tmp_path, monkeypatch):
     # hermetic fixture, never the real marketplace or its network URL.
     monkeypatch.setenv("CLIO_DEFAULT_MARKETPLACE", str(_TEST_MARKETPLACE))
     monkeypatch.delenv("CLIO_PLUGIN_STORE", raising=False)
+    # A test server never fetches Chromium when it starts (server_boot.start_browser_prepare).
+    monkeypatch.setenv("CLIO_BROWSER_PREPARE_AT_START", "0")
     # Codex direct also signs in from the local Codex CLI login ($CODEX_HOME/auth.json):
     # a unit test must never see the developer's real login, so each gets an empty home.
     # A ``live`` test is the exception: it exists to call the real provider with the
