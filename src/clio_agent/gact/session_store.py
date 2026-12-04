@@ -347,7 +347,9 @@ def _delete_session_messages(app: "FastAPI", session_id: str) -> None:
     """Remove one session's message ledger from clio-core, memory and disk.
 
     clio-core goes FIRST (#737 S5: the canonical atom lane and its op lane; ARC memory
-    is untouched, ``gact_visible_transcript_only``). When it cannot finish, the typed
+    is untouched here, ``gact_visible_transcript_only``, as ``/clear`` keeps the
+    session; deleting the session then erases its ARC records too,
+    :mod:`clio_agent.gact.session_erase`). When it cannot finish, the typed
     :class:`~clio_agent.gact.transcript_file.TranscriptEraseError` propagates before
     anything else is removed: the caller keeps the session and a retry finishes the
     erase -- the transcript is never left behind in clio-core silently.
@@ -386,8 +388,9 @@ def _release_session_arc(app: "FastAPI", session_id: str) -> None:
     """Release a closed session's hot footprint from ARC (best-effort).
 
     Persistence is write-through, so this only drops the in-memory cache/index
-    copies; it never deletes durable records. Keeps an idle server from pinning
-    every closed session's objects in the never-evicted hot path.
+    copies; it never deletes durable records (a deleted session's are erased before
+    its record goes, :mod:`clio_agent.gact.session_erase`). Keeps an idle server from
+    pinning every closed session's objects in the never-evicted hot path.
     """
 
     arc = getattr(app.state, "arc", None)

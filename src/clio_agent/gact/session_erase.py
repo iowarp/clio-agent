@@ -7,8 +7,10 @@ index rows, artifact lineage steps and its plan file. A later conversation's his
 search, file search or agent could still find them. :func:`erase_session_stores` removes
 each, in an order that reads what it needs before what it reads is erased.
 
-A store that refuses is reported (``session_erase_failed`` with its reason in the
-stream audit and the log) and the others are still erased; the deletion is not undone.
+It runs before the conversation's record is deleted, clio-core stores first. A store
+that refuses stops the erase with the typed :class:`SessionEraseError` (served as a 503
+with ``recoverable: true``): the conversation is kept, its events are persisted again,
+and repeating the delete finishes the erase (every step is idempotent).
 """
 
 from __future__ import annotations
@@ -20,7 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent import paths
 from clio_agent.arc.batch_put import PutRecord
-from clio_agent.arc.session_erase import erase_arc_session
+from clio_agent.arc.session_erase import erase_arc_session, keep_arc_session
+from clio_agent.errors import ClioError
 from clio_agent.gact import recall_index as recall
 from clio_agent.gact.plan_mode import recorded_plan_file
 from clio_agent.gact.task_index_records import (
@@ -32,6 +35,7 @@ from clio_agent.gact.task_index_records import (
     session_row,
     task_open_row,
 )
+from clio_agent.gact.transcript_file import TranscriptEraseError
 from clio_agent.runtime.stream_audit import stream_audit
 
 if TYPE_CHECKING:
@@ -39,9 +43,26 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["erase_session_stores", "forget_recall_session"]
+__all__ = ["SessionEraseError", "erase_session_stores", "forget_recall_session"]
 
 ERASE_FAILED_REASON = "session_erase_failed"
+
+
+class SessionEraseError(TranscriptEraseError):
+    """A store did not finish erasing a conversation; the conversation was kept.
+
+    A :class:`TranscriptEraseError` so the delete seam's 503 handler serves it.
+    """
+
+    def __init__(self, session_id: str, store: str, cause: BaseException) -> None:
+        ClioError.__init__(
+            self,
+            f"erasing the {store} records of session {session_id!r} failed: {cause}",
+            error_type=ERASE_FAILED_REASON,
+            details={"session_id": session_id, "store": store, "cause": type(cause).__name__},
+        )
+        self.session_id = session_id
+        self.store = store
 
 
 def erase_session_stores(
@@ -49,26 +70,30 @@ def erase_session_stores(
 ) -> dict[str, Any]:
     """Remove what ``session_id`` left in every per-conversation store.
 
-    ``session`` is the conversation's record as read before it was deleted (its plan
-    file is recorded on it). Returns each store's outcome (a count, or the failure).
+    ``session`` is the conversation's record, read before it is deleted (its plan
+    file is recorded on it). Returns each store's count.
+
+    Raises:
+        SessionEraseError: A store refused; the stores after it were not erased.
     """
     arc = getattr(app.state, "arc", None)
     erasers: list[tuple[str, Callable[[], Any]]] = [
-        # Reads the conversation's task lane: before the ARC records go.
+        # clio-core. The task lane is read before the ARC records go.
         ("task_index", lambda: _erase_task_index(app, session_id)),
         ("artifact_index", lambda: _erase_artifact_index(app, session_id)),
         ("recall_index", lambda: _erase_recall(app, session_id)),
-        ("semantic_trace", lambda: _erase_trace(app, session_id)),
         ("response_feedback", lambda: _erase_feedback(arc, session_id)),
         ("arc_records", lambda: erase_arc_session(arc, session_id) if arc else 0),
+        # Files.
+        ("semantic_trace", lambda: _erase_trace(app, session_id)),
         ("plan_file", lambda: _erase_plan_files(app, session_id, session, workspace_id)),
     ]
     report: dict[str, Any] = {}
     for store, erase in erasers:
         try:
             report[store] = erase()
-        except Exception as exc:  # noqa: BLE001 - each store is reported, the rest still erased
-            report[store] = {"failed": repr(exc)[:300]}
+        except Exception as exc:
+            keep_arc_session(arc, session_id)
             stream_audit(
                 ERASE_FAILED_REASON,
                 reason=ERASE_FAILED_REASON,
@@ -77,8 +102,14 @@ def erase_session_stores(
                 error=repr(exc)[:300],
             )
             logger.warning(
-                "%s store=%s session=%s error=%r", ERASE_FAILED_REASON, store, session_id, exc
+                "%s store=%s session=%s error=%r erased=%s",
+                ERASE_FAILED_REASON,
+                store,
+                session_id,
+                exc,
+                report,
             )
+            raise SessionEraseError(session_id, store, exc) from exc
     logger.info("session_erased session=%s stores=%s", session_id, report)
     return report
 

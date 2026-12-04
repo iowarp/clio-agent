@@ -401,12 +401,15 @@ def install_transcript_error_handler(app: "FastAPI") -> None:
 
     @app.exception_handler(TranscriptEraseError)
     async def _transcript_erase_failed(_request: object, exc: TranscriptEraseError) -> JSONResponse:
+        kept = (
+            "it, so the session was kept. Retry to finish."
+            if exc.error_type == "session_erase_failed"
+            else "it, so the session was kept and nothing else was deleted. Retry to finish."
+        )
         info = ErrorInfo(
             error=exc.error_type,
-            message=(
-                "The conversation could not be removed: clio-core did not finish erasing "
-                "it, so the session was kept and nothing else was deleted. Retry to finish."
-            ),
+            message="The conversation could not be removed: clio-core did not finish erasing "
+            + kept,
             details={**exc.details, "detail": exc.message},
             recoverable=True,
         )
