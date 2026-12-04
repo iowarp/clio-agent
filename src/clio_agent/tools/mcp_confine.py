@@ -78,7 +78,7 @@ def confine_stdio_server(
         egress_root=cwd,
     )
     confined, loopback_token = _publishing_outside(lineage, identity, confined, env, loopback_token)
-    _label(loopback_token, confined)
+    _label(loopback_token, confined, identity)
     return confined, env
 
 
@@ -105,7 +105,7 @@ def confine_spec_server(name: str, command: str, args: Sequence[str], env: dict[
     confined, loopback_token = _publishing_outside(
         lineage, identity, confined, env, loopback_token, pdeathsig=True
     )
-    _label(loopback_token, confined)
+    _label(loopback_token, confined, identity)
     return confined
 
 
@@ -172,11 +172,15 @@ def _publishing_outside(
     return replace(confined, command=command, args=args), token
 
 
-def _label(loopback_token: str, confined: Any) -> None:
+def _label(loopback_token: str, confined: Any, identity: str) -> None:
     # The server's ``net_child_id`` (empty on the floor) is its own: ``transport_for``
     # stamps it on the transport and the gateway on its namespace proxy (fleet_serving).
+    # A launch outside any turn borrows the conversation of another launch of the server.
+    from clio_agent.runtime import egress_origin  # noqa: PLC0415
+
+    net_child = str(confined.result.details.get("net_child_id") or "")
+    egress_origin.serves(net_child, identity)
     if loopback_token:
         from clio_agent.runtime.fence_loopback import publisher  # noqa: PLC0415
 
-        net_child = str(confined.result.details.get("net_child_id") or "")
         publisher().label(loopback_token, net_child)

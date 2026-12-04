@@ -29,6 +29,7 @@ import logging
 import threading
 import uuid
 from datetime import datetime, timezone
+from functools import partial
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from clio_agent.gact.permission_delivery import publish_permission_event as publish_permission
@@ -49,7 +50,9 @@ from clio_agent.gact.runtime.egress_workspace import (
     _active_session_for_workspace,
     _record_egress_denied,
     _workspace_id_for_root,
+    ask_session,
     host_rule_for,
+    note_attribution,
     workspace_deny_mode,
     workspace_write_gate,
 )
@@ -605,9 +608,11 @@ def _prompt_egress(
     host = (rec.host or "").strip().lower()
     key = egress_group.prompt_key(workspace_id, host, rec)
     port = int(rec.port or 0)
+    # The ask, and its records, go to the conversation that launched the program.
+    attributed, attribution = ask_session(app, workspace_id, rec.child_id)
+    deny = partial(_record_egress_denied, app, workspace_id, host, session_id=attributed)
     if egress_holds.denied_this_turn(app, workspace_id, host, write):
-        return _record_egress_denied(app, workspace_id, host, reason=REASON_EGRESS_DENIED_THIS_TURN)
-    attributed = _active_session_for_workspace(app, workspace_id)
+        return deny(reason=REASON_EGRESS_DENIED_THIS_TURN)
     if egress_holds.allowed_still(app, workspace_id, host, port, write, attributed):
         return "allow"
     with _PENDING_EGRESS_LOCK:
@@ -615,9 +620,7 @@ def _prompt_egress(
         is_creator = not egress_group.reusable(prompt, rec)
         if is_creator:
             if len(_PENDING_EGRESS) >= _MAX_CONCURRENT_EGRESS_PROMPTS:
-                return _record_egress_denied(
-                    app, workspace_id, host, reason=REASON_EGRESS_PROMPT_CAP
-                )
+                return deny(reason=REASON_EGRESS_PROMPT_CAP)
             pid = f"perm_{uuid.uuid4().hex[:12]}"
             if write:
                 summary = (
@@ -659,12 +662,13 @@ def _prompt_egress(
                 },
                 "waiters": 0,
             }
+            note_attribution(prompt["row"], attribution, rec.child_id)
             _PENDING_EGRESS[key] = prompt
         # Non-creator path took an existing (non-None) entry; creator path just built one.
         assert prompt is not None
         joined = egress_group.join(prompt["row"], rec, host) if rec.group else ""
         if joined == egress_group.FULL:
-            return _record_egress_denied(app, workspace_id, host, reason=REASON_EGRESS_PROMPT_CAP)
+            return deny(reason=REASON_EGRESS_PROMPT_CAP)
         prompt["waiters"] += 1
     row = prompt["row"]
     evt = prompt["event"]
@@ -681,9 +685,7 @@ def _prompt_egress(
                 REASON_EGRESS_PROMPT_UNWRITABLE,
                 exc,
             )
-            return _record_egress_denied(
-                app, workspace_id, host, reason=REASON_EGRESS_PROMPT_UNWRITABLE
-            )
+            return deny(reason=REASON_EGRESS_PROMPT_UNWRITABLE)
         _emit_egress_requested(app, str(row.get("session_id") or ""), row)
     elif joined == egress_group.ADDED:  # the open ask now lists this destination too
         publish_permission(
@@ -697,7 +699,7 @@ def _prompt_egress(
             _PENDING_EGRESS.pop(key, None)
     if not resolved:
         row["status"] = "timeout"
-        return _record_egress_denied(app, workspace_id, host, reason=REASON_EGRESS_TIMEOUT)
+        return deny(reason=REASON_EGRESS_TIMEOUT)
     if is_creator:
         egress_group.hold_answer(app, workspace_id, row, host, port, write)
     if allows(str(row.get("action") or "deny")):
