@@ -35,6 +35,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 
 from clio_agent.errors import CancellationError
+from clio_agent.gact import mcp_app_served_address as served_address
 from clio_agent.gact import view_pending
 from clio_agent.gact.mcp_app_label import view_label
 from clio_agent.gact.mcp_apps import (
@@ -73,6 +74,8 @@ REOPEN_REASONS: dict[str, str] = {
     "call_cancelled": "The call was cancelled before the service answered.",
     "tool_error": "The service returned an error.",
     "view_not_opened": "The call succeeded but its result did not open a view.",
+    "served_address_unavailable": "The service this view was opened on cannot say where "
+    "it is reachable now.",
 }
 
 #: The detail of a call whose connection ended before the service answered.
@@ -217,6 +220,8 @@ def record_opening_call(app: FastAPI, sid: str, record: MCPAppRecord, tool: Any)
     if unsaved:
         entry["unsaved_reason"] = unsaved
         _audit("mcp_app_call_not_saved", sid, record.app_instance_id, unsaved, entry)
+    elif served := served_address.provenance(app, arguments):
+        entry["served_addresses"] = served  # asked for afresh on reopen
     if declared is not None:
         entry["arguments_from"] = "server_reopen_declaration"
     elif record.reopen_reason:
@@ -435,9 +440,22 @@ async def replay_call(
                 entry.get("arguments") or {},
                 tool_name=str(entry["tool"]),
             ) or _label(definition, str(entry["tool"]))
+        try:
+            # A call given directly (an A2UI surface's) has no saved provenance: the ledger's.
+            served = entry.get("served_addresses") or served_address.provenance(app, arguments)
+            called = served_address.resolve(
+                app,
+                executor,
+                served,
+                arguments,
+                to_wire=call_tool_result_to_wire,
+                audit={"session_id": sid, "app_instance_id": reopened_from},
+            )
+        except served_address.ServedAddressUnavailable as exc:
+            raise ReopenFailure("served_address_unavailable", exc.detail) from exc
         token = _REPLAY.set(capture)
         try:
-            return executor.call_tool_result(full_name, arguments)
+            return executor.call_tool_result(full_name, called)
         finally:
             _REPLAY.reset(token)
 

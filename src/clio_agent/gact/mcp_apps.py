@@ -566,9 +566,10 @@ def _make_mcp_app_observer(app: FastAPI):
         raw_result: Any,
         source_namespace: str | None,
     ) -> None:
-        from clio_agent.gact import result_views  # noqa: PLC0415
+        from clio_agent.gact import mcp_app_served_address, result_views  # noqa: PLC0415
 
         result_views.show(app, name, call_tool_result_to_wire(raw_result).get("structuredContent"))
+        mcp_app_served_address.note(app, source_namespace, call_tool_result_to_wire(raw_result))
         uri = _resource_uri(tool)
         if not uri:
             _record_observer_skip(

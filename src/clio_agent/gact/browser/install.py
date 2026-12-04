@@ -1,12 +1,14 @@
-"""Playwright and its Chromium build: imported on first use, downloaded at install time.
+"""Playwright and its Chromium build: imported on first use, downloaded with the runtime.
 
 The Python ``playwright`` package is a clio-agent dependency, but nothing imports it until
 the browser service starts, as h5py waits for the first HDF5 request. The Chromium build
 matching that Playwright release is downloaded by Playwright's own installer into CLIO's
 cache (``<cache>/browser/playwright-<version>``) by the installer's package step
 (:func:`prepare_at_install`, beside the other packages), so the desktop bundle does not grow
-and the first browser use does not wait for it. A browser use that still finds it missing
-(the install-time fetch failed, or an install predating it) downloads it then. When the
+and the first browser use does not wait for it. A server that starts without it (a launch
+that ran no install step: a new CLIO home, an updated runtime, a failed install-time fetch)
+starts the same download at once (:func:`prepare_at_start`); a browser use that comes
+before it finishes joins that download. When the
 runtime pins the Chromium archive (``clio-node.json``, written at build time), CLIO
 downloads it itself, keeps only bytes matching its SHA-256 and unpacks it on several
 threads while Playwright fetches its small helpers; Playwright's install then finds it in
@@ -56,6 +58,7 @@ __all__ = [
     "install_failure",
     "missing_libraries",
     "playwright_version",
+    "prepare_at_start",
     "preparing_answer",
     "probe_browser",
     "record_sandbox",
@@ -454,18 +457,8 @@ def _download_in_background(task: concurrent.futures.Future[Path]) -> None:
             task.set_result(found)
 
 
-def chromium_for_action(wait_s: float) -> Path:
-    """The Chromium executable for a browser action, waiting at most ``wait_s`` for it.
-
-    The first use downloads Chromium, which can take minutes. The download runs on its
-    own thread and outlives the
-    action; while it runs, the action gets ``browser_runtime_preparing`` instead of a
-    timeout, and a later action finds the browser installed (iowarp/clio-agent#1975).
-
-    Raises:
-        BrowserError: ``browser_runtime_preparing`` while the download runs,
-            ``browser_runtime_install_failed`` when it failed.
-    """
+def _start_download() -> concurrent.futures.Future[Path]:
+    """This process's one Chromium download: the running one, or a new one on its thread."""
     global _download
     with _DOWNLOAD_LOCK:
         task = _download
@@ -478,6 +471,87 @@ def chromium_for_action(wait_s: float) -> Path:
                 name="clio-browser-install",
                 daemon=True,
             ).start()
+    return task
+
+
+def prepare_at_start() -> concurrent.futures.Future[dict[str, Any]]:
+    """Start fetching the managed Chromium when a server starts without it.
+
+    Only the install step (:func:`prepare_at_install`) fetched it before, and only an
+    explicit install runs that step. A desktop launch checks its packages with
+    ``--reuse-installed``, even for a first or updated runtime, and ``clio-agent serve``
+    or ``clio start`` never runs it. On a new CLIO home, or after a Playwright update (a new
+    ``playwright-<version>`` folder), the first browser open paid for the download. The
+    server's start now fetches it on every launch path; a browser use that comes first
+    joins the same download (:func:`chromium_for_action`). The download runs on its own
+    daemon thread, so a server that stops never waits for it.
+
+    The future resolves to a typed outcome: ``status`` is ``ready``, ``skipped``,
+    ``preparing`` (another process is downloading) or ``failed``, with its ``reason``.
+    """
+    import time  # noqa: PLC0415
+
+    from clio_agent.gact.browser import settings  # noqa: PLC0415
+
+    outcome: concurrent.futures.Future[dict[str, Any]] = concurrent.futures.Future()
+    started = time.monotonic()
+
+    def answer(status: str, reason: str, **detail: Any) -> None:
+        detail["seconds"] = round(time.monotonic() - started, 1)
+        trace.event("BROWSER", "prepare at start status=%s reason=%s %s", status, reason, detail)
+        if not outcome.cancelled():  # the server stopped first; the download still finishes
+            outcome.set_result({"status": status, "reason": reason, **detail})
+
+    try:
+        if not settings.prepare_at_start():
+            answer("skipped", "browser_prepare_at_start_off")
+        elif not playwright_version():
+            answer("skipped", REASON_NOT_INSTALLED)
+        elif settings.backend() != "managed" or settings.channel() != "chromium":
+            answer(
+                "skipped",
+                "browser_runtime_not_used",
+                backend=settings.backend(),
+                channel=settings.channel(),
+            )
+        else:
+            found = chromium_executable(browsers_root())
+            if found is not None:
+                answer("ready", "browser_runtime_present", chromium=str(found))
+    except (OSError, ValueError) as exc:
+        answer("failed", "browser_settings_invalid", error=str(exc))
+    if outcome.done():
+        return outcome
+    trace.event("BROWSER", "prepare at start downloading root=%s", browsers_root())
+
+    def settle(task: concurrent.futures.Future[Path]) -> None:
+        try:
+            found = task.result()
+        except BrowserError as exc:
+            status = "preparing" if exc.reason == REASON_PREPARING else "failed"
+            answer(status, exc.reason, error=exc.message)
+        except (ImportError, OSError, ValueError, subprocess.SubprocessError) as exc:
+            answer("failed", REASON_INSTALL_FAILED, error=str(exc))
+        else:
+            answer("ready", "browser_runtime_downloaded", chromium=str(found))
+
+    _start_download().add_done_callback(settle)
+    return outcome
+
+
+def chromium_for_action(wait_s: float) -> Path:
+    """The Chromium executable for a browser action, waiting at most ``wait_s`` for it.
+
+    The first use downloads Chromium, which can take minutes. The download runs on its
+    own thread and outlives the
+    action; while it runs, the action gets ``browser_runtime_preparing`` instead of a
+    timeout, and a later action finds the browser installed (iowarp/clio-agent#1975).
+
+    Raises:
+        BrowserError: ``browser_runtime_preparing`` while the download runs,
+            ``browser_runtime_install_failed`` when it failed.
+    """
+    task = _start_download()
     try:
         return task.result(timeout=max(0.0, wait_s))
     except concurrent.futures.TimeoutError:
