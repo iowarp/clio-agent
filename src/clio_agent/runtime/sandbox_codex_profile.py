@@ -65,6 +65,7 @@ def synthesize_codex_profile(
     profile_name: str = "clio",
     platform: str = sys.platform,
     mxc: bool = False,
+    private_keep: Optional[Sequence[Path] | Sequence[str]] = None,
 ) -> dict[str, Any]:
     """Synthesize the ``[permissions.<name>]`` table for a spawn (read-anywhere, write-fence).
 
@@ -73,6 +74,10 @@ def synthesize_codex_profile(
     boundary). ``read_roots`` defaults to the filesystem root (:func:`_default_read_roots`)
     so reads are open. Paths are normalized with ``str(Path(r))``. The returned table is
     validated by :func:`validate_codex_profile` before it is returned (typed on drift).
+    With ``private_keep`` (a real spawn; probes pass none) CLIO's private data is denied
+    too, beyond the write roots and what ``private_keep`` names
+    (:func:`clio_agent.runtime.private_data.private_data_roots`), the same set the file
+    tools refuse.
     """
     writes = [str(Path(r)) for r in write_roots]
     reads = (
@@ -103,6 +108,11 @@ def synthesize_codex_profile(
         filesystem[str(protected_root)] = "read"
     for protected_root in denied:
         filesystem[str(protected_root)] = "deny"
+    if private_keep is not None:
+        from clio_agent.runtime.private_data import private_data_roots  # noqa: PLC0415
+
+        for private in private_data_roots([*writes, *(str(Path(r)) for r in private_keep)]):
+            filesystem.setdefault(str(private), "deny")
     if platform.startswith("linux") and not mxc:
         for socket_root in linux_control_socket_masks(writes):
             filesystem.setdefault(socket_root, "deny")

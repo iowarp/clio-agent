@@ -253,6 +253,7 @@ def office_seatbelt_prefix(
     args: Sequence[str],
     *,
     pipe_dir: str | None = None,
+    private_keep: Sequence[Path] | None = None,
 ) -> tuple[str, list[str]]:
     """``sandbox-exec`` argv running ``command`` under the Office policy.
 
@@ -278,6 +279,10 @@ def office_seatbelt_prefix(
             kept = [arg for arg in args if not arg.startswith(_OSL_SOCKET_ARGUMENT)]
             launch = [command, osl_socket_argument(pipe_dir), *kept]
     protected = [r for root in read_only for r in _variants(str(root))]
+    if private_keep is not None:
+        from clio_agent.runtime.private_data import private_data_roots  # noqa: PLC0415
+
+        denied = [*denied, *private_data_roots([*write_roots, *private_keep])]
     blocked = [d for root in denied for d in _variants(str(root))]
     params: list[str] = []
     for prefix, paths in (("W", writes), ("R", protected), ("D", blocked)):

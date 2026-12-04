@@ -403,8 +403,8 @@ class FileAccessPolicy:
                 next_action="Provide an existing file inside an allowed root.",
             ) from exc
 
-        if not self.allows_source_read(resolved):
-            self._ensure_allowed(resolved, field=field)
+        # Reads go anywhere but CLIO's private data (checked above); the OS fence draws
+        # the same line for shell commands, so a tool and a command get one answer.
         return resolved
 
     def allows_source_read(self, path: Path) -> bool:
@@ -491,10 +491,25 @@ class FileAccessPolicy:
         )
 
     def _check_connected_storage(self, path: Path, *, field: str, write: bool = False) -> None:
+        from clio_agent.runtime.private_data import PrivateDataError  # noqa: PLC0415
         from clio_agent.runtime.storage_access import check_storage_access  # noqa: PLC0415
 
         try:
-            check_storage_access(path, write=write)
+            check_storage_access(
+                path, write=write, private_keep=(*self.allowed_roots, *self.write_roots)
+            )
+        except PrivateDataError as exc:
+            raise self._error(
+                code=exc.reason,
+                message=str(exc),
+                field=field,
+                path=str(path),
+                next_action=(
+                    "Do not read or change CLIO's own settings, sign-in data, traces or other "
+                    "conversations' files; the person cannot grant them. Work from the "
+                    "workspace, or ask the person for what you need."
+                ),
+            ) from exc
         except PermissionError as exc:
             raise self._error(
                 code="connected_storage_access",

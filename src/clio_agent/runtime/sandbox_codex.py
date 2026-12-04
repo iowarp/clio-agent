@@ -366,6 +366,7 @@ def compose_codex_spawn(
     version: str = "",
     cwd: Path | str | None = None,
     windows_sandbox: str = "",
+    private_keep: Optional[Sequence[Path] | Sequence[str]] = None,
 ) -> tuple[str, list[str]]:
     """Compose the Codex ``sandbox`` argv wrapping ``(command, args)`` (the ladder's spawn hook).
 
@@ -384,10 +385,9 @@ def compose_codex_spawn(
             tmp dir); ``None`` uses ``$CODEX_HOME`` else the real ``~/.codex``.
         cwd: The caller's validated working directory, independently of writable cache roots.
         windows_sandbox: The implementation qualified at boot; never silently downgrade MXC.
-
+        private_keep: What the child keeps under the home; CLIO's other private data is denied.
     Returns:
         The ``(command, args)`` pair to launch — the codex binary and its sandbox argv.
-
     Raises:
         CodexSpawnError: There is no write territory (an empty fence would confine nothing).
         CodexProfileError: The synthesized profile failed clio's pinned validation (upstream).
@@ -403,7 +403,7 @@ def compose_codex_spawn(
             raise CodexSpawnError("MXC qualification changed; run protected execution setup again")
         if windows_sandbox == "elevated":
             mxc = False
-    profile = synthesize_codex_profile(roots, platform=platform, mxc=mxc)
+    profile = synthesize_codex_profile(roots, platform=platform, mxc=mxc, private_keep=private_keep)
     layer = write_codex_layer(
         "clio",
         profile,

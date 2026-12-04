@@ -71,9 +71,33 @@ The gate decides in this order:
    records no tool-action permission row, in every `session.mode`. The durable
    task check that accepts the call (`task_runtime.authorization_mode`) agrees:
    a read is accepted with no plan lock, so a plan-mode shell read is not revoked
-   after the gate allowed it; person policies still apply. This does not
-   grant access to a new folder: a managed built-in file call outside permitted
-   roots parks on a `kind="folder_access"` request first.
+   after the gate allowed it; person policies still apply.
+
+   **One read rule.** Every tool reads anywhere on the computer, fenced shell
+   children, fleet servers and the file tools alike, except CLIO's own private
+   data (`clio_agent/runtime/private_data.py`). That set is derived from what
+   the home holds, the same on Windows, Linux and macOS: everything under the
+   config, data and state roots (`config.yaml`, `mcp.yaml`, `data/copilot`,
+   traces and session stores, other conversations' workspaces and scratch),
+   minus what a tool runs from or works in (the cache tree with `mcp-runtime`,
+   the ParaView client and fleet environments, the plugin store, installed
+   services, connected-source copies, CLIO's own interpreter) and the caller's
+   own territory (its conversation's workspace, that workspace's state and cache
+   folders, its scratch and grants, or a fleet server's write roots). The file
+   tools refuse such a read with the typed code `clio_private_data`; the Codex
+   fence (Windows MXC and elevated, Linux bwrap, macOS Seatbelt, and the macOS
+   Office Seatbelt) carries the same set as `deny` entries, through the same
+   mechanism as storage sign-in data. It is never offered as a folder request:
+   the person cannot grant it per call. A fence that only confines writes
+   (Linux Landlock, the floor) records `private_data_read:
+   private_data_read_unenforced` in the spawn details. Deny entries cover what
+   exists at spawn; a denied folder covers what is later created in it, but a
+   new sibling of a kept folder is covered from the next spawn.
+
+   Folder requests are for writes only: a managed built-in write
+   (`fs_write_file`, `fs_edit_file`) outside permitted roots parks on a
+   `kind="folder_access"` request first. A shell's working directory needs no
+   request and, outside the permitted folders, is not writable.
 
    Folder requests show the exact operation, command, computer, paths, reason,
    and workspace duration. Only a human `allow_workspace` applies the existing
@@ -81,10 +105,10 @@ The gate decides in this order:
    refusal. No broad tool allow policy is derived. The Files browser includes
    granted folders; actual consumed/produced files use the artifact identity and
    version pipeline without bulk indexing. `shell_bash` declares `access_paths`
-   and `access_reason`, including both ends of a move. Built-in calls and newly
+   (the paths it writes, moves or deletes outside the permitted folders,
+   including both ends of a move) and `access_reason`. Built-in calls and newly
    spawned shell children see grants immediately; leased external server fleets
-   retain the existing drain-aware restart. Arbitrary shell reads remain outside
-   the write fence's universal coverage.
+   retain the existing drain-aware restart.
 
 2. **Policy resolution** — `grant_resolver.resolve(kind, pattern, …)` (which
    `_policy_action_for_tool` and the egress `_host_action_for` both delegate to)
