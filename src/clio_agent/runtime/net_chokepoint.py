@@ -133,7 +133,7 @@ class EgressRecord:
     ``network`` is ``""`` for a public (or unclassified) host. For a host reached through the
     Linux fence's relay tunnel it names a non-public address the host resolved to
     (:data:`NETWORK_LOOPBACK`, :data:`NETWORK_LINK_LOCAL`, :data:`NETWORK_PRIVATE`), which the
-    gate allows only with the person's approval.
+    gate allows only with the person's approval. ``group`` is the UDP association (one ask).
     """
 
     child_id: str
@@ -146,6 +146,7 @@ class EgressRecord:
     at: str
     method: str = ""
     network: str = ""
+    group: str = ""
 
 
 #: The registered egress recorder (set from the gact lifespan once ARC is live). ``None``
@@ -529,18 +530,16 @@ class Chokepoint:
         method: str = "",
         *,
         network: str = "",
+        group: str = "",
     ) -> bool:
         """Consult the deny-mode / write gate for one egress (B5 #979.5, N2). ``True`` = allow.
 
-        Builds the pre-dial :class:`EgressRecord` the gate decides on (``resolved_ip=""`` — not
-        dialed yet), attributed to the child's channel. No gate wired → allow (the genuinely
-        UNWIRED case = the B4 ALLOW + RECORD default). The wired gate itself
-        (``grants._egress_gate_decision``) is FAIL-CLOSED for every in-deny-mode path — a deny
-        workspace whose decision errors returns ``"deny"`` with a typed reason, never reaching
-        this catch. This residual ``except`` is the last resort for a gate that crashes ENTIRELY
-        (an unrecognised/foreign gate, or record construction) — equivalent to unwired — so a
-        total wiring failure degrades to the B4 default rather than severing all egress. A
-        relayed non-public target (``network`` set) is refused in both cases instead.
+        Builds the pre-dial :class:`EgressRecord` (``resolved_ip=""``) attributed to the child's
+        channel; it may block while the person is asked. No gate wired → allow (the B4 ALLOW +
+        RECORD default). The wired gate (``grants._egress_gate_decision``) fails CLOSED with a
+        typed reason in deny mode; this residual ``except`` only covers a gate that crashes
+        entirely (treated as unwired, so egress is not severed). A non-public target
+        (``network`` set) is refused in both cases instead.
         """
         if not _child_host_allowed(child_id, host):
             logger.info(
@@ -565,6 +564,7 @@ class Chokepoint:
                     at=_utcnow_iso(),
                     method=method,
                     network=network,
+                    group=group,
                 )
             )
         except Exception as exc:  # noqa: BLE001 — a gate wiring bug must never sever egress
