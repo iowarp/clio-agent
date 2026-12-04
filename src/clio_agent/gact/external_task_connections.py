@@ -573,11 +573,11 @@ async def abandon_call(
         return
     logger.info("external_mcp_call_cut_off handle=%s reason=%s", handle, text.split(":", 1)[0])
     rpc.cancel()
-    if lazy is None:  # written ahead: it ends cancelled, outcome unknown, no wake (MC-F2)
-        await self._record_or_defer(
-            "external-call:" + handle,
-            partial(view_call_ledger.settle_cut_off, self.history, handle, text),
-        )
+    # Ends cancelled, outcome unknown, no wake (MC-F2); a lazy admission already recorded too.
+    await self._record_or_defer(
+        "external-call:" + handle,
+        partial(view_call_ledger.settle_cut_off, self.history, handle, text),
+    )
     self._lazy.pop(handle, None)
 
 
