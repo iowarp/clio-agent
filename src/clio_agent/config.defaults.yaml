@@ -322,8 +322,9 @@ limits.context_inline_bytes: 32768
 limits.lm_call_s: 1800.0
 
 # CLIO_LM_INTER_TOKEN_IDLE_S  (float)  <- src/clio_agent/runtime/lm_activity.py
-# When streaming, seconds a call may go without a new token before it's
-# stalled; raise to tolerate slower generation, lower to catch it faster.
+# When streaming, seconds without a new token before an LM call stops
+# counting as turn progress for the no-progress watchdog; it fails no call
+# (a silent stream is waited on: limits.lm_stall_wait_s).
 limits.lm_inter_token_idle_s: 120.0
 
 # CLIO_LM_MAX_CONCURRENT_REQUESTS  (int)  <- src/clio_agent/lm/admission.py
@@ -338,10 +339,11 @@ limits.lm_max_concurrent_requests: 8
 # request.
 limits.lm_request_queue_s: 120.0
 
-# CLIO_LM_STALL_WAIT_S  (float)  <- src/clio_agent/providers/claude_code_expiry.py
-# Seconds a Claude Code reply may go silent before it counts as a stall
-# (each later wait doubles); the person sees the stall and can stop the
-# turn, nothing fails on silence.
+# CLIO_LM_STALL_WAIT_S  (float)  <- src/clio_agent/providers/stream_stall.py
+# Seconds a Claude Code or GitHub Copilot reply may go silent before it
+# counts as a stall (each later wait doubles, up to 5 min); the person sees
+# the stall and can stop the turn, nothing fails on silence. A Copilot
+# runtime that does not answer a ping then fails typed.
 limits.lm_stall_wait_s: 30.0
 
 # CLIO_LM_TRANSIENT_RETRIES  (float)  <- src/clio_agent/lm/policy.py
@@ -643,6 +645,12 @@ compaction.keep.user_chars: 80000
 # only to measure what that re-offer is worth: the summary alone then
 # carries the working state.
 compaction.keep.working_state: true
+
+# CLIO_COMPACTION_SUMMARY_THINKING_LEVEL  (str)  <- src/clio_agent/gact/compaction_effort.py
+# Reasoning effort a compaction summary runs at (default "low"; "inherit"
+# keeps the loop's). Only ever lowers the loop's effort, and only to a level
+# the model offers: a summary at max effort blocked the turn for minutes.
+compaction.summary_thinking_level: "low"
 
 # CLIO_GACT_ALLOWED_HOSTS  (str)  <- src/clio_agent/gact/cors.py
 # Comma-separated host names (no ports) a request without a bearer token may

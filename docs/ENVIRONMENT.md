@@ -132,6 +132,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_COMPACTION_KEEP_LAST_TURNS` | `compaction.keep.last_turns` | int | `0` | `src/clio_agent/gact/compaction_policy.py` |
 | `CLIO_COMPACTION_KEEP_USER_CHARS` | `compaction.keep.user_chars` | int | `80000` | `src/clio_agent/gact/compaction_policy.py` |
 | `CLIO_COMPACTION_KEEP_WORKING_STATE` | `compaction.keep.working_state` | bool | `true` | `src/clio_agent/gact/compaction_policy.py` |
+| `CLIO_COMPACTION_SUMMARY_THINKING_LEVEL` | `compaction.summary_thinking_level` | str | `low` | `src/clio_agent/gact/compaction_effort.py` |
 | `CLIO_CONNECTOR_CATALOG_DIRS` | `connectors.catalog_dirs` | str | _(unset)_ | `src/clio_agent/connectors/entries.py` |
 | `CLIO_CONNECTOR_DERIVE_KIT` | `connectors.derive_kit` | bool | `true` | `src/clio_agent/connectors/entries.py` |
 | `CLIO_CONTEXT_REFERENCE_BROWSE_LIMIT` | `gact.context_references.browse_limit_per_kind` | int | `20` | `src/clio_agent/gact/context_reference_search.py` |
@@ -226,7 +227,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_LM_PROVIDER_OPTIONS` | `lm.provider_options` | mapping | _(unset)_ | `src/clio_agent/config.py` |
 | `CLIO_LM_REQUEST_QUEUE_S` | `limits.lm_request_queue_s` | float | `120.0` | `src/clio_agent/lm/admission.py` |
 | `CLIO_LM_SENT_PROMPT_SESSIONS` | `lm.sent_prompt_sessions` | int | `64` | `src/clio_agent/lm/sent_prompt.py` |
-| `CLIO_LM_STALL_WAIT_S` | `limits.lm_stall_wait_s` | float | `30.0` | `src/clio_agent/providers/claude_code_expiry.py` |
+| `CLIO_LM_STALL_WAIT_S` | `limits.lm_stall_wait_s` | float | `30.0` | `src/clio_agent/providers/stream_stall.py` |
 | `CLIO_LM_STOP_SEQUENCES` | `lm.stop_sequences` | str | _(unset)_ | `src/clio_agent/lm/request_builder.py` |
 | `CLIO_LM_TEMPERATURE` | `lm.temperature` | float | _(unset)_ | `src/clio_agent/config.py` |
 | `CLIO_LM_THINKING_BUDGET` | `lm.thinking_budget` | int | _(unset)_ | `src/clio_agent/config.py` |

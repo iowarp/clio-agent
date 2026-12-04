@@ -11,11 +11,9 @@ from typing import Any
 
 from dspy.lm15 import TextDelta, ToolCallDelta
 
-from clio_agent.providers.claude_code_expiry import (
-    ClaudeCodeIdleTimeout,
-    StreamSilence,
-    stall_waits,
-)
+from clio_agent.providers.claude_code_expiry import ClaudeCodeIdleTimeout
+from clio_agent.providers.stream_stall import StreamSilence, stall_notice, stall_waits
+from clio_agent.providers.stream_stall import duration as _duration
 
 logger = logging.getLogger(__name__)
 
@@ -80,24 +78,5 @@ class _StallLadder:
         )
 
 
-def _duration(seconds: float) -> str:
-    whole = round(seconds)
-    if whole < 60:
-        return f"{whole} s"
-    minutes, rest = divmod(whole, 60)
-    return f"{minutes} min" if not rest else f"{minutes} min {rest} s"
-
-
 def _stall_notice(text: str, **metadata: Any) -> None:
-    """Show the stall to the person (and on the record), never to the model."""
-    from clio_agent.runtime.stream_audit import stream_audit  # noqa: PLC0415
-
-    logger.warning("claude_code stream stall %s", " ".join(f"{k}={v}" for k, v in metadata.items()))
-    stream_audit("lm.stream.stall", reason="model_stream_stalled", **metadata)
-    try:
-        from clio_agent.gact.model_notices import post_model_notice  # noqa: PLC0415
-
-        post_model_notice("model_stream_stall", text, **metadata)
-    except (RuntimeError, TimeoutError):
-        # after_live_chunks: the emitter loop is gone, or busy past its wait.
-        logger.warning("reason=model_stream_stall_notice_failed", exc_info=True)
+    stall_notice("claude_code", text, **metadata)

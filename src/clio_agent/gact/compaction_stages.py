@@ -26,7 +26,11 @@ names them.
 A refusal is a backstop, traced: the room is re-measured from the provider's count
 and limit when the refusal carries them, else halved. When the compaction prompt and
 the checkpoint leave less than :data:`MIN_STAGE_CHARS` of room the compaction fails
-typed (``ContextLengthError``) and names the sizes.
+typed (``ContextLengthError``) and names the sizes. A transient provider failure (a
+timeout, a cut connection, a server error) resends the same request
+(:func:`clio_agent.gact.compaction_retry.until_sent`) and keeps every checkpoint
+already written: on ``sess_0c5abb1fa9c2`` one timed-out part threw away the 365 s
+part before it and ended the turn.
 """
 
 from __future__ import annotations
@@ -35,8 +39,10 @@ import json
 from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.gact.compaction_retry import until_sent
 from clio_agent.lm.provider_measure import MEDIA_CHARS, provider_prompt_reading
 from clio_agent.runtime import trace
 from clio_agent.runtime.stream_audit import stream_audit
@@ -254,7 +260,9 @@ def fold_to_fit(
 
         prompted = (*messages, Message(role="user", parts=(TextPart(text=prompt),)))
         try:
-            return whole() if whole is not None else send(prompted)
+            return until_sent(
+                whole if whole is not None else lambda: send(prompted), part="whole context"
+            )
         except refusals() as exc:
             room, tokens, limit = _room_after(exc, whole_size, room, rate)
             window = limit or window
@@ -280,7 +288,7 @@ def fold_to_fit(
         request = _stage_messages(part, checkpoint, prompt, number + 1, last=not queue)
         sent = sum(p.size for p in part) + len(prompt) + len(checkpoint) + FRAME_CHARS
         try:
-            reply = send(request)
+            reply = until_sent(partial(send, request), part=f"part {number + 1}")
         except refusals() as exc:
             queue.extendleft(reversed(part))
             room, tokens, limit = _room_after(exc, sent, room, rate)

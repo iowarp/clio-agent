@@ -23,6 +23,7 @@ Events are duck-typed like the SDK's: ``.type`` is the wire type, ``.data`` the 
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -167,6 +168,12 @@ class FakeSDK:
     quota: dict[str, Any] = field(default_factory=dict)
     quota_error: BaseException | None = None
     quota_tokens: list[str] = field(default_factory=list)
+    #: ``ping`` answers while True; False hangs it (a runtime that stopped answering).
+    runtime_alive: bool = True
+    pings: int = 0
+    #: After this many pings, the newest session plays :attr:`reply` (a model that
+    #: thought in silence, then answered).
+    wake_after_pings: int | None = None
 
     def sessions(self) -> list[Any]:
         return [session for client in self.clients for session in client.sessions]
@@ -310,6 +317,14 @@ def _modules(state: FakeSDK) -> dict[str, ModuleType]:
         async def force_stop(self) -> None:
             self.stopped = True
 
+        async def ping(self, message: str | None = None) -> Any:
+            if not state.runtime_alive:
+                await asyncio.Event().wait()
+            state.pings += 1
+            if state.pings == state.wake_after_pings and self.sessions:
+                self.sessions[-1]._play(state.reply())
+            return SimpleNamespace(message=message)
+
         async def get_auth_status(self) -> Any:
             return SimpleNamespace(
                 isAuthenticated=state.authenticated,
@@ -419,5 +434,5 @@ async def drive(request_: Request, **engine: Any) -> Response:
 
     model = request_.model.removeprefix("copilot/")
     engine.setdefault("cwd", "/w")
-    engine.setdefault("idle_timeout_s", 5.0)
+    engine.setdefault("stall_wait_s", 5.0)
     return await AsyncCopilotEngine(model, **engine).complete(request_)

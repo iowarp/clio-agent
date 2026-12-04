@@ -46,7 +46,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 from clio_agent import injections
 from clio_agent.arc import history_mode
@@ -59,7 +59,7 @@ from clio_agent.gact.compaction_policy import (
     transcript_rows,
 )
 from clio_agent.gact.compaction_session import compaction_slot, usage_after_fold
-from clio_agent.gact.compaction_summarizer import Summarize, summarizing
+from clio_agent.gact.compaction_summarizer import Summarize, raise_if_stopped, summarizing
 from clio_agent.gact.conversation_projection import model_context_messages
 from clio_agent.gact.delegation import _compact_exact_evidence_index
 from clio_agent.gact.runtime.context_tokens import _estimate_text_tokens
@@ -533,6 +533,7 @@ def _compact_scope(
     except Exception as exc:  # noqa: BLE001 - reported failed and re-raised typed
         typed = CompactionError(500, "compaction_failed", f"compaction failed: {exc!r}")
         _failed(app, sid, base, typed)
+        raise_if_stopped(exc)  # recorded, but the turn stops as the person asked
         raise typed from exc
     _event(app, sid, "completed", open_turn, {k: v for k, v in result.items() if k != "summary"})
     return result
@@ -649,18 +650,13 @@ def _summary(app: Any, sid: str, plan: _ScopePlan, focus: str, summarize: Summar
     except CompactionPromptError as exc:
         raise CompactionError(500, exc.reason, str(exc), dict(exc.details or {})) from exc
     ask = summarize or _scope_summarize(app, sid, plan.scope, agent)
-
-    def _call() -> str:
+    try:  # a transient provider failure is sent again per request (compaction_retry)
         with summarizing(plan.summarize):  # a scope summarizer reads only these
-            return ask(prompt)
-
-    retry = getattr(agent, "_call_with_transient_provider_retries", None)
-    try:
-        summary = cast(str, retry("compact_summary", _call)) if callable(retry) else _call()
+            summary = ask(prompt)
     except Exception as exc:  # noqa: BLE001 - re-raised typed, never silently dropped
-        raise CompactionError(
-            502, "upstream_error", f"compact summarisation failed: {exc!r}"
-        ) from exc
+        raise_if_stopped(exc)
+        failed = f"compact summarisation failed: {exc!r}"
+        raise CompactionError(502, "upstream_error", failed) from exc
     if not summary.strip():
         raise CompactionError(
             502, "empty_summary", "the summary LM returned no text; nothing was compacted"

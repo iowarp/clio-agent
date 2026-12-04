@@ -76,10 +76,11 @@ def configured_plan_level() -> str:
     return str(value or "").strip().lower()
 
 
-def highest_offered_level(
+def offered_levels(
     provider_id: str, provider_kind: str, api_base: str, model_id: str
-) -> PlanLevel:
-    """The strongest level this model offers, off its effective ``ThinkingSpec``."""
+) -> tuple[list[str], str]:
+    """``(levels, reason)``: the levels this model offers, off its effective
+    ``ThinkingSpec``, weakest first; no levels and the reason when none are offered."""
 
     from clio_agent.gact.provider_catalog import offered_reasoning_levels  # noqa: PLC0415
     from clio_agent.lm.request_builder import local_first_effective  # noqa: PLC0415
@@ -94,11 +95,22 @@ def highest_offered_level(
         provider_id, api_base, model_id, dialect=dialect, litellm_prefix=litellm_prefix
     )
     if not effective.thinking.known:
-        return PlanLevel(reason="model_thinking_unknown")
+        return [], "model_thinking_unknown"
     levels = [x for x in offered_reasoning_levels(effective.thinking.spec) if x in LEVEL_ORDER]
     if not levels:
-        return PlanLevel(reason=effective.thinking.reason or "thinking_not_controllable")
-    return PlanLevel(max(levels, key=LEVEL_ORDER.index), "plan_highest")
+        return [], effective.thinking.reason or "thinking_not_controllable"
+    return sorted(levels, key=LEVEL_ORDER.index), ""
+
+
+def highest_offered_level(
+    provider_id: str, provider_kind: str, api_base: str, model_id: str
+) -> PlanLevel:
+    """The strongest level this model offers, off its effective ``ThinkingSpec``."""
+
+    levels, reason = offered_levels(provider_id, provider_kind, api_base, model_id)
+    if not levels:
+        return PlanLevel(reason=reason)
+    return PlanLevel(levels[-1], "plan_highest")
 
 
 def plan_level(
@@ -234,6 +246,7 @@ __all__ = [
     "highest_offered_level",
     "in_plan_mode",
     "message_plan_effort",
+    "offered_levels",
     "plan_level",
     "turn_plan_level",
 ]
