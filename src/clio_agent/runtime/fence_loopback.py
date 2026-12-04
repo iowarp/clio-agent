@@ -14,7 +14,10 @@ forward whose launcher exited stays attributed to it), or on Linux the network n
 fence started under the agent; else a fence another launch of the same server has had, such
 as a host-wide forward that launch started (:mod:`clio_agent.runtime.fence_ownership`). It
 opens a host listener on loopback (on Linux the same port when the host has it free), and the
-address is rewritten to it. Each connection is spliced to one made to the listener inside its
+address, bare or in a URL, is rewritten to that ``127.0.0.1`` socket: exactly what CLIO
+bound, never ``localhost:<port>``, whose ``127.0.0.1`` half is the server's unreachable
+in-fence listener or another program's. Each connection is spliced to one made to the
+listener inside its
 fence: on Windows by the agent of a launch in that container; on Linux, where the agent runs
 outside around the fenced argv, by a helper joining the namespace
 (:mod:`clio_agent.runtime.fence_service`).
@@ -318,9 +321,11 @@ class LoopbackPublisher:
             return entry.host_port
         listeners = [_host_listener(port)]
         try:
+            # Not given out (the agent advertises the 127.0.0.1 one): it catches a
+            # localhost:<port> the agent never sees, such as a page's own redirect.
             listeners.append(socket.create_server(("::1", port), family=socket.AF_INET6))
         except OSError as exc:
-            # The server holds [::1] or the IPv6 wildcard itself; its URLs take the host port.
+            # The server (or another program) holds [::1] or the IPv6 wildcard itself.
             logger.info("fence loopback same port unavailable port=%s error=%r", port, exc)
         entry = _Published(server.token, port, listeners, address, server, fence=fence)
         with self._lock:
