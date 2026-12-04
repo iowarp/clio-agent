@@ -14,8 +14,9 @@ name the child (no timing heuristic).
 from __future__ import annotations
 
 import logging
+import sys
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
@@ -108,6 +109,28 @@ def open_child_egress(
     return child_id, port, overlay
 
 
+def wrap_udp_proxy(
+    command: str, args: Sequence[str], net_env: Mapping[str, str], skip: bool = False
+) -> tuple[str, list[str]]:
+    """Start a fenced child behind its own in-fence SOCKS5 UDP endpoint (``UDP_PROXY``).
+
+    When the child's proxy carries UDP (``net_env`` names the tunnel), the argv to fence
+    becomes ``python -I net_udp_client.py socks5 -- command args``: inside the fence, on an
+    ephemeral ``127.0.0.1`` port in the child's own network (the Linux namespace, the Windows
+    container), it serves SOCKS5 and runs the program with ``UDP_PROXY`` and
+    ``CLIO_UDP_SOCKS5`` naming it. One endpoint per child, ending with it. Each ``UDP
+    ASSOCIATE`` opens a tunnel through this child's own proxy, so the chokepoint gates and
+    records it as this child, with the same caps as any tunnel. ``ALL_PROXY`` is untouched.
+    ``skip`` leaves the argv unchanged (macOS LibreOffice, whose profile allows no TCP bind).
+    """
+    from clio_agent.runtime import net_udp_client  # noqa: PLC0415
+
+    helper = net_env.get(net_udp_client.HELPER_VARIABLE)
+    if skip or not helper or not net_env.get(net_udp_client.UDP_VARIABLE):
+        return command, list(args)
+    return sys.executable, ["-I", helper, "socks5", "--", command, *args]
+
+
 def _linux_proxy_fence(state: "SandboxResult") -> bool:
     """Whether ``state`` is the Linux fence whose network leaves only through the proxy."""
     from clio_agent.runtime.sandbox import NET_ENFORCEMENT_PROXY  # noqa: PLC0415
@@ -146,4 +169,5 @@ def _proxy_overlay(proxy_url: str) -> dict[str, str]:
 __all__ = [
     "net_mechanism_label",
     "open_child_egress",
+    "wrap_udp_proxy",
 ]

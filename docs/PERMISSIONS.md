@@ -583,11 +583,20 @@ mode, the person's `network_egress` approval; a private, link-local or loopback 
 always needs consent) and recorded once as `net.egress` with `transport: "udp"` and the
 address it resolved to. Only datagrams from addresses the tunnel has sent to come back.
 Every fenced child gets `CLIO_UDP_EGRESS` (the tunnel's authority) and
-`CLIO_UDP_HELPER` (the path of `runtime/net_udp_client.py`). A program uses the route by
-importing `UdpAssociation` from that file, by speaking the framed tunnel itself, or
-through the in-fence SOCKS5 proxy the helper runs (`python -I "$CLIO_UDP_HELPER" socks5
--- PROGRAM ARGS`; the program gets the proxy in `CLIO_UDP_SOCKS5`, whose `UDP ASSOCIATE`
-opens one tunnel and whose `CONNECT` takes the same route as SSH).
+`CLIO_UDP_HELPER` (the path of `runtime/net_udp_client.py`), and starts behind its own
+SOCKS5 endpoint: the fenced launch (`sandbox_net.wrap_udp_proxy`, on every OS) runs the
+program through `net_udp_client.py socks5`, which listens on an ephemeral
+`127.0.0.1` port inside the child's fence (its network namespace on Linux, its container
+on Windows) and gives the program `UDP_PROXY=socks5://127.0.0.1:<port>` and the same URL
+in `CLIO_UDP_SOCKS5`. Any SOCKS5 `UDP ASSOCIATE` client (RFC 1928 section 7) that reads
+`UDP_PROXY` then needs no wrapper; each association opens one tunnel through the child's
+own proxy, so the gate and the `net.egress` record name that child. `ALL_PROXY` keeps the
+HTTP proxy that carries TCP. The endpoint lives exactly as long as the program: on Linux
+and macOS a forked process serves it and the program replaces the helper (same pid,
+streams and signals); on Windows the program runs as its child in a kill-on-close Job. A
+program can also import `UdpAssociation` from the helper, speak the framed tunnel itself,
+or run the helper's proxy explicitly (`python -I "$CLIO_UDP_HELPER" socks5 -- PROGRAM
+ARGS`; `CONNECT` there takes the same route as SSH).
 `python -I "$CLIO_UDP_HELPER" stun HOST:PORT` checks the route and prints the address
 the STUN server saw. A program that sends raw UDP without one of these still has no
 route out under an enforcing fence; on macOS, whose fence records only what uses its

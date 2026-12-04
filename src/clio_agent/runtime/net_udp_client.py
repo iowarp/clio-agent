@@ -17,14 +17,18 @@ uses its proxy. CLIO carries UDP the way it carries TCP, through the child's pro
   has sent to.
 
 CLIO sets :data:`UDP_VARIABLE` (the authority) and :data:`HELPER_VARIABLE` (this file) in a
-fenced child's environment. Without :data:`UDP_VARIABLE` there is no fence carrying UDP and
+fenced child's environment, and starts the child behind this file's ``socks5`` mode, so it
+also finds an in-fence SOCKS5 proxy in :data:`PROXY_VARIABLE` (``UDP_PROXY``) and
+:data:`SOCKS_VARIABLE`. Without :data:`UDP_VARIABLE` there is no fence carrying UDP and
 :meth:`UdpAssociation.open` uses a plain UDP socket. An application uses this route by:
 
+* any SOCKS5 ``UDP ASSOCIATE`` client (RFC 1928 section 7) pointed at ``UDP_PROXY``;
 * importing :class:`UdpAssociation` (``sendto``/``recvfrom``) when it is written in Python;
 * running ``python -I net_udp_client.py socks5 [--listen HOST:PORT] [-- PROGRAM ARGS...]``,
   a SOCKS5 proxy (RFC 1928, no sign-in) inside the fence whose ``UDP ASSOCIATE`` uses one
   tunnel per association and whose ``CONNECT`` uses the same proxy as SSH. With a program it
-  runs it with :data:`SOCKS_VARIABLE` set and exits with its code; otherwise it prints the URL;
+  runs it with :data:`PROXY_VARIABLE` and :data:`SOCKS_VARIABLE` set and ends with it;
+  otherwise it prints the URL;
 * or speaking the framed tunnel directly (any language).
 
 ``python -I net_udp_client.py stun HOST:PORT`` sends one STUN binding request (RFC 5389) and
@@ -60,6 +64,9 @@ UDP_VARIABLE = "CLIO_UDP_EGRESS"
 HELPER_VARIABLE = "CLIO_UDP_HELPER"
 #: Set for the program the ``socks5`` mode runs: the in-fence SOCKS5 proxy URL.
 SOCKS_VARIABLE = "CLIO_UDP_SOCKS5"
+#: The conventional name of a SOCKS5 proxy for UDP, set to the same URL. ``ALL_PROXY`` keeps
+#: the HTTP proxy that already carries the program's TCP.
+PROXY_VARIABLE = "UDP_PROXY"
 #: The UDP tunnel's target: in 2001:db8::/32 (RFC 3849), so it never reaches a real host.
 UDP_HOST = "2001:db8::c111"
 UDP_PORT = 443
@@ -436,6 +443,12 @@ def _socks_connect(client: socket.socket, host: str, port: int) -> None:
     upstream.close()
 
 
+def _serve_socks(listener: socket.socket) -> None:
+    while True:
+        client, _addr = listener.accept()
+        threading.Thread(target=_serve_socks_client, args=(client,), daemon=True).start()
+
+
 def socks5_main(args: list[str]) -> int:
     """``socks5 [--listen HOST:PORT] [-- PROGRAM ARGS...]``."""
     bind_host, bind_port = "127.0.0.1", 0
@@ -447,21 +460,66 @@ def socks5_main(args: list[str]) -> int:
         bind_host, _sep, port_text = args[1].rpartition(":")
         bind_port = int(port_text)
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.bind((bind_host.strip("[]") or "127.0.0.1", bind_port))
-    listener.listen(64)
+    try:
+        listener.bind((bind_host.strip("[]") or "127.0.0.1", bind_port))
+        listener.listen(64)
+    except OSError as exc:
+        listener.close()
+        _connect._say(f"no SOCKS5 UDP endpoint on {bind_host}:{bind_port}: {exc}")
+        return _run_program(program, None, {}) if program else 1
     url = f"socks5://{bind_host}:{listener.getsockname()[1]}"
-
-    def serve() -> None:
-        while True:
-            client, _addr = listener.accept()
-            threading.Thread(target=_serve_socks_client, args=(client,), daemon=True).start()
-
     if not program:
         print(url, flush=True)
-        serve()
+        _serve_socks(listener)
         return 0
-    threading.Thread(target=_quietly, args=(serve,), daemon=True).start()
-    return subprocess.call(program, env=dict(os.environ, **{SOCKS_VARIABLE: url}))
+    return _run_program(program, listener, {PROXY_VARIABLE: url, SOCKS_VARIABLE: url})
+
+
+def _run_program(program: list[str], listener: socket.socket | None, env: dict[str, str]) -> int:
+    """Run ``program`` with ``env`` added while ``listener`` serves SOCKS5, then end with it.
+
+    POSIX: a forked process serves the listener (its standard streams on the null device, so
+    it never holds the program's pipes open) and ends with the program, which replaces this
+    process (same pid, same streams and signals), as the TCP forwarder does. Windows has no
+    ``exec``: the program is a child here, in a kill-on-close Job that this process holds, so
+    stopping this process stops the program, and this process exits with its code.
+    """
+    if sys.platform != "win32":
+        if listener is not None:
+            parent = os.getpid()
+            if os.fork() == 0:
+                try:
+                    _connect._die_with_parent(parent)
+                    null = os.open(os.devnull, os.O_RDWR)
+                    for fd in (0, 1, 2):
+                        os.dup2(null, fd)
+                    threading.Thread(
+                        target=_quietly, args=(lambda: _serve_socks(listener),), daemon=True
+                    ).start()
+                    while os.getppid() == parent:
+                        threading.Event().wait(0.5)
+                finally:
+                    os._exit(0)
+            listener.close()
+        os.environ.update(env)
+        try:
+            os.execvp(program[0], program)
+        except OSError as exc:
+            _connect._say(f"could not run {program[0]}: {exc}")
+            return 127
+        return 127  # pragma: no cover - execvp does not return
+    _connect._bind_to_launcher()
+    if listener is not None:
+        threading.Thread(
+            target=_quietly, args=(lambda: _serve_socks(listener),), daemon=True
+        ).start()
+    try:
+        return subprocess.call(program, env=dict(os.environ, **env))
+    except OSError as exc:
+        _connect._say(f"could not run {program[0]}: {exc}")
+        return 127
+    except KeyboardInterrupt:
+        return 130
 
 
 # --------------------------------------------------------------------------- #

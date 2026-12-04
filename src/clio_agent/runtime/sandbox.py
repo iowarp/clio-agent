@@ -709,8 +709,8 @@ def wrap_confined(
             env_overlay[sandbox_office_seatbelt.OSL_SOCKET_PATH] = office_pipe_dir
         from clio_agent.runtime.fence_forward import wrap_forwarding  # noqa: PLC0415
 
-        # Linux proxy fence only: declared raw TCP endpoints (a Slurm controller) are forwarded
-        # from inside the sandbox through the relay, so the chokepoint records and asks.
+        # UDP_PROXY: an in-fence SOCKS5 UDP endpoint. Linux fence: declared raw TCP via the relay.
+        cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env, office_seatbelt)
         cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env)
         env_overlay.update(forward_env)
         container_env = _mxc_container_env(write_roots, state=resolved_state, chosen=container_env)
