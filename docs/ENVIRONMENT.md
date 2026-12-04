@@ -470,6 +470,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_STORAGE_NDP_CLIENT_ID` | unmigrated | `src/clio_agent/gact/storage/ndp_oauth.py` |
 | `CLIO_STORAGE_NDP_ENDPOINTS` | unmigrated | `src/clio_agent/gact/storage/ndp_catalog.py` |
 | `CLIO_STORAGE_NDP_ISSUER` | unmigrated | `src/clio_agent/gact/storage/ndp_oauth.py` |
+| `CLIO_UDP_EGRESS` | unmigrated | `src/clio_agent/runtime/net_udp_client.py` |
 | `CLIO_VLLM_ATTN_CONNECTOR` | unmigrated | `src/clio_agent/gact/infrastructure/native_vllm.py` |
 
 ## Owned elsewhere
