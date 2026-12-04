@@ -29,6 +29,7 @@ from clio_agent.gact.goal import stop_session_goal
 from clio_agent.gact.mcp_apps import cleanup_session_mcp_apps
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.session_delete_settle import settle_held_assignments
+from clio_agent.gact.session_erase import erase_session_stores
 from clio_agent.gact.session_processes import close_session_processes
 from clio_agent.gact.session_records import PageQuery
 from clio_agent.gact.session_tool_output import delete_session_tool_output
@@ -176,6 +177,7 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
             {"session_id": sid, "reason": str(exc)},
         ) from exc
     await run_off_loop(deps.delete_session_messages, app, sid)  # clio-core first: 503 keeps it
+    session = await run_off_loop(app.state.sessions.get, sid)  # its plan file, read first
     existed = await run_off_loop(app.state.sessions.delete, sid)  # trusted: off-loop only
     if not existed:
         return False
@@ -186,10 +188,43 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
     await run_off_loop(delete_session_tool_output, app, workspace_id, sid)
     await run_off_loop(close_session_processes, app, sid)  # its kernels and pages (BR23)
     await run_off_loop(deps.release_session_arc, app, sid)  # #1334: drops _events scopes
+    # Every store keyed by the conversation: nothing a later search could find.
+    await run_off_loop(erase_session_stores, app, sid, session, workspace_id)
     await run_off_loop(app.state.task_history.restore)
     app.state.a2ui_catalogs.forget_session(sid)
     app.state.a2ui_store.forget_session(sid)
     return True
+
+
+async def delete_conversation(app: Any, deps: "GactDeps", sid: str, workspace_id: str) -> bool:
+    """Delete a conversation with the agent and side sessions it owns (children first).
+
+    Its subagents' sessions are the conversation's own: they leave with it, or their
+    transcripts, traces and plans would stay findable. Every one is checked (and its
+    work stopped) before any is deleted; one that still holds work keeps the 409 for all.
+    Returns whether the conversation's own record existed.
+    """
+    from clio_agent.gact.session_move import owned_sessions  # noqa: PLC0415
+
+    owned = [child.id for child in await run_off_loop(owned_sessions, app, sid)]
+    stopped: list[str] = []
+    for child in owned:
+        blocked, handles = await active_work(app, child)
+        if blocked:
+            stopped.append(child)
+            blocked, handles = await stop_for_delete(app, deps, child)
+        if blocked:
+            for held in (sid, *stopped):
+                app.state.turn_runner.reopen_admission(held)
+            raise session_has_active_work(child, handles)
+    try:
+        for child in reversed(owned):  # the newest first: a child before its own parent
+            await delete_session(app, deps, child, workspace_id)
+        return await delete_session(app, deps, sid, workspace_id)
+    except BaseException:
+        for held in (sid, *owned):
+            app.state.turn_runner.reopen_admission(held)  # what is left stays usable
+        raise
 
 
 async def delete_workspace_sessions(app: Any, deps: "GactDeps", wid: str) -> list[str]:
@@ -231,6 +266,7 @@ __all__ = [
     "REASON_FLEET_WORKSPACE_DELETED",
     "active_work",
     "close_workspace_fleet",
+    "delete_conversation",
     "delete_session",
     "delete_workspace_sessions",
     "session_has_active_work",

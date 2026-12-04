@@ -35,6 +35,9 @@ _TRACE_WRITER_LOCK = threading.Lock()
 # A write the shared writer could not make, kept per trace file until reported: the next
 # ``emit`` to that file or ``flush`` of its backend raises it (never a silent drop).
 _TRACE_WRITE_FAILURES: dict[Path, str] = {}
+# The trace files of deleted conversations: an event for one is not written, so a write
+# still queued (or a late event) cannot recreate the file the delete removed.
+_TRACE_ERASED: set[Path] = set()
 
 
 class TraceWriteError(ClioError):
@@ -95,6 +98,8 @@ def _trace_writer_loop() -> None:
             if item is None:  # wake/no-op; the shared writer is never stopped
                 continue
             path, event = item
+            if path in _TRACE_ERASED:
+                continue  # its conversation was deleted
             try:
                 # Serialize HERE (off the turn loop): json.dumps of a full event
                 # (reasoning + tool results) is non-trivial CPU; doing it on the
@@ -163,9 +168,35 @@ class FileSemanticTraceBackend:
         # Near-zero work on the caller (which may be the turn's event-loop thread):
         # just resolve the path + enqueue. Serialization + I/O happen in the writer.
         path = self._path_for(event)
+        if path in _TRACE_ERASED:
+            return  # its conversation was deleted
         if path in _TRACE_WRITE_FAILURES:
             raise TraceWriteError(path, _TRACE_WRITE_FAILURES[path])
         _TRACE_WRITE_PROGRESS.put((path, event))
+
+    def forget_session(self, session_id: str) -> bool:
+        """Delete a deleted conversation's trace file; whether it held one.
+
+        Writes already queued for it are let through first, then the file is removed
+        and later events for it are not written. A single shared trace file (a
+        configured ``*.jsonl`` path) is not per conversation and is left as it is.
+
+        Raises:
+            OSError: The file could not be removed.
+        """
+        if self.path.suffix.lower() in self._FILE_SUFFIXES:
+            return False
+        path = self.path / f"{session_id}.semantic.jsonl"
+        _TRACE_ERASED.add(path)
+        _TRACE_WRITE_PROGRESS.wait_through_enqueued()
+        _TRACE_HANDLES.release(path)
+        _TRACE_WRITE_FAILURES.pop(path, None)
+        target = Path(win_extended_path(os.path.abspath(path)))
+        try:
+            target.unlink()
+        except FileNotFoundError:
+            return False
+        return True
 
     def flush(self) -> None:
         """Block until events enqueued before this call are written; raise a failed write."""

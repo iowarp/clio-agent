@@ -493,6 +493,25 @@ class StoreBackend:
         found = self._transforms(self._members(index_key("s", session_id)))
         return [t for t in found if t.session_id == session_id]
 
+    def forget_session(self, session_id: str) -> int:
+        """Delete a deleted conversation's transforms, its lists and USE set.
+
+        The workspace's artifact records stay (their files stay in the workspace); an
+        edge list naming a deleted transform reads it as absent. Returns how many
+        transforms were deleted.
+        """
+        calls = self._members(index_key("s", session_id))
+        for call_id in calls:
+            self._delete(index_key("t", call_id))
+        for key in (index_key("s", session_id), index_key("p", session_id)):
+            pages = self._page_count(key)
+            for page in range(1, pages):
+                self._delete(f"{key}~{page}")
+            self._delete(key + "~n")
+            self._delete(key)
+        self._delete(index_key("x", session_id))
+        return len(calls)
+
     def generating(self, artifact_id: str) -> list[Any]:
         """TransformRecords with a generated edge on ``artifact_id``, in record order."""
         return self._transforms(self._members(index_key("g", artifact_id)))

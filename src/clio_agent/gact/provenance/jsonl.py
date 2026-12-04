@@ -61,6 +61,12 @@ class JsonlProvenanceProvider:
         """Read complete session records for context recovery, without projection."""
         return self._backend.session_events(session_id)
 
+    def forget_session(self, session_id: str) -> bool:
+        """Delete a deleted conversation's journal and its parsed copy in memory."""
+        removed = self._backend.forget_session(session_id)
+        _JOURNAL_EVENTS.forget(self.path / f"{session_id}.semantic.jsonl")
+        return removed
+
     def query_execution(
         self,
         *,
@@ -161,6 +167,10 @@ class _JournalEventCache:
             events = list(journal.events)
             self._evict()
         return events
+
+    def forget(self, path: Path) -> None:
+        with self._lock:
+            self._journals.pop(path, None)
 
     def _evict(self) -> None:
         cached = sum(journal.offset for journal in self._journals.values())
