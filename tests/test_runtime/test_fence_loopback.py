@@ -12,14 +12,10 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
-from clio_agent.runtime import fence_loopback
-from clio_agent.runtime.fence_loopback import (
-    LoopbackPublisher,
-    _listener_address,
-    _Published,
-    _Server,
-)
+from clio_agent.runtime import fence_loopback, fence_ownership
+from clio_agent.runtime.fence_loopback import LoopbackPublisher, _Published, _Server
 from clio_agent.runtime.fence_loopback_agent import Control
+from clio_agent.runtime.fence_ownership import Fences, own_listener, server_identity
 
 AGENT = 4000
 FORWARD = 5000
@@ -37,25 +33,25 @@ def table(monkeypatch: pytest.MonkeyPatch) -> dict[int, str]:
     """A listener on PORT owned by FORWARD, outside the agent's tree; maps pid -> container."""
 
     containers: dict[int, str] = {AGENT: "S-1-15-2-1", FORWARD: "S-1-15-2-1"}
-    monkeypatch.setattr(fence_loopback, "_LINUX", False)
+    monkeypatch.setattr(fence_ownership, "_LINUX", False)
     monkeypatch.setattr(psutil, "net_connections", lambda kind: [_listening(FORWARD)])
-    monkeypatch.setattr(fence_loopback, "_tree", lambda pid: {pid})
-    monkeypatch.setattr(fence_loopback, "_container_sid", lambda pid: containers.get(pid, ""))
+    monkeypatch.setattr(fence_ownership, "_tree", lambda pid: {pid})
+    monkeypatch.setattr(fence_ownership, "_container_sid", lambda pid: containers.get(pid, ""))
     return containers
 
 
 def test_a_detached_listener_in_the_servers_container_is_its_own(table: dict[int, str]) -> None:
-    assert _listener_address(AGENT, PORT, "S-1-15-2-1") == "127.0.0.1"
+    assert own_listener(AGENT, PORT, "S-1-15-2-1") == "127.0.0.1"
 
 
 def test_a_listener_in_another_container_is_not(table: dict[int, str]) -> None:
     table[FORWARD] = "S-1-15-2-2"
-    assert _listener_address(AGENT, PORT, "S-1-15-2-1") is None
+    assert own_listener(AGENT, PORT, "S-1-15-2-1") is None
 
 
 def test_without_a_container_only_the_tree_counts(table: dict[int, str]) -> None:
-    assert _listener_address(AGENT, PORT) is None
-    assert _listener_address(FORWARD, PORT) == "127.0.0.1"
+    assert own_listener(AGENT, PORT) is None
+    assert own_listener(FORWARD, PORT) == "127.0.0.1"
 
 
 def test_a_container_listener_on_a_non_loopback_address_is_not(
@@ -64,7 +60,40 @@ def test_a_container_listener_on_a_non_loopback_address_is_not(
     monkeypatch.setattr(
         psutil, "net_connections", lambda kind: [_listening(FORWARD, ip="10.0.0.5")]
     )
-    assert _listener_address(AGENT, PORT, "S-1-15-2-1") is None
+    assert own_listener(AGENT, PORT, "S-1-15-2-1") is None
+
+
+PLUGIN = server_identity("plugin:relay", "relay", "c", "d:\\a")
+
+
+def test_a_host_wide_declaration_is_one_server_in_every_folder() -> None:
+    assert server_identity("plugin:relay", "relay", "c", "d:\\b") == PLUGIN
+    assert server_identity("user", "relay", "c", "d:\\a") == server_identity(
+        "user", "relay", "c", "d:\\b"
+    )
+    assert server_identity("workspace", "relay", "c", "d:\\a") != server_identity(
+        "workspace", "relay", "c", "d:\\b"
+    )
+    assert server_identity("plugin:other", "relay", "c", "d:\\a") != PLUGIN
+
+
+def test_a_listener_in_another_launch_of_the_same_server_is_its(table: dict[int, str]) -> None:
+    table[FORWARD] = "S-1-15-2-2"
+    fences = Fences()
+    fences.note("sid:S-1-15-2-2", PLUGIN)
+    found = fences.listener(PLUGIN, PORT, [_listening(FORWARD)])
+    assert found == ("sid:S-1-15-2-2", "127.0.0.1")
+    assert (
+        fences.listener(server_identity("user", "x", "", ""), PORT, [_listening(FORWARD)]) is None
+    )
+
+
+def test_a_fence_seen_under_two_servers_is_nobodys(table: dict[int, str]) -> None:
+    table[FORWARD] = "S-1-15-2-2"
+    fences = Fences()
+    fences.note("sid:S-1-15-2-2", PLUGIN)
+    fences.note("sid:S-1-15-2-2", server_identity("user", "x", "", ""))
+    assert fences.listener(PLUGIN, PORT, [_listening(FORWARD)]) is None
 
 
 def _server(pid: int, container: str) -> _Server:
@@ -102,8 +131,9 @@ def published(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(fence_loopback, "_WATCH_S", 3600.0)
     monkeypatch.setattr(fence_loopback, "_LINUX", False)
-    monkeypatch.setattr(fence_loopback, "_tree", lambda pid: {pid})
-    monkeypatch.setattr(fence_loopback, "_container_sid", lambda pid: "")
+    monkeypatch.setattr(fence_ownership, "_LINUX", False)
+    monkeypatch.setattr(fence_ownership, "_tree", lambda pid: {pid})
+    monkeypatch.setattr(fence_ownership, "_container_sid", lambda pid: "")
     publisher = LoopbackPublisher()
     ours, theirs = socket.socketpair()
     server = _Server(token="t", pid=AGENT, control=ours)

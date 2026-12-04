@@ -23,13 +23,16 @@ def confine_stdio_server(
     cwd: str | None,
     *,
     connector: str = "",
+    source: str = "",
 ) -> tuple[Any, dict[str, str]]:
     """``(confined, env)``: the fenced spawn of ``command`` and the environment it runs with.
 
     A fenced server's ssh, scp, sftp and Git over SSH take the same route out as a fenced
     shell's (through the CONNECT helper and the chokepoint's network policy), and its temp
     folder leaves room for a unix socket path. ``cwd`` is preserved independently of grants,
-    with the existing ``pdeathsig=False`` lifetime.
+    with the existing ``pdeathsig=False`` lifetime. ``source`` is where the server is
+    declared (``plugin:<id>``, ``user``, ``workspace``), which decides which launches are
+    the same server for its loopback listeners (``fence_ownership.server_identity``).
 
     A ``connector`` whose person allowed its server outside the sandbox
     (:mod:`clio_agent.connectors.outside_sandbox`) spawns unconfined instead.
@@ -62,8 +65,8 @@ def confine_stdio_server(
     from clio_agent.runtime.session_scratch import socket_safe_temp  # noqa: PLC0415
 
     env = {**env, **fence_ssh_environment(env), **socket_safe_temp(env)}
-    lineage = _lineage(name, connector, cwd)
-    command, args, loopback_token = _publishing(lineage, command, args, env)
+    lineage, identity = _lineage(name, connector, cwd, source)
+    command, args, loopback_token = _publishing(lineage, identity, command, args, env)
     confined = sandbox.wrap_confined(
         command,
         args,
@@ -74,7 +77,7 @@ def confine_stdio_server(
         cwd=cwd if cwd is not None else os.getcwd(),
         egress_root=cwd,
     )
-    confined, loopback_token = _publishing_outside(lineage, confined, env, loopback_token)
+    confined, loopback_token = _publishing_outside(lineage, identity, confined, env, loopback_token)
     _label(loopback_token, confined)
     return confined, env
 
@@ -88,8 +91,8 @@ def confine_spec_server(name: str, command: str, args: Sequence[str], env: dict[
     from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
 
     cwd = os.getcwd()
-    lineage = _lineage(name, "", cwd)
-    command, args, loopback_token = _publishing(lineage, command, args, env)
+    lineage, identity = _lineage(name, "", cwd, "")
+    command, args, loopback_token = _publishing(lineage, identity, command, args, env)
     confined = sandbox.wrap_confined(
         command,
         list(args),
@@ -100,21 +103,25 @@ def confine_spec_server(name: str, command: str, args: Sequence[str], env: dict[
         cwd=cwd,
     )
     confined, loopback_token = _publishing_outside(
-        lineage, confined, env, loopback_token, pdeathsig=True
+        lineage, identity, confined, env, loopback_token, pdeathsig=True
     )
     _label(loopback_token, confined)
     return confined
 
 
-def _lineage(name: str, connector: str, cwd: str | None) -> str:
-    """The server's loopback lineage (name, connector, folder), which outlives one proxy: a
-    superseding or re-added launch keeps the addresses it gave out (fence_loopback)."""
+def _lineage(name: str, connector: str, cwd: str | None, source: str) -> tuple[str, str]:
+    """The server's loopback ``(lineage, identity)``. The lineage (name, connector, folder)
+    outlives one proxy: a superseding or re-added launch keeps the addresses it gave out. The
+    identity is the server whose launches' fences its listeners may be in (fence_loopback)."""
+    from clio_agent.runtime.fence_ownership import server_identity  # noqa: PLC0415
+
     folder = os.path.normcase(os.path.abspath(cwd or os.getcwd()))
-    return "\0".join((name, connector, folder))
+    lineage = "\0".join((name, connector, folder))
+    return lineage, server_identity(source, name, connector, folder)
 
 
 def _publishing(
-    lineage: str, command: str, args: Sequence[str], env: dict[str, str]
+    lineage: str, identity: str, command: str, args: Sequence[str], env: dict[str, str]
 ) -> tuple[str, list[str], str]:
     """Windows' MXC fence drops host connections to the server's loopback listeners, so the
     server runs behind CLIO's loopback agent inside the container, which publishes them. On
@@ -125,13 +132,21 @@ def _publishing(
     if AGENT_OUTSIDE:
         return command, list(args), ""
     state = sandbox.current_state()
-    command, wrapped, loopback_env, token = wrap_publishing(command, list(args), state, lineage)
+    command, wrapped, loopback_env, token = wrap_publishing(
+        command, list(args), state, lineage, identity
+    )
     env.update(loopback_env)
     return command, wrapped, token
 
 
 def _publishing_outside(
-    lineage: str, confined: Any, env: dict[str, str], token: str, *, pdeathsig: bool = False
+    lineage: str,
+    identity: str,
+    confined: Any,
+    env: dict[str, str],
+    token: str,
+    *,
+    pdeathsig: bool = False,
 ) -> tuple[Any, str]:
     """Linux's fence gives the server a network namespace of its own, out of the host's reach,
     so CLIO's loopback agent runs outside it, around the whole fenced argv; the publisher
@@ -145,7 +160,7 @@ def _publishing_outside(
     if not AGENT_OUTSIDE or not confined.result.active:
         return confined, token
     command, args, loopback_env, token = wrap_publishing(
-        confined.command, confined.args, sandbox.current_state(), lineage
+        confined.command, confined.args, sandbox.current_state(), lineage, identity
     )
     if not token:
         return confined, token

@@ -670,8 +670,9 @@ marked by `CLIO_FENCE_LOOPBACK`), and a host publisher in CLIO
 
 - When the server writes a `127.0.0.1`/`localhost` address or URL to its stdout, the agent
   asks the publisher to publish that port. The publisher answers only a CLIO descendant
-  holding that spawn's token, and only for a port that a process in that agent's own tree
-  is listening on, on loopback.
+  holding that spawn's token, and only for a port the server listens on, on loopback: in
+  that agent's own tree, or in a fence (AppContainer) that another launch of the same
+  server had (see the ownership rule below).
 - It opens a host listener on `127.0.0.1:<new port>`, plus `[::1]:<same port>` when the
   server bound only IPv4. Each accepted connection is spliced to a connection that the
   agent dials from inside the container (outbound to host loopback is allowed).
@@ -691,8 +692,19 @@ marked by `CLIO_FENCE_LOOPBACK`), and a host publisher in CLIO
   to one launch: a respawn, a new connection that supersedes the old one or a re-add of the
   same server takes the port over as soon as its launch listens on it, even while the old
   launch is still running, so an address handed to a client (a ParaView forward, say) keeps
-  working across the relaunch. A port no process in that tree listens on is never published,
-  so the fence gains no general inbound path.
+  working across the relaunch. A port no launch of that server listens on is never
+  published, so the fence gains no general inbound path.
+- A listener belongs to a server, not only to the launch that asks. Each launch has its own
+  fence (an AppContainer SID on Windows, a network namespace on Linux), and a listener
+  belongs to a server when it is in a fence some launch of that server has had: a live one,
+  or one seen in the last two minutes, or one still behind a published port. That covers a
+  host-wide forward one launch spawned and left running (relay shares one forward per site
+  across every conversation's launch) when another launch prints its address. Its
+  connections are dialled through a live launch in that fence when there is one. A fence
+  seen under two different servers belongs to neither, and is logged
+  (`reason=ambiguous_fence`). "The server" is its source, name and connector; a server
+  declared in a project's own `mcp.json` is also scoped to that folder, while a user or
+  plugin declaration is the same server in every folder.
 - The MCP App service probe and proxies use the same publisher (`fence_service.py`).
 
 `inbound_loopback: "published"` in the fence details reports this.
