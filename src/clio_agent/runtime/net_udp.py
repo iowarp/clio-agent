@@ -7,7 +7,11 @@ wire format), and :class:`~clio_agent.runtime.net_chokepoint.Chokepoint` hands t
 the shared or per-child listener, directly or inside the Linux fence's relay tunnel.
 
 Each tunnel gets ONE UDP socket, so every destination sees the same source address and port
-(a STUN lookup reports what a peer will see, and a hole punch can reuse it). Each new
+(a STUN lookup reports what a peer will see, and a hole punch can reuse it). The socket is
+bound at the tunnel's first allowed destination to the source address the routing table picks
+toward it: on a split-route host (a VPN beside Wi-Fi) a wildcard socket would leave from a
+different address per destination, so the mapping STUN learned would not be the one a punch
+uses. Toward loopback, or when no route source can be found, it keeps the wildcard. Each new
 destination is decided by the same egress gate as a TCP ``CONNECT`` (host policies, deny mode,
 the person's approval; a private, link-local or loopback address always needs consent) and
 recorded once as ``net.egress`` with ``transport="udp"``. Only datagrams from an address the
@@ -59,23 +63,42 @@ def is_udp_association(target: tuple[str, int]) -> bool:
 
 def serve_udp_association(chokepoint: "Chokepoint", client: socket.socket, child_id: str) -> None:
     """Answer the tunnel and carry its datagrams until either side closes (blocks)."""
-    try:
-        sock = _bind_socket()
-    except OSError as exc:
-        logger.warning(
-            "net udp association refused reason=udp_bind_failed child=%s error=%r", child_id, exc
-        )
-        client.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
-        return
-    association = _Association(chokepoint, client, sock, child_id)
+    association = _Association(chokepoint, client, child_id)
     client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
     client.settimeout(None)
     chokepoint._track(client)
     association.run()
 
 
-def _bind_socket() -> socket.socket:
-    """One UDP socket for IPv4 and IPv6 destinations (IPv4 only where IPv6 is off)."""
+def _route_source(sockaddr: tuple) -> Optional[tuple]:
+    """The local address the routing table sends ``sockaddr``'s datagrams from (no packet
+    leaves: a UDP ``connect`` only picks the route), or ``None`` when there is none."""
+    family = socket.AF_INET6 if len(sockaddr) == 4 else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as probe:
+            probe.connect(sockaddr)
+            local = probe.getsockname()
+    except OSError as exc:
+        logger.info("net udp route source unknown reason=udp_no_route error=%r", exc)
+        return None
+    address = ipaddress.ip_address(str(local[0]).split("%", 1)[0])
+    if address.is_loopback or address.is_unspecified:
+        return None
+    return (local[0], 0) if family == socket.AF_INET else (local[0], 0, 0, local[3])
+
+
+def _bind_socket(source: Optional[tuple] = None) -> socket.socket:
+    """A UDP socket bound to ``source``; without one, a wildcard socket for IPv4 and IPv6
+    destinations (IPv4 only where IPv6 is off)."""
+    if source is not None:
+        family = socket.AF_INET6 if len(source) == 4 else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+        try:
+            sock.bind(source)
+        except OSError:
+            sock.close()
+            raise
+        return sock
     try:
         sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
         try:
@@ -105,12 +128,13 @@ def _plain_ip(address: str) -> str:
 class _Association:
     """One tunnel's UDP socket, its decided destinations and the peers it may hear from."""
 
-    def __init__(
-        self, chokepoint: "Chokepoint", client: socket.socket, sock: socket.socket, child_id: str
-    ) -> None:
+    def __init__(self, chokepoint: "Chokepoint", client: socket.socket, child_id: str) -> None:
         self._chokepoint = chokepoint
         self._client = client
-        self._sock = sock
+        #: Bound at the first allowed destination (:meth:`_open`).
+        self._sock: Optional[socket.socket] = None
+        self._pinned = False
+        self._inbound_thread: Optional[threading.Thread] = None
         self._child_id = child_id
         #: ``(host, port)`` → the sockaddr to send to, or ``None`` when refused/unresolvable.
         self._destinations: dict[tuple[str, int], Optional[tuple]] = {}
@@ -122,18 +146,17 @@ class _Association:
         self.unsolicited = 0
 
     def run(self) -> None:
-        local = self._sock.getsockname()
-        logger.info("net udp association opened child=%s local_port=%d", self._child_id, local[1])
-        inbound = threading.Thread(target=self._inbound, name="clio-net-udp-in", daemon=True)
-        inbound.start()
+        logger.info("net udp association opened child=%s", self._child_id)
         try:
             self._outbound()
         finally:
-            try:
-                self._sock.close()
-            except OSError:
-                pass
-            inbound.join(timeout=1.0)
+            if self._sock is not None:
+                try:
+                    self._sock.close()
+                except OSError:
+                    pass
+            if self._inbound_thread is not None:
+                self._inbound_thread.join(timeout=1.0)
             logger.info(
                 "net udp association closed child=%s sent=%d received=%d dropped_unsolicited=%d",
                 self._child_id,
@@ -141,6 +164,46 @@ class _Association:
                 self.received,
                 self.unsolicited,
             )
+
+    def _open(self, sockaddr: tuple) -> Optional[socket.socket]:
+        """The tunnel's socket, bound to the route source toward its first ``sockaddr``."""
+        source = _route_source(sockaddr)
+        try:
+            try:
+                sock = _bind_socket(source)
+                self._pinned = source is not None
+            except OSError as exc:
+                if source is None:
+                    raise
+                logger.warning(
+                    "net udp source not pinned reason=udp_source_bind_failed child=%s "
+                    "source=%s error=%r",
+                    self._child_id,
+                    source[0],
+                    exc,
+                )
+                sock = _bind_socket()
+        except OSError as exc:
+            logger.warning(
+                "net udp association closed reason=udp_bind_failed child=%s error=%r",
+                self._child_id,
+                exc,
+            )
+            return None
+        self._sock = sock
+        local = sock.getsockname()
+        logger.info(
+            "net udp association bound child=%s local=%s:%d pinned=%s",
+            self._child_id,
+            local[0],
+            local[1],
+            self._pinned,
+        )
+        self._inbound_thread = threading.Thread(
+            target=self._inbound, args=(sock,), name="clio-net-udp-in", daemon=True
+        )
+        self._inbound_thread.start()
+        return sock
 
     def _outbound(self) -> None:
         while True:
@@ -158,8 +221,14 @@ class _Association:
             sockaddr = self._decide(host, port)
             if sockaddr is None:
                 continue
+            sock = self._sock or self._open(sockaddr)
+            if sock is None:
+                return
+            target = self._target(sock, sockaddr)
+            if target is None:
+                continue
             try:
-                self._sock.sendto(payload, sockaddr)
+                sock.sendto(payload, target)
                 self.sent += 1
             except OSError as exc:
                 logger.debug(
@@ -198,7 +267,8 @@ class _Association:
         return decided
 
     def _resolve(self, host: str, port: int) -> Optional[tuple]:
-        """The first address of ``host`` this socket can send to (``None`` when none)."""
+        """The first address of ``host`` the tunnel's socket can send to (``None`` when none);
+        before the socket is bound, the first address of either family."""
         try:
             infos = socket.getaddrinfo(host.strip("[]"), port, type=socket.SOCK_DGRAM)
         except OSError as exc:
@@ -206,13 +276,25 @@ class _Association:
                 "net udp destination unresolved reason=udp_unresolved host=%s error=%r", host, exc
             )
             return None
+        sock = self._sock
         for family, _kind, _proto, _name, sockaddr in infos:
-            if family == self._sock.family:
+            if family not in (socket.AF_INET, socket.AF_INET6):
+                continue
+            if sock is None or family == sock.family:
                 return sockaddr
-            if family == socket.AF_INET and self._sock.family == socket.AF_INET6:
-                return (f"::ffff:{sockaddr[0]}", port, 0, 0)
+            if family == socket.AF_INET and sock.family == socket.AF_INET6 and not self._pinned:
+                return sockaddr
         logger.info("net udp destination unreachable reason=udp_family host=%s", host)
         return None
+
+    def _target(self, sock: socket.socket, sockaddr: tuple) -> Optional[tuple]:
+        """``sockaddr`` as ``sock`` sends to it (IPv4 is mapped on a dual-stack socket)."""
+        if len(sockaddr) == 2 and sock.family == socket.AF_INET6:
+            return (f"::ffff:{sockaddr[0]}", sockaddr[1], 0, 0)
+        if len(sockaddr) == 4 and sock.family == socket.AF_INET:
+            logger.info("net udp destination unreachable reason=udp_family host=%s", sockaddr[0])
+            return None
+        return sockaddr
 
     def _record(self, host: str, port: int, ip: str, network: str) -> None:
         if self._recorded >= _MAX_RECORDS:
@@ -229,10 +311,10 @@ class _Association:
             self._child_id, host, port, None, TRANSPORT_UDP, network=network, resolved_ip=ip
         )
 
-    def _inbound(self) -> None:
+    def _inbound(self, sock: socket.socket) -> None:
         while True:
             try:
-                payload, sender = self._sock.recvfrom(_MAX_DATAGRAM)
+                payload, sender = sock.recvfrom(_MAX_DATAGRAM)
             except ConnectionResetError:
                 continue  # Windows: an earlier datagram's ICMP port-unreachable, not a close
             except OSError:

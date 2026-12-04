@@ -576,7 +576,11 @@ path. A fenced child opens `CONNECT [2001:db8::c111]:443` through its proxy (ins
 relay tunnel when `CLIO_EGRESS_RELAY` is set); that never-routed documentation address
 reaches the child's chokepoint port, which answers it itself (`runtime/net_udp.py`) and
 gives the tunnel ONE UDP socket, so every destination sees one source address and port
-(what STUN reports and a UDP hole punch needs). The tunnel then carries SOCKS5 UDP
+(what STUN reports and a UDP hole punch needs). The socket is bound at the tunnel's first
+allowed destination to the address the host's routing table sends from toward it, so on a
+split-route host (a VPN beside Wi-Fi) a later destination on the other route still leaves
+from that address; toward loopback, or with no route found, it keeps the wildcard. The
+tunnel then carries SOCKS5 UDP
 datagrams (RFC 1928 section 7), each behind a two-byte length. Each new destination
 is decided by the same egress gate as a TCP connection (workspace host policies, deny
 mode, the person's `network_egress` approval; a private, link-local or loopback address
