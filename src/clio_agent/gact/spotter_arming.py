@@ -621,6 +621,10 @@ def refuse_watcher_arming(
         app.state.sessions.update(session_id, approval_mode=prior_approval_mode)
         rollback = f"approval_mode_restored:{prior_approval_mode}"
     else:
+        from clio_agent.gact.session_erase import erase_session_stores  # noqa: PLC0415
+
+        # The minted row's events (``session.created``) are in clio-core: erased first.
+        erase_session_stores(app, session_id, session, session.workspace_id)
         app.state.sessions.delete(session_id)
         rollback = "session_deleted"
     logger.warning(
