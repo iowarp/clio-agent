@@ -27,7 +27,8 @@ that closes or rebinds a namespace leaves a proxy another open fleet still route
 running (:func:`unshared`).
 
 An open view or a call still running outranks "one live server": a superseded server
-that still draws open App views, or still answers a call (:func:`begin_call`), is
+that still draws open App views, still answers a call (:func:`begin_call`), or still
+drives an accepted MCP task (:mod:`namespace_holders`), is
 retained (typed ``mcp_namespace_instance_retained``), so for that long the folder runs
 two servers of that connector, the retained one for its views and running calls and
 the new one for every other call. Setting a connector value must not close the
@@ -62,7 +63,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from typing import Any
 
 from clio_agent.runtime import trace
-from clio_agent.tools import call_origin
+from clio_agent.tools import call_origin, namespace_holders
 
 MCP_NAMESPACE_INSTANCE_STOPPED = "mcp_namespace_instance_stopped"
 MCP_NAMESPACE_INSTANCE_SHARED = "mcp_namespace_instance_shared"
@@ -413,7 +414,8 @@ def _views(proxy: Any, namespace: str) -> str:
 
     A call still in flight on it holds it like an open view: stopping the server
     would cut the call off unanswered, so a superseded server is retired only once
-    its last call has ended and its last view has closed.
+    its last call has ended and its last view has closed, as does an accepted MCP task
+    still running on it (:mod:`namespace_holders`).
     """
 
     with _LOCK:
@@ -421,6 +423,9 @@ def _views(proxy: Any, namespace: str) -> str:
         calls = _CALLS_ON.get(proxy, 0)
     if calls:
         return "calls_in_flight"
+    held = namespace_holders.held(proxy)
+    if held:
+        return held
     for executor in _owners(proxy):
         for probe in probes:
             try:
@@ -485,7 +490,8 @@ def retire_superseded() -> int:
     scheduled = 0
     for proxy, loop in retained:
         key = getattr(proxy, _KEY, ("-", "-"))
-        if _is_current(proxy) or not (_owners(proxy) or backend_live(proxy)):
+        held = namespace_holders.held(proxy)
+        if _is_current(proxy) or not (_owners(proxy) or backend_live(proxy) or held):
             with _LOCK:
                 _RETAINED.pop(proxy, None)
             continue
@@ -667,8 +673,8 @@ async def claim(executor: Any, namespace: str, proxy: Any) -> int:
     run has it stopped (:func:`stop_instance`, reason ``superseded``), unless it
     launches the same way and an open fleet still routes to it: that one is the same
     server, shared through :func:`adopt`, and is never stopped for a sibling's change.
-    One whose server still draws open App views or answers a call is retained instead
-    (typed ``mcp_namespace_instance_retained``) and stopped by
+    One whose server still draws open App views, answers a call or drives an accepted
+    task is retained instead (typed ``mcp_namespace_instance_retained``) and stopped by
     :func:`retire_superseded` once those views close and those calls end. Returns how many connections were stopped.
     """
 

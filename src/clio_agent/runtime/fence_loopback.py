@@ -14,9 +14,9 @@ it (a process in its tree, or in the AppContainer the fence started it in, which
 detached port forward whose launcher has exited stays attributed to it), opens a host listener
 on a fresh loopback port, and the address is
 rewritten to it. Each connection to that port is spliced to a connection the agent makes to
-the server's listener from inside the container. The host port belongs to the server's spawn
-plan, not one process: when the server dies and is started again (same token), the relaunch
-takes the port over once it listens on it again, so an address it gave out, such as a
+the server's listener from inside the container. The host port belongs to the server (its
+name, connector and folder), not one launch: a respawn, or a new proxy superseding the old,
+takes it over once it listens on it, so an address it gave out, such as a
 pvserver forward a viewer holds, keeps working. The host port listens only while the
 server's launch does: when its listener closes (a served port's forward ended with its
 job, say) the host port stops listening, so a connection is refused as a closed port would
@@ -277,18 +277,23 @@ class LoopbackPublisher:
         #: Told when a server starts or goes, or a published port changes hands.
         self._changed = threading.Condition(self._lock)
         self._tokens: dict[str, str] = {}
+        self._lineages: dict[str, str] = {}
         self._servers: dict[str, _Server] = {}
         self._published: dict[tuple[str, int], _Published] = {}
         self._dials: dict[str, tuple[str, threading.Event, list[socket.socket]]] = {}
         threading.Thread(target=self._accept, name="fence-loopback", daemon=True).start()
         threading.Thread(target=self._watch, name="fence-loopback-watch", daemon=True).start()
 
-    def register(self) -> str:
-        """A token for one server's spawn plan (every respawn of it reuses the token)."""
+    def register(self, lineage: str = "") -> str:
+        """The token every launch of the server ``lineage`` names shares (``""``: a new one)."""
 
-        token = secrets.token_hex(16)
         with self._lock:
-            self._tokens[token] = ""
+            token = self._lineages.get(lineage, "") if lineage else ""
+            if not token:
+                token = secrets.token_hex(16)
+                if lineage:
+                    self._lineages[lineage] = token
+            self._tokens.setdefault(token, "")
         return token
 
     def label(self, token: str, child_id: str) -> None:
@@ -350,9 +355,8 @@ class LoopbackPublisher:
         except OSError as exc:
             logger.debug("fence loopback agent gone reason=control_closed error=%r", exc)
         finally:
-            # Its published ports stay open: a relaunch of the same server (the same spawn
-            # plan, so the same token) takes them over, so the addresses it gave out keep
-            # working. Connections made meanwhile wait for it (:meth:`_target`).
+            # Its published ports stay open for a relaunch of the same server (the same
+            # token), which takes them over; connections wait for it (:meth:`_target`).
             with self._lock:
                 self._servers.pop(key, None)
                 for entry in self._published.values():
@@ -452,12 +456,11 @@ class LoopbackPublisher:
                     logger.exception("fence loopback watch failed port=%s", entry.port)
 
     def _check(self, entry: _Published, servers: list[_Server], table: list[Any]) -> None:
-        """Bring ``entry`` in line with what its server's launch listens on now."""
+        """Bring ``entry`` in line with what its server's launches (any of them) listen on."""
 
         running = entry.server
-        candidates = (
-            [running] if running is not None else [s for s in servers if s.token == entry.token]
-        )
+        others = [s for s in servers if s.token == entry.token and s is not running]
+        candidates = ([running] if running is not None else []) + others
         for server in candidates:
             container = self._container(server, quiet=True)
             address = _listener_address(server.pid, entry.port, container, table, quiet=True)
@@ -472,9 +475,7 @@ class LoopbackPublisher:
                 self._release(entry, "not_listening")
             return
         if running is not None:
-            # The server runs but its launch no longer listens on the port: the forward
-            # ended with its job, say.
-            self._park(entry)
+            self._park(entry)  # its launch no longer listens: the forward ended, say
         elif candidates:
             # A relaunch that has not listened on the port since it started has dropped it.
             if all(now - s.started > _ADOPT_S for s in candidates):
@@ -624,11 +625,10 @@ class LoopbackPublisher:
         """The running server and address to dial for ``entry``, or ``None`` to refuse.
 
         While the server is gone the connection waits for its relaunch, which the person
-        sees and can stop. A relaunched server that has not listened on the port for
-        :data:`_ADOPT_S` since it started has dropped it (the forward ended with its job,
-        say), so the connection is refused, as a closed port would be. With no relaunch
-        started :data:`_RELAUNCH_WAIT_S` after the server went (its connector was turned
-        off, say), the published port is closed and the connection refused.
+        sees and can stop. A relaunch that has not listened on the port :data:`_ADOPT_S`
+        after it started has dropped it (the forward ended with its job, say): refused, as a
+        closed port. With no relaunch :data:`_RELAUNCH_WAIT_S` after the server went (its
+        connector was turned off, say), the port is closed and the connection refused.
         """
 
         while True:
@@ -745,11 +745,11 @@ def publisher() -> LoopbackPublisher:
 
 
 def wrap_publishing(
-    command: str, args: list[str], state: Any
+    command: str, args: list[str], state: Any, lineage: str = ""
 ) -> tuple[str, list[str], dict[str, str], str]:
     """``(command, args, env, token)``: ``command`` behind the agent on the MXC fence.
 
-    Elsewhere the argv is unchanged, with no env and an empty token.
+    Elsewhere the argv is unchanged, with no env and an empty token. ``lineage``: register.
     """
 
     if not publishing_applies(state):
@@ -759,7 +759,7 @@ def wrap_publishing(
     except OSError as exc:
         logger.warning("fence loopback publishing unavailable reason=listen_error error=%r", exc)
         return command, list(args), {}, ""
-    token = owner.register()
+    token = owner.register(lineage)
     argv = ["-I", "-S", str(AGENT), "--", command, *args]
     return sys.executable, argv, {VARIABLE: f"{owner.port}:{token}"}, token
 

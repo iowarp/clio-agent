@@ -762,20 +762,12 @@ def transport_from_spec(spec: Mapping[str, Any]) -> Any:
         raw_args = spec.get("args") or []
         raw_env = spec.get("env") or None
         command, raw_args, base_env = dmr.prepare_desktop_stdio(command, raw_args, raw_env)
-        # The shared confinement owner also composes parent-death cleanup (#975).
-        # Preserve inherited cwd independently of grants, retaining this dict-spec
-        # path's Linux setpriv behavior through pdeathsig=True.
-        from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
+        # The shared confinement owner also composes parent-death cleanup (#975) and,
+        # on the MXC fence, publishes the server's loopback listeners (mcp_confine).
+        from clio_agent.tools.mcp_confine import confine_spec_server  # noqa: PLC0415
 
-        confined = sandbox.wrap_confined(
-            command,
-            list(raw_args),
-            write_roots=sandbox.effective_write_roots(sandbox.PROFILE_FLEET),
-            net_policy=sandbox.NET_ALLOW_RECORD,
-            profile=sandbox.PROFILE_FLEET,
-            pdeathsig=True,
-            cwd=os.getcwd(),
-        )
+        name = str(spec.get("name") or "configured")
+        confined = confine_spec_server(name, command, list(raw_args), base_env)
         if confined.env_overlay:
             base_env.update(confined.env_overlay)
         return dmr.build_confined_stdio_transport(
