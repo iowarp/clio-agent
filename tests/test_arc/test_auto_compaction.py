@@ -264,20 +264,19 @@ def test_disabled_when_window_unknown(arc, monkeypatch):
     assert _view(arc) == before  # auto-compaction off
 
 
-def test_an_empty_summary_fails_typed_and_folds_nothing(arc, monkeypatch):
+def test_an_empty_summary_fails_typed_folds_nothing_and_the_turn_carries_on(arc, monkeypatch):
     """An empty LM summary used to replace the agent's whole working set with an empty
-    summary (it lost its context). It is a typed failure now, applied before any fold,
-    and the auto trigger fails the turn with it instead of auditing it away."""
-    from clio_agent.gact.compaction import AutoCompactionFailedError
-
+    summary (it lost its context). It is a typed failure, applied before any fold; it is
+    written again in smaller parts, and when that is empty too the turn carries on whole:
+    no raise, nothing folded, and the next attempt backs off above the measured prompt."""
     _patch_prompt_tokens(monkeypatch, prompt_tokens=900)
     _populate(arc)
     before = _view(arc)
+    guard = auto_guard()
     with _full_plane_context(arc, session=SID, scope=SCOPE, window=1000, summary="  "):
-        with pytest.raises(AutoCompactionFailedError) as err:
-            maybe_autocompact(auto_guard())
-    assert err.value.details["compaction_error"] == "empty_summary"
+        maybe_autocompact(guard)
     assert _view(arc) == before
+    assert guard.floor == 900 and not guard.compaction_id
 
 
 def test_no_token_count_is_audited_never_silent(arc, monkeypatch):

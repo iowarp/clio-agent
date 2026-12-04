@@ -225,8 +225,8 @@ results, with unchanged model observations and consistent history, paging and ex
 views. A declared presenter with empty output is still an incomplete implementation.
 
 What the model reads is a separate lane from these presentations. A result too long for
-the room one result has in the model's context window (`tools.result_share`, capped by the
-room left; `tools/result_room.py`) reaches the model as its first characters after a note
+the room one result has in the model's context window (`tools.result_share`;
+`tools/result_room.py`) reaches the model as its first characters after a note
 marked `[clio: result_spilled]`: the result's length, how much is shown, and the saved file
 with the exact read that continues it (`tools/mcp_result_projection.py`, reminder
 `clio.reminder.result_spilled`). The note with the head is recorded as an injection

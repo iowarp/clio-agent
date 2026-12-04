@@ -335,7 +335,7 @@ class _Loop:
 
         # The checkpoint continues this loop's own request, so it reuses the cached prefix.
         self.autocompact = AutoCompactionGuard(
-            summarize=loop_summarizer(lambda: self.lm, self._next_request)
+            summarize=loop_summarizer(lambda: self.lm, self._next_request), loop=self
         )
 
     def run(self) -> dspy.Prediction:

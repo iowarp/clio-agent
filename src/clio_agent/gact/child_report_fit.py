@@ -5,9 +5,13 @@ parent may read: there is no per-report share and no digest. The one limit is re
 parent's context window. The room is measured once per call that collects reports
 (:func:`report_room`, on the caller's context, where the loop's window and its last
 prompt size are known) as the window up to the auto-compaction threshold, less the
-prompt the parent already carries. Each report delivered whole spends from that room;
-a report that does not fit is saved to a file the parent can read
-(:mod:`clio_agent.gact.task_result_spill`), traced as :data:`REPORT_EXCEEDS_CONTEXT`.
+prompt the parent already carries, and never less than one tool result's share of the
+window (:func:`clio_agent.tools.result_room.result_share`). Near the threshold the room
+left fell to nothing and every report went to a file; a report within the share is
+delivered whole, and the parent's next step compacts what came before it
+(:func:`clio_agent.gact.compaction_trigger.crosses`). Each report delivered whole
+spends from that room; a report that does not fit is saved to a file the parent can
+read (:mod:`clio_agent.gact.task_result_spill`), traced as :data:`REPORT_EXCEEDS_CONTEXT`.
 
 When the window is unknown there is no limit to gate on: the report is delivered whole
 and the miss is traced as :data:`CONTEXT_WINDOW_UNKNOWN`.
@@ -60,12 +64,14 @@ def _measure() -> _Room:
         _autocompact_threshold,
         _last_prompt_tokens,
     )
+    from clio_agent.tools.result_room import result_share  # noqa: PLC0415
 
     window = active_react_context_window()
     if window <= 0:
         trace.event("TOOLS", "%s: reports are delivered whole", CONTEXT_WINDOW_UNKNOWN)
         return _Room(tokens=None)
-    return _Room(tokens=int(window * _autocompact_threshold()) - _last_prompt_tokens())
+    left = int(window * _autocompact_threshold()) - _last_prompt_tokens()
+    return _Room(tokens=max(left, int(window * result_share())))
 
 
 @contextmanager

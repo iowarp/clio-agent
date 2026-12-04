@@ -998,7 +998,9 @@ directly each can change what the model sees; each fix lands with a failing-firs
      - an empty LM summary is a typed `empty_summary`, applied before any fold;
      - "already staged" is checked before the LM call and the fold;
      - a failed automatic compaction fails the turn typed (`AutoCompactionFailedError`,
-       nothing folded);
+       nothing folded). **Superseded (2026-12):** the turn carries on whole and the agent
+       is told; a failed summary is retried in smaller parts first
+       (`gact/compaction_fallback.py`);
      - a missing token count is audited.
    - **Superseded (owner, 2026-10-01):** Phase 11b records the summary where it happened, with the fold; no staging. Before: a failed flush of a staged checkpoint is still audited and the
      checkpoint dropped. The #1339 review (F1) chose this so a turn whose answer is already

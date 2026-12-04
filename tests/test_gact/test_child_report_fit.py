@@ -31,6 +31,21 @@ def test_reports_spend_one_room_measured_once(monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.usefixtures("four_chars_a_token")
+def test_a_report_within_the_share_is_whole_past_the_threshold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Past the compaction point the room is one result's share (1,250 tokens here), not
+    nothing: the parent's next step compacts first. SABOTAGE: drop the ``max`` with the
+    share in ``_measure`` -> the report is saved instead -> red."""
+    monkeypatch.setattr("clio_agent.gact.context.active_react_context_window", lambda: 10_000)
+    monkeypatch.setattr(context_tokens, "_autocompact_threshold", lambda: 0.9)
+    monkeypatch.setattr(context_tokens, "_last_prompt_tokens", lambda: 9_500)
+    with child_report_fit.report_room():
+        assert child_report_fit.report_fits("x" * 4_800)  # 1,200 tokens
+        assert not child_report_fit.report_fits("x" * 400)  # the share is spent
+
+
+@pytest.mark.usefixtures("four_chars_a_token")
 def test_an_unknown_window_is_no_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("clio_agent.gact.context.active_react_context_window", lambda: 0)
     with child_report_fit.report_room():

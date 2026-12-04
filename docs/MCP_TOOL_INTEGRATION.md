@@ -288,9 +288,11 @@ like any other, so a script needs no search first.
 ### 5. Result size and spill
 
 One tool result is shown whole when it fits the room one result has in the calling
-model's context window (`tools/result_room.py`): the smaller of `tools.result_share`
-(0.125, about 25,000 tokens on a 200,000-token window) of the window and the room left
-before compaction. With an unknown window the room is `tools.unknown_window_result_tokens`
+model's context window (`tools/result_room.py`): `tools.result_share`
+(0.125, about 25,000 tokens on a 200,000-token window) of the window. The room left
+before compaction does not cut it: a result past that room is shown whole and the next
+step compacts the context before it first (traced `compaction_pending`, then
+`compaction_projected`). With an unknown window the room is `tools.unknown_window_result_tokens`
 (25,000), traced `tool_result_window_unknown`.
 
 A result that does not fit is saved whole to the session's tool-output folder

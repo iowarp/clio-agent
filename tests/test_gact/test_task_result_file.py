@@ -173,14 +173,24 @@ def test_the_user_sees_an_open_full_result_link(request: pytest.FixtureRequest) 
     assert presented["summary"].startswith("1 result collected")
 
 
-def test_a_failed_save_says_so_without_a_link() -> None:
-    block = saved_result_block(
-        {
-            "result_file": {"path": "", "bytes": 10, "reason": "task_result_save_failed"},
-            "result_excerpt": "head",
-        },
-        0,
-    )
-    assert block is not None
-    assert block["label"] == "Full result could not be saved (1 KB)"
-    assert block["uri"] == "" and block["action_label"] == ""
+def test_a_failed_save_returns_the_result_whole_and_says_why(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SABOTAGE: return the 2,000-character excerpt on a failed write again -> red."""
+    from clio_agent.gact import task_result_spill  # noqa: PLC0415
+
+    def refuse(_path: Path, _text: str) -> None:
+        raise OSError("disk refused")
+
+    monkeypatch.setattr(task_result_spill, "_write_once", refuse)
+    app, client, sid, root = request.getfixturevalue("world")
+    task = _tool(app, root, BIG)
+
+    page = _read(client, sid, task.handle)
+
+    assert page["result"] == BIG and "result_excerpt" not in page
+    assert page["result_file"]["reason"] == "task_result_save_failed"
+    assert page["result_file"]["error"] == "disk refused"
+    block = saved_result_block(page, 0)
+    assert block is not None and block["uri"] == "" and block["action_label"] == ""
+    assert block["label"].startswith("Full result returned whole; it could not be saved")
