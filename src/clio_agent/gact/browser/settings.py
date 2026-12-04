@@ -21,6 +21,7 @@ __all__ = [
     "idle_minutes",
     "max_pages",
     "person_window_s",
+    "prepare_at_start",
     "profile",
     "runtime_wait_s",
 ]
@@ -108,6 +109,16 @@ def runtime_wait_s() -> float:
     """Seconds an action waits for the browser's first-use download."""
     limit = action_timeout_s()
     return RUNTIME_WAIT_S if limit is None else limit / 2
+
+
+def prepare_at_start() -> bool:
+    """Whether a server that starts without CLIO's Chromium downloads it then (default on)."""
+    return conf.resolve(
+        "browser.prepare_at_start",
+        env="CLIO_BROWSER_PREPARE_AT_START",
+        default=True,
+        cast=conf.as_bool,
+    )
 
 
 def max_pages() -> int:

@@ -1975,6 +1975,12 @@ browser.max_pages: 12
 # yours (granted for the conversation) rather than the page's own.
 browser.person_window_s: 2.0
 
+# CLIO_BROWSER_PREPARE_AT_START  (bool)  <- src/clio_agent/gact/browser/settings.py
+# Download CLIO's Chromium when the server starts without it, so the first
+# browser open does not wait; turn off to fetch it only at install or at
+# first use.
+browser.prepare_at_start: true
+
 # CLIO_BROWSER_PROFILE  (str)  <- src/clio_agent/gact/browser/settings.py
 # Name of the browser profile; one profile is one Chromium whose sign-ins
 # every conversation shares and that survives restarts.

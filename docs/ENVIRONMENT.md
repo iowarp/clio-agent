@@ -96,6 +96,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_BROWSER_IDLE_MINUTES` | `browser.idle_minutes` | float | `30.0` | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_MAX_PAGES` | `browser.max_pages` | int | `12` | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_PERSON_WINDOW_S` | `browser.person_window_s` | float | `2.0` | `src/clio_agent/gact/browser/settings.py` |
+| `CLIO_BROWSER_PREPARE_AT_START` | `browser.prepare_at_start` | bool | `true` | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_BROWSER_PROFILE` | `browser.profile` | str | `default` | `src/clio_agent/gact/browser/settings.py` |
 | `CLIO_CAPTURE_REASONING` | `runtime.capture_reasoning` | bool | `true` | `src/clio_agent/gact/usage.py` |
 | `CLIO_CLAUDE_CODE_AUTH_STATUS_TIMEOUT_S` | `providers.claude_code.auth_status_timeout_s` | float | `20.0` | `src/clio_agent/providers/model_discovery/claude_code.py` |
@@ -456,6 +457,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_KIT_CACHE_DIR` | unmigrated | `src/clio_agent/connectors/kit_readiness.py`, `src/clio_agent/runtime/disk_gc.py`, `src/clio_agent/runtime/fleet_runtime_paths.py`, `src/clio_agent/tools/desktop_mcp_runtime.py`, `src/clio_agent/tools/mcp_environment.py`, `src/clio_agent/tools/mcp_environment_relocation.py` |
 | `CLIO_LM_API_KEY` | secret | `src/clio_agent/config.py`, `src/clio_agent/providers/model_discovery/overlay.py`, `src/clio_agent/runtime/status.py` |
 | `CLIO_LOG` | unmigrated | `src/clio_agent/runtime/log_sources.py` |
+| `CLIO_PERMISSION_POLICIES` | unmigrated | `src/clio_agent/runtime/read_rules.py` |
 | `CLIO_PERSON_GIT_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PERSON_GIT_SSH_COMMAND` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PERSON_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
