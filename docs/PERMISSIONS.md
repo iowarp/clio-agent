@@ -775,6 +775,17 @@ marked by `CLIO_FENCE_LOOPBACK`), and a host publisher in CLIO
   the agent never sees, such as a page's own redirect. On Linux, when the host had the
   port free, the address stays as the server wrote it, since CLIO holds it.
 - On the way in, published addresses are mapped back to the server's own port.
+- Every request to publish is answered, and the agent waits for that answer rather than a
+  clock, so a slow publish is still a publish. If publishing fails (the host listener
+  cannot be bound, the socket table cannot be read), the address is never handed out as
+  the server wrote it, a link that would only time out. CLIO opens a page on a fresh
+  `127.0.0.1` port that says which address it could not publish and the real error (HTTP
+  502), and the address becomes that page's. CLIO's words are added to the message's text
+  (a tool result's `content`, an elicitation's `message`), so the agent and the person see
+  why, and the log records `fence loopback publish failed reason=publish_error`. If the
+  agent cannot reach the publisher, or the publisher refuses it (its token is not one this
+  CLIO issued) or its connection ends, the address is kept and the same words are added.
+  The next mention of the port, five seconds later, asks again.
 - A published port listens only while the server's launch listens on it. When that listener
   closes (a forward ended with its job, say), the host port stops listening within about a
   second, so a connection is refused at once, as to a closed port. If the launch listens on

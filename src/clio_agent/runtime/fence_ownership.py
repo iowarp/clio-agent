@@ -85,8 +85,11 @@ def _tree(pid: int) -> set[int]:
         return set()
 
 
-def connections() -> list[Any] | None:
-    """This host's TCP sockets, or ``None`` when they cannot be read (Linux: not needed)."""
+def connections(*, strict: bool = False) -> list[Any] | None:
+    """This host's TCP sockets, or ``None`` when they cannot be read (Linux: not needed).
+
+    ``strict``: raise the error instead, for a caller that must report it.
+    """
 
     import psutil  # noqa: PLC0415
 
@@ -96,6 +99,8 @@ def connections() -> list[Any] | None:
         return list(psutil.net_connections(kind="tcp"))
     except (psutil.Error, OSError) as exc:
         logger.warning("fence loopback listeners unreadable reason=net_table_error error=%r", exc)
+        if strict:
+            raise
         return None
 
 

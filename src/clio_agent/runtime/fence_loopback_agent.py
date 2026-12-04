@@ -18,14 +18,19 @@ keeps one connection out to CLIO's publisher (``CLIO_FENCE_LOOPBACK=<port>:<toke
 * when CLIO asks it to dial one of those listeners, the agent connects to it from inside the
   container, opens a second connection out to CLIO and splices the two;
 * when CLIO closes a published port for good (the server's listener on it closed and was not
-  bound again in time), the agent forgets it, so a later mention is published afresh.
+  bound again in time), the agent forgets it, so a later mention is published afresh;
+* when CLIO could not publish a port (it answers ``ERR``), or the connection to CLIO is gone,
+  the address never goes out silently: it becomes CLIO's notice page for it when CLIO opened
+  one, and CLIO's words saying why are added where MCP shows the message's text (a tool
+  result's ``content``, an elicitation's ``message``) and written to stderr.
 
-Nothing here listens. Without the publisher the server runs as before, unchanged.
+Nothing here listens. Without the publisher variable the server runs as before, unchanged.
 """
 
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import socket
@@ -33,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass
 
 VARIABLE = "CLIO_FENCE_LOOPBACK"
 #: How the MXC fence's loopback works, stamped on its sandbox state (and so its records).
@@ -47,11 +53,18 @@ _ADDRESS = re.compile(
     rb"(?P<url>://)?(?P<host>127\.0\.0\.1|localhost|\[::1\]):(?P<port>\d{1,5})(?!\d)"
 )
 #: CLIO answers every ``PUB`` once it has looked for the listener (for up to two seconds
-#: while it starts). This bounds only a stalled publisher: an address left unanswered goes
-#: out as the server wrote it, an in-fence address the host cannot reach.
-_ANSWER_S = 10.0
+#: while it starts), with the mapping, ``NONE`` or the error; or its connection ends. The
+#: agent waits for that, never for a clock: a slow publish is still a publish.
 _NEGATIVE_S = 5.0
 _DIAL_S = 5.0
+
+
+@dataclass(frozen=True)
+class Failed:
+    """CLIO could not publish a port: its notice page's host port (0: none), and why."""
+
+    notice: int
+    reason: str
 
 
 class Control:
@@ -60,41 +73,86 @@ class Control:
     def __init__(self, port: int, token: str) -> None:
         self.port = port
         self.token = token
-        self.sock = socket.create_connection(("127.0.0.1", port), timeout=_DIAL_S)
-        self.sock.settimeout(None)
         self.lock = threading.Lock()
         self.answered = threading.Condition()
         #: server port -> (host port on 127.0.0.1, whether [::1] has the same port)
         self.outward: dict[int, tuple[int, bool]] = {}
         self.inward: dict[int, int] = {}
         self.refused: dict[int, float] = {}
-        self.send(f"HELLO {token} {os.getpid()}")
-        threading.Thread(target=self._read, name="loopback-control", daemon=True).start()
+        self.failed: dict[int, tuple[float, Failed]] = {}
+        #: Why the connection to CLIO ended ("" while it is open).
+        self.closed = ""
+        self._failures: dict[str, Failed] = {}
+        self.sock: socket.socket | None = None
+        try:
+            self.sock = socket.create_connection(("127.0.0.1", port), timeout=_DIAL_S)
+        except OSError as exc:
+            self._close(f"CLIO's loopback publisher could not be reached ({exc})")
+            return
+        self.sock.settimeout(None)
+        if self.send(f"HELLO {token} {os.getpid()}"):
+            threading.Thread(target=self._read, name="loopback-control", daemon=True).start()
 
-    def send(self, line: str) -> None:
-        with self.lock:
-            self.sock.sendall(line.encode("ascii") + b"\n")
+    def send(self, line: str) -> bool:
+        """Send ``line`` to CLIO; ``False`` once the connection is gone (:attr:`closed`)."""
+
+        if self.sock is None or self.closed:
+            return False
+        try:
+            with self.lock:
+                self.sock.sendall(line.encode("ascii") + b"\n")
+        except OSError as exc:
+            self._close(f"the connection to CLIO's loopback publisher failed ({exc})")
+            return False
+        return True
+
+    def _close(self, reason: str) -> None:
+        with self.answered:
+            if self.closed:
+                return
+            self.closed = reason
+            self.answered.notify_all()
+        print(f"CLIO loopback publishing unavailable: {reason}", file=sys.stderr, flush=True)
 
     def _read(self) -> None:
-        with self.sock.makefile("rb") as lines:
-            for raw in lines:
-                parts = raw.decode("ascii", "replace").split()
-                if len(parts) == 4 and parts[0] == "MAP":
-                    with self.answered:
-                        port, host_port = int(parts[1]), int(parts[2])
-                        self.outward[port] = (host_port, parts[3] == "1")
-                        self.inward[host_port] = port
-                        self.answered.notify_all()
-                elif len(parts) == 2 and parts[0] == "NONE":
-                    with self.answered:
-                        self.refused[int(parts[1])] = time.monotonic()
-                        self.answered.notify_all()
-                elif len(parts) == 3 and parts[0] == "DROP" and (parts[1] + parts[2]).isdigit():
-                    self._forget(int(parts[1]), int(parts[2]))
-                elif len(parts) == 4 and parts[0] == "DIAL":
-                    threading.Thread(
-                        target=self._dial, args=(parts[1], parts[2], int(parts[3])), daemon=True
-                    ).start()
+        assert self.sock is not None
+        reason = "CLIO's loopback publisher closed its connection"
+        try:
+            with self.sock.makefile("rb") as lines:
+                for raw in lines:
+                    parts = raw.decode("ascii", "replace").split()
+                    if parts and parts[0] == "REFUSED":
+                        reason = "CLIO's loopback publisher refused this server: " + " ".join(
+                            parts[1:]
+                        )
+                    else:
+                        self._answer(parts)
+        except OSError as exc:
+            reason = f"the connection to CLIO's loopback publisher failed ({exc})"
+        self._close(reason)
+
+    def _answer(self, parts: list[str]) -> None:
+        if len(parts) == 4 and parts[0] == "MAP":
+            with self.answered:
+                port, host_port = int(parts[1]), int(parts[2])
+                self.outward[port] = (host_port, parts[3] == "1")
+                self.inward[host_port] = port
+                self.answered.notify_all()
+        elif len(parts) == 2 and parts[0] == "NONE":
+            with self.answered:
+                self.refused[int(parts[1])] = time.monotonic()
+                self.answered.notify_all()
+        elif len(parts) >= 3 and parts[0] == "ERR" and (parts[1] + parts[2]).isdigit():
+            failed = Failed(int(parts[2]), " ".join(parts[3:]) or "no reason given")
+            with self.answered:
+                self.failed[int(parts[1])] = (time.monotonic(), failed)
+                self.answered.notify_all()
+        elif len(parts) == 3 and parts[0] == "DROP" and (parts[1] + parts[2]).isdigit():
+            self._forget(int(parts[1]), int(parts[2]))
+        elif len(parts) == 4 and parts[0] == "DIAL":
+            threading.Thread(
+                target=self._dial, args=(parts[1], parts[2], int(parts[3])), daemon=True
+            ).start()
 
     def _forget(self, port: int, host_port: int) -> None:
         """Drop ``port``'s publication on ``host_port``, which CLIO has closed.
@@ -109,25 +167,36 @@ class Control:
             if self.inward.get(host_port) == port:
                 del self.inward[host_port]
 
-    def published(self, port: int) -> tuple[int, bool] | None:
-        """How the host reaches ``port``, asking CLIO to publish it first if needed."""
+    def published(self, port: int) -> tuple[int, bool] | Failed | None:
+        """How the host reaches ``port``, asking CLIO to publish it first if needed.
+
+        ``None``: the server does not listen on it, so the address is not the fence's.
+        """
 
         with self.answered:
             if port in self.outward:
                 return self.outward[port]
+            now = time.monotonic()
             refused = self.refused.get(port)
-            if refused is not None and time.monotonic() - refused < _NEGATIVE_S:
+            if refused is not None and now - refused < _NEGATIVE_S:
                 return None
+            failed = self.failed.get(port)
+            if failed is not None and now - failed[0] < _NEGATIVE_S:
+                return failed[1]
             self.refused.pop(port, None)
-        self.send(f"PUB {port}")
-        deadline = time.monotonic() + _ANSWER_S
+            self.failed.pop(port, None)
+        if not self.send(f"PUB {port}"):
+            return Failed(0, self.closed)
         with self.answered:
-            while port not in self.outward and port not in self.refused:
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    return None
-                self.answered.wait(left)
-            return self.outward.get(port)
+            while not (
+                port in self.outward or port in self.refused or port in self.failed or self.closed
+            ):
+                self.answered.wait()
+            if port in self.outward:
+                return self.outward[port]
+            if port in self.failed:
+                return self.failed[port][1]
+            return None if port in self.refused else Failed(0, self.closed)
 
     def outbound(self, url: bool, host: bytes, port: int) -> bytes | None:
         """The address the host uses for the server's ``host:port``, or ``None`` to keep it.
@@ -138,16 +207,34 @@ class Control:
         ``localhost:<port>`` is never given out otherwise: CLIO's ``[::1]:<port>`` is only
         one of its two addresses, and ``127.0.0.1:<port>`` is the server's own in-fence
         listener, which the host cannot reach, or another program's socket.
+
+        When CLIO could not publish it, it is CLIO's notice page saying so, or (with no
+        page) kept; either way :meth:`outgoing` adds why to the message.
         """
 
         del url
         published = self.published(port)
         if published is None:
             return None
+        if isinstance(published, Failed):
+            self._failures[f"{host.decode('ascii')}:{port}"] = published
+            return b"127.0.0.1:%d" % published.notice if published.notice else None
         host_port, same = published
         if host_port == port and (host == b"127.0.0.1" or same):
             return None
         return b"127.0.0.1:%d" % host_port
+
+    def outgoing(self, line: bytes) -> bytes:
+        """A line of the server's output as the host sees it (one thread calls this)."""
+
+        self._failures = {}
+        line = rewrite(line, self.outbound)
+        if not self._failures:
+            return line
+        notes = [failure_note(address, failed) for address, failed in self._failures.items()]
+        for note in notes:
+            print(note, file=sys.stderr, flush=True)
+        return annotate(line, notes)
 
     def inbound(self, url: bool, host: bytes, port: int) -> bytes | None:
         """The server's own address for a host port CLIO sends back, or ``None`` to keep it."""
@@ -211,10 +298,55 @@ def rewrite(line: bytes, lookup) -> bytes:
     return _ADDRESS.sub(swap, line)
 
 
-def _pump(source, sink, lookup) -> None:
+def failure_note(address: str, failed: Failed) -> str:
+    """CLIO's words for the server's ``address`` it could not publish."""
+
+    text = (
+        f"CLIO could not publish this server's local address {address} to this computer, "
+        f"so it cannot be opened from here: {failed.reason}."
+    )
+    if failed.notice:
+        text += (
+            f" The address given here instead, http://127.0.0.1:{failed.notice}/, is CLIO's "
+            "page explaining this, not the server's."
+        )
+    return text
+
+
+def annotate(line: bytes, notes: list[str]) -> bytes:
+    """``line`` (one JSON-RPC message) with ``notes`` added where MCP shows its text.
+
+    That is a result's ``content`` (a tool result, a task's result) or an elicitation's
+    ``message``. Any other line is returned unchanged; the notes still reach stderr.
+    """
+
+    try:
+        message = json.loads(line)
+    except ValueError:
+        return line
+    if not isinstance(message, dict):
+        return line
+    text = "\n".join(notes)
+    result = message.get("result")
+    params = message.get("params")
+    if isinstance(result, dict) and isinstance(result.get("content"), list):
+        result["content"].append({"type": "text", "text": text})
+    elif (
+        message.get("method") == "elicitation/create"
+        and isinstance(params, dict)
+        and isinstance(params.get("message"), str)
+    ):
+        params["message"] += "\n\n" + text
+    else:
+        return line
+    ending = line[len(line.rstrip(b"\r\n")) :]
+    return json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode() + ending
+
+
+def _pump(source, sink, transform) -> None:
     with contextlib.suppress(OSError, ValueError):  # the other end closed its stream
         while line := source.readline():
-            sink.write(rewrite(line, lookup))
+            sink.write(transform(line))
             sink.flush()
     with contextlib.suppress(OSError):
         sink.close()
@@ -227,19 +359,17 @@ def main(argv: list[str]) -> int:
     command = argv[1:]
     setting = os.environ.pop(VARIABLE, "")
     port, _, token = setting.partition(":")
-    control: Control | None = None
-    if port.isdigit() and token:
-        try:
-            control = Control(int(port), token)
-        except OSError as exc:
-            print(f"CLIO loopback publishing unavailable: {exc}", file=sys.stderr, flush=True)
-    if control is None:
+    if not (port.isdigit() and token):
         return subprocess.call(command)
+    # Even when CLIO cannot be reached the output is read: its fenced addresses then say so.
+    control = Control(int(port), token)
     server = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     threading.Thread(
-        target=_pump, args=(sys.stdin.buffer, server.stdin, control.inbound), daemon=True
+        target=_pump,
+        args=(sys.stdin.buffer, server.stdin, lambda line: rewrite(line, control.inbound)),
+        daemon=True,
     ).start()
-    _pump(server.stdout, sys.stdout.buffer, control.outbound)
+    _pump(server.stdout, sys.stdout.buffer, control.outgoing)
     return server.wait()
 
 
