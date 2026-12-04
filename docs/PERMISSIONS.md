@@ -683,8 +683,12 @@ marked by `CLIO_FENCE_LOOPBACK`), and a host publisher in CLIO
   the same port again within 45 seconds, the same host address listens again; otherwise it is
   released, and the agent publishes the port afresh the next time the server names it.
   When the server exits, its ports wait for a relaunch of it, and close if none starts within
-  two minutes. A port no process in that tree listens on is never published, so the fence
-  gains no general inbound path.
+  two minutes. A published port belongs to the server (its name, connector and folder), not
+  to one launch: a respawn, a new connection that supersedes the old one or a re-add of the
+  same server takes the port over as soon as its launch listens on it, even while the old
+  launch is still running, so an address handed to a client (a ParaView forward, say) keeps
+  working across the relaunch. A port no process in that tree listens on is never published,
+  so the fence gains no general inbound path.
 - The MCP App service probe and proxies use the same publisher (`fence_service.py`).
 
 `inbound_loopback: "published"` in the fence details reports this.
