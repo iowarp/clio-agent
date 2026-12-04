@@ -14,7 +14,7 @@ import pytest
 
 from clio_agent.runtime import fence_loopback, fence_ownership
 from clio_agent.runtime.fence_loopback import LoopbackPublisher, _Published, _Server
-from clio_agent.runtime.fence_loopback_agent import Control
+from clio_agent.runtime.fence_loopback_agent import Control, rewrite
 from clio_agent.runtime.fence_ownership import Fences, own_listener, server_identity
 
 AGENT = 4000
@@ -210,3 +210,27 @@ def test_the_agent_forgets_only_the_publication_dropped() -> None:
     control._forget(PORT, 51257)
     assert control.outward == {}
     assert control.inward == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "outward", "expected"),
+    [
+        # Windows: the server holds 127.0.0.1:PORT in the shared port space, CLIO [::1]:PORT.
+        (b"http://127.0.0.1:%d/a" % PORT, (51257, True), b"http://127.0.0.1:51257/a"),
+        (b"http://localhost:%d/a" % PORT, (51257, True), b"http://127.0.0.1:51257/a"),
+        (b"forward 127.0.0.1:%d" % PORT, (51257, False), b"forward 127.0.0.1:51257"),
+        # Linux, the host port free: CLIO holds the server's own address.
+        (b"http://127.0.0.1:%d/a" % PORT, (PORT, False), b"http://127.0.0.1:%d/a" % PORT),
+        (b"http://localhost:%d/a" % PORT, (PORT, True), b"http://localhost:%d/a" % PORT),
+        (b"http://localhost:%d/a" % PORT, (PORT, False), b"http://127.0.0.1:%d/a" % PORT),
+    ],
+)
+def test_the_agent_advertises_only_an_address_clio_bound(
+    text: bytes, outward: tuple[int, bool], expected: bytes
+) -> None:
+    control = Control.__new__(Control)
+    control.answered = threading.Condition()
+    control.outward = {PORT: outward}
+    control.refused = {}
+
+    assert rewrite(text, control.outbound) == expected

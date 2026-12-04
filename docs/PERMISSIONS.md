@@ -766,11 +766,14 @@ marked by `CLIO_FENCE_LOOPBACK`), and a host publisher in CLIO
 - It opens a host listener on `127.0.0.1:<new port>`, plus `[::1]:<same port>` when the
   server bound only IPv4. Each accepted connection is spliced to a connection that the
   agent dials from inside the container (outbound to host loopback is allowed).
-- The agent rewrites the address in the server's output:
-  - a URL becomes `http://localhost:<same port>/…`, so pages that check `Origin` against
-    their own port, such as relay's ask page, keep working;
-  - a bare address, such as a serve-route forward port for an IPv4-only client, becomes
-    `127.0.0.1:<new port>`.
+- The agent rewrites the address in the server's output, a URL or a bare address alike, to
+  `127.0.0.1:<new port>`: the socket CLIO bound. It never gives out `localhost:<port>`. On
+  Windows the container shares the host's port space, so `127.0.0.1:<port>` is the
+  server's own in-fence listener, which the host cannot reach, or another program's
+  socket; a browser that resolves `localhost` to it would time out or reach the wrong
+  page. The `[::1]:<same port>` listener is not given out: it catches a `localhost:<port>`
+  the agent never sees, such as a page's own redirect. On Linux, when the host had the
+  port free, the address stays as the server wrote it, since CLIO holds it.
 - On the way in, published addresses are mapped back to the server's own port.
 - A published port listens only while the server's launch listens on it. When that listener
   closes (a forward ended with its job, say), the host port stops listening within about a
@@ -824,8 +827,8 @@ Known limits:
   callback is not translated.
 - A desktop CLI that reads the server's state files, such as `clio-relay asks answer`,
   sees the unpublished port.
-- If the server itself holds `[::1]` on its port, URLs use the new port, and a page that
-  checks `Origin` may refuse its form posts.
+- A page that checks `Origin` against the port it bound sees the new port and may refuse
+  its form posts. Relay's ask page (2.0.0a103 and later) accepts its own loopback `Host`.
 
 On macOS the Codex write fence does not restrict network routes. Tools that honor
 `HTTP(S)_PROXY`/`ALL_PROXY` (curl, Python, pip/uv, git over HTTPS) and the shell's

@@ -11,11 +11,10 @@ keeps one connection out to CLIO's publisher (``CLIO_FENCE_LOOPBACK=<port>:<toke
 * when the server writes a loopback address (``127.0.0.1:<port>``, ``localhost:<port>`` or
   ``[::1]:<port>``), the agent asks CLIO to publish that port. CLIO does so only when the
   server listens on it: in this launch (its process tree, or its AppContainer), or in a fence
-  another launch of the same server had. The address becomes ``127.0.0.1:<host port>``,
-  a fresh host port that reaches it; in a URL, when CLIO could also listen on ``[::1]`` with
-  the same port, it becomes ``localhost:<port>`` instead, so a page that checks its own
-  origin still accepts it. Host ports CLIO sends back are rewritten the other way, so the
-  server keeps seeing its own ports;
+  another launch of the same server had. The address, bare or in a URL, becomes
+  ``127.0.0.1:<host port>``: the socket CLIO bound for it, and never an address another
+  program may hold (:meth:`Control.outbound`). Host ports CLIO sends back are rewritten the
+  other way, so the server keeps seeing its own ports;
 * when CLIO asks it to dial one of those listeners, the agent connects to it from inside the
   container, opens a second connection out to CLIO and splices the two;
 * when CLIO closes a published port for good (the server's listener on it closed and was not
@@ -47,7 +46,10 @@ MXC_LOOPBACK_DETAILS = {
 _ADDRESS = re.compile(
     rb"(?P<url>://)?(?P<host>127\.0\.0\.1|localhost|\[::1\]):(?P<port>\d{1,5})(?!\d)"
 )
-_ANSWER_S = 3.0
+#: CLIO answers every ``PUB`` once it has looked for the listener (for up to two seconds
+#: while it starts). This bounds only a stalled publisher: an address left unanswered goes
+#: out as the server wrote it, an in-fence address the host cannot reach.
+_ANSWER_S = 10.0
 _NEGATIVE_S = 5.0
 _DIAL_S = 5.0
 
@@ -130,16 +132,21 @@ class Control:
     def outbound(self, url: bool, host: bytes, port: int) -> bytes | None:
         """The address the host uses for the server's ``host:port``, or ``None`` to keep it.
 
-        A URL keeps its port when ``[::1]`` has it, as ``localhost:<port>``: that is still an
-        origin the page accepts for itself. Anything else becomes ``127.0.0.1:<host port>``.
+        It is ``127.0.0.1:<host port>``, the socket CLIO bound for it. The server's own
+        address is kept only when CLIO holds it on the host too (Linux, when the host had
+        the port free): ``localhost`` or ``[::1]`` only when CLIO also holds ``[::1]`` there.
+        ``localhost:<port>`` is never given out otherwise: CLIO's ``[::1]:<port>`` is only
+        one of its two addresses, and ``127.0.0.1:<port>`` is the server's own in-fence
+        listener, which the host cannot reach, or another program's socket.
         """
 
+        del url
         published = self.published(port)
         if published is None:
             return None
         host_port, same = published
-        if url and same:
-            return b"localhost:%d" % port
+        if host_port == port and (host == b"127.0.0.1" or same):
+            return None
         return b"127.0.0.1:%d" % host_port
 
     def inbound(self, url: bool, host: bytes, port: int) -> bytes | None:
