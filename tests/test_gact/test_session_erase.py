@@ -9,7 +9,9 @@ from uuid import uuid4
 import pytest
 
 from clio_agent.arc.live import _MemoryStore
+from clio_agent.arc.memory import ARCMemory
 from clio_agent.arc.response_feedback import ResponseFeedback, ResponseFeedbackLedger
+from clio_agent.arc.session_erase import erase_arc_session
 from clio_agent.gact import session_erase
 from clio_agent.gact.semantic_events import SemanticEvent
 from clio_agent.gact.semantic_trace_file import FileSemanticTraceBackend
@@ -102,3 +104,45 @@ def test_plans_are_removed_only_inside_clio_plan_folders(
     elsewhere = SimpleNamespace(metadata={"plan_file": str(outside)})
     assert session_erase._erase_plan_files(app, sid, elsewhere, "") == 0  # type: ignore[arg-type]
     assert outside.exists()
+
+
+def _arc_with_events(tmp_path: Path, *sids: str) -> ARCMemory:
+    arc = ARCMemory(data_dir=str(tmp_path / "arc"), store=_MemoryStore(), working_set_fold=True)
+    for sid in sids:
+        arc.append_segment(sid, "agentA", "user", {"text": f"zanzibar {sid}"}, step=0)
+        arc.record_semantic_event(_event(sid))
+    return arc
+
+
+def test_arc_records_are_erased_and_a_late_event_does_not_recreate_them(tmp_path: Path) -> None:
+    sid, other = f"sess_{uuid4().hex[:12]}", f"sess_{uuid4().hex[:12]}"
+    arc = _arc_with_events(tmp_path, sid, other)
+    assert arc._store.scan_names("segments", prefix=f"{sid}__")
+
+    assert erase_arc_session(arc, sid) >= 2
+    arc.record_semantic_event(_event(sid))  # its session.deleted, arriving after the erase
+
+    assert not list(arc._store.scan_names("segments", prefix=f"{sid}__"))
+    assert list(arc._store.scan_names("segments", prefix=f"{other}__"))
+
+
+def test_a_store_that_refuses_keeps_the_conversation_recording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sid = f"sess_{uuid4().hex[:12]}"
+    arc = _arc_with_events(tmp_path, sid)
+    monkeypatch.setattr(session_erase, "_erase_recall", lambda _app, _sid: False)
+
+    def refuse(_app: object, _sid: str) -> int:
+        raise OSError("trace file is locked")
+
+    monkeypatch.setattr(session_erase, "_erase_trace", refuse)
+    app = SimpleNamespace(state=SimpleNamespace(arc=arc, workspaces=None))
+
+    with pytest.raises(session_erase.SessionEraseError) as raised:
+        session_erase.erase_session_stores(app, sid, None, "")  # type: ignore[arg-type]
+
+    assert raised.value.error_type == "session_erase_failed"
+    assert raised.value.details["store"] == "semantic_trace"
+    arc.record_semantic_event(_event(sid))  # the kept conversation records again
+    assert arc._store.scan_names("segments", prefix=f"{sid}__")

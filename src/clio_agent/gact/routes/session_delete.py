@@ -178,6 +178,9 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
         ) from exc
     await run_off_loop(deps.delete_session_messages, app, sid)  # clio-core first: 503 keeps it
     session = await run_off_loop(app.state.sessions.get, sid)  # its plan file, read first
+    # Every store keyed by the conversation, before its record: a store that refuses
+    # raises the typed 503 and the conversation is kept, so a retry finishes the erase.
+    await run_off_loop(erase_session_stores, app, sid, session, workspace_id)
     existed = await run_off_loop(app.state.sessions.delete, sid)  # trusted: off-loop only
     if not existed:
         return False
@@ -188,8 +191,6 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
     await run_off_loop(delete_session_tool_output, app, workspace_id, sid)
     await run_off_loop(close_session_processes, app, sid)  # its kernels and pages (BR23)
     await run_off_loop(deps.release_session_arc, app, sid)  # #1334: drops _events scopes
-    # Every store keyed by the conversation: nothing a later search could find.
-    await run_off_loop(erase_session_stores, app, sid, session, workspace_id)
     await run_off_loop(app.state.task_history.restore)
     app.state.a2ui_catalogs.forget_session(sid)
     app.state.a2ui_store.forget_session(sid)
