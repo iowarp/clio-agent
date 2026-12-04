@@ -50,6 +50,7 @@ from clio_agent.gact.runtime.grant_resolver import (
     KIND_BROWSER_CERTIFICATE,
     KIND_BROWSER_HOST,
     KIND_DOMAIN,
+    KIND_READ,
     migrate_priorities,
     next_append_priority,
     resolve,
@@ -280,6 +281,17 @@ def _validate_permission_policies(
                         "message": "a domain host_pattern's :port must be a number 1-65535",
                     }
                 )
+        if str(policy.get("kind") or "").strip() == KIND_READ and (
+            not str(policy.get("path_pattern") or "").strip() or policy.get("host_pattern")
+        ):
+            policy_has_errors = True
+            errors.append(
+                {
+                    "index": index,
+                    "field": "path_pattern",
+                    "message": f"a {KIND_READ} rule needs a path_pattern and no host_pattern",
+                }
+            )
         if policy.get("scope_id") == ANY_WORKSPACE and scope != "workspace":
             policy_has_errors = True
             errors.append(

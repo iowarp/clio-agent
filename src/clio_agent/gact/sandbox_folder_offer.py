@@ -1,7 +1,7 @@
 """A call the sandbox blocked asks the person, with the folder-access card (#1905).
 
-When a confined command or script fails with a confirmed ``write_denied`` diagnosis that
-names folders to ask for, the person gets the same card a declared ``access_paths``
+When a confined command or script fails with a confirmed ``write_denied`` diagnosis, or a
+``read_denied`` one (reading anywhere is turned off), that names folders to ask for, the person gets the same card a declared ``access_paths``
 request raises: which folders, on which computer, for which command, the working
 folder, read and write access for the workspace. The card is a pending interaction, so
 the session needs the person and the usual notifications fire. Nothing waits on it:
@@ -31,6 +31,7 @@ from clio_agent.runtime.sandbox_diagnosis import (
     BoundaryDiagnosis,
     result_boundary,
 )
+from clio_agent.runtime.sandbox_read_denial import KIND_READ_DENIED
 from clio_agent.tools.task_envelope import settled_tool_result
 
 if TYPE_CHECKING:
@@ -63,7 +64,7 @@ def offer_blocked_folders(
     result: Any,
     workspace_id: str,
 ) -> dict[str, Any] | None:
-    """Raise the folder-access card for a confirmed blocked write; the row, or ``None``.
+    """Raise the folder-access card for a confirmed blocked write or read; the row, or ``None``.
 
     Nothing is raised for a possible (unconfirmed) block, for elevation, for a block
     with no folder to ask for (narrowed territory: plan mode, a read-only task), for a
@@ -73,7 +74,7 @@ def offer_blocked_folders(
     boundary = _boundary(result)
     if (
         boundary is None
-        or boundary.kind != KIND_WRITE_DENIED
+        or boundary.kind not in (KIND_WRITE_DENIED, KIND_READ_DENIED)
         or boundary.confidence != CONFIRMED
         or not boundary.request_roots
     ):
@@ -125,7 +126,11 @@ def offer_blocked_folders(
             "paths": list(boundary.paths),
             "cwd": str(args.get("cwd") or getattr(workspace, "root_path", "") or ""),
             "reason": (
-                f"The sandbox blocked this command from writing to {named}. Allowing lets "
+                f"Reading outside the permitted folders is turned off, so the sandbox blocked "
+                f"this command from reading {named}. Allowing lets commands and scripts in "
+                "this workspace use it; ask the agent to try again."
+                if boundary.kind == KIND_READ_DENIED
+                else f"The sandbox blocked this command from writing to {named}. Allowing lets "
                 "commands and scripts in this workspace write there; ask the agent to try again."
             ),
             "access": "read_write",

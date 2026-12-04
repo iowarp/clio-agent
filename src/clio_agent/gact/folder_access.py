@@ -21,8 +21,8 @@ from clio_agent.gact.permission_comment import AllowDecision, person_comment
 from clio_agent.gact.permission_delivery import publish_permission_event, publish_waiting_call
 from clio_agent.gact.permission_evidence import permission_identity
 from clio_agent.gact.runtime.retention import enforce_dict_bound
+from clio_agent.runtime import read_rules
 from clio_agent.runtime.check_scope import checked
-from clio_agent.runtime.private_data import REASON_PRIVATE_DATA
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
 from clio_agent.tools.tool_observation import call_identity_claimed, peek_call_identity
 
@@ -115,9 +115,10 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
             from clio_agent.tools.execution import get_active_tool_workspace_root
 
             path = Path(get_active_tool_workspace_root() or Path.cwd()) / path
-        # Reads go anywhere but CLIO's private data, which no grant opens (one rule with
-        # the shell's fence): they ask for no folder. Writes ask for theirs, and a shell
-        # command's declared paths are what it writes, moves or deletes.
+        # Reads follow the person's read rules (one rule with the shell's fence): a
+        # blocked path is refused typed and never offered; a path no rule allows asks
+        # for its folder. Writes ask for theirs, and a shell command's declared paths are
+        # what it writes, moves or deletes.
         reads = raw in declared_reads
         shell_declared = name == "shell_bash" and not reads
         try:
@@ -125,16 +126,23 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
                 path, field="path", write=not reads and not shell_declared
             )
         except FilePolicyError as exc:
-            if exc.code == REASON_PRIVATE_DATA:
+            if exc.code == read_rules.REASON_READ_BLOCKED:
                 continue  # never a folder to offer: the tool or the fence refuses it, typed
             raise
         from clio_agent.tools.file_policy import _has_symlink
 
         if not policy.allow_symlinks and _has_symlink(path):
             raise PermissionError("Use a real path; folder approval cannot override symlink policy")
-        if reads:
-            continue
         path = path.resolve(strict=False)
+        if reads:
+            permitted = (*policy.allowed_roots, *policy.write_roots)
+            decision = read_rules.read_decision(path, permitted)
+            if decision.action != read_rules.ACTION_ASK or policy.allows_source_read(path):
+                continue
+            folder = path if directory or path.is_dir() else path.parent
+            if str(folder) not in folders:
+                folders.append(str(folder))
+            continue
         if shell_declared:
             if policy.allows_source_read(path):
                 continue  # a downloaded source the command only reads
@@ -149,6 +157,19 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
             if str(folder) not in folders:
                 folders.append(str(folder))
     return folders
+
+
+def _folder_reason(name: str, args: Mapping[str, Any]) -> str:
+    """CLIO's reason on the card: a read the read rules don't allow, or a write."""
+    if name in {"fs_read_file", "fs_list_directory", "fs_search_text", "fs_glob"} or (
+        name == "shell_bash" and not args.get("access_paths")
+    ):
+        if not read_rules.reads_anywhere():
+            return (
+                "Reading anywhere is turned off in your read rules, and this operation "
+                "reads outside the workspace's permitted folders."
+            )
+    return "This operation needs a path outside the workspace's permitted folders."
 
 
 def request_folder_access(
@@ -208,10 +229,7 @@ def request_folder_access(
             if "path" in args
             else list(args.get("access_paths") or []),
             "cwd": str(args.get("cwd") or getattr(session, "workspace_root", "") or ""),
-            "reason": str(
-                args.get("access_reason")
-                or "This operation needs a path outside the workspace's permitted folders."
-            ),
+            "reason": str(args.get("access_reason") or _folder_reason(name, args)),
             "access": "read_write",
             "scope": "workspace",
         },

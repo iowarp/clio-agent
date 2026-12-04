@@ -46,10 +46,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional, Sequence
 
-# The codex permission-profile concern (table synthesis + validation + TOML layer rendering + layer
-# naming) lives in the sibling :mod:`sandbox_codex_profile` module (extracted to keep this file under
-# its size ratchet). Re-exported below so this module's public surface is unchanged — callers keep
-# importing these names from ``sandbox_codex``.
+# The codex permission-profile concern (table synthesis, validation, TOML layer rendering, layer
+# naming) lives in the sibling :mod:`sandbox_codex_profile` (this file's size ratchet); its names
+# are re-exported below, so callers keep importing them from ``sandbox_codex``.
+from .read_rules import FenceReadSpec
 from .sandbox_codex_layers import composed_layer, release_codex_layer, write_codex_layer
 from .sandbox_codex_probe import EnforcementVerdict, codex_home_dir
 from .sandbox_codex_profile import (
@@ -366,7 +366,7 @@ def compose_codex_spawn(
     version: str = "",
     cwd: Path | str | None = None,
     windows_sandbox: str = "",
-    private_keep: Optional[Sequence[Path] | Sequence[str]] = None,
+    read_spec: Optional[FenceReadSpec] = None,
 ) -> tuple[str, list[str]]:
     """Compose the Codex ``sandbox`` argv wrapping ``(command, args)`` (the ladder's spawn hook).
 
@@ -385,7 +385,7 @@ def compose_codex_spawn(
             tmp dir); ``None`` uses ``$CODEX_HOME`` else the real ``~/.codex``.
         cwd: The caller's validated working directory, independently of writable cache roots.
         windows_sandbox: The implementation qualified at boot; never silently downgrade MXC.
-        private_keep: What the child keeps under the home; CLIO's other private data is denied.
+        read_spec: The read rules' fence side (what the child reads, what is blocked).
     Returns:
         The ``(command, args)`` pair to launch — the codex binary and its sandbox argv.
     Raises:
@@ -403,7 +403,7 @@ def compose_codex_spawn(
             raise CodexSpawnError("MXC qualification changed; run protected execution setup again")
         if windows_sandbox == "elevated":
             mxc = False
-    profile = synthesize_codex_profile(roots, platform=platform, mxc=mxc, private_keep=private_keep)
+    profile = synthesize_codex_profile(roots, platform=platform, mxc=mxc, read_spec=read_spec)
     layer = write_codex_layer(
         "clio",
         profile,

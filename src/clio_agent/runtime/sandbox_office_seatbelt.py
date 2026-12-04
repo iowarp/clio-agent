@@ -253,12 +253,13 @@ def office_seatbelt_prefix(
     args: Sequence[str],
     *,
     pipe_dir: str | None = None,
-    private_keep: Sequence[Path] | None = None,
 ) -> tuple[str, list[str]]:
     """``sandbox-exec`` argv running ``command`` under the Office policy.
 
     Seatbelt applies the last matching rule, so protected roots stay read-only or denied
-    even inside the write territory, matching the Codex profile's precedence.
+    even inside the write territory, matching the Codex profile's precedence. The denied
+    roots include every path a Block read rule names (:mod:`.read_rules`); reads elsewhere
+    stay open, so reading anywhere turned off is recorded on the spawn as unenforced here.
 
     ``pipe_dir`` (from :func:`create_office_pipe_dir`) becomes one more write root. When
     ``command`` is ``soffice`` itself, its ``-env:OSL_SOCKET_PATH`` argument follows the
@@ -279,10 +280,6 @@ def office_seatbelt_prefix(
             kept = [arg for arg in args if not arg.startswith(_OSL_SOCKET_ARGUMENT)]
             launch = [command, osl_socket_argument(pipe_dir), *kept]
     protected = [r for root in read_only for r in _variants(str(root))]
-    if private_keep is not None:
-        from clio_agent.runtime.private_data import private_data_roots  # noqa: PLC0415
-
-        denied = [*denied, *private_data_roots([*write_roots, *private_keep])]
     blocked = [d for root in denied for d in _variants(str(root))]
     params: list[str] = []
     for prefix, paths in (("W", writes), ("R", protected), ("D", blocked)):

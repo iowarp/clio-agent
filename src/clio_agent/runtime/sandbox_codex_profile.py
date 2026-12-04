@@ -21,7 +21,10 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-from typing import Any, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Optional, Sequence
+
+if TYPE_CHECKING:
+    from clio_agent.runtime.read_rules import FenceReadSpec
 
 #: Typed reason surfaced when a synthesized profile fails clio's pinned key set (no silent fallback).
 REASON_CODEX_PROFILE_REJECTED = "codex_profile_rejected"
@@ -65,7 +68,7 @@ def synthesize_codex_profile(
     profile_name: str = "clio",
     platform: str = sys.platform,
     mxc: bool = False,
-    private_keep: Optional[Sequence[Path] | Sequence[str]] = None,
+    read_spec: Optional["FenceReadSpec"] = None,
 ) -> dict[str, Any]:
     """Synthesize the ``[permissions.<name>]`` table for a spawn (read-anywhere, write-fence).
 
@@ -74,17 +77,18 @@ def synthesize_codex_profile(
     boundary). ``read_roots`` defaults to the filesystem root (:func:`_default_read_roots`)
     so reads are open. Paths are normalized with ``str(Path(r))``. The returned table is
     validated by :func:`validate_codex_profile` before it is returned (typed on drift).
-    With ``private_keep`` (a real spawn; probes pass none) CLIO's private data is denied
-    too, beyond the write roots and what ``private_keep`` names
-    (:func:`clio_agent.runtime.private_data.private_data_roots`), the same set the file
-    tools refuse.
+    With ``read_spec`` (a real spawn; probes pass none) the person's read rules apply
+    (:func:`clio_agent.runtime.read_rules.fence_read_spec`), as the file tools apply them:
+    reading anywhere reads the root minus the blocked paths; with it off the child reads
+    Codex's ``:minimal`` platform set plus its permitted roots, minus the blocked paths.
     """
     writes = [str(Path(r)) for r in write_roots]
-    reads = (
-        [str(Path(r)) for r in read_roots]
-        if read_roots is not None
-        else _default_read_roots(platform=platform)
-    )
+    if read_roots is not None:
+        reads = [str(Path(r)) for r in read_roots]
+    elif read_spec is not None and not read_spec.anywhere:
+        reads = [":minimal", *read_spec.roots]
+    else:
+        reads = _default_read_roots(platform=platform)
     filesystem: dict[str, str] = {}
     for root in reads:
         filesystem[root] = "read"
@@ -108,11 +112,14 @@ def synthesize_codex_profile(
         filesystem[str(protected_root)] = "read"
     for protected_root in denied:
         filesystem[str(protected_root)] = "deny"
-    if private_keep is not None:
-        from clio_agent.runtime.private_data import private_data_roots  # noqa: PLC0415
-
-        for private in private_data_roots([*writes, *(str(Path(r)) for r in private_keep)]):
-            filesystem.setdefault(str(private), "deny")
+    if read_spec is not None:
+        for blocked in read_spec.denied:
+            filesystem = {
+                path: access
+                for path, access in filesystem.items()
+                if path.startswith(":") or not Path(path).resolve().is_relative_to(blocked)
+            }
+            filesystem[str(blocked)] = "deny"
     if platform.startswith("linux") and not mxc:
         for socket_root in linux_control_socket_masks(writes):
             filesystem.setdefault(socket_root, "deny")

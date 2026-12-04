@@ -138,7 +138,7 @@ def confine(
 def _write_root_for(safe_cwd: Path) -> str | None:
     """The folder whose territory a command writes: its cwd only when that is permitted.
 
-    A command may start in any folder it can read (anywhere but CLIO's private data),
+    A command may start in any folder the read rules let it read,
     but starting there grants no write: outside the permitted folders the territory
     stays the conversation's workspace.
     """

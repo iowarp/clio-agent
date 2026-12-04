@@ -1,7 +1,7 @@
 """Durable per-provider API key store (the picker's "Save key").
 
 A key saved from a client lives here, in one 0600 JSON file under the user's
-config dir, persisted through
+secret store (``storage-auth``), persisted through
 :class:`clio_agent.tools.atomic_json_store.AtomicJsonFileStore` (atomic,
 created at 0600) -- the same durable credential store the Codex subscription
 credential and MCP OAuth tokens use. Every read goes to the file, so a
@@ -31,7 +31,7 @@ _FILE_BASENAME = "provider_api_keys.json"
 def _default_path() -> Path:
     # Resolved per call, never baked in: ``user_config_dir`` follows
     # ``CLIO_USER_DIR`` (per-test / per-stack isolation).
-    return paths.user_config_dir() / _FILE_BASENAME
+    return paths.secret_file(_FILE_BASENAME)
 
 
 class ProviderApiKeyStore:

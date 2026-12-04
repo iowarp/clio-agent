@@ -27,7 +27,7 @@ Set `CLIO_USER_DIR` to use a different folder on any system. CLIO also keeps a r
 ```text
 clio-agent/
   config.yaml Your settings
-  provider_api_keys.json API keys saved in the app
+  storage-auth/ Sign-in tokens and API keys (the secret store)
   mcp.yaml Tool servers for all workspaces
   hooks.json Hooks for all workspaces
 ```
@@ -109,7 +109,7 @@ These are the settings most people need. Each is read when the backend starts.
 | `CLIO_NO_UPDATE_CHECK` | none | Set to `1` to turn off the `clio` command's daily update check (macOS and Linux). |
 | `CLIO_ACCEPT_UNSANDBOXED` | none | Set to `1` to acknowledge the `clio` command's start-up warning when protected execution (the OS sandbox) is off, instead of answering its prompt (macOS and Linux). |
 
-By default the file tools can write to the workspace folder, the folder CLIO was started in, and your system's temp folder. A write outside the allowed folders fails with `outside_allowed_roots`. Reads are open everywhere except CLIO's private data, which fails with `clio_private_data`.
+By default the file tools can write to the workspace folder, the folder CLIO was started in, and your system's temp folder. A write outside the allowed folders fails with `outside_allowed_roots`. Reads follow the read rules in Settings > Permissions: by default tools read anywhere except stored sign-in tokens and API keys, which fail with `read_blocked`. See [Permissions and sandbox](docs/permissions.md).
 
 ## Other files
 
@@ -117,7 +117,7 @@ By default the file tools can write to the workspace folder, the folder CLIO was
 |---|---|
 | `mcp.yaml` | Tool servers. See [Tools and MCP servers](docs/mcp-servers.md). |
 | `hooks.json` | Hooks. See [Hooks](docs/hooks.md). |
-| `provider_api_keys.json` | API keys you saved in the app. Readable only by you. |
+| `storage-auth/` | The secret store: sign-ins, API keys you saved in the app, and keys moved out of `mcp.yaml`. Readable only by you, and blocked to every tool. |
 
 ## Next steps
 

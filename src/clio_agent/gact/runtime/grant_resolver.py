@@ -70,6 +70,7 @@ _normalized_plan_acl_path = normalized_plan_acl_path
 KIND_TOOL = "tool"
 KIND_DOMAIN = "domain"
 KIND_ROOT = "fs_root"
+KIND_READ = "fs_read"  # a read rule: a path subject, resolved by runtime.read_rules
 #: Axis-scoped kinds (P0.2 #1060): a plan-mode ACL row (typically ``modes=[plan]``) and a hook
 #: policy row (typically ``on=[PreToolUse]``). Both ride the SAME row shape as ``kind="tool"``
 #: (subject in ``tool_name_pattern``) and are matched by the shared axis step below.
@@ -114,6 +115,7 @@ _VALID_KINDS = frozenset(
         KIND_TOOL,
         KIND_DOMAIN,
         KIND_ROOT,
+        KIND_READ,
         KIND_PLAN_ACL,
         KIND_HOOK,
         KIND_BROWSER_HOST,
@@ -360,7 +362,7 @@ def _subject_matches(
         if not host_pattern:
             return False
         return fnmatch.fnmatchcase(pattern.strip().lower(), host_pattern.strip().lower())
-    if kind == KIND_ROOT:
+    if kind in (KIND_ROOT, KIND_READ):
         path_pattern = str(policy.get("path_pattern") or "")
         if not path_pattern:
             return False
@@ -777,6 +779,7 @@ __all__ = [
     "KIND_HOOK",
     "KIND_PLAN_ACL",
     "PLAN_ACL_ARCHITECT_TOOLS",
+    "KIND_READ",
     "KIND_ROOT",
     "KIND_TOOL",
     "PLAN_ACL_ALLOW_TOOL_PRIORITY",

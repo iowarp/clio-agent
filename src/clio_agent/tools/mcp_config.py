@@ -46,6 +46,7 @@ from clio_agent.tools.mcp_command_line import split_command
 from clio_agent.tools.mcp_config_values import optional_int
 from clio_agent.tools.mcp_environment import stdio_environment
 from clio_agent.tools.mcp_person_precedence import merge_person_specs
+from clio_agent.tools.mcp_secrets import fill_spec as fill_secrets
 from clio_agent.tools.workspace_mcp_trust import workspace_mcp_trusted
 
 if TYPE_CHECKING:
@@ -417,6 +418,8 @@ def spec_from_declaration(
         )
     if isinstance(value, Mapping) and value.get("connector"):  # its secrets (CN8)
         spec = connector_spec(spec, str(value["connector"]))
+    elif spec.env or spec.headers:  # ``${secret.<key>}`` references
+        spec = fill_secrets(name, spec)
     name_error = _validate_server_name(name)
     if name_error:
         spec = replace(spec, validation_errors=(name_error, *spec.validation_errors))

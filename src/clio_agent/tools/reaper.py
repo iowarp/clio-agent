@@ -371,7 +371,7 @@ class WorkspaceExecutorReaper:
         """
         return self._leases.get(fleet_root(root), 0) - self.residency.get(fleet_root(root), 0) > 0
 
-    def request_restart(self, workspace_root: str) -> str:
+    def request_restart(self, workspace_root: str, reason: str = "grant_applied_live") -> str:
         """Request a drain-aware restart of ``workspace_root``'s resident fleet (#1033).
 
         The primitive behind a mid-session write-root grant taking effect on an already-spawned,
@@ -429,7 +429,7 @@ class WorkspaceExecutorReaper:
                 "TOOLS", "workspace_fleet_restart_close_failed root=%s reason=%s", root, exc
             )
         self._close_channels(root, to_close)
-        trace.event("TOOLS", "workspace_fleet_restarted root=%s reason=grant_applied_live", root)
+        trace.event("TOOLS", "workspace_fleet_restarted root=%s reason=%s", root, reason)
         return RESTART_RESTARTED_LIVE
 
 

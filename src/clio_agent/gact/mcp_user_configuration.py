@@ -7,6 +7,7 @@ top-level settings or sibling server declarations.
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Mapping
 from pathlib import Path
@@ -17,8 +18,10 @@ import yaml
 from clio_agent import paths
 from clio_agent.platform_paths import atomic_write_text
 from clio_agent.tools.mcp_config import _validate_server_name
+from clio_agent.tools.mcp_secrets import move_out
 
 _CONFIG_LOCK = threading.RLock()
+logger = logging.getLogger(__name__)
 
 
 class McpUserConfigurationError(ValueError):
@@ -64,6 +67,9 @@ def _read_document(path: Path) -> dict[str, Any]:
 
 def _write_document(path: Path, document: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    document, moved = move_out(document)
+    if moved:
+        logger.info("reason=mcp_secrets_moved count=%d", len(moved))
     rendered = yaml.safe_dump(
         dict(document),
         allow_unicode=True,
@@ -74,6 +80,24 @@ def _write_document(path: Path, document: Mapping[str, Any]) -> None:
         atomic_write_text(path, rendered, file_mode=0o600)
     except OSError as exc:
         raise McpUserConfigurationError(f"could not write {path}: {exc}") from exc
+
+
+def move_user_mcp_secrets_out() -> list[str]:
+    """Move the inline secrets of an existing user `mcp.yaml` into the secret store, in place.
+
+    Runs once per boot; a file that cannot be read is left alone and reported.
+    """
+    with _CONFIG_LOCK:
+        path = user_mcp_configuration_path()
+        try:
+            document = _read_document(path)
+        except McpUserConfigurationError as exc:
+            logger.warning("reason=mcp_secrets_unmoved error=%s", exc)
+            return []
+        rewritten, moved = move_out(document)
+        if moved:
+            _write_document(path, rewritten)
+        return moved
 
 
 def get_user_mcp_server(name: str) -> dict[str, Any] | None:

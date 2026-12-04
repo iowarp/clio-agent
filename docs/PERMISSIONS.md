@@ -73,31 +73,68 @@ The gate decides in this order:
    a read is accepted with no plan lock, so a plan-mode shell read is not revoked
    after the gate allowed it; person policies still apply.
 
-   **One read rule.** Every tool reads anywhere on the computer, fenced shell
-   children, fleet servers and the file tools alike, except CLIO's own private
-   data (`clio_agent/runtime/private_data.py`). That set is derived from what
-   the home holds, the same on Windows, Linux and macOS: everything under the
-   config, data and state roots (`config.yaml`, `mcp.yaml`, `data/copilot`,
-   traces and session stores, other conversations' workspaces and scratch),
-   minus what a tool runs from or works in (the cache tree with `mcp-runtime`,
-   the ParaView client and fleet environments, the plugin store, installed
-   services, connected-source copies, CLIO's own interpreter) and the caller's
-   own territory (its conversation's workspace, that workspace's state and cache
-   folders, its scratch and grants, or a fleet server's write roots). The file
-   tools refuse such a read with the typed code `clio_private_data`; the Codex
-   fence (Windows MXC and elevated, Linux bwrap, macOS Seatbelt, and the macOS
-   Office Seatbelt) carries the same set as `deny` entries, through the same
-   mechanism as storage sign-in data. It is never offered as a folder request:
-   the person cannot grant it per call. A fence that only confines writes
-   (Linux Landlock, the floor) records `private_data_read:
-   private_data_read_unenforced` in the spawn details. Deny entries cover what
-   exists at spawn; a denied folder covers what is later created in it, but a
-   new sibling of a kept folder is covered from the next spawn.
+   **One read rule set.** What any tool may read is decided by ordinary
+   permission rules of kind `fs_read`, in the same store Settings > Permissions
+   shows (`permission_policies.json`; owner `clio_agent/runtime/read_rules.py`).
+   CLIO seeds two of them once, in the shipped priority band, recorded under
+   `seeded_default_rules` so an edited or removed one is never re-added
+   (`gact/runtime/default_read_rules.py`):
 
-   Folder requests are for writes only: a managed built-in write
-   (`fs_write_file`, `fs_edit_file`) outside permitted roots parks on a
-   `kind="folder_access"` request first. A shell's working directory needs no
-   request and, outside the permitted folders, is not writable.
+   - **Allow: read anywhere** (`read-anywhere`, path `*`). On by default.
+   - **Block: read stored secrets** (`read-stored-secrets`, path
+     `:stored_secrets`): sign-in tokens and API keys. Block wins over Allow.
+
+   A read is decided in order: a Block rule that names the path refuses it with
+   the typed code `read_blocked` (never a card: no grant opens it); the
+   caller's permitted folders (its workspace, the workspace's state and cache,
+   its scratch and grants, a fleet server's write roots) and what tools run
+   from (CLIO's interpreter, the cache tree with `mcp-runtime`, the ParaView
+   client and fleet environments, the plugin store, installed services,
+   connected-source copies) are readable; then an Allow rule allows it without
+   asking; otherwise the read asks for the folder. A Block rule with path `*`
+   turns reading anywhere off.
+
+   Only credentials are blocked by default, because a fenced shell or a
+   third-party tool that could read them could send them out. Histories, other
+   conversations, `config.yaml` and `mcp.yaml` are ordinary readable data. The
+   fence blocks paths, not parts of files, so every stored secret lives under
+   the secret store `storage-auth` (`paths.secret_store_dir()`): the connected
+   storage vault (the GitHub account Copilot signs in with), provider API keys,
+   CLIO's Codex sign-in and MCP sign-ins. `:stored_secrets` expands to that
+   folder plus the Globus and Obsidian sign-ins CLIO relies on. A credential
+   written inline in the user `mcp.yaml` (an `env` or `headers` value under a
+   key, token or `Authorization` name) is moved into the store on every write
+   and once at boot over an existing file, and the declaration keeps
+   `${secret.<key>}`, filled only when the server starts
+   (`tools/mcp_secrets.py`). Files from older releases move into the store when
+   first read. A workspace `.clio/mcp.yaml` and secrets in `args` are not moved.
+
+   The same rules feed every reader: the file tools (`file_policy`,
+   `storage_access`), the Codex fence on every OS and backend (Windows MXC and
+   elevated, Linux bwrap, macOS Seatbelt), the macOS Office Seatbelt and
+   boundary diagnosis. With reading anywhere on, a fenced child reads the whole
+   computer minus the blocked paths, carried as `deny` entries. With it off, its
+   read roots are its permitted folders plus what its command needs to run (its
+   program's folder and a venv's base interpreter, each folder on `PATH`, and
+   the OS's own `:minimal` set), not a fixed list. The spawn record names the
+   outcome (`read_anywhere`, `read_rule: enforced`); a fence that cannot
+   enforce it records `read_rule: read_rule_unenforced` (Linux Landlock and the
+   floor never deny reads; the Office Seatbelt denies blocked paths but cannot
+   scope reads when reading anywhere is off), and a Block pattern no fence
+   folder expresses (a wildcard mid-path) is listed under `read_rule_unfenced`
+   while the file tools still apply it. Deny entries cover what exists at
+   spawn.
+
+   Folder requests: a managed built-in write (`fs_write_file`, `fs_edit_file`)
+   outside permitted roots parks on a `kind="folder_access"` request first.
+   With reading anywhere off, a file-tool read outside them does the same, with
+   CLIO's reason ("reading outside the permitted folders is turned off"); where
+   nobody can be asked it fails with `outside_allowed_roots`. A fenced command
+   whose read is refused gets a `read_denied` boundary diagnosis
+   (`runtime/sandbox_read_denial.py`) and the same card as a blocked write
+   (`gact/sandbox_folder_offer.py`); the call reruns after the grant. A shell's
+   working directory needs no request and, outside the permitted folders, is
+   not writable.
 
    Folder requests show the exact operation, command, computer, paths, reason,
    and workspace duration. Only a human `allow_workspace` applies the existing
