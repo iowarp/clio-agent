@@ -447,6 +447,10 @@ def _grantable(path: str, flavor: _Flavor) -> bool:
     except PermissionError:
         return True  # an unreadable source ledger: the grant path refuses it on its own
     target = _resolved(Path(path))
+    from clio_agent.runtime.private_data import fence_private_keep, is_private  # noqa: PLC0415
+
+    if is_private(target, fence_private_keep("shell")):
+        return False  # CLIO's private data: refused to every tool, never a folder grant
     return not any(target.is_relative_to(root) for root in private)
 
 

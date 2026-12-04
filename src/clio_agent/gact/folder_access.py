@@ -22,6 +22,7 @@ from clio_agent.gact.permission_delivery import publish_permission_event, publis
 from clio_agent.gact.permission_evidence import permission_identity
 from clio_agent.gact.runtime.retention import enforce_dict_bound
 from clio_agent.runtime.check_scope import checked
+from clio_agent.runtime.private_data import REASON_PRIVATE_DATA
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
 from clio_agent.tools.tool_observation import call_identity_claimed, peek_call_identity
 
@@ -65,7 +66,12 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
     """
     paths: list[tuple[str, bool]] = []
     declared_reads: set[str] = set()
-    if name in {"fs_read_file", "fs_write_file", "fs_edit_file"}:
+    if name == "fs_read_file":
+        value = args.get("path")
+        if isinstance(value, str) and value:
+            paths.append((value, False))
+            declared_reads.add(value)
+    elif name in {"fs_write_file", "fs_edit_file"}:
         value = args.get("path")
         if isinstance(value, str) and value:
             paths.append((value, False))
@@ -73,10 +79,14 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
         value = args.get("path") or "."
         if isinstance(value, str) and value:
             paths.append((value, Path(value).expanduser().is_dir()))
+            declared_reads.add(value)
     elif name == "shell_bash":
         cwd = args.get("cwd")
         if isinstance(cwd, str) and cwd:
+            # Starting a command somewhere reads there; it grants no write (the fence
+            # keeps the workspace's territory for a cwd outside the permitted folders).
             paths.append((cwd, True))
+            declared_reads.add(cwd)
         declared = args.get("access_paths") or []
         if not isinstance(declared, list) or not all(isinstance(p, str) and p for p in declared):
             raise ValueError("access_paths must contain non-empty file or folder paths")
@@ -105,26 +115,30 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
             from clio_agent.tools.execution import get_active_tool_workspace_root
 
             path = Path(get_active_tool_workspace_root() or Path.cwd()) / path
-        # Shell path declarations describe access, not write intent. The child
-        # fence enforces writes; never turn an approved source read into a root
-        # grant (which would incorrectly request read/write access).
-        reads_source = raw in declared_reads or name in {
-            "fs_read_file",
-            "fs_list_directory",
-            "fs_search_text",
-            "fs_glob",
-            "shell_bash",
-        }
-        policy._check_connected_storage(path, field="path", write=not reads_source)
+        # Reads go anywhere but CLIO's private data, which no grant opens (one rule with
+        # the shell's fence): they ask for no folder. Writes ask for theirs, and a shell
+        # command's declared paths are what it writes, moves or deletes.
+        reads = raw in declared_reads
+        shell_declared = name == "shell_bash" and not reads
+        try:
+            policy._check_connected_storage(
+                path, field="path", write=not reads and not shell_declared
+            )
+        except FilePolicyError as exc:
+            if exc.code == REASON_PRIVATE_DATA:
+                continue  # never a folder to offer: the tool or the fence refuses it, typed
+            raise
         from clio_agent.tools.file_policy import _has_symlink
 
         if not policy.allow_symlinks and _has_symlink(path):
             raise PermissionError("Use a real path; folder approval cannot override symlink policy")
-        path = path.resolve(strict=False)
-        if reads_source and policy.allows_source_read(path):
+        if reads:
             continue
-        # Unapproved protected paths still cannot acquire a writable root grant.
-        if name == "shell_bash":
+        path = path.resolve(strict=False)
+        if shell_declared:
+            if policy.allows_source_read(path):
+                continue  # a downloaded source the command only reads
+            # Unapproved protected paths still cannot acquire a writable root grant.
             policy._check_connected_storage(path, field="path", write=True)
         folder = path if directory else path.parent
         try:

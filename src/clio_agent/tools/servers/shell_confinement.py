@@ -124,7 +124,7 @@ def confine(
         argv[0],
         argv[1:],
         write_roots=sandbox.effective_write_roots(
-            sandbox.PROFILE_SHELL, workspace_root=str(safe_cwd)
+            sandbox.PROFILE_SHELL, workspace_root=_write_root_for(safe_cwd)
         ),
         net_policy=sandbox.NET_ALLOW_RECORD,
         profile=sandbox.PROFILE_SHELL,
@@ -133,3 +133,21 @@ def confine(
         egress_root=get_active_tool_workspace_root() or safe_cwd,
         container_env=temp,
     )
+
+
+def _write_root_for(safe_cwd: Path) -> str | None:
+    """The folder whose territory a command writes: its cwd only when that is permitted.
+
+    A command may start in any folder it can read (anywhere but CLIO's private data),
+    but starting there grants no write: outside the permitted folders the territory
+    stays the conversation's workspace.
+    """
+    from clio_agent.platform_paths import path_is_within  # noqa: PLC0415
+    from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
+    from clio_agent.tools.file_policy import FileAccessPolicy  # noqa: PLC0415
+
+    cwd = safe_cwd.resolve(strict=False)
+    roots = FileAccessPolicy.from_env().allowed_roots
+    if any(path_is_within(cwd, root.resolve(strict=False)) for root in roots):
+        return str(safe_cwd)
+    return get_active_tool_workspace_root() or None

@@ -7,6 +7,7 @@ import os
 import sqlite3
 import sys
 import threading
+from collections.abc import Sequence
 from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 from urllib.parse import quote
@@ -171,14 +172,24 @@ def _storage_access_roots() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
     return tuple(read_only), tuple(denied)
 
 
-def check_storage_access(path: Path, *, write: bool = False) -> None:
-    """Keep source writes on the explicit review path and credentials out of tools."""
+def check_storage_access(
+    path: Path, *, write: bool = False, private_keep: Sequence[Path] | None = None
+) -> None:
+    """Keep source writes on the explicit review path and credentials out of tools.
+
+    With ``private_keep`` (the caller's own territory) CLIO's private data is refused
+    too, as :class:`~clio_agent.runtime.private_data.PrivateDataError`.
+    """
     read_only, denied = storage_access_roots()
     resolved = path.resolve(strict=False)
     if any(path_is_within(resolved, root) for root in denied):
         raise PermissionError(
             "Storage sign-in credentials are private to the trusted setup process"
         )
+    if private_keep is not None:
+        from clio_agent.runtime.private_data import check_private  # noqa: PLC0415
+
+        check_private(resolved, private_keep)
     if write and any(
         path_is_within(resolved, root) or path_is_within(root, resolved) for root in read_only
     ):

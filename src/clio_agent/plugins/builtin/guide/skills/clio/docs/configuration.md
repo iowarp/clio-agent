@@ -109,7 +109,7 @@ These are the settings most people need. Each is read when the backend starts.
 | `CLIO_NO_UPDATE_CHECK` | none | Set to `1` to turn off the `clio` command's daily update check (macOS and Linux). |
 | `CLIO_ACCEPT_UNSANDBOXED` | none | Set to `1` to acknowledge the `clio` command's start-up warning when protected execution (the OS sandbox) is off, instead of answering its prompt (macOS and Linux). |
 
-By default the file tools can use the workspace folder, the folder CLIO was started in, and your system's temp folder. A path outside the allowed folders fails with `outside_allowed_roots`.
+By default the file tools can write to the workspace folder, the folder CLIO was started in, and your system's temp folder. A write outside the allowed folders fails with `outside_allowed_roots`. Reads are open everywhere except CLIO's private data, which fails with `clio_private_data`.
 
 ## Other files
 
