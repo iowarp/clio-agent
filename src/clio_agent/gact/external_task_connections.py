@@ -27,6 +27,7 @@ from clio_agent.gact.native_work import now
 from clio_agent.runtime import net_refusals
 from clio_agent.tools import fleet_close_listeners, namespace_instances, shared_direct_connections
 from clio_agent.tools.mcp_runtime import enter_connection
+from clio_agent.tools.namespace_holders import add_holder
 from clio_agent.tools.server_exit import MCP_STDIO_SERVER_EXITED, relaunch, server_exited
 from clio_agent.tools.task_client import AcceptedNativeCall, TaskAwareClient
 from clio_agent.tools.task_transport import TaskObservationTransport
@@ -716,13 +717,24 @@ def watch_fleets(self: ExternalTasks) -> None:
         return await retire_owned(tasks, owners, "-", reason)
 
     # MI1: a connector's server about to start in a folder first retires the kept-alive
-    # connection to its other server there.
+    # connection to its other server there, unless it still drives an accepted task.
     unstop = namespace_instances.add_stopper(loop, stop)
+
+    def holding(proxy: Any) -> str:  # on any executor's thread: reads only
+        tasks = owner()
+        if tasks is None or tasks._closing:
+            return ""
+        owners = {f"in-process:{id(proxy):x}"}
+        hosts = tuple(tasks.connections.values())
+        return "tasks_in_flight" if any(_owned(h, owners) and holds_tasks(h) for h in hosts) else ""
+
+    unheld = add_holder(holding)
     unwatch = self._unwatch_fleets
 
     def unwatch_all() -> None:
         unwatch()
         unstop()
+        unheld()
 
     self._unwatch_fleets = unwatch_all
 
@@ -786,8 +798,11 @@ async def retire_connection(
     no longer routed to): then it goes when its last call's custody ends. A kept-alive
     direct connection stays open while it still works, until its fleet closes (the
     reaper, a restart or a rebuild) or it is superseded; a broken one closes like an
-    exclusive one once no call leases it.
+    exclusive one once no call leases it. A retained superseded server's last task ending
+    lets it retire (:mod:`namespace_instances`).
     """
+    if not _working(host) and _owned(host, namespace_instances.retained_owners()):
+        namespace_instances.retire_superseded()
     async with host.reconnect_lock:
         if (
             host.client is None
