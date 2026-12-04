@@ -21,9 +21,14 @@ outside around the fenced argv, by a helper joining the namespace
 
 The host port belongs to the server's lineage (its name, connector and folder), not one
 launch: a respawn, or a new proxy superseding the old, takes it over once it listens on it,
-so an address it gave out (a pvserver forward a viewer holds) keeps working. It listens only
+so an address it gave out (a pvserver forward a viewer holds) keeps working. On Windows,
+whose container shares the host's port space, a listener is one host-wide socket whichever
+lineage of a server names it (a host-wide server such as a plugin is launched per folder,
+and per navigation page): another lineage of the same server that shows it listens on the
+port gets the same host port, and a launch of a different server is refused it. It listens only
 while the listener does: when it closes, connections are refused as by a closed port and the
-port stays reserved in case it is bound again; then it is released and the agent forgets it.
+port stays reserved in case it is bound again; then it is released and every launch it was
+given to forgets it.
 CLIO reaches a declared MCP App service the same way without a host listener
 (:func:`connect`). Only ports the server listens on are published or dialed, only on
 loopback. macOS's fence shares the host's loopback, so it is unchanged.
@@ -126,6 +131,14 @@ class _Published:
     #: The fence of another launch of the same server that the listener is in ("": the
     #: running server's own launch).
     fence: str = ""
+    #: The tokens of the server's other lineages (another folder's launch of a host-wide
+    #: server) that were handed this port on a port space shared with the host.
+    holders: set[str] = field(default_factory=set[str])
+
+    def held_by(self, server: _Server) -> bool:
+        """Whether ``server`` is a launch the port was published or handed to."""
+
+        return server.token == self.token or server.token in self.holders
 
     @property
     def host_port(self) -> tuple[int, bool]:
@@ -289,19 +302,18 @@ class LoopbackPublisher:
             entry = self._published.get((server.token, port))
         if entry is not None and entry.server is server and entry.listening:
             return entry.host_port
-        if entry is None and not _LINUX and self._owns(port):
+        shared = self._shared(server, port) if entry is None and not _LINUX else None
+        if entry is None and shared is None and not _LINUX and self._owns(port):
             # Another server's published address (e.g. a pvserver handed to a client). On
             # Linux the server's ports are its own namespace's, never the host's.
             return None
-        deadline = time.monotonic() + _LISTEN_WAIT_S
-        found = self._locate(server, port)
-        while found is None and time.monotonic() < deadline:
-            time.sleep(0.2)
-            found = self._locate(server, port)
+        found = self._await_listener(server, port)
         if found is None:
             logger.info("fence loopback not published reason=not_listening port=%s", port)
             return None
         address, fence = found
+        if shared is not None and self._hand(shared, server, address, fence):
+            return shared.host_port
         if entry is not None and self._reopen(entry, server, address, fence):
             return entry.host_port
         listeners = [_host_listener(port)]
@@ -324,6 +336,60 @@ class LoopbackPublisher:
             server.pid,
         )
         return outer, same
+
+    def _await_listener(self, server: _Server, port: int) -> tuple[str, str] | None:
+        """:meth:`_locate` ``server``'s listener on ``port``, giving it time to start listening."""
+
+        deadline = time.monotonic() + _LISTEN_WAIT_S
+        found = self._locate(server, port)
+        while found is None and time.monotonic() < deadline:
+            time.sleep(0.2)
+            found = self._locate(server, port)
+        return found
+
+    def _shared(self, server: _Server, port: int) -> _Published | None:
+        """Another lineage of ``server``'s server's publication of ``port``, if there is one.
+
+        Windows' container shares the host's port space, so a host-wide listener one
+        launch started (relay's ask pages, its port forwards) is the same listener every
+        launch of the server names, whatever folder it was launched for. Its host port is
+        the server's, not one lineage's: each launch that names it gets the same address.
+        """
+
+        with self._lock:
+            for entry in self._published.values():
+                if (
+                    entry.port == port
+                    and entry.token != server.token
+                    and entry.listeners
+                    and self._identities.get(entry.token) == server.identity
+                ):
+                    return entry
+        return None
+
+    def _hand(self, entry: _Published, server: _Server, address: str, fence: str) -> bool:
+        """Give ``server``, another lineage of ``entry``'s server, ``entry``'s host port.
+
+        ``server`` has shown that it listens on the port (:meth:`_locate`), in its launch
+        or in a fence of its server's. Returns whether ``entry`` is still published.
+        """
+
+        with self._lock:
+            live = self._published.get((entry.token, entry.port)) is entry
+            running = live and entry.listening and entry.server is not None
+            if live:
+                entry.holders.add(server.token)
+        if not live:
+            return False
+        if not running and not self._reopen(entry, server, address, fence):
+            return False
+        logger.info(
+            "fence loopback shared via=server_identity port=%s host_port=%s pid=%s",
+            entry.port,
+            entry.host_port[0],
+            server.pid,
+        )
+        return True
 
     def _locate(
         self, server: _Server, port: int, table: list[Any] | None = None, *, quiet: bool = False
@@ -399,7 +465,7 @@ class LoopbackPublisher:
         """Bring ``entry`` in line with what its server's launches (any of them) listen on."""
 
         running = entry.server
-        others = [s for s in servers if s.token == entry.token and s is not running]
+        others = [s for s in servers if entry.held_by(s) and s is not running]
         candidates = ([running] if running is not None else []) + others
         for server in candidates:
             found = self._locate(server, entry.port, table, quiet=True)
@@ -511,11 +577,16 @@ class LoopbackPublisher:
             host_port = entry.listeners[0].getsockname()[1] if entry.listeners else 0
             listeners, entry.listeners = entry.listeners, []
             entry.listening = False
-            server = entry.server
+            # Every launch it was given to forgets it: the running one, and any other
+            # lineage's it was handed to (:meth:`_hand`). An agent ignores a host port it
+            # does not hold.
+            told = [s for s in self._servers.values() if entry.held_by(s)]
+            if entry.server is not None and entry.server not in told:
+                told.append(entry.server)
             self._changed.notify_all()
         for listener in listeners:
             _close_listener(listener)
-        if server is not None and host_port:
+        for server in told if host_port else []:
             try:
                 server.send(f"DROP {entry.port} {host_port}")
             except OSError as exc:
@@ -575,7 +646,7 @@ class LoopbackPublisher:
             with self._lock:
                 if entry.server is not None:
                     return entry.server, entry.address, entry.fence
-                relaunched = [s for s in self._servers.values() if s.token == entry.token]
+                relaunched = [s for s in self._servers.values() if entry.held_by(s)]
                 gone = entry.gone
             if not relaunched and gone is not None and time.monotonic() - gone > _RELAUNCH_WAIT_S:
                 self._release(entry, "no_relaunch")

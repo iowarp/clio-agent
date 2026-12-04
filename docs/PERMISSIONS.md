@@ -729,7 +729,12 @@ marked by `CLIO_FENCE_LOOPBACK`), and a host publisher in CLIO
   or one seen in the last two minutes, or one still behind a published port. That covers a
   host-wide forward one launch spawned and left running (relay shares one forward per site
   across every conversation's launch) when another launch prints its address. Its
-  connections are dialled through a live launch in that fence when there is one. A fence
+  connections are dialled through a live launch in that fence when there is one. On Windows,
+  whose containers share the host's port space, every launch of the server that names the
+  listener gets the same host port, whichever folder it was launched for (a plugin's
+  navigation page and a conversation each launch it): the second launch is handed the first
+  one's published port rather than refused, and when that port is released every launch it
+  was handed to forgets it. A fence
   seen under two different servers belongs to neither, and is logged
   (`reason=ambiguous_fence`). "The server" is its source, name and connector; a server
   declared in a project's own `mcp.json` is also scoped to that folder, while a user or
