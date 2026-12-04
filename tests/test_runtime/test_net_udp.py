@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import threading
 from collections.abc import Iterator
@@ -126,3 +127,72 @@ def test_a_fragment_or_bad_datagram_is_refused_by_the_codec() -> None:
         net_udp_client.encode_datagram("stun.example", 3478, b"x")
     )
     assert (host, port, payload) == ("stun.example", 3478, b"x")
+
+
+#: A plain SOCKS5 UDP ASSOCIATE client (RFC 1928) that knows only ``UDP_PROXY``.
+_STANDARD_CLIENT = r"""
+import os, socket, sys
+host, port = os.environ["UDP_PROXY"].removeprefix("socks5://").rsplit(":", 1)
+control = socket.create_connection((host, int(port)), timeout=5)
+control.sendall(b"\x05\x01\x00")
+assert control.recv(2) == b"\x05\x00"
+control.sendall(b"\x05\x03\x00\x01" + bytes(6))
+reply = control.recv(10)
+assert reply[1] == 0, reply
+relay = (socket.inet_ntoa(reply[4:8]), int.from_bytes(reply[8:10], "big"))
+udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+udp.settimeout(5)
+target = int(sys.argv[1]).to_bytes(2, "big")
+udp.sendto(b"\x00\x00\x00\x01" + socket.inet_aton("127.0.0.1") + target + b"ping", relay)
+answer = udp.recv(2048)
+print(answer[10:].decode(), os.environ["UDP_PROXY"] == os.environ["CLIO_UDP_SOCKS5"],
+      os.environ.get("ALL_PROXY"))
+"""
+
+
+def test_a_wrapped_program_reaches_udp_through_udp_proxy(proxy: nc.Chokepoint) -> None:
+    import subprocess
+    import sys
+
+    from clio_agent.runtime import sandbox_net
+
+    recorded: list[nc.EgressRecord] = []
+    nc.set_egress_gate(lambda rec: "allow")
+    nc.set_egress_recorder(recorded.append)
+    tcp_proxy = f"http://127.0.0.1:{proxy.port}"
+    net_env = {
+        "HTTPS_PROXY": tcp_proxy,
+        "ALL_PROXY": tcp_proxy,
+        net_udp_client.UDP_VARIABLE: net_udp_client.UDP_AUTHORITY,
+        net_udp_client.HELPER_VARIABLE: net_udp_client.__file__,
+    }
+    server, port = _udp_echo()
+    command, args = sandbox_net.wrap_udp_proxy(
+        sys.executable, ["-c", _STANDARD_CLIENT, str(port)], net_env
+    )
+    with server:
+        done = subprocess.run(
+            [command, *args],
+            env={**os.environ, **net_env},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    assert done.returncode == 0, done.stderr
+    echoed, same_url, all_proxy = done.stdout.split()
+    assert echoed.startswith("ping|") and same_url == "True"
+    assert all_proxy == tcp_proxy  # TCP keeps its HTTP proxy
+    assert [(rec.port, rec.transport) for rec in recorded] == [(port, "udp")]
+
+
+def test_the_udp_endpoint_wraps_only_a_child_whose_proxy_carries_udp() -> None:
+    from clio_agent.runtime import sandbox_net
+
+    net_env = {
+        net_udp_client.UDP_VARIABLE: net_udp_client.UDP_AUTHORITY,
+        net_udp_client.HELPER_VARIABLE: "/clio/net_udp_client.py",
+    }
+    command, args = sandbox_net.wrap_udp_proxy("tool", ["--x"], net_env)
+    assert args[1:] == ["/clio/net_udp_client.py", "socks5", "--", "tool", "--x"]
+    assert sandbox_net.wrap_udp_proxy("tool", ["--x"], {}) == ("tool", ["--x"])
+    assert sandbox_net.wrap_udp_proxy("tool", ["--x"], net_env, skip=True) == ("tool", ["--x"])
