@@ -326,33 +326,24 @@ async def restart(self: Conversations, caller: TaskCaller, handle: str) -> dict[
     return await restart_assignment(self, caller, handle)
 
 
+#: Member settlements that say nothing confirmed what the work did before it ended.
+_EFFECTS_UNKNOWN = frozenset({"unknown", "historical_unknown"})
+
+
 def _member_settled(task: TaskSnapshot | None) -> bool:
-    """Accept owner-confirmed local retirement or a definitive external call outcome.
+    """Whether a member no longer holds its parent's cancellation: its record has ended.
 
-    A plain MCP call a stop cut off (cancelled on the wire, nothing of CLIO's still
-    waits on it) is settled too: its own record keeps ``settlement: unknown`` for
-    what the server did, which no confirmation can resolve, so it must not hold the
-    parent's cancellation open forever (a deleted conversation's 409).
+    Every task record ends once (``terminal_at``) and no writer changes it after that.
+    Work CLIO can still reach or clean up never ends its record: it stays ``running``,
+    ``cleanup_pending`` or a reachable ``task_state_uncertain``, and keeps holding. So an
+    ended member is settled whatever its own settlement says. One that ended with
+    ``settlement: unknown`` (a call a stop cut off on the wire, a call a restart left
+    ``interrupted`` with its transport gone, a native task whose runtime died) keeps that
+    record, and the parent's result lists it under ``effects_unknown``; but no
+    confirmation can ever arrive for it, so it must not hold the parent's cancellation,
+    and the conversation's deletion, open forever (409 ``session_has_active_work``).
     """
-    from clio_agent.gact.external_task_connections import (  # noqa: PLC0415 - fastmcp
-        TURN_CALL_CANCELLED,
-    )
-
-    return (
-        task is not None
-        and task.terminal_at is not None
-        and (
-            task.settlement in {"confirmed", "never_started"}
-            or task.kind == "MCP"
-            and task.settlement == "external_acknowledged"
-            and task.raw_status in {"completed", "failed", "cancelled", "inline"}
-            and task.status in {"completed", "failed", "cancelled"}
-            and task.result is not None
-            or task.kind == "MCP"
-            and task.raw_status == TURN_CALL_CANCELLED
-            and task.status == "cancelled"
-        )
-    )
+    return task is not None and task.terminal_at is not None
 
 
 async def _cancel_subtree(
@@ -481,12 +472,7 @@ async def _cancel_subtree(
                 handle
                 for handle, task in zip(handles, states, strict=True)
                 if handle not in orphaned
-                and (
-                    task is None
-                    or task.status == "task_state_uncertain"
-                    or task.terminal_at is not None
-                    and not _member_settled(task)
-                )
+                and (task is None or task.status == "task_state_uncertain")
             ]
             retirement_error = (
                 str(retirement.exception())
@@ -667,6 +653,21 @@ async def _cancel_subtree(
                         publish_task_notice(self.history, current)
                     return None
                 stamp = now()
+                unknown = [
+                    task
+                    for task in states
+                    if task is not None
+                    and task.terminal_at is not None
+                    and task.settlement in _EFFECTS_UNKNOWN
+                ]
+                note = (
+                    f"Cancelled. Whether the service acted on {len(unknown)} call(s) before "
+                    "they ended is not known: "
+                    + ", ".join(sorted({task.tool or task.label or task.kind for task in unknown}))
+                    + "."
+                    if unknown
+                    else ""
+                )
                 result = self.history.write_content(
                     current.owner.session_id,
                     {
@@ -681,6 +682,14 @@ async def _cancel_subtree(
                             for task in states
                             if task is not None
                         ],
+                        **(
+                            {
+                                "effects_unknown": [task.handle for task in unknown],
+                                "message": note,
+                            }
+                            if unknown
+                            else {}
+                        ),
                     },
                 )
                 settled = current.model_copy(
@@ -689,7 +698,7 @@ async def _cancel_subtree(
                         "raw_status": "cancelled",
                         "activity": "",
                         "attention_episode": None,
-                        "progress": TaskProgress(),
+                        "progress": TaskProgress(message=note),
                         "settlement": "confirmed",
                         "terminal_at": stamp,
                         "updated_at": stamp,

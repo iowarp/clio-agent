@@ -169,17 +169,32 @@ async def test_a_turns_call_and_an_accepted_task_keep_their_custody() -> None:
 
 
 @pytest.mark.asyncio
-async def test_an_abandoned_read_only_call_drops_its_unwritten_admission() -> None:
+async def test_an_abandoned_read_only_call_ends_its_recorded_admission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A read-only call's admission is lazy. Once written (its progress was recorded), it
+    ends cut off like a written-ahead call, or it stays running with no call behind it and
+    its stop never settles (409 on delete). Unwritten, ``settle_cut_off`` finds no record.
+    SABOTAGE: settle only ``lazy is None`` -> red."""
     owner, recorded = _owner()
-    owner._lazy["task_d"] = object()
+    owner.history = object()
+    owner._lazy["task_d"] = lazy = SimpleNamespace(recorded=True)
+    settled: list[tuple[Any, str, str]] = []
+    monkeypatch.setattr(
+        connections.view_call_ledger,
+        "settle_cut_off",
+        lambda history, handle, text: settled.append((history, handle, text)),
+    )
     rpc = asyncio.ensure_future(asyncio.sleep(60))
     event = threading.Event()
     event.set()
     with view_call_cancel.bound(event):
-        await connections.abandon_call(owner, _host(), "task_d", rpc, object())
+        await connections.abandon_call(owner, _host(), "task_d", rpc, lazy)
     await asyncio.sleep(0)
-    assert rpc.cancelled()
-    assert recorded == [] and owner._lazy == {}
+    assert rpc.cancelled() and owner._lazy == {}
+    assert [identity for identity, _ in recorded] == ["external-call:task_d"]
+    recorded[0][1]()
+    assert settled == [(owner.history, "task_d", view_call_cancel.VIEW_CALL_CANCELLED_TEXT)]
 
 
 def _raises_when_cancelled() -> Any:
@@ -315,10 +330,13 @@ async def test_stop_leaves_other_sessions_shutdown_and_accepted_tasks_alone() ->
         rpc.cancel()
 
 
-def test_a_stopped_call_settles_its_parents_cancellation() -> None:
-    """A cut-off plain call is terminal with ``settlement: unknown`` by design; the
-    parent's cancellation must still count it settled or deleting the conversation
-    waits on it forever (409). SABOTAGE: drop the cut-off clause -> red."""
+def test_an_ended_member_settles_its_parents_cancellation() -> None:
+    """Every ended member is settled for its parent, whatever its own settlement: a call
+    a stop cut off, one a restart left interrupted with its transport gone (the stuck
+    OpenSEMBA conversation), a native task whose runtime died. Nothing can confirm them
+    any more, so holding the parent waits forever (409 on delete). Work CLIO can still
+    reach never ends its record, so it still holds. SABOTAGE: restore the settlement
+    allow-list -> the interrupted cases are red."""
     from clio_agent.gact.conversation_controls import _member_settled
 
     def call(**changes: Any) -> Any:
@@ -333,6 +351,11 @@ def test_a_stopped_call_settles_its_parents_cancellation() -> None:
         return SimpleNamespace(**(fields | changes))
 
     assert _member_settled(call())
+    assert _member_settled(call(raw_status="", status="interrupted"))  # restart cut it off
+    assert _member_settled(call(raw_status="mcp_call_cancelled"))  # its handle was cancelled
+    assert _member_settled(call(kind="Code", status="interrupted"))  # runtime gone
+    assert _member_settled(call(kind="Subagent", settlement="confirmed"))
+    assert not _member_settled(None)
     assert not _member_settled(call(terminal_at=None))  # still running
-    assert not _member_settled(call(raw_status="mcp_call_interrupted"))  # restart: unknown
-    assert not _member_settled(call(kind="Code"))  # local work confirms its own retirement
+    assert not _member_settled(call(terminal_at=None, status="task_state_uncertain"))
+    assert not _member_settled(call(terminal_at=None, settlement="cleanup_pending"))
