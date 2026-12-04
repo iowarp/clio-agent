@@ -177,6 +177,14 @@ class MemoryBackend:
         """Every TransformRecord, in record order."""
         return list(self._transforms.values())
 
+    def forget_session(self, session_id: str) -> int:
+        """Drop a deleted conversation's transforms and USE set; how many transforms."""
+        calls = [c for c, t in self._transforms.items() if t.session_id == session_id]
+        for call_id in calls:
+            del self._transforms[call_id]
+        self._used.pop(session_id, None)
+        return len(calls)
+
     # ---- use + enrichment indexes -----------------------------------------
 
     def used(self, session_id: str) -> set[str]:

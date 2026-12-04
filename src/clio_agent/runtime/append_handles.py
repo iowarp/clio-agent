@@ -62,6 +62,11 @@ class AppendHandles:
                 self._drop(key)
                 raise
 
+    def release(self, path: Path | str) -> None:
+        """Close ``path``'s handle, if open (before the file is deleted)."""
+        with self._lock:
+            self._drop(str(path))
+
     def close(self) -> None:
         """Close every open handle."""
         with self._lock:

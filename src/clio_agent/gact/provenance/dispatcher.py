@@ -315,6 +315,21 @@ class ProvenanceDispatcher:
         for worker in self._workers.values():
             worker.flush()
 
+    def forget_session(self, session_id: str) -> int:
+        """Delete a deleted conversation's records from every provider that keeps them.
+
+        Each worker's accepted events are drained first so none lands after the
+        delete. Returns how many providers removed something; a provider without
+        ``forget_session`` (an external service) keeps what it already received.
+        """
+        removed = 0
+        for worker in self._workers.values():
+            forget = getattr(worker.provider, "forget_session", None)
+            if callable(forget):
+                worker.flush()
+                removed += bool(forget(session_id))
+        return removed
+
     def close(self) -> None:
         """Drain and close every provider."""
         for worker in self._workers.values():

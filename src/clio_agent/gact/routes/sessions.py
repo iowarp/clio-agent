@@ -44,7 +44,7 @@ from clio_agent.gact.routes.session_delete import (
     session_has_active_work,
     stop_for_delete,
 )
-from clio_agent.gact.routes.session_delete import delete_session as delete_session_record
+from clio_agent.gact.routes.session_delete import delete_conversation as delete_session_record
 from clio_agent.gact.routes.session_export import register_session_export_routes
 from clio_agent.gact.routes.session_fork import register_session_fork_route
 from clio_agent.gact.routes.session_list import register_session_list_route
