@@ -7,7 +7,10 @@ Input (from ``run_workflow`` or ``ctx.call("workflow", {...})``)::
 
 A step whose target is a named editor runs with ``workflow_add_step`` and
 ``workflow_cancel_step``; its proposals are read from its own settled result, so a
-replay applies exactly the same edits. Growth is open unless the caller sets
+replay applies exactly the same edits. An editor sees the graph and each step's
+status, not the other steps' assignments. A repair also sees the failed step's own
+assignment, which is the work it is being asked to repair. A later step that names
+the failed step reads the repair's result. Growth is open unless the caller sets
 ``max_added_steps`` or ``max_edit_rounds``, or the person's settings cap them (the
 tighter wins; the bounds in force are recorded when the run starts); ``allowed_targets``
 limits what may be added. With ``approve_edits`` each proposal waits on a Question; a
@@ -272,6 +275,21 @@ class _WorkflowRun:
             and any(self.status.get(dep) in {"failed", "cancelled"} for dep in step.after)
         ]
 
+    def _results_for_input(self) -> dict[str, Any]:
+        """Results a later step can name. A repaired step's name reads its repair.
+
+        Dependents are moved onto the repair for scheduling. Their inputs still say
+        ``$<failed>``, which is the work they were written against. That name reads
+        the repair's result, or the reference would survive into the report.
+        """
+
+        visible = dict(self.results)
+        for failed in self.stand_ins:
+            repair = self._stand_in(failed)
+            if repair in self.results:
+                visible[failed] = self.results[repair]
+        return visible
+
     def _input(self, step: Step) -> Any:
         """A step's input: its own with references filled in, or the task and its instructions.
 
@@ -280,7 +298,7 @@ class _WorkflowRun:
         """
 
         if step.input is not None:
-            return _substitute(step.input, self.task, self.results)
+            return _substitute(step.input, self.task, self._results_for_input())
         if not step.description:
             return self.task
         return {"task": self.task, "instructions": step.description}
@@ -299,6 +317,31 @@ class _WorkflowRun:
             "added": self.added,
             "rounds": self.rounds,
         }
+
+    def _for_editor(self) -> dict[str, Any]:
+        """The graph an editor may act on.
+
+        A step's ``input`` and ``description`` are that step's assignment. The live
+        view keeps them. An editor call does not: a repair that could read another
+        editor's assignment followed that assignment instead of repairing (3 of 6
+        runs). The failed step's own assignment is on the stall, not in this graph.
+        """
+
+        view = self.summary()
+        for row in view["steps"]:
+            row.pop("input", None)
+            row.pop("description", None)
+        return view
+
+    def _failed_assignment(self, step_id: str) -> Step | None:
+        step = self.steps.get(step_id)
+        if step is not None:
+            return step
+        parent = next(
+            (row.get("fork_of") for label, row in self.forks.items() if label == step_id),
+            None,
+        )
+        return self.steps.get(str(parent)) if parent else None
 
     def _rounds_spent(self) -> bool:
         return self.max_edit_rounds is not None and self.rounds >= self.max_edit_rounds
@@ -423,7 +466,7 @@ class _WorkflowRun:
         if step.target in self.editors:
             payload = {
                 "assignment": payload,
-                "workflow": self.summary(),
+                "workflow": self._for_editor(),
                 "editing": (
                     "You are an editor of this running workflow. Only a workflow_add_step or "
                     "workflow_cancel_step call changes it; a step you describe in your answer "
@@ -570,15 +613,20 @@ class _WorkflowRun:
         for editor in sorted(self.editors):
             if self._rounds_spent():
                 return
+            failed = self._failed_assignment(step_id)
             stall = {
                 "stall": self.errors.get(step_id, {}).get("stall") or "step_failed",
                 "step": step_id,
-                "target": target or self.steps[step_id].target,
+                "target": target or (failed.target if failed is not None else ""),
                 "error": outcome.to_dict(),
             }
+            if failed is not None and failed.input is not None:
+                stall["input"] = failed.input
+            if failed is not None and failed.description:
+                stall["description"] = failed.description
             payload = {
                 "stall": stall,
-                "workflow": self.summary(),
+                "workflow": self._for_editor(),
                 "editing": "Propose a repair step with workflow_add_step, or none if it cannot be repaired.",
             }
             call = self.ctx.call(editor, payload, key=f"repair:{step_id}:{editor}")

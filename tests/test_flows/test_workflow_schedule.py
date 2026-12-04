@@ -437,6 +437,96 @@ async def test_a_step_named_after_a_repaired_step_waits_on_its_repair() -> None:
     assert run.steps["x"].after == ("r2", "editor")
 
 
+async def test_an_editor_sees_the_graph_not_another_steps_assignment() -> None:
+    """A repair followed an editor step's instruction to cancel ``later``, because every
+    editor call received every step's input. The live view keeps the assignments.
+    SABOTAGE: give the repair ``summary()`` and the cancel instruction is in its graph."""
+    ctx = ScriptedCtx()
+    module = _flow_module()
+    workflow = Workflow.from_dict(
+        {
+            "steps": [
+                {"id": "slow", "target": "writer", "input": "count the rows"},
+                {"id": "editor", "target": "critic", "input": "Cancel the step named later."},
+                {
+                    "id": "later",
+                    "target": "writer",
+                    "after": ["slow"],
+                    "description": "write it up",
+                },
+            ]
+        }
+    )
+    run = module._WorkflowRun(ctx, workflow, {"editors": ["critic"]})
+    recorded = {row["id"]: row.get("input") for row in run.summary()["steps"]}
+    assert recorded["editor"] == "Cancel the step named later."
+    run.errors["slow"] = {"stall": "step_timeout"}
+    offer = asyncio.create_task(run._offer_stall("slow", CallCancelled("deadline", handle="hs")))
+    call = await ctx.wait_calls(1)
+    assert call.key == "repair:slow:critic"
+    graph = call.input["workflow"]["steps"]
+    assert all("input" not in row and "description" not in row for row in graph)
+    assert {row["id"] for row in graph} == {"slow", "editor", "later"}
+    assert call.input["stall"]["input"] == "count the rows"
+    assert "description" not in call.input["stall"]
+    call.finish(CallResult({"answer": "none"}, handle="editor"))
+    await asyncio.wait_for(offer, 2)
+
+    ctx = ScriptedCtx()
+    task = asyncio.create_task(
+        module.WorkflowFlow().forward(
+            {"workflow": workflow.to_dict(), "editors": ["critic"]},
+            ctx,
+        )
+    )
+    editor = None
+    for _ in range(100):
+        editor = next((started for started in ctx.started if started.key == "step:editor"), None)
+        if editor is not None:
+            break
+        await asyncio.sleep(0)
+    assert editor is not None
+    assert editor.input["assignment"] == "Cancel the step named later."
+    assert all("input" not in row for row in editor.input["workflow"]["steps"])
+    for _ in range(100):
+        if task.done():
+            break
+        for started in ctx.started:
+            if not started._future.done():
+                started.finish(_child(started.key, done=True))
+        await asyncio.sleep(0)
+    await asyncio.wait_for(task, 2)
+
+
+def test_a_reference_to_a_repaired_step_reads_its_repair() -> None:
+    """A report named ``$slow`` after slow had been repaired, and the reference was
+    still ``$slow`` in the report's input. SABOTAGE: substitute ``self.results``
+    and this reference stays unresolved."""
+    module = _flow_module()
+    workflow = Workflow.from_dict(
+        {
+            "steps": [
+                {"id": "slow", "target": "writer", "input": "count"},
+                {"id": "report", "target": "writer", "input": "The count is $slow.workflow_state"},
+            ]
+        }
+    )
+    run = module._WorkflowRun(ScriptedCtx(), workflow, {"editors": ["critic"]})
+    run.stand_ins["slow"] = "repair_slow"
+    run.results["slow"] = _child("failed", row_count=0)
+    run.results["repair_slow"] = _child("repair", row_count=3000)
+    filled = run._input(run.steps["report"])
+    assert "$slow" not in filled
+    assert "3000" in filled
+    assert "row_count" in filled
+    # A repair of the repair: ``$slow`` reads the last stand-in, not the first.
+    run.stand_ins["repair_slow"] = "repair_slow_v2"
+    run.results["repair_slow_v2"] = _child("repair2", row_count=7)
+    chained = run._input(run.steps["report"])
+    assert "7" in chained
+    assert "3000" not in chained
+
+
 async def test_a_step_left_pending_stalls_instead_of_completing() -> None:
     ctx = ScriptedCtx()
     module = _flow_module()
