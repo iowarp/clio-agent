@@ -9,27 +9,28 @@ unreachable from the desktop and from CLIO.
 So CLIO starts each stdio MCP server behind :mod:`clio_agent.runtime.fence_loopback_agent`,
 which keeps one connection out to the :class:`LoopbackPublisher` here. When the server writes
 a loopback address in its output, the agent asks to publish that port. The publisher checks
-that the server's own launch listens on it: a process in its tree or its AppContainer (so a
-detached forward whose launcher exited stays attributed to it), or on Linux the network
-namespace the fence started under the agent. It opens a host listener on loopback (on Linux
-the same port when the host has it free), and the address is rewritten to it. Each
-connection is spliced to one made to the server's listener inside the fence: by the agent in
-the container on Windows; on Linux, where the agent runs outside around the fenced argv, by
-a helper joining the launch's namespace (:mod:`clio_agent.runtime.fence_service`).
+that the server listens on it: a process in its launch's tree or AppContainer (so a detached
+forward whose launcher exited stays attributed to it), or on Linux the network namespace the
+fence started under the agent; else a fence another launch of the same server has had, such
+as a host-wide forward that launch started (:mod:`clio_agent.runtime.fence_ownership`). It
+opens a host listener on loopback (on Linux the same port when the host has it free), and the
+address is rewritten to it. Each connection is spliced to one made to the listener inside its
+fence: on Windows by the agent of a launch in that container; on Linux, where the agent runs
+outside around the fenced argv, by a helper joining the namespace
+(:mod:`clio_agent.runtime.fence_service`).
 
-The host port belongs to the server (its name, connector and folder), not one launch: a
-respawn, or a new proxy superseding the old, takes it over once it listens on it, so an
-address it gave out (a pvserver forward a viewer holds) keeps working. It listens only while
-the launch does: when the listener closes, connections are refused as by a closed port and
-the port stays reserved in case it is bound again; then it is released and the agent forgets
-it. CLIO reaches a declared MCP App service the same way without a host listener
-(:func:`connect`). Only ports the launch listens on are published or dialed, only on
+The host port belongs to the server's lineage (its name, connector and folder), not one
+launch: a respawn, or a new proxy superseding the old, takes it over once it listens on it,
+so an address it gave out (a pvserver forward a viewer holds) keeps working. It listens only
+while the listener does: when it closes, connections are refused as by a closed port and the
+port stays reserved in case it is bound again; then it is released and the agent forgets it.
+CLIO reaches a declared MCP App service the same way without a host listener
+(:func:`connect`). Only ports the server listens on are published or dialed, only on
 loopback. macOS's fence shares the host's loopback, so it is unchanged.
 """
 
 from __future__ import annotations
 
-import ipaddress
 import logging
 import secrets
 import socket
@@ -42,6 +43,7 @@ from typing import Any
 
 from clio_agent.runtime.fence_appcontainer import container_sid as _container_sid
 from clio_agent.runtime.fence_loopback_agent import VARIABLE, splice
+from clio_agent.runtime.fence_ownership import Fences, connections, dial_launch, own_listener
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +93,8 @@ class _Server:
     child_id: str = ""
     #: The AppContainer SID of the server's launch ("" when it has none).
     container: str = ""
+    #: The server it is a launch of (:func:`~clio_agent.runtime.fence_ownership.server_identity`).
+    identity: str = ""
     lock: threading.Lock = field(default_factory=threading.Lock)
     started: float = field(default_factory=time.monotonic)
 
@@ -119,41 +123,13 @@ class _Published:
     listening: bool = True
     #: When they stopped listening (``time.monotonic``), while they do not.
     parked: float | None = None
+    #: The fence of another launch of the same server that the listener is in ("": the
+    #: running server's own launch).
+    fence: str = ""
 
     @property
     def host_port(self) -> tuple[int, bool]:
         return self.listeners[0].getsockname()[1], len(self.listeners) > 1
-
-
-def _is_loopback(ip: str) -> bool:
-    try:
-        address = ipaddress.ip_address(ip.split("%", 1)[0])
-    except ValueError:
-        return False
-    return address.is_loopback or address.is_unspecified
-
-
-def _tree(pid: int) -> set[int]:
-    import psutil  # noqa: PLC0415
-
-    try:
-        return {pid, *(child.pid for child in psutil.Process(pid).children(recursive=True))}
-    except psutil.Error:
-        return set()
-
-
-def _connections() -> list[Any] | None:
-    """This host's TCP sockets, or ``None`` when they cannot be read (Linux: not needed)."""
-
-    import psutil  # noqa: PLC0415
-
-    if _LINUX:
-        return []
-    try:
-        return list(psutil.net_connections(kind="tcp"))
-    except (psutil.Error, OSError) as exc:
-        logger.warning("fence loopback listeners unreadable reason=net_table_error error=%r", exc)
-        return None
 
 
 def _close_listener(listener: socket.socket) -> None:
@@ -187,56 +163,6 @@ def _host_listener(port: int) -> socket.socket:
     return socket.create_server(("127.0.0.1", 0))
 
 
-def _listener_address(
-    pid: int,
-    port: int,
-    container: str = "",
-    table: list[Any] | None = None,
-    *,
-    quiet: bool = False,
-) -> str | None:
-    """The address to dial for loopback ``port`` when ``pid``'s launch listens on it.
-
-    The launch is ``pid``'s process tree, and, given its ``container`` SID, every process in
-    that AppContainer: a listener started by a launcher that has since exited (a detached port
-    forward) is no longer in the tree but stays in the container. ``table`` is a read of
-    :func:`_connections` to reuse; without one it is read here. ``quiet`` drops the per-call
-    log of a listener found through the container, for the publisher's once-a-second watch.
-    On Linux the launch is the network namespace the fence started under the agent ``pid``.
-    """
-
-    import psutil  # noqa: PLC0415
-
-    if _LINUX:
-        from clio_agent.runtime.fence_service import launch_listener  # noqa: PLC0415
-
-        found = launch_listener(pid, port)
-        return found[1] if found is not None else None
-    if table is None:
-        table = _connections()
-        if table is None:
-            return None
-    tree = _tree(pid)
-    for conn in table:
-        if conn.status != psutil.CONN_LISTEN or not conn.laddr or conn.laddr.port != port:
-            continue
-        if not _is_loopback(conn.laddr.ip):
-            continue
-        if conn.pid in tree or (container and conn.pid and _container_sid(conn.pid) == container):
-            if conn.pid not in tree and not quiet:
-                logger.info(
-                    "fence loopback listener outside tree via=container port=%s pid=%s agent=%s",
-                    port,
-                    conn.pid,
-                    pid,
-                )
-            ip = conn.laddr.ip
-            if ipaddress.ip_address(ip.split("%", 1)[0]).is_unspecified:
-                return "::1" if ":" in ip else "127.0.0.1"
-            return ip
-    return None
-
-
 class LoopbackPublisher:
     """CLIO's end of every agent's control connection (one per CLIO process)."""
 
@@ -248,14 +174,21 @@ class LoopbackPublisher:
         self._changed = threading.Condition(self._lock)
         self._tokens: dict[str, str] = {}
         self._lineages: dict[str, str] = {}
+        self._identities: dict[str, str] = {}
         self._servers: dict[str, _Server] = {}
         self._published: dict[tuple[str, int], _Published] = {}
         self._dials: dict[str, tuple[str, threading.Event, list[socket.socket]]] = {}
+        #: The fences each server's launches have had, to find its listeners in them.
+        self.fences = Fences()
         threading.Thread(target=self._accept, name="fence-loopback", daemon=True).start()
         threading.Thread(target=self._watch, name="fence-loopback-watch", daemon=True).start()
 
-    def register(self, lineage: str = "") -> str:
-        """The token every launch of the server ``lineage`` names shares (``""``: a new one)."""
+    def register(self, lineage: str = "", identity: str = "") -> str:
+        """The token every launch of the server ``lineage`` names shares (``""``: a new one).
+
+        ``identity`` is the server it is a launch of, whose launches' fences its listeners
+        may be in (``""``: the lineage alone).
+        """
 
         with self._lock:
             token = self._lineages.get(lineage, "") if lineage else ""
@@ -264,6 +197,7 @@ class LoopbackPublisher:
                 if lineage:
                     self._lineages[lineage] = token
             self._tokens.setdefault(token, "")
+            self._identities[token] = identity or lineage or token
         return token
 
     def label(self, token: str, child_id: str) -> None:
@@ -302,6 +236,7 @@ class LoopbackPublisher:
 
         with self._lock:
             child_id = self._tokens.get(token)
+            identity = self._identities.get(token, token)
         try:
             ours = pid in {child.pid for child in psutil.Process().children(recursive=True)}
         except psutil.Error:
@@ -311,9 +246,9 @@ class LoopbackPublisher:
             conn.close()
             return
         conn.settimeout(None)
-        server = _Server(
-            token=token, pid=pid, control=conn, child_id=child_id, container=_container_sid(pid)
-        )
+        container = _container_sid(pid)
+        server = _Server(token, pid, conn, child_id, container, identity)
+        self.fences.note_launch(identity, pid, container)
         key = secrets.token_hex(8)
         with self._lock:
             self._servers[key] = server
@@ -359,15 +294,15 @@ class LoopbackPublisher:
             # Linux the server's ports are its own namespace's, never the host's.
             return None
         deadline = time.monotonic() + _LISTEN_WAIT_S
-        container = self._container(server)
-        address = _listener_address(server.pid, port, container)
-        while address is None and time.monotonic() < deadline:
+        found = self._locate(server, port)
+        while found is None and time.monotonic() < deadline:
             time.sleep(0.2)
-            address = _listener_address(server.pid, port, container)
-        if address is None:
+            found = self._locate(server, port)
+        if found is None:
             logger.info("fence loopback not published reason=not_listening port=%s", port)
             return None
-        if entry is not None and self._reopen(entry, server, address):
+        address, fence = found
+        if entry is not None and self._reopen(entry, server, address, fence):
             return entry.host_port
         listeners = [_host_listener(port)]
         try:
@@ -375,9 +310,7 @@ class LoopbackPublisher:
         except OSError as exc:
             # The server holds [::1] or the IPv6 wildcard itself; its URLs take the host port.
             logger.info("fence loopback same port unavailable port=%s error=%r", port, exc)
-        entry = _Published(
-            token=server.token, port=port, listeners=listeners, address=address, server=server
-        )
+        entry = _Published(server.token, port, listeners, address, server, fence=fence)
         with self._lock:
             self._published[(server.token, port)] = entry
         for listener in listeners:
@@ -392,12 +325,46 @@ class LoopbackPublisher:
         )
         return outer, same
 
-    def _adopt(self, entry: _Published, server: _Server, address: str) -> None:
+    def _locate(
+        self, server: _Server, port: int, table: list[Any] | None = None, *, quiet: bool = False
+    ) -> tuple[str, str] | None:
+        """``(address, fence)`` of ``server``'s listener on loopback ``port``, or ``None``.
+
+        The fence is ``""`` for its own launch, else that of another launch of the same
+        server it is in (a host-wide forward that launch started, say). ``table``: reused.
+        """
+
+        if table is None and not _LINUX:
+            table = connections()
+            if table is None:
+                return None
+        container = self._container(server, quiet=quiet)
+        address = own_listener(server.pid, port, container, table, quiet=quiet)
+        if address is not None:
+            return address, ""
+        with self._lock:
+            keep = {entry.fence for entry in self._published.values() if entry.fence}
+        found = self.fences.listener(server.identity, port, table, keep=keep)
+        if found is None:
+            return None
+        fence, address = found
+        if not quiet:
+            logger.info(
+                "fence loopback listener in another launch via=server_identity port=%s "
+                "fence=%s agent=%s",
+                port,
+                fence,
+                server.pid,
+            )
+        return address, fence
+
+    def _adopt(self, entry: _Published, server: _Server, address: str, fence: str = "") -> None:
         """Hand ``entry``'s host listeners to ``server``, a relaunch of the server it was for."""
 
         with self._lock:
             entry.server = server
             entry.address = address
+            entry.fence = fence
             entry.gone = None
             self._changed.notify_all()
         logger.info(
@@ -415,9 +382,11 @@ class LoopbackPublisher:
             with self._lock:
                 entries = list(self._published.values())
                 servers = list(self._servers.values())
+            for server in servers:
+                self.fences.note_launch(server.identity, server.pid, server.container)
             if not entries:
                 continue
-            table = _connections()
+            table = connections()
             if table is None:
                 continue
             for entry in entries:
@@ -433,11 +402,11 @@ class LoopbackPublisher:
         others = [s for s in servers if s.token == entry.token and s is not running]
         candidates = ([running] if running is not None else []) + others
         for server in candidates:
-            container = self._container(server, quiet=True)
-            address = _listener_address(server.pid, entry.port, container, table, quiet=True)
-            if address is not None:
-                if not entry.listening or entry.server is not server:
-                    self._reopen(entry, server, address)
+            found = self._locate(server, entry.port, table, quiet=True)
+            if found is not None:
+                address, fence = found
+                if not entry.listening or entry.server is not server or entry.fence != fence:
+                    self._reopen(entry, server, address, fence)
                 return
         now = time.monotonic()
         if not entry.listening:
@@ -498,7 +467,7 @@ class LoopbackPublisher:
             entry.host_port[0],
         )
 
-    def _reopen(self, entry: _Published, server: _Server, address: str) -> bool:
+    def _reopen(self, entry: _Published, server: _Server, address: str, fence: str = "") -> bool:
         """Hand ``entry`` to ``server``, making its host ports listen again if they do not.
 
         Returns whether ``entry`` is published, else it has been (or already was) released.
@@ -522,7 +491,7 @@ class LoopbackPublisher:
             logger.info("fence loopback not reopened port=%s error=%r", entry.port, failure)
             self._release(entry, "listen_error")
             return False
-        self._adopt(entry, server, address)
+        self._adopt(entry, server, address, fence)
         if reopened:
             for listener in entry.listeners:
                 threading.Thread(target=self._relay, args=(entry, listener), daemon=True).start()
@@ -581,9 +550,9 @@ class LoopbackPublisher:
         if target is None:
             conn.close()
             return
-        server, address = target
+        server, address, fence = target
         try:
-            inner = self.dial(server, address, entry.port, _DIAL_S)
+            inner = self.dial(server, address, entry.port, _DIAL_S, fence)
         except OSError as exc:
             logger.warning(
                 "fence loopback dial failed reason=dial_error port=%s error=%r", entry.port, exc
@@ -592,8 +561,8 @@ class LoopbackPublisher:
             return
         splice(conn, inner)
 
-    def _target(self, entry: _Published) -> tuple[_Server, str] | None:
-        """The running server and address to dial for ``entry``, or ``None`` to refuse.
+    def _target(self, entry: _Published) -> tuple[_Server, str, str] | None:
+        """The running server, address and fence to dial for ``entry``, or ``None`` to refuse.
 
         While the server is gone the connection waits for its relaunch, which the person
         sees and can stop. A relaunch that has not listened on the port :data:`_ADOPT_S`
@@ -605,17 +574,17 @@ class LoopbackPublisher:
         while True:
             with self._lock:
                 if entry.server is not None:
-                    return entry.server, entry.address
+                    return entry.server, entry.address, entry.fence
                 relaunched = [s for s in self._servers.values() if s.token == entry.token]
                 gone = entry.gone
             if not relaunched and gone is not None and time.monotonic() - gone > _RELAUNCH_WAIT_S:
                 self._release(entry, "no_relaunch")
                 return None
             for server in relaunched:
-                address = _listener_address(server.pid, entry.port, self._container(server))
-                if address is not None:
-                    self._adopt(entry, server, address)
-                    return server, address
+                found = self._locate(server, entry.port)
+                if found is not None:
+                    self._adopt(entry, server, *found)
+                    return server, *found
             now = time.monotonic()
             if relaunched and all(now - s.started > _ADOPT_S for s in relaunched):
                 logger.info(
@@ -626,11 +595,14 @@ class LoopbackPublisher:
             with self._lock:
                 self._changed.wait(0.5)
 
-    def dial(self, server: _Server, address: str, port: int, timeout: float) -> socket.socket:
-        """A connection to ``address:port`` made inside ``server``'s fence.
+    def dial(
+        self, server: _Server, address: str, port: int, timeout: float, fence: str = ""
+    ) -> socket.socket:
+        """A connection to ``address:port`` made inside ``server``'s fence, or ``fence``.
 
-        On Windows its agent makes it from inside the container; on Linux, where the agent
-        runs outside, a helper joins the launch's network namespace and makes it there.
+        On Windows an agent makes it from inside the container (for ``fence``, the agent of a
+        launch of the same server in it); on Linux, where the agent runs outside, a helper
+        joins the launch's network namespace (or ``fence``'s) and makes it there.
 
         Raises:
             OSError: The agent could not connect, or did not answer in time.
@@ -639,10 +611,19 @@ class LoopbackPublisher:
         if _LINUX:
             from clio_agent.runtime import fence_service  # noqa: PLC0415
 
+            if fence:
+                target = self.fences.namespace(fence)
+                if target is None:
+                    raise OSError(f"no process is left in the fence of port {port}")
+                return fence_service.connect_in_namespace(target, port, timeout, address)
             found = fence_service.launch_listener(server.pid, port)
             if found is None:
                 raise OSError(f"the fenced server does not listen on port {port}")
             return fence_service.connect_in_namespace(found[0], port, timeout, found[1])
+        if fence:
+            with self._lock:
+                servers = list(self._servers.values())
+            server = dial_launch(fence, server, servers)
         ident = secrets.token_hex(8)
         ready = threading.Event()
         slot: list[socket.socket] = []
@@ -685,7 +666,7 @@ class LoopbackPublisher:
             servers = list(self._servers.values())
         marked = [server for server in servers if child_id and server.child_id == child_id]
         for server in marked or servers:
-            address = _listener_address(server.pid, port, self._container(server))
+            address = own_listener(server.pid, port, self._container(server))
             if address is not None:
                 return server, address
         return None
@@ -726,14 +707,14 @@ def publisher() -> LoopbackPublisher:
 
 
 def wrap_publishing(
-    command: str, args: list[str], state: Any, lineage: str = ""
+    command: str, args: list[str], state: Any, lineage: str = "", identity: str = ""
 ) -> tuple[str, list[str], dict[str, str], str]:
     """``(command, args, env, token)``: ``command`` behind the agent on a publishing fence.
 
     On Windows ``command`` is the server's own argv (the agent runs inside the container); on
     Linux it is the whole fenced argv (the agent runs outside, around the fence: see
     :data:`AGENT_OUTSIDE`). Elsewhere the argv is unchanged, with no env and an empty token.
-    ``lineage``: register.
+    ``lineage``, ``identity``: register.
     """
 
     if not publishing_applies(state):
@@ -743,7 +724,7 @@ def wrap_publishing(
     except OSError as exc:
         logger.warning("fence loopback publishing unavailable reason=listen_error error=%r", exc)
         return command, list(args), {}, ""
-    token = owner.register(lineage)
+    token = owner.register(lineage, identity)
     argv = ["-I", "-S", str(AGENT), "--", command, *args]
     return sys.executable, argv, {VARIABLE: f"{owner.port}:{token}"}, token
 

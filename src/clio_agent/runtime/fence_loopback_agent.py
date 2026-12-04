@@ -10,7 +10,8 @@ keeps one connection out to CLIO's publisher (``CLIO_FENCE_LOOPBACK=<port>:<toke
 
 * when the server writes a loopback address (``127.0.0.1:<port>``, ``localhost:<port>`` or
   ``[::1]:<port>``), the agent asks CLIO to publish that port. CLIO does so only when the
-  server's own launch (its process tree, or its AppContainer) listens on it. The address becomes ``127.0.0.1:<host port>``,
+  server listens on it: in this launch (its process tree, or its AppContainer), or in a fence
+  another launch of the same server had. The address becomes ``127.0.0.1:<host port>``,
   a fresh host port that reaches it; in a URL, when CLIO could also listen on ``[::1]`` with
   the same port, it becomes ``localhost:<port>`` instead, so a page that checks its own
   origin still accepts it. Host ports CLIO sends back are rewritten the other way, so the
