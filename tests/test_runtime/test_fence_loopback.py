@@ -37,6 +37,7 @@ def table(monkeypatch: pytest.MonkeyPatch) -> dict[int, str]:
     """A listener on PORT owned by FORWARD, outside the agent's tree; maps pid -> container."""
 
     containers: dict[int, str] = {AGENT: "S-1-15-2-1", FORWARD: "S-1-15-2-1"}
+    monkeypatch.setattr(fence_loopback, "_LINUX", False)
     monkeypatch.setattr(psutil, "net_connections", lambda kind: [_listening(FORWARD)])
     monkeypatch.setattr(fence_loopback, "_tree", lambda pid: {pid})
     monkeypatch.setattr(fence_loopback, "_container_sid", lambda pid: containers.get(pid, ""))
@@ -100,6 +101,7 @@ def published(monkeypatch: pytest.MonkeyPatch):
     """A running server with PORT published on a real host port; the watch is driven by hand."""
 
     monkeypatch.setattr(fence_loopback, "_WATCH_S", 3600.0)
+    monkeypatch.setattr(fence_loopback, "_LINUX", False)
     monkeypatch.setattr(fence_loopback, "_tree", lambda pid: {pid})
     monkeypatch.setattr(fence_loopback, "_container_sid", lambda pid: "")
     publisher = LoopbackPublisher()

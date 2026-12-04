@@ -43,6 +43,25 @@ def test_listening_ports_reads_ipv6_loopback_and_mapped_ipv4() -> None:
     assert fence_service.listening_ports(table) == {7001, 7002, 7003}
 
 
+@pytest.mark.skipif(sys.byteorder != "little", reason="rows are written as a little-endian host's")
+def test_listening_addresses_name_the_loopback_to_dial() -> None:
+    table = (
+        _HEADER
+        + _row("0100007F", 7001)  # 127.0.0.1
+        + _row("00000000", 7002)  # 0.0.0.0: dialed on 127.0.0.1
+        + _row("00000000000000000000000001000000", 7003)  # ::1
+        + _row("0" * 32, 7004)  # ::: dialed on ::1
+        + _row("0000000000000000FFFF00000100007F", 7005)  # ::ffff:127.0.0.1
+    )
+    assert fence_service.listening_addresses(table) == {
+        7001: "127.0.0.1",
+        7002: "127.0.0.1",
+        7003: "::1",
+        7004: "::1",
+        7005: "127.0.0.1",
+    }
+
+
 def _fake(monkeypatch: pytest.MonkeyPatch, namespaces, marks, listens) -> None:
     monkeypatch.setattr(fence_service.sys, "platform", "linux")
     monkeypatch.setattr(fence_service, "_fenced_namespaces", lambda: namespaces)

@@ -44,7 +44,7 @@ try:
     if os.fstat(owner).st_ino != os.stat("/proc/self/ns/user").st_ino:
         os.setns(owner, os.CLONE_NEWUSER)
     os.setns(net, os.CLONE_NEWNET)
-    conn = socket.create_connection(("127.0.0.1", port), timeout=float(sys.argv[5]))
+    conn = socket.create_connection((sys.argv[6], port), timeout=float(sys.argv[5]))
 except OSError as exc:
     back.sendall(b"E%d" % (exc.errno or errno.EIO))
 else:
@@ -105,10 +105,26 @@ def _is_loopback(address: str) -> bool:
     )
 
 
-def listening_ports(table: str) -> set[int]:
-    """The loopback/any-address ports in LISTEN state in a ``/proc/net/tcp{,6}`` table."""
+def _dial_address(address: str) -> str:
+    """The address to dial for a loopback/any-address ``/proc/net/tcp{,6}`` local address."""
 
-    ports: set[int] = set()
+    raw = bytes.fromhex(address)
+    if sys.byteorder == "little":  # the kernel prints each 32-bit word in host order
+        raw = b"".join(raw[at : at + 4][::-1] for at in range(0, len(raw), 4))
+    if len(raw) == 16 and raw[:12] == b"\0" * 10 + b"\xff\xff":
+        raw = raw[12:]  # IPv4-mapped
+    if len(raw) == 4:
+        return "127.0.0.1" if raw == b"\0" * 4 else socket.inet_ntop(socket.AF_INET, raw)
+    return "::1" if raw == b"\0" * 16 else socket.inet_ntop(socket.AF_INET6, raw)
+
+
+def listening_addresses(table: str) -> dict[int, str]:
+    """The loopback/any-address ports in LISTEN state in a ``/proc/net/tcp{,6}`` table.
+
+    Each maps to the address to dial it on (an any-address listener on its family's loopback).
+    """
+
+    found: dict[int, str] = {}
     for line in table.splitlines()[1:]:
         fields = line.split()
         if len(fields) < 4 or fields[3] != "0A":
@@ -116,31 +132,44 @@ def listening_ports(table: str) -> set[int]:
         address, _, port = fields[1].partition(":")
         try:
             if _is_loopback(address):
-                ports.add(int(port, 16))
+                found.setdefault(int(port, 16), _dial_address(address))
         except ValueError:
             continue
-    return ports
+    return found
 
 
-def _listens(pid: int, port: int) -> bool:
+def listening_ports(table: str) -> set[int]:
+    """The loopback/any-address ports in LISTEN state in a ``/proc/net/tcp{,6}`` table."""
+
+    return set(listening_addresses(table))
+
+
+def listener_in(pid: int, port: int) -> str | None:
+    """The address to dial for loopback ``port`` in ``pid``'s network namespace, or ``None``."""
+
     for name in ("tcp", "tcp6"):
         try:
             table = Path(f"/proc/{pid}/net/{name}").read_text(encoding="ascii", errors="replace")
         except OSError:
             continue
-        if port in listening_ports(table):
-            return True
-    return False
+        address = listening_addresses(table).get(port)
+        if address is not None:
+            return address
+    return None
 
 
-def _fenced_namespaces() -> dict[int, list[int]]:
-    """CLIO's descendants outside its own network namespace, by namespace inode."""
+def _listens(pid: int, port: int) -> bool:
+    return listener_in(pid, port) is not None
+
+
+def _fenced_namespaces(root: int | None = None) -> dict[int, list[int]]:
+    """CLIO's descendants (or ``root``'s) outside its own network namespace, by inode."""
 
     import psutil  # noqa: PLC0415
 
     own = _net_inode("self")
     try:
-        descendants = psutil.Process().children(recursive=True)
+        descendants = psutil.Process(root).children(recursive=True)
     except psutil.Error:
         return {}
     found: dict[int, list[int]] = {}
@@ -191,10 +220,25 @@ def find_fenced_namespace(port: int, child_id: str = "") -> FencedNamespace | No
     return listening[0] if listening else None
 
 
+def launch_listener(root: int, port: int) -> tuple[FencedNamespace, str] | None:
+    """The network namespace of ``root``'s launch that listens on loopback ``port``.
+
+    ``root`` is a process outside the fence that started it (CLIO's loopback agent): its
+    descendants in a network namespace other than CLIO's are the launch's. Returns the
+    namespace and the address to dial in it, or ``None``.
+    """
+
+    for inode, pids in _fenced_namespaces(root).items():
+        address = listener_in(pids[0], port)
+        if address is not None:
+            return FencedNamespace(pids[0], inode), address
+    return None
+
+
 def connect_in_namespace(
-    target: FencedNamespace, port: int, timeout: float = 10.0
+    target: FencedNamespace, port: int, timeout: float = 10.0, address: str = "127.0.0.1"
 ) -> socket.socket:
-    """Connect to ``127.0.0.1:port`` inside ``target`` and return the connected socket.
+    """Connect to ``address:port`` (a loopback address) inside ``target``; return it, blocking.
 
     Raises:
         OSError: The namespace is gone, could not be joined, or nothing accepted.
@@ -219,6 +263,7 @@ def connect_in_namespace(
                     str(port),
                     str(theirs.fileno()),
                     str(timeout),
+                    address,
                 ],
                 pass_fds=(theirs.fileno(),),
                 stdin=subprocess.DEVNULL,
@@ -237,7 +282,10 @@ def connect_in_namespace(
                 helper.kill()
                 helper.wait()
     if message == b"K" and fds:
-        return socket.socket(fileno=fds[0])
+        conn = socket.socket(fileno=fds[0])
+        # The helper connected with a timeout, which left the shared file non-blocking.
+        conn.settimeout(None)
+        return conn
     for fd in fds:
         os.close(fd)
     code = int(message[1:]) if message[:1] == b"E" and message[1:].isdigit() else errno.EIO
@@ -250,5 +298,8 @@ __all__ = [
     "connect_in_namespace",
     "fenced_services_possible",
     "find_fenced_namespace",
+    "launch_listener",
+    "listener_in",
+    "listening_addresses",
     "listening_ports",
 ]

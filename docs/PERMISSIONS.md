@@ -697,6 +697,18 @@ marked by `CLIO_FENCE_LOOPBACK`), and a host publisher in CLIO
 
 `inbound_loopback: "published"` in the fence details reports this.
 
+On Linux the same publisher covers a fenced stdio server's loopback listeners, so a desktop
+client reaches any port the server (or a forward it started) listens on, not only an MCP
+App's declared one. The agent runs outside the fence there, around the whole fenced argv,
+since the server's namespace cannot reach the host's loopback; the publisher finds the
+listener in the network namespace the fence started under that agent (every process of the
+launch, detached ones included, stays in it) and dials it through the same namespace join
+as above. The host listener takes the server's own port on `127.0.0.1` when the host has it
+free, so the address the server gives out works unchanged; when the host port is taken it
+gets a fresh one and the agent rewrites the address, as on Windows. The lineage, the
+refusal of a closed listener, the 45-second rebind and the takeover by a relaunch are the
+same, so a relaunched server keeps its host addresses.
+
 Known limits:
 
 - Only addresses in the server's text output are translated. A port sent as a separate
