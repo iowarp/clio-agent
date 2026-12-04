@@ -91,6 +91,11 @@ def open_child_egress(
         )
     if not port:
         return "", None, _closed_upstream(state)
+    from clio_agent.runtime import egress_origin  # noqa: PLC0415
+    from clio_agent.tools.caller_scope import active_caller  # noqa: PLC0415
+
+    # The conversation whose turn launches the child hears its network questions.
+    egress_origin.opened(child_id, *active_caller())
     overlay = _proxy_overlay(f"http://{_LOOPBACK_HOST}:{port}")
     from clio_agent.runtime import net_udp_client  # noqa: PLC0415
 

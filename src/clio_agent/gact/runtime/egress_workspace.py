@@ -9,7 +9,7 @@ attributed to — plus the typed reasons a blocked egress is recorded with.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from clio_agent.runtime.net_refusals import EgressDenial
 
@@ -41,17 +41,28 @@ REASON_EGRESS_WRITE_GATE_ERROR = "egress_write_gate_error"
 REASON_EGRESS_WRITE_POLICY_DENY = "write_policy_deny"
 #: The person answered the connection's ask with Deny.
 REASON_EGRESS_PERSON_DENIED = "person_denied"
+#: The conversation that launched the program no longer exists, so its ask goes elsewhere.
+REASON_ASK_CONVERSATION_GONE = "egress_origin_conversation_gone"
+#: The launching conversation belongs to another workspace than the one gating the egress.
+REASON_ASK_OTHER_WORKSPACE = "egress_origin_other_workspace"
 
 logger = logging.getLogger(__name__)
 
 
 def _record_egress_denied(
-    app: "FastAPI", workspace_id: str, host: str, *, reason: str, rule: str = ""
+    app: "FastAPI",
+    workspace_id: str,
+    host: str,
+    *,
+    reason: str,
+    rule: str = "",
+    session_id: str = "",
 ) -> EgressDenial:
     """Emit a typed ``permission.resolved`` deny record for a blocked egress; the denial.
 
     The denial carries ``reason`` and ``rule`` to the chokepoint, which keeps them for the
-    refused call's result (:mod:`clio_agent.runtime.net_refusals`).
+    refused call's result (:mod:`clio_agent.runtime.net_refusals`). ``session_id`` is the
+    conversation the egress's ask went to (``""``: the workspace's newest session).
     """
     try:
         from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
@@ -59,7 +70,7 @@ def _record_egress_denied(
             NETWORK_EGRESS_REQUEST_KIND,
         )
 
-        session_id = _active_session_for_workspace(app, workspace_id)
+        session_id = session_id or _active_session_for_workspace(app, workspace_id)
         _emit_semantic_event(
             app,
             session_id,
@@ -111,6 +122,45 @@ def _active_session_for_workspace(app: "FastAPI", workspace_id: str) -> str:
     # The newest created session of the workspace, from the index: no row is read.
     ids = sessions.ids(PageQuery(workspace_id=workspace_id, archived=None))
     return ids[0] if ids else ""
+
+
+def ask_session(app: "FastAPI", workspace_id: str, child_id: str) -> tuple[str, dict[str, str]]:
+    """The session an egress's ask goes to: the root of the conversation that launched the
+    program on channel ``child_id`` (:mod:`clio_agent.runtime.egress_origin`), and how it
+    was chosen (``{"via": "channel" | "server" | "newest_session", "reason": ...}``).
+
+    When that conversation is not known, or no longer exists, the workspace's newest
+    session hears it instead, with the typed reason (:func:`note_attribution` logs it).
+    """
+    from clio_agent.runtime import egress_origin  # noqa: PLC0415
+
+    origin, reason = egress_origin.launcher(child_id)
+    if origin is not None:
+        sessions = getattr(app.state, "sessions", None)
+        reason = REASON_ASK_CONVERSATION_GONE
+        for candidate in (origin.root, origin.session):
+            row = sessions.get(candidate) if candidate and sessions is not None else None
+            if row is None:
+                continue
+            if workspace_id and getattr(row, "workspace_id", workspace_id) != workspace_id:
+                reason = REASON_ASK_OTHER_WORKSPACE  # the ask stays where its rules apply
+                continue
+            return candidate, {"via": origin.via, "launched_in": origin.session}
+    fallback = _active_session_for_workspace(app, workspace_id)
+    return fallback, {"via": "newest_session", "reason": reason}
+
+
+def note_attribution(row: dict[str, Any], attribution: dict[str, str], child_id: str) -> None:
+    """Put an ask's attribution on its row; log the typed reason when it fell back."""
+
+    row["attribution"] = {**attribution, "child_id": child_id}
+    if attribution.get("reason"):
+        logger.warning(
+            "egress ask attributed to the newest workspace session reason=%s child=%s session=%s",
+            attribution["reason"],
+            child_id,
+            row.get("session_id"),
+        )
 
 
 def workspace_deny_mode(app: "FastAPI", workspace_id: str) -> bool:

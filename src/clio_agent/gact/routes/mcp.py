@@ -284,7 +284,7 @@ def register_mcp_routes(app: FastAPI, deps: "GactDeps") -> None:
             ) from None
 
         if transport_kind == "stdio":
-            spec = stdio_server_spec(body)
+            spec = {**stdio_server_spec(body), "name": str(name)}  # its fence identity
             transport = transport_from_spec(spec)
         elif transport_kind in {"http", "streamable-http"}:
             url = body.get("url")
