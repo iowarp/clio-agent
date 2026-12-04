@@ -10,6 +10,7 @@ import base64
 import binascii
 import io
 import json
+import logging
 import math
 import time
 import uuid
@@ -22,10 +23,25 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
 MAX_IMAGE_BYTES = 5_000_000
+#: The lease of a polling viewer, one that reports on a timer to claim its requests.
 VIEWER_TTL = 4.0
+#: The session event naming a viewer that has a request to claim. A viewer that follows
+#: its session's events and reports ``push=True`` claims on it instead of on a timer.
+PUSH_EVENT = "a2ui_visual_request"
+#: A push viewer's lease, renewed by a report on any change to its view and by a
+#: keepalive; it ends early with a ``closed`` report.
+PUSH_LEASE = 30.0
+PUSH_KEEPALIVE = 10.0
+#: How long a request waits for its viewer to claim it before that viewer counts as
+#: gone. A polling viewer claims within its period; a push viewer within milliseconds.
+CLAIM_WAIT = 4.0
 #: How long a capture waits for an open conversation's window to mount a surface: the
-#: surface reaches the window by its event stream, and its viewer reports every 0.75 s.
+#: surface reaches the window by its event stream, and its viewer reports when it mounts.
 MOUNT_WAIT = 3.0
+#: What a report's reply tells the viewer about push delivery.
+PUSH_CONTRACT = {"event": PUSH_EVENT, "lease_s": PUSH_LEASE, "keepalive_s": PUSH_KEEPALIVE}
+
+logger = logging.getLogger(__name__)
 
 
 _NOT_MOUNTED = (
@@ -57,6 +73,11 @@ _VIEWER_CLOSED = (
     "The viewer showing this surface closed during the capture: its conversation was "
     "closed, reloaded or left. Retry while the conversation is open."
 )
+_VIEWER_SILENT = (
+    f"The viewer showing this surface did not take the request within {CLAIM_WAIT:g} s: "
+    "its window closed, lost its connection to CLIO, or is busy or asleep. Retry; if it "
+    "fails again, ask the person to bring the conversation to the foreground."
+)
 
 
 class VisualFeedbackError(ValueError):
@@ -79,6 +100,10 @@ class ViewerReport(BaseModel):
     ready: bool
     state: dict[str, Any] = Field(default_factory=dict)
     artifact_id: str = Field(default="", max_length=128)
+    #: The viewer follows its session's events and claims on ``PUSH_EVENT``.
+    push: bool = False
+    #: The viewer is unmounting: its lease ends now.
+    closed: bool = False
 
 
 class CaptureReply(BaseModel):
@@ -112,12 +137,17 @@ class _Capture:
 
 
 class A2UIVisualFeedback:
-    """Short-lived viewer leases and bounded, single-owner capture requests."""
+    """Short-lived viewer leases and bounded, single-owner capture requests.
 
-    def __init__(self) -> None:
+    ``notify(session_id, payload)`` announces a new request to the session's windows,
+    so a push viewer claims it at once; it is called from the producer's thread.
+    """
+
+    def __init__(self, notify: Callable[[str, dict[str, Any]], None] | None = None) -> None:
         self._condition = Condition()
         self._viewers: dict[tuple[str, str], _Viewer] = {}
         self._requests: dict[str, _Capture] = {}
+        self._notify = notify
 
     def _working(self, key: tuple[str, str], now: float) -> bool:
         """Whether this viewer claimed a request still in progress, within its deadline.
@@ -132,7 +162,36 @@ class A2UIVisualFeedback:
         )
 
     def _live(self, key: tuple[str, str], row: _Viewer, now: float) -> bool:
-        return now - row.seen < VIEWER_TTL or self._working(key, now)
+        ttl = PUSH_LEASE if row.report.push else VIEWER_TTL
+        return now - row.seen < ttl or self._working(key, now)
+
+    def _post(self, request_id: str, request: _Capture) -> float:
+        """Hold a new request for its viewer, announce it, and return when it was posted."""
+        self._requests[request_id] = request
+        if self._notify is not None:
+            payload = {
+                "request_id": request_id,
+                "viewer_id": request.report.viewer_id,
+                "surface_id": request.report.surface_id,
+                "artifact_id": request.report.artifact_id,
+            }
+            try:
+                self._notify(request.session_id, payload)
+            except Exception as exc:  # noqa: BLE001 - a polling viewer still claims it
+                logger.warning(
+                    "a2ui_visual_push_failed session_id=%s request_id=%s error=%r",
+                    request.session_id,
+                    request_id,
+                    exc,
+                )
+        return time.monotonic()
+
+    def _assert_claimed(self, request: _Capture, posted: float) -> None:
+        """A request its viewer has not taken within ``CLAIM_WAIT`` ends that viewer's lease."""
+        if request.claimed or time.monotonic() - posted < CLAIM_WAIT:
+            return
+        self._viewers.pop((request.session_id, request.report.viewer_id), None)
+        raise VisualFeedbackError("a2ui_viewer_unavailable", _VIEWER_SILENT)
 
     def _prune(self) -> None:
         now = time.monotonic()
@@ -147,6 +206,10 @@ class A2UIVisualFeedback:
         with self._condition:
             self._prune()
             key = (sid, report.viewer_id)
+            if report.closed:
+                self._viewers.pop(key, None)
+                self._condition.notify_all()
+                return []
             previous = self._viewers.get(key)
             if previous and report.view_revision < previous.report.view_revision:
                 raise VisualFeedbackError("a2ui_view_stale", "Viewer epoch moved backwards.")
@@ -350,10 +413,11 @@ class A2UIVisualFeedback:
                 data_model_update={"path": path, "value": value},
             )
             request_id = uuid.uuid4().hex
-            self._requests[request_id] = request
+            posted = self._post(request_id, request)
             try:
                 while request.reply is None:
                     self._assert_current(request, allow_epoch_change=True)
+                    self._assert_claimed(request, posted)
                     _raise_if_stopped(stopped)
                     self._condition.wait(0.25)
                 self._assert_current(request, allow_epoch_change=True)
@@ -497,12 +561,13 @@ class A2UIVisualFeedback:
             row = sorted(matched, key=lambda item: (-item.seen, item.report.viewer_id))[0]
             request = _Capture(sid, row.report.model_copy(deep=True), component_id, deadline)
             request_id = uuid.uuid4().hex
-            self._requests[request_id] = request
+            posted = self._post(request_id, request)
             try:
                 while request.reply is None:
                     self._assert_current(request)
+                    self._assert_claimed(request, posted)
                     _raise_if_stopped(stopped)
-                    self._condition.wait(0.5)
+                    self._condition.wait(0.25)
                 self._assert_current(request)
                 reply = request.reply
                 if reply.error:

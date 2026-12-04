@@ -238,6 +238,47 @@ def test_capture_goes_to_the_viewer_still_reporting_not_a_lapsing_lease() -> Non
     assert evidence["viewer"]["viewer_id"] == "viewer-b"
 
 
+def test_a_push_viewer_is_told_of_its_request_and_a_silent_one_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The viewer is told of a request on its session's events instead of polling for it.
+
+    A push viewer keeps a long lease and reports only on change; a request it does not
+    take within the claim wait refuses typed and ends its lease, and a closing report
+    ends the lease at once.
+    """
+    monkeypatch.setattr("clio_agent.gact.a2ui_visual.VIEWER_TTL", 0.2)
+    announced: list[tuple[str, dict[str, Any]]] = []
+    bridge = A2UIVisualFeedback(notify=lambda sid, payload: announced.append((sid, payload)))
+    report = viewer(push=True)
+    bridge.report("sid", report)
+    time.sleep(0.3)  # past a polling lease; the push lease still holds
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(bridge.capture, "sid", "surface", 1)
+        job = claim(bridge, report)
+        assert announced == [
+            (
+                "sid",
+                {
+                    "request_id": job["request_id"],
+                    "viewer_id": "viewer-a",
+                    "surface_id": "surface",
+                    "artifact_id": "",
+                },
+            )
+        ]
+        bridge.complete("sid", reply(job, report))
+        future.result(timeout=2)
+    monkeypatch.setattr("clio_agent.gact.a2ui_visual.CLAIM_WAIT", 0.2)
+    with pytest.raises(VisualFeedbackError, match="did not take the request") as silent:
+        bridge.capture("sid", "surface", 1)
+    assert silent.value.reason == "a2ui_viewer_unavailable"
+    assert bridge.viewers("sid", "surface") == []
+    bridge.report("sid", report)
+    bridge.report("sid", viewer(push=True, closed=True))
+    assert bridge.viewers("sid", "surface") == []
+
+
 def test_suspended_surface_viewer_continues_the_lease_and_takes_the_capture() -> None:
     """A transcript surface scrolled away reports suspended under the same viewer.
 
