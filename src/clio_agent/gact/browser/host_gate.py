@@ -37,10 +37,11 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from clio_agent.gact.browser import settings
+from clio_agent.gact.browser import egress, settings
 from clio_agent.gact.browser.settings import BrowserError
 from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.runtime import net_refusals, trace
+from clio_agent.tools.caller_scope import active_caller
 
 if TYPE_CHECKING:
     from clio_agent.gact.browser.service import BrowserService, PageRecord
@@ -285,6 +286,13 @@ async def admit_call(
         # The browser's refused egress (a fenced subresource host) reaches this call's result.
         # The profile's pages share it with other calls.
         record.inflight.context.run(net_refusals.join, profile.egress_channel, label="the browser")
+        # Its egress after this call (a page's later loads) is this conversation's.
+        egress.drives(
+            service.app,
+            profile.egress_channel,
+            record.session_id,
+            record.inflight.context.run(active_caller),
+        )
     parts = urlsplit(record.url())
     if parts.scheme.lower() not in _WEB_SCHEMES:
         return

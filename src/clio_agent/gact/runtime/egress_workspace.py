@@ -124,17 +124,21 @@ def _active_session_for_workspace(app: "FastAPI", workspace_id: str) -> str:
     return ids[0] if ids else ""
 
 
-def ask_session(app: "FastAPI", workspace_id: str, child_id: str) -> tuple[str, dict[str, str]]:
-    """The session an egress's ask goes to: the root of the conversation that launched the
-    program on channel ``child_id`` (:mod:`clio_agent.runtime.egress_origin`), and how it
-    was chosen (``{"via": "channel" | "server" | "newest_session", "reason": ...}``).
+def ask_session(
+    app: "FastAPI", workspace_id: str, child_id: str, group: str = ""
+) -> tuple[str, dict[str, str]]:
+    """The session an egress's ask goes to: the root of the conversation whose call caused
+    the egress on channel ``child_id`` (in UDP flow ``group``), else of the one that
+    launched or drives the channel (:func:`clio_agent.runtime.egress_origin.caused_by`),
+    and how it was chosen (``{"via": "flow" | "call" | "channel" | "server" |
+    "newest_session", "reason": ..., "candidates": ...}``).
 
     When that conversation is not known, or no longer exists, the workspace's newest
     session hears it instead, with the typed reason (:func:`note_attribution` logs it).
     """
     from clio_agent.runtime import egress_origin  # noqa: PLC0415
 
-    origin, reason = egress_origin.launcher(child_id)
+    origin, reason = egress_origin.caused_by(child_id, group)
     if origin is not None:
         sessions = getattr(app.state, "sessions", None)
         reason = REASON_ASK_CONVERSATION_GONE
@@ -145,21 +149,38 @@ def ask_session(app: "FastAPI", workspace_id: str, child_id: str) -> tuple[str, 
             if workspace_id and getattr(row, "workspace_id", workspace_id) != workspace_id:
                 reason = REASON_ASK_OTHER_WORKSPACE  # the ask stays where its rules apply
                 continue
-            return candidate, {"via": origin.via, "launched_in": origin.session}
+            found = {"via": origin.via, "origin_session": origin.session}
+            if origin.reason:
+                found["reason"] = origin.reason
+            if origin.candidates:
+                found["candidates"] = ",".join(origin.candidates)
+            return candidate, found
     fallback = _active_session_for_workspace(app, workspace_id)
     return fallback, {"via": "newest_session", "reason": reason}
 
 
 def note_attribution(row: dict[str, Any], attribution: dict[str, str], child_id: str) -> None:
-    """Put an ask's attribution on its row; log the typed reason when it fell back."""
+    """Put an ask's attribution on its row; log the typed reason when it was not one call's."""
 
     row["attribution"] = {**attribution, "child_id": child_id}
-    if attribution.get("reason"):
+    if not attribution.get("reason"):
+        return
+    if attribution.get("via") == "newest_session":
         logger.warning(
             "egress ask attributed to the newest workspace session reason=%s child=%s session=%s",
             attribution["reason"],
             child_id,
             row.get("session_id"),
+        )
+    else:
+        logger.warning(
+            "egress ask attributed without a single causing call reason=%s via=%s child=%s "
+            "session=%s candidates=%s",
+            attribution["reason"],
+            attribution.get("via"),
+            child_id,
+            row.get("session_id"),
+            attribution.get("candidates", ""),
         )
 
 

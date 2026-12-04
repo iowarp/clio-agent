@@ -116,6 +116,8 @@ class _Watch:
     #: Work that settles after the call (task handles), each with its persisting callback.
     outlasting: dict[str, Callable[[str], None] | None] = field(default_factory=dict)
     open: bool = True
+    #: ``(session, root)`` of the conversation whose call this is (``("", "")`` off-turn).
+    caller: tuple[str, str] = ("", "")
 
     def unreported(self, found: list[EgressRefusal]) -> list[EgressRefusal]:
         """``found`` less what this call's results named; those are now named."""
@@ -218,6 +220,22 @@ def _drop(watch: _Watch, channels: Iterable[str]) -> None:
                 del _ON_CHANNEL[child_id]
 
 
+def _active_caller() -> tuple[str, str]:
+    from clio_agent.tools.caller_scope import active_caller  # noqa: PLC0415
+
+    return active_caller()
+
+
+def callers(child_id: str) -> list[tuple[float, str, str]]:
+    """``(started, session, root)`` of each conversation's call using ``child_id`` now,
+    including work that outlasts its call (:func:`outlast`), oldest call first."""
+
+    with _LOCK:
+        using = list(_ON_CHANNEL.get(child_id, {}).values())
+    found = [(w.started, *w.caller) for w in using if w.caller[0]]
+    return sorted(found)
+
+
 #: One tool call's watch. A mutable holder, so a copied context (the app loop's task,
 #: a worker thread) joins channels to the same call.
 _WATCH: ContextVar[_Watch | None] = ContextVar("clio_net_refusal_watch", default=None)
@@ -230,7 +248,7 @@ def watching() -> Iterator[None]:
     When the call ends it stops using them, unless its work outlasts it (:func:`outlast`).
     """
 
-    watch = _Watch(time.monotonic())
+    watch = _Watch(time.monotonic(), caller=_active_caller())
     token = _WATCH.set(watch)
     try:
         yield
@@ -253,6 +271,8 @@ def join(child_id: str, *, label: str = "") -> None:
     watch = _WATCH.get()
     if watch is None or not child_id:
         return
+    if not watch.caller[0]:
+        watch.caller = _active_caller()
     if watch.open or watch.outlasting:
         _register(watch, child_id, _Use(False, label))
     else:  # an ended call no longer uses anything
@@ -471,6 +491,7 @@ __all__ = [
     "EgressDenial",
     "EgressRefusal",
     "call_notice",
+    "callers",
     "channel_fields",
     "channel_of",
     "clear",

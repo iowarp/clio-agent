@@ -30,10 +30,13 @@ MAX_LISTED = 64
 ADDED, LISTED, FULL = "added", "listed", "full"
 
 
-def prompt_key(workspace_id: str, host: str, rec: "EgressRecord") -> tuple[str, str]:
-    """The key concurrent asks coalesce on: the association, else the host."""
+def prompt_key(
+    workspace_id: str, host: str, rec: "EgressRecord", session: str = ""
+) -> tuple[str, str]:
+    """The key concurrent asks coalesce on: the association, else the host as asked in
+    ``session``, so one conversation never waits on an ask shown in another."""
     group = str(getattr(rec, "group", "") or "")
-    return (workspace_id, f"udp:{group}") if group else (workspace_id, host)
+    return (workspace_id, f"udp:{group}") if group else (workspace_id, f"{session}|{host}")
 
 
 def reusable(prompt: Mapping[str, Any] | None, rec: "EgressRecord") -> bool:

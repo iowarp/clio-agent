@@ -597,15 +597,24 @@ listed destination (an "Allow for this workspace" answer adds a host rule for ea
 destination that arrives after the answer is asked about anew. Nothing is decided by
 address class; each destination still needs the person unless a rule or held answer
 already covers it.
-An egress ask (TCP or UDP) goes to the root of the conversation whose turn launched the
-fenced program: each per-child channel records its launching session and task-tree root
-when it opens (`runtime/egress_origin.py`), so a detached visitor or a UDP association
-keeps its launch's conversation. A launch made outside any turn (boot discovery, a
-probe) borrows the conversation of another launch of the same MCP server. When none is
-known, or that conversation is gone or in another workspace, the ask goes to the
+An egress ask (TCP or UDP) goes to the root of the conversation whose call caused the
+egress (`runtime/egress_origin.py`). One server's channel serves every conversation that
+calls it (a proxied fleet server is launched once), so each tool call records its
+conversation on the channels it uses (`runtime/net_refusals.py`, including work that
+outlasts the call), and a UDP association remembers the calls using its channel when it
+opened, so its punch keeps the call that started it. With calls from two conversations
+on one channel at once, the gate cannot tell which one sent the packet: the earliest call
+is chosen, with the typed `egress_origin_calls_overlap` reason and the other
+conversations as `candidates`. With no call involved (a detached program's later TCP, or
+a flow it opened after its call returned) the conversation that launched the channel
+hears it, with `egress_origin_no_call`; a launch made outside any turn (boot discovery, a
+probe) borrows the conversation of another launch of the same MCP server. The browser's
+deny-mode channel records the conversation driving it at launch and at each agent call.
+Concurrent asks about one TCP host coalesce only within one conversation. When no
+conversation is known, or it is gone or in another workspace, the ask goes to the
 workspace's newest session and the server logs why. The ask's `attribution` field says
-which: `via` is `channel`, `server` or `newest_session`, the last with its typed
-`egress_origin_*` `reason`.
+which: `via` is `flow`, `call`, `channel`, `server` or `newest_session`, with the typed
+`egress_origin_*` `reason` when it was not one call's.
 Every fenced child gets `CLIO_UDP_EGRESS` (the tunnel's authority) and
 `CLIO_UDP_HELPER` (the path of `runtime/net_udp_client.py`), and starts behind its own
 SOCKS5 endpoint: the fenced launch (`sandbox_net.wrap_udp_proxy`, on every OS) runs the
