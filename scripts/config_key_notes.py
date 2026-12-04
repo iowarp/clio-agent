@@ -591,6 +591,11 @@ KEY_NOTES: dict[str, str] = {
         "verbatim, newest first (default 80000, about 20k tokens; 0 = only the open turn's "
         "request)."
     ),
+    "compaction.summary_thinking_level": (
+        'Reasoning effort a compaction summary runs at (default "low"; "inherit" keeps the '
+        "loop's). Only ever lowers the loop's effort, and only to a level the model offers: a "
+        "summary at max effort blocked the turn for minutes."
+    ),
     "debug.level": (
         'Log verbosity ("off"/"low"/"med"/"high", default "low"); raise to "high" for '
         'per-call firehose logs, drop to "off" for quiet.'
@@ -836,8 +841,9 @@ KEY_NOTES: dict[str, str] = {
         "assumes it's wedged; raise for slow long-output models."
     ),
     "limits.lm_inter_token_idle_s": (
-        "When streaming, seconds a call may go without a new token before it's stalled; raise to "
-        "tolerate slower generation, lower to catch it faster."
+        "When streaming, seconds without a new token before an LM call stops counting as turn "
+        "progress for the no-progress watchdog; it fails no call (a silent stream is waited on: "
+        "limits.lm_stall_wait_s)."
     ),
     "limits.lm_transient_retries": (
         "Bounded retry count for a transient (non-parse) provider failure before giving up; raise "
@@ -852,8 +858,9 @@ KEY_NOTES: dict[str, str] = {
         "Cancellation removes queued work without sending a request."
     ),
     "limits.lm_stall_wait_s": (
-        "Seconds a Claude Code reply may go silent before it counts as a stall (each later wait "
-        "doubles); the person sees the stall and can stop the turn, nothing fails on silence."
+        "Seconds a Claude Code or GitHub Copilot reply may go silent before it counts as a stall "
+        "(each later wait doubles, up to 5 min); the person sees the stall and can stop the turn, "
+        "nothing fails on silence. A Copilot runtime that does not answer a ping then fails typed."
     ),
     "limits.mcp_content_block_max_bytes": (
         "Byte cap on one MCP content block's decoded binary payload (image/audio/resource) before "

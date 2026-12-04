@@ -29,6 +29,14 @@ provider's own count against the limit the provider enforces, and a context that
 not fit one request is folded in parts that each fit, each with the checkpoint so far
 (:mod:`clio_agent.gact.compaction_stages`). Nothing is cut from what the checkpoint is
 written from.
+
+The summary runs at its own reasoning effort, ``compaction.summary_thinking_level``
+(:mod:`clio_agent.gact.compaction_effort`), never above the loop's: at the loop's plan
+effort (``max``) one compaction blocked a turn for 7.5 min. When that lowers the
+effort the model is a separate lease, and the whole request goes one-shot, outside the
+loop's provider conversation; the loop's cached prefix is given up for a reply that
+comes minutes sooner. Every summary request states the generation settings of the
+model it goes to (its effort included).
 """
 
 from __future__ import annotations
@@ -47,6 +55,7 @@ __all__ = [
     "TOOL_CALL_REASON",
     "Summarize",
     "loop_summarizer",
+    "raise_if_stopped",
     "reply_text",
     "scope_summarizer",
     "summarizing",
@@ -91,6 +100,15 @@ def _ask(lm: Any, request: Request) -> str:
     return reply_text(run_on_lm_loop(lambda: lm.acall(retry)))
 
 
+def raise_if_stopped(exc: BaseException) -> None:
+    """Re-raises ``exc`` when it is the turn's own stop (the person stopped the turn while
+    the summary was written, or waited to be sent again): a stop, not a failed summary."""
+    from clio_agent.gact.runtime.globals import _TurnCancelled  # noqa: PLC0415
+
+    if isinstance(exc, _TurnCancelled):
+        raise exc
+
+
 def _with_prompt(messages: Any, prompt: str) -> tuple[Message, ...]:
     from dspy.lm15 import Message, TextPart  # noqa: PLC0415
 
@@ -113,30 +131,55 @@ def loop_summarizer(lm: Callable[[], Any], next_request: Callable[[], Request]) 
     def summarize(prompt: str) -> str:
         from dspy.lm15 import Request  # noqa: PLC0415
 
+        from clio_agent.gact.compaction_effort import summary_model  # noqa: PLC0415
         from clio_agent.gact.compaction_stages import fold_to_fit  # noqa: PLC0415
         from clio_agent.lm.provider_measure import request_chars  # noqa: PLC0415
 
         base = next_request()
-        model = lm()
-        request = Request(
-            model=base.model,
-            system=base.system,
-            messages=_with_prompt(base.messages, prompt),
-            tools=base.tools,
-            config=base.config,
-        )
-        window, rate = _sizing(model)
-        return fold_to_fit(
-            _one_shot(model),
-            base.messages,
-            prompt,
-            window=window,
-            rate=rate,
-            whole=lambda: _ask(model, request),
-            whole_chars=request_chars(request),
-        )
+        with summary_model(lm()) as (model, switched):
+            # At its own effort the summary is not a step of the loop's conversation
+            # (a provider keeps one per model and effort): it goes one-shot.
+            request = Request(
+                model=base.model,
+                system=base.system,
+                messages=_with_prompt(base.messages, prompt),
+                tools=base.tools,
+                config=_generation(model) if switched else base.config,
+            )
+            window, rate = _sizing(model)
+            return fold_to_fit(
+                _one_shot(model),
+                base.messages,
+                prompt,
+                window=window,
+                rate=rate,
+                whole=(lambda: _ask_outside(model, request))
+                if switched
+                else (lambda: _ask(model, request)),
+                whole_chars=request_chars(request),
+            )
 
     return summarize
+
+
+def _generation(lm: Any) -> Any:
+    """The request ``Config`` of ``lm``'s own generation settings (its effort included).
+
+    An explicit request does not inherit the LM's kwargs
+    (:mod:`clio_agent.lm.request_config`), so a summary request states them as the
+    loop's requests do.
+    """
+    from clio_agent.lm.request_builder import sendable_lm_kwargs  # noqa: PLC0415
+    from clio_agent.lm.request_config import config_from_lm_kwargs  # noqa: PLC0415
+
+    return config_from_lm_kwargs(sendable_lm_kwargs(lm))
+
+
+def _ask_outside(lm: Any, request: Request) -> str:
+    from clio_agent.providers.stateful_common import outside_stateful_scope  # noqa: PLC0415
+
+    with outside_stateful_scope():
+        return _ask(lm, request)
 
 
 def _sizing(lm: Any) -> tuple[int, float]:
@@ -155,15 +198,14 @@ def _sizing(lm: Any) -> tuple[int, float]:
 
 
 def _one_shot(lm: Any) -> Callable[[tuple[Message, ...]], str]:
-    """Sends plain messages on ``lm``, outside any provider conversation."""
+    """Sends plain messages on ``lm`` at its own settings, outside any provider
+    conversation."""
 
     def send(messages: tuple[Message, ...]) -> str:
         from dspy.lm15 import Request  # noqa: PLC0415
 
-        from clio_agent.providers.stateful_common import outside_stateful_scope  # noqa: PLC0415
-
-        with outside_stateful_scope():  # not a step of the agent's conversation
-            return _ask(lm, Request(model=lm.model, messages=messages))
+        request = Request(model=lm.model, messages=messages, config=_generation(lm))
+        return _ask_outside(lm, request)
 
     return send
 
@@ -189,6 +231,7 @@ def scope_summarizer(app: Any, sid: str, scope: str, lm: Any) -> Summarize:
     (:func:`~clio_agent.gact.compaction_stages.fold_to_fit`). Nothing is cut."""
     from clio_agent.gact.agents.clio_react_record import fold_steps  # noqa: PLC0415
     from clio_agent.gact.agents.context_reader import model_context_segments  # noqa: PLC0415
+    from clio_agent.gact.compaction_effort import summary_model  # noqa: PLC0415
     from clio_agent.gact.compaction_stages import fold_to_fit  # noqa: PLC0415
     from clio_agent.lm.hooked_lm import wrap_lm_with_hooks  # noqa: PLC0415 - model hooks
 
@@ -199,9 +242,9 @@ def scope_summarizer(app: Any, sid: str, scope: str, lm: Any) -> Summarize:
             segments = tuple(s for s in segments if s.id in wanted)
         history = getattr(app.state, "task_history", None)
         messages = fold_steps(model_context_segments(segments, history, sid, scope))
-        window, rate = _sizing(lm)
-        return fold_to_fit(
-            _one_shot(wrap_lm_with_hooks(lm)), messages, prompt, window=window, rate=rate
-        )
+        with summary_model(lm, sid) as (model, switched):
+            hooked = model if switched else wrap_lm_with_hooks(lm)  # a lease is hooked
+            window, rate = _sizing(hooked)
+            return fold_to_fit(_one_shot(hooked), messages, prompt, window=window, rate=rate)
 
     return summarize

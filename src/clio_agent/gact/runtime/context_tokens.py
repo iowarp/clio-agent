@@ -199,9 +199,12 @@ def _provider_prompt_tokens(entry: Mapping[str, Any] | None = None) -> int:
 
     ``entry`` is a turn-ledger call entry (the turn's newest call by default). The
     provider's count is read against the limit it enforces
-    (:mod:`clio_agent.lm.provider_measure`) and stated as the same share of the active
-    context window, so a threshold over that window fires when the provider's prompt
-    nears its own limit. 0 when the call carries no such reading.
+    (:mod:`clio_agent.lm.provider_measure`). A window above that limit gets the count
+    as the same share of it, so a threshold over the window fires when the prompt
+    nears the provider's limit. A window at or below it (a working context the person
+    chose) gets the count itself: shrinking it by window/limit would let the prompt
+    run past the chosen window to the provider's own limit. 0 when the call carries no
+    such reading.
     """
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
     from clio_agent.lm.provider_measure import provider_prompt_reading  # noqa: PLC0415
@@ -214,7 +217,7 @@ def _provider_prompt_tokens(entry: Mapping[str, Any] | None = None) -> int:
         return 0
     tokens, limit = reading
     window = _ctx.active_react_context_window()
-    if not window or window == limit:
+    if not window or window <= limit:
         return tokens
     return -(-tokens * window // limit)
 

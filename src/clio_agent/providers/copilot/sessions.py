@@ -12,8 +12,11 @@ machine's logged-in user (:mod:`.options`). A Copilot *session* is one conversat
 A query yields the session's events until ``session.idle``, or until every client tool
 call of the model call is pending on CLIO (:mod:`.native_tools`): the turn then stays
 open on the runtime and the next delta answers those calls instead of sending a new
-message. A ``session.error`` raises
-its typed CLIO error (:func:`.errors.classify_session_error`); any failure burns the
+message. A silent stream is never a failure: the model may think for minutes, so each
+growing wait (:mod:`clio_agent.providers.stream_stall`) pings the runtime and, while it
+answers, relays a ``StreamSilence`` the engine shows the person. A ``session.error``
+raises its typed CLIO error (:func:`.errors.classify_session_error`) and a runtime that
+stops answering raises ``CopilotRuntimeUnresponsive``; any failure burns the
 entry, so the next call starts a fresh runtime with a freshly read credential.
 
 Idle entries are reaped after ``providers.copilot.session_idle_ttl_s`` (default 300 s);
@@ -37,6 +40,7 @@ from clio_agent.providers.copilot.auth import github_token, token_provider
 from clio_agent.providers.copilot.errors import (
     COPILOT_NOT_INSTALLED_MESSAGE,
     CopilotNotInstalledError,
+    CopilotRuntimeUnresponsive,
     CopilotSessionError,
     classify_session_error,
     teardown_errors,
@@ -50,6 +54,7 @@ from clio_agent.providers.copilot.native_tools import (
 )
 from clio_agent.providers.copilot.options import client_kwargs, session_kwargs
 from clio_agent.providers.copilot.runtime import runtime_path
+from clio_agent.providers.stream_stall import StreamSilence, stall_waits
 from clio_agent.providers.usage.copilot import premium_resets_at, read_copilot_quota
 
 __all__ = [
@@ -260,13 +265,30 @@ class CopilotEntry:
         else:
             abandon.set()
 
+    async def _confirm_alive(self, silent_s: float, bound_s: float) -> None:
+        """Ping the runtime during a silent stream; raise if it no longer answers.
+
+        ``bound_s`` bounds the ping, not the model: the runtime answers a ping at once
+        even while its model thinks (live: every 30 s ping answered across 178 s of
+        silence at reasoning effort ``max``).
+        """
+        client = self._client
+        if client is None:
+            raise CopilotRuntimeUnresponsive(silent_s, "the runtime client is gone")
+        try:
+            await asyncio.wait_for(client.ping("clio-stream-stall"), bound_s)
+        except TimeoutError as exc:
+            raise CopilotRuntimeUnresponsive(silent_s, f"no answer within {bound_s:.0f}s") from exc
+        except teardown_errors() as exc:
+            raise CopilotRuntimeUnresponsive(silent_s, f"{type(exc).__name__}: {exc}") from exc
+
     async def _relay(
         self,
         session: Any,
         payload: str,
         attachments: list[dict[str, Any]],
         answers: tuple[tuple[str, Any], ...] | None,
-        idle_s: float | None,
+        stall_wait_s: float,
         put: Callable[[Any], None],
         abandon: threading.Event,
     ) -> None:
@@ -275,6 +297,11 @@ class CopilotEntry:
         ``answers`` continue the turn the session holds open on CLIO's calls: the
         payload (CLIO's messages after the results) is steered into the turn's next
         model request, then each pending call gets its result.
+
+        Silence has no deadline (:mod:`clio_agent.providers.stream_stall`): after each
+        growing wait the runtime is pinged; while it answers, a :class:`StreamSilence`
+        is relayed and the call keeps waiting. A runtime that stops answering raises
+        :class:`.errors.CopilotRuntimeUnresponsive`.
         """
         events: asyncio.Queue[Any] = asyncio.Queue()
         loop = asyncio.get_running_loop()
@@ -288,13 +315,25 @@ class CopilotEntry:
                 await answer_pending(session, answers)
             self.pending_calls = {}
             tool_round = ToolRound()
+            ladder = stall_waits(stall_wait_s)
+            wait = next(ladder)
+            last_event = time.monotonic()
             while True:
                 try:
-                    event = await asyncio.wait_for(events.get(), idle_s)
-                except TimeoutError as exc:
-                    raise TimeoutError(
-                        f"copilot stream idle for {idle_s:.0f}s without an event"
-                    ) from exc
+                    event = await asyncio.wait_for(events.get(), wait)
+                except TimeoutError:
+                    # Silence is not failure: a model at high effort thinks for
+                    # minutes without an event. Wait longer while the runtime answers.
+                    silent_s = time.monotonic() - last_event
+                    await self._confirm_alive(silent_s, stall_wait_s)
+                    if abandon.is_set():
+                        return
+                    wait = next(ladder)
+                    put(StreamSilence(silent_s=silent_s, next_wait_s=wait))
+                    continue
+                last_event = time.monotonic()
+                ladder = stall_waits(stall_wait_s)
+                wait = next(ladder)
                 kind = event_type(event)
                 if kind == _ERROR:
                     raise classify_session_error(
@@ -323,7 +362,7 @@ class CopilotEntry:
         system_prompt: str,
         cwd: str,
         reasoning_effort: str | None,
-        idle_timeout: float | None,
+        stall_wait_s: float,
         on_construct: Callable[[], None],
         tools: NativeTools,
         answers: tuple[tuple[str, Any], ...] | None = None,
@@ -381,7 +420,7 @@ class CopilotEntry:
                         payload,
                         attachments,
                         None if fresh else answers,
-                        idle_timeout,
+                        stall_wait_s,
                         lambda event: chunks.put(("event", event)),
                         abandon,
                     )

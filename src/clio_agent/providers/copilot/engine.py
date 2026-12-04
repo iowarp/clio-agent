@@ -21,8 +21,12 @@ request across the same way the Claude Code engine does:
   Calls outside a loop run on the session's side entry.
 * **Streaming.** Reasoning deltas as thinking, text deltas as they arrive, then the
   calls, then usage.
-* **Errors.** Transport failures and stalls raise ``dspy.lm15`` types, so DSPy owns
-  retries, and a request over the model's prompt budget raises ``ContextLengthError``
+* **Errors.** Transport failures raise ``dspy.lm15`` types, so DSPy owns retries. A
+  silent stream is not one: the model may think for minutes (178 s at effort ``max``
+  live), so the transport waits in growing steps while the runtime answers a ping and
+  the person sees each stall (:mod:`clio_agent.providers.stream_stall`); only a runtime
+  that stops answering is a timeout. A request over the model's prompt budget raises
+  ``ContextLengthError``
   with the runtime's words, so the agent loop compacts and retries. So does a call on
   which the runtime cut its own history to fit (:mod:`.native_turn`): the conversation
   is dropped with the typed ``provider_truncated`` reset, never continued over a
@@ -82,6 +86,12 @@ from clio_agent.providers.copilot.sessions import (
     require_copilot_sdk,
 )
 from clio_agent.providers.stateful_common import stateful_reset_payload
+from clio_agent.providers.stream_stall import (
+    StreamSilence,
+    duration,
+    stall_first_wait_s,
+    stall_notice,
+)
 
 __all__ = ["AsyncCopilotEngine", "CopilotEngine", "blob_attachments"]
 
@@ -103,20 +113,19 @@ class AsyncCopilotEngine:
         *,
         reasoning_effort: str | None = None,
         cwd: str | None = None,
-        idle_timeout_s: float | None = None,
+        stall_wait_s: float | None = None,
     ) -> None:
         self.model = model
         self.reasoning_effort = reasoning_effort
         self.cwd = cwd  # None: the session's workspace
-        self.idle_timeout_s = idle_timeout_s
+        self.stall_wait_s = stall_wait_s
 
-    def idle_timeout(self) -> float:
-        """The longest gap between two events (``limits.lm_inter_token_idle_s`` by default)."""
-        if self.idle_timeout_s is not None:
-            return self.idle_timeout_s
-        from clio_agent.runtime.lm_activity import inter_token_idle_seconds  # noqa: PLC0415
+    def stall_wait(self) -> float:
+        """The first silence that counts as a stall (``limits.lm_stall_wait_s`` by default).
 
-        return inter_token_idle_seconds()
+        Not a deadline: each stall pings the runtime and the call keeps waiting while it
+        answers (:mod:`clio_agent.providers.stream_stall`)."""
+        return self.stall_wait_s if self.stall_wait_s is not None else stall_first_wait_s()
 
     async def complete(self, request: Request) -> Response:
         """Run one send and return the assembled response."""
@@ -164,13 +173,16 @@ class AsyncCopilotEngine:
                             system_prompt=system,
                             cwd=cwd,
                             reasoning_effort=self.reasoning_effort,
-                            idle_timeout=self.idle_timeout(),
+                            stall_wait_s=self.stall_wait(),
                             on_construct=SESSION_POOL.bump_construct,
                             tools=tools,
                             answers=cont.answers if cont else None,
                         )
                     ) as events:
                         async for event in events:
+                            if isinstance(event, StreamSilence):
+                                _show_silence(event, self.model, self.reasoning_effort)
+                                continue
                             received = True
                             for out in turn.handle(event):
                                 yield out
@@ -255,6 +267,22 @@ class AsyncCopilotEngine:
             record_sent(entry, send, handle, request, system)
         for out in closing:
             yield out
+
+
+def _show_silence(silence: StreamSilence, model: str, effort: str | None) -> None:
+    """Tell the person the model is still working through a silent stretch."""
+    thinking = f" at reasoning effort {effort}" if effort else ""
+    stall_notice(
+        "copilot",
+        f"GitHub Copilot ({model}{thinking}) has sent nothing for "
+        f"{duration(silence.silent_s)}. Its runtime is answering, so the model is still "
+        f"working; next check in {duration(silence.next_wait_s)}. Stop the turn to cancel.",
+        silent_s=round(silence.silent_s, 1),
+        next_wait_s=silence.next_wait_s,
+        model=model,
+        reasoning_effort=effort or "",
+        action="wait",
+    )
 
 
 def _system_text(system: Any) -> str:

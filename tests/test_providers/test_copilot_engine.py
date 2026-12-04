@@ -358,10 +358,24 @@ async def test_a_session_error_raises_its_typed_error_and_burns_the_runtime(
     assert len(sdk.clients) == 2  # the next call starts a fresh runtime
 
 
-async def test_a_stall_is_a_dspy_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake.install(monkeypatch, script=[fake.HANG])
-    with pytest.raises(LMTimeoutError, match="idle for 0s"):
-        await fake.drive(fake.request(), idle_timeout_s=0.2)
+async def test_a_silent_stream_on_a_dead_runtime_is_a_dspy_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake.install(monkeypatch, script=[fake.HANG], runtime_alive=False)
+    with pytest.raises(LMTimeoutError, match="did not answer a liveness ping"):
+        await fake.drive(fake.request(), stall_wait_s=0.2)
+
+
+async def test_a_silent_stream_on_a_live_runtime_waits_for_the_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A model thinking in silence (no event for several stall waits) is never cut off."""
+    sdk = fake.install(monkeypatch, script=[fake.HANG], wake_after_pings=3)
+    response = await fake.drive(fake.request(), stall_wait_s=0.05)
+    assert [p.text for p in response.message.parts if isinstance(p, TextPart)] == ["Answer"]
+    assert sdk.pings == 3
+    [client] = sdk.clients
+    assert not client.stopped  # the runtime that kept answering is kept
 
 
 async def test_a_dead_transport_is_a_server_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -381,7 +395,7 @@ async def test_a_signed_out_github_raises_the_typed_sign_in_error(
 
 def test_the_sync_twin_runs_on_its_own_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     fake.install(monkeypatch)
-    response = CopilotEngine("gpt-5", cwd="/w", idle_timeout_s=5.0).complete(fake.request())
+    response = CopilotEngine("gpt-5", cwd="/w", stall_wait_s=5.0).complete(fake.request())
     assert [p.text for p in response.message.parts if isinstance(p, TextPart)] == ["Answer"]
 
 

@@ -305,6 +305,22 @@ def classify_session_error(data: Any, *, resets_at: str | None = None) -> Copilo
     )
 
 
+class CopilotRuntimeUnresponsive(TimeoutError):
+    """The stream went silent and the runtime itself stopped answering: a dead transport.
+
+    A silent stream alone is never this; the model may be thinking. Only a runtime that
+    no longer answers ``ping`` is (:meth:`.sessions.CopilotEntry._relay`).
+    """
+
+    def __init__(self, silent_s: float, reason: str) -> None:
+        self.silent_s = silent_s
+        self.reason = reason
+        super().__init__(
+            f"copilot runtime stopped answering: the stream was silent for {silent_s:.0f}s "
+            f"and the runtime did not answer a liveness ping ({reason})"
+        )
+
+
 def sdk_transport_errors() -> tuple[type[BaseException], ...]:
     """The SDK's JSON-RPC, process-exit and stop errors (empty without the extra)."""
     try:
@@ -339,6 +355,7 @@ __all__ = [
     "CopilotPlanLimitError",
     "CopilotPolicyDisabledError",
     "CopilotRuntimeMissingError",
+    "CopilotRuntimeUnresponsive",
     "CopilotSessionError",
     "classify_session_error",
     "contains_copilot_auth_required",
