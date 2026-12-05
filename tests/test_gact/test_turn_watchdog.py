@@ -34,12 +34,32 @@ class _FakeBus:
         return 0.0
 
 
+class TimeoutRunner:
+    """The runner's timeout token: trips the turn's event, then withdraws it."""
+
+    def __init__(self, token: threading.Event) -> None:
+        self.token = token
+        self.tripped: list[str] = []
+
+    def begin_timeout_stop(self, sid: str) -> bool:
+        self.tripped.append(sid)
+        self.token.set()
+        return True
+
+    def end_timeout_stop(self, sid: str) -> bool:
+        self.token.clear()
+        return True
+
+
 def _state(*, timeout_s: float, poll_s: float, sid: str = "sess-1") -> SimpleNamespace:
+    token = threading.Event()
     return SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(bus=_FakeBus())),
+        app=SimpleNamespace(
+            state=SimpleNamespace(bus=_FakeBus(), turn_runner=TimeoutRunner(token))
+        ),
         sid=sid,
         bus=_FakeBus(),
-        turn_cancel_event=threading.Event(),
+        turn_cancel_event=token,
         turn_progress_timeout_s=timeout_s,
         _watchdog_poll_s=poll_s,
     )
@@ -72,14 +92,22 @@ async def test_wall_clock_outside_a_commitment_still_hits_the_ceiling() -> None:
     remains a real runaway backstop."""
 
     state = _state(timeout_s=0.1, poll_s=0.02)
+    unwound_on_token: list[bool] = []
 
     async def _silent_stall() -> str:
-        await asyncio.sleep(1.0)
+        try:
+            await asyncio.sleep(1.0)
+        finally:
+            unwound_on_token.append(state.turn_cancel_event.is_set())
         return "SHOULD_NOT_REACH"
 
     with pytest.raises(_TurnTimedOut):
         await await_turn_work(state, _silent_stall())
-    assert state.turn_cancel_event.is_set()
+    # The work unwound on the turn's token; nobody stopped the turn, so the token
+    # is withdrawn and the turn settles as its typed timeout, not a person's Stop.
+    assert unwound_on_token == [True]
+    assert state.app.state.turn_runner.tripped == ["sess-1"]
+    assert not state.turn_cancel_event.is_set()
 
 
 @pytest.mark.asyncio

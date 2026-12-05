@@ -321,6 +321,26 @@ class CopilotRuntimeUnresponsive(TimeoutError):
         )
 
 
+class CopilotStreamSilent(TimeoutError):
+    """The model sent no output for the silence limit, though its runtime still answered.
+
+    A runtime's ``ping`` reply does not prove its model request is alive (OpenSEMBA
+    take ``sess_aeed13e8c50b``: 15 min of silence while every ping was answered).
+    Raised by :meth:`.sessions.CopilotEntry._relay` after
+    :func:`clio_agent.providers.stream_stall.stream_silence_limit_s`; the engine
+    maps it to a retryable provider timeout and burns the entry.
+    """
+
+    def __init__(self, silent_s: float, limit_s: float) -> None:
+        self.silent_s = silent_s
+        self.limit_s = limit_s
+        super().__init__(
+            f"copilot model stream silent: no model output for {silent_s:.0f}s "
+            f"(limit {limit_s:.0f}s, limits.lm_stream_silence_s) although the runtime "
+            "still answered its liveness ping"
+        )
+
+
 def sdk_transport_errors() -> tuple[type[BaseException], ...]:
     """The SDK's JSON-RPC, process-exit and stop errors (empty without the extra)."""
     try:
@@ -357,6 +377,7 @@ __all__ = [
     "CopilotRuntimeMissingError",
     "CopilotRuntimeUnresponsive",
     "CopilotSessionError",
+    "CopilotStreamSilent",
     "classify_session_error",
     "contains_copilot_auth_required",
     "contains_copilot_dependency_error",

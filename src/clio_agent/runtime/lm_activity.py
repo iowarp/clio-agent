@@ -620,6 +620,21 @@ def note_lm_activity_for(session_id: str) -> None:
             st["queued_last"] = time.monotonic()
 
 
+def note_lm_output_for(session_id: str) -> None:
+    """Refresh ``session_id``'s streaming liveness for output that is not a token.
+
+    A provider can stream model output CLIO does not relay as a delta (the bytes of
+    a long tool call still arriving). That is generation, so it refreshes ``last``
+    like a token. Only an already in-flight call is refreshed: nothing is created.
+    """
+    if not session_id:
+        return
+    with _LOCK:
+        st = _STATE.get(session_id)
+        if st is not None and st["inflight"] > 0:
+            st["last"] = time.monotonic()
+
+
 def note_lm_end() -> None:
     """Release the active session's in-flight count for one completed LM call.
 

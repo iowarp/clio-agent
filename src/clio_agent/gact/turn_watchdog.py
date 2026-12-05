@@ -142,15 +142,21 @@ async def _await_observed_work(
             if _commitment_wait_in_flight(state.sid):
                 last_progress = time.monotonic()
             if time.monotonic() - last_progress >= state.turn_progress_timeout_s:
-                state.turn_cancel_event.set()
+                # The worker unwinds on the turn's cooperative token, but nobody
+                # stopped it: the token is withdrawn once the work has retired, so
+                # the turn settles as its typed timeout failure and its outcome
+                # reaches the owner. A person's Stop meanwhile keeps the token.
+                runner = state.app.state.turn_runner
+                runner.begin_timeout_stop(state.sid)
                 task.cancel()
-                owner = getattr(state.app.state, "conversations", None)
-                if owner is not None:
-                    await owner.stopping(state.sid)
                 try:
                     await task
-                except BaseException:  # noqa: BLE001,S110 - swallow during abort
+                except asyncio.CancelledError:
+                    if not task.done():
+                        raise  # this wrapper was cancelled (a person's Stop): retire below
+                except BaseException:  # noqa: BLE001,S110 - the work's own unwind
                     pass
+                runner.end_timeout_stop(state.sid)
                 raise _TurnTimedOut(state.turn_progress_timeout_s) from None
     except asyncio.CancelledError:
         # If the work already finished, the cancellation targeted *us* (the

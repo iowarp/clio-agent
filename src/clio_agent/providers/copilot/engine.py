@@ -69,6 +69,7 @@ from clio_agent.providers.copilot.errors import (
     CopilotContextLimitError,
     CopilotError,
     CopilotHistoryTruncatedError,
+    CopilotStreamSilent,
     sdk_transport_errors,
 )
 from clio_agent.providers.copilot.native_tools import (
@@ -81,8 +82,10 @@ from clio_agent.providers.copilot.native_tools import (
 from clio_agent.providers.copilot.native_turn import NativeTurn
 from clio_agent.providers.copilot.sessions import (
     DEAD_ENTRY_MARKER,
+    MODEL_OUTPUT_EVENTS,
     SESSION_POOL,
     active_gact_session_id,
+    event_type,
     require_copilot_sdk,
 )
 from clio_agent.providers.stateful_common import stateful_reset_payload
@@ -91,7 +94,9 @@ from clio_agent.providers.stream_stall import (
     duration,
     stall_first_wait_s,
     stall_notice,
+    stream_silence_limit_s,
 )
+from clio_agent.runtime.lm_activity import note_lm_output_for
 
 __all__ = ["AsyncCopilotEngine", "CopilotEngine", "blob_attachments"]
 
@@ -177,6 +182,7 @@ class AsyncCopilotEngine:
                             on_construct=SESSION_POOL.bump_construct,
                             tools=tools,
                             answers=cont.answers if cont else None,
+                            silence_limit_s=stream_silence_limit_s(),
                         )
                     ) as events:
                         async for event in events:
@@ -184,6 +190,10 @@ class AsyncCopilotEngine:
                                 _show_silence(event, self.model, self.reasoning_effort)
                                 continue
                             received = True
+                            if event_type(event) in MODEL_OUTPUT_EVENTS:
+                                # Output CLIO relays as no delta (a long tool call's
+                                # bytes) still shows the turn guard the call is alive.
+                                note_lm_output_for(gact_session)
                             for out in turn.handle(event):
                                 yield out
                     break
@@ -235,6 +245,10 @@ class AsyncCopilotEngine:
         except CopilotError:
             _reset(entry, send)
             raise
+        except CopilotStreamSilent as exc:
+            _reset(entry, send)
+            _show_silence_failed(exc, self.model, self.reasoning_effort)
+            raise LMTimeoutError(f"{exc} (model={self.model})") from exc
         except TimeoutError as exc:
             _reset(entry, send)
             raise LMTimeoutError(f"{exc} (model={self.model})") from exc
@@ -282,6 +296,21 @@ def _show_silence(silence: StreamSilence, model: str, effort: str | None) -> Non
         model=model,
         reasoning_effort=effort or "",
         action="wait",
+    )
+
+
+def _show_silence_failed(exc: CopilotStreamSilent, model: str, effort: str | None) -> None:
+    """Tell the person a silent model call was ended as a retryable failure."""
+    thinking = f" at reasoning effort {effort}" if effort else ""
+    stall_notice(
+        "copilot",
+        f"GitHub Copilot ({model}{thinking}) sent no output for {duration(exc.silent_s)}, "
+        f"though its runtime still answered. The call was ended and can be retried.",
+        silent_s=round(exc.silent_s, 1),
+        limit_s=exc.limit_s,
+        model=model,
+        reasoning_effort=effort or "",
+        action="fail",
     )
 
 

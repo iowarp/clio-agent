@@ -90,6 +90,8 @@ class _TurnResources:
     worker_exit: asyncio.Task[None] | None = None
     before_release: Callable[[bool], Awaitable[None]] | None = None
     failed: bool = False  # the segment raised: release the provider connection
+    # The no-progress guard tripped ``stop`` to unwind its own worker; a real Stop clears it.
+    timeout_stop: bool = False
     active: bool = False  # marked in providers.turn_activity
     # The pump holds the slot while it checks for pending input; nothing runs yet.
     probing: bool = False
@@ -460,8 +462,40 @@ class TurnRunner:
                 return
         callback()
 
+    def begin_timeout_stop(self, sid: str) -> bool:
+        """Trip the cooperative token for the turn's own no-progress timeout.
+
+        The worker, its tools and the provider stream unwind on the same token a
+        Stop uses, but the segment is not stopped by anyone: once the worker has
+        retired, :meth:`end_timeout_stop` withdraws the token so the turn settles
+        as its typed timeout failure. Returns False when a real stop already holds it.
+        """
+        with self._lock:
+            resources = self._turns.get(sid)
+            if resources is None or resources.stop.is_set():
+                return False
+            resources.timeout_stop = True
+            resources.stop.set()
+            return True
+
+    def end_timeout_stop(self, sid: str) -> bool:
+        """Withdraw the timeout's token after its worker retired, unless a real stop came.
+
+        The provider connection of a timed-out call is released like a failed one.
+        Returns True when the segment now settles as a timeout, not a stop.
+        """
+        with self._lock:
+            resources = self._turns.get(sid)
+            if resources is None or not resources.timeout_stop:
+                return False
+            resources.timeout_stop = False
+            resources.failed = True
+            resources.stop.clear()
+            return True
+
     def _request_stop(self, resources: _TurnResources) -> None:
         """Signal the same cooperative stop for a selected turn or shutdown."""
+        resources.timeout_stop = False  # a real stop owns the token from here on
         resources.stop.set()
         if self._loop is not None and resources.task is not None and not resources.task.done():
             self._loop.call_soon_threadsafe(resources.task.cancel)

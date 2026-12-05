@@ -342,9 +342,17 @@ limits.lm_request_queue_s: 120.0
 # CLIO_LM_STALL_WAIT_S  (float)  <- src/clio_agent/providers/stream_stall.py
 # Seconds a Claude Code or GitHub Copilot reply may go silent before it
 # counts as a stall (each later wait doubles, up to 5 min); the person sees
-# the stall and can stop the turn, nothing fails on silence. A Copilot
-# runtime that does not answer a ping then fails typed.
+# the stall and can stop the turn. A Copilot runtime that does not answer a
+# ping then fails typed, and a Copilot model silent past
+# limits.lm_stream_silence_s fails as a retryable timeout.
 limits.lm_stall_wait_s: 30.0
+
+# CLIO_LM_STREAM_SILENCE_S  (float)  <- src/clio_agent/providers/stream_stall.py
+# Seconds a GitHub Copilot model may send no output, though its runtime
+# still answers, before the call fails as a retryable provider timeout. Only
+# silence counts: a call that keeps streaming output is never cut off. Keep
+# it below limits.turn_timeout_s so the call fails before the whole turn.
+limits.lm_stream_silence_s: 300.0
 
 # CLIO_LM_TRANSIENT_RETRIES  (float)  <- src/clio_agent/lm/policy.py
 # Bounded retry count for a transient (non-parse) provider failure before
