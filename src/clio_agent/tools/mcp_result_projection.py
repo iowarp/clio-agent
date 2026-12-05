@@ -187,6 +187,18 @@ def _json_pages(text: str) -> str | None:
         return None
 
 
+def save_tool_output(text: str) -> Path:
+    """Save ``text`` whole to the current session's tool-output folder; return the file.
+
+    For a tool that sizes its own result and puts what does not fit in a file it names
+    (the same folder, kept and removed with the session, as an oversize result).
+
+    Raises:
+        OSError: The file could not be written.
+    """
+    return _spill(text)
+
+
 def _spill(text: str, *, root: str | Path | None = None, session_id: str | None = None) -> Path:
     """Write ``text`` to the session's tool-output folder; return the file.
 
