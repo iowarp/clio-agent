@@ -81,7 +81,7 @@ def _read(result: Any) -> str:
     """A finished step as a reader gets it inside text: its whole public response
     (the answer may be only a late addendum) and its ``workflow_state``."""
 
-    text = _text(getattr(result, "response_text", getattr(result, "answer", result)))
+    text = _text(getattr(result, "response_text", None) or getattr(result, "answer", result))
     state = _state(result)
     if not state:
         return text

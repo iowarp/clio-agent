@@ -277,6 +277,8 @@ def test_a_reference_in_text_reads_the_whole_response_and_its_state() -> None:
     assert module._substitute("$a", "", {"a": result}) == "addendum"
     plain = CallResult({"answer": "only", "response_parts": [{"type": "text", "text": "only"}]})
     assert module._substitute("see $a", "", {"a": plain}) == "see only"
+    no_text = CallResult({"answer": "kept", "response_parts": [{"type": "image"}]})
+    assert module._substitute("see $a", "", {"a": no_text}) == "see kept"
 
 
 def test_a_forked_reference_reads_the_family_in_each_form() -> None:
