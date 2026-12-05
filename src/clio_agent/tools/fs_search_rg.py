@@ -18,13 +18,17 @@ has in the model's context window (:mod:`clio_agent.tools.result_room`); when ma
 remain, its header names the offset to continue from, so no match is dropped unseen.
 
 A path ripgrep cannot read (a locked file, a socket, a folder without access) does not
-cost the rest: the result keeps what it found and quotes ripgrep's messages verbatim
-(``rg_messages`` in the structured value). Only a search with nothing to show fails.
+cost the rest: the result keeps what it found and quotes ripgrep's messages verbatim,
+every one in the structured value (``rg_messages``) and in the text as many as fit the
+room the results leave; when some do not, all are saved to the session's tool-output
+folder and the text names the file and the line to read on from (``rg_messages_file``).
+Only a search with nothing to show fails.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 import time
 from collections.abc import Sequence
@@ -36,12 +40,15 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 
 from clio_agent import conf
+from clio_agent.runtime import trace
 from clio_agent.runtime.cancellation import cancellation_requested
 from clio_agent.runtime.ripgrep import RipgrepMissing, ripgrep_executable
 from clio_agent.tools.file_policy import FileAccessPolicy, validate_non_empty_string
 from clio_agent.tools.result_room import ResultRoom, result_room
 
 __all__ = ["SearchMode", "glob_files", "search_files"]
+
+logger = logging.getLogger(__name__)
 
 SearchMode = Literal["files", "content", "count"]
 
@@ -159,26 +166,54 @@ def _only_paths(messages: list[str], searched: Path) -> bool:
     return bool(messages) and all(line.startswith(prefixes) for line in messages)
 
 
-#: ripgrep's own messages quoted in a result's text; its structured value keeps more.
-_MESSAGES_SHOWN = 20
-_MESSAGES_KEPT = 100
+#: Characters kept for the messages' header and the line naming the file with the rest.
+_NOTE_RESERVE = 600
+#: Traced: ripgrep's messages did not all fit the result; all of them were saved to a file.
+RG_MESSAGES_SAVED = "rg_messages_saved"
+#: Traced: saving them failed, so the result carries them all inline (and its own spill).
+RG_MESSAGES_UNSAVED = "rg_messages_unsaved"
 
 
-def _messages_note(messages: list[str]) -> list[str]:
-    """ripgrep's messages, verbatim, for the model: the paths it could not read and why."""
+def _messages_note(messages: list[str], room_chars: int) -> tuple[list[str], dict[str, Any]]:
+    """ripgrep's messages, verbatim, in ``room_chars`` of the model's text, and the
+    structured fields, which keep every one.
+
+    None is dropped: when they do not all fit, all of them are saved to the session's
+    tool-output folder (where an oversize result goes) and the note names the file and
+    the line to read on from.
+    """
     if not messages:
-        return []
-    shown = messages[:_MESSAGES_SHOWN]
-    note = ["ripgrep reported (the results cover what it could read):", *shown]
-    if len(messages) > len(shown):
-        note.append(f"(+{len(messages) - len(shown):,} more ripgrep messages)")
-    return note
+        return [], {}
+    total = len(messages)
+    fields: dict[str, Any] = {"rg_messages": messages, "rg_messages_total": total}
+    noun = "message" if total == 1 else "messages"
+    header = f"ripgrep reported {total:,} {noun} (the results cover what it could read):"
+    left = room_chars - len(header) - 1
+    if sum(len(m) + 1 for m in messages) <= left:
+        return [header, *messages], fields
+    shown, used = 0, 0
+    for message in messages:
+        if used + len(message) + 1 > left - _NOTE_RESERVE:
+            break
+        shown, used = shown + 1, used + len(message) + 1
+    from clio_agent.tools.mcp_result_projection import save_tool_output  # noqa: PLC0415
+
+    try:
+        path = save_tool_output("\n".join(messages) + "\n")
+    except OSError as exc:
+        logger.warning("%s total=%d error=%r", RG_MESSAGES_UNSAVED, total, exc)
+        trace.event("TOOLS", "%s total=%d error=%r", RG_MESSAGES_UNSAVED, total, exc)
+        return [header, *messages], fields
+    trace.event("TOOLS", "%s total=%d shown=%d path=%s", RG_MESSAGES_SAVED, total, shown, path)
+    fields["rg_messages_file"] = str(path)
+    rest = (
+        f"(+{total - shown:,} more; all {total:,} are in {path}: read on from line {shown + 1:,})"
+    )
+    return [header, *messages[:shown], rest], fields
 
 
-def _messages_fields(messages: list[str]) -> dict[str, Any]:
-    if not messages:
-        return {}
-    return {"rg_messages": messages[:_MESSAGES_KEPT], "rg_messages_total": len(messages)}
+def _chars(lines: Sequence[str]) -> int:
+    return sum(len(line) + 1 for line in lines)
 
 
 def _result(text: str, structured: dict[str, Any]) -> ToolResult:
@@ -235,15 +270,15 @@ def search_files(
                 text += f". {SKIPPED_NOTE}"
             if timed_out:
                 text += " (search stopped at its time limit; counts are partial)"
-            text = "\n".join([text, *_messages_note(messages)])
+            note, kept = _messages_note(messages, result_room().chars - len(text) - 1)
             return _result(
-                text,
+                "\n".join([text, *note]),
                 {
                     **head,
                     "total_matches": total,
                     "total_files": len(counts),
                     "truncated": timed_out,
-                    **_messages_fields(messages),
+                    **kept,
                 },
             )
         counts.sort(key=lambda item: _mtime(item[0]), reverse=True)
@@ -258,10 +293,11 @@ def search_files(
         lines += [f"{_shown(name, cwd)}  ({count})" for name, count in shown]
         if truncated:
             lines.append(_more(len(counts) - following, "files", timed_out, following))
-        lines += _messages_note(messages)
+        note, kept = _messages_note(messages, result_room().chars - _chars(lines))
+        lines += note
         files = [{"path": name, "matches": count} for name, count in shown]
         structured = {**head, "files": files, "total_files": len(counts), "truncated": truncated}
-        structured |= _messages_fields(messages)
+        structured |= kept
         return _result("\n".join(lines), {**structured, **_next(truncated, following)})
     context = max(0, min(int(context_lines), 50))
     rows, timed_out, messages = _run(
@@ -321,7 +357,7 @@ def _content_result(
     messages: list[str] | None = None,
 ) -> ToolResult:
     room = result_room()
-    note = _messages_note(messages or [])
+    messages = messages or []
     searched = Path(head["path"])
     base = searched if searched.is_dir() else searched.parent
     found: list[tuple[dict[str, Any], list[str]]] = []
@@ -353,13 +389,15 @@ def _content_result(
             found.append((match, rendered))
         pending_context = []
     shown, used = 0, 0
-    budget = room.chars - _HEADER_RESERVE - sum(len(line) + 1 for line in note)
+    budget = room.chars - _HEADER_RESERVE - (_NOTE_RESERVE if messages else 0)
     for _, rendered in found:
         size = sum(len(r) + 1 for r in rendered)
         if shown and used + size > budget:
             break
         shown, used = shown + 1, used + size
     by_room = shown < len(found)
+    # ripgrep's messages fill the room the matches leave; the rest go to a file.
+    note, kept = _messages_note(messages, room.chars - _HEADER_RESERVE - used)
     text = _content_text(found, shown, head, total, offset, timed_out, room, by_room, note)
     # The model's tokenizer can count more than four characters a token: keep what fits.
     while shown > 1 and not room.fits(text):
@@ -369,7 +407,7 @@ def _content_result(
     matches = [match for match, _ in found[:shown]]
     truncated = timed_out or total > offset + shown
     structured = {**head, "matches": matches, "total_matches": total, "truncated": truncated}
-    structured |= _messages_fields(messages or [])
+    structured |= kept
     return _result(text, {**structured, **_next(total > offset + shown, offset + shown)})
 
 
@@ -420,13 +458,14 @@ def glob_files(pattern: str, path: str, limit: int = 200) -> ToolResult:
         lines = [f"0 files match {pattern} under {root}. {SKIPPED_NOTE}"]
     if truncated:
         lines.append(_more(len(found) - len(shown), "files", timed_out))
-    lines += _messages_note(messages)
+    note, kept = _messages_note(messages, result_room().chars - _chars(lines))
+    lines += note
     structured = {
         "path": str(root),
         "pattern": pattern,
         "files": shown,
         "total_files": len(found),
         "truncated": truncated,
-        **_messages_fields(messages),
+        **kept,
     }
     return _result("\n".join(lines), structured)
