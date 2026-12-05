@@ -25,6 +25,13 @@ from clio_agent.gact.a2ui import (
     A2UITranscriptFrozenError,
     A2UIValidationError,
 )
+from clio_agent.gact.a2ui_catalogs.component_refs import (
+    ITEMS,
+    ReferenceSlots,
+    catalog_reference_slots,
+    format_slot,
+    referenced_ids,
+)
 from clio_agent.gact.a2ui_catalogs.validation import A2UIMcpAppArgumentsError
 from clio_agent.gact.a2ui_component_fold import upsert_components_by_id
 from clio_agent.gact.a2ui_producer import _emit
@@ -103,8 +110,38 @@ def merged_surface_components(
     return upsert_components_by_id(current_surface_components(existing), new_components)
 
 
-def component_tree_error(components: list[dict[str, Any]]) -> str | None:
-    """Explain missing or unattached components in a new surface's root tree."""
+def surface_reference_slots(app: Any, session_id: str, catalog_id: str) -> "ReferenceSlots | None":
+    """The reference slots of ``catalog_id`` as this session resolves it, or ``None``.
+
+    ``None`` means the catalog is not resolvable here; the batch's own catalog
+    check then refuses it with its typed reason.
+    """
+
+    from clio_agent.gact.a2ui_catalogs.activation import (  # noqa: PLC0415
+        session_catalog_resolver,
+    )
+
+    entry = session_catalog_resolver(app, session_id).get(catalog_id) if catalog_id else None
+    return None if entry is None else catalog_reference_slots(entry)
+
+
+def _attachment_ways(slots: "ReferenceSlots") -> str:
+    owners: dict[str, list[str]] = {}
+    for name, paths in slots.items():
+        for path in paths:
+            if path and path[-1] == ITEMS:
+                path = path[:-1]
+            owners.setdefault(format_slot(path), []).append(name)
+    return "; ".join(f"{slot} ({', '.join(names)})" for slot, names in owners.items())
+
+
+def component_tree_error(components: list[dict[str, Any]], slots: "ReferenceSlots") -> str | None:
+    """Explain missing or unattached components in a new surface's root tree.
+
+    ``slots`` are the catalog's component-reference properties per component
+    type (:func:`~clio_agent.gact.a2ui_catalogs.component_refs.catalog_reference_slots`),
+    so the walk follows every reference a catalog declares, for every type.
+    """
 
     by_id = {str(component.get("id")): component for component in components}
     seen: set[str] = set()
@@ -117,30 +154,15 @@ def component_tree_error(components: list[dict[str, Any]]) -> str | None:
         if component is None:
             return f'component id="{component_id}" is referenced but not defined'
         seen.add(component_id)
-        child = component.get("child")
-        if isinstance(child, str):
-            pending.append(child)
-        if component.get("component") == "Modal":
-            for slot in ("trigger", "content"):
-                reference = component.get(slot)
-                if isinstance(reference, str):
-                    pending.append(reference)
-        children = component.get("children")
-        if isinstance(children, list):
-            pending.extend(value for value in children if isinstance(value, str))
-        tabs = component.get("tabs")
-        if isinstance(tabs, list):
-            pending.extend(
-                tab["child"]
-                for tab in tabs
-                if isinstance(tab, dict) and isinstance(tab.get("child"), str)
-            )
+        own_slots = slots.get(str(component.get("component") or ""), ())
+        pending.extend(referenced_ids(component, own_slots))
     unattached = [component_id for component_id in by_id if component_id not in seen]
     if unattached:
         return (
             f'Components {", ".join(unattached)} are not reachable from id="root" '
-            "and will not render. Put their ids in a root Row, Column, Grid, "
-            "Frame, Tabs, or Carousel layout."
+            "and will not render. Reference each id from a component under root "
+            "through one of its component properties: "
+            f"{_attachment_ways(slots)}."
         )
     return None
 
