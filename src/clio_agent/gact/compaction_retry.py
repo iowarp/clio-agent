@@ -10,7 +10,9 @@ carried back inside its window.
 (:func:`transient_errors`: a timeout, a dropped or cut connection, a server error or
 rate limit), keeping every checkpoint already written. Between attempts it waits the
 stall ladder (:func:`clio_agent.providers.stream_stall.stall_waits`), shows each retry
-to the person (``compaction_retry``) and traces it (:data:`STAGE_RETRY`). There is no
+to the person (``compaction_retry``) and traces it (:data:`STAGE_RETRY`, and
+``request.retry`` on the semantic trace, :mod:`clio_agent.gact.compaction_progress`,
+with each attempt's part and number on its other progress events). There is no
 attempt cap: the wait ends when the person stops the turn (the turn's own
 cancellation). Every other error (a refusal, bad credentials, an invalid request)
 propagates at once, typed.
@@ -106,11 +108,14 @@ def until_sent(send: Callable[[], T], *, part: str) -> T:
         send: Sends one summary request.
         part: Which request, for the person and the trace (``"part 2"``, ``"whole"``).
     """
+    from clio_agent.gact.compaction_progress import progress, sending  # noqa: PLC0415
+
     waits = stall_waits(stall_first_wait_s())
     attempt = 1
     while True:
         try:
-            return send()
+            with sending(part, attempt):
+                return send()
         except transient_errors() as exc:
             wait_s = next(waits)
             fields = {"part": part, "attempt": attempt, "wait_s": wait_s}
@@ -119,6 +124,7 @@ def until_sent(send: Callable[[], T], *, part: str) -> T:
                 "COMPACT", "%s %s", STAGE_RETRY, " ".join(f"{k}={v}" for k, v in fields.items())
             )
             stream_audit(STAGE_RETRY, **fields)
+            progress("request.retry", **fields)
             _notice(part, attempt, wait_s, exc)
             _wait(wait_s)
             attempt += 1

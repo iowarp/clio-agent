@@ -212,8 +212,11 @@ def _stage_messages(
 
 
 def _report(stage: str, /, **fields: Any) -> None:
+    from clio_agent.gact.compaction_progress import progress  # noqa: PLC0415
+
     trace.event("COMPACT", "%s %s", stage, " ".join(f"{k}={v}" for k, v in fields.items()))
     stream_audit(stage, **fields)
+    progress(stage, **fields)
 
 
 def _room(window: int, rate: float) -> int:

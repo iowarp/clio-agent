@@ -63,8 +63,11 @@ def _record(lm: Any, *, applied: bool, level: str, replaced: str, reason: str = 
     fields = {"applied": applied, "level": level, "replaced_level": replaced, "model": model}
     if reason:
         fields["reason"] = reason
+    from clio_agent.gact.compaction_progress import progress  # noqa: PLC0415
+
     trace.event("COMPACT", "%s %s", SUMMARY_EFFORT, " ".join(f"{k}={v}" for k, v in fields.items()))
     stream_audit(SUMMARY_EFFORT, **fields)
+    progress(SUMMARY_EFFORT, **fields)
 
 
 def _decline(config: Any, wanted: str) -> str:
