@@ -140,4 +140,5 @@ The plan is done when its checklist is: each item checked against its evidence, 
 ask the person about a real blocker with `ask_user`, or link the running work it waits on
 with `plan_update(waiting_on=[...])`. A plan is `abandoned` only when the work changes
 course from it (a finding changes the question, or the person redirects it), with what
-was reached and why the plan no longer holds.
+was reached and why the plan no longer holds. Abandoning a plan does not end the
+request: while the person's request still stands, plan the new course and hand it back.
