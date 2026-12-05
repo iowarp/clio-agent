@@ -57,19 +57,34 @@ def _started(arc: ARCMemory, sid: str, call_id: str, **links: str) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["Session", "Subagent"])
 async def test_recovery_writes_the_cut_off_call_back_with_an_unknown_outcome(
-    arc: ARCMemory, tmp_path: Path
+    arc: ARCMemory, tmp_path: Path, kind: str
 ) -> None:
     """Only the model's own call, in this scope, missing from it, is restored.
 
-    SABOTAGE: drop the ``_restore_lost_calls`` call in ``conversation_recovery.recover``
-    and ``model_lost`` is not in the scope; drop the ``context_scope`` check and
+    A subagent is stopped, not continued, and still gets its calls back for the message
+    that next wakes it.
+
+    SABOTAGE: drop the ``_restore_cut_off_turn`` call in ``conversation_recovery.recover``
+    or in ``_stop_interrupted_subagent`` and ``model_lost`` is not in the scope; drop the ``context_scope`` check and
     ``model_other`` is written into the wrong agent's context; drop the ``present``
     check and ``model_kept`` is written a second time; read only the live segments and
     ``model_compacted``, which compaction summarized, is written back as unknown.
     """
     app, owner, root = await create_environment(arc, tmp_path)
     history, sid = owner.history, root.owner.session_id
+    assignment = root
+    if kind == "Subagent":
+        handle = "task_child"
+        assignment = root.model_copy(
+            update={
+                "handle": handle,
+                "kind": kind,
+                "invocation_id": "spawn-child",
+                "owner": root.owner.model_copy(update={"assignment_id": handle}),
+            }
+        )
 
     def interrupted() -> None:
         arc.append_segment(sid, "main", "user", {"text": "Write the marker once"}, turn_id=_TURN)
@@ -115,7 +130,7 @@ async def test_recovery_writes_the_cut_off_call_back_with_an_unknown_outcome(
             RecipientInput(
                 id="input-cut",
                 session_id=sid,
-                assignment_id=root.handle,
+                assignment_id=assignment.handle,
                 iteration_id=f"{_TURN}:span:0",
                 turn_id=_TURN,
                 boundary=boundary,
@@ -125,7 +140,7 @@ async def test_recovery_writes_the_cut_off_call_back_with_an_unknown_outcome(
             )
         )
         history.record_snapshot(
-            root.model_copy(update={"activity": "busy", "details": details}),
+            assignment.model_copy(update={"activity": "busy", "details": details}),
             observation_id="interrupted-model-segment",
         )
 
@@ -136,6 +151,9 @@ async def test_recovery_writes_the_cut_off_call_back_with_an_unknown_outcome(
     owner._restoring = True
     try:
         await owner.restore()
+        restored_task = await history.io.run(history.task_snapshot, assignment.handle)
+        assert restored_task is not None
+        assert restored_task.activity == ("stopped" if kind == "Subagent" else "recovering")
         live = arc.context_view(sid, "main").segments
         calls = [s.content["id"] for s in live if s.kind == "tool_call"]
         assert calls == ["model_kept", "model_lost"]

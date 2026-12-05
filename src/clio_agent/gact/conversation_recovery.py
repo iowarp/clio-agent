@@ -11,7 +11,9 @@ from uuid import uuid4
 
 from clio_agent.arc.task_types import (
     AssignmentDetails,
+    ContextBoundary,
     MailItem,
+    RecipientInput,
     TaskProgress,
     TaskSnapshot,
 )
@@ -369,22 +371,8 @@ async def _restore_assignment(self: Conversations, handle: str) -> None:
         if task is None:
             raise ValueError("Recovery assignment is unavailable")
         with self.history.serialized():
-            details = (
-                AssignmentDetails.model_validate(self.history.read_content(task.details))
-                if task.details is not None
-                else AssignmentDetails()
-            )
-            from clio_agent.gact.context import scope_epoch
-
-            committed = self.history.latest_input(task.handle, epoch=details.context_epoch)
-            boundary = committed.boundary if committed is not None else details.context
-            if boundary is not None and scope_epoch(boundary.scope) != details.context_epoch:
-                boundary = None
-            # A call left without a result is given one when the next forward folds the
-            # scope (agents.context_repair), whatever state the assignment settled in.
-            # A call cut off before its step was recorded is not in the scope at all.
-            if boundary is not None and committed is not None:
-                _restore_lost_calls(self, task, boundary.scope, committed.turn_id)
+            details = _details(self, task)
+            committed, boundary = _restore_cut_off_turn(self, task, details)
             detail_ref = self.history.write_content(
                 task.owner.session_id,
                 details.model_copy(update={"context": boundary}).model_dump(mode="json"),
@@ -472,6 +460,7 @@ def _stop_interrupted_subagent(self: Conversations, handle: str) -> None:
             }
         )
         self.history.record_snapshot(observed, observation_id=uuid4().hex)
+        _restore_cut_off_turn(self, current, _details(self, current))
         notice = self.history.write_content(
             sid,
             {
@@ -483,6 +472,34 @@ def _stop_interrupted_subagent(self: Conversations, handle: str) -> None:
             },
         )
         publish_task_notice(self.history, observed, episode=episode, attention_content=notice)
+
+
+def _details(self: Conversations, task: TaskSnapshot) -> AssignmentDetails:
+    return (
+        AssignmentDetails.model_validate(self.history.read_content(task.details))
+        if task.details is not None
+        else AssignmentDetails()
+    )
+
+
+def _restore_cut_off_turn(
+    self: Conversations, task: TaskSnapshot, details: AssignmentDetails
+) -> tuple[RecipientInput | None, ContextBoundary | None]:
+    """The assignment's confirmed input and context boundary, with the calls its cut-off
+    turn lost written back into that scope. A stopped subagent gets them too, so the
+    message that next wakes it reads them."""
+    from clio_agent.gact.context import scope_epoch
+
+    committed = self.history.latest_input(task.handle, epoch=details.context_epoch)
+    boundary = committed.boundary if committed is not None else details.context
+    if boundary is not None and scope_epoch(boundary.scope) != details.context_epoch:
+        boundary = None
+    # A call left without a result is given one when the next forward folds the
+    # scope (agents.context_repair), whatever state the assignment settled in.
+    # A call cut off before its step was recorded is not in the scope at all.
+    if boundary is not None and committed is not None:
+        _restore_lost_calls(self, task, boundary.scope, committed.turn_id)
+    return committed, boundary
 
 
 def _restore_lost_calls(self: Conversations, task: TaskSnapshot, scope: str, turn_id: str) -> None:
