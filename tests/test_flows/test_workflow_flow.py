@@ -42,12 +42,13 @@ def test_workflow_steps_run_after_their_dependencies(flow_app: TestClient) -> No
     children = [flow_app.app.state.sessions.get(task.owner.session_id) for task in tasks]
     assert {child.title for child in children} == {"survey", "left", "right", "merge"}
     assert all(child.metadata["subagent_name"] == child.title for child in children)
-    merge = next(t for t in tasks if '"left"' in t.description and '"right"' in t.description)
-    # The merge step waited on both branches and received both answers; each
-    # branch received its instructions and the survey's answer.
-    assert '"inputs"' in merge.description
-    left = next(t for t in tasks if "left branch" in t.description)
-    assert '"survey"' in left.description
+    merge = next(t for t in tasks if t.description.startswith("merge "))
+    # Each step received the answers its input names: the merge both branches',
+    # each branch the survey's.
+    assert "done: left branch of done: map the coast" in merge.description
+    assert "done: right branch of done: map the coast" in merge.description
+    left = next(t for t in tasks if t.description.startswith("left branch"))
+    assert left.description == "left branch of done: map the coast"
     events = [e["event"] for e in run["events"].values()]
     assert events.count("step_completed") == 4
     # Nothing bounded the workflow's growth, so it ran unbounded, as recorded.

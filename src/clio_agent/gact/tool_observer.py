@@ -80,7 +80,7 @@ _OBSERVER_CALL_IDS: ContextVar[str | None] = ContextVar("observer_call_id", defa
 _OBSERVER_CALL_T0: ContextVar[float | None] = ContextVar("observer_call_started", default=None)
 
 
-from clio_agent.gact.tool_call_nesting import live_call_metadata, nested_call_fields
+from clio_agent.gact import tool_call_nesting as nesting
 from clio_agent.gact.tool_event_identity import (
     _tool_call_event_key as _tool_call_event_key,
 )
@@ -573,7 +573,7 @@ def _make_tool_observer(app: "FastAPI"):
                 "telemetry_source": "live_observer",
                 **representation_fields,
                 **tool_title_fields,
-                **nested_call_fields(),
+                **nesting.started_call_fields(call_id),
             }
             _emit_semantic_event(
                 app,
@@ -615,7 +615,7 @@ def _make_tool_observer(app: "FastAPI"):
                     step_id=thought_step_id,
                     head=raw_step_thought[:120],
                 )
-            call_metadata = live_call_metadata(_iso_from_epoch(started_at), thought_step_id)
+            call_metadata = nesting.live_call_metadata(_iso_from_epoch(started_at), thought_step_id)
             # Per-tool STARTED metadata via the registry (tool_instrumentation.py)
             # -- never a hardcoded tool name in this generic path.
             metadata_resolver = tool_call_metadata_resolver(name)
@@ -709,7 +709,7 @@ def _make_tool_observer(app: "FastAPI"):
                 **({"error": completion_error} if completion_error else {}),
                 **({"result": _bounded_tool_call_result(result)} if result is not None else {}),
                 **cancellation_metadata,
-                **nested_call_fields(),  # a script's call nests under it from any first event
+                **nesting.nested_call_fields(),  # a script's call nests from any first event
             }
             # Append to the per-session ledger FIRST -- before the (potentially I/O-bound)
             # semantic emit + live parts -- so the turn handler's post-forward drain never

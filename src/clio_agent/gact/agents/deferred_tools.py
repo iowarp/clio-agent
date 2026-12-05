@@ -88,6 +88,10 @@ _NEVER_DEFER: Sequence[str] = (
     # time they exist); deferred, the model called memory_read blind (X2, path= for name=).
     "memory_search",
     "memory_read",
+    # Present only in a workflow editor's call, whose input names them; deferred, every
+    # editor spent its first step loading them and one then lost the task (2026-11-19).
+    "workflow_add_step",
+    "workflow_cancel_step",
 )
 #: Built-in tool groups named like servers (``fs_read_file``), for ``run_code``'s stubs.
 _BUILTIN_SERVERS = frozenset({"fs", "shell", "web", "literature"})
