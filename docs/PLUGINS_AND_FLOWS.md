@@ -721,8 +721,8 @@ from clio_agent.sdk import Step, Workflow
 
 workflow = Workflow(steps=[
     Step("survey", "evidence_researcher", input="$task"),
-    Step("relate", "data_analysis_expert", after=["survey"]),
-    Step("review", "independent_reviewer", after=["relate"]),
+    Step("relate", "data_analysis_expert", input="Relate $survey to batch 7", after=["survey"]),
+    Step("review", "independent_reviewer", input="Review $relate", after=["relate"]),
 ])
 await ctx.call("workflow", {"workflow": workflow.to_dict(), "task": task,
                             "editors": ["independent_reviewer"], "approve_edits": True})
@@ -730,13 +730,17 @@ await ctx.call("workflow", {"workflow": workflow.to_dict(), "task": task,
 
 Step ids are lowercase letters, digits, `-` and `_` (up to 64); `task` is
 reserved; dependencies must exist and form no cycle (`WorkflowError`). In an
-input, `"$task"` is the workflow's task and `"$<step>"` a finished step's
-`answer`: a whole-string reference keeps the value, a reference inside text
-becomes its text. A step with no input receives `{"task", "instructions"
-(its description), "inputs" (its dependencies' answers)}`, or just the task
-when it has neither a description nor dependencies. A tool step's `answer` is
-empty unless the tool returns a mapping with `answer`, so `$<tool step>` and
-`inputs` pass empty text for other tool results.
+input, `"$task"` is the workflow's task. A value that is only `"$<step>"` is
+that finished step's final `answer`, a value for a tool argument or a parser.
+Inside text, `$<step>` is the step's whole public response (`response_text`,
+which keeps earlier material when the answer is a late addendum) followed by
+`workflow_state: <json>` when it returned state. `"$<step>.workflow_state"`
+is the typed state, as JSON inside text. `after`
+only orders execution and passes no data: a step receives only what its input
+names. A step with no input receives `{"task", "instructions" (its
+description)}`, or just the task when it has no description. A tool step's
+`answer` is empty unless the tool returns a mapping with `answer`, so
+`$<tool step>` passes empty text for other tool results.
 
 Every step whose dependencies completed starts at once, with no barrier. A
 positive `max_concurrency` is how many of those steps may be in flight; `0`

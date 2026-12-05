@@ -7,7 +7,10 @@ Input (from ``run_workflow`` or ``ctx.call("workflow", {...})``)::
 
 A step whose target is a named editor runs with ``workflow_add_step`` and
 ``workflow_cancel_step``; its proposals are read from its own settled result, so a
-replay applies exactly the same edits. Growth is open unless the caller sets
+replay applies exactly the same edits. An editor sees the graph and each step's
+status, not the other steps' assignments. A repair also sees the failed step's own
+assignment, which is the work it is being asked to repair. A later step that names
+the failed step reads the repair's result. Growth is open unless the caller sets
 ``max_added_steps`` or ``max_edit_rounds``, or the person's settings cap them (the
 tighter wins; the bounds in force are recorded when the run starts); ``allowed_targets``
 limits what may be added. With ``approve_edits`` each proposal waits on a Question; a
@@ -17,8 +20,15 @@ edits, the stall returns to the caller.
 
 A running step may ``fork`` itself (``gact/agent_fork.py``): the fork runs beside it as
 ``<step>~<n>``, counts as an added step, and the step's wait covers it, so its
-dependents wait on both and ``$<step>`` reads every answer of the family, labelled. A
+dependents wait on both and ``$<step>`` reads the whole family, labelled. A
 failed fork is offered to the editors like a failed step.
+
+``after`` only decides when a step may start; it passes no data. A step receives another
+step's result only where its ``input`` names it. A whole-string ``$<step>`` is the final
+answer, a value. Inside text it is the step's whole public response and its
+``workflow_state``. ``$<step>.workflow_state`` is the typed state. A step with no
+``input`` receives the task and its ``description``. So a read that waits on a write
+gets nothing from the write.
 
 With ``isolate`` the run gets ``<workspace>/runs/<run-id>/`` and each step its own
 folder in it, which is the only place that step's session may write
@@ -46,6 +56,7 @@ from clio_agent.flows.outcomes import (
 from clio_agent.flows.values import CallResult
 from clio_agent.flows.workflow_fold import (
     STALL_STEP_TIMEOUT,
+    STALL_STEP_UNREACHABLE,
     STALL_TIMEOUT_REQUIRES_TASK,
     deadline_cancelled,
     fold_workflow_state,
@@ -56,27 +67,62 @@ _EDIT_TOOLS = ("workflow_add_step", "workflow_cancel_step")
 
 
 #: ``$task`` or ``$<step id>``; step ids are lowercase letters, digits, ``-`` and ``_``,
-#: so a full stop ends the reference ("Check: $draft." refers to ``draft``).
-_REFERENCE = re.compile(r"\$([A-Za-z0-9_][A-Za-z0-9_-]*)")
+#: so a full stop ends the reference ("Check: $draft." refers to ``draft``) unless it
+#: begins ``.workflow_state``.
+_REFERENCE = re.compile(r"\$([A-Za-z0-9_][A-Za-z0-9_-]*)(\.workflow_state\b)?")
+
+
+def _state(result: Any) -> dict[str, Any]:
+    state = getattr(result, "workflow_state", None)
+    return state if isinstance(state, dict) else {}
+
+
+def _read(result: Any) -> str:
+    """A finished step as a reader gets it inside text: its whole public response
+    (the answer may be only a late addendum) and its ``workflow_state``."""
+
+    text = _text(getattr(result, "response_text", None) or getattr(result, "answer", result))
+    state = _state(result)
+    if not state:
+        return text
+    return (
+        f"{text}\n\nworkflow_state: {_text(state)}" if text else f"workflow_state: {_text(state)}"
+    )
 
 
 def _substitute(value: Any, task: Any, results: dict[str, Any]) -> Any:
-    """Replace ``$task`` and ``$<step>`` references: a whole-string reference keeps the
-    value itself; a reference inside text becomes the text of that value."""
+    """Replace ``$task`` and ``$<step>`` references.
+
+    A whole-string ``$<step>`` is that step's final answer, a value a tool argument or a
+    parser can use. Inside text it is what a reader needs (:func:`_read`).
+    ``$<step>.workflow_state`` is the typed state, itself when whole and its JSON in text.
+    Waiting on a step does not insert it into an input that does not name it.
+    """
 
     if isinstance(value, str):
 
-        def resolve(name: str) -> Any:
+        def family(name: str) -> list[str]:
+            return [name, *_fork_labels(name, results)]
+
+        def resolve(name: str, *, field: bool, inline: bool) -> Any:
             if name == "task":
                 return task
-            result = results[name]
-            forks = _fork_labels(name, results)
-            if not forks:
-                return getattr(result, "answer", result)
-            # A forked step's reference reads the whole family, each answer labelled.
+            labels = family(name)
+            if field:
+                states = {label: _state(results[label]) for label in labels}
+                return states[name] if len(labels) == 1 else states
+            if len(labels) == 1:
+                result = results[name]
+                return _read(result) if inline else getattr(result, "answer", result)
+            # A forked step's reference reads the whole family, each one labelled.
             return "\n\n".join(
-                f"[{label}]\n{_text(getattr(results[label], 'answer', results[label]))}"
-                for label in (name, *forks)
+                f"[{label}]\n"
+                + (
+                    _read(results[label])
+                    if inline
+                    else _text(getattr(results[label], "answer", results[label]))
+                )
+                for label in labels
             )
 
         def known(name: str) -> bool:
@@ -93,11 +139,16 @@ def _substitute(value: Any, task: Any, results: dict[str, Any]) -> Any:
             name = named(match.group(1))
             if not known(name):
                 return match.group(0)
-            return _text(resolve(name)) + match.group(1)[len(name) :]
+            rest = match.group(1)[len(name) :]
+            field = bool(match.group(2)) and name != "task" and not rest
+            text = _text(resolve(name, field=field, inline=True))
+            return text + rest + ("" if field else match.group(2) or "")
 
         whole = _REFERENCE.fullmatch(value)
         if whole and known(whole.group(1)):
-            return resolve(whole.group(1))
+            field = bool(whole.group(2)) and whole.group(1) != "task"
+            if field or not whole.group(2):
+                return resolve(whole.group(1), field=field, inline=False)
         return _REFERENCE.sub(replace, value)
     if isinstance(value, dict):
         return {k: _substitute(v, task, results) for k, v in value.items()}
@@ -179,6 +230,8 @@ class _WorkflowRun:
         self.handles: dict[str, str] = {}
         self.invocations: dict[str, str] = {}
         self.awaiting: dict[str, dict[str, Any]] = {}
+        #: A repaired step's repair, which its dependents wait on instead.
+        self.stand_ins: dict[str, str] = {}
         #: A step's forks by label (``<step>~<n>``): the step it forked, handle, status.
         self.forks: dict[str, dict[str, Any]] = {}
 
@@ -207,6 +260,11 @@ class _WorkflowRun:
             for conflict in conflicts:
                 await self.ctx.record_event({"event": "workflow_state_conflict", **conflict})
 
+    def _stand_in(self, step_id: str) -> str:
+        while step_id in self.stand_ins:
+            step_id = self.stand_ins[step_id]
+        return step_id
+
     def _blocked(self) -> list[str]:
         """Pending steps that can never run: a dependency failed or was cancelled."""
 
@@ -217,36 +275,33 @@ class _WorkflowRun:
             and any(self.status.get(dep) in {"failed", "cancelled"} for dep in step.after)
         ]
 
+    def _results_for_input(self) -> dict[str, Any]:
+        """Results a later step can name. A repaired step's name reads its repair.
+
+        Dependents are moved onto the repair for scheduling. Their inputs still say
+        ``$<failed>``, which is the work they were written against. That name reads
+        the repair's result, or the reference would survive into the report.
+        """
+
+        visible = dict(self.results)
+        for failed in self.stand_ins:
+            repair = self._stand_in(failed)
+            if repair in self.results:
+                visible[failed] = self.results[repair]
+        return visible
+
     def _input(self, step: Step) -> Any:
-        """A step's input: its own, or the task plus its instructions and dependencies' results."""
+        """A step's input: its own with references filled in, or the task and its instructions.
+
+        ``after`` adds nothing here: a step receives another step's record only where
+        its input names ``$<step>``.
+        """
 
         if step.input is not None:
-            return _substitute(step.input, self.task, self.results)
-        if not step.after and not step.description:
+            return _substitute(step.input, self.task, self._results_for_input())
+        if not step.description:
             return self.task
-        payload: dict[str, Any] = {"task": self.task}
-        if step.description:
-            payload["instructions"] = step.description
-        if step.after:
-            payload["inputs"] = {
-                label: self._dependency(label)
-                for dep in step.after
-                for label in (dep, *_fork_labels(dep, self.results))
-            }
-        return payload
-
-    def _dependency(self, step_id: str) -> Any:
-        result = self.results.get(step_id)
-        answer = getattr(result, "answer", "")
-        response = getattr(result, "response_text", answer)
-        state = getattr(result, "workflow_state", {}) if result is not None else {}
-        if state or response != answer:
-            return {
-                "answer": answer,
-                **({"response_text": response} if response != answer else {}),
-                **({"workflow_state": state} if state else {}),
-            }
-        return answer
+        return {"task": self.task, "instructions": step.description}
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -262,6 +317,31 @@ class _WorkflowRun:
             "added": self.added,
             "rounds": self.rounds,
         }
+
+    def _for_editor(self) -> dict[str, Any]:
+        """The graph an editor may act on.
+
+        A step's ``input`` and ``description`` are that step's assignment. The live
+        view keeps them. An editor call does not: a repair that could read another
+        editor's assignment followed that assignment instead of repairing (3 of 6
+        runs). The failed step's own assignment is on the stall, not in this graph.
+        """
+
+        view = self.summary()
+        for row in view["steps"]:
+            row.pop("input", None)
+            row.pop("description", None)
+        return view
+
+    def _failed_assignment(self, step_id: str) -> Step | None:
+        step = self.steps.get(step_id)
+        if step is not None:
+            return step
+        parent = next(
+            (row.get("fork_of") for label, row in self.forks.items() if label == step_id),
+            None,
+        )
+        return self.steps.get(str(parent)) if parent else None
 
     def _rounds_spent(self) -> bool:
         return self.max_edit_rounds is not None and self.rounds >= self.max_edit_rounds
@@ -340,6 +420,13 @@ class _WorkflowRun:
                 observed={"error": self.errors.get(step_id), "workflow": self.summary()},
                 handle=self.handles.get(step_id, ""),
             )
+        if stranded := [n for n, s in self.status.items() if s == "pending"]:
+            raise FlowStall(
+                STALL_STEP_UNREACHABLE,
+                f"workflow step {stranded[0]!r} waits on steps that cannot complete",
+                step=stranded[0],
+                observed={"pending": stranded, "workflow": self.summary()},
+            )
         sinks = [
             step_id
             for step_id in self.steps
@@ -379,11 +466,12 @@ class _WorkflowRun:
         if step.target in self.editors:
             payload = {
                 "assignment": payload,
-                "workflow": self.summary(),
+                "workflow": self._for_editor(),
                 "editing": (
                     "You are an editor of this running workflow. Only a workflow_add_step or "
                     "workflow_cancel_step call changes it; a step you describe in your answer "
-                    "is not added."
+                    "is not added. A step you add receives another step's results only where "
+                    "its input names $<step>."
                     + (
                         f" At most {self.max_added_steps - self.added} more steps may be added."
                         if self.max_added_steps is not None
@@ -525,15 +613,20 @@ class _WorkflowRun:
         for editor in sorted(self.editors):
             if self._rounds_spent():
                 return
+            failed = self._failed_assignment(step_id)
             stall = {
                 "stall": self.errors.get(step_id, {}).get("stall") or "step_failed",
                 "step": step_id,
-                "target": target or self.steps[step_id].target,
+                "target": target or (failed.target if failed is not None else ""),
                 "error": outcome.to_dict(),
             }
+            if failed is not None and failed.input is not None:
+                stall["input"] = failed.input
+            if failed is not None and failed.description:
+                stall["description"] = failed.description
             payload = {
                 "stall": stall,
-                "workflow": self.summary(),
+                "workflow": self._for_editor(),
                 "editing": "Propose a repair step with workflow_add_step, or none if it cannot be repaired.",
             }
             call = self.ctx.call(editor, payload, key=f"repair:{step_id}:{editor}")
@@ -579,10 +672,11 @@ class _WorkflowRun:
     async def _add(self, args: dict[str, Any], origin: str, index: int, *, repairing: str) -> bool:
         step_id = str(args.get("step_id") or args.get("id") or "")
         target = str(args.get("target") or "")
-        after = [str(a) for a in args.get("after") or ()]
+        # A repaired step never completes, so waiting on it means waiting on its repair.
+        after = list(dict.fromkeys(self._stand_in(str(a)) for a in args.get("after") or ()))
         base = origin.removeprefix("repair:")
         # A step an editor adds exists only once that step has finished, so it follows
-        # that step (and reads its answer). A repair stands in for the failed step instead.
+        # that step. A repair stands in for the failed step instead.
         if not repairing and base in self.steps and base not in after:
             after.append(base)
         elif not after and base in self.steps:
@@ -659,6 +753,7 @@ class _WorkflowRun:
                         timeout_s=other.timeout_s,
                     )
             self.status[repairing] = "repaired"
+            self.stand_ins[repairing] = step_id
         # `approved` records that the person was asked and said yes, so a client can show it.
         await self.ctx.record_event({**event, "event": "step_added", "approved": self.approve})
         return True

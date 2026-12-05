@@ -98,8 +98,10 @@ parts. Provider thinking, tool payloads and other agents' prose are excluded.
 Parts survive assignment yield/resume. Tool and historical results without
 `response_parts` present their final answer. Passing a `CallResult` directly as
 a child's input uses `response_text`; returning it as a flow value retains its
-final-value contract. Workflows pass additional public response text in implicit
-dependency context while explicit `$step` references retain final values.
+final-value contract. In a workflow, `after` passes no data: a value that is only
+`$step` retains the final value, while `$step` inside text, which a reader
+consumes, is the complete response followed by the step's `workflow_state`.
+`$step.workflow_state` is the typed state.
 
 ```python
 # ai.iowarp.clio/flows/council.py
