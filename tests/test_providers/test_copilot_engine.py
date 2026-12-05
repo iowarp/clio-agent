@@ -369,13 +369,29 @@ async def test_a_silent_stream_on_a_dead_runtime_is_a_dspy_timeout(
 async def test_a_silent_stream_on_a_live_runtime_waits_for_the_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A model thinking in silence (no event for several stall waits) is never cut off."""
+    """A model thinking in silence (no event for several stall waits) is not cut off early."""
     sdk = fake.install(monkeypatch, script=[fake.HANG], wake_after_pings=3)
     response = await fake.drive(fake.request(), stall_wait_s=0.05)
     assert [p.text for p in response.message.parts if isinstance(p, TextPart)] == ["Answer"]
     assert sdk.pings == 3
     [client] = sdk.clients
     assert not client.stopped  # the runtime that kept answering is kept
+
+
+async def test_a_model_silent_past_its_limit_is_a_retryable_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A runtime that answers its pings does not keep a silent model call alive."""
+    from clio_agent.providers.copilot import engine as copilot_engine
+
+    monkeypatch.setattr(copilot_engine, "stream_silence_limit_s", lambda: 0.3)
+    sdk = fake.install(monkeypatch, script=[fake.HANG])
+    with pytest.raises(LMTimeoutError, match="model stream silent"):
+        await fake.drive(fake.request(), stall_wait_s=0.05)
+    assert sdk.pings >= 1
+    await asyncio.sleep(0.05)
+    [client] = sdk.clients
+    assert client.stopped  # the next call starts a fresh runtime
 
 
 async def test_a_dead_transport_is_a_server_error(monkeypatch: pytest.MonkeyPatch) -> None:

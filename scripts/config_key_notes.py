@@ -863,8 +863,15 @@ KEY_NOTES: dict[str, str] = {
     ),
     "limits.lm_stall_wait_s": (
         "Seconds a Claude Code or GitHub Copilot reply may go silent before it counts as a stall "
-        "(each later wait doubles, up to 5 min); the person sees the stall and can stop the turn, "
-        "nothing fails on silence. A Copilot runtime that does not answer a ping then fails typed."
+        "(each later wait doubles, up to 5 min); the person sees the stall and can stop the turn. "
+        "A Copilot runtime that does not answer a ping then fails typed, and a Copilot model "
+        "silent past limits.lm_stream_silence_s fails as a retryable timeout."
+    ),
+    "limits.lm_stream_silence_s": (
+        "Seconds a GitHub Copilot model may send no output, though its runtime still answers, "
+        "before the call fails as a retryable provider timeout. Only silence counts: a call that "
+        "keeps streaming output is never cut off. Keep it below limits.turn_timeout_s so the call "
+        "fails before the whole turn."
     ),
     "limits.mcp_content_block_max_bytes": (
         "Byte cap on one MCP content block's decoded binary payload (image/audio/resource) before "

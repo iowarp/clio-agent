@@ -229,6 +229,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_LM_SENT_PROMPT_SESSIONS` | `lm.sent_prompt_sessions` | int | `64` | `src/clio_agent/lm/sent_prompt.py` |
 | `CLIO_LM_STALL_WAIT_S` | `limits.lm_stall_wait_s` | float | `30.0` | `src/clio_agent/providers/stream_stall.py` |
 | `CLIO_LM_STOP_SEQUENCES` | `lm.stop_sequences` | str | _(unset)_ | `src/clio_agent/lm/request_builder.py` |
+| `CLIO_LM_STREAM_SILENCE_S` | `limits.lm_stream_silence_s` | float | `300.0` | `src/clio_agent/providers/stream_stall.py` |
 | `CLIO_LM_TEMPERATURE` | `lm.temperature` | float | _(unset)_ | `src/clio_agent/config.py` |
 | `CLIO_LM_THINKING_BUDGET` | `lm.thinking_budget` | int | _(unset)_ | `src/clio_agent/config.py` |
 | `CLIO_LM_THINKING_LEVEL` | `lm.thinking_level` | str | _(unset)_ | `src/clio_agent/config.py` |

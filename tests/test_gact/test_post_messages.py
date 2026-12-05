@@ -172,7 +172,7 @@ class WedgedClioAgent(FakeClioAgent):
     poll finds the work finished and correctly settles ``end_turn`` (a finished
     turn is not stuck). Under a starved event loop that poll can land after the
     sleep ends, which made the timeout assertion depend on scheduling. Blocking
-    until ``release`` is set proves that the watchdog requests stopping while
+    until ``release`` is set proves that the watchdog trips the turn's token while
     retirement still waits for the actual provider thread. ``returned`` fires
     once ``forward`` exits, before the timeout may settle.
     """
@@ -1278,9 +1278,10 @@ def test_post_message_preserves_mismatched_session_model_when_global_lm_active(
 def _run_wedged_turn_to_timeout(tmp_path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run one turn against a provider that never answers; return (assistant, session).
 
-    The explicit watchdog requests stopping. The slot and task remain active
-    until the held provider exits, then the timeout settles and discards its
-    late prediction. No terminal transcript is fabricated before retirement.
+    The watchdog trips the turn's cooperative token, but nobody stopped the turn:
+    its task never reads as stopping. The slot and task remain active until the
+    held provider exits, then the timeout settles and discards its late
+    prediction. No terminal transcript is fabricated before retirement.
     """
 
     from .conftest import settle_turn_slot
@@ -1308,19 +1309,19 @@ def _run_wedged_turn_to_timeout(tmp_path: Path) -> tuple[dict[str, Any], dict[st
             handle = accepted.json()["task_handle"]
             user_id = accepted.json()["message_id"]
             # Preserve complete_turn's existing 30s diagnostic budget across
-            # entry, stopping and settlement; the configured timeout stays 0.2s.
+            # entry, the timeout and settlement; the configured timeout stays 0.2s.
             deadline = time.monotonic() + 30.0
             assert agent.entered.wait(max(0.0, deadline - time.monotonic())), (
                 "turn never reached the provider"
             )
-            assert stopping.wait(max(0.0, deadline - time.monotonic())), (
-                "watchdog did not request stopping"
-            )
+            while not app.state.turn_runner.stop_requested(sid):
+                assert time.monotonic() < deadline, "watchdog did not trip the turn's token"
+                time.sleep(0.01)
             assert app.state.turn_runner.busy(sid)
-            assert app.state.turn_runner.stop_requested(sid)
             assert not agent.returned.is_set()
             held = app.state.task_history.task_snapshot(handle)
-            assert held is not None and held.activity == "stopping" and held.terminal_at is None
+            assert held is not None and held.terminal_at is None
+            assert held.activity != "stopping" and not stopping.is_set()
             pending = c.get(f"/v1/sessions/{sid}/messages").json()["messages"]
             assert not any(
                 row["role"] == "assistant"
