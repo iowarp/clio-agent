@@ -51,12 +51,15 @@ def _rg_messages(row: Mapping[str, Any]) -> list[dict[str, Any]]:
     messages = [str(m) for m in row.get("rg_messages") or []]
     if not messages:
         return []
-    total = int(row.get("rg_messages_total") or len(messages))
-    more = f"\n(+{total - len(messages):,} more)" if total > len(messages) else ""
-    text = "\n".join(messages) + more
     label = "Not searched: ripgrep could not read these"
     return [
-        {"id": "unreadable", "type": "text", "severity": "warning", "label": label, "text": text}
+        {
+            "id": "unreadable",
+            "type": "text",
+            "severity": "warning",
+            "label": label,
+            "text": "\n".join(messages),
+        }
     ]
 
 
