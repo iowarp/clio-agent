@@ -101,10 +101,6 @@ def build_create_a2ui_surface_tool() -> Any:
 
         existing = _common.existing_surface(app, session_id, surface_id)
         is_new = existing is None or existing.state == "deleted"
-        if is_new:
-            tree_error = _common.component_tree_error(components)
-            if tree_error is not None:
-                return refusal("a2ui_validation_failed", detail=tree_error)
         if not is_new:
             # Locked per surface: an existing surface's own catalog wins
             # regardless of what this call's catalog_id argument says.
@@ -123,6 +119,11 @@ def build_create_a2ui_surface_tool() -> Any:
             if not selection.ok:
                 return catalog_selection_refusal(selection, preferred=preferred)
             resolved_catalog_id = selection.catalog_id or ""
+            slots = _common.surface_reference_slots(app, session_id, resolved_catalog_id)
+            if slots is not None:
+                tree_error = _common.component_tree_error(components, slots)
+                if tree_error is not None:
+                    return refusal("a2ui_validation_failed", detail=tree_error)
 
         messages: list[dict[str, Any]] = []
         if is_new:

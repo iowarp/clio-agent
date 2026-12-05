@@ -1080,8 +1080,44 @@ def test_create_rejects_an_unattached_chart_instead_of_claiming_it_rendered(
     assert result["ok"] is False
     assert result["reason"] == "a2ui_validation_failed"
     assert "scatter" in result["detail"]
-    assert "root Row, Column, Grid" in result["detail"]
+    assert "content (Modal, clio.dialog.v1)" in result["detail"]
+    assert "tabs[].child (Tabs, clio.dialog.v1)" in result["detail"]
     assert app.state.a2ui_store.get(sid, "unattached") is None
+
+
+def test_create_follows_every_catalog_reference_slot_not_only_layouts(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """A clio.dialog.v1 attaches its body through trigger/content, which the
+    catalog types as component ids, so the root-tree check must follow them."""
+
+    app, sid = _session(tmp_path, monkeypatch)
+    _advertise_workspace_catalog(app, sid)
+    result = build_create_a2ui_surface_tool()(
+        surface_id="dialog",
+        components=[
+            {
+                "id": "root",
+                "component": "clio.dialog.v1",
+                "title": "Settings",
+                "open": {"path": "/open"},
+                "trigger": "open_button",
+                "content": "body",
+            },
+            {
+                "id": "open_button",
+                "component": "Button",
+                "child": "open_label",
+                "action": {"event": {"name": "open"}},
+            },
+            {"id": "open_label", "component": "Text", "text": "Open"},
+            {"id": "body", "component": "Text", "text": "Body"},
+        ],
+        data_model={"open": False},
+    )
+
+    assert result.get("ok") is not False, result
+    assert app.state.a2ui_store.get(sid, "dialog") is not None
 
 
 def test_create_accepts_a_layout_referencing_every_child(tmp_path: Path, monkeypatch: Any) -> None:
