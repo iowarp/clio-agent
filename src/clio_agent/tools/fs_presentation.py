@@ -46,6 +46,20 @@ def _warning(block_id: str, text: str) -> dict[str, Any]:
     return {"id": block_id, "type": "text", "severity": "warning", "text": text}
 
 
+def _rg_messages(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """ripgrep's own messages (the paths it could not read, and why), as it wrote them."""
+    messages = [str(m) for m in row.get("rg_messages") or []]
+    if not messages:
+        return []
+    total = int(row.get("rg_messages_total") or len(messages))
+    more = f"\n(+{total - len(messages):,} more)" if total > len(messages) else ""
+    text = "\n".join(messages) + more
+    label = "Not searched: ripgrep could not read these"
+    return [
+        {"id": "unreadable", "type": "text", "severity": "warning", "label": label, "text": text}
+    ]
+
+
 def _language(path: PureWindowsPath) -> str:
     return _CODE_LANGUAGE_BY_NAME.get(path.name.lower()) or _CODE_LANGUAGE_BY_SUFFIX.get(
         path.suffix.lower(), "text"
@@ -197,6 +211,7 @@ def _search(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, An
                 "coverage", "Results are incomplete; narrow the folder or glob to see the rest."
             )
         )
+    view["blocks"] += _rg_messages(row)
     return view
 
 
@@ -216,6 +231,7 @@ def _glob(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, Any]
         view["blocks"].append(
             _warning("coverage", "More files match than are shown; narrow the pattern or folder.")
         )
+    view["blocks"] += _rg_messages(row)
     return view
 
 
