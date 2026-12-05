@@ -19,7 +19,9 @@ Per compacted scope:
 
 1. ``compaction.started`` (highway semantic event, served to the UI);
 2. the summary (the agent's next request, or the replaced segments between turns,
-   with the compaction prompt appended; folded in parts if the model refuses it);
+   with the compaction prompt appended; folded in parts if the model refuses it),
+   each request, its streamed reply and each wait traced as ``compaction.progress``
+   (:mod:`clio_agent.gact.compaction_progress`);
 3. the record, written durably where it happened (:mod:`clio_agent.gact.
    compaction_record`): mid-turn a summarization injection in the open turn's
    assistant message at this step boundary, between turns its own row;
@@ -52,11 +54,8 @@ from clio_agent import injections
 from clio_agent.arc import history_mode
 from clio_agent.gact import context as _ctx
 from clio_agent.gact.compaction_audit import stream_audit
-from clio_agent.gact.compaction_policy import (
-    keep_policy,
-    post_compaction_context,
-    transcript_rows,
-)
+from clio_agent.gact.compaction_policy import keep_policy, post_compaction_context, transcript_rows
+from clio_agent.gact.compaction_progress import traced_compaction
 from clio_agent.gact.compaction_session import compaction_slot, usage_after_fold
 from clio_agent.gact.compaction_summarizer import Summarize, raise_if_stopped, summarizing
 from clio_agent.gact.conversation_projection import model_context_messages
@@ -511,7 +510,8 @@ def _compact_scope(
     }
     _event(app, sid, "started", open_turn, base)
     try:
-        result = _summarize_record_fold(app, sid, plan, trigger, focus, base, summarize)
+        with traced_compaction(app, sid, base):  # its progress on the semantic trace
+            result = _summarize_record_fold(app, sid, plan, trigger, focus, base, summarize)
     except CompactionError as exc:
         _failed(app, sid, base, exc)
         raise

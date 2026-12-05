@@ -37,6 +37,9 @@ effort the model is a separate lease, and the whole request goes one-shot, outsi
 loop's provider conversation; the loop's cached prefix is given up for a reply that
 comes minutes sooner. Every summary request states the generation settings of the
 model it goes to (its effort included).
+
+Every summary request streams its reply and traces its progress on the semantic trace
+(:mod:`clio_agent.gact.compaction_progress`): sent, arriving, ended.
 """
 
 from __future__ import annotations
@@ -82,10 +85,10 @@ def _ask(lm: Any, request: Request) -> str:
 
     from dspy.lm15 import ToolChoice  # noqa: PLC0415
 
-    from clio_agent.lm.engines.lm_loop import run_on_lm_loop  # noqa: PLC0415
+    from clio_agent.gact.compaction_progress import streamed_reply  # noqa: PLC0415
     from clio_agent.runtime import trace  # noqa: PLC0415
 
-    response = run_on_lm_loop(lambda: lm.acall(request))
+    response = streamed_reply(lm, request)  # its progress on the semantic trace
     text = reply_text(response)
     if text.strip() or not response.tool_calls:
         return text
@@ -97,7 +100,7 @@ def _ask(lm: Any, request: Request) -> str:
     )
     stream_audit(TOOL_CALL_REASON, model=str(getattr(lm, "model", "")))
     retry = replace(request, config=replace(request.config, tool_choice=ToolChoice(mode="none")))
-    return reply_text(run_on_lm_loop(lambda: lm.acall(retry)))
+    return reply_text(streamed_reply(lm, retry))
 
 
 def raise_if_stopped(exc: BaseException) -> None:
