@@ -83,39 +83,16 @@ def _file_slots(file: Mapping[str, Any]) -> dict[str, tuple[SlotPath, ...]]:
     return slots
 
 
-def _cached_slots(entry: "CatalogEntry") -> dict[str, tuple[SlotPath, ...]]:
+def catalog_reference_slots(entry: "CatalogEntry") -> dict[str, tuple[SlotPath, ...]]:
+    """Return every component's reference slots declared by ``entry``'s own catalog."""
+
     with _CACHE_LOCK:
         cached = _CACHE.get(entry.checksum)
-    if cached is not None:
-        return cached
-    computed = _file_slots(entry.file)
-    with _CACHE_LOCK:
-        return _CACHE.setdefault(entry.checksum, computed)
-
-
-def catalog_reference_slots(entry: "CatalogEntry") -> dict[str, tuple[SlotPath, ...]]:
-    """Return every component's reference slots declared by ``entry``'s catalog.
-
-    A catalog component that re-declares a component of the protocol's Basic
-    catalog (same name) also keeps Basic's reference slots, so a re-declaration
-    that types a slot as a plain string still attaches what Basic attaches.
-    """
-
-    from clio_agent.gact.a2ui_catalogs.builtin import load_builtin_catalogs  # noqa: PLC0415
-
-    own = _cached_slots(entry)
-    basic_entry = load_builtin_catalogs()[0]
-    if basic_entry.checksum == entry.checksum:
-        return dict(own)
-    basic = _cached_slots(basic_entry)
-    components = entry.file.get("components")
-    names = components.keys() if isinstance(components, Mapping) else ()
-    merged: dict[str, tuple[SlotPath, ...]] = {}
-    for name in names:
-        paths = (*own.get(str(name), ()), *basic.get(str(name), ()))
-        if paths:
-            merged[str(name)] = tuple(dict.fromkeys(paths))
-    return merged
+    if cached is None:
+        computed = _file_slots(entry.file)
+        with _CACHE_LOCK:
+            cached = _CACHE.setdefault(entry.checksum, computed)
+    return dict(cached)
 
 
 def referenced_ids(component: Mapping[str, Any], slots: Sequence[SlotPath]) -> list[str]:
