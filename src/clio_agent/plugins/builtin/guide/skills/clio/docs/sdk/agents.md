@@ -19,7 +19,7 @@ An agent is a name, a role, a flow and a list of plugins. A new agent class is a
 Agents are Python classes in a marketplace's `agents/*.py`. These two ship in the `clio` marketplace:
 
 ```python title="agents/standard.py"
-from clio_agent.sdk import Agent
+from clio import Agent
 
 class StandardAgent(Agent):
     """The default agent: grounded workspace work with no hidden routing hierarchy."""

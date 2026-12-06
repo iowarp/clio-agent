@@ -29,7 +29,7 @@ A flow is plugin content: it lives in `ai.iowarp.clio/flows/` of a plugin, and a
 ## A first flow
 
 ```python title="ai.iowarp.clio/flows/review.py"
-from clio_agent.sdk import Flow
+from clio import Flow
 
 class Review(Flow):
     """Draft, have two reviewers read the draft, then revise."""

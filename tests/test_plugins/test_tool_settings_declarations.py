@@ -7,17 +7,17 @@ from pathlib import Path
 
 import pytest
 
+from clio import native_tool, tool
 from clio_agent.plugins.check import check
 from clio_agent.plugins.loader import load_plugin
 from clio_agent.plugins.manifest import ManifestError, clio_extension
 from clio_agent.plugins.service import PluginService
 from clio_agent.plugins.store import PluginStore
-from clio_agent.sdk import native_tool, tool
 from tests.test_plugins.helpers import plugin, write
 
 _SERVER = {"type": "stdio", "command": "python", "args": ["server.py"]}
 _TOOLS = (
-    "from clio_agent.sdk import native_tool, tool\n"
+    "from clio import native_tool, tool\n"
     "view_pdf = native_tool('view_pdf', callers='code', permission='ask')\n"
     "view_image = native_tool('view_image')\n"
     "@tool(read_only=True, callers='direct', permission='deny')\n"
@@ -89,7 +89,7 @@ def test_plugin_check_rejects_unknown_values(tmp_path: Path) -> None:
         "bad-tool",
         files={
             "ai.iowarp.clio/tools/t.py": (
-                "from clio_agent.sdk import native_tool\n"
+                "from clio import native_tool\n"
                 "view_pdf = native_tool('view_pdf', permission='block')\n"
             )
         },

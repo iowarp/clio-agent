@@ -416,7 +416,7 @@ def test_raise_alert_card_against_a_frozen_parent_ledger_reports_typed_drop(
 # --------------------------------------------------------------------------- #
 
 CURATED_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Curated(Agent):
@@ -427,7 +427,7 @@ class Curated(Agent):
 """
 
 CURATED_SUBAGENT = """
-from clio_agent.sdk import Subagent
+from clio import Subagent
 
 reader = Subagent(
     "reader",

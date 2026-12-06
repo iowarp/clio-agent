@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from clio.model import Requires
 from clio_agent.gact.fleet.entries import FleetEntry, project_fleet
 from clio_agent.gact.fleet.selection import (
     MODEL_CHOICE_KEY,
@@ -12,7 +13,6 @@ from clio_agent.gact.fleet.selection import (
     ModelSelectionRefused,
     choose_model,
 )
-from clio_agent.sdk.model import Requires
 
 if TYPE_CHECKING:
     from fastapi import FastAPI

@@ -41,6 +41,8 @@ from typing import Any
 
 from filelock import FileLock
 
+from clio.agent import AgentSpec
+from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.platform_paths import (
     _replace_with_backoff,
     rename_extended,
@@ -76,8 +78,6 @@ from clio_agent.plugins.sources import (
 )
 from clio_agent.plugins.store_relocation import relocate_plugin_store
 from clio_agent.plugins.user_agent import UserAgent
-from clio_agent.sdk.agent import AgentSpec
-from clio_agent.sdk.versions import PluginRef, valid_plugin_id
 
 logger = logging.getLogger(__name__)
 USER_MARKETPLACE = "user"

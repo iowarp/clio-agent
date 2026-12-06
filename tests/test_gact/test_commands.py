@@ -33,7 +33,7 @@ class _Agent:
 
 
 COMMAND_AGENTS = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Reviewer(Agent):

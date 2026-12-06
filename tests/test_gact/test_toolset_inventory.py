@@ -34,7 +34,7 @@ from tests._plugin_fixtures import custom_marketplace
 #: A react agent carrying only ``core`` and ``delegation``: no gateway tools, so it
 #: builds with no tool executor.
 _LEAF_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class ToolsetLeaf(Agent):
@@ -46,7 +46,7 @@ class ToolsetLeaf(Agent):
 
 #: A react agent with gateway tools and a plugin MCP server (``earthscope``).
 _MOUNTED_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class ToolsetMounted(Agent):

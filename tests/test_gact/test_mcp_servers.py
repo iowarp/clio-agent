@@ -47,7 +47,7 @@ def _ready_executor() -> SimpleNamespace:
 
 
 _EARTHSCOPE_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Earthscope(Agent):

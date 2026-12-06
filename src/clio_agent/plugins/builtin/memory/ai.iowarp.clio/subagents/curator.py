@@ -1,6 +1,6 @@
 """The background pass's consolidate stage: proposes memory changes, never writes."""
 
-from clio_agent.sdk import PromptFile, Subagent
+from clio import PromptFile, Subagent
 
 curator = Subagent(
     "curator",

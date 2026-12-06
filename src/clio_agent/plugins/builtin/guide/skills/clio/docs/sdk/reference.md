@@ -1,12 +1,12 @@
 ---
 title: "SDK reference"
-description: "Every class and function in clio_agent.sdk, the flow runtime's ctx, call results and the typed errors a flow can see."
+description: "Every class and function in clio, the flow runtime's ctx, call results and the typed errors a flow can see."
 source: https://clio.iowarp.ai/docs/sdk/reference/
 ---
 
 # SDK reference
 
-Every class and function in clio_agent.sdk, the flow runtime's ctx, call results and the typed errors a flow can see.
+Every class and function in clio, the flow runtime's ctx, call results and the typed errors a flow can see.
 
 Signatures as they are in the source, with a line on each. The guides explain how they fit together: [Build your first plugin](docs/sdk/build-a-plugin.md), [Write a flow](docs/sdk/flows.md) and [Workflows as data](docs/sdk/workflows.md).
 
@@ -15,7 +15,7 @@ Signatures as they are in the source, with a line on each. The guides explain ho
 > The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
 
 ```python
-from clio_agent.sdk import (
+from clio import (
     Agent, AgentSpec, AgentDefinitionError, Flow, Workflow, Step, WorkflowError,
     Plugin, Pack, PluginRef, Requires, Prefers, Subagent, PromptFile,
     tool, native_tool, host_call, hook, HookEvent, HOOK_EVENTS,
@@ -78,7 +78,7 @@ PluginRef.parse("clio/pdf@^1.2")   # PluginRef(id="pdf", range="^1.2", marketpla
 ref.accepts("1.4.0")               # True
 ```
 
-Raises `VersionRangeError` (from `clio_agent.sdk.versions`) for an invalid id or range. See [Plugin references](docs/sdk/agents.md#plugin-references) for the range grammar.
+Raises `VersionRangeError` (from `clio.versions`) for an invalid id or range. See [Plugin references](docs/sdk/agents.md#plugin-references) for the range grammar.
 
 ### `tool` and `native_tool`
 
@@ -148,7 +148,7 @@ class MyFlow(Flow):
 | Member | What it does |
 |---|---|
 | `Flow(id, **options)` | A selection of the flow `id` with options, for an agent's `flow` or a `ctx.call` target. |
-| `MyFlow.checked_options(options)` | Checks options against the class's annotations and returns them converted. Raises `FlowOptionsInvalid` (from `clio_agent.sdk.flow`), whose `problems` names each bad option. |
+| `MyFlow.checked_options(options)` | Checks options against the class's annotations and returns them converted. Raises `FlowOptionsInvalid` (from `clio.flow`), whose `problems` names each bad option. |
 | `reference()` | The selection as `{"id", "options"}`. |
 | `limits()` | The four limits after options. |
 

@@ -1,6 +1,6 @@
 """Reads a plugin the builder wrote cold, without the session, as a stranger would."""
 
-from clio_agent.sdk import PromptFile, Subagent
+from clio import PromptFile, Subagent
 
 capture_reviewer = Subagent(
     "capture-reviewer",

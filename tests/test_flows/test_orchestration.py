@@ -625,7 +625,7 @@ def test_flow_options_are_checked_against_the_types_the_flow_declares() -> None:
 
     import pytest
 
-    from clio_agent.sdk.flow import FlowOptionsInvalid
+    from clio.flow import FlowOptionsInvalid
 
     council = _council_class()
     checked = council.checked_options(
@@ -642,7 +642,7 @@ def test_flow_options_keep_declared_constraints_and_refuse_a_flag_for_a_count() 
 
     import pytest
 
-    from clio_agent.sdk.flow import Flow, FlowOptionsInvalid
+    from clio.flow import Flow, FlowOptionsInvalid
 
     class Bounded(Flow):
         id = "bounded"

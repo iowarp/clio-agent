@@ -12,7 +12,7 @@ from clio_agent.plugins.service import PluginService
 from tests._plugin_fixtures import custom_marketplace, tools_module
 
 AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Downloads(Agent):
@@ -23,7 +23,7 @@ class Downloads(Agent):
 """
 
 SUBAGENT = """
-from clio_agent.sdk import Subagent
+from clio import Subagent
 
 worker = Subagent("worker", prompt="Download the selected approved paths.")
 """

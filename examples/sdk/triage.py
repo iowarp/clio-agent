@@ -18,7 +18,7 @@ import tempfile
 import textwrap
 from pathlib import Path
 
-from clio import PROVIDER_CLASSES, Agent, ClaudeCode, ClioClient, ClioOptions
+from clio import Agent, ClaudeCode, ClioClient, ClioOptions, Provider
 
 
 # The agent: an identity and the plugins it carries, named by id from CLIO's marketplace.
@@ -122,14 +122,14 @@ def main() -> int:
     parser.add_argument("--issue", help="the bug report text")
     parser.add_argument("--tests", default="python -m unittest -v", help="the test command")
     parser.add_argument(
-        "--provider", choices=sorted(PROVIDER_CLASSES), metavar="ID", help="instead of MODEL"
+        "--model",
+        type=Provider.parse,
+        metavar="PROVIDER/MODEL",
+        help="instead of MODEL, e.g. anthropic/claude-sonnet-5-5",
     )
-    parser.add_argument("--model", help="the provider's model id, with --provider")
     args = parser.parse_args()
     if bool(args.repo) != bool(args.issue):
         parser.error("--repo and --issue go together (or give neither for the demo)")
-    if bool(args.provider) != bool(args.model):
-        parser.error("--provider and --model go together (or give neither to use MODEL)")
 
     demo = args.repo is None
     repo = demo_repository() if demo else args.repo.expanduser().resolve()
@@ -139,7 +139,7 @@ def main() -> int:
     options = ClioOptions(
         workspace=str(repo),
         agent=Triage,
-        provider=PROVIDER_CLASSES[args.provider](model=args.model) if args.provider else MODEL,
+        provider=args.model or MODEL,
         max_turns=60,
     )
     with ClioClient(options=options) as clio:

@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from clio.model import Requires
 from clio_agent.gact.fleet.entries import FleetEntry
 from clio_agent.gact.fleet.selection import unmet_requirements
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
-from clio_agent.sdk.model import Requires
 
 if TYPE_CHECKING:
     from fastapi import FastAPI

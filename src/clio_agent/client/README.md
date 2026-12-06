@@ -87,6 +87,16 @@ takes the model alone; a keyed one also takes `api_key`, which defaults to its o
 variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) and is never printed; a local
 server also takes `api_base`. All are `Provider`.
 
+A script that takes the model on its command line parses `provider/model` into the
+same class: `Provider.parse("claude_code/claude-sonnet-5-5")` is
+`ClaudeCode(model="claude-sonnet-5-5")`, and an unknown id or a key the provider does not
+take is a `ValueError` naming the choices, so `argparse` can use it as a `type=`:
+
+```python
+parser.add_argument("--model", type=Provider.parse, metavar="PROVIDER/MODEL")
+options = ClioOptions(provider=parser.parse_args().model or ClaudeCode(model="claude-sonnet-5-5"))
+```
+
 - **Every session the script creates runs on it**, on a server the client started or
   one it attached to. `model=` (an `account/model` id), when set, wins.
 - **A server the client starts** also gets it, with its key, in that server's

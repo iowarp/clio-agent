@@ -29,7 +29,7 @@ def _write_min_marketplace(root: Path, name: str = "pinned") -> Path:
     write(
         root / "agents" / "pinned.py",
         """
-        from clio_agent.sdk import Agent
+        from clio import Agent
 
 
         class Pinned(Agent):

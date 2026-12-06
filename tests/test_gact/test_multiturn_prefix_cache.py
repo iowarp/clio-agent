@@ -46,7 +46,7 @@ from clio_agent.plugins.service import PluginService
 from tests._plugin_fixtures import custom_marketplace, fragment
 
 AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class EarthscopeMain(Agent):
@@ -66,7 +66,7 @@ SUBAGENTS = {
 
 def _subagent(subagent_id: str, description: str) -> str:
     return (
-        "from clio_agent.sdk import Subagent\n\n"
+        "from clio import Subagent\n\n"
         f"{subagent_id} = Subagent({subagent_id!r}, prompt='Do the {subagent_id} work.', "
         f"description={description!r})\n"
     )

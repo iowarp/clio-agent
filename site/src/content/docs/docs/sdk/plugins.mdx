@@ -70,7 +70,7 @@ The manifest accepts only the format's ten fields: `$schema`, `name`, `version`,
 `ai.iowarp.clio/plugin.py` declares one `Plugin` or `Pack`, as a class or an instance. It holds identity and requirements only. When both files state the id, version, kind, `requires` or `members`, they must agree (`plugin_declaration_conflict`).
 
 ```python
-from clio_agent.sdk import Pack, Plugin, Requires
+from clio import Pack, Plugin, Requires
 
 
 class Spectroscopy(Plugin):
@@ -97,7 +97,7 @@ A **requirement** is not removable on its own. Removing a plugin from a conversa
 `ai.iowarp.clio/tools/*.py` contributes Python tools:
 
 ```python
-from clio_agent.sdk import tool
+from clio import tool
 
 
 @tool(read_only=True)
@@ -110,7 +110,7 @@ def find_peaks(path: str, min_height: float = 0.0) -> dict:
 A plugin can also claim one of CLIO's built-in tools by name, which is how CLIO's own plugins bring them:
 
 ```python
-from clio_agent.sdk import native_tool
+from clio import native_tool
 
 shell_bash = native_tool("shell_bash")
 ```
@@ -223,7 +223,7 @@ A Markdown file under `prompt/` without a `section` is a plain prompt file, used
 `ai.iowarp.clio/hooks/*.py` declares hooks with `@hook`:
 
 ```python
-from clio_agent.sdk import hook
+from clio import hook
 
 
 @hook("tool_call", tools=r"fs_write_file|fs_edit_file")
@@ -271,7 +271,7 @@ A conversation's hooks run child to parent: the plugins an agent subclass or a p
 `ai.iowarp.clio/subagents/*.py` defines specialists:
 
 ```python
-from clio_agent.sdk import PromptFile, Subagent
+from clio import PromptFile, Subagent
 
 peak_reviewer = Subagent(
     "peak-reviewer",

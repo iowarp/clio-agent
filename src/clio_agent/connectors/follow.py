@@ -129,8 +129,8 @@ def drop_off(delta: Any, records: Iterable[Any]) -> tuple[Any, list[dict[str, st
     naming the connector, so the resolution says why instead of failing.
     """
 
+    from clio.versions import PluginRef  # noqa: PLC0415
     from clio_agent.plugins.resolve import Delta  # noqa: PLC0415
-    from clio_agent.sdk.versions import PluginRef  # noqa: PLC0415
 
     if not delta.add:
         return delta, []

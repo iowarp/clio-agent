@@ -23,7 +23,7 @@ def service_at(path: Path) -> PluginService:
     (market / NATIVE_INDEX).write_text(json.dumps({"name": "lab"}))
     (market / "agents").mkdir()
     (market / "agents" / "parent.py").write_text(
-        "from clio_agent.sdk import Agent, Flow, Prefers, Requires\n"
+        "from clio import Agent, Flow, Prefers, Requires\n"
         "class Parent(Agent):\n"
         "    id = 'parent'\n"
         "    name = 'Parent'\n"

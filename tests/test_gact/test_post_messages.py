@@ -41,7 +41,7 @@ pytestmark = pytest.mark.usefixtures("host_agent_executor", "no_session_facts")
 
 
 REVIEWER_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Reviewer(Agent):

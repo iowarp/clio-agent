@@ -153,7 +153,7 @@ class WorkflowRecord:
     path: str
     #: ``{"name", "description", "required"}`` per input the steps' ``{name}`` use.
     inputs: tuple[dict[str, Any], ...] = ()
-    #: The steps as :class:`clio_agent.sdk.workflow.Workflow` validates them.
+    #: The steps as :class:`clio.workflow.Workflow` validates them.
     steps: tuple[dict[str, Any], ...] = ()
 
 

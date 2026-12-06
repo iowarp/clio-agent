@@ -34,10 +34,10 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from clio.versions import valid_plugin_id
 from clio_agent.platform_paths import remove_tree
 from clio_agent.plugins.loader import is_text_file
 from clio_agent.plugins.marketplace import NATIVE_INDEX
-from clio_agent.sdk.versions import valid_plugin_id
 
 logger = logging.getLogger(__name__)
 

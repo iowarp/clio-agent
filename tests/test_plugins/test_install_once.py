@@ -162,7 +162,7 @@ def test_a_plugin_without_flows_does_not_load_the_flow_engine(tmp_path: Path) ->
         "from pathlib import Path\n"
         "from clio_agent.plugins.loader import load_plugin\n"
         f"load_plugin(Path({str(root)!r}), trusted=True)\n"
-        "print('clio_agent.sdk.flow' in sys.modules)\n"
+        "print('clio.flow' in sys.modules)\n"
     )
     out = subprocess.run(
         [sys.executable, "-B", "-c", script], capture_output=True, text=True, check=True

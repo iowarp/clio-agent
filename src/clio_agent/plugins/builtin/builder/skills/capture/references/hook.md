@@ -43,7 +43,7 @@ meant gets in their way every day.
 ```
 
 ```python ai.iowarp.clio/hooks/raw.py
-from clio_agent.sdk import hook
+from clio import hook
 
 
 @hook("tool_call", tools=r"fs_write_file|fs_edit_file")

@@ -347,7 +347,7 @@ def resolve_session_agent(app: Any, agent_id: str, *, session_id: str) -> AgentD
 
 
 def is_bare(agent_def: AgentDef) -> bool:
-    """Whether a resolved agent is bare (see :attr:`clio_agent.sdk.agent.Agent.bare`)."""
+    """Whether a resolved agent is bare (see :attr:`clio.agent.Agent.bare`)."""
 
     return bool((agent_def.metadata or {}).get("bare"))
 

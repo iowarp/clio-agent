@@ -24,10 +24,10 @@ from clio_agent.client.errors import ClioAPIError, ConflictError
 from clio_agent.client.run import RunEngine, RunResult
 
 if TYPE_CHECKING:
+    from clio import Agent
     from clio_agent.client.client import ClioClient
     from clio_agent.client.options import ClioOptions
     from clio_agent.client.types import Session
-    from clio_agent.sdk import Agent
 
 #: ``run_flow`` refusals: returned as a failed result, the way ``run_flow`` refuses an agent.
 FLOW_REFUSALS = frozenset(
@@ -211,7 +211,7 @@ class RunAPI:
 
         if agent is None or isinstance(agent, str):
             return agent
-        from clio_agent.sdk import Agent  # noqa: PLC0415 - imports nothing heavy
+        from clio import Agent  # noqa: PLC0415 - imports nothing heavy
 
         if not (isinstance(agent, type) and issubclass(agent, Agent)):
             raise TypeError(f"agent must be an agent id or an Agent class; got {agent!r}")

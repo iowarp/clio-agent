@@ -359,8 +359,8 @@ def build_run_workflow_tool() -> Any:
         model: str = "",
         isolate: bool = False,
     ) -> dict[str, Any]:
+        from clio.workflow import Workflow, WorkflowError  # noqa: PLC0415
         from clio_agent.gact.node_folders import isolation_refusal  # noqa: PLC0415
-        from clio_agent.sdk.workflow import Workflow, WorkflowError  # noqa: PLC0415
 
         if isolate and (refused := isolation_refusal()) is not None:
             return refused

@@ -7,10 +7,10 @@ from typing import Any
 import httpx
 import pytest
 
+from clio import Agent
 from clio_agent.client import ClioClient, ClioOptions
 from clio_agent.client.errors import error_from_response
 from clio_agent.client.run_api import AgentNotAvailable
-from clio_agent.sdk import Agent
 
 
 class Triage(Agent):

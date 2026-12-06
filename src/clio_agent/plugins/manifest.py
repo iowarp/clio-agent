@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from clio.versions import PluginRef, VersionRangeError, valid_plugin_id
 from clio_agent.plugins.records import Diagnostic
-from clio_agent.sdk.versions import PluginRef, VersionRangeError, valid_plugin_id
 
 PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"

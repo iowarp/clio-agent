@@ -60,7 +60,7 @@ No production code changes in this phase.
 
 ## Phase 1: plugin standard, resolver and composed prompt
 
-1. Add the public SDK package `clio_agent/sdk/` with `Plugin`, `Pack`, `Agent`, `Subagent`, `Flow`, `Requires`, `Prefers`, `PromptFile` and the `hook` decorator.
+1. Add the public SDK package `clio/` with `Plugin`, `Pack`, `Agent`, `Subagent`, `Flow`, `Requires`, `Prefers`, `PromptFile` and the `hook` decorator.
 2. Add the plugin loader:
    - Read `plugin.json` against the Agent Plugins 1.0.0 schema, plus the `ai.iowarp.clio` extension.
    - Read the folder conventions: `skills/`, `mcp.json`, and `ai.iowarp.clio/` with `plugin.py`, `tools/`, `hooks/`, `subagents/`, `commands/`, `flows/`, `prompt/` and `a2ui/`.

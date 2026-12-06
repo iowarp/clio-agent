@@ -112,7 +112,7 @@ The workflow runs as background work. The agent gets its handle at once, and the
 **From a flow.** Call the `workflow` flow with the same fields:
 
 ```python
-from clio_agent.sdk import Flow, Step, Workflow
+from clio import Flow, Step, Workflow
 
 class Batch7(Flow):
     id = "batch7"

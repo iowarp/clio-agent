@@ -67,7 +67,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parent.parent
 
 FLOWS = """
-from clio_agent.sdk import Flow
+from clio import Flow
 
 
 class Fanout(Flow):
@@ -82,7 +82,7 @@ class Fanout(Flow):
 """
 
 AGENTS = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Fanouter(Agent):

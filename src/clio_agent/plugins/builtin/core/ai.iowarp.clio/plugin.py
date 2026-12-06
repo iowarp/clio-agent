@@ -1,6 +1,6 @@
 """The core plugin: carried by every agent and never removable."""
 
-from clio_agent.sdk import Plugin
+from clio import Plugin
 
 
 class Core(Plugin):

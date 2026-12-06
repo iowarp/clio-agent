@@ -165,7 +165,7 @@ def test_a_native_plugins_hooks_file_runs_on_claude_codes_wire(tmp_path: Path) -
 
 
 def test_the_sdk_declares_a_prompt_expansion_hook() -> None:
-    from clio_agent.sdk.hooks import HOOK_EVENTS, hook
+    from clio.hooks import HOOK_EVENTS, hook
 
     assert HOOK_EVENTS["prompt_expansion"] == USER_PROMPT_EXPANSION
 

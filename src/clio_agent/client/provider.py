@@ -29,6 +29,8 @@ or its key in that server's environment): the key is never sent over the API.
 
 from __future__ import annotations
 
+import argparse
+import inspect
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -48,6 +50,10 @@ def known_provider_ids() -> list[str]:
     from clio_agent.providers.catalog import iter_providers  # noqa: PLC0415 - lazy
 
     return sorted(p.id for p in iter_providers())
+
+
+class ProviderParseError(ValueError, argparse.ArgumentTypeError):
+    """``Provider.parse`` could not read its text. ``argparse`` shows this message."""
 
 
 @dataclass(frozen=True)
@@ -95,8 +101,42 @@ class Provider:
             env[self.key_env] = self.api_key
         return env
 
+    @staticmethod
+    def parse(text: str, *, api_key: str | None = None, api_base: str | None = None) -> Provider:
+        """The provider class for ``"<provider id>/<model>"``, as a command line gives it.
+
+        ``Provider.parse("claude_code/claude-sonnet-5-5")`` is
+        ``ClaudeCode(model="claude-sonnet-5-5")``; the first ``/`` separates the id, so
+        ``"openrouter/anthropic/claude-sonnet-5-5"`` keeps the model's own slash.
+
+        Raises:
+            ProviderParseError: A ``ValueError``: no ``/``, an unknown provider id, or a
+                key or endpoint the provider does not take (``claude_code`` signs in; it
+                takes no key). As ``argparse``'s ``type=``, its message is the error shown.
+        """
+
+        from clio_agent.client.providers import PROVIDER_CLASSES  # noqa: PLC0415
+
+        provider_id, _, model = text.strip().partition("/")
+        if not model:
+            raise ProviderParseError(
+                f"name a provider and its model as <provider>/<model>, e.g. "
+                f"claude_code/claude-sonnet-5-5; got {text!r}"
+            )
+        cls = PROVIDER_CLASSES.get(provider_id)
+        if cls is None:
+            known = ", ".join(sorted(PROVIDER_CLASSES))
+            raise ProviderParseError(f"Unknown provider {provider_id!r}; choose one of: {known}")
+        extra = {"api_key": api_key, "api_base": api_base}
+        given = {name: value for name, value in extra.items() if value is not None}
+        taken = set(inspect.signature(cls).parameters)
+        refused = sorted(set(given) - taken)
+        if refused:
+            raise ProviderParseError(f"{provider_id} takes no {' or '.join(refused)}")
+        return cls(model, **given)
+
     def __str__(self) -> str:
         return f"{self.id} ({self.model})"
 
 
-__all__ = ["GENERIC_KEY_ENV", "Provider", "known_provider_ids"]
+__all__ = ["GENERIC_KEY_ENV", "Provider", "ProviderParseError", "known_provider_ids"]

@@ -27,7 +27,7 @@ from tests._scripted_engine import Reply, scripted_lm
 GUIDANCE = "Use the GitHub CLI `gh` through the normal shell tool; exclude drafts."
 
 GH_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class GitHubAgent(Agent):

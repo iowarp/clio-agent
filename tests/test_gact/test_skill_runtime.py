@@ -335,7 +335,7 @@ def test_predict_expert_gets_bodies_block(pack: Path) -> None:
 # ---- skills come only from resolved plugins --------------------------------------
 
 ANALYST_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Analyst(Agent):

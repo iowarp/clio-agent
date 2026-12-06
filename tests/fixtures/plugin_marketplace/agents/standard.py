@@ -1,6 +1,6 @@
 """The test stand-in for CLIO's standard agent."""
 
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class StandardAgent(Agent):

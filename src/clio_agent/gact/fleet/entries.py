@@ -3,7 +3,7 @@
 The fleet is a read model over what CLIO already stores (design:
 ``docs/design/sdk/model-fleet.md``). An *account* is one configured provider
 with its credential; an *entry* is one ``(account, model)`` pair carrying the
-capability facts a :class:`~clio_agent.sdk.model.Requires` is checked against,
+capability facts a :class:`~clio.model.Requires` is checked against,
 its price, and whether it can be used now. Nothing here probes or caches: the
 catalog snapshot (``provider_catalog_snapshot.read_catalog``) is the source.
 """

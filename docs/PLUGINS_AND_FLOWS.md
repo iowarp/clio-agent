@@ -1,9 +1,9 @@
 # Plugins, agents and flows
 
 Reference for how CLIO agents are built and run: Agent Plugins packages, the
-Python Agent SDK (`clio_agent.sdk`), resolution and session pinning, user
+Python Agent SDK (`clio`), resolution and session pinning, user
 agents, trust, the Claude Code importer, `clio-agent plugin check`, the REST
-routes, and flows. It describes the code under `src/clio_agent/sdk/`,
+routes, and flows. It describes the code under `src/clio/`,
 `src/clio_agent/plugins/` and `src/clio_agent/flows/`. The design rationale is
 in [design/sdk/](design/sdk/README.md).
 
@@ -69,7 +69,7 @@ and `plugin.json` state the id, version, kind, `requires` or `members`, they
 must agree (`plugin_declaration_conflict`).
 
 ```python
-from clio_agent.sdk import Pack, Plugin, Requires
+from clio import Pack, Plugin, Requires
 
 class Manufacturing(Plugin):
     id = "manufacturing"
@@ -85,7 +85,7 @@ documents = Pack("documents", ["pdf", "docx", "xlsx", "pptx"])
 `ai.iowarp.clio/tools/*.py` contributes two kinds of tool:
 
 ```python
-from clio_agent.sdk import native_tool, tool
+from clio import native_tool, tool
 
 shell_bash = native_tool("shell_bash")        # claim a CLIO built-in tool by name
 
@@ -191,7 +191,7 @@ listed to the model by name and description and loaded on demand
 ### Hooks
 
 ```python
-from clio_agent.sdk import HookEvent, hook
+from clio import HookEvent, hook
 
 @hook("tool_result", after="core.audit", tools=r"shell_bash")
 def redact_paths(ev: HookEvent) -> None: ...
@@ -230,7 +230,7 @@ ahead of the user, project and managed `hooks.json` entries described in
 ### Defined subagents
 
 ```python
-from clio_agent.sdk import PromptFile, Subagent
+from clio import PromptFile, Subagent
 
 reviewer = Subagent(
     "process-reviewer",
@@ -311,7 +311,7 @@ plugin's.
 Agents are Python classes in a marketplace's `agents/*.py`:
 
 ```python
-from clio_agent.sdk import Agent, Flow, Requires
+from clio import Agent, Flow, Requires
 
 class StandardAgent(Agent):
     id = "standard"
@@ -566,7 +566,7 @@ selects one by id, and `react` from `core` is the default. `react` runs the
 agent's ClioReAct loop through `ctx.react(task)`.
 
 ```python
-from clio_agent.sdk import Flow
+from clio import Flow
 
 class Review(Flow):
     id = "review"
@@ -717,7 +717,7 @@ call and are still in a tool. The process-wide inference limiter still bounds
 child model calls on its own.
 
 ```python
-from clio_agent.sdk import Step, Workflow
+from clio import Step, Workflow
 
 workflow = Workflow(steps=[
     Step("survey", "evidence_researcher", input="$task"),

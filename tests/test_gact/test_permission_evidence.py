@@ -13,13 +13,13 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from clio import Flow
 from clio_agent.flows.context import FlowContext
 from clio_agent.gact.app import build_app
 from clio_agent.gact.permission_evidence import permission_identity, permission_receipts
 from clio_agent.gact.permission_gate import _make_permission_gate, resolve_permission
 from clio_agent.gact.permission_timeout import expire_permission
 from clio_agent.gact.task_history import TaskHistory
-from clio_agent.sdk import Flow
 from tests.test_gact.task_records import active_turn_fixture, record_assignment_fixture
 
 pytestmark = pytest.mark.usefixtures("host_agent_executor")

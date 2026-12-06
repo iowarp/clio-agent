@@ -14,7 +14,7 @@ This guide builds a small marketplace for a spectroscopy lab. Its plugin finds p
 >
 > The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Features and versions](docs/versions.md) for what v0.9.5.1 lacks.
 
-You need a CLIO installation you can run `clio-agent` on, and a folder to work in. Plugin code runs inside CLIO, which provides `clio_agent.sdk`, so there is nothing else to install.
+You need a CLIO installation you can run `clio-agent` on, and a folder to work in. Plugin code runs inside CLIO, which provides `clio`, so there is nothing else to install.
 
 Here is what you will build:
 
@@ -93,7 +93,7 @@ A source without a commit is reported and not followed.
 `plugin.py` declares the same identity in Python. It is optional; when present, its id, version and requirements must match `plugin.json`.
 
 ```python title="plugins/spectroscopy/ai.iowarp.clio/plugin.py"
-from clio_agent.sdk import Plugin
+from clio import Plugin
 
 class Spectroscopy(Plugin):
     id = "spectroscopy"
@@ -111,7 +111,7 @@ A tool is a Python function marked with `@tool`. Its name, its typed arguments a
 import csv
 from pathlib import Path
 
-from clio_agent.sdk import tool
+from clio import tool
 
 @tool(read_only=True)
 def find_peaks(path: str, min_height: float = 0.0) -> dict:
@@ -165,7 +165,7 @@ Estimate the noise level from a flat region of the spectrum first...
 A hook runs on an event. This one runs before the file-writing tools and refuses edits under `data/raw/`. It returns `None` to allow the call, or a `decision` of `deny` with a reason the agent sees.
 
 ```python title="plugins/spectroscopy/ai.iowarp.clio/hooks/raw_data.py"
-from clio_agent.sdk import hook
+from clio import hook
 
 @hook("tool_call", tools=r"fs_write_file|fs_edit_file")
 def protect_raw_data(ev):
@@ -183,7 +183,7 @@ def protect_raw_data(ev):
 A subagent is a specialist the agent hands work to. It runs as its own conversation, with its own prompt and only the plugins and tools you give it, and returns an answer.
 
 ```python title="plugins/spectroscopy/ai.iowarp.clio/subagents/reviewer.py"
-from clio_agent.sdk import PromptFile, Subagent
+from clio import PromptFile, Subagent
 
 peak_reviewer = Subagent(
     "peak-reviewer",
@@ -208,7 +208,7 @@ A Markdown file under `prompt/` without a `section` in its frontmatter is a prom
 A flow is a procedure in Python. This one finds the peaks in every file, at most eight at a time, sends all the results to the reviewer, asks the person, and writes the report.
 
 ```python title="plugins/spectroscopy/ai.iowarp.clio/flows/find_all.py"
-from clio_agent.sdk import Flow
+from clio import Flow
 
 class FindAll(Flow):
     """Find peaks in every spectrum, have the reviewer check them, then write a report."""
@@ -247,7 +247,7 @@ If CLIO restarts while this runs, the flow runs again from the top: finished cal
 An agent is an id, a name, a role and its plugins. This one starts from the base `Agent`, which carries `core` and `memory`, and adds file access, subagents and the tools that start flows.
 
 ```python title="agents/spectro.py"
-from clio_agent.sdk import Agent, Requires
+from clio import Agent, Requires
 
 class SpectroLab(Agent):
     """A spectroscopy assistant."""

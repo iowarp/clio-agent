@@ -13,7 +13,7 @@ from clio_agent.plugins import authored
 
 MANIFEST = json.dumps({"name": "tally", "version": "0.1.0", "description": "Counts votes."})
 FLOW = '''
-from clio_agent.sdk import Flow
+from clio import Flow
 
 
 class Tally(Flow):
@@ -191,20 +191,20 @@ def test_a_variation_records_what_it_varies(tmp_path: Path) -> None:
 
 def test_the_review_names_tools_hooks_subagents_bindings_and_servers(tmp_path: Path) -> None:
     tool = (
-        "from clio_agent.sdk import tool\n\n"
+        "from clio import tool\n\n"
         "@tool(read_only=True)\n"
         "def to_kelvin(c: float) -> float:\n"
         '    """Convert Celsius to kelvin."""\n'
         "    return c + 273.15\n"
     )
     hook = (
-        "from clio_agent.sdk import hook\n\n"
+        "from clio import hook\n\n"
         '@hook("tool_call", tools="fs_write_file")\n'
         "def protect_raw(ev):\n"
         '    """Never write to raw/."""\n'
     )
     sub = (
-        "from clio_agent.sdk import Subagent\n"
+        "from clio import Subagent\n"
         'checker = Subagent("unit-checker", description="Checks units.")\n'
     )
     manifest = json.dumps(

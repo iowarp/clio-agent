@@ -14,17 +14,17 @@ import dspy
 import pytest
 from fastapi.testclient import TestClient
 
+from clio import Agent
+from clio.agent import CORE_PLUGIN, AgentDefinitionError, AgentSpec
 from clio_agent.gact.agents.clio_react import ClioReAct
 from clio_agent.gact.agents.resolution import is_bare, session_agent_def
 from clio_agent.gact.app import build_app
-from clio_agent.sdk import Agent
-from clio_agent.sdk.agent import CORE_PLUGIN, AgentDefinitionError, AgentSpec
 from tests._plugin_fixtures import custom_marketplace
 from tests._scripted_engine import Reply, scripted_lm, wire
 
 _BAREBONE_AGENT = """
-from clio_agent.sdk import Agent
-from clio_agent.sdk.agent import CORE_PLUGIN
+from clio import Agent
+from clio.agent import CORE_PLUGIN
 
 
 class Barebone(Agent):

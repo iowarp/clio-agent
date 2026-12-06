@@ -22,8 +22,8 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.sdk.agent import AgentDefinitionError, AgentSpec
-from clio_agent.sdk.versions import valid_plugin_id
+from clio.agent import AgentDefinitionError, AgentSpec
+from clio.versions import valid_plugin_id
 
 if TYPE_CHECKING:
     from clio_agent.plugins.service import AgentEntry, PluginService

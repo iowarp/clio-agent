@@ -25,7 +25,7 @@ that owns the concern below — do **not** add it back to `app.py`.
 | `lm_runtime.py` | LM runtime concerns (binding, token refresh, provider plumbing) used by the agent runtimes. |
 | `workflow_state/` | Workflow-state modelling, persistence, and projection. |
 
-Agents, plugins and flows live outside `gact` (`clio_agent.sdk`,
+Agents, plugins and flows live outside `gact` (`clio`,
 `clio_agent.plugins`, `clio_agent.flows`; see
 [`../PLUGINS_AND_FLOWS.md`](../PLUGINS_AND_FLOWS.md)); `gact` consumes them
 through `agents/resolution.py`, `routes/plugins.py` and `flow_tools.py`.

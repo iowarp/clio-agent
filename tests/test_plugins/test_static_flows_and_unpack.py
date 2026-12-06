@@ -23,7 +23,7 @@ from clio_agent.plugins.commands import BUILTIN_ROOT
 from tests.test_plugins.helpers import plugin
 
 REPO = Path(__file__).resolve().parents[2]
-FLOW_IMPORT = "from clio_agent.sdk import Flow\n"
+FLOW_IMPORT = "from clio import Flow\n"
 
 
 def _flow_roots() -> list[Path]:
@@ -86,7 +86,7 @@ def test_loading_flows_imports_neither_the_module_nor_dspy(tmp_path: Path) -> No
         "import json, sys\nfrom pathlib import Path\nfrom clio_agent.plugins import loader\n"
         "root = Path(sys.argv[1])\nparts = loader._python_parts(root, root.name, {})\n"
         "print(json.dumps({'flows': [f.id for f in parts.flows],"
-        " 'dspy': 'dspy' in sys.modules, 'flow': 'clio_agent.sdk.flow' in sys.modules}))\n"
+        " 'dspy': 'dspy' in sys.modules, 'flow': 'clio.flow' in sys.modules}))\n"
     )
     done = subprocess.run(
         [sys.executable, "-B", "-c", probe, str(root)],
@@ -112,7 +112,7 @@ def test_reading_shipped_agent_specs_does_not_import_dspy() -> None:
         "from clio_agent.plugins.marketplace import load_agent_specs\n"
         "specs, diags = load_agent_specs(Path(sys.argv[1]), 'm')\n"
         "print(json.dumps({'specs': len(specs), 'diags': len(diags),"
-        " 'dspy': 'dspy' in sys.modules, 'flow': 'clio_agent.sdk.flow' in sys.modules}))\n"
+        " 'dspy': 'dspy' in sys.modules, 'flow': 'clio.flow' in sys.modules}))\n"
     )
     done = subprocess.run(
         [sys.executable, "-B", "-c", probe, str(market)],
@@ -127,8 +127,8 @@ def test_reading_shipped_agent_specs_does_not_import_dspy() -> None:
 
 
 def test_flow_selection_still_reads_flow_values() -> None:
-    from clio_agent.sdk.agent import _flow_selection
-    from clio_agent.sdk.flow import Flow
+    from clio.agent import _flow_selection
+    from clio.flow import Flow
 
     class Picked(Flow):
         id = "picked"
@@ -163,6 +163,12 @@ STATIC_CASES = {
 }
 
 
+# ``clio_agent.sdk`` is the SDK's earlier name: a flow module written against it reads the same.
+_TALLY_BODY = "class Tally(Flow):\n    id = 'tally'\n    description = 'counts'\n"
+STATIC_CASES["earlier-sdk-name"] = "from clio_agent.sdk import Flow\n" + _TALLY_BODY
+STATIC_CASES["earlier-sdk-submodule"] = "from clio_agent.sdk.flow import Flow\n" + _TALLY_BODY
+
+
 @pytest.mark.parametrize("source", STATIC_CASES.values(), ids=STATIC_CASES.keys())
 def test_plain_flow_modules_read_statically(
     source: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -188,8 +194,7 @@ IMPORTED_CASES = {
     "decorated": "def keep(cls):\n    return cls\n\n"
     + FLOW_IMPORT
     + "@keep\nclass Tally(Flow):\n    id = 'tally'\n",
-    "module-base": "import clio_agent.sdk.flow as engine\n\n"
-    "class Tally(engine.Flow):\n    id = 'tally'\n",
+    "module-base": "import clio.flow as engine\n\nclass Tally(engine.Flow):\n    id = 'tally'\n",
     "globals": TALLY + "globals()['Again'] = Tally\n",
     "type-call": FLOW_IMPORT + "Made = type('Made', (Flow,), {'id': 'made'})\n",
     "factory": FLOW_IMPORT

@@ -30,6 +30,11 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any, Literal
 
+from clio.hooks import HOOK_EVENTS, HookSpec
+from clio.plugin import declaration_of
+from clio.subagent import Subagent
+from clio.tools import NativeToolRef, ToolSpec
+from clio.versions import PluginRef
 from clio_agent.plugins.commands import read_commands
 from clio_agent.plugins.frontmatter import FrontmatterError, split_frontmatter
 from clio_agent.plugins.library import is_library_manifest, library_skills
@@ -58,11 +63,6 @@ from clio_agent.plugins.records import (
     ToolRecord,
 )
 from clio_agent.plugins.workflows import read_workflows
-from clio_agent.sdk.hooks import HOOK_EVENTS, HookSpec
-from clio_agent.sdk.plugin import declaration_of
-from clio_agent.sdk.subagent import Subagent
-from clio_agent.sdk.tools import NativeToolRef, ToolSpec
-from clio_agent.sdk.versions import PluginRef
 
 _SKILL_NAME_RE = re.compile(r"^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$")
 _PYTHON_DIRS = ("tools", "hooks", "subagents", "flows")
@@ -483,16 +483,17 @@ def _defined_here(module: types.ModuleType) -> list[tuple[str, Any]]:
 def _flow_base() -> type | None:
     """``Flow``, once some flow module has imported it; ``None`` while none has.
 
-    A flow subclasses ``Flow``, so a module defining one has imported
-    ``clio_agent.sdk.flow`` (and its engine) itself: a plugin without flows never loads it.
+    A flow subclasses ``Flow``, so a module defining one has imported ``clio.flow`` (and
+    its engine) itself: a plugin without flows never loads it.
     """
 
-    module = sys.modules.get("clio_agent.sdk.flow")
+    module = sys.modules.get("clio.flow")
     return getattr(module, "Flow", None)
 
 
-#: Where a flow module may take ``Flow`` from, for :func:`_static_flows`.
-_FLOW_HOMES = frozenset({"clio_agent.sdk", "clio_agent.sdk.flow"})
+#: For :func:`_static_flows`: ``Flow``'s modules (and their earlier names); CLIO's packages.
+_FLOW_HOMES = frozenset({"clio", "clio.flow", "clio_agent.sdk", "clio_agent.sdk.flow"})
+_CLIO_PACKAGES = frozenset({"clio", "clio_agent"})
 #: Names whose use may bind module globals at import: their module is imported instead.
 _DYNAMIC_NAMES = frozenset({"globals", "vars", "locals", "exec", "eval", "setattr", "__import__"})
 #: Builtins an import-time call may not reach: each can make a class of the module.
@@ -627,13 +628,12 @@ def _static_flows(path: Path, relative: str, plugin: str) -> _PythonParts | None
     """The flows module ``path`` declares, read from its source without importing it.
 
     Importing a flows module runs its imports (DSPy and the flow engine, through
-    ``clio_agent.sdk.flow``) only to read each flow's ``id``, ``description`` and
+    ``clio.flow``) only to read each flow's ``id``, ``description`` and
     ``shape``; the class itself is imported when the flow runs (``flows.runner``).
     Only a module whose flows its source states plainly is read here:
 
-    * flows are top-level classes, bound once, extending ``Flow`` (imported from
-      ``clio_agent.sdk``) or one such class of the module, with no decorator or
-      keyword, and literal fields;
+    * flows are top-level classes, bound once, extending ``Flow`` (imported from ``clio``)
+      or one such class of the module, with no decorator or keyword, and literal fields;
     * no code reaches a module namespace (``global``, ``globals()``,
       ``sys.modules``, ``f_globals``...) or assigns a flow field as an attribute;
     * module-level code calls only builtins other than ``type`` and names imported
@@ -667,7 +667,7 @@ def _static_flows(path: Path, relative: str, plugin: str) -> _PythonParts | None
     import builtins  # noqa: PLC0415
 
     # What each module-level name is bound to: "flow" (Flow itself), "other" (imported
-    # from outside clio_agent), "function", a ClassDef of this module, or _UNKNOWN.
+    # from outside CLIO's packages), "function", a ClassDef of this module, or _UNKNOWN.
     bound: dict[str, Any] = {}
     counts: dict[str, int] = {}
     classes: list[ast.ClassDef] = []
@@ -680,11 +680,11 @@ def _static_flows(path: Path, relative: str, plugin: str) -> _PythonParts | None
         if isinstance(stmt, ast.Import):
             for alias in stmt.names:
                 local = alias.asname or alias.name.partition(".")[0]
-                external = alias.name.partition(".")[0] != "clio_agent"
+                external = alias.name.partition(".")[0] not in _CLIO_PACKAGES
                 bind(local, "other" if external else _UNKNOWN)
         elif isinstance(stmt, ast.ImportFrom):
             source = stmt.module or ""
-            external = not stmt.level and source.partition(".")[0] != "clio_agent"
+            external = not stmt.level and source.partition(".")[0] not in _CLIO_PACKAGES
             for alias in stmt.names:
                 local = alias.asname or alias.name
                 if not stmt.level and source in _FLOW_HOMES and alias.name == "Flow":

@@ -77,16 +77,16 @@ def test_python_parts_load_only_when_trusted(tmp_path: Path) -> None:
         "manufacturing",
         files={
             "ai.iowarp.clio/plugin.py": (
-                "from clio_agent.sdk import Plugin, Requires\n\n"
+                "from clio import Plugin, Requires\n\n"
                 "class Manufacturing(Plugin):\n    id = 'manufacturing'\n    version = '1.0.0'\n"
                 "    requires = ['shell']\n    model = Requires(context_tokens=64000)\n"
             ),
             "ai.iowarp.clio/tools/plato.py": (
-                "from clio_agent.sdk import tool\n\n@tool(read_only=True)\n"
+                "from clio import tool\n\n@tool(read_only=True)\n"
                 "def plato_optimize(mesh: str) -> str:\n    'Optimize a mesh.'\n    return mesh\n"
             ),
             "ai.iowarp.clio/subagents/reviewer.py": (
-                "from clio_agent.sdk import PromptFile, Subagent\n\n"
+                "from clio import PromptFile, Subagent\n\n"
                 "reviewer = Subagent('process-reviewer', prompt=PromptFile('prompt/reviewer.md'), plugins=['pandas'])\n"
             ),
             "ai.iowarp.clio/prompt/reviewer.md": "Review the process.\n",
@@ -120,7 +120,7 @@ def test_missing_prompt_file_is_a_clear_error(tmp_path: Path) -> None:
         "broken",
         files={
             "ai.iowarp.clio/subagents/s.py": (
-                "from clio_agent.sdk import PromptFile, Subagent\n\nx = Subagent('helper', prompt=PromptFile('prompt/missing.md'))\n"
+                "from clio import PromptFile, Subagent\n\nx = Subagent('helper', prompt=PromptFile('prompt/missing.md'))\n"
             )
         },
     )

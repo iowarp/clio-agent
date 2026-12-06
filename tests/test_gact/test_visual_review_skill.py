@@ -46,7 +46,7 @@ REAL_VISUALS = MARKETPLACE_ROOT / "plugins" / "visuals"
 WORKSPACE_ID = workspace_catalog_id()
 
 _SCIENTIST_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class CustomScientist(Agent):

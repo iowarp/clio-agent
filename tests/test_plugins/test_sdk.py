@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from clio_agent.sdk import (
+from clio import (
     Agent,
     AgentDefinitionError,
     AgentSpec,
@@ -14,7 +14,7 @@ from clio_agent.sdk import (
     Requires,
     hook,
 )
-from clio_agent.sdk.versions import PluginRef, satisfies
+from clio.versions import PluginRef, satisfies
 
 
 class Science(Agent):
@@ -101,7 +101,7 @@ def test_hook_rejects_unknown_events() -> None:
 
 
 def test_plugin_reference_may_name_its_marketplace() -> None:
-    from clio_agent.sdk.versions import PluginRef
+    from clio.versions import PluginRef
 
     ref = PluginRef.parse("clio-kit/clio-hdf5@^1.0")
     assert (ref.marketplace, ref.id, ref.range) == ("clio-kit", "clio-hdf5", "^1.0")

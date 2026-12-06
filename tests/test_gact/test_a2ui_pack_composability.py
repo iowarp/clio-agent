@@ -36,6 +36,7 @@ import pytest
 from clio_schemas.a2ui.v0_9_1.capabilities import A2UIClientCapabilities
 from fastapi.testclient import TestClient
 
+from clio.versions import PluginRef
 from clio_agent.arc.task_types import QuestionDefinition, QuestionReply, TaskSnapshot
 from clio_agent.gact import context as gact_context
 from clio_agent.gact.a2ui_capabilities import remember_client_capabilities, select_catalog
@@ -44,7 +45,6 @@ from clio_agent.gact.a2ui_producer import build_create_a2ui_surface_tool
 from clio_agent.gact.agents.resolution import plugin_service, session_agent_def
 from clio_agent.gact.agents.skill_runtime import build_load_skill_tool, skill_runtime_for_agent
 from clio_agent.gact.app import build_app
-from clio_agent.sdk.versions import PluginRef
 from tests._marketplace import MARKETPLACE_ROOT
 
 from .a2ui_catalog_binding import bind_session_plugins

@@ -77,3 +77,34 @@ def test_a_started_server_gets_the_provider_in_its_environment(
     seen.clear()
     conn._start(ClioOptions(url="http://127.0.0.1:9"))
     assert seen["env"] is None  # no provider: the server reads CLIO's own settings
+
+
+@pytest.mark.parametrize(
+    ("text", "cls", "model"),
+    [
+        ("claude_code/claude-sonnet-5-5", "ClaudeCode", "claude-sonnet-5-5"),
+        ("anthropic/claude-sonnet-5-5", "Anthropic", "claude-sonnet-5-5"),
+        ("openrouter/anthropic/claude-sonnet-5-5", "OpenRouter", "anthropic/claude-sonnet-5-5"),
+    ],
+)
+def test_parse_gives_the_provider_class(text: str, cls: str, model: str) -> None:
+    import clio  # noqa: PLC0415
+
+    provider = Provider.parse(text)
+    assert type(provider) is getattr(clio, cls)
+    assert provider.model == model
+
+
+def test_parse_passes_a_key_only_to_a_provider_that_takes_one() -> None:
+    assert Provider.parse("anthropic/claude-sonnet-5-5", api_key="sk-x").api_key == "sk-x"
+    with pytest.raises(ValueError, match="claude_code takes no api_key"):
+        Provider.parse("claude_code/claude-sonnet-5-5", api_key="sk-x")
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [("claude_code", "<provider>/<model>"), ("claud/x", "choose one of: .*claude_code")],
+)
+def test_parse_names_what_is_wrong(text: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        Provider.parse(text)

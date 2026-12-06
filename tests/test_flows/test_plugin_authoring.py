@@ -28,7 +28,7 @@ def _files(version: str = "0.1.0") -> dict[str, str]:
             }
         ),
         "ai.iowarp.clio/flows/tally.py": (
-            "from clio_agent.sdk import Flow\n\n\n"
+            "from clio import Flow\n\n\n"
             "class Tally(Flow):\n"
             '    id = "tally"\n'
             '    description = "Counts votes."\n'

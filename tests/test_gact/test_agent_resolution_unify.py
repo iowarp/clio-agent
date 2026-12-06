@@ -36,7 +36,7 @@ from tests._plugin_fixtures import custom_marketplace
 _REVIEW_PLUGIN = {
     "files": {
         "ai.iowarp.clio/subagents/critic.py": (
-            "from clio_agent.sdk import Subagent\n\n"
+            "from clio import Subagent\n\n"
             "critic = Subagent('critic', prompt='Critique the draft.', "
             "plugins=['workspace'], description='Critiques drafts.')\n"
         ),
@@ -44,7 +44,7 @@ _REVIEW_PLUGIN = {
 }
 
 _REVIEWER_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Reviewer(Agent):

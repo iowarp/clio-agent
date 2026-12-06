@@ -17,7 +17,7 @@ from tests._plugin_fixtures import custom_marketplace
 pytestmark = pytest.mark.usefixtures("host_agent_executor")
 
 AGENTS = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Scientist(Agent):

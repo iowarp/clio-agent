@@ -9,9 +9,9 @@ import re
 import zipfile
 from typing import TYPE_CHECKING
 
+from clio.versions import PluginRef, valid_plugin_id
 from clio_agent.plugins.local import MAX_BYTES, PRIVATE_MARKETPLACE
 from clio_agent.plugins.marketplace import NATIVE_INDEX
-from clio_agent.sdk.versions import PluginRef, valid_plugin_id
 
 if TYPE_CHECKING:
     from clio_agent.plugins.service import PluginService
@@ -47,7 +47,7 @@ def agent_source(service: PluginService, ref: str) -> str:
             groups.setdefault(selected.layer, []).append(portable(plugin_id))
     lines = [
         '"""Saved local agent; generated from its current plugin composition."""',
-        "from clio_agent.sdk import Agent, Flow, Prefers, Requires",
+        "from clio import Agent, Flow, Prefers, Requires",
         "",
     ]
     parent = "Agent"

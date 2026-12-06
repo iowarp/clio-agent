@@ -39,7 +39,7 @@ pytestmark = pytest.mark.usefixtures("host_agent_executor")
 #: A stand-in for the marketplace's CLIO Search agent: one plugin claiming the
 #: two search tools.
 SEARCH_AGENT_SOURCE = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class ClioSearch(Agent):

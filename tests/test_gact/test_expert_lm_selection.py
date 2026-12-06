@@ -141,7 +141,7 @@ def _core_only_resolution(root: Path) -> Resolution:
     write(
         market / "agents" / "bare.py",
         """
-        from clio_agent.sdk import Agent
+        from clio import Agent
 
 
         class Bare(Agent):

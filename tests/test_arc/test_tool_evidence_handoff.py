@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from clio import Flow
 from clio_agent.arc.memory import ARCMemory
 from clio_agent.arc.task_types import CoordinationGrant, TaskOwner, TaskSnapshot
 from clio_agent.flows.context import FlowContext
@@ -19,7 +20,6 @@ from clio_agent.gact.assignment_evidence import select_assignment_evidence
 from clio_agent.gact.native_work import now
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_operations import TaskOperations
-from clio_agent.sdk import Flow
 from tests._result_room import pin_result_room
 from tests.test_arc.test_assignment_evidence_contracts import commit_delegation, evidence_children
 from tests.test_arc.test_task_observation_compatibility import forbidden_cancel

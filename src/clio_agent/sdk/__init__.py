@@ -1,25 +1,37 @@
-"""The CLIO Agent SDK.
+"""The earlier name of :mod:`clio`, CLIO's SDK: write ``from clio import ...``.
 
-Plugins hold all content. Agents hold only their flow, their identity, their
-plugin selection and their model requirements. Python is the authoring
-surface; the frozen spec produced at install is the runtime contract.
-
-See ``docs/design/sdk/agent-sdk.md`` and ``plugins-and-composition.md``.
+Kept so marketplaces and plugins written before the SDK moved to ``clio`` keep
+loading. Every name here, and each submodule (``clio_agent.sdk.flow`` and the rest),
+is the same object as in ``clio``: a class an old marketplace subclasses is the class
+the runtime checks against.
 """
 
 from typing import TYPE_CHECKING
 
-from clio_agent.sdk.agent import Agent, AgentDefinitionError, AgentSpec
-from clio_agent.sdk.hooks import HOOK_EVENTS, HookEvent, hook
-from clio_agent.sdk.model import Prefers, Requires
-from clio_agent.sdk.plugin import Pack, Plugin
-from clio_agent.sdk.subagent import PromptFile, Subagent
-from clio_agent.sdk.tools import host_call, native_tool, tool
-from clio_agent.sdk.versions import PluginRef
-from clio_agent.sdk.workflow import Step, Workflow, WorkflowError
+from clio import (
+    HOOK_EVENTS,
+    Agent,
+    AgentDefinitionError,
+    AgentSpec,
+    HookEvent,
+    Pack,
+    Plugin,
+    PluginRef,
+    Prefers,
+    PromptFile,
+    Requires,
+    Step,
+    Subagent,
+    Workflow,
+    WorkflowError,
+    hook,
+    host_call,
+    native_tool,
+    tool,
+)
 
 if TYPE_CHECKING:
-    from clio_agent.sdk.flow import Flow as Flow
+    from clio.flow import Flow as Flow
 
 __all__ = [
     "HOOK_EVENTS",
@@ -36,20 +48,19 @@ __all__ = [
     "Requires",
     "Step",
     "Subagent",
+    "Workflow",
+    "WorkflowError",
     "hook",
     "host_call",
     "native_tool",
     "tool",
-    "Workflow",
-    "WorkflowError",
 ]
 
 
 def __getattr__(name: str) -> object:
-    # ``Flow`` is a ``dspy.Module``; it is imported on first use so that loading
-    # plugin records and specs (the server's import path) does not load the engine.
+    # ``Flow`` loads its engine: only on first use, as in ``clio``.
     if name == "Flow":
-        from clio_agent.sdk.flow import Flow  # noqa: PLC0415
+        from clio.flow import Flow  # noqa: PLC0415
 
         return Flow
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

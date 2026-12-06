@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from clio.agent import AgentSpec
+from clio.versions import PluginRef
 from clio_agent.plugins.prebuilt import adopt_prebuilt
 from clio_agent.plugins.records import Diagnostic, PluginRecord
 from clio_agent.plugins.resolution_digest import resolution_digest
@@ -34,8 +36,6 @@ from clio_agent.plugins.store import (
     StoreError,
     UserAgent,
 )
-from clio_agent.sdk.agent import AgentSpec
-from clio_agent.sdk.versions import PluginRef
 
 logger = logging.getLogger(__name__)
 

@@ -57,7 +57,7 @@ Keep `forward` deterministic given its results: no clock, randomness or I/O outs
 ```python ai.iowarp.clio/flows/debate.py
 import itertools
 
-from clio_agent.sdk import Flow
+from clio import Flow
 
 
 class Debate(Flow):

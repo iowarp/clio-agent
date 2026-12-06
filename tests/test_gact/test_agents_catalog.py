@@ -56,7 +56,7 @@ def test_list_agents_includes_every_agent_of_the_default_marketplace(
         monkeypatch,
         agents={
             "reviewer.py": """
-            from clio_agent.sdk import Agent
+            from clio import Agent
 
 
             class Reviewer(Agent):

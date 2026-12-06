@@ -48,7 +48,7 @@ scripts; a tool when the agent calls it on its own.
 ```
 
 ```python ai.iowarp.clio/tools/profile.py
-from clio_agent.sdk import tool
+from clio import tool
 
 
 @tool(read_only=True)

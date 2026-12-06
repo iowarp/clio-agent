@@ -7,7 +7,7 @@ stream through that (gated, recorded) call can write to it.
 from collections.abc import Mapping
 from typing import Any
 
-from clio_agent.sdk import host_call
+from clio import host_call
 
 
 def _store() -> Any:

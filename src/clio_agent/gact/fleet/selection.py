@@ -9,7 +9,7 @@ Resolution order when a child session starts (design:
 3. the caller's model, which is what children got before selection existed.
 
 Every candidate is checked against the target's effective
-:class:`~clio_agent.sdk.model.Requires` and the fleet's ``available`` flag. An
+:class:`~clio.model.Requires` and the fleet's ``available`` flag. An
 explicit model that fails is a typed refusal returned to the caller so its
 model can choose another; a failing preference moves down the order and the
 child records why. Nothing picks a model the caller did not name: the agent
@@ -24,8 +24,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
+from clio.model import Requires
 from clio_agent.gact.fleet.entries import FleetEntry
-from clio_agent.sdk.model import Requires
 
 ChoiceSource = Literal["explicit", "prefers", "inherited", "person"]
 

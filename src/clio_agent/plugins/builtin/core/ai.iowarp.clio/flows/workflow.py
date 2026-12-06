@@ -44,6 +44,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from clio import Flow, Step, Workflow, WorkflowError
 from clio_agent.flows import limits
 from clio_agent.flows.outcomes import (
     CallCancelled,
@@ -61,7 +62,6 @@ from clio_agent.flows.workflow_fold import (
     deadline_cancelled,
     fold_workflow_state,
 )
-from clio_agent.sdk import Flow, Step, Workflow, WorkflowError
 
 _EDIT_TOOLS = ("workflow_add_step", "workflow_cancel_step")
 

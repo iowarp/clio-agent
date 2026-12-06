@@ -22,7 +22,7 @@ from clio_agent.tools.workspace_root import canonical_workspace_root
 from tests._plugin_fixtures import custom_marketplace
 
 SCIENCE_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Science(Agent):

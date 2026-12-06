@@ -21,7 +21,7 @@ from tests._plugin_fixtures import custom_marketplace
 from tests._scripted_engine import Reply, scripted_lm
 
 REVIEW_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class ReviewingAgent(Agent):
@@ -33,7 +33,7 @@ class ReviewingAgent(Agent):
 """
 
 SUBAGENTS = """
-from clio_agent.sdk import Subagent
+from clio import Subagent
 
 worker = Subagent("worker", prompt="You are a child data expert.", description="Does work.")
 reader = Subagent(

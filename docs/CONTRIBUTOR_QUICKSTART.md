@@ -49,7 +49,7 @@ uv run clio-agent serve   # port 17800 (user config gact.port); --port N overrid
 ## 4) Where to put code
 
 - Runtime host: `src/clio_agent/agent.py`
-- Agent SDK (`Plugin`, `Pack`, `Agent`, `Subagent`, `Flow`): `src/clio_agent/sdk/`
+- Agent SDK (`Plugin`, `Pack`, `Agent`, `Subagent`, `Flow`): `src/clio/`
 - Plugin loader, importer, store, resolver and `plugin check`: `src/clio_agent/plugins/`
 - Flow runtime (`ctx`, journal, outcomes): `src/clio_agent/flows/`
 - Built-in `core` and `orchestration` plugins: `src/clio_agent/plugins/builtin/`

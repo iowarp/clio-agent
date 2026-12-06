@@ -109,7 +109,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/sdk/plugins.md`: **Plugin reference**. Every file a CLIO plugin may contain, the fields each accepts, and the rules CLIO checks when it loads and resolves a plugin.
 - `docs/sdk/connectors.md`: **Write a connector entry and a following plugin**. The connector entry format, the plugin field that ties a plugin to a connector, and the CLIO-specific parts of an MCP App.
 - `docs/sdk/agents.md`: **Agent reference**. Define an agent as a Python class, refer to plugins by id and version range, choose its flow and model requirements, and read how CLIO resolves it.
-- `docs/sdk/reference.md`: **SDK reference**. Every class and function in clio_agent.sdk, the flow runtime's ctx, call results and the typed errors a flow can see.
+- `docs/sdk/reference.md`: **SDK reference**. Every class and function in clio, the flow runtime's ctx, call results and the typed errors a flow can see.
 
 ## Help and privacy
 

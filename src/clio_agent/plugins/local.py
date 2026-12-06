@@ -10,10 +10,10 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from clio.versions import valid_plugin_id
 from clio_agent.plugins.manifest import NAMESPACE, PLUGIN_SCHEMA
 from clio_agent.plugins.marketplace import NATIVE_INDEX, read_marketplace
 from clio_agent.plugins.store import PluginStore
-from clio_agent.sdk.versions import valid_plugin_id
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_FILES = 128

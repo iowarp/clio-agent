@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from clio.agent import Agent, AgentDefinitionError, AgentSpec
 from clio_agent.plugins.claude_code import import_claude_plugin
 from clio_agent.plugins.library import is_library_manifest
 from clio_agent.plugins.loader import (
@@ -34,7 +35,6 @@ from clio_agent.plugins.loader import (
 )
 from clio_agent.plugins.manifest import within
 from clio_agent.plugins.records import Diagnostic, PluginRecord
-from clio_agent.sdk.agent import Agent, AgentDefinitionError, AgentSpec
 
 NATIVE_INDEX = Path("ai.iowarp.clio") / "marketplace.json"
 CLAUDE_INDEX = Path(".claude-plugin") / "marketplace.json"

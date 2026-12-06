@@ -452,7 +452,7 @@ def test_basic_is_not_producible_unless_declared(tmp_path: Path) -> None:
 
 
 _BASIC_FIRST_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class BasicFirst(Agent):

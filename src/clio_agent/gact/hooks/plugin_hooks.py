@@ -84,7 +84,7 @@ def plugin_hook_entries(session_id: str) -> list[HookEntry]:
 class PythonHookAdapter(HookAdapter):
     """Run an SDK ``@hook`` function in process.
 
-    The function receives a :class:`clio_agent.sdk.HookEvent`. It returns
+    The function receives a :class:`clio.HookEvent`. It returns
     ``None`` to allow, or a mapping with ``decision``, ``reason`` and
     ``additional_context`` (an ``answer`` hook adds ``note``, ``check`` and
     ``answer``); raising :class:`PermissionError` denies with its message. Any
@@ -99,8 +99,8 @@ class PythonHookAdapter(HookAdapter):
         cancel_event: "threading.Event | None" = None,
     ) -> HookDecision:
         del cancel_event
+        from clio.hooks import HookEvent, HookSpec  # noqa: PLC0415
         from clio_agent.plugins.loader import load_attribute  # noqa: PLC0415
-        from clio_agent.sdk.hooks import HookEvent, HookSpec  # noqa: PLC0415
 
         module, attr = entry.run.args
         try:

@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from clio_agent.client.provider import Provider
 
 if TYPE_CHECKING:
-    from clio_agent.sdk import Agent
+    from clio import Agent
 
 #: The variable for a bearer token set by hand.
 TOKEN_ENV = "CLIO_GACT_BEARER_TOKEN"

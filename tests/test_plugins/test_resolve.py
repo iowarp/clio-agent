@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from clio import Agent, Requires
 from clio_agent.plugins.loader import load_plugin
 from clio_agent.plugins.resolve import Catalog, Delta, ResolutionError, resolve_agent
-from clio_agent.sdk import Agent, Requires
 from tests.test_plugins.helpers import NATIVE, fragment, plugin, tools_module
 
 
@@ -21,7 +21,7 @@ def _core(root: Path) -> Path:
                 "query_tasks", "wait_tasks", "ask_user"
             ),
             "ai.iowarp.clio/flows/react.py": (
-                "from clio_agent.sdk import Flow\n\nclass React(Flow):\n    id = 'react'\n"
+                "from clio import Flow\n\nclass React(Flow):\n    id = 'react'\n"
             ),
             "ai.iowarp.clio/prompt/guidelines.md": fragment(
                 "core", "guidelines", "guidelines", "Be grounded."
@@ -117,7 +117,9 @@ def test_tool_collision_names_both_plugins(tmp_path: Path) -> None:
 
 
 def test_hooks_run_child_to_parent_and_honor_after(tmp_path: Path) -> None:
-    hook_file = "from clio_agent.sdk import hook\n\n@hook('tool_result'{extra})\ndef {name}(ev):\n    return None\n"
+    hook_file = (
+        "from clio import hook\n\n@hook('tool_result'{extra})\ndef {name}(ev):\n    return None\n"
+    )
     parent = plugin(
         tmp_path,
         "science",
@@ -170,7 +172,7 @@ def test_a_claude_code_plugins_command_hook_resolves_in_its_dialect(tmp_path: Pa
         "audit",
         files={
             "ai.iowarp.clio/hooks/h.py": (
-                "from clio_agent.sdk import hook\n\n@hook('tool_result')\ndef a(ev):\n    return None\n"
+                "from clio import hook\n\n@hook('tool_result')\ndef a(ev):\n    return None\n"
             )
         },
     )
@@ -183,7 +185,7 @@ def test_a_claude_code_plugins_command_hook_resolves_in_its_dialect(tmp_path: Pa
 
 def test_hook_cycle_is_an_error(tmp_path: Path) -> None:
     hooks = (
-        "from clio_agent.sdk import hook\n\n"
+        "from clio import hook\n\n"
         "@hook('tool_call', before='cyc.second')\ndef first(ev):\n    return None\n\n"
         "@hook('tool_call', before='cyc.first')\ndef second(ev):\n    return None\n"
     )
@@ -295,7 +297,7 @@ def test_an_untrusted_plugin_with_python_is_refused_not_added_empty(tmp_path: Pa
     count as executable and be refused, rather than resolve as a plugin with nothing in it."""
 
     flow = (
-        "from clio_agent.sdk import Flow\n\n"
+        "from clio import Flow\n\n"
         "class Debate(Flow):\n    id = 'debate'\n\n"
         "    async def forward(self, task, ctx):\n        return 'x'\n"
     )
@@ -323,7 +325,7 @@ def test_a_subagent_may_allow_only_tools_its_plugins_provide(tmp_path: Path) -> 
             "team",
             files={
                 "ai.iowarp.clio/subagents/s.py": (
-                    "from clio_agent.sdk import Subagent\n\n"
+                    "from clio import Subagent\n\n"
                     f"checker = Subagent('checker', prompt='Check it.', plugins=['pdf'], tools=[{tools}])\n"
                 )
             },
@@ -351,7 +353,7 @@ def _roles(root: Path, body: str) -> Path:
         "delegation",
         files={
             "ai.iowarp.clio/tools/t.py": tools_module("shell_bash"),
-            "ai.iowarp.clio/subagents/roles.py": "from clio_agent.sdk import Subagent\n\n" + body,
+            "ai.iowarp.clio/subagents/roles.py": "from clio import Subagent\n\n" + body,
         },
     )
 

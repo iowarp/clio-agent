@@ -20,7 +20,7 @@ from tests._plugin_fixtures import custom_marketplace
 pytestmark = pytest.mark.usefixtures("host_agent_executor")
 
 AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Reviewing(Agent):
@@ -31,7 +31,7 @@ class Reviewing(Agent):
 """
 
 SUBAGENTS = """
-from clio_agent.sdk import Subagent
+from clio import Subagent
 
 explore = Subagent("explore", prompt="You find things.", description="Finds where things are.")
 review = Subagent("review", prompt="You review.", description="Reviews a change.")

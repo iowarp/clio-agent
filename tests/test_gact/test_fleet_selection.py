@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 
+from clio.model import Requires
 from clio_agent.gact.fleet.entries import FleetEntry
 from clio_agent.gact.fleet.selection import (
     ModelSelectionRefused,
     choose_model,
     resolve_reference,
 )
-from clio_agent.sdk.model import Requires
 
 HAIKU = FleetEntry(
     "claude_code",
@@ -198,7 +198,7 @@ def test_an_unset_role_runs_the_persons_fast_model(monkeypatch: pytest.MonkeyPat
 
 
 def test_a_role_is_a_known_preference_field() -> None:
-    from clio_agent.sdk.model import Prefers
+    from clio.model import Prefers
 
     assert Prefers.from_dict({"role": "explore"}).to_dict() == {"role": "explore"}
 

@@ -76,7 +76,7 @@ _NON_UV_ARGS = [
 ]
 
 _WATCHER_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class SpotterAI(Agent):

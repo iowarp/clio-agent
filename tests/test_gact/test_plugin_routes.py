@@ -59,7 +59,7 @@ def _demo_marketplace(root: Path) -> Path:
     write(
         root / "agents" / "helper.py",
         """
-        from clio_agent.sdk import Agent
+        from clio import Agent
 
 
         class Helper(Agent):
@@ -493,7 +493,7 @@ def test_local_variation_conflicts_and_cycles_preserve_the_original(client: Test
 
 
 def _script_spec(**overrides: Any) -> dict[str, Any]:
-    from clio_agent.sdk import Agent
+    from clio import Agent
 
     attrs = {
         "id": "triage",
@@ -535,7 +535,7 @@ def test_a_script_agent_that_does_not_resolve_is_refused_and_not_kept(
     client: TestClient,
 ) -> None:
     assert client.put("/v1/agents/script", json=_script_spec()).status_code == 200
-    from clio_agent.sdk import Agent
+    from clio import Agent
 
     broken = _script_spec(plugins=[*Agent.plugins, "no-such-plugin"])
     resp = client.put("/v1/agents/script", json=broken)

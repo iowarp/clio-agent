@@ -22,14 +22,14 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from clio.agent import CORE_PLUGIN, AgentSpec
+from clio.versions import PluginRef, VersionRangeError
 from clio_agent.plugins.compose import PRODUCT_MARKETPLACES, ComposedPrompt, compose
 from clio_agent.plugins.kernel_bindings import resolution_rows as kernel_binding_rows
 from clio_agent.plugins.model_union import model_union
 from clio_agent.plugins.records import Diagnostic, FragmentRecord, PluginRecord, SubagentRecord
 from clio_agent.plugins.resolution_digest import resolution_digest
 from clio_agent.plugins.server_rows import server_row
-from clio_agent.sdk.agent import CORE_PLUGIN, AgentSpec
-from clio_agent.sdk.versions import PluginRef, VersionRangeError
 
 
 class ResolutionError(ValueError):

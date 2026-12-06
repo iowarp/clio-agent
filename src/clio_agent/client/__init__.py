@@ -60,13 +60,13 @@ from clio_agent.client.events import (
     ToolCallStarted,
 )
 from clio_agent.client.options import ClioOptions
-from clio_agent.client.provider import Provider
+from clio_agent.client.provider import Provider, ProviderParseError
 from clio_agent.client.providers import *  # noqa: F403 - generated from the provider catalog
 from clio_agent.client.providers import __all__ as _provider_classes
 from clio_agent.client.run import Artifact, RunResult, TaskSettled, TaskStarted
 from clio_agent.client.run_api import AgentNotAvailable, RunSession
 from clio_agent.client.types import (
-    Agent,
+    Agent,  # noqa: F401 - AgentInfo's name through 0.9.7.1, importable but not exported
     AgentInfo,
     ArtifactReview,
     Capabilities,
@@ -97,8 +97,9 @@ from clio_agent.client.types import (
     Workspace,
 )
 
+# ``Agent`` (``AgentInfo``'s name through 0.9.7.1) still imports from here, but is not
+# exported: in ``clio`` that name is the SDK's agent class.
 __all__ = [
-    "Agent",
     "AgentInfo",
     "AgentNotAvailable",
     "Artifact",
@@ -106,6 +107,7 @@ __all__ = [
     "AsyncRunSession",
     "ClioOptions",
     "Provider",
+    "ProviderParseError",
     "ProviderNotConfigured",
     "RunResult",
     "RunSession",

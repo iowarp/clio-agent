@@ -13,7 +13,7 @@ from tests.test_plugins.helpers import plugin
 
 _SERVER = {"type": "stdio", "command": "python", "args": ["server.py"]}
 _DEFERRED_TOOLS = (
-    "from clio_agent.sdk import native_tool\n"
+    "from clio import native_tool\n"
     "view_pdf = native_tool('view_pdf', defer=True)\n"
     "view_image = native_tool('view_image')\n"
 )

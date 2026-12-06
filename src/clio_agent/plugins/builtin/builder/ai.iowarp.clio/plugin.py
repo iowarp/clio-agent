@@ -3,7 +3,7 @@
 Every agent carries it beside ``guide``, which it requires; an agent delta can drop it.
 """
 
-from clio_agent.sdk import Plugin
+from clio import Plugin
 
 
 class Builder(Plugin):

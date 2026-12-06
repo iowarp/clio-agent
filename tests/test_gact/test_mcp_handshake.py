@@ -84,7 +84,7 @@ def test_mcp_handshake_empty_declared_set(client: TestClient, monkeypatch) -> No
 
 
 _EARTHSCOPE_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Earthscope(Agent):

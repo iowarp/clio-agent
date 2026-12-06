@@ -18,7 +18,7 @@ from clio_agent.plugins.store import PluginStore, StoreError, UserAgent, builtin
 from tests.test_plugins.helpers import NATIVE, fragment, plugin, tools_module, write
 
 AGENTS = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Standard(Agent):
@@ -208,7 +208,7 @@ def test_plugin_check_reports_each_broken_part(tmp_path: Path) -> None:
         "missing-prompt",
         files={
             "ai.iowarp.clio/subagents/s.py": (
-                "from clio_agent.sdk import PromptFile, Subagent\n\nx = Subagent('helper', prompt=PromptFile('prompt/gone.md'))\n"
+                "from clio import PromptFile, Subagent\n\nx = Subagent('helper', prompt=PromptFile('prompt/gone.md'))\n"
             )
         },
     )
@@ -220,7 +220,7 @@ def test_plugin_check_reports_each_broken_part(tmp_path: Path) -> None:
         "cycler",
         files={
             "ai.iowarp.clio/hooks/h.py": (
-                "from clio_agent.sdk import hook\n\n@hook('tool_call', before='cycler.b')\ndef a(ev):\n    return None\n\n"
+                "from clio import hook\n\n@hook('tool_call', before='cycler.b')\ndef a(ev):\n    return None\n\n"
                 "@hook('tool_call', before='cycler.a')\ndef b(ev):\n    return None\n"
             )
         },

@@ -562,7 +562,7 @@ def test_private_account_token_never_enters_publication_receipts(
 
 
 _NDP_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class NdpAuthor(Agent):

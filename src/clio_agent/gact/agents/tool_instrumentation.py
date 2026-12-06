@@ -357,7 +357,7 @@ def native_tool(
 
 
 def plugin_tool(func: Callable[..., Any], *, name: str, desc: str | None, read_only: bool) -> Any:
-    """Construct a plugin's Python tool (``clio_agent.sdk.tool``), instrumented by definition.
+    """Construct a plugin's Python tool (``clio.tool``), instrumented by definition.
 
     A plugin tool declares only its name, description and read-only posture; its
     arguments come from the function signature, it renders as a plain ``row``

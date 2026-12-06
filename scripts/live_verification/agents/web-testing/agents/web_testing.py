@@ -1,6 +1,6 @@
 """Web Testing Agent: a live-verification testing agent."""
 
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class WebTesting(Agent):

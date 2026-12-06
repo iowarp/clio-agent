@@ -48,7 +48,7 @@ from tests.test_gact.earthscope_schema import EARTHSCOPE_WORKFLOW_STATE_SCHEMA
 from tests.test_plugins.helpers import plugin
 
 STATEFUL_AGENT = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class Stateful(Agent):

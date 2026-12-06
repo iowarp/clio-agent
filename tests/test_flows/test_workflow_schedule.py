@@ -15,10 +15,10 @@ from typing import Any
 
 import pytest
 
+from clio.workflow import Workflow, WorkflowError
 from clio_agent.flows.outcomes import CallCancelled, FlowStall
 from clio_agent.flows.values import CallResult
 from clio_agent.flows.workflow_fold import cancellation_is_deadline
-from clio_agent.sdk.workflow import Workflow, WorkflowError
 
 _FLOW_PATH = (
     Path(__file__).resolve().parents[2]

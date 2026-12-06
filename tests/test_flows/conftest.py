@@ -22,7 +22,7 @@ from tests._harness import _commit_test_model_input
 from tests._plugin_fixtures import custom_marketplace
 
 FLOWS = """
-from clio_agent.sdk import Flow
+from clio import Flow
 
 
 class Fanout(Flow):
@@ -242,7 +242,7 @@ class CrashFanout(Flow):
 """
 
 SUBAGENTS = """
-from clio_agent.sdk import Subagent
+from clio import Subagent
 
 critic = Subagent(
     "critic",
@@ -253,7 +253,7 @@ critic = Subagent(
 """
 
 AGENTS = """
-from clio_agent.sdk import Agent, Flow
+from clio import Agent, Flow
 
 
 def _agent(agent_id, flow):

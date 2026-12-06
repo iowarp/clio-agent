@@ -1,6 +1,6 @@
 """Read the sessions to capture or optimize from, and write the person's plugins."""
 
-from clio_agent.sdk import native_tool
+from clio import native_tool
 
 session_record = native_tool("session_record")
 optimize_scope = native_tool("optimize_scope")

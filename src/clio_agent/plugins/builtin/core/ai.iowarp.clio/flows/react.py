@@ -1,6 +1,6 @@
 """The default flow: one ReAct loop over the agent's resolved tools."""
 
-from clio_agent.sdk import Flow
+from clio import Flow
 
 
 class React(Flow):

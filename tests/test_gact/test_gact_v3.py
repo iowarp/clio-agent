@@ -120,7 +120,7 @@ def test_v3_lifecycle_mutations_return_canonical_workspace_and_session_rows(
         monkeypatch,
         agents={
             "earthscope_flat.py": """
-            from clio_agent.sdk import Agent
+            from clio import Agent
 
 
             class EarthscopeFlat(Agent):

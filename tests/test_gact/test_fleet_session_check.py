@@ -6,10 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from clio.model import Requires
 from clio_agent.gact.fleet import child_model, session_check
 from clio_agent.gact.fleet.entries import FleetEntry
 from clio_agent.gact.fleet.session_check import entry_fit, model_requirement_error
-from clio_agent.sdk.model import Requires
 
 ENTRIES = [
     FleetEntry("vllm", "text-only", tool_calling=True, vision=False, available=True),

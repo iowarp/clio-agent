@@ -32,6 +32,7 @@ from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from clio.flow import Flow
 from clio_agent.flows.budget import FlowBudget
 from clio_agent.flows.call_metadata import child_model
 from clio_agent.flows.journal import FlowJournal, digest
@@ -49,7 +50,6 @@ from clio_agent.flows.outcomes import (
 )
 from clio_agent.flows.stop import raise_if_stopped, stop_requested, stopped_ending
 from clio_agent.flows.values import CallResult, FlowWorkspace, _as_prediction, _plain, render_input
-from clio_agent.sdk.flow import Flow
 
 _FLOWS_PACKAGE = str(Path(__file__).resolve().parent)
 

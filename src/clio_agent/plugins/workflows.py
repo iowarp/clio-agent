@@ -14,7 +14,7 @@ One file is one workflow a person can ``@``-summon and an agent can run by id wi
     }
 
 The id is the file's stem (or its ``id`` field). Steps are the shapes
-:class:`clio_agent.sdk.workflow.Workflow` validates; ``{name}`` in a step's input is
+:class:`clio.workflow.Workflow` validates; ``{name}`` in a step's input is
 replaced by that input's value when the workflow runs. ``plugin check`` reports a
 malformed file, invalid steps, and a placeholder naming no declared input.
 """
@@ -63,7 +63,7 @@ def placeholders(steps: Any) -> set[str]:
 def read_workflows(folder: Path, plugin: str) -> tuple[list[WorkflowRecord], list[Diagnostic]]:
     """Read ``folder``'s workflow files; each problem is a typed diagnostic."""
 
-    from clio_agent.sdk.workflow import Workflow, WorkflowError  # noqa: PLC0415
+    from clio.workflow import Workflow, WorkflowError  # noqa: PLC0415
 
     records: list[WorkflowRecord] = []
     diagnostics: list[Diagnostic] = []

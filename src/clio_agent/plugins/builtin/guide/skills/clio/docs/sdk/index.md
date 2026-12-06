@@ -8,7 +8,7 @@ source: https://clio.iowarp.ai/docs/sdk/
 
 How CLIO agents are made from plugins, what each piece of a plugin does, and how a session turns them into a working agent.
 
-You can extend CLIO with your own tools, knowledge, specialists and procedures, and package them so every agent that needs them gets them. The Python SDK, `clio_agent.sdk`, is how you describe them.
+You can extend CLIO with your own tools, knowledge, specialists and procedures, and package them so every agent that needs them gets them. The Python SDK, `clio`, is how you describe them.
 
 > **Caution: Development build**
 >
@@ -98,4 +98,4 @@ The conversation keeps that result for its whole life. A plugin update reaches t
 - [What's available](docs/sdk/available.md): The built-in plugins, flows, tools and hook events, and the plugins and agents in the clio marketplace.
 - [Plugin reference](docs/sdk/plugins.md): Every file a plugin may contain, and the rules CLIO checks.
 - [Agent reference](docs/sdk/agents.md): Agent classes, plugin references and version ranges, flows and model requirements.
-- [SDK reference](docs/sdk/reference.md): Every class and function in clio_agent.sdk and the flow runtime.
+- [SDK reference](docs/sdk/reference.md): Every class and function in clio and the flow runtime.

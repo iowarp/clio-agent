@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from clio import HOOK_EVENTS
 from clio_agent.gact.app import build_app
 from clio_agent.gact.hooks import install_global_dispatcher
 from clio_agent.gact.hooks.config import HookEntry, HookMatch, HookRun
@@ -21,7 +22,6 @@ from clio_agent.gact.hooks.events import ANSWER
 from clio_agent.gact.hooks.plugin_hooks import PythonHookAdapter
 from clio_agent.gact.hooks.wire import HookEnvelope
 from clio_agent.gact.protocol.v3.message import part_to_v3_block
-from clio_agent.sdk import HOOK_EVENTS
 from tests.test_gact._hook_fixtures import make_command_dispatcher
 
 pytestmark = pytest.mark.usefixtures("host_agent_executor", "no_session_facts")
@@ -110,7 +110,7 @@ def test_an_sdk_answer_hook_reads_the_answer_and_returns_note_check_and_revision
     hooks_dir = tmp_path / "ai.iowarp.clio" / "hooks"
     hooks_dir.mkdir(parents=True)
     (hooks_dir / "review.py").write_text(
-        "from clio_agent.sdk import hook\n\n"
+        "from clio import hook\n\n"
         "@hook('answer')\n"
         "def review(ev):\n"
         "    assert ev.answer == 'draft'\n"

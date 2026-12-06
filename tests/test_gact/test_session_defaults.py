@@ -12,7 +12,7 @@ from tests._plugin_fixtures import custom_marketplace
 GACT_V3_HEADERS = {"x-gact-version": "0.3"}
 
 _AGENT_SOURCE = """
-from clio_agent.sdk import Agent
+from clio import Agent
 
 
 class {cls}(Agent):

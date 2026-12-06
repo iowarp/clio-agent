@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from clio.flow import Flow, FlowOptionsInvalid
 from clio_agent.runtime.fresh_loop import run_in_new_loop
-from clio_agent.sdk.flow import Flow, FlowOptionsInvalid
 
 
 class FlowUnavailable(RuntimeError):

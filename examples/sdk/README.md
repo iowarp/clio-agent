@@ -37,7 +37,7 @@ export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
 ```bash
-uv run python examples/sdk/triage.py --provider anthropic --model claude-sonnet-5-5
+uv run python examples/sdk/triage.py --model anthropic/claude-sonnet-5-5
 ```
 
 To triage your own repository, give it the repository, the report and its test command:
@@ -106,6 +106,6 @@ installed (the + menu in CLIO lists them). A new tool or skill is written as a p
 
 ## Known issue
 
-With `--provider claude_code --model claude-haiku-5-5`, the triage task twice stalled
+With `--model claude_code/claude-haiku-5-5`, the triage task twice stalled
 for over ten minutes waiting on the model, while Sonnet finished in about 30 seconds.
 Use Sonnet for this demo.
