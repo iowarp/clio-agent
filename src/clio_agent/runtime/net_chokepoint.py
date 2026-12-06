@@ -54,10 +54,11 @@ from __future__ import annotations
 
 import atexit
 import logging
+import select
 import socket
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -134,6 +135,8 @@ class EgressRecord:
     Linux fence's relay tunnel it names a non-public address the host resolved to
     (:data:`NETWORK_LOOPBACK`, :data:`NETWORK_LINK_LOCAL`, :data:`NETWORK_PRIVATE`), which the
     gate allows only with the person's approval. ``group`` is the UDP association (one ask).
+    ``alive`` (gate records only) says whether the program that asked still holds its end of
+    the connection, so an ask nobody waits on any more can be withdrawn.
     """
 
     child_id: str
@@ -147,6 +150,7 @@ class EgressRecord:
     method: str = ""
     network: str = ""
     group: str = ""
+    alive: Optional[Callable[[], bool]] = field(default=None, compare=False, repr=False)
 
 
 #: The registered egress recorder (set from the gact lifespan once ARC is live). ``None``
@@ -414,7 +418,9 @@ class Chokepoint:
                 host, port = target
                 # Deny-mode gate (B5 #979.5): consult BEFORE dialing so a blocked domain never
                 # opens an upstream socket. Allow-all when no gate is wired (B4 default).
-                if not self._gate_allows(child_id, host, port, "connect", network=network):
+                if not self._gate_allows(
+                    child_id, host, port, "connect", network=network, alive=_peer_alive(client)
+                ):
                     client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                     return
                 if classified and addresses and _upstream_proxy(host.strip("[]"), "https") is None:
@@ -448,7 +454,9 @@ class Chokepoint:
             # The request VERB (``method``) is visible here (unlike CONNECT) — the write-gate's
             # only honest classification signal — so it is threaded into BOTH gate + record.
             host, port, origin_head, method = forward
-            if not self._gate_allows(child_id, host, port, "http", method):
+            if not self._gate_allows(
+                child_id, host, port, "http", method, alive=_peer_alive(client)
+            ):
                 client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                 return
             relay = _upstream_proxy(host, "http")
@@ -539,6 +547,7 @@ class Chokepoint:
         *,
         network: str = "",
         group: str = "",
+        alive: Optional[Callable[[], bool]] = None,
     ) -> bool:
         """Consult the deny-mode / write gate for one egress (B5 #979.5, N2). ``True`` = allow.
 
@@ -573,6 +582,7 @@ class Chokepoint:
                     method=method,
                     network=network,
                     group=group,
+                    alive=alive,
                 )
             )
         except Exception as exc:  # noqa: BLE001 — a gate wiring bug must never sever egress
@@ -714,6 +724,26 @@ def _close_listener(listener: socket.socket) -> None:
     except OSError:
         pass  # Already closed or not connected; closing remains idempotent.
     _safe_close(listener)
+
+
+def _peer_alive(client: socket.socket) -> Callable[[], bool]:
+    """Whether the program still holds its end of ``client`` while its gate waits.
+
+    The program sent its request and waits for the reply, so nothing should be readable; a
+    readable socket that peeks no bytes has been closed by the program (its own connect timeout
+    gave up), and a reset one is gone too. Bytes it sent early count as alive.
+    """
+
+    def alive() -> bool:
+        try:
+            readable, _, _ = select.select([client], [], [], 0)
+            if not readable:
+                return True
+            return client.recv(1, socket.MSG_PEEK) != b""
+        except (OSError, ValueError):
+            return False
+
+    return alive
 
 
 def _safe_close(sock: socket.socket) -> None:
