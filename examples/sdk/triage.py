@@ -31,7 +31,8 @@ class Triage(Agent):
 
 
 # The model: the Claude Code CLI signed in on this machine. Any provider in CLIO works
-# the same way, e.g. Anthropic(model="claude-sonnet-5-5") with ANTHROPIC_API_KEY set.
+# the same way, e.g. Anthropic(model="claude-sonnet-5-5", api_key="sk-ant-..."); without
+# api_key it reads ANTHROPIC_API_KEY from the environment.
 MODEL = ClaudeCode(model="claude-sonnet-5-5")
 
 

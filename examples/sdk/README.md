@@ -39,9 +39,10 @@ uv run python examples/sdk/chain.py
 uv run python examples/sdk/graph.py
 ```
 
-Any other provider in CLIO works the same way. Change `MODEL` in a script (for example
-`Anthropic(model="claude-sonnet-5-5")`), or pick one on the command line (all three take
-`--model`):
+Any other provider in CLIO works the same way. Change `MODEL` in a script, for example
+`Anthropic(model="claude-sonnet-5-5", api_key="sk-ant-...")` (leave out `api_key` to read
+`ANTHROPIC_API_KEY` from the environment), or pick one on the command line (all three
+take `--model`):
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
