@@ -53,6 +53,7 @@ from clio_agent.gact.runtime.plan_acl import (
     plans_dir,
     playbook_step_matches,
 )
+from clio_agent.runtime.relay_sites import RELAY_SITES
 from clio_agent.tools.catalog import (
     annotations_are_read_only,
     classification_tags,
@@ -345,7 +346,12 @@ def _subject_matches(
     """
 
     if kind == KIND_DOMAIN:
-        host_glob, rule_port = host_pattern_port(str(policy.get("host_pattern") or "").lower())
+        subject = str(policy.get("host_pattern") or "").strip().lower()
+        if subject == RELAY_SITES:
+            from clio_agent.runtime.relay_sites import reaches_site  # noqa: PLC0415
+
+            return reaches_site(pattern, port)
+        host_glob, rule_port = host_pattern_port(subject)
         if not host_glob.strip() or (rule_port is not None and rule_port != port):
             return False
         return fnmatch.fnmatchcase(pattern.strip().lower(), host_glob.strip())

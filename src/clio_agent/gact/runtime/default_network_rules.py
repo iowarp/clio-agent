@@ -1,7 +1,8 @@
 """Network allow rules CLIO ships, seeded once as ordinary permission policies.
 
 Each default is DATA: a ``host:port`` domain rule for every workspace (``scope_id "*"``) with a
-reason. Seeding appends it to ``permission_policies.json`` like a person's own answer, so it shows
+reason. ``relay-sites`` names its hosts with the special subject
+:data:`~clio_agent.runtime.relay_sites.RELAY_SITES`, the sites the person added to relay. Seeding appends it to ``permission_policies.json`` like a person's own answer, so it shows
 in Settings > Permissions, where it can be edited or removed. The file records every seeded id
 under ``seeded_default_rules`` (id -> the CLIO version that seeded it), so a removed or edited
 default is never seeded again and a later release seeds only the ids it adds.
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.runtime.grant_resolver import ANY_WORKSPACE, KIND_DOMAIN, SHIPPED_RULE_PRIORITY
+from clio_agent.runtime.relay_sites import RELAY_SITES
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -80,6 +82,12 @@ DEFAULT_NETWORK_RULES: tuple[DefaultNetworkRule, ...] = (
         "registry.npmjs.org:443",
         "https",
         "npm package installs for skills and tools",
+    ),
+    DefaultNetworkRule(
+        "relay-sites",
+        RELAY_SITES,
+        "ssh",
+        "Relay's connections to the Compute sites you added, often on a private network",
     ),
 )
 
