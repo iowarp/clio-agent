@@ -24,7 +24,10 @@ enforces an LRU cap on how many stay resident, with three hard guarantees:
   call waiting on its reply, on a connection the application kept beyond the turn) is
   in use like one with a call in flight, however long the work takes
   (:func:`~clio_agent.tools.fleet_close_listeners.fleet_held`, typed
-  ``workspace_fleet_held``). Closing it would kill the process doing that work.
+  ``workspace_fleet_held``). Closing it would kill the process doing that work. A
+  restart is the exception for accepted tasks alone: it replaces the server, and each
+  task is reattached on the new one, so a relay job that runs for a day does not keep a
+  pinned update from the conversation (:meth:`WorkspaceExecutorReaper._restart_waits`).
 - **Typed, never silent**: every reap emits a structured trace reason
   (``workspace_fleet_reaped reason=idle_ttl|lru_cap``) to the process
   log/trace plane. A reaped fleet is not a degradation — the next tool call
@@ -45,7 +48,13 @@ from typing import Any, Callable
 
 from clio_agent import conf
 from clio_agent.runtime import trace
-from clio_agent.tools.fleet_close_listeners import fleet_closed, fleet_held
+from clio_agent.tools.fleet_close_listeners import (
+    HOLD_CALLS,
+    HOLD_TASKS,
+    fleet_closed,
+    fleet_held,
+    fleet_hold,
+)
 from clio_agent.tools.fleet_key import fleet_root, fleet_variant, keys_at
 
 _DEFAULT_TTL_S = 120.0
@@ -181,8 +190,9 @@ class WorkspaceExecutorReaper:
                         continue
                     try:
                         # A residency hold (a conversation on screen) does not keep a
-                        # deferred restart waiting, as in :meth:`request_restart`.
-                        busy = self._in_use(root, executor) or self.turn_leased(root)
+                        # deferred restart waiting, nor do accepted tasks alone, as in
+                        # :meth:`request_restart`.
+                        busy = self._restart_waits(root, executor)
                     except Exception as exc:  # noqa: BLE001 - can't prove idle → keep deferred
                         trace.event(
                             "TOOLS",
@@ -293,6 +303,25 @@ class WorkspaceExecutorReaper:
             self._held.discard(root)
         return held
 
+    def _restart_waits(self, root: str, executor: Any) -> bool:
+        """Whether a restart of ``root``'s fleet must wait for its next idle point.
+
+        A call in flight, a live turn, or a call waiting on its reply on a connection kept
+        beyond the turn holds it. Accepted tasks alone do not: a relay job or a live view's
+        forward runs for hours, and its task carries across the restart (reattached on the
+        new server through its ``tasks/get``, nothing resubmitted), so a pinned update
+        still reaches the conversation (typed ``workspace_fleet_restart_carries_tasks``).
+
+        MUST be called with the shared registry lock held.
+        """
+
+        if bool(getattr(executor, "busy", False)) or self.turn_leased(root):
+            return True
+        hold = fleet_hold(executor)
+        if hold == HOLD_TASKS:
+            trace.event("TOOLS", "workspace_fleet_restart_carries_tasks root=%s", root)
+        return hold == HOLD_CALLS
+
     def _close_channels(self, key: str, executor: Any) -> int:
         """Close fleet ``key``'s per-server net channels (guarded, typed) — #1033.
 
@@ -382,8 +411,11 @@ class WorkspaceExecutorReaper:
           evict it from the registry so the next ``_active_tool_executor`` rebuilds lazily
           with the widened ``effective_write_roots`` (returns :data:`RESTART_RESTARTED_LIVE`).
           A residency hold (:func:`residency_lease`) does not defer it: nothing is bound to
-          the fleet, and the hold keeps the root resident across the rebuild;
-        * busy or turn-leased → NEVER close it mid-call; flag the root for a deferred restart that
+          the fleet, and the hold keeps the root resident across the rebuild. Neither do
+          accepted tasks alone (a relay job, a live view's forward): they carry across the
+          restart (:meth:`_restart_waits`);
+        * busy, turn-leased, or a call waiting on its reply on a kept connection → NEVER
+          close it mid-call; flag the root for a deferred restart that
           the reaper's idle pass drains at the next safe boundary (returns
           :data:`RESTART_DEFERRED_BUSY`);
         * nothing resident → no-op; the next spawn reads the widened territory anyway (returns
@@ -403,7 +435,7 @@ class WorkspaceExecutorReaper:
                 self._pending_restarts.discard(root)
                 return RESTART_NO_RESIDENT
             try:
-                busy = self._in_use(root, executor) or self.turn_leased(root)
+                busy = self._restart_waits(root, executor)
             except Exception as exc:  # noqa: BLE001 - can't prove idle → defer, never close busy
                 trace.event(
                     "TOOLS",

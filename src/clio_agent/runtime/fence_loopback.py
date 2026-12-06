@@ -24,7 +24,11 @@ outside around the fenced argv, by a helper joining the namespace
 
 The host port belongs to the server's lineage (its name, connector and folder), not one
 launch: a respawn, or a new proxy superseding the old, takes it over once it listens on it,
-so an address it gave out (a pvserver forward a viewer holds) keeps working. On Windows,
+so an address it gave out (a pvserver forward a viewer holds) keeps working. It outlives the
+CLIO process too: the host port of each server's port is recorded
+(:mod:`clio_agent.runtime.fence_loopback_ports`), and when CLIO starts again and a launch of
+the server is back, a port it still listens on (a detached forward) is published on the same
+host port, so connector values, saved views and the conversation keep their address. On Windows,
 whose container shares the host's port space, a listener is one host-wide socket whichever
 lineage of a server names it (a host-wide server such as a plugin is launched per folder,
 and per navigation page): another lineage of the same server that shows it listens on the
@@ -54,6 +58,7 @@ from typing import Any
 from clio_agent.runtime.fence_appcontainer import container_sid as _container_sid
 from clio_agent.runtime.fence_loopback_agent import VARIABLE, splice
 from clio_agent.runtime.fence_loopback_notice import NoticePages, reason_text, refuse
+from clio_agent.runtime.fence_loopback_ports import HostPorts
 from clio_agent.runtime.fence_ownership import Fences, connections, dial_launch, own_listener
 
 logger = logging.getLogger(__name__)
@@ -164,12 +169,14 @@ def _close_listener(listener: socket.socket) -> None:
     listener.close()
 
 
-def _host_listener(port: int) -> socket.socket:
+def _host_listener(port: int, before: int = 0) -> socket.socket:
     """A host listener on ``127.0.0.1`` for a server's loopback ``port``.
 
     On Linux the server's port space is its own namespace's, so the host takes the same port
-    when it is free there and the address the server gives out works unchanged; else (and on
-    Windows, whose container shares the host's port space) a fresh port, rewritten in.
+    when it is free there and the address the server gives out works unchanged. Else the
+    host port ``port`` was published on ``before`` (by an earlier CLIO process: addresses
+    it gave out are still held), when it is free; else (and on Windows, whose container
+    shares the host's port space) a fresh port, rewritten in.
     """
 
     if _LINUX:
@@ -179,13 +186,32 @@ def _host_listener(port: int) -> socket.socket:
             logger.info(
                 "fence loopback same port taken reason=host_port_taken port=%s %r", port, exc
             )
+    if before and before != port:
+        try:
+            return socket.create_server(("127.0.0.1", before))
+        except OSError as exc:
+            logger.info(
+                "fence loopback earlier host port taken reason=host_port_taken port=%s "
+                "host_port=%s %r",
+                port,
+                before,
+                exc,
+            )
     return socket.create_server(("127.0.0.1", 0))
 
 
 class LoopbackPublisher:
     """CLIO's end of every agent's control connection (one per CLIO process)."""
 
-    def __init__(self) -> None:
+    def __init__(self, ports_file: Path | None = None) -> None:
+        """``ports_file``: where the host ports given out are kept across CLIO processes
+        (:mod:`~clio_agent.runtime.fence_loopback_ports`; ``None``: this process only).
+        """
+
+        #: The host port each server's port was last published on, by any CLIO process.
+        self.host_ports = HostPorts(ports_file)
+        #: One publication of a server's port at a time (the agent's ask, or a restore).
+        self._publishing: dict[tuple[str, int], threading.Lock] = {}
         self._listener = socket.create_server(("127.0.0.1", 0))
         self.port: int = self._listener.getsockname()[1]
         self._lock = threading.Lock()
@@ -281,6 +307,10 @@ class LoopbackPublisher:
         with self._lock:
             self._servers[key] = server
             self._changed.notify_all()
+        if self.host_ports.ports(identity):
+            threading.Thread(
+                target=self._restore, args=(server,), name="fence-loopback-restore", daemon=True
+            ).start()
         try:
             with conn.makefile("rb") as lines:
                 for raw in lines:
@@ -319,6 +349,12 @@ class LoopbackPublisher:
         """``(host port, same port on [::1])`` for the server's ``port``, or ``None``."""
 
         with self._lock:
+            gate = self._publishing.setdefault((server.token, port), threading.Lock())
+        with gate:
+            return self._publish_one(server, port)
+
+    def _publish_one(self, server: _Server, port: int) -> tuple[int, bool] | None:
+        with self._lock:
             entry = self._published.get((server.token, port))
         if entry is not None and entry.server is server and entry.listening:
             return entry.host_port
@@ -336,7 +372,7 @@ class LoopbackPublisher:
             return shared.host_port
         if entry is not None and self._reopen(entry, server, address, fence):
             return entry.host_port
-        listeners = [_host_listener(port)]
+        listeners = [_host_listener(port, self.host_ports.get(server.identity, port))]
         try:
             # Not given out (the agent advertises the 127.0.0.1 one): it catches a
             # localhost:<port> the agent never sees, such as a page's own redirect.
@@ -350,6 +386,7 @@ class LoopbackPublisher:
         for listener in listeners:
             threading.Thread(target=self._relay, args=(entry, listener), daemon=True).start()
         outer, same = entry.host_port
+        self.host_ports.put(server.identity, port, outer)
         logger.info(
             "fence loopback published port=%s host_port=%s same_port_v6=%s pid=%s",
             port,
@@ -358,6 +395,63 @@ class LoopbackPublisher:
             server.pid,
         )
         return outer, same
+
+    def _restore(self, server: _Server) -> None:
+        """Publish again, on the same host ports, what an earlier CLIO process published for
+        ``server``'s server and is still listened on (a detached forward outlives CLIO).
+
+        The addresses it gave out are held in connector values, saved views and the
+        conversation, so each port is published as soon as a launch of the server is here to
+        dial it, not when the server next names it; the agent is told unasked. A port no
+        launch of it listens on within :data:`_RELAUNCH_WAIT_S` has ended: its record goes.
+        """
+
+        recorded = self.host_ports.ports(server.identity)
+        waiting = set(recorded)
+        deadline = time.monotonic() + _RELAUNCH_WAIT_S
+        while waiting:
+            with self._lock:
+                if not any(s is server for s in self._servers.values()):
+                    return  # gone: the next launch of the server restores them
+                waiting -= {
+                    entry.port
+                    for entry in self._published.values()
+                    if entry.listeners and self._identities.get(entry.token) == server.identity
+                }
+            if not waiting:
+                return
+            table = None if _LINUX else connections()
+            for port in sorted(waiting):
+                if table is None and not _LINUX:
+                    break
+                if self._locate(server, port, table, quiet=True) is None:
+                    continue
+                waiting.discard(port)
+                try:
+                    published = self._publish(server, port)
+                except Exception:  # noqa: BLE001 - the agent asks again when it names it
+                    logger.warning("fence loopback not restored port=%s", port, exc_info=True)
+                    continue
+                if published is None:
+                    continue
+                server.send(f"MAP {port} {published[0]} {int(published[1])}")
+                logger.info(
+                    "fence loopback restored port=%s host_port=%s was=%s pid=%s",
+                    port,
+                    published[0],
+                    recorded[port],
+                    server.pid,
+                )
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(_WATCH_S)
+        for port in waiting:
+            self.host_ports.drop(server.identity, port, recorded[port])
+            logger.info(
+                "fence loopback record dropped reason=not_listening port=%s host_port=%s",
+                port,
+                recorded[port],
+            )
 
     def _await_listener(self, server: _Server, port: int) -> tuple[str, str] | None:
         """:meth:`_locate` ``server``'s listener on ``port``, giving it time to start listening."""
@@ -606,7 +700,10 @@ class LoopbackPublisher:
             told = [s for s in self._servers.values() if entry.held_by(s)]
             if entry.server is not None and entry.server not in told:
                 told.append(entry.server)
+            identity = self._identities.get(entry.token, entry.token)
             self._changed.notify_all()
+        if host_port:
+            self.host_ports.drop(identity, entry.port, host_port)
         for listener in listeners:
             _close_listener(listener)
         for server in told if host_port else []:
@@ -796,7 +893,9 @@ def publisher() -> LoopbackPublisher:
     global _PUBLISHER
     with _PUBLISHER_LOCK:
         if _PUBLISHER is None:
-            _PUBLISHER = LoopbackPublisher()
+            from clio_agent.runtime.fence_loopback_ports import default_path  # noqa: PLC0415
+
+            _PUBLISHER = LoopbackPublisher(default_path())
         return _PUBLISHER
 
 

@@ -691,14 +691,21 @@ def watch_fleets(self: ExternalTasks) -> None:
         owners = {f"in-process:{id(proxy):x}" for proxy in proxies}
         asyncio.run_coroutine_threadsafe(retire_owned(tasks, owners, root, reason), loop)
 
-    def held(proxies: tuple[Any, ...]) -> bool:  # on the reaper's thread: reads only
+    def held(proxies: tuple[Any, ...]) -> str:  # on the reaper's thread: reads only
         tasks = owner()
         if tasks is None or tasks._closing:
-            return False
+            return ""
         owners = {f"in-process:{id(proxy):x}" for proxy in proxies}
-        return any(
-            _owned(host, owners) and _working(host) for host in tuple(tasks.connections.values())
-        )
+        working = [
+            host
+            for host in tuple(tasks.connections.values())
+            if _owned(host, owners) and _working(host)
+        ]
+        # A call waiting on its reply fails if its server stops; an accepted task is
+        # reattached on the restarted server (``ExternalTasks._reattach``).
+        if any(host.rpcs for host in working):
+            return fleet_close_listeners.HOLD_CALLS
+        return fleet_close_listeners.HOLD_TASKS if working else ""
 
     unlisten = fleet_close_listeners.listen(dropped)
     unhold = fleet_close_listeners.hold(held)

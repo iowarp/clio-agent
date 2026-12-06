@@ -15,6 +15,14 @@ fleet is then in use even though no call runs through it, and closing it would k
 process doing that work. The application says so with :func:`hold`, and the reaper asks
 :func:`fleet_held` before it treats a fleet as idle.
 
+A restart is different: it replaces the fleet's servers rather than freeing them, and an
+accepted task carries across it (the stopped connection's tasks are reattached on the new
+server through its ``tasks/get``; nothing is resubmitted). So :func:`fleet_hold` says what
+holds a fleet: :data:`HOLD_TASKS` (accepted tasks only) lets a pending restart go at the
+next idle point, while :data:`HOLD_CALLS` (a call waiting on its reply) still defers it. A
+relay job or a live view's forward runs for hours; it must not keep a pinned update from
+reaching the conversation for that long.
+
 This module only carries the notice; it owns no connection.
 """
 
@@ -29,8 +37,14 @@ from clio_agent.runtime import trace
 #: ``listener(root, proxies, reason)``; called on the thread that dropped them.
 Listener = Callable[[str, tuple[Any, ...], str], None]
 
-#: ``holder(proxies)``: whether accepted work still runs on a connection to one of them.
-Holder = Callable[[tuple[Any, ...]], bool]
+#: Accepted tasks hold the fleet; they carry across a restart.
+HOLD_TASKS = "tasks"
+#: A call waits on its reply on a kept connection (or a holder cannot say): a restart waits.
+HOLD_CALLS = "calls"
+
+#: ``holder(proxies)``: what accepted work still runs on a connection to one of them:
+#: ``""`` none, :data:`HOLD_TASKS` or :data:`HOLD_CALLS` (``True`` counts as calls).
+Holder = Callable[[tuple[Any, ...]], bool | str]
 
 _LOCK = threading.Lock()
 _LISTENERS: list[Listener] = []
@@ -52,25 +66,35 @@ def hold(holder: Holder) -> Callable[[], None]:
 
 
 def fleet_held(executor: Any) -> bool:
-    """Whether accepted work still runs on one of a fleet's proxies.
+    """Whether accepted work still runs on one of a fleet's proxies."""
+
+    return bool(fleet_hold(executor))
+
+
+def fleet_hold(executor: Any) -> str:
+    """What accepted work still runs on a fleet's proxies: ``""``, tasks or calls.
 
     Called on the reaper's thread. A holder that fails cannot prove the fleet idle, so
-    the fleet counts as held (typed).
+    the fleet counts as held by calls (typed).
     """
 
     proxies = fleet_proxies(executor)
     if not proxies:
-        return False
+        return ""
     with _LOCK:
         holders = tuple(_HOLDERS)
+    hold = ""
     for holder in holders:
         try:
-            if holder(proxies):
-                return True
+            found = holder(proxies)
         except Exception as exc:  # noqa: BLE001 - can't prove idle: keep the fleet
             trace.event("TOOLS", "fleet_hold_probe_failed error=%s", type(exc).__name__)
-            return True
-    return False
+            return HOLD_CALLS
+        if found is True or found == HOLD_CALLS:
+            return HOLD_CALLS
+        if found:
+            hold = HOLD_TASKS
+    return hold
 
 
 def listen(listener: Listener) -> Callable[[], None]:

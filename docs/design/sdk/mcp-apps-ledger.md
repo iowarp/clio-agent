@@ -2261,6 +2261,17 @@ No cell showed "This reply didn't load", and no new message failed after any tra
 | CC-O4 | `test_conversation_owner_contracts.py::test_restart_does_not_launch_when_terminal_parent_descendant_settlement_is_unknown` fails on the integration base `6c44961e1` without these changes | Not this stream's | open |
 | CC-O5 | gact-tui v0.13.0 (the old UI) logs repeated React duplicate-key errors on a conversation page; this checkout's UI does not | Fixed since the release | done |
 
+### Relay work across a pinned update (RW)
+
+Found in the OpenSEMBA multi-node takes over frp stcp and xtcp, where a relay job runs for a day, often with a live ParaView view behind a relay serve forward.
+
+| ID | Root cause | Fix | Status |
+| --- | --- | --- | --- |
+| RW-F1 | A pinned relay never reached a running conversation. `WorkspaceExecutorReaper` deferred the plugin-pin restart while the fleet was in use, and `_in_use` counted `fleet_held`: true while a kept connection carries an accepted MCP task. A relay run or serve task lasts the whole job, so `workspace_fleet_restart_deferred reason=busy` held for hours (semba-stcp never drained before its backend restarted) | `fleet_close_listeners.fleet_hold` says what holds a fleet: `tasks` (accepted tasks only) or `calls` (a call waiting on its reply, or a holder that cannot say); `fleet_held` is unchanged for idle TTL and LRU. `external_task_connections.watch_fleets` reports `calls` when an owned working host has `rpcs`, else `tasks`. `reaper._restart_waits` defers a restart only for a call in flight, a live turn, or `calls`; with `tasks` it goes at the next idle point, traced `workspace_fleet_restart_carries_tasks`. The stopped server's tasks are reattached on the new one (`ExternalTasks._reattach`, `tasks/get` custody; nothing resubmitted), and relay op records are durable, so the job and its forward (a detached process) keep running. Caveat: a server whose tasks do not survive a relaunch ends them typed `disowned`, as before for any restart | ruff, pyright; live proof pending (the next relay pin with a live serve) |
+| RW-F2 | After a restart of the app, a running service's view lost its forward. `fence_loopback` kept the published host port only in memory, so a relaunch could not republish the address the open view was bound to: `paraview_open_view` lost the pvserver forward over stcp, and xtcp's tabs showed "MCP App instance not found" and "409 mcp_app_call_cancelled" | `runtime/fence_loopback_ports.py` records each published (token, fence port) → host port in `fence-loopback-ports.json`; `fence_loopback` writes it on publish, drops it on release, and on a server's register restores the same host port (`MAP port host same`, traced `fence loopback restored`), with per-(token, port) publish locks | ruff, pyright; live proof pending (a backend restart with 30596's serve live) |
+
+Open: after a restart, the view's Reconnect / Retry calls the dead MCP App instance (404 not found, 409). Owner: the UI (gact-tui). Proposed: on a 404 `not_found`, call `POST /v1/sessions/{sid}/mcp-apps/reopen` with the `app_instance_id`.
+
 ## Open and upstream
 
 | ID | Item | Why it is open | Status |

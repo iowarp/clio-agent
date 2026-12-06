@@ -5,7 +5,10 @@ addresses (``127.0.0.1:<port>``, and port URLs in its ``_meta``). A view opened
 on such a service, a ParaView view on a served pvserver for one, carries the
 address in its opening call, and the saved call (:mod:`.mcp_app_calls`) keeps it.
 The address belongs to the forward, not the service: when the relay agent
-restarts and the forward cannot bind its old port again, relay picks a new one.
+restarts and the forward cannot bind its old port again, relay picks a new one;
+and on a fence that publishes the server's loopback ports, the host port CLIO
+published it on is kept across CLIO restarts only while it is free
+(:mod:`clio_agent.runtime.fence_loopback_ports`), else a new one is published.
 A reopen that replays the saved address then dials a dead port.
 
 So CLIO remembers where each served address came from. Every successful tool

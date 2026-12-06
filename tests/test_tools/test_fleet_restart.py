@@ -384,3 +384,73 @@ def test_deferred_restart_drains_while_only_residency_holds() -> None:
     leases["/ws/r"] = 1  # the turn ended; the conversation is still on screen
     assert reaper.reap_once() == ["/ws/r"]
     assert executor.closed and "/ws/r" not in registry
+
+
+# --------------------------------------------------------------------------- #
+# accepted tasks carry across a restart; a call waiting on its reply does not
+# --------------------------------------------------------------------------- #
+
+
+class HeldExecutor(FakeExecutor):
+    """A fleet whose one proxy a holder reports as held (tasks or calls)."""
+
+    def __init__(self, idle_s: float = 5.0) -> None:
+        super().__init__(idle_s=idle_s)
+        self._namespace_servers = {"relay": object()}
+
+
+def _held_by(kind: str):
+    from clio_agent.tools import fleet_close_listeners
+
+    return fleet_close_listeners.hold(lambda _proxies: kind)
+
+
+def test_request_restart_restarts_a_fleet_held_only_by_accepted_tasks() -> None:
+    executor = HeldExecutor()
+    registry = {"/ws/job": executor}
+    reaper = _reaper(registry)
+    release = _held_by("tasks")
+    try:
+        assert reaper.request_restart("/ws/job") == RESTART_RESTARTED_LIVE
+    finally:
+        release()
+    assert executor.closed and "/ws/job" not in registry
+
+
+def test_request_restart_defers_a_call_waiting_on_its_reply() -> None:
+    executor = HeldExecutor()
+    registry = {"/ws/call": executor}
+    reaper = _reaper(registry)
+    release = _held_by("calls")
+    try:
+        assert reaper.request_restart("/ws/call") == RESTART_DEFERRED_BUSY
+    finally:
+        release()
+    assert not executor.closed and "/ws/call" in reaper._pending_restarts
+
+
+def test_deferred_restart_drains_while_only_accepted_tasks_hold() -> None:
+    executor = HeldExecutor()
+    executor.busy = True
+    registry = {"/ws/serve": executor}
+    reaper = _reaper(registry)
+    release = _held_by("tasks")
+    try:
+        assert reaper.request_restart("/ws/serve") == RESTART_DEFERRED_BUSY
+        executor.busy = False  # the turn ended; the relay serve task still runs
+        assert reaper.reap_once() == ["/ws/serve"]
+    finally:
+        release()
+    assert executor.closed and "/ws/serve" not in reaper._pending_restarts
+
+
+def test_accepted_tasks_still_keep_a_fleet_from_the_idle_reap() -> None:
+    executor = HeldExecutor(idle_s=10_000)
+    registry = {"/ws/keep": executor}
+    reaper = _reaper(registry, ttl=10.0)
+    release = _held_by("tasks")
+    try:
+        assert reaper.reap_once() == []
+    finally:
+        release()
+    assert not executor.closed and "/ws/keep" in registry
