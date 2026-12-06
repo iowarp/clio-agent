@@ -8,7 +8,7 @@ agents, and prints a verdict.
 | --- | --- | --- |
 | [`triage.py`](triage.py) | one agent ([Flue](https://github.com/withastro/flue)'s triage example) | reproduces a bug, finds the root cause, fixes it with a test |
 | [`chain.py`](chain.py) | a chain (LangChain's `a \| b \| c`) | survey, draft and edit agents write release notes from git history |
-| [`graph.py`](graph.py) | a graph with a loop (LangGraph's `StateGraph`) | implement, review, revise until a reviewer approves |
+| [`graph.py`](graph.py) | a graph (LangGraph's `StateGraph`) | routes a request to a bug, feature or question branch, reviews in parallel, revises until approved |
 
 ## Run them
 
@@ -165,61 +165,111 @@ VERDICT: release notes written to the house style
 The demo cost $0.42 with Sonnet. For your own repository:
 `chain.py --repo ~/src/app --since v2.3`, which writes RELEASE_NOTES.md there.
 
-## graph.py: a graph with a loop
+## graph.py: a graph that branches, fans out and loops
 
-LangGraph builds a `StateGraph` of nodes and edges, with conditional edges for branches
-and loops, and runs it in the script. `graph.py` does the same in plain Python. The
-state is a dataclass, the nodes are functions that run a CLIO agent, and the edges are a
-dict, where a function marks a conditional edge:
-
-```python
-NODES = {"implement": implement, "review": review, "revise": revise}
-EDGES = {"implement": "review", "revise": "review", "review": after_review}
-
-def after_review(state, rt):
-    if state.approved or state.round >= rt.max_rounds:
-        return END
-    return "revise"
-```
-
-The implementer keeps one CLIO session across the loop (`clio.session(agent=...)`), so a
-revision continues its own conversation. The reviewer starts fresh each round, writes
-its own checks from the spec, and ends with a JSON verdict that the conditional edge
-reads. In a live run the first review found five spec violations (`x²` kept as `x2`,
-fullwidth letters, a ligature), the implementer fixed them, and the second review
-approved:
+A chain runs the same steps every time. A graph decides its path while it runs, from
+its state. `graph.py` takes a request about a small repository and routes it:
 
 ```text
-  node     implement
-  node     review
-  verdict  5 issue(s)
-           - Rule 3: slugify('x²') expected 'x' (² is not a-z or 0-9), actual 'x2'; ...
-  node     revise
-  node     review
-  verdict  approved
-== Graph ended after 2 review round(s): approved
-== Independent check: acceptance tests the agents never saw
-ok   slugify('Straße',) -> 'strasse' (expected 'strasse')
-...
-VERDICT: implemented to spec
+                     +-> reproduce -> fix ---+
+request -> classify -+-> design -> build ----+-> review: spec || code -+-> END
+                     +-> answer -> END       ^                         | issues
+                                             +-------- revise <--------+
 ```
+
+- **A branch.** A classifier agent reads the request and returns its kind. A bug goes
+  through reproduce and fix, a feature through design and build, and a question goes to
+  an answer and stops without changing any code.
+- **A fan-out and a join.** `review` runs two reviewers at the same time, one checking
+  behavior and one checking the diff, and approves only when both approve.
+- **A loop.** When a reviewer finds issues the code goes back to `revise` and is
+  reviewed again, until both approve or `--rounds` (default 3) runs out.
+
+LangGraph runs its graph in your Python process, and so does this script. The state is
+a dataclass, each node is a function that runs a CLIO agent, and the edges are a dict
+where a function marks a conditional edge:
+
+```python
+EDGES = {
+    "classify": by_kind,        # conditional: bug | feature | question
+    "reproduce": "fix", "fix": "review",
+    "design": "build", "build": "review",
+    "answer": END,
+    "review": after_review,     # conditional: END | revise
+    "revise": "review",
+}
+
+def by_kind(state, rt):
+    return {"bug": "reproduce", "feature": "design", "question": "answer"}.get(state.kind, END)
+```
+
+The developer nodes share one CLIO session (`clio.session(agent=Developer)`), so a fix
+or revision continues the conversation in which the bug was reproduced. The reviewers
+start fresh each round and end with a JSON verdict, which `after_review` reads.
+
+Two live runs on the same graph took different paths:
+
+```text
+$ python graph.py --demo bug
+  node     classify
+           kind: bug (... existing code misbehaves.)
+  node     reproduce
+  node     fix
+  node     review
+           spec review: approved
+           code review: approved
+== Path taken: classify -> reproduce -> fix -> review -> END
+ok   count_words('') -> 0 (expected 0)
+ok   count_words('Done.') -> 1 (expected 1)
+...
+VERDICT: done and checked                      (cost $0.23)
+
+$ python graph.py --demo question
+  node     classify
+           kind: question (... without reporting a malfunction or requesting a change.)
+  node     answer
+== Path taken: classify -> answer -> END
+**'well-known' is one word.** In textstats.py, line 7 ...
+ok   no file changed
+VERDICT: done and checked                      (cost $0.13)
+```
+
+`--demo feature` takes the third branch, and `--request "..."` routes your own request.
+Each run ends with checks the agents never saw: hidden tests for a bug or a feature,
+and for a question, that no file changed.
+
+The loop matters when reviewers disagree. In an earlier version of this script the two
+reviewers judged by different standards: one wanted a lone `-` to count as no word, and
+the other called that change scope creep. The developer went back and forth, and the
+graph stopped at its three-round limit, unapproved, after $1.37. Now both reviewers
+judge against the request and the code's docstrings, and the script's verdict says
+when the reviewers did not approve.
 
 | LangGraph | CLIO (`graph.py`) |
 | --- | --- |
 | `StateGraph(State)` | the `State` dataclass |
 | `add_node("review", review)` | `NODES`, each node a function that runs a CLIO agent |
 | `add_edge`, `add_conditional_edges` | `EDGES`, a function for a conditional edge |
+| `Send` to parallel nodes, then a join | `review` runs two agents at once and joins their verdicts |
 | a node's model call | `clio.run(..., agent=Reviewer)`: a whole agent, with tools |
-| a thread's memory | a `clio.session(...)` the node keeps using |
-| `graph.invoke(state)` | `run_graph(State(), rt)` |
+| a thread's memory | a `clio.session(...)` the nodes keep using |
+| `graph.invoke(state)` | `run_graph(State(request=...), rt)` |
 
-That run cost $0.57. `--rounds N` sets the loop's limit.
+If the script stops, the graph stops, though each agent's session stays in CLIO. To make
+the graph itself durable, write it as a `Flow` in a plugin. CLIO then runs it on the
+server and resumes it after a restart: `async def forward(self, task, ctx)`, with
+`ctx.call` for a node, `ctx.gather` for parallel nodes, and Python `if` and `while` for
+the edges.
 
-The graph runs in the script, as LangGraph's does. If the script stops, the loop
-stops, though each agent's session stays in CLIO. To make the loop itself durable, write it as a
-`Flow` in a plugin. CLIO then runs it on the server and resumes it after a restart:
-`async def forward(self, task, ctx)` with `await ctx.call("reviewer", ...)` in a
-`while` loop.
+## How the chain and the graph differ
+
+| | `chain.py` | `graph.py` |
+| --- | --- | --- |
+| Path | fixed before it runs: survey, draft, edit | chosen while it runs, from the state |
+| Branches | none | the classifier picks one of three |
+| Loops | impossible: a `Workflow` with a cycle is refused | revise and review again until approved |
+| Parallel work | steps that do not wait on each other | two reviewers, joined |
+| Who runs it | the CLIO server, as one durable job | this script, node by node |
 
 ## Known issue
 
