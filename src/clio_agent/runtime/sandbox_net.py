@@ -163,6 +163,25 @@ def _closed_upstream(state: "SandboxResult") -> dict[str, str]:
 _CLOSED_PORT = 9
 #: Inside the Windows MXC container only loopback is reached directly.
 _LOOPBACK_NO_PROXY = "localhost,127.0.0.1,::1"
+#: Tool-specific spellings MXC points at Codex's own proxy (bundler, docker, npm, pip, yarn,
+#: websocket and FTP clients). Each names the chokepoint too, so no tool reaches Codex's.
+_TOOL_PROXY_KEYS = (
+    "BUNDLE_HTTP_PROXY",
+    "BUNDLE_HTTPS_PROXY",
+    "DOCKER_HTTP_PROXY",
+    "DOCKER_HTTPS_PROXY",
+    "FTP_PROXY",
+    "NPM_CONFIG_HTTP_PROXY",
+    "NPM_CONFIG_HTTPS_PROXY",
+    "NPM_CONFIG_PROXY",
+    "PIP_PROXY",
+    "WS_PROXY",
+    "WSS_PROXY",
+    "YARN_HTTP_PROXY",
+    "YARN_HTTPS_PROXY",
+)
+#: Their bypass lists, which MXC fills with the private ranges.
+_TOOL_NO_PROXY_KEYS = ("BUNDLE_NO_PROXY", "NPM_CONFIG_NOPROXY")
 
 
 def container_proxy_env(net_env: Mapping[str, str]) -> dict[str, str]:
@@ -173,8 +192,11 @@ def container_proxy_env(net_env: Mapping[str, str]) -> dict[str, str]:
     dialer, pip, curl) dials a LAN host directly, which the container's network fence refuses.
     Inside the container the child names its own chokepoint channel instead (the container
     reaches host loopback), with only loopback direct. A private host then reaches the
-    chokepoint, which asks for it or passes it on a rule, as on the other platforms. Empty
-    without a channel, so the managed proxy's settings stay.
+    chokepoint, which asks for it or passes it on a rule, as on the other platforms. The
+    tool-specific spellings MXC also sets (``PIP_PROXY``, ``NPM_CONFIG_PROXY``…) name the
+    channel too. A tool that still reaches Codex's proxy is refused any non-public address
+    there (``sandbox_codex_profile``). Empty without a channel, so the managed proxy's
+    settings stay.
     """
 
     proxy = net_env.get("HTTPS_PROXY", "")
@@ -182,6 +204,10 @@ def container_proxy_env(net_env: Mapping[str, str]) -> dict[str, str]:
         return {}
     environment = _proxy_overlay(proxy)
     environment["NO_PROXY"] = environment["no_proxy"] = _LOOPBACK_NO_PROXY
+    for key in _TOOL_PROXY_KEYS:
+        environment[key] = proxy
+    for key in _TOOL_NO_PROXY_KEYS:
+        environment[key] = _LOOPBACK_NO_PROXY
     return environment
 
 
