@@ -94,3 +94,7 @@ class Provider:
     inner_loop_owner: str = "clio"
     #: How calls are paid for (the fleet's billing kind; see docs/design/sdk/model-fleet.md).
     billing: Billing = "metered"
+    #: The class a script names this provider by (``from clio import ClaudeCode``).
+    #: ``scripts/generate_client_providers.py`` writes ``clio_agent/client/providers.py``
+    #: from it; a test fails when the two disagree.
+    sdk_name: str = ""

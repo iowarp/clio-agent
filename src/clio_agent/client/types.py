@@ -498,7 +498,7 @@ class UserQuestion(_WireModel):
 # --------------------------------------------------------------------------- #
 
 
-class Agent(_WireModel):
+class AgentInfo(_WireModel):
     """One row in ``GET /v1/agents`` (SPEC §6.5 + v0.2 §4.3.1).
 
     Mirrors the client-relevant subset of the server's ``AgentDef``:
@@ -525,6 +525,10 @@ class Agent(_WireModel):
     commands: list[str] = Field(default_factory=list)
     enabled: bool = True
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+#: The name ``AgentInfo`` had through 0.9.7.1. ``clio.Agent`` is the SDK's agent class.
+Agent = AgentInfo
 
 
 # --------------------------------------------------------------------------- #

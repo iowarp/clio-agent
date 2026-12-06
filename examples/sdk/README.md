@@ -22,15 +22,15 @@ git clone --branch develop --recurse-submodules https://github.com/iowarp/clio-a
 cd clio-agent && uv sync --extra claude-code
 ```
 
-Then pick how the agent reaches a model.
-
-**Claude Code, already signed in on this machine** (no API key needed):
+Run it. The script's `MODEL` is `ClaudeCode(model="claude-sonnet-5-5")`: the Claude
+Code CLI signed in on this machine, so no API key is needed.
 
 ```bash
-uv run python examples/sdk/triage.py --provider claude_code --model claude-sonnet-5-5
+uv run python examples/sdk/triage.py
 ```
 
-**The Anthropic API:**
+Any other provider in CLIO works the same way. Change `MODEL` in the script (for example
+`Anthropic(model="claude-sonnet-5-5")`), or pick one on the command line:
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
@@ -38,13 +38,6 @@ export ANTHROPIC_API_KEY=sk-ant-...
 
 ```bash
 uv run python examples/sdk/triage.py --provider anthropic --model claude-sonnet-5-5
-```
-
-**The model already chosen in CLIO** (Desktop or Web set up on this machine): leave out
-`--provider` and `--model`.
-
-```bash
-uv run python examples/sdk/triage.py
 ```
 
 To triage your own repository, give it the repository, the report and its test command:
@@ -83,9 +76,12 @@ and the independent check passed.
 - **The server.** If CLIO is already running (the desktop app), the script attaches to
   it, and the runs are sessions in that CLIO. Otherwise it starts a CLIO server, and that
   server stops when the script ends.
-- **The model.** `Provider(id, model)` in `ClioOptions` is the model the script's runs
-  use. A server the script starts gets it, with its key, in that server's environment
-  only. The model chosen in the app stays the app's default.
+- **The model.** `MODEL` is the model the script's runs use. `clio` has one class per
+  provider in CLIO's catalog (`ClaudeCode`, `Anthropic`, `OpenAI`, `OpenRouter`,
+  `LMStudio`, `Ollama`, ...), each taking only what that provider needs: `ClaudeCode`
+  takes just the model, `Anthropic` also an `api_key` (else `ANTHROPIC_API_KEY`). A
+  server the script starts gets it, with its key, in that server's environment only.
+  The model chosen in the app stays the app's default.
 - **Nobody is asked anything.** Permissions are granted for the run, and a question the
   agent asks is answered "the user is not available". Your own deny rules still apply.
 
@@ -97,8 +93,9 @@ CLIO equivalent, also in one file:
 
 | Flue | CLIO (`triage.py`) |
 | --- | --- |
+| `import { ... } from '@flue/runtime'` | `from clio import Agent, ClaudeCode, ClioClient, ClioOptions` |
 | `export function Triage()` | `class Triage(Agent)` |
-| `useModel('anthropic/claude-sonnet-4-6')` | `Provider("anthropic", model="claude-sonnet-5-5")` |
+| `useModel('anthropic/claude-sonnet-4-6')` | `Anthropic(model="claude-sonnet-5-5")` |
 | `useSandbox(local())` | the workspace folder, under CLIO's OS write fence |
 | `useSkill(...)`, `useTool(...)` | `plugins = Agent.plugins + ["workspace", "shell", ...]` |
 | the function's returned prompt | `TASK` |

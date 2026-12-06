@@ -1,7 +1,9 @@
 # Running CLIO agents and flows from Python
 
 `pip install clio-agent` ships the `clio` module (the PyPI package named `clio` is
-unrelated; always install `clio-agent`). A script runs an agent or a flow and gets
+unrelated; always install `clio-agent`). `clio` is the one namespace for scripts and
+plugin authors: the client, the provider classes and the agent SDK (`Agent`, `Plugin`,
+`tool`, `hook`, `Flow`, ...). A script runs an agent or a flow and gets
 the result back, on a laptop with CLIO open or on a CI runner where nothing runs:
 
 ```python
@@ -48,8 +50,7 @@ Run it with `python my_script.py`. Nothing asks anyone anything.
 ## An agent defined in the script
 
 ```python
-from clio import ClioClient, ClioOptions
-from clio_agent.sdk import Agent
+from clio import Agent, ClioClient, ClioOptions
 
 class Triage(Agent):
     id = "triage"
@@ -71,19 +72,20 @@ plugins: the class only selects them.
 ## Choosing the model
 
 ```python
-from clio import ClioClient, ClioOptions, Provider
+from clio import Anthropic, ClaudeCode, ClioOptions
 
-options = ClioOptions(
-    agent="standard",
-    provider=Provider("anthropic", model="claude-sonnet-5-5"),  # key: ANTHROPIC_API_KEY
-)
+options = ClioOptions(agent="standard", provider=ClaudeCode(model="claude-sonnet-5-5"))
+options = ClioOptions(agent="standard", provider=Anthropic(model="claude-sonnet-5-5"))
 ```
 
-`Provider(id, model, api_key=None, api_base=None)` names a CLIO provider id
-(`claude_code` for the signed-in Claude CLI, `anthropic`, `openai`, `openrouter`,
-`lm_studio`, `ollama`, ...) and its model. An unknown id fails when written, listing the
-ids. The key defaults to the provider's own variable (`ANTHROPIC_API_KEY`,
-`OPENAI_API_KEY`, ...); `api_key=` passes it explicitly, and it is never printed.
+`clio` has one class per provider in CLIO's provider catalog (`ClaudeCode`, `Anthropic`,
+`OpenAI`, `OpenRouter`, `Gemini`, `LMStudio`, `Ollama`, `VLLM`, ...), generated from it
+(`scripts/generate_client_providers.py`; a test fails when they disagree), and
+`PROVIDER_CLASSES` maps each catalog id to its class. Each takes only what its provider
+needs: a provider signed in on the machine (`ClaudeCode`, `Codex`, the ALCF gateways)
+takes the model alone; a keyed one also takes `api_key`, which defaults to its own
+variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) and is never printed; a local
+server also takes `api_base`. All are `Provider`.
 
 - **Every session the script creates runs on it**, on a server the client started or
   one it attached to. `model=` (an `account/model` id), when set, wins.
@@ -104,7 +106,7 @@ ids. The key defaults to the provider's own variable (`ANTHROPIC_API_KEY`,
 | `workspace` | Folder the runs work in (on the server's machine for a remote URL) | `.` |
 | `agent` | Agent id (`factorio`), `marketplace/id`, or an `Agent` class in the script (below) | The server's default agent |
 | `model` | `account/model`, as `list_models` gives it | The session default |
-| `provider` | `Provider(id, model)`: the model the script's runs use (see above) | The server's model |
+| `provider` | A provider class such as `ClaudeCode(model=...)`: the model the script's runs use (see above) | The server's model |
 | `max_turns` | Most model turns (steps) over the run's session tree | No limit |
 | `max_budget_usd` | Most the run may spend over its session tree | No limit |
 

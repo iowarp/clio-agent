@@ -3,12 +3,15 @@
 A script that names its provider runs the same on a laptop, a fresh machine and a CI
 runner, without a person first choosing a model in CLIO::
 
-    from clio import ClioClient, ClioOptions, Provider
+    from clio import Anthropic, ClioOptions
 
     options = ClioOptions(
         agent="standard",
-        provider=Provider("anthropic", model="claude-sonnet-5-5"),  # key: ANTHROPIC_API_KEY
+        provider=Anthropic(model="claude-sonnet-5-5"),  # key: ANTHROPIC_API_KEY
     )
+
+Each provider in the catalog has its class (:mod:`clio_agent.client.providers`, generated
+from it); :class:`Provider` is their base and the type ``ClioOptions.provider`` takes.
 
 Two things follow from it, and nothing is written to the person's CLIO settings:
 

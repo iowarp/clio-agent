@@ -61,10 +61,13 @@ from clio_agent.client.events import (
 )
 from clio_agent.client.options import ClioOptions
 from clio_agent.client.provider import Provider
+from clio_agent.client.providers import *  # noqa: F403 - generated from the provider catalog
+from clio_agent.client.providers import __all__ as _provider_classes
 from clio_agent.client.run import Artifact, RunResult, TaskSettled, TaskStarted
 from clio_agent.client.run_api import AgentNotAvailable, RunSession
 from clio_agent.client.types import (
     Agent,
+    AgentInfo,
     ArtifactReview,
     Capabilities,
     DocumentAnchor,
@@ -96,6 +99,7 @@ from clio_agent.client.types import (
 
 __all__ = [
     "Agent",
+    "AgentInfo",
     "AgentNotAvailable",
     "Artifact",
     "AsyncClioClient",
@@ -171,3 +175,4 @@ __all__ = [
     "Workspace",
     "WorkspacesAPI",
 ]
+__all__ += _provider_classes

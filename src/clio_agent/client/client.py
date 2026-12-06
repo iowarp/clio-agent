@@ -32,7 +32,7 @@ from clio_agent.client.events import EventStream
 from clio_agent.client.options import ClioOptions
 from clio_agent.client.run_api import RunAPI
 from clio_agent.client.types import (
-    Agent,
+    AgentInfo,
     Capabilities,
     DocumentManifest,
     DocumentWorkingCopy,
@@ -213,7 +213,7 @@ class ClioClient(RunAPI):
 
     # -- catalog + config read surfaces -------------------------------- #
 
-    def agents(self) -> list[Agent]:
+    def agents(self) -> list[AgentInfo]:
         """GET /v1/agents — the installed agents and the user's agents (SPEC §6.5).
 
         Each row is an agent ref (``<marketplace>/<id>``) with its plugin
@@ -222,7 +222,7 @@ class ClioClient(RunAPI):
         """
 
         response = self._request("GET", "/v1/agents")
-        return [Agent.model_validate(row) for row in response.json().get("agents", [])]
+        return [AgentInfo.model_validate(row) for row in response.json().get("agents", [])]
 
     def tools(self) -> list[Tool]:
         """GET /v1/tools — the unified live tool catalog (SPEC §6.5).

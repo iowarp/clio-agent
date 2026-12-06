@@ -18,8 +18,7 @@ import tempfile
 import textwrap
 from pathlib import Path
 
-from clio import ClioClient, ClioOptions, Provider
-from clio_agent.sdk import Agent
+from clio import PROVIDER_CLASSES, Agent, ClaudeCode, ClioClient, ClioOptions
 
 
 # The agent: an identity and the plugins it carries, named by id from CLIO's marketplace.
@@ -29,6 +28,11 @@ class Triage(Agent):
     role = "a bug triager that reproduces a report, finds its root cause and fixes it"
     description = "Reproduces a bug report, finds the root cause, fixes it with a test."
     plugins = Agent.plugins + ["workspace", "shell", "web", "delegation"]
+
+
+# The model: the Claude Code CLI signed in on this machine. Any provider in CLIO works
+# the same way, e.g. Anthropic(model="claude-sonnet-5-5") with ANTHROPIC_API_KEY set.
+MODEL = ClaudeCode(model="claude-sonnet-5-5")
 
 
 TASK = """\
@@ -117,11 +121,15 @@ def main() -> int:
     parser.add_argument("--repo", type=Path, help="repository to triage (default: a demo)")
     parser.add_argument("--issue", help="the bug report text")
     parser.add_argument("--tests", default="python -m unittest -v", help="the test command")
-    parser.add_argument("--provider", help="model provider, e.g. claude_code or anthropic")
-    parser.add_argument("--model", help="model id, e.g. claude-sonnet-5-5")
+    parser.add_argument(
+        "--provider", choices=sorted(PROVIDER_CLASSES), metavar="ID", help="instead of MODEL"
+    )
+    parser.add_argument("--model", help="the provider's model id, with --provider")
     args = parser.parse_args()
     if bool(args.repo) != bool(args.issue):
         parser.error("--repo and --issue go together (or give neither for the demo)")
+    if bool(args.provider) != bool(args.model):
+        parser.error("--provider and --model go together (or give neither to use MODEL)")
 
     demo = args.repo is None
     repo = demo_repository() if demo else args.repo.expanduser().resolve()
@@ -131,8 +139,7 @@ def main() -> int:
     options = ClioOptions(
         workspace=str(repo),
         agent=Triage,
-        # No provider: runs on the model chosen in CLIO. With one, on that model.
-        provider=Provider(args.provider, model=args.model) if args.provider else None,
+        provider=PROVIDER_CLASSES[args.provider](model=args.model) if args.provider else MODEL,
         max_turns=60,
     )
     with ClioClient(options=options) as clio:

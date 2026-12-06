@@ -61,6 +61,7 @@ PROVIDERS: tuple[Provider, ...] = (
     # ----- local-only ------------------------------------------------
     Provider(
         id="lm_studio",
+        sdk_name="LMStudio",
         billing="free",
         label="LM Studio",
         description=(
@@ -83,6 +84,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="ollama",
+        sdk_name="Ollama",
         billing="free",
         label="Ollama",
         description="Locally-hosted models via Ollama.",
@@ -108,6 +110,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="llama_cpp",
+        sdk_name="LlamaCpp",
         billing="free",
         label="llama.cpp server",
         description="A local or remote llama.cpp OpenAI-compatible server.",
@@ -127,6 +130,7 @@ PROVIDERS: tuple[Provider, ...] = (
     # ----- cloud / proxy ---------------------------------------------
     Provider(
         id="openai",
+        sdk_name="OpenAI",
         label="OpenAI API",
         description=(
             "Direct OpenAI API. Requires "
@@ -146,6 +150,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="anthropic",
+        sdk_name="Anthropic",
         fast_model_family="haiku",
         label="Anthropic API",
         description="Direct Anthropic API. Requires an ANTHROPIC_API_KEY.",
@@ -158,6 +163,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="azure_openai",
+        sdk_name="AzureOpenAI",
         label="Azure OpenAI",
         description="Azure-hosted OpenAI models through LiteLLM.",
         provider_kind="openai",
@@ -178,6 +184,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="gemini",
+        sdk_name="Gemini",
         fast_model_family="flash",
         label="Google Gemini",
         description="Gemini AI Studio models through LiteLLM.",
@@ -190,6 +197,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="vertex_ai",
+        sdk_name="VertexAI",
         label="Google Vertex AI",
         description="Vertex AI models using Application Default Credentials.",
         provider_kind="openai",
@@ -214,6 +222,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="bedrock",
+        sdk_name="Bedrock",
         label="AWS Bedrock",
         description="Bedrock models using the host AWS credential chain.",
         provider_kind="openai",
@@ -235,6 +244,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="nvidia_nim",
+        sdk_name="NvidiaNIM",
         label="NVIDIA NIM",
         description="NVIDIA-hosted or self-hosted NIM endpoints through LiteLLM.",
         provider_kind="openai",
@@ -246,6 +256,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="openrouter",
+        sdk_name="OpenRouter",
         billing="credit",
         label="OpenRouter",
         description=(
@@ -264,6 +275,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="inception",
+        sdk_name="Inception",
         label="Inception (Mercury)",
         description=(
             "Inception's Mercury diffusion language models. Requires an "
@@ -281,6 +293,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="amsc_mag",
+        sdk_name="AmSCGateway",
         billing="free",
         label="AmSC Model Access Gateway",
         description=(
@@ -301,6 +314,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="codex",
+        sdk_name="Codex",
         fast_model_family="codex-mini",
         billing="subscription",
         label="Codex",
@@ -332,6 +346,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="claude_code",
+        sdk_name="ClaudeCode",
         fast_model_family="haiku",
         billing="subscription",
         label="Claude Code",
@@ -394,6 +409,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="copilot",
+        sdk_name="GitHubCopilot",
         fast_model_family="haiku",
         billing="subscription",
         label="GitHub Copilot",
@@ -424,6 +440,7 @@ PROVIDERS: tuple[Provider, ...] = (
     # LMProviderConfig.__post_init__.
     Provider(
         id="argonne_sophia",
+        sdk_name="ALCFSophia",
         billing="free",
         label="ALCF Sophia",
         description=(
@@ -447,6 +464,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="argonne_metis",
+        sdk_name="ALCFMetis",
         billing="free",
         label="ALCF Metis",
         description=(
@@ -471,6 +489,7 @@ PROVIDERS: tuple[Provider, ...] = (
     *(
         Provider(
             id=f"argonne_{cluster}",
+            sdk_name=f"ALCF{cluster.title()}",
             billing="free",
             label=f"ALCF {cluster.title()}",
             description=(
@@ -491,6 +510,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="vllm",
+        sdk_name="VLLM",
         billing="free",
         label="vLLM",
         description=(
