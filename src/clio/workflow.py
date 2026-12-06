@@ -16,6 +16,11 @@ whole public response and its ``workflow_state``; ``"$<step>.workflow_state"`` i
 the typed state. References work in text or inside a mapping or list. ``after``
 only orders execution and passes no data: a step receives what its input names. A
 step with no input receives the task and its description.
+
+A script's step may target an :class:`~clio.Agent` class it defines;
+``ClioClient.run_workflow`` sends that agent to the server and names it there::
+
+    Step("draft", Writer, input="Write the notes from $survey", after=["survey"])
 """
 
 from __future__ import annotations
@@ -23,6 +28,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import Any
+
+from clio.agent import Agent
 
 _STEP_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -44,7 +51,8 @@ class Step:
     """One step of a workflow."""
 
     id: str
-    target: str
+    #: A subagent, installed agent, flow or tool by name, or a script's ``Agent`` class.
+    target: str | type[Agent]
     input: Any = None
     after: tuple[str, ...] = ()
     description: str = ""
@@ -59,7 +67,7 @@ class Step:
     def __init__(
         self,
         id: str,  # noqa: A002 - the design's public field name
-        target: str,
+        target: str | type[Agent],
         input: Any = None,  # noqa: A002
         after: list[str] | tuple[str, ...] = (),
         description: str = "",
@@ -72,7 +80,7 @@ class Step:
             raise WorkflowError(f"step {id!r}: options must be an object, got {options!r}")
         step_id = str(id)
         object.__setattr__(self, "id", step_id)
-        object.__setattr__(self, "target", str(target))
+        object.__setattr__(self, "target", target if isinstance(target, type) else str(target))
         object.__setattr__(self, "input", input)
         object.__setattr__(self, "after", tuple(str(a) for a in after))
         object.__setattr__(self, "description", str(description))
@@ -81,6 +89,11 @@ class Step:
         object.__setattr__(self, "timeout_s", _timeout(timeout_s, step_id))
 
     def to_dict(self) -> dict[str, Any]:
+        if isinstance(self.target, type):
+            raise WorkflowError(
+                f"step {self.id!r} targets the class {self.target.__name__}: run the workflow "
+                "with ClioClient.run_workflow, which sends the agent to the server first"
+            )
         data: dict[str, Any] = {"id": self.id, "target": self.target, "after": list(self.after)}
         if self.input is not None:
             data["input"] = self.input
@@ -158,7 +171,10 @@ def validate_steps(steps: list[Step]) -> None:
             raise WorkflowError(f"step id {step.id!r} must be lowercase letters, digits, - or _")
         if step.id in seen or step.id == "task":
             raise WorkflowError(f"step id {step.id!r} is used twice or reserved")
-        if not step.target.strip():
+        if isinstance(step.target, type):
+            if not issubclass(step.target, Agent):
+                raise WorkflowError(f"step {step.id!r}: a class target must be an Agent")
+        elif not step.target.strip():
             raise WorkflowError(f"step {step.id!r} has no target")
         seen.add(step.id)
     for step in steps:

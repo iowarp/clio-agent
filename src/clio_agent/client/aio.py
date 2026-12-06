@@ -142,6 +142,16 @@ class AsyncClioClient:
         """See :meth:`ClioClient.stream_flow`."""
         return aiterate(lambda: self.sync.stream_flow(flow_id, input, **kwargs))
 
+    async def run_workflow(self, workflow: Any, task: str, **kwargs: Any) -> RunResult:
+        """See :meth:`ClioClient.run_workflow`."""
+        return await asyncio.to_thread(
+            functools.partial(self.sync.run_workflow, workflow, task, **kwargs)
+        )
+
+    def stream_workflow(self, workflow: Any, task: str, **kwargs: Any) -> AsyncIterator[Any]:
+        """See :meth:`ClioClient.stream_workflow`."""
+        return aiterate(lambda: self.sync.stream_workflow(workflow, task, **kwargs))
+
     async def session(self, **kwargs: Any) -> AsyncRunSession:
         """See :meth:`ClioClient.session`."""
         return AsyncRunSession(

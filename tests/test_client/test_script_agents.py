@@ -71,3 +71,43 @@ def test_anything_else_as_an_agent_is_a_type_error() -> None:
     client, _sent = _client(lambda *_a: httpx.Response(200))
     with pytest.raises(TypeError, match="agent id or an Agent class"):
         client._agent_ref(object)  # type: ignore[arg-type]
+
+
+def test_a_workflow_step_may_target_an_agent_class_of_the_script() -> None:
+    from clio import Step, Workflow, WorkflowError
+
+    chain = Workflow(steps=[Step("fix", Triage, input="$task"), Step("ship", "clio/standard")])
+    assert chain.steps[0].target is Triage
+    with pytest.raises(WorkflowError, match="run_workflow"):
+        chain.to_dict()  # a class is not data: the client names it on the server first
+    with pytest.raises(WorkflowError, match="must be an Agent"):
+        Workflow(steps=[Step("odd", int)])
+
+
+def test_run_workflow_sends_the_steps_as_the_workflow_flows_option() -> None:
+    from clio import Step, Workflow
+
+    def ok(_method: str, _path: str, body: Any) -> httpx.Response:
+        return httpx.Response(200, json={"ref": f"script/{body['id']}"})
+
+    client, sent = _client(ok)
+    started: dict[str, Any] = {}
+
+    def stream_flow(flow_id: str, task: str, **kwargs: Any) -> Any:
+        started.update(flow_id=flow_id, task=task, **kwargs)
+        yield "result"
+
+    client.stream_flow = stream_flow  # type: ignore[method-assign]
+    chain = Workflow(
+        steps=[
+            Step("fix", Triage, input="$task"),
+            Step("review", "clio/standard", input="Review $fix", after=["fix"]),
+        ]
+    )
+    assert client.run_workflow(chain, "the report", max_turns=5) == "result"
+    assert started["flow_id"] == "workflow" and started["task"] == "the report"
+    assert started["max_turns"] == 5
+    steps = started["options"]["workflow"]["steps"]
+    assert [step["target"] for step in steps] == ["script/triage", "clio/standard"]
+    assert steps[1]["input"] == "Review $fix" and steps[1]["after"] == ["fix"]
+    assert [row["path"] for row in sent] == ["/v1/agents/script"]

@@ -120,8 +120,8 @@ options = ClioOptions(provider=parser.parse_args().model or ClaudeCode(model="cl
 | `max_turns` | Most model turns (steps) over the run's session tree | No limit |
 | `max_budget_usd` | Most the run may spend over its session tree | No limit |
 
-`run`, `run_flow`, `stream_flow` and `session` override `agent`, `model`,
-`max_turns` and `max_budget_usd` per call.
+`run`, `run_flow`, `stream_flow`, `run_workflow`, `stream_workflow` and `session`
+override `agent`, `model`, `max_turns` and `max_budget_usd` per call.
 
 ## Nothing is asked
 
@@ -179,6 +179,27 @@ or options the flow does not declare are refused with the same typed reason
 (`flow_not_resolved`, `flow_options_invalid`), returned as a failed result. The first
 message is the flow's input; each later message starts a new run. A session's
 `agent_flow` cannot be set through `metadata` (`metadata_reserved`).
+
+## A workflow from the script
+
+`run_workflow(workflow, task)` runs a `Workflow` (`from clio import Step, Workflow`) as
+the session's own work: the server's `workflow` flow starts each step as a task once the
+steps it waits on finish, and `$task` in a step's input is `task`. A step may target an
+`Agent` class the script defines; the client sends it first, as `run` does.
+`stream_workflow` also yields each step's `TaskStarted` and `TaskSettled`:
+
+```python
+chain = Workflow(steps=[
+    Step("survey", Surveyor, input="$task"),
+    Step("draft", Writer, input="Draft release notes from:\n\n$survey", after=["survey"]),
+])
+result = c.run_workflow(chain, "Release notes for the changes since v1.0.")
+```
+
+A `Workflow` is checked when it is built (unknown dependencies or a cycle raise
+`WorkflowError`). The steps travel as the flow's `workflow` option, and an option that
+is not an object is refused as `flow_options_invalid`. `examples/sdk/chain.py` is a
+whole chain.
 
 ## The typed API
 

@@ -1,5 +1,5 @@
 """The run surface of :class:`~clio_agent.client.ClioClient`: ``run``, ``run_flow``,
-``stream_flow`` and ``session``.
+``stream_flow``, ``run_workflow``, ``stream_workflow`` and ``session``.
 
 Every run creates (or continues) an *unattended* session: the server grants every
 permission, answers its questions "the user is not available", takes a tool's declared
@@ -15,6 +15,7 @@ use of the library raise: an agent no marketplace provides is
 
 from __future__ import annotations
 
+import dataclasses
 import os
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
@@ -24,7 +25,7 @@ from clio_agent.client.errors import ClioAPIError, ConflictError
 from clio_agent.client.run import RunEngine, RunResult
 
 if TYPE_CHECKING:
-    from clio import Agent
+    from clio import Agent, Workflow
     from clio_agent.client.client import ClioClient
     from clio_agent.client.options import ClioOptions
     from clio_agent.client.types import Session
@@ -153,6 +154,35 @@ class RunAPI:
             yield RunResult(status="failed", text="", session_id="", error=exc.info)
             return
         yield from handle.stream(input)
+
+    def run_workflow(self, workflow: Workflow, task: str, **kwargs: Any) -> RunResult:
+        """Run ``workflow`` on ``task`` as a session's own work and wait for it.
+
+        Takes :meth:`run_flow`'s keywords. See :meth:`stream_workflow`.
+        """
+
+        result: Any = None
+        for item in self.stream_workflow(workflow, task, **kwargs):
+            result = item
+        return result
+
+    def stream_workflow(self, workflow: Workflow, task: str, **kwargs: Any) -> Iterator[Any]:
+        """Run ``workflow`` on ``task`` and yield its steps' typed events, then the result.
+
+        The server's ``workflow`` flow starts each step as a task as soon as the steps it
+        waits on finish; ``$task`` in a step's input is ``task``. A step that targets an
+        ``Agent`` class of this script runs that agent, sent to the server first as
+        :meth:`run` sends one. Takes :meth:`run_flow`'s keywords except ``options``.
+        """
+
+        steps = [
+            dataclasses.replace(step, target=self._agent_ref(step.target))
+            if isinstance(step.target, type)
+            else step
+            for step in workflow.steps
+        ]
+        data = type(workflow)(steps=steps, max_concurrency=workflow.max_concurrency).to_dict()
+        return self.stream_flow("workflow", task, options={"workflow": data}, **kwargs)
 
     def session(
         self,

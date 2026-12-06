@@ -261,3 +261,32 @@ def test_the_ui_projection_publishes_a_sessions_own_flow_only() -> None:
     # A flow started from another conversation shows on that conversation's card.
     started = project({"agent_flow": {"id": "council", "options": {}, "input": "x", "depth": 1}})
     assert "agent_flow" not in started
+
+
+def test_a_workflow_option_runs_on_the_message_as_its_task(flow_app: TestClient) -> None:
+    # A script's run_workflow: the steps are the flow's option, the message is $task.
+    steps = [
+        {"id": "survey", "target": "self", "input": "$task"},
+        {"id": "write", "target": "self", "input": "write up $survey", "after": ["survey"]},
+    ]
+    created = _create(
+        flow_app,
+        agent={"id": "clio/orchestrator"},
+        flow={"id": "workflow", "options": {"workflow": {"steps": steps}}},
+        unattended=True,
+    )
+    assert created.status_code in (200, 201), created.text
+    post(flow_app, created.json()["id"], "map the coast")
+    answer = text_of(_answer(flow_app, created.json()["id"]))
+    assert "done: write up done: map the coast" in answer, answer
+
+
+def test_a_workflow_option_of_the_wrong_shape_is_refused(flow_app: TestClient) -> None:
+    created = _create(
+        flow_app,
+        agent={"id": "clio/orchestrator"},
+        flow={"id": "workflow", "options": {"workflow": "not steps"}},
+        unattended=True,
+    )
+    assert created.status_code == 422, created.text
+    assert "workflow" in created.text

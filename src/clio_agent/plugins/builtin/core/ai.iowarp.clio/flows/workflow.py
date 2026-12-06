@@ -5,6 +5,9 @@ Input (from ``run_workflow`` or ``ctx.call("workflow", {...})``)::
     {"workflow": {"steps": [...]}, "task": "...", "editors": ["critic"],
      "max_added_steps": 4, "allowed_targets": [...], "approve_edits": true}
 
+or, with the ``workflow`` option set (a script's ``ClioClient.run_workflow``), the task
+alone: the message the session runs on.
+
 A step whose target is a named editor runs with ``workflow_add_step`` and
 ``workflow_cancel_step``; its proposals are read from its own settled result, so a
 replay applies exactly the same edits. An editor sees the graph and each step's
@@ -194,9 +197,17 @@ class WorkflowFlow(Flow):
     """Run a workflow; editors may grow it within bounds, with optional approval."""
 
     id = "workflow"
+    #: The workflow, when the run's input is only its task: a script's
+    #: ``run_workflow`` sends the steps here and the person's request as the message.
+    workflow: dict[str, Any] | None = None
 
     async def forward(self, task: Any, ctx: Any) -> Any:
-        spec = task if isinstance(task, dict) else {"workflow": task}
+        if isinstance(task, dict):
+            spec = task
+        elif self.workflow is not None:
+            spec = {"workflow": self.workflow, "task": task}
+        else:
+            spec = {"workflow": task}
         try:
             workflow = Workflow.from_dict(spec.get("workflow"))
         except WorkflowError as exc:
