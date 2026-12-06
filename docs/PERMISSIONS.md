@@ -601,7 +601,12 @@ asks again. An allow also covers the child sessions the session starts (a delega
 the agent that answers a plugin's question). A decline holds for the rest of the turn
 it was given in: a client that retries the same host fails at once without asking
 again, and the next turn asks afresh (a workspace policy the person adds still
-decides first). The same holds for any `network_egress` request. The connection is recorded as
+decides first). The same holds for any `network_egress` request. A connection a
+plugin's page opens (a Test on the Compute page) runs in no turn, so there an allow
+once or a decline holds for 60 seconds instead. A request whose programs have all
+closed their connections (their own connect timeout gave up) is withdrawn as
+cancelled ten seconds later, unless a new connection to the same host rejoined it,
+so no card waits for an answer nobody will use. The connection is recorded as
 `proxy-enforced` with its `network` kind. CLIO resolves the name once and dials the
 addresses it classified, and refuses any relayed connection that would land on a port
 CLIO itself serves. Other programs (`curl`, Python clients) keep Codex's rule:

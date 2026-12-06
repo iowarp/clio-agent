@@ -36,6 +36,7 @@ from clio_agent.gact.permission_delivery import publish_permission_event as publ
 from clio_agent.gact.runtime.egress_workspace import (
     DENY_MODE_CONFIG_KEY,
     NETWORK_WRITE_GATE_CONFIG_KEY,
+    REASON_EGRESS_CLIENT_GONE,
     REASON_EGRESS_DECISION_ERROR,
     REASON_EGRESS_DENIED_THIS_TURN,
     REASON_EGRESS_PERSON_DENIED,
@@ -123,6 +124,13 @@ _MAX_CONCURRENT_EGRESS_PROMPTS = 32
 #: ``{pid, event, row, waiters}``; the entry is dropped when the last waiter leaves.
 _PENDING_EGRESS: dict[tuple[str, str], dict[str, Any]] = {}
 _PENDING_EGRESS_LOCK = threading.Lock()
+
+#: How often a waiting gate checks that its program still holds the connection, in seconds.
+_EGRESS_ALIVE_POLL_S = 1.0
+#: How long an ask nobody waits on stays open before it is withdrawn, in seconds: a client
+#: that gave up often connects again at once (relay's probe opens a second ssh connection),
+#: and that connection rejoins the same ask instead of raising a new one.
+_EGRESS_WITHDRAW_GRACE_S = 10.0
 
 #: Egress answers held past their connection (a "Deny" for the turn, an "Allow" for the turn or
 #: session) live in :mod:`clio_agent.gact.runtime.egress_holds`; the workspace flags, typed
@@ -604,6 +612,10 @@ def _prompt_egress(
     (:mod:`egress_holds`): a client that opens many connections (ssh retries, a scheduler's
     submit and status commands) is asked once. A UDP association's destinations (``rec.group``)
     that wait together share one ask instead, listing each (:mod:`egress_group`).
+
+    When every program waiting on an ask has closed its connection (its own connect timeout gave
+    up), the ask is withdrawn as cancelled after :data:`_EGRESS_WITHDRAW_GRACE_S`, unless a new
+    connection rejoined it, so no card waits for an answer nobody will use.
     """
     from clio_agent.gact.runtime import egress_group, egress_holds  # noqa: PLC0415
 
@@ -663,6 +675,7 @@ def _prompt_egress(
                     "status": "pending",
                 },
                 "waiters": 0,
+                "hold": (workspace_id, host, port, write),
             }
             note_attribution(prompt["row"], attribution, rec.child_id)
             _PENDING_EGRESS[key] = prompt
@@ -694,19 +707,102 @@ def _prompt_egress(
             app, "permission.requested", owner_session_id=row["session_id"], payload=row
         )
     with track(True, session_id=str(row.get("session_id") or "") or None):
-        resolved = evt.wait(timeout=_EGRESS_GATE_TIMEOUT_S)
+        resolved, gone = _await_egress_answer(evt, rec)
     with _PENDING_EGRESS_LOCK:
         prompt["waiters"] -= 1
         if prompt["waiters"] <= 0 and _PENDING_EGRESS.get(key) is prompt:
-            _PENDING_EGRESS.pop(key, None)
+            if gone and not evt.is_set():
+                _schedule_egress_withdrawal(app, key, prompt)
+            else:
+                _PENDING_EGRESS.pop(key, None)
+    if gone:
+        return deny(reason=REASON_EGRESS_CLIENT_GONE)
     if not resolved:
         row["status"] = "timeout"
         return deny(reason=REASON_EGRESS_TIMEOUT)
-    if is_creator:
-        egress_group.hold_answer(app, workspace_id, row, host, port, write)
+    _hold_once(app, prompt)
     if allows(str(row.get("action") or "deny")):
         return "allow"
     return EgressDenial(REASON_EGRESS_PERSON_DENIED)  # the answer itself is already recorded
+
+
+def _await_egress_answer(evt: threading.Event, rec: "EgressRecord") -> tuple[bool, bool]:
+    """Wait for the person's answer: ``(answered, program_gone)``.
+
+    The wait has no deadline (CT13) but ends when the program that asked closes its connection,
+    since nobody then waits on the answer.
+    """
+    alive = getattr(rec, "alive", None)
+    if alive is None:
+        return evt.wait(timeout=_EGRESS_GATE_TIMEOUT_S), False
+    timeout = _EGRESS_GATE_TIMEOUT_S
+    while True:
+        step = _EGRESS_ALIVE_POLL_S if timeout is None else min(_EGRESS_ALIVE_POLL_S, timeout)
+        if evt.wait(timeout=step):
+            return True, False
+        if not alive():
+            return evt.is_set(), not evt.is_set()
+        if timeout is not None:
+            timeout -= step
+            if timeout <= 0:
+                return False, False
+
+
+def _hold_once(app: "FastAPI", prompt: dict[str, Any]) -> None:
+    """Hold the person's answer for later connections, once per ask, by whichever waiter (or
+    the withdrawal) sees it first: the connection that raised it may have gone (it gave up),
+    and the one that rejoined it is not its creator."""
+    from clio_agent.gact.runtime import egress_group  # noqa: PLC0415
+
+    with _PENDING_EGRESS_LOCK:
+        if prompt.get("held"):
+            return
+        prompt["held"] = True
+    workspace_id, host, port, write = prompt["hold"]
+    egress_group.hold_answer(app, workspace_id, prompt["row"], host, port, write)
+
+
+def _schedule_egress_withdrawal(
+    app: "FastAPI", key: tuple[str, str], prompt: dict[str, Any]
+) -> None:
+    """Withdraw ``prompt`` after the grace unless a connection rejoined it (caller holds lock)."""
+    timer = threading.Timer(_EGRESS_WITHDRAW_GRACE_S, _withdraw_egress_ask, (app, key, prompt))
+    timer.daemon = True
+    timer.start()
+
+
+def _withdraw_egress_ask(app: "FastAPI", key: tuple[str, str], prompt: dict[str, Any]) -> None:
+    """Withdraw an ask nobody waits on: its work was cancelled, nobody refused it.
+
+    The row resolves as cancelled (``permission_request_cancelled``) through the ordinary
+    resolution path, so the card leaves every view; no answer is held for later connections.
+    """
+    from clio_agent.gact.folder_access import FOLDER_RESOLUTION_LOCK  # noqa: PLC0415
+    from clio_agent.gact.permission_gate import resolve_permission  # noqa: PLC0415 - cycle
+    from clio_agent.gact.permission_timeout import REASON_PERMISSION_CANCELLED  # noqa: PLC0415
+
+    with _PENDING_EGRESS_LOCK:
+        if prompt["waiters"] > 0 or _PENDING_EGRESS.get(key) is not prompt:
+            return
+        _PENDING_EGRESS.pop(key, None)
+    row = prompt["row"]
+    if row.get("status") != "pending":  # answered while nobody waited: later connections use it
+        _hold_once(app, prompt)
+        return
+    try:
+        with FOLDER_RESOLUTION_LOCK:
+            if row.get("status") != "pending":
+                return
+            row["reason"] = REASON_PERMISSION_CANCELLED
+        resolve_permission(app, prompt["pid"], "deny", grantor="system")
+        logger.info(
+            "egress ask withdrawn reason=%s permission_id=%s host=%s",
+            REASON_EGRESS_CLIENT_GONE,
+            prompt["pid"],
+            row.get("tool_call", {}).get("input", {}).get("host", ""),
+        )
+    except Exception as exc:  # noqa: BLE001 - a withdrawal must never take down the timer thread
+        logger.warning("egress ask withdrawal failed permission_id=%s error=%r", prompt["pid"], exc)
 
 
 def clear_egress_denials() -> None:
