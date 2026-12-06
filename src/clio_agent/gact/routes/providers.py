@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException
 
-from clio_agent.gact import shared_result
+from clio_agent.gact import boot_timing, shared_result
 from clio_agent.gact.agent_initialization import mark_agent_ready
 from clio_agent.gact.claude_code_auth_reprobe import (
     claude_code_overlay_verified,
@@ -389,9 +389,9 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         )
 
     def _lm_provider_status() -> dict[str, Any]:
-        status = getattr(app.state, "lm_config_status", None)
-        if not isinstance(status, dict):
-            return {"state": "idle"}
+        status = getattr(app.state, "lm_config_status", None)  # idle at start: agent being built
+        if not isinstance(status, dict) or status.get("state", "idle") == "idle":
+            return {"state": "configuring" if "agent" in boot_timing.readiness(app)[1] else "idle"}
         return status
 
     def _lm_provider_info(*, presets: list[LMProviderPreset] | None = None) -> LMProviderInfo:
