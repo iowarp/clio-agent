@@ -1,4 +1,4 @@
-"""Triage a bug report end to end with a CLIO agent, from one Python script.
+"""Triage a bug report end to end with a CLIO agent defined in this file.
 
     python triage.py                                   # a built-in demo bug
     python triage.py --repo ~/src/app --issue "..."    # your own repository and report
@@ -19,6 +19,17 @@ import textwrap
 from pathlib import Path
 
 from clio import ClioClient, ClioOptions, Provider
+from clio_agent.sdk import Agent
+
+
+# The agent: an identity and the plugins it carries, named by id from CLIO's marketplace.
+# The client sends this definition to CLIO, which runs it as script/triage.
+class Triage(Agent):
+    id = "triage"
+    role = "a bug triager that reproduces a report, finds its root cause and fixes it"
+    description = "Reproduces a bug report, finds the root cause, fixes it with a test."
+    plugins = Agent.plugins + ["workspace", "shell", "web", "delegation"]
+
 
 TASK = """\
 Triage this bug report end to end, in this workspace:
@@ -106,7 +117,6 @@ def main() -> int:
     parser.add_argument("--repo", type=Path, help="repository to triage (default: a demo)")
     parser.add_argument("--issue", help="the bug report text")
     parser.add_argument("--tests", default="python -m unittest -v", help="the test command")
-    parser.add_argument("--agent", default="standard", help="CLIO agent id")
     parser.add_argument("--provider", help="model provider, e.g. claude_code or anthropic")
     parser.add_argument("--model", help="model id, e.g. claude-sonnet-5-5")
     args = parser.parse_args()
@@ -120,7 +130,7 @@ def main() -> int:
 
     options = ClioOptions(
         workspace=str(repo),
-        agent=args.agent,
+        agent=Triage,
         # No provider: runs on the model chosen in CLIO. With one, on that model.
         provider=Provider(args.provider, model=args.model) if args.provider else None,
         max_turns=60,

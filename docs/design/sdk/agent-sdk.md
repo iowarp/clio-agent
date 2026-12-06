@@ -175,7 +175,11 @@ The Sept 17 sketch let an agent own its prompt, experts, tools and skills. All o
 
 ## Settled in review
 
-- **Agents live only in marketplaces** for now; there is no inline agent for scripts or notebooks.
+- **Agents live in marketplaces, or in the script that runs them.** A script may define an
+  `Agent` subclass and pass it to the client (`ClioOptions(agent=Triage)`). The client sends
+  its frozen spec, data and never code, and the server keeps it as `script/<id>`. Plugins,
+  flows and hooks still come only from installed plugins, so a script agent selects
+  content but never ships it (`src/clio_agent/plugins/script_agents.py`).
 - **Hooks run from child to parent**, so pdf's hooks run before the science agent's. `before=` and `after=` can still adjust a specific pair.
 - **Fragments have a soft size budget.** The validator warns above 150 tokens per fragment to start; it is a warning, not an error.
 - **A required plugin can be removed.** Removing it also removes the plugins that require it, and the UI shows which ones go.

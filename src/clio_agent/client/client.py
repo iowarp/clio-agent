@@ -106,6 +106,8 @@ class ClioClient(RunAPI):
         self.permissions = PermissionsAPI(self)
         self.documents = DocumentsAPI(self)
         self._workspace_ids: dict[str, str] = {}
+        #: ``script/<id>`` refs of the Agent classes this client sent, by spec checksum.
+        self._script_agents: dict[str, str] = {}
 
     # -- lifecycle ---------------------------------------------------- #
 

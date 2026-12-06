@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from clio_agent.client.client import ClioClient
     from clio_agent.client.options import ClioOptions
     from clio_agent.client.types import Session
+    from clio_agent.sdk import Agent
 
 #: ``run_flow`` refusals: returned as a failed result, the way ``run_flow`` refuses an agent.
 FLOW_REFUSALS = frozenset(
@@ -77,7 +78,7 @@ class RunAPI:
         prompt: str,
         *,
         files: list[str] | None = None,
-        agent: str | None = None,
+        agent: str | type[Agent] | None = None,
         model: str | None = None,
         max_turns: int | None = None,
         max_budget_usd: float | None = None,
@@ -102,7 +103,7 @@ class RunAPI:
         flow_id: str,
         input: str,  # noqa: A002 - the flow's input, as run_flow names it
         *,
-        agent: str | None = None,
+        agent: str | type[Agent] | None = None,
         options: dict[str, Any] | None = None,
         model: str | None = None,
         max_turns: int | None = None,
@@ -128,7 +129,7 @@ class RunAPI:
         flow_id: str,
         input: str,  # noqa: A002
         *,
-        agent: str | None = None,
+        agent: str | type[Agent] | None = None,
         options: dict[str, Any] | None = None,
         model: str | None = None,
         max_turns: int | None = None,
@@ -157,7 +158,7 @@ class RunAPI:
         self,
         *,
         id: str | None = None,  # noqa: A002 - the session id to continue
-        agent: str | None = None,
+        agent: str | type[Agent] | None = None,
         model: str | None = None,
         max_turns: int | None = None,
         max_budget_usd: float | None = None,
@@ -179,11 +180,12 @@ class RunAPI:
             max_budget_usd=max_budget_usd,
         )
         workspace_id, root = self._workspace(chosen.workspace_path())
+        agent_ref = self._agent_ref(chosen.agent)
         try:
             created = client.sessions.create(
                 workspace_id=workspace_id,
                 title=" ".join(title.split())[:80],
-                agent=chosen.agent,
+                agent=agent_ref,
                 model=chosen.session_model,
                 flow=flow,
                 unattended=True,
@@ -192,9 +194,38 @@ class RunAPI:
             )
         except ClioAPIError as exc:
             if exc.error == "agent_unavailable":
-                raise AgentNotAvailable(_agent_fix(chosen.agent, exc)) from exc
+                raise AgentNotAvailable(_agent_fix(agent_ref, exc)) from exc
             raise
         return RunSession(client, created, root)
+
+    # -- agent ---------------------------------------------------------------- #
+
+    def _agent_ref(self, agent: str | type[Agent] | None) -> str | None:
+        """The server's ref for ``agent``: a name as given, or ``script/<id>`` for an
+        ``Agent`` class this script defines, whose spec is sent to the server first.
+
+        The spec is data (``Agent.spec()`` imports nothing): its plugins and flow are
+        ids the server resolves against what it has installed. Each distinct spec is
+        sent once per client.
+        """
+
+        if agent is None or isinstance(agent, str):
+            return agent
+        from clio_agent.sdk import Agent  # noqa: PLC0415 - imports nothing heavy
+
+        if not (isinstance(agent, type) and issubclass(agent, Agent)):
+            raise TypeError(f"agent must be an agent id or an Agent class; got {agent!r}")
+        client: ClioClient = self  # type: ignore[assignment]
+        spec = agent.spec()
+        known = client._script_agents.get(spec.checksum)
+        if known:
+            return known
+        try:
+            entry = client._request("PUT", "/v1/agents/script", json=spec.to_dict()).json()
+        except ClioAPIError as exc:
+            raise AgentNotAvailable(_script_agent_fix(agent.__name__, exc)) from exc
+        client._script_agents[spec.checksum] = str(entry["ref"])
+        return client._script_agents[spec.checksum]
 
     # -- workspace ----------------------------------------------------------- #
 
@@ -235,6 +266,20 @@ def _agent_fix(agent: str | None, exc: ClioAPIError) -> str:
         "that provides it (clio-agent plugin install <source>), or name it as "
         "<marketplace>/<id> to use one from an installed marketplace that is not trusted "
         "yet (an unattended run trusts it)."
+    )
+
+
+def _script_agent_fix(name: str, exc: ClioAPIError) -> str:
+    problems = [
+        str(row.get("message") or row)
+        for row in exc.details.get("errors") or []
+        if isinstance(row, dict)
+    ]
+    listed = "".join(f"\n  - {problem}" for problem in problems)
+    return (
+        f"The server cannot run the agent {name} defines: {exc.info.message}{listed}\n"
+        "Its plugins and flow must be ones this CLIO has installed: list them with "
+        "GET /v1/plugins (or the + menu in CLIO)."
     )
 
 

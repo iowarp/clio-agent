@@ -45,6 +45,29 @@ Run it with `python my_script.py`. Nothing asks anyone anything.
   server: the model chosen in CLIO, else `CLIO_LM_PROVIDER` / `CLIO_LM_MODEL` and the
   provider's key variable in the environment (CI secrets, not files).
 
+## An agent defined in the script
+
+```python
+from clio import ClioClient, ClioOptions
+from clio_agent.sdk import Agent
+
+class Triage(Agent):
+    id = "triage"
+    role = "a bug triager that reproduces a report, finds its root cause and fixes it"
+    plugins = Agent.plugins + ["workspace", "shell", "web", "delegation"]
+
+with ClioClient(options=ClioOptions(agent=Triage)) as c:
+    print(c.run("Triage: parse_duration('1h30m') returns 1800").text)
+```
+
+The client sends `Triage.spec()`, which is data, never code (`PUT /v1/agents/script`).
+Its plugins and flow are ids resolved against what the server has installed, as a
+marketplace agent's are; one that does not resolve raises `AgentNotAvailable` listing
+each problem, and nothing is stored. The server keeps it as `script/<id>` (listed by
+`GET /v1/agents` with `kind: "script"`); sending the same id again replaces it, and
+`DELETE /v1/agents/script/<id>` removes it. New tools, skills and hooks are written as
+plugins: the class only selects them.
+
 ## Choosing the model
 
 ```python
@@ -79,7 +102,7 @@ ids. The key defaults to the provider's own variable (`ANTHROPIC_API_KEY`,
 | `token` | Bearer token | The server's credential record, then `CLIO_GACT_BEARER_TOKEN` |
 | `launch` | Start a local server when none answers | `True` |
 | `workspace` | Folder the runs work in (on the server's machine for a remote URL) | `.` |
-| `agent` | Agent id (`factorio`) or `marketplace/id` | The server's default agent |
+| `agent` | Agent id (`factorio`), `marketplace/id`, or an `Agent` class in the script (below) | The server's default agent |
 | `model` | `account/model`, as `list_models` gives it | The session default |
 | `provider` | `Provider(id, model)`: the model the script's runs use (see above) | The server's model |
 | `max_turns` | Most model turns (steps) over the run's session tree | No limit |

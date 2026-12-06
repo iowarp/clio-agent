@@ -415,6 +415,31 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         )
         return entry.to_dict()
 
+    @app.put("/v1/agents/script")
+    async def save_script_agent(request: Request) -> dict[str, Any]:
+        """Store the agent a script defined (its ``Agent.spec()``) as ``script/<id>``."""
+
+        from clio_agent.plugins.script_agents import save_script_agent  # noqa: PLC0415
+
+        body = await json_body(request, route="PUT /v1/agents/script")
+        entry = await _call(save_script_agent, plugin_service(app), body)
+        return entry.to_dict()
+
+    @app.delete("/v1/agents/script/{agent_id}")
+    async def delete_script_agent(agent_id: str) -> dict[str, Any]:
+        from clio_agent.plugins.script_agents import delete_script_agent  # noqa: PLC0415
+
+        deps.guard_direct_destructive_action(
+            app,
+            tool_name="gact.agent.script.delete",
+            args={"agent_id": agent_id},
+            summary=f"delete script agent {agent_id}",
+            reason="user_requested_script_agent_delete",
+        )
+        if not await _call(delete_script_agent, plugin_service(app).store, agent_id):
+            raise _error(404, "script_agent_not_found", f"no script agent {agent_id!r}")
+        return {"deleted": f"script/{agent_id}"}
+
     @app.delete("/v1/agents/user/{agent_id}")
     async def delete_user_agent(agent_id: str) -> dict[str, Any]:
         deps.guard_direct_destructive_action(

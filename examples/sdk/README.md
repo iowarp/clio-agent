@@ -1,10 +1,10 @@
 # Triage a bug from one Python script
 
-[`triage.py`](triage.py) gives a CLIO agent a bug report and a repository. The agent
-reproduces the bug, finds the root cause, decides whether the behavior is intended,
-fixes it and adds a regression test. The script then checks the result itself: it runs
-the tests again outside the agent and prints a verdict. It does not take the agent's
-word for it.
+[`triage.py`](triage.py) is one file that defines a CLIO agent and runs it. The `Triage`
+agent gets a bug report and a repository. It reproduces the bug, finds the root cause,
+decides whether the behavior is intended, fixes it and adds a regression test. The script
+then checks the result itself: it runs the tests again outside the agent and prints a
+verdict. It does not take the agent's word for it.
 
 With no arguments it builds a small demo repository with a real bug, so it runs anywhere.
 
@@ -63,60 +63,49 @@ clio: nothing will be asked: every permission is granted ...
 == Agent report (completed)
 **Root cause.** durations.py line 11 ... `total = ...` overwrote the sum instead of adding to it.
 **Fix.** total += int(amount) * UNITS[unit], plus test_compound_units_are_summed ...
-Model: claude_code/claude-sonnet-5-5; tokens: 511288; cost: $0.12
+Model: claude_code/claude-sonnet-5-5; tokens: 346566; cost: $0.16
 == Independent check: python -m unittest -v
 Ran 2 tests ... OK
 parse_duration('1h30m') = 5400 (expected 5400)
 VERDICT: fixed and verified
 ```
 
-It takes about 30 seconds with Sonnet. The exit code is 0 only when the agent finished
+It takes under a minute with Sonnet. The exit code is 0 only when the agent finished
 and the independent check passed.
 
 ## What happens underneath
 
+- **The agent** is the `Triage` class at the top of the script: an identity (`role`) and
+  the plugins it carries, named by id (`workspace`, `shell`, `web`, `delegation`). The
+  client sends that definition, as data, to CLIO, which checks that every plugin
+  resolves and runs it as `script/triage`. It then also shows in CLIO's agent list.
+  Change the class and run again: the new definition replaces the old one.
 - **The server.** If CLIO is already running (the desktop app), the script attaches to
-  it, and the runs are sessions in that CLIO. Otherwise it starts a CLIO server, and that server
-  stops when the script ends.
+  it, and the runs are sessions in that CLIO. Otherwise it starts a CLIO server, and that
+  server stops when the script ends.
 - **The model.** `Provider(id, model)` in `ClioOptions` is the model the script's runs
   use. A server the script starts gets it, with its key, in that server's environment
   only. The model chosen in the app stays the app's default.
 - **Nobody is asked anything.** Permissions are granted for the run, and a question the
   agent asks is answered "the user is not available". Your own deny rules still apply.
-- **The agent** is `standard`, CLIO's shipped general agent: workspace files, a shell,
-  the web, documents, subagents. `--agent` picks another agent from an installed
-  marketplace.
 
 ## Compared with Flue
 
 [Flue](https://github.com/withastro/flue)'s triage example defines the agent and its
-prompt in one TypeScript function: model, sandbox, skills and tools. The script above is
-the CLIO equivalent:
+prompt in one TypeScript function: model, sandbox, skills and tools. `triage.py` is the
+CLIO equivalent, also in one file:
 
-| Flue | CLIO |
+| Flue | CLIO (`triage.py`) |
 | --- | --- |
+| `export function Triage()` | `class Triage(Agent)` |
 | `useModel('anthropic/claude-sonnet-4-6')` | `Provider("anthropic", model="claude-sonnet-5-5")` |
 | `useSandbox(local())` | the workspace folder, under CLIO's OS write fence |
-| `useSkill(...)`, `useTool(...)` | plugins carried by the agent (`shell`, `workspace`, ...) |
-| the function's returned prompt | `TASK` in the script |
+| `useSkill(...)`, `useTool(...)` | `plugins = Agent.plugins + ["workspace", "shell", ...]` |
+| the function's returned prompt | `TASK` |
 | run with the `flue` CLI | `python triage.py` |
 
-One difference: in CLIO an agent's identity and plugins are defined in a marketplace,
-not inline in the script. `standard` is
-[`agents/standard.py`](https://github.com/iowarp/clio-agent-marketplace/blob/develop/agents/standard.py)
-in the default marketplace:
-
-```python
-class StandardAgent(Agent):
-    id = "standard"
-    role = "an autonomous scientific coding and data assistant working in the user's workspace"
-    plugins = Agent.plugins + ["workspace", "shell", "web", "literature", "documents",
-                               "visuals", "connected-data", "delegation", "orchestration",
-                               "browser"]
-```
-
-A custom triage agent is the same kind of class in your own marketplace. The script then
-names it with `--agent`.
+Plugins are named, not written, in the script: the class picks from what CLIO has
+installed (the + menu in CLIO lists them). A new tool or skill is written as a plugin.
 
 ## Known issue
 

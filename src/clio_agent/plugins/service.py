@@ -26,6 +26,7 @@ from clio_agent.plugins.resolve import (
     resolve_agent,
     resolve_subagent,
 )
+from clio_agent.plugins.script_agents import SCRIPT_MARKETPLACE, read_script_agents
 from clio_agent.plugins.store import (
     BUILTIN_MARKETPLACE,
     USER_MARKETPLACE,
@@ -57,6 +58,12 @@ class AgentNotFound(LookupError):
         self.reason = reason
 
 
+def _kind(marketplace: str) -> str:
+    """``script`` for an agent a script defined, else ``agent``."""
+
+    return "script" if marketplace == SCRIPT_MARKETPLACE else "agent"
+
+
 @dataclass(frozen=True)
 class AgentEntry:
     """An installed agent as the + menu and routes list it."""
@@ -79,7 +86,7 @@ class AgentEntry:
             "flow": self.spec.flow,
             "plugins": [selection.to_dict() for selection in self.spec.plugins],
             "spec_checksum": self.spec.checksum,
-            "kind": "user" if self.user_agent else "agent",
+            "kind": "user" if self.user_agent else _kind(self.marketplace),
         }
         if self.user_agent:
             data["extends"] = self.user_agent.extends
@@ -332,6 +339,10 @@ class PluginService:
             except AgentNotFound:
                 continue
             out.append(AgentEntry(ref, USER_MARKETPLACE, parent.spec, user_agent))
+        out += [
+            AgentEntry(ref, SCRIPT_MARKETPLACE, spec)
+            for ref, spec in read_script_agents(self.store.root).items()
+        ]
         return out
 
     def lookup(self, ref: str, *, _seen: frozenset[str] = frozenset()) -> AgentEntry:
@@ -348,6 +359,11 @@ class PluginService:
                 raise AgentNotFound(text)
             parent = self.lookup(user_agent.extends, _seen=_seen | {name})
             return AgentEntry(name, USER_MARKETPLACE, parent.spec, user_agent)
+        if name.startswith(f"{SCRIPT_MARKETPLACE}/"):
+            spec = read_script_agents(self.store.root).get(name)
+            if spec is None:
+                raise AgentNotFound(text)
+            return AgentEntry(name, SCRIPT_MARKETPLACE, spec)
         specs = self.store.agent_specs()
         if "/" in name:
             matches = [(name, specs[name])] if name in specs else []

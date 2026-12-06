@@ -487,3 +487,89 @@ def test_local_variation_conflicts_and_cycles_preserve_the_original(client: Test
     assert invalid.status_code == 422
     after = client.get("/v1/agents/resolve", params={"ref": "user/local-copy"}).json()
     assert after == before
+
+
+# ---------------------------------------------------------------- script agents
+
+
+def _script_spec(**overrides: Any) -> dict[str, Any]:
+    from clio_agent.sdk import Agent
+
+    attrs = {
+        "id": "triage",
+        "role": "reproduce a reported bug, find the root cause, and fix it",
+        "plugins": [*Agent.plugins, "shell"],
+        **overrides,
+    }
+    return type("Triage", (Agent,), attrs).spec().to_dict()
+
+
+def test_script_agent_is_stored_listed_resolved_and_run(client: TestClient) -> None:
+    saved = client.put("/v1/agents/script", json=_script_spec())
+    assert saved.status_code == 200, saved.text
+    entry = saved.json()
+    assert entry["ref"] == "script/triage" and entry["kind"] == "script"
+    assert entry["role"].startswith("reproduce a reported bug")
+
+    listed = {row["ref"]: row for row in client.get("/v1/agents").json()["agents"]}
+    assert listed["script/triage"]["kind"] == "script"
+
+    resolved = client.get("/v1/agents/resolve", params={"ref": "script/triage"})
+    assert resolved.status_code == 200, resolved.text
+    plugins = {row["id"] for row in resolved.json()["plugins"]}
+    assert "shell" in plugins and "visuals" not in plugins
+
+    created = client.post("/v1/sessions", json={"agent": {"id": "script/triage"}})
+    assert created.status_code in (200, 201), created.text
+    assert created.json()["metadata"]["agent_ref"] == "script/triage"
+
+
+def test_sending_a_script_agent_again_replaces_it(client: TestClient) -> None:
+    assert client.put("/v1/agents/script", json=_script_spec()).status_code == 200
+    changed = client.put("/v1/agents/script", json=_script_spec(role="a careful triager"))
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["role"] == "a careful triager"
+
+
+def test_a_script_agent_that_does_not_resolve_is_refused_and_not_kept(
+    client: TestClient,
+) -> None:
+    assert client.put("/v1/agents/script", json=_script_spec()).status_code == 200
+    from clio_agent.sdk import Agent
+
+    broken = _script_spec(plugins=[*Agent.plugins, "no-such-plugin"])
+    resp = client.put("/v1/agents/script", json=broken)
+    assert resp.status_code == 422, resp.text
+    assert _error(resp)["error"] == "agent_resolution_failed"
+    assert "no-such-plugin" in resp.text
+    # The definition that resolved is still the one stored.
+    kept = client.get("/v1/agents/resolve", params={"ref": "script/triage"})
+    assert "no-such-plugin" not in {row["id"] for row in kept.json()["plugins"]}
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda spec: spec.update(checksum="0" * 64),
+        lambda spec: spec.pop("checksum"),
+        lambda spec: spec.update(id="Bad Id"),
+    ],
+)
+def test_a_malformed_script_agent_spec_is_an_invalid_request(
+    client: TestClient, mutate: Any
+) -> None:
+    spec = _script_spec()
+    mutate(spec)
+    resp = client.put("/v1/agents/script", json=spec)
+    assert resp.status_code == 422, resp.text
+    assert _error(resp)["error"] == "invalid_request"
+
+
+def test_deleting_a_script_agent(client: TestClient) -> None:
+    assert client.put("/v1/agents/script", json=_script_spec()).status_code == 200
+    assert client.delete("/v1/agents/script/triage").json() == {"deleted": "script/triage"}
+    refs = {row["ref"] for row in client.get("/v1/agents").json()["agents"]}
+    assert "script/triage" not in refs
+    missing = client.delete("/v1/agents/script/triage")
+    assert missing.status_code == 404
+    assert _error(missing)["error"] == "script_agent_not_found"

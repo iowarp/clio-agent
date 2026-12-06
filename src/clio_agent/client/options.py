@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from clio_agent.client.provider import Provider
+
+if TYPE_CHECKING:
+    from clio_agent.sdk import Agent
 
 #: The variable for a bearer token set by hand.
 TOKEN_ENV = "CLIO_GACT_BEARER_TOKEN"
@@ -44,8 +47,9 @@ class ClioOptions:
         launch: Start a local server when none answers (never for a remote ``url``).
         workspace: Folder the runs work in (on the server's machine for a remote
             ``url``). Default: the current folder.
-        agent: Agent id such as ``"factorio"`` (or ``marketplace/id``). Default: the
-            server's default agent.
+        agent: Agent id such as ``"factorio"`` (or ``marketplace/id``), or an
+            ``Agent`` class defined in the script itself: its spec is sent to the server,
+            which runs it as ``script/<id>``. Default: the server's default agent.
         model: ``account/model`` id, as ``list_models`` gives it. Default: the
             session default.
         max_turns: Most model turns (model steps) a run may take, over its whole
@@ -62,7 +66,7 @@ class ClioOptions:
     token: str | None = None
     launch: bool = True
     workspace: str = "."
-    agent: str | None = None
+    agent: str | type[Agent] | None = None
     model: str | None = None
     max_turns: int | None = None
     max_budget_usd: float | None = None
