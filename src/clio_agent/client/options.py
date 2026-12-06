@@ -14,6 +14,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import urlsplit
 
+from clio_agent.client.provider import Provider
+
 #: The variable for a bearer token set by hand.
 TOKEN_ENV = "CLIO_GACT_BEARER_TOKEN"
 _LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
@@ -50,6 +52,10 @@ class ClioOptions:
             session tree. Unset: no limit.
         max_budget_usd: Most a run may spend, over its whole session tree.
         banner: Print the one startup banner (and each plugin trusted) to stderr.
+        provider: The model provider and model the script's runs use
+            (:class:`~clio_agent.client.provider.Provider`). Every session the script
+            creates runs on it (``model``, when set, wins); a server this client starts
+            also gets it, with its key, as its default. Default: the server's model.
     """
 
     url: str = ""
@@ -61,6 +67,7 @@ class ClioOptions:
     max_turns: int | None = None
     max_budget_usd: float | None = None
     banner: bool = True
+    provider: Provider | None = None
 
     def __post_init__(self) -> None:
         if self.max_turns is not None and self.max_turns < 1:
@@ -71,6 +78,15 @@ class ClioOptions:
             raise ValueError(
                 f"model must be an account/model id as list_models gives it; got {self.model!r}"
             )
+
+    @property
+    def session_model(self) -> str | None:
+        """The ``account/model`` each session runs on: ``model`` when set, else the
+        ``provider``'s, else ``None`` (the server's default)."""
+
+        if self.model:
+            return self.model
+        return f"{self.provider.id}/{self.provider.model}" if self.provider else None
 
     @property
     def base_url(self) -> str:

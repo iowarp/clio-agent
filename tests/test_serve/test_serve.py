@@ -495,3 +495,27 @@ def test_real_hung_server_is_killed_typed_after_the_no_progress_window():
             with contextlib.suppress(psutil.Error):
                 member.resume()
         serve.stop_server(port=port)
+
+
+def test_ensure_server_gives_a_spawned_server_the_extra_environment(monkeypatch):
+    """A script's model provider reaches the server it spawns (and only that server)."""
+    port = 45992
+    monkeypatch.setattr(serve, "_probe_health", lambda *a, **k: False)
+    monkeypatch.setattr(serve, "_server_bin", lambda: "fake-bin")
+    seen: dict = {}
+
+    class _FakeProc:
+        pid = 999998
+
+        def poll(self):
+            return None
+
+    def _popen(*_a, **kwargs):
+        seen.update(kwargs["env"])
+        return _FakeProc()
+
+    monkeypatch.setattr(serve.subprocess, "Popen", _popen)
+    monkeypatch.setattr(serve, "_terminate_tree", lambda pid, **k: True)
+    with pytest.raises(serve.ServerStartTimeout):
+        serve.ensure_server(port=port, timeout_s=0.3, env={"CLIO_LM_MODEL": "claude-sonnet-5-5"})
+    assert seen["CLIO_LM_MODEL"] == "claude-sonnet-5-5"

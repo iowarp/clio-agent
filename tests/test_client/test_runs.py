@@ -112,6 +112,24 @@ def test_no_provider_raises_and_releases(monkeypatch: pytest.MonkeyPatch) -> Non
     assert seen[-1] == "DELETE /v1/server/clients/client_1"  # nothing stays registered
 
 
+def test_a_provider_without_a_model_names_the_missing_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # CLIO_LM_PROVIDER=claude_code alone on a fresh machine: the provider is set, the
+    # model is not. The error names the model, not a missing provider.
+    monkeypatch.setattr(conn, "_answers", lambda *_a: True)
+    seen: list[str] = []
+    body = {"configured": False, "state": "idle", "provider_id": "claude_code", "model": ""}
+    http = _api(body, seen)
+    with pytest.raises(ProviderNotConfigured) as raised:
+        conn.open_connection(ClioOptions(url="http://127.0.0.1:9", banner=False), http)
+    message = str(raised.value)
+    assert "claude_code" in message and "no model is selected" in message
+    assert "CLIO_LM_MODEL" in message and "no model provider" not in message
+    assert "provider=Provider('claude_code', model=...)" in message
+    assert seen[-1] == "DELETE /v1/server/clients/client_1"
+
+
 def test_attached_server_is_never_stopped(monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
     monkeypatch.setattr(conn, "_answers", lambda *_a: True)
     import clio_agent.serve_exit as serve_exit

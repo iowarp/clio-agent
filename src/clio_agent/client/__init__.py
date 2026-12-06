@@ -60,6 +60,7 @@ from clio_agent.client.events import (
     ToolCallStarted,
 )
 from clio_agent.client.options import ClioOptions
+from clio_agent.client.provider import Provider
 from clio_agent.client.run import Artifact, RunResult, TaskSettled, TaskStarted
 from clio_agent.client.run_api import AgentNotAvailable, RunSession
 from clio_agent.client.types import (
@@ -100,6 +101,7 @@ __all__ = [
     "AsyncClioClient",
     "AsyncRunSession",
     "ClioOptions",
+    "Provider",
     "ProviderNotConfigured",
     "RunResult",
     "RunSession",

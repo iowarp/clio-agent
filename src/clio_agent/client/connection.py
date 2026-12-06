@@ -9,7 +9,8 @@ Opening a :class:`~clio_agent.client.ClioClient`:
    nothing running, raises :class:`ServerUnavailable` naming the URL and the fix.
 3. **Register** with the server's attached-client count (``/v1/server/clients``), so
    the desktop app and other scripts can share it.
-4. Check a model provider is configured (:class:`ProviderNotConfigured` otherwise).
+4. Check a model provider is configured (:class:`ProviderNotConfigured` otherwise). A
+   server this client starts gets ``options.provider`` (with its key) in its environment.
 5. Print one banner to stderr.
 
 Closing releases the registration. A server this client started is stopped only when
@@ -85,7 +86,12 @@ def _start(options: ClioOptions) -> bool:
     host = urlsplit(options.base_url).hostname or "127.0.0.1"
     host = "127.0.0.1" if host == "localhost" else host
     try:
-        serve.ensure_server(options.port, host, stop_with_last_client=True)
+        serve.ensure_server(
+            options.port,
+            host,
+            stop_with_last_client=True,
+            env=options.provider.server_env() if options.provider else None,
+        )
     except serve.ServeError as exc:
         payload = exc.payload if isinstance(exc.payload, dict) else {}
         log = payload.get("log")
@@ -138,14 +144,34 @@ def _check_provider(http: httpx.Client) -> dict[str, Any]:
         if body.get("configured"):
             return body
         if body.get("state") != "configuring" or time.monotonic() > deadline:
-            detail = body.get("error") or body.get("status_message") or "none is configured"
-            raise ProviderNotConfigured(
-                f"The CLIO server has no model provider ({detail}). Set CLIO_LM_PROVIDER "
-                "and the provider's key in the environment before the server starts (for "
-                "example CLIO_LM_PROVIDER=anthropic with ANTHROPIC_API_KEY), or sign in to "
-                "a provider in CLIO."
-            )
+            raise ProviderNotConfigured(_provider_problem(body))
         time.sleep(1.0)
+
+
+def _provider_problem(body: dict[str, Any]) -> str:
+    """What is missing from the server's model configuration, and how to supply it.
+
+    A provider named without a model (``CLIO_LM_PROVIDER`` alone on a fresh machine or
+    a CI runner) is reported as exactly that, not as a missing provider.
+    """
+
+    detail = body.get("error") or body.get("status_message") or ""
+    provider = str(body.get("provider_id") or body.get("provider") or "")
+    if provider and not str(body.get("model") or "").strip():
+        return (
+            f"The CLIO server's model provider is {provider}, but no model is selected"
+            + (f" ({detail})" if detail else "")
+            + ". Name one in the script, ClioOptions(provider=Provider("
+            f"{provider!r}, model=...)), set CLIO_LM_MODEL before the server starts, or "
+            "choose a model in CLIO."
+        )
+    return (
+        f"The CLIO server has no model provider ({detail or 'none is configured'}). Name "
+        "one in the script, ClioOptions(provider=Provider('anthropic', "
+        "model='claude-sonnet-5-5')) with ANTHROPIC_API_KEY set, set CLIO_LM_PROVIDER, "
+        "CLIO_LM_MODEL and the provider's key before the server starts, or sign in to a "
+        "provider in CLIO."
+    )
 
 
 def open_connection(options: ClioOptions, http: httpx.Client) -> Connection:

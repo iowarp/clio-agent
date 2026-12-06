@@ -184,7 +184,7 @@ class RunAPI:
                 workspace_id=workspace_id,
                 title=" ".join(title.split())[:80],
                 agent=chosen.agent,
-                model=chosen.model,
+                model=chosen.session_model,
                 flow=flow,
                 unattended=True,
                 max_turns=chosen.max_turns,

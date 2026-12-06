@@ -41,8 +41,35 @@ Run it with `python my_script.py`. Nothing asks anyone anything.
 - **The banner.** Opening prints one line pair to stderr: attached (and where) or
   started (and on which port), the model provider, and that nothing will be asked. Each
   plugin trusted during a run is printed as it is trusted.
-- **Configuration** comes from the environment, as for `clio-agent serve`: set
-  `CLIO_LM_PROVIDER` and the provider's key variables (CI secrets, not files).
+- **The model.** Name it in the script with `provider=` (below), or leave it to the
+  server: the model chosen in CLIO, else `CLIO_LM_PROVIDER` / `CLIO_LM_MODEL` and the
+  provider's key variable in the environment (CI secrets, not files).
+
+## Choosing the model
+
+```python
+from clio import ClioClient, ClioOptions, Provider
+
+options = ClioOptions(
+    agent="standard",
+    provider=Provider("anthropic", model="claude-sonnet-5-5"),  # key: ANTHROPIC_API_KEY
+)
+```
+
+`Provider(id, model, api_key=None, api_base=None)` names a CLIO provider id
+(`claude_code` for the signed-in Claude CLI, `anthropic`, `openai`, `openrouter`,
+`lm_studio`, `ollama`, ...) and its model. An unknown id fails when written, listing the
+ids. The key defaults to the provider's own variable (`ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`, ...); `api_key=` passes it explicitly, and it is never printed.
+
+- **Every session the script creates runs on it**, on a server the client started or
+  one it attached to. `model=` (an `account/model` id), when set, wins.
+- **A server the client starts** also gets it, with its key, in that server's
+  environment only. On a fresh machine or a CI runner that makes it the server's
+  default. Nothing is written to CLIO's settings.
+- **A server the client attaches to** (the desktop app) keeps its own default for its
+  own sessions. It must already be able to reach the provider (signed in, or its key in
+  that server's environment): a key is never sent over the API.
 
 ## Options
 
@@ -54,6 +81,7 @@ Run it with `python my_script.py`. Nothing asks anyone anything.
 | `workspace` | Folder the runs work in (on the server's machine for a remote URL) | `.` |
 | `agent` | Agent id (`factorio`) or `marketplace/id` | The server's default agent |
 | `model` | `account/model`, as `list_models` gives it | The session default |
+| `provider` | `Provider(id, model)`: the model the script's runs use (see above) | The server's model |
 | `max_turns` | Most model turns (steps) over the run's session tree | No limit |
 | `max_budget_usd` | Most the run may spend over its session tree | No limit |
 

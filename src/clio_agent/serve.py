@@ -47,6 +47,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -356,6 +357,7 @@ def ensure_server(
     *,
     timeout_s: float = 90.0,
     stop_with_last_client: bool = False,
+    env: Mapping[str, str] | None = None,
 ) -> str:
     """Connect to a running gact server on ``host``/``port``, or spawn one if none is up.
 
@@ -372,6 +374,8 @@ def ensure_server(
         timeout_s: Max seconds to wait for a freshly spawned server to become healthy.
         stop_with_last_client: A server this call spawns stops itself when its last
             attached client leaves (a script's server); otherwise it runs until stopped.
+        env: Extra environment for a server this call spawns (a script's model
+            provider); never applied to a server that is already running.
 
     Returns:
         The server base URL (``http://<host>:<port>``). Inspect :func:`last_action` for the
@@ -437,6 +441,7 @@ def ensure_server(
         _AUTH_TOKEN_ENV: secrets.token_urlsafe(32),
         _SERVE_MANAGED_ENV: "1",
         **({_STOP_WITH_LAST_CLIENT_ENV: "1"} if stop_with_last_client else {}),
+        **(env or {}),
     }
     log_fh = open(log_path, "ab")  # noqa: SIM115 - closed in finally after Popen
     try:
