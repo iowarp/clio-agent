@@ -137,10 +137,27 @@ def _register(http: httpx.Client) -> str | None:
 
 
 def _check_provider(http: httpx.Client) -> dict[str, Any]:
+    """The server's model provider, once it is configured.
+
+    The provider route answers 503 until the server's agent is ready, which can be after
+    registration succeeds: that is waited out (bounded by :data:`READY_TIMEOUT_S`) and,
+    past the bound, raised as the server's own reason, never as a missing provider.
+    """
+
+    ready_by = time.monotonic() + READY_TIMEOUT_S
     deadline = time.monotonic() + PROVIDER_SETTLE_S
     while True:
         # A fresh home's first read re-probes the provider's sign-in: allow it time.
-        body = http.get("/v1/providers/lm", timeout=PROVIDER_READ_TIMEOUT_S).json()
+        response = http.get("/v1/providers/lm", timeout=PROVIDER_READ_TIMEOUT_S)
+        if response.status_code == 503:
+            if time.monotonic() > ready_by:
+                from clio_agent.client.errors import error_from_response  # noqa: PLC0415
+
+                raise error_from_response(response)
+            time.sleep(1.0)
+            deadline = time.monotonic() + PROVIDER_SETTLE_S
+            continue
+        body = response.json()
         if body.get("configured"):
             return body
         if body.get("state") != "configuring" or time.monotonic() > deadline:
