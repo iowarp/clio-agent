@@ -40,7 +40,11 @@ def register_relay_routes(app: FastAPI) -> None:
         request: Request, body: RelayShutdownRequest | None = None
     ) -> dict[str, Any]:
         token = getattr(app.state, "bearer_token", None)
-        if token is None or not has_valid_bearer(request.scope, token):
+        # An agent started without a token serves only its own user on loopback (serve
+        # refuses a wider bind without one, BearerAuthMiddleware checks the peer and
+        # OriginGuard turns cross-site pages away), the same principal /v1/desktop/attach
+        # admits. The Desktop attached to it may close its relays on quit like any other.
+        if token is not None and not has_valid_bearer(request.scope, token):
             raise HTTPException(status_code=401, detail="Desktop sign-in required")
         timeout_s = body.timeout_s if body is not None else DEFAULT_TIMEOUT_S
         return await shutdown_relays(app, timeout_s=timeout_s)

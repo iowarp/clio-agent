@@ -464,7 +464,8 @@ def _egress_gate_decision(app: "FastAPI", rec: "EgressRecord") -> str:
     keeps failing OPEN (the chokepoint residual) — mirrors the B5 deny-mode fail-safe lesson.
 
     NON-PUBLIC TARGETS. A private, link-local or loopback host (``rec.network`` set, reached
-    only through the Linux fence's relay tunnel) always needs consent, whether or not the
+    only through the Linux fence's relay tunnel or a Windows MXC child's own channel) always
+    needs consent, whether or not the
     workspace is in deny mode: see :func:`_policy_egress_decision`.
     """
     if rec.method in WRITE_METHODS:
@@ -513,7 +514,8 @@ def _policy_egress_decision(
 
     Used for every egress the gate decides, and for a private, link-local or loopback host
     (``rec.network`` set, ``workspace_id`` ``None``): only the Linux fence's relay tunnel
-    reaches such a host, and only with consent, whether or not the workspace is in deny mode.
+    and a Windows MXC child's own channel reach such a host, and only with consent (a rule
+    such as the shipped ``relay-sites`` one counts), whether or not the workspace is in deny mode.
     Any error refuses the connection with a typed reason.
     """
     resolved = workspace_id or ""

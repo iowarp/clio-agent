@@ -161,6 +161,28 @@ def _closed_upstream(state: "SandboxResult") -> dict[str, str]:
 
 #: The TCP discard port: nothing listens on it, so every proxied connection is refused.
 _CLOSED_PORT = 9
+#: Inside the Windows MXC container only loopback is reached directly.
+_LOOPBACK_NO_PROXY = "localhost,127.0.0.1,::1"
+
+
+def container_proxy_env(net_env: Mapping[str, str]) -> dict[str, str]:
+    """The proxy environment a Windows MXC child runs with, inside its container.
+
+    MXC replaces the child's ``HTTP(S)_PROXY``/``ALL_PROXY`` with Codex's managed proxy and
+    sets a ``NO_PROXY`` naming every private range, so a client that honours it (relay's ssh
+    dialer, pip, curl) dials a LAN host directly, which the container's network fence refuses.
+    Inside the container the child names its own chokepoint channel instead (the container
+    reaches host loopback), with only loopback direct. A private host then reaches the
+    chokepoint, which asks for it or passes it on a rule, as on the other platforms. Empty
+    without a channel, so the managed proxy's settings stay.
+    """
+
+    proxy = net_env.get("HTTPS_PROXY", "")
+    if not proxy:
+        return {}
+    environment = _proxy_overlay(proxy)
+    environment["NO_PROXY"] = environment["no_proxy"] = _LOOPBACK_NO_PROXY
+    return environment
 
 
 def _proxy_overlay(proxy_url: str) -> dict[str, str]:
@@ -172,6 +194,7 @@ def _proxy_overlay(proxy_url: str) -> dict[str, str]:
 
 
 __all__ = [
+    "container_proxy_env",
     "net_mechanism_label",
     "open_child_egress",
     "wrap_udp_proxy",

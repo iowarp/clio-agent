@@ -719,6 +719,8 @@ def wrap_confined(
         cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env)
         env_overlay.update(forward_env)
         container_env = _mxc_container_env(write_roots, state=resolved_state, chosen=container_env)
+        if _is_mxc(resolved_state):
+            container_env = {**container_env, **sandbox_net.container_proxy_env(net_env)}
         if container_env:
             cmd, arg_list = _with_container_env(cmd, arg_list, container_env)
         try:
