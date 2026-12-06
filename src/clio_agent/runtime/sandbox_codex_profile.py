@@ -136,12 +136,69 @@ def synthesize_codex_profile(
     if mxc:
         # Full permits HTTP methods, not domains. CLIO's upstream chokepoint
         # owns domain decisions; the managed proxy must actually be enabled.
-        profile["network"].update(allow_local_binding=True, domains={"*": "allow"})
+        profile["network"].update(allow_local_binding=True, domains=dict(_MXC_DOMAINS))
     elif platform.startswith("linux"):
         profile["network"].update(_LINUX_MANAGED_NET)
     validate_codex_profile(profile)
     return profile
 
+
+#: Non-public IPv4 ranges a child may name as an address (loopback stays direct under MXC).
+_MXC_NON_PUBLIC_IPV4: tuple[str, ...] = (
+    "0.0.0.0/8",
+    "10.0.0.0/8",
+    "100.64.0.0/10",
+    "169.254.0.0/16",
+    "172.16.0.0/12",
+    "192.0.0.0/24",
+    "192.0.2.0/24",
+    "192.168.0.0/16",
+    "198.18.0.0/15",
+    "198.51.100.0/24",
+    "203.0.113.0/24",
+    "240.0.0.0/4",
+)
+#: Unique-local (fc00::/7) and link-local (fe80::/10) IPv6. The colon keeps them off hostnames.
+_MXC_NON_PUBLIC_IPV6: tuple[str, ...] = ("fc*:*", "fd*:*", "fe8*:*", "fe9*:*", "fea*:*", "feb*:*")
+
+
+def _octet_globs(cidr: str) -> list[str]:
+    """``cidr`` as Codex host globs, one per covering octet prefix (``10.0.0.0/8`` → ``10.*``)."""
+    import ipaddress  # noqa: PLC0415
+
+    network = ipaddress.IPv4Network(cidr)
+    whole = -(-network.prefixlen // 8)
+    if whole == 0:
+        return ["*"]
+    step = 1 << (32 - whole * 8)
+    first = int(network.network_address)
+    globs: list[str] = []
+    for value in range(first, first + network.num_addresses, step):
+        octets = str(ipaddress.IPv4Address(value)).split(".")[:whole]
+        globs.append(".".join(octets) + ".*" * (4 - whole) if whole < 4 else ".".join(octets))
+    return globs
+
+
+def _mxc_domains() -> dict[str, str]:
+    """The domain policy of Codex's proxy inside MXC.
+
+    MXC requires ``allow_local_binding``, which also lifts the proxy's own private-network
+    checks, and the proxy dials a non-public address itself instead of chaining it to CLIO's
+    chokepoint. A tool that reaches Codex's proxy directly would then reach the LAN unrecorded
+    and without the person's approval. Deny wins over the ``*`` allow, so a non-public address
+    is refused there; hostnames still chain to the chokepoint, which resolves and gates them.
+    """
+    domains = {"*": "allow"}
+    for cidr in _MXC_NON_PUBLIC_IPV4:
+        for pattern in _octet_globs(cidr):
+            domains[pattern] = "deny"
+            domains[f"::ffff:{pattern}"] = "deny"
+    for pattern in _MXC_NON_PUBLIC_IPV6:
+        domains[pattern] = "deny"
+    return domains
+
+
+_MXC_DOMAINS: dict[str, str] = _mxc_domains()
 
 #: Linux runs the child in Codex's managed-proxy network namespace: its only route out is
 #: Codex's proxy, which chains every public CONNECT to CLIO's per-child chokepoint. Codex dials
@@ -305,9 +362,11 @@ def _validate_codex_network(profile: dict[str, Any]) -> None:
         if not isinstance(network[flag], bool):
             raise CodexProfileError(f"codex profile network[{flag!r}] must be a bool")
     if keys == _MXC_NET_KEYS and (
-        network["allow_local_binding"] is not True or network["domains"] != {"*": "allow"}
+        network["allow_local_binding"] is not True or network["domains"] != _MXC_DOMAINS
     ):
-        raise CodexProfileError("MXC requires local binding and CLIO's upstream domain policy")
+        raise CodexProfileError(
+            "MXC requires local binding, CLIO's upstream domain policy and its non-public denials"
+        )
     if keys == _LINUX_NET_KEYS and any(
         type(network[key]) is not type(value) or network[key] != value
         for key, value in _LINUX_MANAGED_NET.items()
@@ -397,7 +456,11 @@ def _render_layer_toml(
         if flag in network:
             lines.append(f"{flag} = {_toml_bool(network[flag])}")
     if "domains" in network:
-        lines.append('domains = { "*" = "allow" }')
+        rules = ", ".join(
+            f"{_toml_str(pattern)} = {_toml_str(rule)}"
+            for pattern, rule in network["domains"].items()
+        )
+        lines.append(f"domains = {{ {rules} }}")
     lines.append("")
     return "\n".join(lines)
 
