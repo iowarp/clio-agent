@@ -387,6 +387,14 @@ class Chokepoint:
             network = ""
             addresses: list[tuple[int, tuple]] = []
             relayed = target is not None and _is_relay(target)
+            # A Windows MXC child reaches this channel directly (its in-container proxy names
+            # it, see sandbox_net.container_proxy_env), so its target is classified here like a
+            # relayed one: a private host asks, or passes on a rule, instead of riding along
+            # as an ordinary domain.
+            classified = relayed or (
+                target is not None
+                and self._channel_attribution(child_id)[0] == MECHANISM_PROXY_ENFORCED_EXTERNAL
+            )
             if relayed:
                 # The Linux fence's proxy passes only public hosts on, so the child's helper
                 # tunnels to the relay sentinel and sends the real CONNECT inside that tunnel.
@@ -396,8 +404,8 @@ class Chokepoint:
                 if target is None or _is_relay(target):
                     client.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
                     return
-                if not is_udp_association(target):
-                    addresses, network = _resolve_target(*target)
+            if classified and target is not None and not is_udp_association(target):
+                addresses, network = _resolve_target(*target)
             if target is not None and is_udp_association(target):
                 serve_udp_association(self, client, child_id)  # gated + recorded per datagram peer
                 return
@@ -409,12 +417,12 @@ class Chokepoint:
                 if not self._gate_allows(child_id, host, port, "connect", network=network):
                     client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                     return
-                if relayed and addresses and _upstream_proxy(host.strip("[]"), "https") is None:
+                if classified and addresses and _upstream_proxy(host.strip("[]"), "https") is None:
                     # Dial the addresses just classified, so a second lookup cannot swap them.
                     upstream = _dial_addresses(addresses, _CONNECT_READ_TIMEOUT_S)
                 else:
                     upstream = _dial_tunnel(host, port, _CONNECT_READ_TIMEOUT_S)
-                if relayed and _reaches_clio_listener(upstream):
+                if classified and _reaches_clio_listener(upstream):
                     logger.warning(
                         "net egress refused reason=egress_target_is_clio child=%s host=%s port=%d",
                         child_id,

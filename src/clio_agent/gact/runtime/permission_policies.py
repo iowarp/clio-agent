@@ -56,6 +56,7 @@ from clio_agent.gact.runtime.grant_resolver import (
     resolve,
 )
 from clio_agent.gact.runtime.permission_actions import POLICY_ACTIONS
+from clio_agent.runtime.relay_sites import RELAY_SITES
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -272,6 +273,8 @@ def _validate_permission_policies(
         ):
             head, sep, tail = host_raw.rpartition(":")
             names_port = sep and (":" not in head or (head.startswith("[") and head.endswith("]")))
+            if host_raw.strip().lower() == RELAY_SITES:
+                names_port = False
             if names_port and not (tail.isascii() and tail.isdigit() and 1 <= int(tail) <= 65535):
                 policy_has_errors = True
                 errors.append(
