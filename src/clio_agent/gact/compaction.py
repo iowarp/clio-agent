@@ -60,6 +60,7 @@ from clio_agent.gact.compaction_session import compaction_slot, usage_after_fold
 from clio_agent.gact.compaction_summarizer import Summarize, raise_if_stopped, summarizing
 from clio_agent.gact.conversation_projection import model_context_messages
 from clio_agent.gact.delegation import _compact_exact_evidence_index
+from clio_agent.gact.recorded_time import sent_record
 from clio_agent.gact.runtime.context_tokens import _estimate_text_tokens
 from clio_agent.gact.runtime.globals import _active_semantic_turn_id, _emit_semantic_event
 from clio_agent.gact.summarization_record import (
@@ -262,8 +263,7 @@ def _plan(app: Any, sid: str, scope: str, open_turn: str) -> _ScopePlan | None:
         return None
     folded = transcript_rows(live, decision.summarize)
     kept = transcript_rows(live, decision.keep)
-    # The summarizer reads the agent's own context; these lines feed the exact-evidence
-    # index computed by code and the pre-compact hook's size.
+    # The summarizer reads the agent's own context; these lines feed code-built indexes.
     return _ScopePlan(scope, decision.summarize, folded, kept, "\n".join(lines))
 
 
@@ -646,8 +646,8 @@ def _summary(app: Any, sid: str, plan: _ScopePlan, focus: str, summarize: Summar
         raise CompactionError(
             502, "empty_summary", "the summary LM returned no text; nothing was compacted"
         )
-    evidence_index = _compact_exact_evidence_index(plan.transcript)
-    return summary.strip() + (f"\n\n{evidence_index}" if evidence_index else "")
+    parts = (summary.strip(), _compact_exact_evidence_index(plan.transcript))
+    return "\n\n".join(p for p in (*parts, sent_record(app, sid, plan.scope, plan.summarize)) if p)
 
 
 def _scope_summarize(app: Any, sid: str, scope: str, agent: Any) -> Summarize:

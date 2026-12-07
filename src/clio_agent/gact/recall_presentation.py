@@ -2,8 +2,9 @@
 
 The row's target is the query, or the step or compaction ids asked for. The summary is
 the recall's own count ("2 of 2 steps"). Each step is a block labelled with its kind
-(said, a call, a result; "compacted" when a summary had replaced it), its text as the
-agent got it, and its step id as detail. Notes about steps left out or not shown follow.
+(said, a call, a result; "compacted" when a summary had replaced it) and when it was
+sent or recorded, its text as the agent got it, and its step id as detail. Notes (the
+time of the recall, steps left out or not shown) follow.
 The exact result stays in the technical details.
 """
 
@@ -15,7 +16,7 @@ from typing import Any
 
 __all__ = ["present_recall"]
 
-#: A step's header line in the recall text: ``--- <id> (<kind>[, compacted])``.
+#: A step's header line in the recall text: ``--- <id> (<kind>[, compacted]; <when>)``.
 _STEP = re.compile(r"^--- (?P<id>\S+) \((?P<label>[^)\n]*)\)$", re.MULTILINE)
 #: The recall text's step kinds as a reader names them.
 _KINDS = {"said": "Agent said", "call": "Tool call", "result": "Tool result", "message": "Message"}
@@ -54,13 +55,15 @@ def present_recall(args: Mapping[str, Any], result: Any, structured: Any) -> dic
     summary = count.split(",")[0].strip() if steps or count else ""
     for index, step in enumerate(steps):
         end = steps[index + 1].start() if index + 1 < len(steps) else len(text)
-        kind, _, compacted = step["label"].strip().partition(",")
+        what, _, when = step["label"].partition(";")
+        kind, _, compacted = what.strip().partition(",")
         label = _KINDS.get(kind.strip(), kind.strip().capitalize())
+        label = f"{label}, compacted" if compacted.strip() else label
         blocks.append(
             {
                 "id": f"step-{index}",
                 "type": "text",
-                "label": f"{label}, compacted" if compacted.strip() else label,
+                "label": f"{label} · {when.strip()}" if when.strip() else label,
                 "text": text[step.end() : end].strip(),
                 "detail": step["id"],
             }
