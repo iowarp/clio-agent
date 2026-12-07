@@ -27,6 +27,10 @@ from clio_agent.arc.task_types import CoreReference, argument_digest
 from clio_agent.tools import call_origin
 from clio_agent.tools.task_receipt import AcceptedTaskResult
 
+#: The ``_meta`` key under which a server reads which caller a ``tools/call`` is for
+#: (clio-relay asks a conversation only about the services it started itself).
+CALLER_META_KEY = "io.iowarp.clio-relay/caller"
+
 
 class AcceptedCallResult(CallToolResult):
     """SDK-facing parsed receipt created only from CLIO's typed raw acceptance."""
@@ -42,6 +46,8 @@ class TaskSubmission:
     tool_version: str | None
     output_schema: dict[str, Any] | None
     argument_digest: str
+    # The conversation the call is made for, named to the server so it can tell callers apart.
+    caller: str | None = None
 
     def __post_init__(self) -> None:
         # Catalog refresh must not alter an accepted call's output contract.
@@ -264,6 +270,8 @@ class TaskAwareClient(Client):
             raise ValueError("Tool version differs from the captured submission contract")
         if context.tool_version is not None:
             request_meta["fastmcp"] = {**tool_meta, "version": context.tool_version}
+        if context.caller:
+            request_meta.setdefault(CALLER_META_KEY, context.caller)
         return await super().call_tool_mcp(
             name, submitted_arguments, progress_handler, timeout, request_meta or None
         )
