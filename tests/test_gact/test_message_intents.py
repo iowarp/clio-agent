@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from clio_agent.gact.app import build_app
+from clio_agent.gact.message_contract import PostMessageResponse
 from tests.test_gact.test_post_messages import BlockingClioAgent, FakeClioAgent, SlowClioAgent
 
 pytestmark = pytest.mark.usefixtures("host_agent_executor")
@@ -171,6 +172,11 @@ def test_queue_routes_keep_future_messages_out_of_transcript_until_promoted(
         )
         assert promoted.status_code == 200, promoted.text
         acceptance = promoted.json()["acceptance"]
+        # The full POST /messages acceptance contract: a client decoding it strictly
+        # must not see a delivered promotion as a refusal.
+        assert set(acceptance) == set(PostMessageResponse.model_fields)
+        assert acceptance["idempotent_replay"] is False
+        assert (acceptance["delivery"], acceptance["state"]) == ("steer", "pending_steer")
         assert acceptance["message_id"] == "msg_client_future"
         assert acceptance["behavior"]["execution_mode"] == "plan"
         assert client.get(f"/v1/sessions/{sid}/queued-messages").json()["queued_messages"] == []
