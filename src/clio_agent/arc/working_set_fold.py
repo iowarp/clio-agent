@@ -67,6 +67,7 @@ from clio_agent.arc.schema import (
     WORKING_SET_KINDS,
     Segment,
     SegmentKind,
+    recorded_at,
     segment_text,
 )
 from clio_agent.arc.scope_locks import pseudo_scope
@@ -322,6 +323,7 @@ class FoldingSegmentStore(LaneWriter, ContextSearch, SegmentStore):
         turn_id: str = "",
         expert_span_id: str = "",
         run_span_id: str = "",
+        created_at: float | None = None,
     ) -> Segment:
         """Build an atom with a store-wide ``logical_time`` and the given scope-local
         ``order`` (content is coerced through the ONE ingest chokepoint)."""
@@ -339,6 +341,7 @@ class FoldingSegmentStore(LaneWriter, ContextSearch, SegmentStore):
             turn_id=turn_id,
             expert_span_id=expert_span_id,
             run_span_id=run_span_id,
+            created_at=recorded_at(created_at),
         )
 
     def _record_op(
@@ -368,6 +371,7 @@ class FoldingSegmentStore(LaneWriter, ContextSearch, SegmentStore):
         turn_id: str = "",
         expert_span_id: str = "",
         run_span_id: str = "",
+        created_at: float | None = None,
     ) -> Segment:
         """Append a working-set atom: O(1) on the view, one bounded chunk put (or
         delegate reserved-scope appends to the base store unchanged)."""
@@ -384,6 +388,7 @@ class FoldingSegmentStore(LaneWriter, ContextSearch, SegmentStore):
                 turn_id=turn_id,
                 expert_span_id=expert_span_id,
                 run_span_id=run_span_id,
+                created_at=created_at,
             )
         with self._write_view(session_id, scope) as view:
             atom = self._make_atom(
@@ -399,6 +404,7 @@ class FoldingSegmentStore(LaneWriter, ContextSearch, SegmentStore):
                 turn_id=turn_id,
                 expert_span_id=expert_span_id,
                 run_span_id=run_span_id,
+                created_at=created_at,
             )
             if atom.derived_from:  # a producer retires its sources: that is an op
                 self._record_op(session_id, view, "append", atom, written=[atom], step=step)

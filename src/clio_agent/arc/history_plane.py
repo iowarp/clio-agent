@@ -22,7 +22,7 @@ import msgspec
 
 from clio_agent.arc import history_mode
 from clio_agent.arc.context_view import ViewSnapshot, next_generation
-from clio_agent.arc.schema import WORKING_SET_KINDS, Segment
+from clio_agent.arc.schema import WORKING_SET_KINDS, Segment, recorded_at
 
 
 class HistoryPlane:
@@ -71,8 +71,10 @@ class HistoryPlane:
         turn_id: str = "",
         expert_span_id: str = "",
         run_span_id: str = "",
+        created_at: float | None = None,
     ) -> Segment:
-        """Append one segment at the end of the scope."""
+        """Append one segment at the end of the scope (``created_at``: a copy's source
+        time, default now)."""
         with self._lock:
             key = (session_id, scope)
             records = self._scopes.get(key, dspy.History(messages=[])).messages
@@ -90,6 +92,7 @@ class HistoryPlane:
                 turn_id=turn_id,
                 expert_span_id=expert_span_id,
                 run_span_id=run_span_id,
+                created_at=recorded_at(created_at),
             )
             self._scopes[key] = dspy.History(messages=[*records, msgspec.to_builtins(seg)])
             return seg

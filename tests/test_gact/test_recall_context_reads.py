@@ -99,7 +99,12 @@ def test_a_confirmed_message_comes_back_as_the_message(arc: ARCMemory) -> None:
     _fold(arc, [receipt.id, *ids], "cmp_a")
     rows, left_out, rest = recall.recall_atoms(arc, SESSION, ids=["cmp_a"], history=history)
     shown = _blocks(recall.recall_text(rows, left_out=left_out, rest=rest))
-    assert shown[receipt.id] == ("message, compacted", "use mm/day and skip campaign B")
+    label, text = shown[receipt.id]
+    assert text == "use mm/day and skip campaign B"
+    # The message reads by when it was sent (the mail's time); the agent's steps by when
+    # clio-core recorded them.
+    assert re.fullmatch(r"message, compacted; sent 2026-10-13 20:00:00Z, .+ ago", label)
+    assert shown[ids[0]][0].startswith("said, compacted; recorded ")
     assert left_out == 0 and rest == []
 
 

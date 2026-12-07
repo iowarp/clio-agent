@@ -37,7 +37,7 @@ from clio_agent.arc.context_restore import PlainContextRestore
 from clio_agent.arc.context_view import ViewSnapshot, next_generation, order_at
 from clio_agent.arc.loop_guard import assert_store_write_off_loop
 from clio_agent.arc.replay import logged_segments, logs_context_op
-from clio_agent.arc.schema import WORKING_SET_KINDS, Segment, SegmentKind, segment_text
+from clio_agent.arc.schema import WORKING_SET_KINDS, Segment, SegmentKind, recorded_at, segment_text
 from clio_agent.arc.scope_locks import ScopeLock, ScopeLockRegistry
 from clio_agent.arc.segment_cache import _SCOPE_SEP as _SCOPE_SEP
 from clio_agent.arc.segment_cache import _SLASH_SUB as _SLASH_SUB
@@ -247,11 +247,11 @@ class SegmentStore(ScopeCache, PlainContextRestore):
         turn_id: str = "",
         expert_span_id: str = "",
         run_span_id: str = "",
+        created_at: float | None = None,
     ) -> Segment:
-        """append = insert(end). ``order`` = max(order)+1; cheap, never breaks the
-        cached prefix. Returns the new Segment. The ``turn_id`` / ``expert_span_id``
-        / ``run_span_id`` are optional trajectory-correlation span ids (default ``""``)
-        stamped on the new segment so every write in a turn is correlated."""
+        """append = insert(end). ``order`` = max(order)+1; cheap, never breaks the cached
+        prefix. Returns the new Segment, stamped with the optional span ids (a turn's writes
+        correlate) and ``created_at`` (default now; a copy passes its source's)."""
         content = _coerce_content(content)
         with self._lock_for(session_id, scope):
             segs = self._segs(session_id, scope)
@@ -270,6 +270,7 @@ class SegmentStore(ScopeCache, PlainContextRestore):
                 turn_id=turn_id,
                 expert_span_id=expert_span_id,
                 run_span_id=run_span_id,
+                created_at=recorded_at(created_at),
             )
             logger.debug(
                 "segments: append scope=%s kind=%s step=%d lt=%d order=%.4f tokens=%d id=%s",
