@@ -32,10 +32,12 @@ concatenation by it rather than trusting chunk order alone.
 
 Dense-prefix invariant (documented + tested): chunk ``i + 1`` exists only once chunk
 ``i`` reached ``capacity``, and chunks are removed only as a whole family. This is what
-lets every reader here WALK ascending chunk indices via
-:meth:`~clio_agent.arc.segments.SegmentStore.list_segments` (a cheap per-scope ``get``,
-never a ``scan``) and stop at the first absent/empty one, instead of discovering the
-family through an expensive scope scan.
+lets every reader here find the family by probing ascending chunk indices -- batched
+stored-size probes (``GetBlobSize``, no body read, nothing decoded) or the cached copy
+-- and stop at the first absent one, instead of discovering the family through an
+expensive scope scan or decoding every chunk just to learn that it exists. Whole-lane
+readers then decode each chunk this process has not already cached TRANSIENTLY (read,
+returned, not cached): replaying a long lane never pins its history in memory.
 
 Writer cursor: kept OUTSIDE the store (a module-level, per-``(store, session_id, base)``
 cache) so the append hot path never re-derives ``(index, count)`` from disk on a warm
@@ -59,10 +61,11 @@ from __future__ import annotations
 import re
 import threading
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 from weakref import WeakKeyDictionary
 
 from clio_agent.arc.chunk_records import dedupe
+from clio_agent.arc.segment_group import active_group
 from clio_agent.runtime.stream_audit import stream_audit
 
 if TYPE_CHECKING:
@@ -80,6 +83,10 @@ LANE_CHUNK_CURSOR_RESET = "lane_chunk_cursor_reset"
 # surviving chunk record (a hole the dense-prefix invariant says should never occur, but
 # an erase must still finish cleanly if one does — never leave an orphaned chunk behind).
 _HOLE_LOOKAHEAD = 2
+
+# Chunk indices probed per batched stored-size request when finding a lane's end
+# (:func:`_dense_count`): a lane of up to this many chunks costs one request.
+_PROBE_BATCH = 64
 
 # A canonical chunk-index tail: decimal digits, no leading zero (chunk 1 is the bare
 # base, never "<base>/1", so the smallest legal tail is "2").
@@ -175,43 +182,78 @@ def chunk_index(base: str, scope: str) -> int:
 # --------------------------------------------------------------------------- #
 
 
-def _dense_walk(
-    store: "SegmentStore", session_id: str, base: str
-) -> list[tuple[str, list["Segment"]]]:
-    """Ascending chunk walk, stopping at the first absent (or persisted-empty) chunk.
+def _cached_presence(store: "SegmentStore", session_id: str, scope: str) -> Optional[bool]:
+    """Whether ``scope`` holds a segment per this process's copy (``None``: not cached).
 
-    Each step is one :meth:`~clio_agent.arc.segments.SegmentStore.list_segments` call —
-    a cached per-scope ``get`` (cheap even cold: one ``GetBlobSize`` on a miss), never a
-    ``scan``. Relies on the dense-prefix invariant: a present chunk never follows an
-    absent one, so the first empty result ends the family.
+    This thread's staged group appends count first (they are not stored yet), then the
+    cached record (a cached absent chunk is an empty list). Lock-free (single dict/set
+    reads): it runs under ``_CURSORS_LOCK``, so taking scope locks here would add a
+    lock-order edge; a copy discarded or installed concurrently only sends the probe to
+    clio-core, whose record the cache always equals (write-through)."""
+    key = (session_id, scope)
+    group = active_group(store)
+    if group is not None and key in group.pending:
+        return bool(group.pending[key].staged)
+    segs = store._scopes.get(key)
+    if segs is not None and key in store._loaded:
+        return bool(segs)
+    return None
 
-    Note (documented risk, not fixed here): a chunk emptied entirely by
-    :meth:`SegmentStore._persist`'s non-poisoning drop (every segment failed to encode)
-    is indistinguishable from an absent one and truncates the walk — it never causes an
-    erroneous erase, only a short read of an already-degraded scope.
 
-    Args:
-        store: The session's segment store.
-        session_id: Owning session.
-        base: The lane's base scope.
+def _present(store: "SegmentStore", session_id: str, scopes: list[str]) -> list[bool]:
+    """Presence of each scope, decoding nothing: the cached copy when there is one,
+    else ONE batched stored-size probe for the rest (a stored record has a size)."""
+    known: dict[str, bool] = {}
+    cold: dict[str, str] = {}
+    for scope in scopes:
+        hit = _cached_presence(store, session_id, scope)
+        if hit is None:
+            cold[scope] = store._record_name(session_id, scope)
+        else:
+            known[scope] = hit
+    if cold:
+        sizes = store._store.sizes("segments", list(cold.values()))
+        known.update({scope: sizes.get(name, 0) > 0 for scope, name in cold.items()})
+    return [known[scope] for scope in scopes]
 
-    Returns:
-        ``[(scope, segments_including_tombstoned), ...]`` for every present chunk, in
-        ascending chunk order.
+
+def _dense_count(store: "SegmentStore", session_id: str, base: str) -> int:
+    """How many chunks the lane's dense prefix holds (``0``: none), decoding nothing.
+
+    Probes ascending chunk indices :data:`_PROBE_BATCH` at a time and stops at the
+    first absent one (the dense-prefix invariant, module docstring). Presence is a
+    cached copy or a stored size (:func:`_present`), so finding the end of an N-chunk
+    lane costs ``ceil(N / _PROBE_BATCH)`` batched size probes instead of decoding (and
+    caching) all N chunks.
     """
-    out: list[tuple[str, list["Segment"]]] = []
     index = 1
     while True:
-        scope = chunk_scope(base, index)
-        segs = store.list_segments(session_id, scope, include_tombstoned=True)
-        if not segs:
-            return out
-        out.append((scope, segs))
-        index += 1
+        batch = list(range(index, index + _PROBE_BATCH))
+        found = _present(store, session_id, [chunk_scope(base, i) for i in batch])
+        for candidate, ok in zip(batch, found, strict=True):
+            if not ok:
+                return candidate - 1
+        index += _PROBE_BATCH
+
+
+def _chunk_segments(
+    store: "SegmentStore", session_id: str, scope: str, *, include_tombstoned: bool
+) -> list["Segment"]:
+    """One chunk's segments, read without caching a chunk this process has not cached.
+
+    A cached chunk (the active one, typically) is served from the cache; an older one
+    is decoded, returned and released, so a whole-lane read leaves at most what was
+    already resident (:func:`~clio_agent.arc.segment_cache.transient_reads`)."""
+    from clio_agent.arc.segment_cache import transient_reads  # noqa: PLC0415 - import cycle
+
+    with transient_reads():
+        return store.list_segments(session_id, scope, include_tombstoned=include_tombstoned)
 
 
 def lane_scopes(store: "SegmentStore", session_id: str, base: str) -> list[str]:
     """The lane's present chunk scopes, in ascending chunk order (``[]`` if none).
+
+    Found by batched size probes (:func:`_dense_count`); no chunk is decoded.
 
     Args:
         store: The session's segment store.
@@ -224,7 +266,9 @@ def lane_scopes(store: "SegmentStore", session_id: str, base: str) -> list[str]:
         Ordering paragraph); a caller that needs append order reads segments through
         :func:`lane_segments`, which sorts by ``logical_time``.
     """
-    return [scope for scope, _segs in _dense_walk(store, session_id, base)]
+    return [
+        chunk_scope(base, index) for index in range(1, _dense_count(store, session_id, base) + 1)
+    ]
 
 
 def lane_segments(
@@ -250,15 +294,16 @@ def lane_segments(
     An exact duplicate record (a late append that landed after its chunk was abandoned
     and the segment was written again) is dropped (:func:`~clio_agent.arc.chunk_records.dedupe`).
 
+    Chunks this process has not cached are read transiently (:func:`_chunk_segments`):
+    a whole-history replay returns every segment but leaves only the chunks that were
+    already resident cached, so it never pins the lane's history in memory.
+
     Returns:
         The concatenated segment list, sorted by ``logical_time`` (append order).
     """
     out: list["Segment"] = []
-    for _scope, segs in _dense_walk(store, session_id, base):
-        if include_tombstoned:
-            out.extend(segs)
-        else:
-            out.extend(s for s in segs if s.status == "live")
+    for scope in lane_scopes(store, session_id, base):
+        out.extend(_chunk_segments(store, session_id, scope, include_tombstoned=include_tombstoned))
     out.sort(key=lambda s: s.logical_time)
     return dedupe(out)
 
@@ -287,7 +332,7 @@ def lane_has_segments(store: "SegmentStore", session_id: str, base: str) -> bool
     Returns:
         Whether chunk 1 currently holds a live segment.
     """
-    return bool(store.list_segments(session_id, base, include_tombstoned=False))
+    return bool(_chunk_segments(store, session_id, base, include_tombstoned=False))
 
 
 # --------------------------------------------------------------------------- #
@@ -298,9 +343,12 @@ def lane_has_segments(store: "SegmentStore", session_id: str, base: str) -> bool
 def recover_writer(store: "SegmentStore", session_id: str, base: str) -> tuple[int, int]:
     """Cold-start cursor: resume at the last persisted chunk instead of overwriting it.
 
-    Walks the family (:func:`lane_scopes`); with none persisted the cursor starts at
-    chunk 1, empty. Otherwise it resumes the last chunk with its current (including
-    tombstoned) segment count, so the next append continues it until it rolls.
+    Finds the end of the family by batched size probes (:func:`_dense_count`, nothing
+    decoded); with none persisted the cursor starts at chunk 1, empty. Otherwise only
+    the LAST chunk is read -- and cached, since the next append extends it -- for its
+    current (including tombstoned) segment count, so the next append continues it
+    until it rolls. Earlier chunks are never decoded: resuming a long lane costs one
+    chunk, not its whole history.
 
     Args:
         store: The session's segment store.
@@ -310,10 +358,11 @@ def recover_writer(store: "SegmentStore", session_id: str, base: str) -> tuple[i
     Returns:
         ``(chunk_index, segments_in_chunk)`` to resume from.
     """
-    walk = _dense_walk(store, session_id, base)
-    if not walk:
+    last = _dense_count(store, session_id, base)
+    if last == 0:
         return (1, 0)
-    return (len(walk), len(walk[-1][1]))
+    tail = store.list_segments(session_id, chunk_scope(base, last), include_tombstoned=True)
+    return (last, len(tail))
 
 
 def _cursor_key(session_id: str, base: str) -> tuple[str, str]:
@@ -414,6 +463,14 @@ def forget_cursor(store: "SegmentStore", session_id: str, base: str) -> None:
 # --------------------------------------------------------------------------- #
 
 
+def _drop_chunk(store: "SegmentStore", session_id: str, scope: str) -> int:
+    """Erase one chunk without caching it first (its count is read transiently)."""
+    from clio_agent.arc.segment_cache import transient_reads  # noqa: PLC0415 - import cycle
+
+    with transient_reads():
+        return store.drop_scope(session_id, scope)
+
+
 def drop_lane(store: "SegmentStore", session_id: str, base: str) -> int:
     """Erase every present chunk of the lane, tolerating a hole, then forget the cursor.
 
@@ -445,23 +502,24 @@ def drop_lane(store: "SegmentStore", session_id: str, base: str) -> int:
     Returns:
         Total segments dropped across every erased chunk.
     """
-    walk = _dense_walk(store, session_id, base)
+    count = _dense_count(store, session_id, base)
+    walk = [chunk_scope(base, index) for index in range(1, count + 1)]
     dropped = 0
-    first_absent = len(walk) + 1
-    for offset in reversed(range(_HOLE_LOOKAHEAD)):
-        index = first_absent + offset
-        scope = chunk_scope(base, index)
-        segs = store.list_segments(session_id, scope, include_tombstoned=True)
-        if segs:
-            stream_audit(
-                ATOM_LANE_CHUNK_GAP,
-                session_id=session_id,
-                base=base,
-                scope=scope,
-                hole_index=first_absent,
-            )
-            dropped += store.drop_scope(session_id, scope)
-    dropped += sum(store.drop_scope(session_id, scope) for scope, _segs in reversed(walk))
+    first_absent = count + 1
+    lookahead = [chunk_scope(base, first_absent + offset) for offset in range(_HOLE_LOOKAHEAD)]
+    survivors = [
+        s for s, ok in zip(lookahead, _present(store, session_id, lookahead), strict=True) if ok
+    ]
+    for scope in reversed(survivors):
+        stream_audit(
+            ATOM_LANE_CHUNK_GAP,
+            session_id=session_id,
+            base=base,
+            scope=scope,
+            hole_index=first_absent,
+        )
+        dropped += _drop_chunk(store, session_id, scope)
+    dropped += sum(_drop_chunk(store, session_id, scope) for scope in reversed(walk))
     forget_cursor(store, session_id, base)
     with _SEALED_LOCK:  # the erased chunks are gone; a new family starts unsealed
         sealed = _SEALED.get(store)

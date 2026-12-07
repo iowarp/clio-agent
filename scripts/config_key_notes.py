@@ -766,6 +766,10 @@ KEY_NOTES: dict[str, str] = {
     "gact.resident_ledgers.sweep_interval_s": (
         "Seconds between the idle sweeps that release unused sessions from memory."
     ),
+    "gact.resident_ledgers.active_session_arc_bytes": (
+        "Bytes of context a conversation in use keeps in memory; context it has not read "
+        "recently is dropped above this and re-read from clio-core when needed."
+    ),
     "gact.recall_index.rebuild_delay_s": (
         "Seconds a conversation's transcript must be quiet before its recall search digest is "
         "rebuilt; until then searches read that conversation's transcript instead."
