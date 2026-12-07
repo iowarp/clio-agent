@@ -19,7 +19,11 @@ from clio_agent.tools.launcher_cache_lock import (
     aacquire_launcher_cache_lock,
     uses_shared_launcher_cache,
 )
-from clio_agent.tools.mcp_client_lifecycle import close_mcp_context
+from clio_agent.tools.mcp_client_lifecycle import (
+    CLIENT_CLOSE_S,
+    SERVER_CLOSE_S,
+    close_mcp_context,
+)
 from clio_agent.tools.mcp_client_lifecycle import log_close_failure as _log_close_failure
 from clio_agent.tools.mcp_connection_era import (
     MCPConnectionEra,
@@ -806,23 +810,29 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
         await self._stop_resource_watches()
         await self._stop_tools_watch()
 
-        for namespace, ctx in list(self._namespace_ctxs.items()):
+        async def close_namespace(namespace: str, ctx: Any) -> None:
             try:
                 await asyncio.wait_for(
                     close_mcp_context(
                         ctx, owns_transport=self._namespace_direct_routes.get(namespace, False)
                     ),
-                    timeout=5.0,
+                    timeout=SERVER_CLOSE_S,
                 )
             except Exception as exc:  # noqa: BLE001 - teardown continues; typed reason logged
                 _log_close_failure(f"namespace client {namespace!r}", exc)
+
+        # Together: each server's stop waits on its own process, and one after another
+        # they outlasted any bound the caller could hold the loop open for.
+        await asyncio.gather(
+            *(close_namespace(ns, ctx) for ns, ctx in list(self._namespace_ctxs.items()))
+        )
         self._namespace_ctxs.clear()
         self._namespace_clients.clear()
         self._namespace_direct_routes.clear()
         self._namespace_heal_attempted.clear()
 
         if self._client_ctx is not None:
-            close_timeout = min(5.0, max(0.1, self._timeout))
+            close_timeout = min(CLIENT_CLOSE_S, max(0.1, self._timeout))
             try:
                 await asyncio.wait_for(
                     self._client_ctx.__aexit__(None, None, None),
