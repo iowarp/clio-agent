@@ -21,6 +21,7 @@ from clio_agent.gact.types import (
     MessageBehavior,
     ModelRef,
     PostMessageRequest,
+    PostMessageResponse,
     Session,
 )
 
@@ -190,9 +191,9 @@ def promote(
             assignment = owner._new_assignment(
                 sid, text, owner.caller(sid).human_id, predecessor=assignment, invocation_id=item.id
             )
-        metadata = accepted_message_metadata(
-            request, session, model, parts, busy=app.state.turn_runner.busy(sid)
-        )
+        # Read once, before the turn starts: afterwards the runner is always busy.
+        busy = app.state.turn_runner.busy(sid)
+        metadata = accepted_message_metadata(request, session, model, parts, busy=busy)
         message = _start_background_user_turn(
             app,
             sid,
@@ -205,18 +206,20 @@ def promote(
             mailbox_item=item.model_copy(update={"automatic_promotion": automatic}),
         )
         _commit_resource_deliveries(app, sid, deliveries)
+        # The same contract POST /messages returns, so every declared field is on the wire.
+        acceptance = PostMessageResponse(
+            message_id=message.id,
+            accepted_at=message.created_at,
+            delivery="steer" if busy else "start",
+            state="pending_steer" if busy else "started",
+            effective_model=model,
+            behavior=request.behavior,
+            task_handle=assignment.handle,
+        )
         return {
             "queued_message_id": item.id,
             "status_code": 202,
-            "acceptance": {
-                "message_id": message.id,
-                "accepted_at": message.created_at,
-                "delivery": "auto",
-                "state": "pending_steer" if app.state.turn_runner.busy(sid) else "started",
-                "effective_model": model.model_dump(),
-                "behavior": request.behavior.model_dump(),
-                "task_handle": assignment.handle,
-            },
+            "acceptance": acceptance.model_dump(mode="json"),
         }
 
 
