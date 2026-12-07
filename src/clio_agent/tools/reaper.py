@@ -28,6 +28,11 @@ enforces an LRU cap on how many stay resident, with three hard guarantees:
   restart is the exception for accepted tasks alone: it replaces the server, and each
   task is reattached on the new one, so a relay job that runs for a day does not keep a
   pinned update from the conversation (:meth:`WorkspaceExecutorReaper._restart_waits`).
+- **View-aware**: an open view whose live service the fleet's server runs (a ParaView
+  front feeding the picture the person watches) holds the fleet against the idle TTL,
+  the LRU cap and a restart, on screen or not, until the view closes (typed
+  ``workspace_fleet_held reason=open_views`` and
+  ``workspace_fleet_restart_waits_for_view``). Closing the server would end the picture.
 - **Typed, never silent**: every reap emits a structured trace reason
   (``workspace_fleet_reaped reason=idle_ttl|lru_cap``) to the process
   log/trace plane. A reaped fleet is not a degradation — the next tool call
@@ -51,9 +56,10 @@ from clio_agent.runtime import trace
 from clio_agent.tools.fleet_close_listeners import (
     HOLD_CALLS,
     HOLD_TASKS,
+    HOLD_VIEWS,
     fleet_closed,
-    fleet_held,
     fleet_hold,
+    held_views,
 )
 from clio_agent.tools.fleet_key import fleet_root, fleet_variant, keys_at
 
@@ -139,9 +145,12 @@ class WorkspaceExecutorReaper:
         # Bounded by the registry: a root is dropped here the instant it is
         # reaped/evicted (below), so this can never grow past resident roots.
         self._resolved_at: dict[str, float] = {}
-        # Roots kept only because their server still runs accepted work; the typed
-        # ``workspace_fleet_held`` is emitted once each time a root becomes held.
+        # Roots kept only because their server still runs accepted work or an open
+        # live view; the typed ``workspace_fleet_held`` is emitted once each time a
+        # root becomes held.
         self._held: set[str] = set()
+        # Roots whose restart waits for an open live view (traced once per wait).
+        self._view_waits: set[str] = set()
         # The net-channel stop step (#1033): closes a torn-down fleet's per-server
         # chokepoint listeners (reap OR restart), those no other open fleet shares.
         self._channel_closer = channel_closer or _default_channel_closer
@@ -257,6 +266,7 @@ class WorkspaceExecutorReaper:
                 # never left to protect a FUTURE (unrelated) resident at this root.
                 self._resolved_at.pop(root, None)
                 self._held.discard(root)
+                self._view_waits.discard(root)
                 # CV-N2: the application's connections retained on its proxies go too.
                 fleet_closed(root, executor, reason)
                 try:
@@ -287,21 +297,23 @@ class WorkspaceExecutorReaper:
         return reaped
 
     def _in_use(self, root: str, executor: Any) -> bool:
-        """Whether ``root``'s fleet has a call in flight or its server runs accepted work.
+        """Whether ``root``'s fleet has a call in flight, its server runs accepted work, or
+        an open view's live service runs on it.
 
         MUST be called with the shared registry lock held.
         """
 
         if bool(getattr(executor, "busy", False)):
             return True
-        held = fleet_held(executor)
-        if held and root not in self._held:
-            trace.event("TOOLS", "workspace_fleet_held root=%s reason=accepted_work", root)
-        if held:
+        hold = fleet_hold(executor)
+        if hold and root not in self._held:
+            reason = "open_views" if hold == HOLD_VIEWS else "accepted_work"
+            trace.event("TOOLS", "workspace_fleet_held root=%s reason=%s", root, reason)
+        if hold:
             self._held.add(root)
         else:
             self._held.discard(root)
-        return held
+        return bool(hold)
 
     def _restart_waits(self, root: str, executor: Any) -> bool:
         """Whether a restart of ``root``'s fleet must wait for its next idle point.
@@ -311,6 +323,8 @@ class WorkspaceExecutorReaper:
         forward runs for hours, and its task carries across the restart (reattached on the
         new server through its ``tasks/get``, nothing resubmitted), so a pinned update
         still reaches the conversation (typed ``workspace_fleet_restart_carries_tasks``).
+        An open view's live service does not carry across, so it holds the restart until
+        the view closes (typed ``workspace_fleet_restart_waits_for_view``).
 
         MUST be called with the shared registry lock held.
         """
@@ -320,7 +334,17 @@ class WorkspaceExecutorReaper:
         hold = fleet_hold(executor)
         if hold == HOLD_TASKS:
             trace.event("TOOLS", "workspace_fleet_restart_carries_tasks root=%s", root)
-        return hold == HOLD_CALLS
+        if hold == HOLD_VIEWS and root not in self._view_waits:
+            self._view_waits.add(root)
+            trace.event(
+                "TOOLS",
+                "workspace_fleet_restart_waits_for_view root=%s views=%s",
+                root,
+                "; ".join(held_views(executor)),
+            )
+        elif hold != HOLD_VIEWS:
+            self._view_waits.discard(root)
+        return hold in (HOLD_CALLS, HOLD_VIEWS)
 
     def _close_channels(self, key: str, executor: Any) -> int:
         """Close fleet ``key``'s per-server net channels (guarded, typed) — #1033.
@@ -356,7 +380,8 @@ class WorkspaceExecutorReaper:
         caller keeps serving the resident executor — a catalog invalidation
         never closes a fleet under a live turn (the executor-closed campaign
         kills). Returns ``False`` when the fleet is idle and unleased (safe to
-        close inline). A residency hold alone is not live use (:func:`residency_lease`).
+        close inline). A residency hold alone is not live use (:func:`residency_lease`);
+        an open view's live service is (:meth:`_in_use`).
         """
 
         try:
@@ -414,8 +439,9 @@ class WorkspaceExecutorReaper:
           the fleet, and the hold keeps the root resident across the rebuild. Neither do
           accepted tasks alone (a relay job, a live view's forward): they carry across the
           restart (:meth:`_restart_waits`);
-        * busy, turn-leased, or a call waiting on its reply on a kept connection → NEVER
-          close it mid-call; flag the root for a deferred restart that
+        * busy, turn-leased, a call waiting on its reply on a kept connection, or an open
+          view whose live service the fleet's server runs → NEVER close it under them;
+          flag the root for a deferred restart that
           the reaper's idle pass drains at the next safe boundary (returns
           :data:`RESTART_DEFERRED_BUSY`);
         * nothing resident → no-op; the next spawn reads the widened territory anyway (returns
@@ -451,6 +477,7 @@ class WorkspaceExecutorReaper:
                 return RESTART_DEFERRED_BUSY
             to_close = self._registry.pop(root)
             self._pending_restarts.discard(root)
+            self._view_waits.discard(root)
         # As in :meth:`reap_once`: listeners let go first (an open resource watch holds the
         # client session that ``close`` waits on).
         fleet_closed(root, to_close, "restart")  # CV-N2

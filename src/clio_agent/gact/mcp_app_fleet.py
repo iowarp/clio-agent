@@ -21,8 +21,15 @@ stopped server, and showing it mounted a dead service (seen live:
   new server: its service, if any, belongs to the old process, and replaying the
   opening call is the person's Reopen, not the host's.
 
-The fleet is not kept alive for an open view the person cannot see: the reap happens
-only when no one views the conversation, so no open view is lost (plan rule 6).
+An open view with a live service holds its fleet, on screen or not
+(:func:`watch_views` registers it with
+:func:`~clio_agent.tools.fleet_close_listeners.hold_views`): the reaper's idle TTL and LRU
+cap leave the fleet resident, and a restart (a write-root grant, a plugin update) waits
+until the view closes. Closing the server would end the service and the picture the
+person watches, and Reopen cannot bring back what the service had attached to (seen live:
+a turn's end reaped an idle fleet and its ParaView front lost the solver's pvserver). The
+hold ends when the view closes, expires (MA6) or its server stops. A view without a
+service replays on Reopen with nothing lost, so it does not hold the fleet.
 """
 
 from __future__ import annotations
@@ -34,6 +41,8 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 MCP_APP_SERVER_STOPPED = "mcp_app_server_stopped"
+#: How long the reaper's view probe waits for the registry before it keeps the fleet.
+_PROBE_LOCK_TIMEOUT_S = 0.5
 
 __all__ = [
     "MCP_APP_SERVER_STOPPED",
@@ -154,6 +163,32 @@ def watch_views(registry: Any) -> None:
 
     remove.append(namespace_instances.add_in_use_probe(open_views))
     remove.append(namespace_instances.add_view_namer(view_labels))
+
+    def live_views(executor: Any) -> list[str]:
+        # The reaper asks under the workspace lock; a close path holding the registry
+        # lock may want that lock, so this one never waits long (it raises instead,
+        # and the reaper keeps the fleet).
+        current = ref()
+        if current is None:
+            return []
+        if not current._lock.acquire(timeout=_PROBE_LOCK_TIMEOUT_S):
+            raise TimeoutError("mcp_app_registry_busy")
+        try:
+            records = tuple(current._records.values())
+        finally:
+            current._lock.release()
+        inner = _inner(executor)
+        return [
+            f"{record.tool_name} view {record.app_instance_id} (conversation {record.session_id})"
+            for record in records
+            if record.service is not None
+            and record.fleet is not None
+            and (fleet := record.fleet()) is not None
+            and _inner(fleet) is inner
+            and not server_stopped(record)
+        ]
+
+    remove.append(fleet_close_listeners.hold_views(live_views))
 
     def stopped(*_args: Any) -> None:
         # Where a server stops (a rebind, a heal, a fleet close), the views it drew close

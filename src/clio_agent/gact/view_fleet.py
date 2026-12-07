@@ -18,6 +18,10 @@ live SSE subscriber on the conversation (``GET /v1/sessions/{sid}/events``):
 Both steps run off the server loop (the session row is a clio-core read and the fleet
 lock can be held while a fleet is built). A lease refused while connected-data access
 is being reconfigured is logged with a typed reason and the view goes on unheld.
+
+This hold is for a conversation on screen. An open MCP App view with a live service
+holds its fleet separately, whether or not anyone has the conversation on screen, and
+against a restart as well (:mod:`clio_agent.gact.mcp_app_fleet`).
 """
 
 from __future__ import annotations

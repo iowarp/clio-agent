@@ -255,7 +255,7 @@ A need is required or optional, can have a default, and can be marked `agent_set
 
 **MA7. Closing.** Closing the tab while the app has no card left in view, unmounting its surface, ending the session, or shutting down the server closes the app through the existing `claim_close` and cleanup path.
 
-*Amended (ledger FX-D9, FX-D10):* a record whose server's fleet was closed (reaped after nobody viewed the conversation for the idle time, restarted, or evicted for a configuration change) is not live. It is dropped with the typed reason `mcp_app_server_stopped`, the UI is told with the `mcp_app_closed` event, and its card offers Reopen (MA19). The fleet is not kept alive for an open view: a conversation someone is viewing already holds its fleet, so no visible view is lost.
+*Amended (ledger FX-D9, FX-D10):* a record whose server's fleet was closed (reaped after nobody viewed the conversation for the idle time, restarted, or evicted for a configuration change) is not live. It is dropped with the typed reason `mcp_app_server_stopped`, the UI is told with the `mcp_app_closed` event, and its card offers Reopen (MA19). The fleet is not kept alive for an open view: a conversation someone is viewing already holds its fleet, so no visible view is lost. *Amended (ledger FX-D12):* an open view with a live service (MA23) does hold its fleet, on screen or not, against the idle reap, the LRU cap and a restart, until it closes. Closing the server would end the service, and Reopen cannot bring back what it had attached to.
 
 ## Design: the app's context reaches the agent
 

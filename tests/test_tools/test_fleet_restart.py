@@ -454,3 +454,41 @@ def test_accepted_tasks_still_keep_a_fleet_from_the_idle_reap() -> None:
     finally:
         release()
     assert not executor.closed and "/ws/keep" in registry
+
+
+def test_an_open_live_view_holds_its_fleet_against_reap_and_restart() -> None:
+    """FX-D12: a view's live service does not carry across a close, so it waits."""
+    from clio_agent.tools import fleet_close_listeners
+
+    executor = HeldExecutor(idle_s=10_000)
+    registry = {"/ws/view": executor}
+    reaper = _reaper(registry, ttl=10.0)
+    views = ["paraview view a1 (conversation sess_a)"]
+    release = fleet_close_listeners.hold_views(lambda fleet: views if fleet is executor else [])
+    try:
+        assert reaper.reap_once() == []
+        assert reaper.request_restart("/ws/view") == RESTART_DEFERRED_BUSY
+        assert reaper.reap_once() == [] and not executor.closed
+        views.clear()  # the person closed the view
+        assert reaper.reap_once() == ["/ws/view"]
+    finally:
+        release()
+    assert executor.closed and "/ws/view" not in reaper._pending_restarts
+
+
+def test_a_failing_view_probe_keeps_the_fleet() -> None:
+    from clio_agent.tools import fleet_close_listeners
+
+    def probe(_fleet: object) -> list[str]:
+        raise TimeoutError("mcp_app_registry_busy")
+
+    executor = HeldExecutor(idle_s=10_000)
+    registry = {"/ws/busy": executor}
+    reaper = _reaper(registry, ttl=10.0)
+    release = fleet_close_listeners.hold_views(probe)
+    try:
+        assert reaper.reap_once() == []
+        assert reaper.request_restart("/ws/busy") == RESTART_DEFERRED_BUSY
+    finally:
+        release()
+    assert not executor.closed
