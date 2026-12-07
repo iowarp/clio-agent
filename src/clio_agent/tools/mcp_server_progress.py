@@ -186,6 +186,9 @@ def install_spawn_tracking() -> None:
     of the stdio transport, looked up at call time). Idempotent.
     """
     global _SPAWN_TRACKING_INSTALLED
+    from clio_agent.tools.mcp_launch_job import install_launch_breakaway  # noqa: PLC0415
+
+    install_launch_breakaway()
     if _SPAWN_TRACKING_INSTALLED:
         return
     import mcp.client.stdio as sdk_stdio  # noqa: PLC0415

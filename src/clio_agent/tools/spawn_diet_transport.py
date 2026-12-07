@@ -104,6 +104,9 @@ def stdio_transport(spec: Any, cwd: str | None, dieted: bool) -> Callable[..., A
     a rebuild of the same spec; any other launch is a :class:`RootedStdioTransport`.
     """
 
+    from clio_agent.tools.mcp_launch_job import install_launch_breakaway  # noqa: PLC0415
+
+    install_launch_breakaway()
     if not dieted:
         return RootedStdioTransport
     from clio_agent.tools.mcp_config import transport_for  # noqa: PLC0415 - cycle
