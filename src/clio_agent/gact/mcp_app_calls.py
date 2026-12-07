@@ -10,7 +10,9 @@ the view's HTML are never saved: they stay on the in-memory registry record.
 Reopening replays the saved call through the same gated executor path a view's
 own ``tools/call`` uses (:func:`clio_agent.gact.mcp_apps._run_bound`), so the
 session's tool permission rules apply and the server is reached exactly as for
-any call. The replayed result is admitted by the ordinary MCP App observer; a
+any call. A person's allow of the view it reopens holds, though, also when its
+service is now reached on another port (:mod:`.mcp_app_view_grants`). The
+replayed result is admitted by the ordinary MCP App observer; a
 replay asks the observer, through :data:`_REPLAY`, to hand the new record back
 instead of appending a second card to the transcript, because the card that
 asked for the reopen mounts the result itself.

@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import heapq
 import json
-import threading
-from collections import OrderedDict
-from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 
 from clio_agent.gact.provenance.normalization import normalize_semantic_events
 from clio_agent.gact.provenance.protocol import ProviderReceipt
 from clio_agent.gact.semantic_events import SemanticEvent
-from clio_agent.gact.semantic_trace_file import FileSemanticTraceBackend
+from clio_agent.gact.semantic_trace_file import (
+    JOURNAL_SEQ,
+    FileSemanticTraceBackend,
+    reversed_lines,
+)
 
 
 class JsonlProvenanceProvider:
@@ -62,10 +65,8 @@ class JsonlProvenanceProvider:
         return self._backend.session_events(session_id)
 
     def forget_session(self, session_id: str) -> bool:
-        """Delete a deleted conversation's journal and its parsed copy in memory."""
-        removed = self._backend.forget_session(session_id)
-        _JOURNAL_EVENTS.forget(self.path / f"{session_id}.semantic.jsonl")
-        return removed
+        """Delete a deleted conversation's journal."""
+        return self._backend.forget_session(session_id)
 
     def query_execution(
         self,
@@ -74,109 +75,69 @@ class JsonlProvenanceProvider:
         child_session_ids: list[str],
         limit: int,
     ) -> dict[str, Any]:
-        """Read released native history from the append-only journal."""
+        """Read the newest ``limit`` records from the append-only journals.
+
+        A page is exact by construction: the journal's one writer stamps each record
+        with its write order (``journal_seq``). Each journal's newest ``limit + 1``
+        records are its last lines; merged by write order, the newest ``limit`` of them
+        are the page, and one more than that says the history goes further back.
+        """
         self._backend.flush()
         session_ids = {session_id, *child_session_ids}
-        events: list[dict[str, Any]] = []
         if self.path.suffix.lower() in FileSemanticTraceBackend._FILE_SUFFIXES:
             paths = [self.path]
         else:
             paths = [self.path / f"{sid}.semantic.jsonl" for sid in sorted(session_ids)]
-        for path in paths:
-            for event in _JOURNAL_EVENTS.events(path):
-                if str(event.get("session_id") or "") in session_ids:
-                    events.append(event)
+        tails = [_journal_tail(path, session_ids, limit + 1) for path in paths]
+        merged = list(heapq.merge(*tails, key=_write_order))
         return normalize_semantic_events(
-            events,
+            merged[-limit:],
             provider="native",
             session_id=session_id,
             limit=limit,
+            truncated=len(merged) > limit,
         )
 
 
-#: Source bytes of parsed journals kept in memory; least recently read files go first.
-_JOURNAL_CACHE_MAX_BYTES = 64 * 1024 * 1024
+def _journal_tail(path: Path, session_ids: set[str], count: int) -> list[dict[str, Any]]:
+    """The newest ``count`` records of ``session_ids`` in ``path``, in write order."""
+    found: list[dict[str, Any]] = []
+    for line in reversed_lines(path):
+        event = _record(line, session_ids)
+        if event is not None:
+            found.append(event)
+            if len(found) >= count:
+                break
+    found.reverse()
+    return found
 
 
-@dataclass
-class _ParsedJournal:
-    identity: tuple[int, int]
-    offset: int = 0
-    head: bytes = b""
-    events: list[dict[str, Any]] = field(default_factory=list)
+def _write_order(event: dict[str, Any]) -> tuple[int, float]:
+    """Where ``event`` falls in the writer's order across journals.
 
-
-#: Leading bytes compared on every read: a journal rewritten in place keeps its
-#: identity and may not shrink, but its first event (and event id) changes.
-_JOURNAL_HEAD_BYTES = 256
-
-
-class _JournalEventCache:
-    """Parsed journal events per file, extended by the appended bytes only.
-
-    The journal is append-only, so re-reading and re-parsing a whole session on every
-    execution query cost time proportional to the session's history even for a
-    ``limit=1`` read. A file whose identity changed, that shrank or whose leading
-    bytes changed (deleted and recreated, rewritten) is parsed again from the start.
-    Only complete lines are consumed; a line still being written is read on the next
-    query.
+    Records written before the writer stamped ``journal_seq`` all precede stamped ones;
+    between journals they can only be placed by their time. Within one journal the
+    merge keeps file order either way.
     """
-
-    def __init__(self, max_bytes: int = _JOURNAL_CACHE_MAX_BYTES) -> None:
-        self._lock = threading.Lock()
-        self._journals: OrderedDict[Path, _ParsedJournal] = OrderedDict()
-        self._max_bytes = max_bytes
-
-    def events(self, path: Path) -> list[dict[str, Any]]:
-        try:
-            stat = path.stat()
-        except OSError:
-            stat = None
-        with self._lock:
-            if stat is None or not path.is_file():
-                self._journals.pop(path, None)
-                return []
-            identity = (stat.st_dev, stat.st_ino)
-            journal = self._journals.get(path)
-            with path.open("rb") as stream:
-                head = stream.read(_JOURNAL_HEAD_BYTES)
-                if (
-                    journal is None
-                    or journal.identity != identity
-                    or stat.st_size < journal.offset
-                    or not head.startswith(journal.head)
-                ):
-                    journal = _ParsedJournal(identity)
-                    self._journals[path] = journal
-                self._journals.move_to_end(path)
-                if stat.st_size > journal.offset:
-                    stream.seek(journal.offset)
-                    chunk = stream.read(stat.st_size - journal.offset)
-                    complete = chunk.rfind(b"\n") + 1
-                    for line in chunk[:complete].splitlines():
-                        if not line.strip():
-                            continue
-                        try:
-                            event = json.loads(line)
-                        except ValueError:
-                            continue
-                        if isinstance(event, dict):
-                            journal.events.append(event)
-                    journal.offset += complete
-                    journal.head = head[: journal.offset]
-            events = list(journal.events)
-            self._evict()
-        return events
-
-    def forget(self, path: Path) -> None:
-        with self._lock:
-            self._journals.pop(path, None)
-
-    def _evict(self) -> None:
-        cached = sum(journal.offset for journal in self._journals.values())
-        while cached > self._max_bytes and len(self._journals) > 1:
-            _, evicted = self._journals.popitem(last=False)
-            cached -= evicted.offset
+    stamp = event.get(JOURNAL_SEQ)
+    if isinstance(stamp, int):
+        return (1, float(stamp))
+    return (0, _occurred(event))
 
 
-_JOURNAL_EVENTS = _JournalEventCache()
+def _occurred(event: dict[str, Any]) -> float:
+    try:
+        return datetime.fromisoformat(str(event.get("occurred_at") or "")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _record(line: bytes, session_ids: set[str]) -> dict[str, Any] | None:
+    """The journal record on ``line`` when it belongs to ``session_ids``, else ``None``."""
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(event, dict) or str(event.get("session_id") or "") not in session_ids:
+        return None
+    return event

@@ -756,7 +756,7 @@ class TaskOperations:
                     owner = task_owner_recipient(self.history, current)
                     for item in self.history.pending_mail(caller.session_id):
                         if item.handle == current.handle and (
-                            item.kind == "task_progress"
+                            item.kind in {"task_progress", "task_change"}
                             or owner != caller.session_id
                             and item.kind in {"task_result", "attention", "question_answer"}
                         ):

@@ -33,6 +33,7 @@ from clio_agent.gact import (
     external_task_inputs,
     external_task_records,
     external_task_recovery,
+    task_changes,
     task_input_hold,
 )
 from clio_agent.gact import view_call_ledger as view_calls
@@ -280,6 +281,7 @@ class ExternalTasks:
                 task.backend.server,
                 task.backend.task_id,
             )
+            await self.history.io.run(partial(task_changes.watch_changes, self.history, handle))
             self._drive(host, existing)
             return True  # the SDK observer now owns visibility, including reconnect failures
         except external_task_recovery.RecoveryRefused as refusal:
@@ -670,6 +672,7 @@ class ExternalTasks:
             )
             self._unreported.add(current.handle)
             self.history.record_snapshot(observed, observation_id=uuid4().hex)
+            task_changes.watch_changes(self.history, observed)
             return accepted_result(
                 {
                     "handle": current.handle,

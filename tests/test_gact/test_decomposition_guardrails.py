@@ -299,7 +299,9 @@ from clio_agent.gact.app import build_app
 # 504 -> 507: GET /v1/sessions/{sid}/plugin-assets/{plugin}/{path} (the guide's bundled
 # screenshots, routes/artifact_references.py) and GET and POST /v1/plugins/local/publish
 # (publishing the private marketplace to GitHub, routes/extensions.py).
-EXPECTED_ROUTE_METHOD_PAIRS = 507
+# 507 -> 509: tool bodies and media by reference (routes/messages.py, gact/tool_bodies.py):
+# GET /v1/sessions/{sid}/tools and GET /v1/sessions/{sid}/tools/{call_id}/media/{block_id}.
+EXPECTED_ROUTE_METHOD_PAIRS = 509
 
 # app.py is build_app + lifecycle + re-export shims only. The ceiling is
 # the current size (~2892 lines) plus ~300 lines of headroom so ordinary

@@ -63,6 +63,7 @@ MailKind = Literal[
     "delegation",
     "task_result",
     "task_progress",  # a running task's changed status line (gact/task_progress.py)
+    "task_change",  # an observed external job's typed change (gact/task_changes.py)
     "attention",
     "question_answer",
     "control",

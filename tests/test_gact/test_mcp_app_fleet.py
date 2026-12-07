@@ -267,3 +267,34 @@ def test_a_views_own_calls_go_to_the_fleet_that_drew_it() -> None:
     assert mcp_apps._bound_executor(app, "sess_a") is current  # the agent's calls: the new one
     drew.closed = True
     assert mcp_apps._bound_executor(app, "sess_a", record) is current
+
+
+def test_an_open_view_with_a_live_service_holds_its_fleet() -> None:
+    """FX-D12: only a view whose live service the fleet's server runs holds it."""
+    from clio_agent.tools import fleet_close_listeners
+
+    registry, _closed = _registry()
+    inner = _Fleet()
+    fleet = _Fleet()
+    fleet._async_executor = inner  # type: ignore[attr-defined]
+    static = _open(registry)
+    static.fleet = weakref.ref(fleet)
+    before = set(map(id, fleet_close_listeners._VIEW_PROBES))
+    mcp_app_fleet.watch_views(registry)
+    (probe,) = (p for p in fleet_close_listeners._VIEW_PROBES if id(p) not in before)
+    try:
+        assert probe(fleet) == []  # a static view replays on Reopen: no hold
+        live = _open(registry, "sess_b")
+        live.fleet = weakref.ref(fleet)
+        live.service = object()  # type: ignore[assignment]
+        label = f"{live.tool_name} view {live.app_instance_id} (conversation sess_b)"
+        assert probe(fleet) == [label]
+        assert probe(inner) == [label]
+        assert probe(_Fleet()) == []
+        assert fleet_close_listeners.fleet_hold(fleet) == fleet_close_listeners.HOLD_VIEWS
+        registry.remove(live.app_instance_id)
+        assert probe(fleet) == []
+    finally:
+        fleet_close_listeners._VIEW_PROBES[:] = [
+            p for p in fleet_close_listeners._VIEW_PROBES if id(p) in before
+        ]

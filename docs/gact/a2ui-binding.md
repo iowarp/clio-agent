@@ -391,6 +391,31 @@ always resolve it from the addressed surface's own record.
   content reference to its metadata and byte route (see *Content
   references* below).
 
+## Where surface state is read from
+
+A session's surfaces, their actions and its degradations are a fold of its
+`a2ui` and `a2ui_action` transcript parts. The transcript stays the source of
+truth, but `A2UIStore` reads those parts from a per-session index
+(`clio_agent/gact/a2ui_surface_index.py`) so that listing interactions, which
+clients poll for a session and all its children, never loads a whole message
+ledger.
+
+- The index lives beside the session store, at
+  `<state root>/a2ui-index/<session>.json`: `{"version": 1, "session_id",
+  "messages": [{"id", "turn_id", "created_at", "parts": [...]}]}`, holding in
+  ledger order only the messages that carry those parts, with the parts as
+  stored. It is written atomically.
+- The ledger writers update it after the transcript confirms: an appended
+  message, a turn's final message, an accepted human message, a whole-ledger
+  replace (undo, rewind, fork, compact, import, restart settle) and a clear.
+  Deleting a session deletes its index.
+- Each such write is bracketed by `<session>.pending`. A marker left by a
+  stopped process, a failed write, or a placement the index cannot follow on
+  its own drops the index.
+- A session with no index (including every session made before it existed)
+  is rebuilt once from its ledger, read without making the ledger resident,
+  and the index is written even when empty. Later reads use the index only.
+
 ## Surface snapshot wire shape: `message_revisions` (coordinator design, 2026-10-01)
 
 Patch-level contract addition, iowarp/clio-agent#1553 / iowarp/gact-tui#513:

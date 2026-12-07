@@ -35,6 +35,7 @@ from clio_agent.tools import (
 from clio_agent.tools import task_call_context as task_calls
 from clio_agent.tools import tool_path_contract as tool_paths
 from clio_agent.tools.mcp_a2ui_result import model_result
+from clio_agent.tools.mcp_client_lifecycle import EXECUTOR_CLOSE_S, log_close_failure
 from clio_agent.tools.mcp_executor import (
     SYNC_TOOL_RESULT_GRACE_SECONDS,
     AsyncMCPToolExecutor,
@@ -939,13 +940,15 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
 
             if self._loop.is_running():
                 try:
+                    # The close bounds itself; waiting less stops the loop under the
+                    # servers' shielded stops and leaves their process trees running.
                     self._run_coroutine(
                         self._async_executor.aclose(),
-                        timeout=min(5.0, max(0.1, self._timeout)),
+                        timeout=EXECUTOR_CLOSE_S,
                         action="MCP executor close",
                     )
-                except TimeoutError:
-                    logger.warning("Timed out closing SyncMCPToolExecutor client")
+                except TimeoutError as exc:
+                    log_close_failure("executor", exc)
                 except Exception as exc:  # noqa: BLE001 - client-close error logged at debug; teardown continues
                     logger.debug("Error closing SyncMCPToolExecutor client: %s", exc)
 

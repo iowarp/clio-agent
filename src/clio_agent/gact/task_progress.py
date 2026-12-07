@@ -3,7 +3,8 @@
 Two paths carry it, both verbatim (an MCP server's ``status_message``, a native task's
 progress): the turn-start digest of the session's open tasks (working state source
 ``open_tasks``), and the progress wake an ``observe_tasks`` subscription opts into with
-``progress_every_s``. CLIO judges nothing in the line; the agent reads it.
+``progress_every_s``. CLIO judges nothing in the line; the agent reads it. A change in an
+observed external job wakes its owner separately, on typed fields (gact/task_changes.py).
 """
 
 from __future__ import annotations
