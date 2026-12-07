@@ -346,6 +346,9 @@ class ViewIdentity:
     #: A file view: the kind of view ("3D model") and the file's workspace.
     renderer: str = ""
     workspace_id: str = ""
+    #: The text values the view was opened with (its saved call's arguments, such as
+    #: a scene name), so the agent can name the view as it named it when opening it.
+    names: tuple[str, ...] = ()
 
     def describe(self) -> str:
         where = "on screen" if self.shown else "not on screen"
@@ -368,6 +371,12 @@ def _views(app: Any, sid: str) -> list[ViewIdentity]:
     views = []
     for record in sorted(_registry(app).records_for_session(sid), key=lambda r: r.created_at):
         saved = saved_call(app, sid, record.app_instance_id) or {}
+        arguments = saved.get("arguments")
+        names = tuple(
+            value.strip()
+            for value in (arguments.values() if isinstance(arguments, Mapping) else ())
+            if isinstance(value, str) and value.strip()
+        )
         tool = str(record.tool_name or "")
         views.append(
             ViewIdentity(
@@ -377,6 +386,7 @@ def _views(app: Any, sid: str) -> list[ViewIdentity]:
                 title=str(saved.get("label") or tool.replace("_", " ").strip() or "view"),
                 resource_uri=str(record.resource_uri or ""),
                 shown=table.shown(sid, record.app_instance_id),
+                names=names,
             )
         )
     return views + _file_views(app, sid)
@@ -418,6 +428,13 @@ def _choose(views: Sequence[ViewIdentity], name: str) -> tuple[ViewIdentity | No
     exact = [view for view in views if view.app_instance_id.lower() == wanted]
     if exact:
         return exact[0], ""
+    # The name the view was opened with (a scene, say) means that view.
+    named = [view for view in views if wanted in (name.lower() for name in view.names)]
+    if len(named) == 1:
+        return named[0], ""
+    if named:
+        shown = [view for view in named if view.shown]
+        return (shown[0], "") if len(shown) == 1 else (None, VIEW_AMBIGUOUS)
     matches = [
         view
         for view in views
