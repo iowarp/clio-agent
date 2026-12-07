@@ -1059,19 +1059,23 @@ def test_loop_presentation_distinguishes_scheduled_stopped_and_absent(
     )
 
 
-def test_standard_mcp_media_is_declared_and_binary_is_paged_not_dumped() -> None:
-    from clio_agent.gact.tool_result_presentation import project_presentation
+def test_standard_mcp_media_is_declared_once_and_served_by_reference() -> None:
+    from clio_agent.gact.tool_result_presentation import media_content, project_presentation
 
     data = "AAAA" * 1000
     original = {"content": [{"type": "image", "mimeType": "image/png", "data": data}]}
     view = present_mcp_result("third_party", {}, original)
     assert view is not None
-    assert view["blocks"][0]["type"] == "media"
-    assert view["blocks"][0]["media_type"] == "image/png"
-    projected = project_presentation(view, "s", "call")
+    block = view["blocks"][0]
+    assert block["type"] == "media"
+    assert block["media_type"] == "image/png"
+    assert block["content_index"] == 0 and "text" not in block
+    projected = project_presentation(view, "s", "call", message_id="m")
     assert projected is not None
-    assert len(projected["blocks"][0]["text"]) == 2048
-    assert projected["blocks"][0]["content_ref"]["total_chars"] == 4000
+    media = projected["blocks"][0]
+    assert "text" not in media and "content_ref" not in media
+    assert media["uri"] == f"/v1/sessions/s/tools/call/media/{block['id']}?message_id=m"
+    assert media_content(view, original["content"], block["id"]) == ("image/png", data)
     assert original["content"][0]["data"] == data
 
 

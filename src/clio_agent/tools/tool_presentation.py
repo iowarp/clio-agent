@@ -165,16 +165,26 @@ def standard_mcp_presentation(result: Any) -> dict[str, Any]:
             if not duplicate:
                 blocks.append({"id": block_id, "type": "text", "text": text})
         elif item.get("type") in {"image", "audio"}:
+            label = str(item["type"]).capitalize() + (
+                f" ({item['mimeType']})" if item.get("mimeType") else ""
+            )
+            # The bytes stay once, in the result's own content block; the view
+            # names that block rather than copying its base64.
             blocks.append(
                 {
                     "id": block_id,
-                    "type": "media" if item.get("data") else "text",
+                    "type": "media",
                     "media_type": str(item.get("mimeType") or ""),
-                    "label": str(item["type"]).capitalize()
-                    + (f" ({item['mimeType']})" if item.get("mimeType") else ""),
-                    "text": str(
-                        item.get("data") or "Media payload unavailable in the retained tool result."
-                    ),
+                    "label": label,
+                    "content_index": index,
+                }
+                if item.get("data")
+                else {
+                    "id": block_id,
+                    "type": "text",
+                    "media_type": str(item.get("mimeType") or ""),
+                    "label": label,
+                    "text": "Media payload unavailable in the retained tool result.",
                 }
             )
         elif item.get("type") in {"resource", "resource_link"}:

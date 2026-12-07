@@ -914,6 +914,11 @@ KEY_NOTES: dict[str, str] = {
         "keep more result text visible in the transcript. Not what the model is shown "
         "(tools.result_share)."
     ),
+    "limits.transcript_page_chars": (
+        "Size bound (characters of projected rows) on one GACT 0.3 transcript page: whole "
+        "messages join it newest first until it is spent, at least one always does, and older "
+        "ones page in by cursor. Larger tool bodies and media are read on demand; nothing is cut."
+    ),
     "limits.transient_provider_retry_delays": (
         "Comma-separated backoff delays (seconds) between retries of a transient provider error; "
         "set empty to disable these retries."

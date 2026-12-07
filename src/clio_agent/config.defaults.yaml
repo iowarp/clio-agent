@@ -414,6 +414,13 @@ limits.tool_result_chars: 12000
 # clio-core keeps the whole value.
 limits.tool_structured_bytes: 262144
 
+# CLIO_TRANSCRIPT_PAGE_CHARS  (int)  <- src/clio_agent/gact/protocol/v3/tool_reference.py
+# Size bound (characters of projected rows) on one GACT 0.3 transcript page:
+# whole messages join it newest first until it is spent, at least one always
+# does, and older ones page in by cursor. Larger tool bodies and media are
+# read on demand; nothing is cut.
+limits.transcript_page_chars: 1048576
+
 # CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS  (list)  <- src/clio_agent/agent.py
 # Comma-separated backoff delays (seconds) between retries of a transient
 # provider error; set empty to disable these retries.
