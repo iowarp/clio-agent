@@ -304,6 +304,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_REACT_EXTRACT_ENABLED` | `agents.react_extract.enabled` | bool | `true` | `src/clio_agent/gact/agents/clio_react_extract.py` |
 | `CLIO_RECALL_INDEX_REBUILD_DELAY_S` | `gact.recall_index.rebuild_delay_s` | float | `2.0` | `src/clio_agent/gact/recall_index.py` |
 | `CLIO_RELEASE_MANIFEST_URL` | `system.release_manifest_url` | str | `https://github.com/iowarp/clio-agent/releases/latest/download/latest-lite.json` | `src/clio_agent/gact/routes/latest_release.py` |
+| `CLIO_RESIDENT_LEDGERS_ACTIVE_ARC_BYTES` | `gact.resident_ledgers.active_session_arc_bytes` | int | `67108864` | `src/clio_agent/gact/resident_ledgers.py` |
 | `CLIO_RESIDENT_LEDGERS_MAX` | `gact.resident_ledgers.max_sessions` | int | `512` | `src/clio_agent/gact/resident_ledgers.py` |
 | `CLIO_RESIDENT_LEDGERS_MAX_BYTES` | `gact.resident_ledgers.max_bytes` | int | `536870912` | `src/clio_agent/gact/resident_ledgers.py` |
 | `CLIO_RESIDENT_LEDGERS_SWEEP_S` | `gact.resident_ledgers.sweep_interval_s` | float | `15.0` | `src/clio_agent/gact/resident_ledgers.py` |

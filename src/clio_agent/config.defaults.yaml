@@ -854,6 +854,12 @@ gact.port: 17800
 # instead.
 gact.recall_index.rebuild_delay_s: 2.0
 
+# CLIO_RESIDENT_LEDGERS_ACTIVE_ARC_BYTES  (int)  <- src/clio_agent/gact/resident_ledgers.py
+# Bytes of context a conversation in use keeps in memory; context it has not
+# read recently is dropped above this and re-read from clio-core when
+# needed.
+gact.resident_ledgers.active_session_arc_bytes: 67108864
+
 # CLIO_RESIDENT_LEDGERS_TTL_S  (float)  <- src/clio_agent/gact/resident_ledgers.py
 # Seconds a session nobody views and nothing runs in keeps its transcript
 # and context in memory before release (re-read from clio-core on next use);

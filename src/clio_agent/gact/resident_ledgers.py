@@ -27,17 +27,18 @@ from __future__ import annotations
 import threading
 from collections import OrderedDict, deque
 from collections.abc import Callable, Iterator, MutableMapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Optional
 
 from clio_agent import conf
 from clio_agent.arc.segment_cache import transient_reads
+from clio_agent.gact.arc_working_set import SessionScopes, bound_working_sets
 from clio_agent.gact.messages import LedgerReadError
+from clio_agent.gact.resident_reasons import caller_outside, resident_ledger_reason_payload
 from clio_agent.gact.resident_reasons import (
     resident_ledger_reason_catalog as resident_ledger_reason_catalog,
 )
-from clio_agent.gact.resident_reasons import resident_ledger_reason_payload
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
@@ -63,12 +64,16 @@ class ResidentLedgerConfig:
       SSE subscriber and is pinned) and nothing runs in is released a minute after
       its last use, so memory follows the open views and running work, not history.
     * ``sweep_interval_s`` 15 s — how often the idle sweep runs on its own.
+    * ``active_session_arc_bytes`` 64 MiB — the ARC working set a session that stays
+      resident keeps (:mod:`clio_agent.gact.arc_working_set`); scopes it has not read
+      recently are dropped above it and reloaded on their next read.
     """
 
     max_bytes: int = 512 * 1024 * 1024
     max_sessions: int = 512
     idle_ttl_s: float = 60.0
     sweep_interval_s: float = 15.0
+    active_session_arc_bytes: int = 64 * 1024 * 1024
 
     @classmethod
     def from_conf(cls) -> "ResidentLedgerConfig":
@@ -94,6 +99,11 @@ class ResidentLedgerConfig:
                 "gact.resident_ledgers.sweep_interval_s",
                 "CLIO_RESIDENT_LEDGERS_SWEEP_S",
                 cls.sweep_interval_s,
+            ),
+            active_session_arc_bytes=_resolve_positive_int(
+                "gact.resident_ledgers.active_session_arc_bytes",
+                "CLIO_RESIDENT_LEDGERS_ACTIVE_ARC_BYTES",
+                cls.active_session_arc_bytes,
             ),
         )
 
@@ -169,10 +179,11 @@ class _Entry:
 
 @dataclass
 class _ArcEntry:
-    """One session's ARC scopes held in process: encoded bytes per scope."""
+    """One session's ARC scopes held in process: encoded bytes and last read per scope."""
 
     scopes: dict[str, int]
     last_access: float
+    touched: dict[str, float] = field(default_factory=dict)
 
     @property
     def nbytes(self) -> int:
@@ -252,6 +263,8 @@ class ResidentLedgerSet(MutableMapping[str, list["Message"]]):
         self._arc_bytes = 0
         self._lock = threading.RLock()
         self.on_over_budget: Optional[Callable[[], object]] = None
+        # Drops one cached ARC scope (``ScopeCache.shed_scope``); wired with ARC.
+        self.shed_scope: Optional[Callable[[str, str], bool]] = None
 
     @property
     def config(self) -> ResidentLedgerConfig:
@@ -280,7 +293,7 @@ class ResidentLedgerSet(MutableMapping[str, list["Message"]]):
             raise
         if rows is None:
             raise KeyError(sid)
-        self._install(sid, rows, rehydrated=True)
+        self._install(sid, rows, rehydrated=True, caller=caller_outside(__name__))
         if self._on_rehydrate is not None:
             # Once per cache-miss materialization, AFTER install, so a hook that
             # replaces the ledger sees the cached entry instead of re-materializing.
@@ -396,7 +409,7 @@ class ResidentLedgerSet(MutableMapping[str, list["Message"]]):
                 entry = self._arc[session_id] = _ArcEntry({}, self._clock())
             self._arc_bytes += nbytes - entry.scopes.get(scope, 0)
             entry.scopes[scope] = nbytes
-            entry.last_access = self._clock()
+            entry.last_access = entry.touched[scope] = self._clock()
             over = self._over_caps()
         if over and self.on_over_budget is not None:
             self.on_over_budget()
@@ -408,19 +421,25 @@ class ResidentLedgerSet(MutableMapping[str, list["Message"]]):
             entry = self._arc.get(session_id)
             if entry is not None:
                 self._arc_bytes -= entry.scopes.pop(scope, 0)
+                entry.touched.pop(scope, None)
                 if not entry.scopes:
                     del self._arc[session_id]
 
-    def scope_touched(self, session_id: str) -> None:
+    def scope_touched(self, session_id: str, scope: str = "") -> None:
         """A cached ARC scope of ``session_id`` was read."""
 
-        entry = self._arc.get(session_id)
-        if entry is not None:
-            entry.last_access = self._clock()
+        with self._lock:
+            entry = self._arc.get(session_id)
+            if entry is not None:
+                entry.last_access = self._clock()
+                if scope in entry.scopes:
+                    entry.touched[scope] = entry.last_access
 
     # ---- residency mechanics ------------------------------------------- #
 
-    def _install(self, sid: str, messages: list["Message"], *, rehydrated: bool) -> None:
+    def _install(
+        self, sid: str, messages: list["Message"], *, rehydrated: bool, caller: str = ""
+    ) -> None:
         """Cache a session's ledger, refresh accounting, and enforce the bounds."""
 
         nbytes = _estimate_bytes(messages)
@@ -431,11 +450,17 @@ class ResidentLedgerSet(MutableMapping[str, list["Message"]]):
             self._resident[sid] = _Entry(messages, nbytes, len(messages), self._clock())
             self._total_bytes += nbytes
         if rehydrated:
-            self._audit(resident_ledger_reason_payload("rehydrate", session_id=sid, bytes=nbytes))
-        self.sweep(protect=sid)
+            self._audit(
+                resident_ledger_reason_payload(
+                    "rehydrate", session_id=sid, bytes=nbytes, caller=caller
+                )
+            )
+        # The caller may hold ARC scope locks: shed working sets only from the sweeper.
+        self.sweep(protect=sid, shed=False)
 
-    def sweep(self, *, protect: str = "") -> int:
-        """Release idle sessions, then the oldest idle ones until both caps hold.
+    def sweep(self, *, protect: str = "", shed: bool = True) -> int:
+        """Release idle sessions, then the oldest idle ones until both caps hold; then
+        bound the ARC working set of every session kept (``shed``).
 
         Sizes and ages are snapshotted under the lock; the activity checks and the
         evictions (``on_evict`` releases ARC) run after it is released, so this set never
@@ -446,12 +471,25 @@ class ResidentLedgerSet(MutableMapping[str, list["Message"]]):
             self._reconcile_bytes()
             sizes = {sid: e.nbytes for sid, e in self._resident.items()}
             ages = {sid: e.last_access for sid, e in self._resident.items()}
+            arc_scopes: dict[str, SessionScopes] = {}
             for sid, arc in self._arc.items():
                 sizes[sid] = sizes.get(sid, 0) + arc.nbytes
                 ages[sid] = max(ages.get(sid, arc.last_access), arc.last_access)
+                arc_scopes[sid] = SessionScopes(dict(arc.scopes), dict(arc.touched))
         victims, over = self._pick_victims(sizes, ages, protect)
         for sid, reason in victims:
             self._evict(sid, reason)
+            arc_scopes.pop(sid, None)
+        if shed and self.shed_scope is not None and arc_scopes:
+            bound_working_sets(
+                arc_scopes,
+                now=self._clock(),
+                idle_ttl_s=self._cfg.idle_ttl_s,
+                grace_s=self._cfg.sweep_interval_s,
+                budget_bytes=self._cfg.active_session_arc_bytes,
+                shed_scope=self.shed_scope,
+                audit=self._audit,
+            )
         if over:
             self._audit(
                 resident_ledger_reason_payload(
@@ -647,7 +685,7 @@ def _session_is_active(app: "FastAPI", sid: str) -> bool:
 # 512-slot deque would evict the genuine capacity/idle/retention eviction rows the
 # ring exists to preserve. Every OTHER reason — including the low-frequency, always-
 # important ``rehydrate_failed`` — still populates the ring.
-_TRACE_ONLY_REASONS = frozenset({"rehydrate"})
+_TRACE_ONLY_REASONS = frozenset({"rehydrate", "scope_shed"})
 
 
 def _record_resident_audit(app: "FastAPI", payload: dict[str, Any]) -> None:
@@ -669,10 +707,13 @@ def _record_resident_audit(app: "FastAPI", payload: dict[str, Any]) -> None:
 
     trace.event(
         "RESIDENT-LEDGER",
-        "%s session=%s bytes=%s",
+        "%s session=%s bytes=%s cause=%s scopes=%s caller=%s",
         payload.get("reason"),
         payload.get("session_id", ""),
         payload.get("bytes", ""),
+        payload.get("cause", ""),
+        payload.get("scopes", ""),
+        payload.get("caller", ""),
     )
     if payload.get("reason") in _TRACE_ONLY_REASONS:
         return
@@ -739,6 +780,7 @@ def attach_arc_residency(app: "FastAPI", arc: Any) -> None:
     segments = getattr(arc, "_segments", None)
     if isinstance(resident, ResidentLedgerSet) and segments is not None:
         segments.set_residency(resident)
+        resident.shed_scope = segments.shed_scope
         sweeper = getattr(app.state, "resident_sweeper", None)
         if sweeper is not None:
             sweeper.request()  # starts the periodic sweep on the server loop
