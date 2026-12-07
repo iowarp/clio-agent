@@ -634,6 +634,20 @@ forwarded without a declaration. A client with a
 short connect timeout (Slurm's `MessageTimeout`) may give up while the person is
 deciding; its retry goes through on the held answer.
 
+**Byte pump.** CLIO reads the `CONNECT`, decides, dials and records each tunnel itself,
+then hands the two connected sockets to a separate pump process
+(`runtime/net_pump.py`) that copies bytes with one `selectors` loop. A long or busy
+request in CLIO (a large provenance read, a full message list) therefore doesn't slow a
+live link such as a ParaView view over a relay forward. Windows hands sockets over with
+`socket.share`, other systems pass descriptors over a Unix socket. The pump reports each
+close (why, and the bytes each way) back to CLIO, which keeps its records and closes;
+closes CLIO starts (stopping a chokepoint, shutdown) are sent to the pump. The
+response-then-1-second grace a tunnel gets after its upstream ends is unchanged. The pump
+starts on the first tunnel, and exits when CLIO stops or its link to CLIO closes. If it
+dies, its tunnels close with `reason=net_pump_exited` (logged, and on the stream audit)
+and the next tunnel starts a new one. If a pump can't be used at all, the tunnel is
+copied inside CLIO and the log says `reason=net_pump_in_process`.
+
 **UDP.** No fence has a direct UDP route out: MXC drops it, the Linux fence's namespace
 bridges only TCP to the proxy, and Codex's own SOCKS5 UDP relay (`enable_socks5_udp`)
 sends from the Codex process with no upstream, so it would bypass the chokepoint and
@@ -662,7 +676,9 @@ opens it, later ones are added to its list while it is open, and the answer cove
 listed destination (an "Allow for this workspace" answer adds a host rule for each). A
 destination that arrives after the answer is asked about anew. Nothing is decided by
 address class; each destination still needs the person unless a rule or held answer
-already covers it.
+already covers it. The pump process above carries the tunnel and its UDP socket; it holds
+a new destination's datagrams and asks CLIO, which decides and records as described, and
+an allowed destination's datagrams then flow without going back to CLIO.
 An egress ask (TCP or UDP) goes to the root of the conversation whose call caused the
 egress (`runtime/egress_origin.py`). One server's channel serves every conversation that
 calls it (a proxied fleet server is launched once), so each tool call records its
@@ -770,7 +786,8 @@ marked by `CLIO_FENCE_LOOPBACK`), and a host publisher in CLIO
   server had (see the ownership rule below).
 - It opens a host listener on `127.0.0.1:<new port>`, plus `[::1]:<same port>` when the
   server bound only IPv4. Each accepted connection is spliced to a connection that the
-  agent dials from inside the container (outbound to host loopback is allowed).
+  agent dials from inside the container (outbound to host loopback is allowed). The
+  bytes are copied by the chokepoint's pump process, not by CLIO itself.
 - The agent rewrites the address in the server's output, a URL or a bare address alike, to
   `127.0.0.1:<new port>`: the socket CLIO bound. It never gives out `localhost:<port>`. On
   Windows the container shares the host's port space, so `127.0.0.1:<port>` is the

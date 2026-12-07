@@ -18,10 +18,15 @@ broke every plain-HTTP fleet call under the fence — the B2 live gate caught it
 semantic event ``{host, port, resolved_ip, child_id, mechanism, transport, at}`` via a
 registered recorder (:func:`set_egress_recorder`, wired from the gact lifespan so this module
 never imports the god app). Recording happens at connection OPEN — after the upstream dial,
-OFF the per-byte pump — so a failed emit is a typed log that never wedges the pump nor breaks
-egress. ``net.egress`` is durable-only, trace-only substrate (see
+before the bytes flow — so a failed emit is a typed log that never breaks egress.
+``net.egress`` is durable-only, trace-only substrate (see
 ``gact.semantic_events.SSE_TRACE_ONLY_EVENT_TYPES``); the ``used web:domain@time`` ingest
 edge is JOINED from it in the artifacts package.
+
+**Byte pump.** This process parses, gates, dials and records each connection; then it hands
+the open client/upstream pair to the byte pump (:mod:`net_pump`), a process of its own that
+copies the bytes, so a busy server never stalls a live tunnel. The pump reports a transport
+error and each tunnel's end back here, where they are logged as before.
 
 **Per-child attribution (B4, owner decision #974 spike, srt source-verified).** srt, given an
 external ``network.httpProxyPort`` (an int), sets the child's proxy env to
@@ -47,7 +52,7 @@ NO SILENT FALLBACK: a bind/listen failure raises a typed :class:`ChokepointStart
 (``chokepoint_start_failed``); the ladder degrades the RUNG (srt → landlock/floor) rather
 than starting srt children that would silently lose all network. Threads are daemon +
 explicitly joined on :func:`shutdown_chokepoint` (wired to the server lifespan) with an
-``atexit`` backstop, so the proxy never outlives the server.
+``atexit`` backstop, so neither the proxy nor its byte pump outlives the server.
 """
 
 from __future__ import annotations
@@ -62,6 +67,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
+from clio_agent.runtime import net_pump as _net_pump
 from clio_agent.runtime import net_refusals as _refusals
 from clio_agent.runtime.net_child_hosts import (  # re-exported for callers
     _child_host_allowed,
@@ -96,8 +102,6 @@ MECHANISM_ENV_COOPERATIVE = "env-cooperative"
 
 #: Loopback host the proxy binds (never a routable interface — clio-private).
 _LOOPBACK = "127.0.0.1"
-#: Bounded relay buffer; bidirectional pump copies in these chunks.
-_RELAY_CHUNK = 64 * 1024
 #: Socket timeout on the initial CONNECT line read and the upstream dial (a stalled client
 #: never wedges a thread). NOT kept for the tunnel: once both ends are up the pump waits on
 #: the peers, so a slow upstream answer is relayed, never cut at this bound (#1577).
@@ -249,8 +253,9 @@ class Chokepoint:
         self._port = 0
         self._accept_thread: Optional[threading.Thread] = None
         self._stopping = threading.Event()
-        self._conns: list[socket.socket] = []
-        self._conns_lock = threading.Lock()
+        #: Ids of the connections this chokepoint handed to the pump and that are still open.
+        self._carried: set[int] = set()
+        self._carried_lock = threading.Lock()
         self._channels: dict[str, _Channel] = {}
         self._channels_lock = threading.Lock()
 
@@ -442,9 +447,7 @@ class Chokepoint:
                 self._record_open(child_id, host, port, upstream, "connect", network=network)
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
                 client.settimeout(None)
-                self._track(client)
-                self._track(upstream)
-                self._pump(client, upstream, host)
+                self._carry_tunnel(client, upstream, host)
                 return
             forward = _parse_absolute_form(header)
             if forward is None:
@@ -471,19 +474,16 @@ class Chokepoint:
             self._record_open(child_id, host, port, upstream, "http", method)
             upstream.sendall(origin_head)
             client.settimeout(None)
-            self._track(client)
-            self._track(upstream)
-            self._pump(client, upstream, host)
+            self._carry_tunnel(client, upstream, host)
         except (OSError, ValueError):
             try:
                 client.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
             except OSError:
                 pass
         finally:
-            self._untrack(client)
+            # Once carried, these are this thread's copies; the pump holds the connection.
             _safe_close(client)
             if upstream is not None:
-                self._untrack(upstream)
                 _safe_close(upstream)
 
     def _record_open(
@@ -619,39 +619,51 @@ class Chokepoint:
             data += chunk
         return data
 
-    def _pump(self, a: socket.socket, b: socket.socket, host: str = "") -> None:
-        """Copy bytes both ways between client ``a`` and upstream ``b`` until either closes.
+    def _carry(
+        self, kind: str, socks: tuple[socket.socket, ...], on_event: Callable[[dict], None], **meta
+    ) -> Optional[int]:
+        """Hand ``socks`` to the byte pump (:mod:`net_pump`); the connection's id, or ``None``.
 
-        The upstream->client direction (the response) runs here to its end; the
-        client->upstream direction gets a short grace after it and is then closed, logged,
-        if the client is still sending once the upstream has finished.
+        ``on_event`` gets the pump's reports for it, ending with ``closed``. ``None`` means the
+        chokepoint is stopping and ``socks`` stay with the caller.
         """
-        closing = threading.Event()
+        if self._stopping.is_set():
+            return None
 
-        def _closed_here() -> bool:
-            return closing.is_set() or self._stopping.is_set()
+        def _event(report: dict) -> None:
+            if report.get("op") == "closed":
+                with self._carried_lock:
+                    self._carried.discard(int(report.get("id", 0)))
+            on_event(report)
 
-        t = threading.Thread(
-            target=_copy, args=(a, b, "client->upstream", host, _closed_here), daemon=True
-        )
-        t.start()
-        _copy(b, a, "upstream->client", host, _closed_here)
-        t.join(timeout=1.0)
-        if t.is_alive():
-            logger.info(
-                "net tunnel closing reason=tunnel_closed_after_upstream_eof host=%s",
+        conn_id = _net_pump.pump().hand_off(kind, socks, _event, **meta)
+        if conn_id is None:
+            return None
+        with self._carried_lock:
+            self._carried.add(conn_id)
+        if not _net_pump.pump().carries(conn_id):
+            with self._carried_lock:
+                self._carried.discard(conn_id)  # it ended before it was noted
+        elif self._stopping.is_set():
+            _net_pump.pump().close(conn_id)
+        return conn_id
+
+    def _carry_tunnel(self, client: socket.socket, upstream: socket.socket, host: str) -> None:
+        """Hand an open tunnel to the pump, which copies its bytes from here on."""
+        if (
+            self._carry(
+                _net_pump.KIND_TUNNEL,
+                (client, upstream),
+                lambda report: _tunnel_event(host, report),
+                host=host,
+            )
+            is None
+        ):
+            logger.warning(
+                "net tunnel closed reason=%s host=%s (the byte pump did not take it)",
+                _net_pump.REASON_PUMP_STOPPED,
                 host,
             )
-        closing.set()
-
-    def _track(self, sock: socket.socket) -> None:
-        with self._conns_lock:
-            self._conns.append(sock)
-
-    def _untrack(self, sock: socket.socket) -> None:
-        with self._conns_lock:
-            if sock in self._conns:
-                self._conns.remove(sock)
 
     def stop(self) -> None:
         """Close every listener + all live tunnels and join the accept loops (idempotent)."""
@@ -664,11 +676,12 @@ class Chokepoint:
             self._channels.clear()
         for channel in channels:
             _close_listener(channel.listener)
-        with self._conns_lock:
-            conns = list(self._conns)
-            self._conns.clear()
-        for sock in conns:
-            _safe_close(sock)
+        with self._carried_lock:
+            carried = list(self._carried)
+        client = _net_pump.current_pump()
+        if client is not None:
+            for conn_id in carried:
+                client.close(conn_id)
         if self._accept_thread is not None:
             self._accept_thread.join(timeout=2.0)
             self._accept_thread = None
@@ -676,45 +689,27 @@ class Chokepoint:
             channel.thread.join(timeout=1.0)
 
 
-def _copy(
-    src: socket.socket,
-    dst: socket.socket,
-    direction: str = "",
-    host: str = "",
-    closed_here: Callable[[], bool] = lambda: False,
-) -> None:
-    """Relay ``src`` -> ``dst`` until end of stream; a transport error is logged, never swallowed.
+def _tunnel_event(host: str, report: dict) -> None:
+    """Log what the pump reports about one tunnel: a transport error, or how it ended.
 
-    An error caused by this chokepoint closing the tunnel itself (``closed_here``: the
-    pump's own teardown or :meth:`Chokepoint.stop`) is expected and logged at debug; any
-    other is a tunnel cut short mid-flight and is a WARNING with a typed reason, so a
-    truncated response is never silent.
+    A transport error cutting a tunnel mid-flight is a WARNING with a typed reason, so a
+    truncated response is never silent. When the upstream has finished and the client is
+    still sending after the grace, the tunnel is closed and that is logged.
     """
-    try:
-        while True:
-            chunk = src.recv(_RELAY_CHUNK)
-            if not chunk:
-                break
-            dst.sendall(chunk)
-    except OSError as exc:
-        if closed_here():
-            logger.debug(
-                "net tunnel relay ended reason=tunnel_closed_locally direction=%s host=%s",
-                direction,
-                host,
-            )
-        else:
-            logger.warning(
-                "net tunnel cut reason=tunnel_transport_error direction=%s host=%s error=%r",
-                direction,
-                host,
-                exc,
-            )
-    finally:
-        try:
-            dst.shutdown(socket.SHUT_WR)
-        except OSError:
-            pass
+    op = report.get("op")
+    if op == "cut":
+        logger.warning(
+            "net tunnel cut reason=tunnel_transport_error direction=%s host=%s error=%s",
+            report.get("direction", ""),
+            host,
+            report.get("error", ""),
+        )
+    elif op == "closed":
+        reason = report.get("reason")
+        if reason == _net_pump.REASON_GRACE_EXPIRED:
+            logger.info("net tunnel closing reason=tunnel_closed_after_upstream_eof host=%s", host)
+        elif reason == _net_pump.REASON_PUMP_EXITED:
+            logger.warning("net tunnel cut reason=%s host=%s", reason, host)
 
 
 def _close_listener(listener: socket.socket) -> None:
@@ -820,16 +815,17 @@ def close_child_channel(child_id: str) -> None:
 
 
 def shutdown_chokepoint() -> None:
-    """Stop + clear the process chokepoint (idempotent; wired to the server lifespan)."""
+    """Stop + clear the process chokepoint and end the byte pump (idempotent; wired to the
+    server lifespan)."""
     global _CHOKEPOINT
     with _LOCK:
-        if _CHOKEPOINT is None:
-            return
-        try:
-            _CHOKEPOINT.stop()
-        except Exception:  # noqa: BLE001 — teardown must never raise into shutdown
-            logger.debug("net chokepoint stop raised during shutdown", exc_info=True)
-        _CHOKEPOINT = None
+        if _CHOKEPOINT is not None:
+            try:
+                _CHOKEPOINT.stop()
+            except Exception:  # noqa: BLE001 — teardown must never raise into shutdown
+                logger.debug("net chokepoint stop raised during shutdown", exc_info=True)
+            _CHOKEPOINT = None
+    _net_pump.shutdown_pump()
 
 
 __all__ = [

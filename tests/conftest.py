@@ -423,6 +423,11 @@ def _clio_process_hygiene_audit(request, _clio_private_cte_daemon):
     yield
     # Deterministic release first, THEN audit what remains.
     release_this_process_client()
+    # The network byte pump is a helper child shared by every test that forwarded bytes;
+    # it lives until its server ends, which for the suite is now.
+    from clio_agent.runtime.net_pump import shutdown_pump  # noqa: PLC0415
+
+    shutdown_pump()
     # Reap the PRIVATE daemon before auditing: an eager attach that fails
     # mid-spawn (a port race under xdist workers) leaves a clio_run child with
     # ZERO registered clients and NO pidfile — last-one-out never stops it and

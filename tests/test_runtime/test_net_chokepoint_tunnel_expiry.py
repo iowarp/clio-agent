@@ -88,7 +88,7 @@ def test_a_tunnel_broken_mid_flight_is_logged_with_a_typed_reason(
 ) -> None:
     """The upstream resets the connection: a WARNING naming the cut, never silence.
 
-    SABOTAGE: restore ``except OSError: pass`` in ``_copy`` -> no record -> red.
+    SABOTAGE: drop the ``cut`` report in ``net_pump._Stream._finish`` -> no record -> red.
     """
     upstream, up_port = _origin(0.2, reset=True)
     cp = nc.Chokepoint().start()

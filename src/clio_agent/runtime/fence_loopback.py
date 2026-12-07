@@ -20,7 +20,9 @@ in-fence listener or another program's. Each connection is spliced to one made t
 listener inside its
 fence: on Windows by the agent of a launch in that container; on Linux, where the agent runs
 outside around the fenced argv, by a helper joining the namespace
-(:mod:`clio_agent.runtime.fence_service`).
+(:mod:`clio_agent.runtime.fence_service`). The spliced pair's bytes are copied by the byte
+pump (:mod:`clio_agent.runtime.net_pump`), a process of its own, so a busy CLIO server never
+stalls a forward.
 
 The host port belongs to the server's lineage (its name, connector and folder), not one
 launch: a respawn, or a new proxy superseding the old, takes it over once it listens on it,
@@ -56,10 +58,11 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent.runtime.fence_appcontainer import container_sid as _container_sid
-from clio_agent.runtime.fence_loopback_agent import VARIABLE, splice
+from clio_agent.runtime.fence_loopback_agent import VARIABLE
 from clio_agent.runtime.fence_loopback_notice import NoticePages, reason_text, refuse
 from clio_agent.runtime.fence_loopback_ports import HostPorts
 from clio_agent.runtime.fence_ownership import Fences, connections, dial_launch, own_listener
+from clio_agent.runtime.net_pump import KIND_SPLICE, REASON_PUMP_STOPPED, pump
 
 logger = logging.getLogger(__name__)
 
@@ -750,7 +753,15 @@ class LoopbackPublisher:
             )
             conn.close()
             return
-        splice(conn, inner)
+        conn.settimeout(None)
+        if pump().hand_off(KIND_SPLICE, (conn, inner)) is None:
+            logger.warning(
+                "fence loopback relay refused reason=%s port=%s (the byte pump did not take it)",
+                REASON_PUMP_STOPPED,
+                entry.port,
+            )
+            conn.close()
+            inner.close()
 
     def _target(self, entry: _Published) -> tuple[_Server, str, str] | None:
         """The running server, address and fence to dial for ``entry``, or ``None`` to refuse.
