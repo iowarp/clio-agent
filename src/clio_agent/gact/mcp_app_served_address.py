@@ -31,6 +31,12 @@ A served address that cannot be resolved fails the reopen with the typed reason
 ``served_address_unavailable`` rather than dialling the saved one. A view saved
 before its service was noted (CLIO restarted in between) has no provenance and
 replays its call as saved.
+
+The ledger also says what an address stands for, the same whichever port its
+forward holds: :func:`stable_arguments` reads each as
+``served:<server>/<site>/<operation>/<port>``. A person's allow of a view is kept
+by that identity (:mod:`.mcp_app_view_grants`), so a reopen on a moved address is
+not asked about again.
 """
 
 from __future__ import annotations
@@ -69,15 +75,23 @@ class Served:
     port: str
     #: ``address`` for a port's address, ``url`` for the ``host:port`` of its URL.
     kind: str
+    #: The relay site the service runs on, as its operation view names it.
+    site: str = ""
 
     def as_entry(self, token: str) -> dict[str, str]:
         return {
             "token": token,
             "server": self.server,
+            "site": self.site,
             "operation": self.operation,
             "port": self.port,
             "kind": self.kind,
         }
+
+    def reference(self) -> str:
+        """What the address stands for, whichever port its forward holds now."""
+
+        return f"served:{self.server}/{self.site}/{self.operation}/{self.port}"
 
 
 class ServedAddressUnavailable(Exception):
@@ -185,11 +199,13 @@ def note(app: Any, source_namespace: str | None, wire: Mapping[str, Any]) -> Non
     operation, state, ports = found
     if state in FINAL_STATES:
         return
+    view = _view(wire.get("structuredContent")) or {}
+    site = str(view.get("site") or "")
     with _LOCK:
         ledger = _ledger(app)
         for (port, kind), token in ports.items():
             ledger.pop(token, None)
-            ledger[token] = Served(source_namespace, operation, port, kind)
+            ledger[token] = Served(source_namespace, operation, port, kind, site)
         while len(ledger) > MAX_LEDGER:
             ledger.popitem(last=False)
 
@@ -219,6 +235,25 @@ def provenance(app: Any, arguments: Any) -> list[dict[str, str]]:
         if any(pattern.search(text) for text in texts):
             found.append(served.as_entry(token))
     return found
+
+
+def stable_arguments(app: Any, arguments: Any) -> tuple[Any, list[dict[str, str]]]:
+    """``arguments`` with each served address as what it stands for, and its provenance.
+
+    A served ``host:port`` becomes ``served:<server>/<site>/<operation>/<port>``: the
+    same service's port reads the same whichever local port its forward holds (ssh,
+    stcp, xtcp or a site's own loopback), and a different site, operation or port
+    reads differently. An address the ledger does not know stays as it is.
+    """
+
+    entries = provenance(app, arguments)
+    swaps = {
+        entry["token"]: Served(
+            entry["server"], entry["operation"], entry["port"], entry["kind"], entry["site"]
+        ).reference()
+        for entry in entries
+    }
+    return (_replace(arguments, swaps) if swaps else arguments), entries
 
 
 def _replace(value: Any, swaps: Mapping[str, str]) -> Any:

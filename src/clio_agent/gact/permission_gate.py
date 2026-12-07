@@ -63,7 +63,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from clio_agent.gact import permission_timeout, unattended
+from clio_agent.gact import mcp_app_view_grants, permission_timeout, unattended
 from clio_agent.gact.cancellation_check import (
     make_cancellation_checker as _make_cancellation_checker,  # noqa: F401 - compatibility export
 )
@@ -601,7 +601,10 @@ def _ask_and_wait(
     ):
         return decision
     script_grants.answered(row, name, args)
-    return person_decision(row)  # carries the comment the person wrote, if any
+    decision = person_decision(row)  # carries the comment the person wrote, if any
+    if decision == "allow" and row.get("grantor") == GRANTOR_USER:
+        mcp_app_view_grants.person_allowed(name, row)  # held for reopening the view it opens
+    return decision
 
 
 def _layered_deny(
@@ -654,6 +657,32 @@ def _page_click_allows(
     return True
 
 
+def _view_grant_allows(
+    app: "FastAPI", sid: str, name: str, args: Mapping[str, Any], subject: str
+) -> bool:
+    """Allow, on the record, a reopen of a view the person allowed (its address may move)."""
+
+    from clio_agent.gact.mcp_app_calls import replaying  # noqa: PLC0415
+
+    if not replaying():
+        return False
+    reused = mcp_app_view_grants.reuse(app, sid, name, args)
+    if reused is None:
+        return False
+    moved = " on its service's new address" if reused["endpoint_changed"] else ""
+    _record_resolved_permission(
+        app,
+        session_id=sid,
+        tool_name=name,
+        args=args,
+        status="auto_approved",
+        action="allow",
+        summary=f"{subject} {name!r} reopens a view the person allowed{moved}",
+        reason=mcp_app_view_grants.REASON,
+    )
+    return True
+
+
 def _make_permission_gate(app: "FastAPI"):
     """Build a callable suitable for MCPToolBridge.permission_gate.
 
@@ -674,6 +703,7 @@ def _make_permission_gate(app: "FastAPI"):
         from clio_agent.gact.hooks import stash_pre_tool_intercept  # noqa: PLC0415
 
         stash_pre_tool_intercept(None)
+        mcp_app_view_grants.clear()
         from clio_agent.gact.connector_outside import ask_if_needed  # noqa: PLC0415
 
         ask_if_needed(app, name, args, context)  # where the server runs, asked once
@@ -849,6 +879,8 @@ def _make_permission_gate(app: "FastAPI"):
             return "allow"
         with script_grants.question():
             if policy_action != "ask" and _page_click_allows(app, sid, name, args, subject):
+                return "allow"
+            if policy_action != "ask" and _view_grant_allows(app, sid, name, args, subject):
                 return "allow"
             if policy_action != "ask" and script_grants.covers(decision_posture, name, args):
                 _record_resolved_permission(

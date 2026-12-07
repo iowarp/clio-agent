@@ -618,6 +618,13 @@ def _make_mcp_app_observer(app: FastAPI):
         except MCPAppAdmissionError as exc:
             _schedule_rejected_cleanup(app, exc.record)
             raise
+        from clio_agent.gact import mcp_app_view_grants  # noqa: PLC0415
+
+        # A person's allow of this call holds for replaying the view it opened.
+        replays = [record.tool_input]
+        if record.reopen_arguments is not None:
+            replays.append(record.reopen_arguments)
+        mcp_app_view_grants.record(app, sid, name, replays)
         if shown:
             publish_shown(app, record)  # the view is open already: no second card or tab
             return

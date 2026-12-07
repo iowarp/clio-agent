@@ -38,7 +38,15 @@ _ELICITATION_SOURCE = "mcp_elicitation"
 #: Session metadata only the server sets: a client's ``metadata`` may not carry them
 #: (``agent_flow`` comes only from the validated ``flow`` field, so lineage is not forged).
 RESERVED_METADATA_KEYS = frozenset(
-    {"agent_flow", UNATTENDED_KEY, RUN_LIMITS_KEY, TRUSTED_KEY, LIMIT_REACHED_KEY, APPROVED_KEY}
+    {
+        "agent_flow",
+        UNATTENDED_KEY,
+        RUN_LIMITS_KEY,
+        TRUSTED_KEY,
+        LIMIT_REACHED_KEY,
+        APPROVED_KEY,
+        "mcp_app_view_grants",  # a person's allow of a view (mcp_app_view_grants)
+    }
 )
 
 NOT_AVAILABLE_REPLY = (
