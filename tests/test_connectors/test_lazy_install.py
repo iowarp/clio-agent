@@ -253,11 +253,56 @@ def test_the_items_are_the_facts_of_the_resolution(card: Any) -> None:
     state.update("alpha", enabled=True)
     state.update("beta-tool", enabled=True)
     ready = _needing()
-    # On, but alpha's tools are not downloaded yet: it still needs the download.
-    assert [(i["id"], i["reasons"]) for i in card.items_for(ready)] == [("alpha", ["download"])]
+    # On, with alpha's tools not downloaded (a clio-kit update, a new cache): not asked,
+    # its server's first start downloads them.
+    assert card.items_for(ready) == []
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(kit_readiness, "prepared", lambda server: True)
         assert card.items_for(_needing()) == []  # all ready: no card
+
+
+def test_listings_at_once_add_one_card(card: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    app = _app()
+    rows: dict[str, Any] = {}
+    monkeypatch.setattr(card, "_rows", lambda app: rows)
+    found = card._card_of
+    gate = threading.Barrier(2, timeout=5)
+
+    def slow_card_of(app: Any, session_id: str, agent_ref: str) -> Any:
+        row = found(app, session_id, agent_ref)
+        try:
+            gate.wait(timeout=0.5)  # without the lock both find no card before either adds
+        except threading.BrokenBarrierError:
+            pass
+        return row
+
+    monkeypatch.setattr(card, "_card_of", slow_card_of)
+    threads = [
+        threading.Thread(target=card.ensure_card, args=(app, "s1", _needing())) for _ in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(rows) == 1
+
+
+def test_an_item_that_is_on_is_not_asked_to_be_enabled(card: Any, fixture_catalog) -> None:
+    entries._CACHE.clear()
+    resolution = _resolution(
+        {
+            "fixture-secret": {
+                "plugin": "p",
+                "spec": {"type": "clio-connection", "connection": "fixture-secret"},
+            }
+        }
+    )
+    state.update("fixture-secret", enabled=True)
+    row = card.ensure_card(_app(), "s1", resolution)
+    assert row is not None
+    assert card.interaction(_app(), row).prompt.startswith("Get ")
 
 
 def test_a_connector_with_a_required_value_missing_needs_it(card: Any, fixture_catalog) -> None:
