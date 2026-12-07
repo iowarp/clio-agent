@@ -4,8 +4,10 @@ When CLIO starts observing an external MCP task, and again when it reattaches on
 after a restart, it subscribes the owning conversation to it (:func:`watch_changes`).
 Each later observation is compared with the one before it on typed fields only
 (:func:`changes`): the relay job card's phase, outcome and component states
-(``_meta["io.iowarp.clio-relay/job"]``), and the task's connection recovering after
-it became uncertain. A change mails one ``task_change`` notice to each enabled
+(``_meta["io.iowarp.clio-relay/job"]``), a checkpoint the job wrote (the card's
+``checkpoint``: a higher count, or the newest one written again), the job's own
+health turning (the card's ``health.state``: ``ok``, ``unobserved``, ``failing``),
+and the task's connection recovering after it became uncertain. A change mails one ``task_change`` notice to each enabled
 subscriber with read and observe rights (:func:`publish_task_change`). The status
 line, counters, timestamps and the card's revision are recorded but wake nobody.
 Ends, questions and lost contact already wake through ``task_result``,
@@ -79,12 +81,64 @@ def changes(previous: TaskSnapshot | None, current: TaskSnapshot) -> list[dict[s
         if item.get("reason"):
             change["reason"] = item["reason"]
         found.append(change)
+    found.extend(_checkpoint_change(before, after))
+    found.extend(_health_change(before, after))
     return found
+
+
+def _dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _checkpoint_change(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
+    """A checkpoint written since the last observation: a higher count, or the newest
+    one written again (its revision or write time moved)."""
+    old, new = _dict(before.get("checkpoint")), _dict(after.get("checkpoint"))
+    if not new:
+        return []
+    latest, was = _dict(new.get("latest")), _dict(old.get("latest"))
+    count, had = new.get("count") or 0, old.get("count") or 0
+    rewritten = (latest.get("revision"), latest.get("written_at"), latest.get("path")) != (
+        was.get("revision"),
+        was.get("written_at"),
+        was.get("path"),
+    )
+    if count <= had and not rewritten:
+        return []
+    return [
+        {
+            "field": "checkpoint",
+            "from": had,
+            "to": count,
+            "name": latest.get("name"),
+            "path": latest.get("path"),
+            "written_at": latest.get("written_at"),
+        }
+    ]
+
+
+def _health_change(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
+    """The job's own health turning, from the card's typed ``health.state``."""
+    old, new = _dict(before.get("health")), _dict(after.get("health"))
+    if not new or not old or new.get("state") == old.get("state"):
+        return []
+    change = {"field": "job_health", "from": old.get("state"), "to": new.get("state")}
+    if new.get("reason"):
+        change["reason"] = new["reason"]
+    if new.get("message"):
+        change["message"] = new["message"]
+    return [change]
 
 
 def _sentence(change: dict[str, Any]) -> str:
     if change["field"] == "health":
         return "contact with the task's server recovered"
+    if change["field"] == "checkpoint":
+        where = change.get("name") or change.get("path") or "a checkpoint"
+        return f"checkpoint written: {where} at {change.get('written_at')} ({change['to']} so far)"
+    if change["field"] == "job_health":
+        text = f"job health {change.get('from')} -> {change.get('to')}"
+        return f"{text} ({change['message']})" if change.get("message") else text
     name = change.get("label") if change["field"] == "component" else change["field"]
     text = f"{name} {change.get('from')} -> {change.get('to')}"
     return f"{text} ({change['reason']})" if change.get("reason") else text
