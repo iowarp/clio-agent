@@ -38,6 +38,7 @@ from clio_agent.gact import (
 )
 from clio_agent.gact import view_call_ledger as view_calls
 from clio_agent.gact.assignment_anchor import owning_assignment
+from clio_agent.gact.connector_values import tree_root
 from clio_agent.gact.external_read_only import LazyAdmission, skips_write_ahead
 from clio_agent.gact.mcp_server_confirm import Flagged, FlaggedCalls
 from clio_agent.gact.mcp_server_confirm import flag as server_confirm_flag
@@ -465,6 +466,7 @@ class ExternalTasks:
             submission.tool_version,
             submission.output_schema,
             submission.argument_digest,
+            caller=tree_root(self.app, sid),
         )
 
         heard = [asyncio.get_running_loop().time()]  # sent, or last progress (stall watch)
