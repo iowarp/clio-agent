@@ -91,6 +91,22 @@ def test_a_view_no_surface_holds_is_refused_at_once(tmp_path: Path) -> None:
         assert none["reason"] == "mcp_app_view_none" and none["views"][0]["server"] == "scene"
 
 
+def test_a_view_is_found_by_the_name_it_was_opened_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scene name passed to the opening call names the view, as the agent used it."""
+    from clio_agent.gact import mcp_app_calls  # noqa: PLC0415
+
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=SimpleNamespace())
+    with TestClient(app, base_url="http://127.0.0.1:8100") as client:
+        sid, record = _setup(client, app, tmp_path)
+        saved = {"arguments": {"scene": "wing-preflight"}, "label": "ParaView: wing.stl"}
+        monkeypatch.setattr(mcp_app_calls, "saved_call", lambda _app, _sid, _iid: saved)
+        row = _look(app, sid, "Wing-Preflight")
+        assert row["reason"] == "mcp_app_view_not_shown"
+        assert _look(app, sid, "wing-pre")["reason"] == "mcp_app_view_none"
+
+
 def test_a_look_gets_the_snapshot_and_the_context_as_model_media(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
