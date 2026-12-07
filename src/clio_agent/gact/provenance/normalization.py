@@ -114,8 +114,14 @@ def normalize_semantic_events(
     session_id: str,
     provider_health: dict[str, Any] | None = None,
     limit: int = 2000,
+    truncated: bool | None = None,
 ) -> dict[str, Any]:
-    """Fold semantic events into provider-neutral spans, nodes, and edges."""
+    """Fold semantic events into provider-neutral spans, nodes, and edges.
+
+    ``truncated`` says whether older records exist beyond ``events``; a provider that
+    already chose its page passes it, otherwise it is whether ``events`` held more than
+    ``limit``.
+    """
     ordered = sorted(events, key=lambda event: _timestamp(event.get("occurred_at")) or 0.0)
     spans: list[dict[str, Any]] = []
     open_spans: dict[tuple[str, str, str], int] = {}
@@ -280,7 +286,7 @@ def normalize_semantic_events(
         "provider": provider,
         "session_id": session_id,
         "complete": not bool(open_spans),
-        "truncated": len(events) > limit,
+        "truncated": len(events) > limit if truncated is None else truncated,
         "provider_health": provider_health or {},
         "campaigns": _distinct_entities(spans, "campaign_id"),
         "workflows": _distinct_entities(spans, "workflow_id"),
