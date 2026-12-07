@@ -416,6 +416,7 @@ def persist_finalized_message(
 ) -> bool:
     """Retain one confirmation/publication handoff for the immutable final output."""
     from clio_agent.errors import ClioError
+    from clio_agent.gact.a2ui_surface_index import tracking_write
     from clio_agent.gact.transcript_projection import canonical_log_arc
     from clio_agent.gact.transcript_recording import (
         TranscriptRecordingPending,
@@ -438,6 +439,10 @@ def persist_finalized_message(
             expected = visibility_epoch(arc, session_id)
         if minter is not None:
             minter.barrier()
+        with tracking_write(app, session_id, frozen):
+            return _record_and_project()
+
+    def _record_and_project() -> bool:
         recording = record_message(arc, session_id, frozen, expected_visibility=expected)
         close_turn_minter(app, session_id)
         if recording == "withdrawn":

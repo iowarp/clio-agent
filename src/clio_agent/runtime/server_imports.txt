@@ -643,6 +643,7 @@ clio_agent/gact/a2ui_catalogs/routes/a2ui_catalogs.py
 clio_agent/gact/a2ui_catalogs/validation.py
 clio_agent/gact/a2ui_component_fold.py
 clio_agent/gact/a2ui_store.py
+clio_agent/gact/a2ui_surface_index.py
 clio_agent/gact/a2ui_visual.py
 clio_agent/gact/agent_initialization.py
 clio_agent/gact/agent_task_limits.py

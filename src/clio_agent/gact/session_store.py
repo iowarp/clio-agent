@@ -177,6 +177,7 @@ def _append_session_message(
     and the local message store are written here. Explicit, never inferred.
     """
 
+    from clio_agent.gact.a2ui_surface_index import tracking_write
     from clio_agent.gact.restart_interruptions import settle_restart_interruption
     from clio_agent.gact.transcript_projection import canonical_log_arc
     from clio_agent.gact.transcript_recording import project_message, record_message
@@ -185,10 +186,11 @@ def _append_session_message(
     if arc is None:
         raise RuntimeError("Transcript recording requires the canonical Core store")
     settle_restart_interruption(app, session_id)  # never append after a dangling turn
-    recording = "recorded" if atoms_minted else record_message(arc, session_id, message)
-    if recording == "withdrawn":
-        return
-    project_message(app, session_id, message, newly_recorded=recording == "recorded")
+    with tracking_write(app, session_id, message):
+        recording = "recorded" if atoms_minted else record_message(arc, session_id, message)
+        if recording == "withdrawn":
+            return
+        project_message(app, session_id, message, newly_recorded=recording == "recorded")
     from clio_agent.gact.storage.drafts import retain_message_sources
 
     retain_message_sources(app, message)
@@ -321,6 +323,7 @@ def _replace_session_messages(
     the loop thread; see :func:`_append_session_message`.
     """
 
+    from clio_agent.gact.a2ui_surface_index import surface_index, tracking_write
     from clio_agent.gact.part_atoms import MESSAGE_PART_SCOPE
     from clio_agent.gact.restart_interruptions import settle_restart_interruption
     from clio_agent.gact.transcript_projection import canonical_log_arc, on_ledger_replaced
@@ -329,9 +332,15 @@ def _replace_session_messages(
     if arc is None:
         raise RuntimeError("Transcript mutation requires the canonical Core store")
     settle_restart_interruption(app, session_id)  # no-op inside the settle's own replace
-    with arc._segments._lock_for(session_id, MESSAGE_PART_SCOPE):
+    with (
+        tracking_write(app, session_id),
+        arc._segments._lock_for(session_id, MESSAGE_PART_SCOPE),
+    ):
         if not atoms_minted:
             on_ledger_replaced(app, session_id, list(messages))
+        index = surface_index(app)
+        if index is not None:
+            index.note_replaced(session_id, list(messages))
         app.state.messages[session_id] = list(messages)
         store = getattr(app.state, "message_store", None)
         if store is not None:
@@ -365,11 +374,19 @@ def _delete_session_messages(app: "FastAPI", session_id: str) -> None:
         TranscriptEraseError: clio-core did not finish erasing the transcript.
     """
 
+    from clio_agent.gact.a2ui_surface_index import (  # noqa: PLC0415 - lazy: keep leaf
+        surface_index,
+        tracking_write,
+    )
     from clio_agent.gact.transcript_projection import (  # noqa: PLC0415 - lazy: keep leaf
         on_ledger_deleted,
     )
 
-    on_ledger_deleted(app, session_id)
+    with tracking_write(app, session_id):
+        on_ledger_deleted(app, session_id)
+        index = surface_index(app)
+        if index is not None:
+            index.note_cleared(session_id)
     messages = app.state.messages
     discard = getattr(messages, "discard", None)
     if callable(discard):

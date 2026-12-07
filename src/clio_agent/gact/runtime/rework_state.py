@@ -18,6 +18,10 @@ def initialize_a2ui_store(app: FastAPI, state_root: Path) -> None:
 
     from clio_agent.gact.a2ui_catalogs.registry import CatalogRegistry  # noqa: PLC0415
     from clio_agent.gact.a2ui_store import A2UIStore  # noqa: PLC0415
+    from clio_agent.gact.a2ui_surface_index import (  # noqa: PLC0415
+        INDEX_DIRNAME,
+        A2UISurfaceIndex,
+    )
 
     legacy_path = state_root / "a2ui-surfaces.json"
     app.state.a2ui_ledger_degradation = (
@@ -33,6 +37,9 @@ def initialize_a2ui_store(app: FastAPI, state_root: Path) -> None:
     # ONE new app.state store this slice adds: builtin catalogs load once here;
     # plugin-declared catalogs are discovered live on every lookup.
     app.state.a2ui_catalogs = CatalogRegistry()
+    # The per-session index of A2UI parts the store folds, so listing a
+    # session's surfaces never loads its whole message ledger.
+    app.state.a2ui_surface_index = A2UISurfaceIndex(state_root / INDEX_DIRNAME)
     app.state.a2ui_store = A2UIStore(app=app, bus=app.state.bus)
 
 

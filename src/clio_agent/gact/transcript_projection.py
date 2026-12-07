@@ -202,93 +202,100 @@ def ensure_accepted_message(app: "FastAPI", session_id: str, message: Message) -
     arc = _arc(app)
     if arc is None:
         raise RuntimeError("Accepted input projection requires Core")
+    from clio_agent.gact.a2ui_surface_index import tracking_write
     from clio_agent.gact.restart_interruptions import settle_restart_interruption
 
     settle_restart_interruption(app, session_id)  # never splice after a dangling turn
-    if arc is not None:
-        store = arc._segments
-        with store._lock_for(session_id, MESSAGE_PART_SCOPE):
-            base = current_base(store, session_id, MESSAGE_PART_SCOPE)
-            retained = list(lane_segments(store, session_id, base, include_tombstoned=False))
-            atoms = [segment.content for segment in retained]
-            groups = group_atoms_in_order(atoms)
-            retracted = retracted_part_ids(atoms)
-            if any(part.id and part.id in retracted for part in message.parts):
-                raise ValueError("Accepted message contains retracted parts")
-            matches = [group for group in groups if group[0].get("message_id") == message.id]
-            if len(matches) > 1:
-                raise ValueError("Accepted message identity is ambiguous in the transcript")
-            current = matches[0] if matches else []
-            complete = (
-                bool(current)
-                and Message.model_validate(reproduce_message_wire(current, retracted)) == message
-            )
-            if not complete:
-                envelope = message.model_dump(exclude={"parts"})
-                for atom in current:
-                    if atom.get("atom_role") == "retract":
-                        raise ValueError("Accepted message was retracted")
-                    header = atom.get("message")
-                    stub = atom.get("message_stub")
-                    if isinstance(header, dict) and header != envelope:
-                        raise ValueError("Accepted message envelope conflicts with retained input")
-                    if isinstance(stub, dict) and any(
-                        key in stub and stub[key] != getattr(message, key)
-                        for key in ("id", "session_id", "turn_id", "created_at", "role")
-                    ):
-                        raise ValueError("Accepted message stub conflicts with retained input")
-                    part = atom.get("part")
-                    index = atom.get("part_index")
-                    if part is not None and (
-                        not isinstance(index, int)
-                        or index < 0
-                        or index >= len(message.parts)
-                        or part != message.parts[index].model_dump()
-                    ):
-                        raise ValueError("Accepted message part conflicts with retained input")
-                if current:
-                    position = next(index for index, atom in enumerate(atoms) if atom is current[0])
-                else:
-                    group_position = retained_message_position(
-                        (str(group[0].get("created_at") or "") for group in groups),
-                        message.created_at,
-                    )
-                    position = (
-                        next(
-                            index
-                            for index, atom in enumerate(atoms)
-                            if atom is groups[group_position][0]
+    with tracking_write(app, session_id, message):
+        if arc is not None:
+            store = arc._segments
+            with store._lock_for(session_id, MESSAGE_PART_SCOPE):
+                base = current_base(store, session_id, MESSAGE_PART_SCOPE)
+                retained = list(lane_segments(store, session_id, base, include_tombstoned=False))
+                atoms = [segment.content for segment in retained]
+                groups = group_atoms_in_order(atoms)
+                retracted = retracted_part_ids(atoms)
+                if any(part.id and part.id in retracted for part in message.parts):
+                    raise ValueError("Accepted message contains retracted parts")
+                matches = [group for group in groups if group[0].get("message_id") == message.id]
+                if len(matches) > 1:
+                    raise ValueError("Accepted message identity is ambiguous in the transcript")
+                current = matches[0] if matches else []
+                complete = (
+                    bool(current)
+                    and Message.model_validate(reproduce_message_wire(current, retracted))
+                    == message
+                )
+                if not complete:
+                    envelope = message.model_dump(exclude={"parts"})
+                    for atom in current:
+                        if atom.get("atom_role") == "retract":
+                            raise ValueError("Accepted message was retracted")
+                        header = atom.get("message")
+                        stub = atom.get("message_stub")
+                        if isinstance(header, dict) and header != envelope:
+                            raise ValueError(
+                                "Accepted message envelope conflicts with retained input"
+                            )
+                        if isinstance(stub, dict) and any(
+                            key in stub and stub[key] != getattr(message, key)
+                            for key in ("id", "session_id", "turn_id", "created_at", "role")
+                        ):
+                            raise ValueError("Accepted message stub conflicts with retained input")
+                        part = atom.get("part")
+                        index = atom.get("part_index")
+                        if part is not None and (
+                            not isinstance(index, int)
+                            or index < 0
+                            or index >= len(message.parts)
+                            or part != message.parts[index].model_dump()
+                        ):
+                            raise ValueError("Accepted message part conflicts with retained input")
+                    if current:
+                        position = next(
+                            index for index, atom in enumerate(atoms) if atom is current[0]
                         )
-                        if group_position < len(groups)
-                        else len(atoms)
-                    )
-                if not current and position == len(atoms):
-                    # Ordinary chronological input uses the existing confirmed
-                    # append writer. A partial/earlier input still needs the
-                    # atomic splice below; neither path owns another history.
-                    from clio_agent.gact.transcript_recording import record_message
+                    else:
+                        group_position = retained_message_position(
+                            (str(group[0].get("created_at") or "") for group in groups),
+                            message.created_at,
+                        )
+                        position = (
+                            next(
+                                index
+                                for index, atom in enumerate(atoms)
+                                if atom is groups[group_position][0]
+                            )
+                            if group_position < len(groups)
+                            else len(atoms)
+                        )
+                    if not current and position == len(atoms):
+                        # Ordinary chronological input uses the existing confirmed
+                        # append writer. A partial/earlier input still needs the
+                        # atomic splice below; neither path owns another history.
+                        from clio_agent.gact.transcript_recording import record_message
 
-                    record_message(arc, session_id, message)
-                else:
-                    removed = {id(atom) for atom in current}
-                    replacement = build_message_part_atoms(message)
-                    merged: list[Segment | dict[str, Any]] = [
-                        *retained[:position],
-                        *replacement,
-                        *(
-                            segment
-                            for segment in retained[position:]
-                            if id(segment.content) not in removed
-                        ),
-                    ]
+                        record_message(arc, session_id, message)
+                    else:
+                        removed = {id(atom) for atom in current}
+                        replacement = build_message_part_atoms(message)
+                        merged: list[Segment | dict[str, Any]] = [
+                            *retained[:position],
+                            *replacement,
+                            *(
+                                segment
+                                for segment in retained[position:]
+                                if id(segment.content) not in removed
+                            ),
+                        ]
 
-                    def write(lane: str) -> None:
-                        append_part_atoms(store, session_id, merged, lane=lane)
+                        def write(lane: str) -> None:
+                            append_part_atoms(store, session_id, merged, lane=lane)
 
-                    replace_lane(store, session_id, MESSAGE_PART_SCOPE, write)
-    from clio_agent.gact.transcript_recording import project_message
+                        replace_lane(store, session_id, MESSAGE_PART_SCOPE, write)
+        from clio_agent.gact.transcript_recording import project_message
 
-    project_message(app, session_id, message, newly_recorded=not complete, ordered=True)
+        project_message(app, session_id, message, newly_recorded=not complete, ordered=True)
 
 
 def has_atoms(arc: Any, session_id: str) -> bool:
