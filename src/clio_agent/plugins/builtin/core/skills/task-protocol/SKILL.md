@@ -133,7 +133,10 @@ adds a wake with the task's status line when it changes, at most once per window
 A running task's line changes on almost every reading, so each window costs a
 turn whether or not anything you would act on changed; its end, failure and
 questions wake you without it. Set it only when a reading could change your next
-step at that pace; to wake on a condition, notify on that condition. Query and
+step at that pace; to wake on a condition, notify on that condition. An external
+job you started also wakes you with a task_change notice when its phase, outcome or
+a component's state changes, or when contact with its server recovers; CLIO makes
+that subscription, and notify=False on the handle turns it off. Query and
 observe do not collect completion. wait_tasks accepts one handle or mixed handle lists,
 with return_when="any" or "all". Omitted timeout_s is an explicit unbounded wait;
 zero returns a snapshot, and positive expiry stops only the wait. Failed or

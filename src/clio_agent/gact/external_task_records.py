@@ -112,8 +112,10 @@ def keep_refusals(history: Any, handle: str) -> None:
 def record_progress(
     history: Any, handle: str, done: float, total: float | None, message: str | None
 ) -> None:
-    """Persist this invocation's progress; it wakes a model only through a subscription
-    that asked for progress wakes (``progress_every_s``, gact/task_progress.py)."""
+    """Persist this invocation's progress. Routine progress wakes no one by itself: a
+    model is woken only through a subscription that asked for progress wakes
+    (``progress_every_s``, gact/task_progress.py), or when an observation changes the job
+    (gact/task_changes.py)."""
     with history.serialized():
         current = history.task_snapshot(handle)
         if current is None or current.terminal_at is not None:

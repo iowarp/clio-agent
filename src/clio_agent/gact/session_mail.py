@@ -102,6 +102,7 @@ class SessionMail:
                 if item.handle is not None and item.kind in {
                     "task_result",
                     "task_progress",
+                    "task_change",
                     "attention",
                     "question_answer",
                 }:
@@ -130,6 +131,7 @@ class SessionMail:
                 if item.handle is not None and item.kind in {
                     "task_result",
                     "task_progress",
+                    "task_change",
                     "attention",
                     "question_answer",
                 }:
@@ -309,6 +311,7 @@ class SessionMail:
                 if item.handle is not None and item.kind in {
                     "task_result",
                     "task_progress",
+                    "task_change",
                     "attention",
                     "question_answer",
                 }:
@@ -438,6 +441,17 @@ class SessionMail:
         if item.kind == "task_progress" and item.handle is not None:
             task = self.history.task_snapshot(item.handle)
             return task is not None and {"read", "observe"} <= recipient.rights(task)
+        if item.kind == "task_change" and item.handle is not None:
+            task = self.history.task_snapshot(item.handle)
+            return (
+                task is not None
+                and {"read", "observe"} <= recipient.rights(task)
+                and any(
+                    subscription.enabled
+                    and subscription.recipient_session == item.recipient_session
+                    for subscription in self.history.subscriptions(task.handle)
+                )
+            )
         if item.kind in {"task_result", "attention", "question_answer"} and item.handle is not None:
             task = self.history.task_snapshot(item.handle)
             if task is None or "read" not in recipient.rights(task):

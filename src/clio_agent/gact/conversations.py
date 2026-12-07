@@ -205,7 +205,14 @@ class Conversations:
                 return False
             if (
                 item.kind
-                in {"task_result", "task_progress", "attention", "question_answer", "approval"}
+                in {
+                    "task_result",
+                    "task_progress",
+                    "task_change",
+                    "attention",
+                    "question_answer",
+                    "approval",
+                }
                 and item.handle
             ):
                 source = self.history.task_snapshot(item.handle)

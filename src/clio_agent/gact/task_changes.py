@@ -1,0 +1,178 @@
+"""Wake the owner of an observed external task when the job changes, not when it ticks.
+
+When CLIO starts observing an external MCP task, and again when it reattaches one
+after a restart, it subscribes the owning conversation to it (:func:`watch_changes`).
+Each later observation is compared with the one before it on typed fields only
+(:func:`changes`): the relay job card's phase, outcome and component states
+(``_meta["io.iowarp.clio-relay/job"]``), and the task's connection recovering after
+it became uncertain. A change mails one ``task_change`` notice to each enabled
+subscriber with read and observe rights (:func:`publish_task_change`). The status
+line, counters, timestamps and the card's revision are recorded but wake nobody.
+Ends, questions and lost contact already wake through ``task_result``,
+``question_answer`` and ``attention``.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from clio_agent.arc.task_types import MailItem, TaskSnapshot, TaskSubscription
+from clio_agent.gact.native_work import now
+from clio_agent.tools.mcp_extension_registry import RELAY_JOB_META
+
+__all__ = ["changes", "publish_task_change", "watch_changes"]
+
+logger = logging.getLogger(__name__)
+
+_LIVE = {"running", "input_required"}
+
+
+def _card(task: TaskSnapshot) -> dict[str, Any] | None:
+    card = (task.metadata or {}).get(RELAY_JOB_META)
+    return card if isinstance(card, dict) else None
+
+
+def _components(card: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    found = card.get("components")
+    return {
+        str(item["id"]): item
+        for item in (found if isinstance(found, list) else ())
+        if isinstance(item, dict) and item.get("id") is not None
+    }
+
+
+def changes(previous: TaskSnapshot | None, current: TaskSnapshot) -> list[dict[str, Any]]:
+    """The typed changes from ``previous`` to ``current`` that should wake the owner.
+
+    Empty for the first observation, a finished task (its result wakes), and anything
+    that is only routine progress.
+    """
+    if (
+        previous is None
+        or current.kind != "MCP"
+        or current.terminal_at is not None
+        or current.status not in _LIVE
+    ):
+        return []
+    found: list[dict[str, Any]] = []
+    if previous.status == "task_state_uncertain":
+        found.append({"field": "health", "from": "uncertain", "to": "reachable"})
+    before, after = _card(previous), _card(current)
+    if before is None or after is None:
+        return found
+    for field in ("phase", "outcome"):
+        if after.get(field) != before.get(field):
+            found.append({"field": field, "from": before.get(field), "to": after.get(field)})
+    old = _components(before)
+    for key, item in _components(after).items():
+        was = old.get(key)
+        if was is None or was.get("state") == item.get("state"):
+            continue
+        change = {
+            "field": "component",
+            "component": key,
+            "label": item.get("label") or key,
+            "from": was.get("state"),
+            "to": item.get("state"),
+        }
+        if item.get("reason"):
+            change["reason"] = item["reason"]
+        found.append(change)
+    return found
+
+
+def _sentence(change: dict[str, Any]) -> str:
+    if change["field"] == "health":
+        return "contact with the task's server recovered"
+    name = change.get("label") if change["field"] == "component" else change["field"]
+    text = f"{name} {change.get('from')} -> {change.get('to')}"
+    return f"{text} ({change['reason']})" if change.get("reason") else text
+
+
+def watch_changes(history: Any, task: TaskSnapshot | str) -> None:
+    """Subscribe the task's owner to its change wakes, once.
+
+    An existing record for the owner is kept as it is: a disabled one is the agent's
+    own ``observe_tasks(notify=False)``. Advisory: a failure is logged, not raised.
+    """
+    from clio_agent.gact.task_publication import task_owner_recipient  # noqa: PLC0415
+
+    handle = task if isinstance(task, str) else task.handle
+    try:
+        with history.serialized():
+            current = history.task_snapshot(handle)
+            if current is None or current.terminal_at is not None:
+                return
+            recipient = task_owner_recipient(history, current)
+            if recipient is None or any(
+                subscription.recipient_session == recipient
+                for subscription in history.subscriptions(handle)
+            ):
+                return
+            history.record_subscription(
+                TaskSubscription(
+                    handle=handle,
+                    recipient_session=recipient,
+                    recipient_human=current.owner.human_id,
+                    enabled=True,
+                    updated_at=now(),
+                )
+            )
+    except Exception:  # noqa: BLE001 - the task stays observed; only its change wakes are lost
+        logger.exception("Task change subscription failed handle=%s", handle)
+
+
+def publish_task_change(history: Any, previous: TaskSnapshot, current: TaskSnapshot) -> None:
+    """Mail one ``task_change`` notice per subscriber for this observation's changes."""
+    found = changes(previous, current)
+    if not found:
+        return
+    try:
+        _publish(history, current, found)
+    except Exception:  # noqa: BLE001 - a wake is advisory; the observation stays recorded
+        logger.exception("Task change mail failed handle=%s", current.handle)
+
+
+def _publish(history: Any, current: TaskSnapshot, found: list[dict[str, Any]]) -> None:
+    from clio_agent.gact.task_access import TaskAccess  # noqa: PLC0415 - import cycle
+    from clio_agent.gact.task_publication import subscription_caller  # noqa: PLC0415
+
+    with history.serialized():
+        content = None
+        for subscription in history.subscriptions(current.handle):
+            caller = subscription_caller(history, subscription)
+            if (
+                not subscription.enabled
+                or caller is None
+                or not {"read", "observe"} <= TaskAccess(history, caller).rights(current)
+            ):
+                continue
+            recipient = subscription.recipient_session
+            identity = (
+                f"change:{current.handle}:{current.updated_at}:subscriber:{recipient}:"
+                f"{subscription.generation}"
+            )
+            if history.mail_item(recipient, identity) is not None:
+                continue
+            if content is None:
+                content = history.write_content(
+                    current.owner.session_id,
+                    {
+                        "handle": current.handle,
+                        "status": current.status,
+                        "message": "Task changed: " + "; ".join(map(_sentence, found)) + ".",
+                        "changes": found,
+                        "details": current.progress.message,
+                    },
+                )
+            history.record_mail(
+                MailItem(
+                    id=identity,
+                    recipient_session=recipient,
+                    kind="task_change",
+                    content=content,
+                    created_at=current.updated_at,
+                    handle=current.handle,
+                )
+            )
