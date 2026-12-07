@@ -135,6 +135,7 @@ export const sidebar = [
 			{ label: 'A branched study', slug: 'docs/examples/branched-study' },
 			{ label: 'A hybrid quantum classifier', slug: 'docs/examples/hybrid-qml' },
 			{ label: 'Computational chemistry', slug: 'docs/examples/chemistry' },
+			{ label: 'Live airflow past a wing', slug: 'docs/examples/wing-airflow' },
 			{ label: 'Research a question in depth', slug: 'docs/examples/deep-research' },
 			{ label: 'Find a decision in research notes', slug: 'docs/examples/research-notes' },
 			{ label: 'Create a report and slides', slug: 'docs/examples/reports-and-slides' },
