@@ -915,7 +915,8 @@ KEY_NOTES: dict[str, str] = {
         "(tools.result_share)."
     ),
     "limits.transcript_page_chars": (
-        "Size bound (characters of projected rows) on one GACT 0.3 transcript page: whole "
+        "Size bound (characters of projected rows) on one paged GACT 0.3 transcript read "
+        "(limit=N): whole "
         "messages join it newest first until it is spent, at least one always does, and older "
         "ones page in by cursor. Larger tool bodies and media are read on demand; nothing is cut."
     ),

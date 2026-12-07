@@ -152,12 +152,13 @@ an arbitrary file path. Invalid cursors are errors.
 ### The transcript list: bodies and media by reference
 
 One assistant message holds a whole turn, so a page of a few messages can hold
-thousands of tool calls. The GACT 0.3 list (`GET /v1/sessions/{sid}/messages`)
-is therefore bounded by size as well as by `limit`: whole messages join it
-newest first until their projected rows exceed `limits.transcript_page_chars`
-(`CLIO_TRANSCRIPT_PAGE_CHARS`, default 1 MiB of characters). At least one message
-always joins, and `next_cursor` names where the older ones begin. Text and
-thinking parts stay inline.
+thousands of tool calls. A paged GACT 0.3 list read
+(`GET /v1/sessions/{sid}/messages?limit=N`) is therefore bounded by size as well
+as by `limit`: whole messages join it newest first until their projected rows
+exceed `limits.transcript_page_chars` (`CLIO_TRANSCRIPT_PAGE_CHARS`, default
+1 MiB of characters). At least one message always joins, and `next_cursor` names
+where the older ones begin. A read without `limit` keeps its full-ledger meaning.
+Text and thinking parts stay inline.
 
 A tool row inlines an output and presentation of at most 1,024 characters. A
 larger one is named by reference instead:

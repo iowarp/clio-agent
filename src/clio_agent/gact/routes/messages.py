@@ -441,7 +441,8 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         ``limit`` truncated the result (older messages remain beyond this page);
         otherwise it stays ``null``.
 
-        The GACT 0.3 page is also bounded by size (``limits.transcript_page_chars``):
+        A paged (``limit``) GACT 0.3 read is also bounded by size
+        (``limits.transcript_page_chars``):
         whole messages join it newest first until their projected rows exceed the
         budget, at least one always does, and ``next_cursor`` names where the rest
         begin. A tool row inlines a small output and presentation and names a larger
@@ -617,30 +618,32 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                 )
 
             snapshot = project(rows)
-            # The page is bounded by size as well as count: one message holds a
-            # whole turn. Whole messages join newest first until the budget is
+            # A paged read is bounded by size as well as count: one message holds
+            # a whole turn. Whole messages join newest first until the budget is
             # spent (at least one always does); the rest page in by ``next_cursor``.
-            budget = transcript_page_chars()
-            tool_rows = {str(tool["id"]): tool for tool in snapshot["tools"]}
-            sizes: dict[str, int] = {}
-            for row in snapshot["messages"]:
-                size = approximate_chars(row)
-                for block in row.get("blocks") or []:
-                    tool = tool_rows.get(str(block.get("tool_id") or ""))
-                    if tool is not None:
-                        size += approximate_chars(tool)
-                sizes[str(row.get("id") or "")] = size
-            spent = 0
-            kept = 0
-            for row in rows:
-                spent += sizes.get(row.id, 0)
-                if kept and spent > budget:
-                    break
-                kept += 1
-            if kept < len(rows):
-                rows = rows[:kept]
-                next_cursor = rows[-1].id
-                snapshot = project(rows)
+            # A read without ``limit`` keeps its full-ledger meaning.
+            if limit is not None:
+                budget = transcript_page_chars()
+                tool_rows = {str(tool["id"]): tool for tool in snapshot["tools"]}
+                sizes: dict[str, int] = {}
+                for row in snapshot["messages"]:
+                    size = approximate_chars(row)
+                    for block in row.get("blocks") or []:
+                        tool = tool_rows.get(str(block.get("tool_id") or ""))
+                        if tool is not None:
+                            size += approximate_chars(tool)
+                    sizes[str(row.get("id") or "")] = size
+                spent = 0
+                kept = 0
+                for row in rows:
+                    spent += sizes.get(row.id, 0)
+                    if kept and spent > budget:
+                        break
+                    kept += 1
+                if kept < len(rows):
+                    rows = rows[:kept]
+                    next_cursor = rows[-1].id
+                    snapshot = project(rows)
             message_ids = {
                 part.call_id: row.id for row in rows for part in row.parts if part.call_id
             }
