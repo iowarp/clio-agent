@@ -319,7 +319,8 @@ def _assert_matches_golden(name: str, trace: dict[str, Any]) -> None:
     assert trace == golden, (
         f"wire behavior diverged from the recorded baseline for {name!r}: "
         "same turn must emit the identical SSE event sequence and persist "
-        "the identical assistant parts"
+        "the identical assistant parts; the observed trace follows, for review:\n"
+        + json.dumps(trace, indent=2, sort_keys=True)
     )
 
 
