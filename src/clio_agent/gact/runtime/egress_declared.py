@@ -113,6 +113,15 @@ def _clicked(
             if key != REACHES_KEY and not _bound(value)
         )
     ]
+    if len(matches) > 1:
+        # Two drawn contexts carry the same literals: the click cannot say which it was, so it
+        # approves nothing and the connection asks.
+        logger.warning(
+            "egress click ambiguous component=%s event=%s matches=%d",
+            component_id,
+            action.get("name"),
+            len(matches),
+        )
     return matches[0] if len(matches) == 1 else None
 
 
@@ -189,6 +198,7 @@ async def approve_click(
     drawn = _clicked(surface, component_id, action)
     declared = drawn.get(REACHES_KEY) if drawn is not None else None
     if drawn is None or declared is None:
+        logger.debug("egress click declares nothing component=%s event=%s", component_id, name)
         return []
     tool = declared if isinstance(declared, str) else None
     if isinstance(tool, str) and tool:
