@@ -131,7 +131,7 @@ def test_spawn_refuses_before_launching(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.delenv("CLIO_CORE_USER", raising=False)
     monkeypatch.setattr(storage, "_runtime_launcher_path", lambda _core: "/bin/false")
     monkeypatch.setattr(storage, "_resolve_runtime_port", lambda _cfg: 22483)
-    monkeypatch.setattr(storage, "pin_core_child_env", lambda _env: None)
+    monkeypatch.setattr(storage, "pin_core_child_env", lambda _env, **_kw: None)
     monkeypatch.setattr(storage.subprocess, "Popen", lambda *a, **k: launched.append(a))
 
     class _Core:

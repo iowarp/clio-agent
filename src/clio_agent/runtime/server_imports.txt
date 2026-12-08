@@ -523,6 +523,7 @@ clio_agent/arc/clio_core_sync_calls.py
 clio_agent/arc/clio_core_spawn_preflight.py
 clio_agent/arc/clio_core_attach.py
 clio_agent/arc/clio_core_config.py
+clio_agent/arc/clio_core_memfd.py
 clio_agent/arc/clio_core_daemon.py
 clio_agent/arc/clio_core_daemon_version.py
 clio_agent/arc/clio_core_durability.py

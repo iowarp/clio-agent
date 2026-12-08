@@ -24,6 +24,10 @@ TUI/HTTP surface aren't tracked here.
   `latest.json` and `latest-lite.json` now serve the bundled installer, and new
   builds read `latest.json`. Linux deb and rpm installations get their own
   update entries; the Arch package still updates by hand.
+- On Windows, the memory store keeps its shared-memory files (about 3 GB) with
+  CLIO's runtime state instead of the system temporary folder, so they follow
+  the drive CLIO is installed on. A store started by an earlier version keeps
+  its folder until it restarts, and the uninstaller cleans both places.
 
 ### Removed
 

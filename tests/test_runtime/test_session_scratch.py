@@ -445,7 +445,7 @@ def test_clio_core_ipc_past_the_socket_limit_gets_a_short_owned_folder(
     """clio-core binds ``clio_zmq_<port>.ipc`` in its per-user folder; a deep Windows temp
     or a long ``USER`` puts it past sun_path, so the daemon is pointed at a short folder."""
 
-    from clio_agent.arc import clio_core_config
+    from clio_agent.arc import clio_core_memfd
 
     monkeypatch.setattr(session_scratch, "_host_os", lambda: host)
     monkeypatch.setattr(session_scratch, "_kernel_release", lambda: (5, 15))
@@ -470,34 +470,68 @@ def test_clio_core_ipc_past_the_socket_limit_gets_a_short_owned_folder(
     monkeypatch.setenv("CLIO_ALLOW_SYSTEM_TEMP", "0")
     assert session_scratch.short_core_ipc_dir(deep) == short  # not a fenced child's root
 
-    monkeypatch.setattr(clio_core_config, "core_default_memfd_dir", lambda env: deep)
+    monkeypatch.setattr(clio_core_memfd, "core_default_memfd_dir", lambda env: deep)
+    monkeypatch.setattr(clio_core_memfd, "clio_memfd_dir", lambda: None)  # clio-core's own
     env: dict[str, str] = {}
-    clio_core_config.pin_core_memfd_dir(env)
+    clio_core_memfd.pin_core_memfd_dir(env, spawning=True)
     assert env == {"CLIO_MEMFD_DIR": str(short)}
     explicit = {"CLIO_MEMFD_DIR": "/srv/mine"}
-    clio_core_config.pin_core_memfd_dir(explicit)
+    clio_core_memfd.pin_core_memfd_dir(explicit)
     assert explicit == {"CLIO_MEMFD_DIR": "/srv/mine"}  # an explicit value is respected
 
 
 def test_a_missing_temp_folder_is_created_for_the_clio_core_ipc_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from clio_agent.arc import clio_core_config  # noqa: PLC0415
+    from clio_agent.arc import clio_core_memfd  # noqa: PLC0415
     from clio_agent.arc.init_degradation import classify_init_failure  # noqa: PLC0415
 
     gone = tmp_path / "deleted-temp" / "clio_someone"
-    monkeypatch.setattr(clio_core_config, "core_default_memfd_dir", lambda env: gone)
-    assert clio_core_config.ensure_core_memfd_dir({}) == gone and gone.is_dir()
+    monkeypatch.setattr(clio_core_memfd, "core_default_memfd_dir", lambda env: gone)
+    assert clio_core_memfd.ensure_core_memfd_dir({}) == gone and gone.is_dir()
     pinned = tmp_path / "pinned" / "ipc"
-    assert clio_core_config.ensure_core_memfd_dir({"CLIO_MEMFD_DIR": str(pinned)}) == pinned
+    assert clio_core_memfd.ensure_core_memfd_dir({"CLIO_MEMFD_DIR": str(pinned)}) == pinned
     assert pinned.is_dir()
 
     blocker = tmp_path / "a-file"
     blocker.write_text("x", encoding="utf-8")
-    with pytest.raises(clio_core_config.ClioCoreIpcDirUnavailableError) as info:
-        clio_core_config.ensure_core_memfd_dir({"CLIO_MEMFD_DIR": str(blocker / "ipc")})
+    with pytest.raises(clio_core_memfd.ClioCoreIpcDirUnavailableError) as info:
+        clio_core_memfd.ensure_core_memfd_dir({"CLIO_MEMFD_DIR": str(blocker / "ipc")})
     assert str(blocker / "ipc") in str(info.value) and "CLIO_MEMFD_DIR" in str(info.value)
     assert classify_init_failure(info.value) == "clio_core_ipc_dir_unavailable"
+
+
+def test_a_daemon_clio_starts_keeps_its_shared_memory_with_its_runtime_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows backs clio-core's shared memory with files: they follow CLIO's state, not TEMP."""
+    from clio_agent.arc import clio_core_memfd  # noqa: PLC0415
+    from clio_agent.arc.clio_core_daemon_version import record_daemon_version  # noqa: PLC0415
+
+    state = tmp_path / "state"
+    state.mkdir()
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(state))
+    monkeypatch.delenv("CLIO_MEMFD_DIR", raising=False)
+    monkeypatch.setattr(clio_core_memfd, "clio_memfd_dir", lambda: state / "core-shm")
+    monkeypatch.setattr(session_scratch, "short_core_ipc_dir", lambda folder: None)
+
+    spawn: dict[str, str] = {}
+    clio_core_memfd.pin_core_memfd_dir(spawn, spawning=True)
+    assert spawn == {"CLIO_MEMFD_DIR": str(state / "core-shm")}
+
+    recorded = tmp_path / "recorded"
+    record_daemon_version(
+        state, daemon_binary="clio_run", config_path="cte.yaml", memfd_dir=str(recorded)
+    )
+    client: dict[str, str] = {}
+    clio_core_memfd.pin_core_memfd_dir(client)
+    assert client == {"CLIO_MEMFD_DIR": str(recorded)}  # the running daemon's own folder
+
+    older = {"iowarp_core_version": "2.5.2", "daemon_binary": "clio_run", "config_path": "c"}
+    (state / "clio-runtime.version").write_text(json.dumps(older), encoding="utf-8")
+    legacy: dict[str, str] = {}
+    clio_core_memfd.pin_core_memfd_dir(legacy)
+    assert legacy == {}  # an older CLIO's daemon keeps clio-core's own folder
 
 
 def test_a_short_uv_cache_never_takes_a_folder_it_does_not_own(

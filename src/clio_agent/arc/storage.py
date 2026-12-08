@@ -62,7 +62,6 @@ from clio_agent.arc.clio_core_config import (  # noqa: F401 - re-exported for ca
     _default_cte_file_capacity,
     _default_cte_ram_capacity,
     default_cte_config_path,
-    ensure_core_memfd_dir,
     pin_core_child_env,
     runtime_state_dir,
 )
@@ -79,6 +78,7 @@ from clio_agent.arc.clio_core_liveness import (  # noqa: F401 - re-exported for 
     _resolve_runtime_port,
     _runtime_alive,
 )
+from clio_agent.arc.clio_core_memfd import ensure_core_memfd_dir
 from clio_agent.arc.clio_core_spawn_preflight import require_spawnable
 from clio_agent.arc.clio_core_writes import SEARCH_SUFFIX, ClioCoreWrites
 from clio_agent.arc.companion_write import companion_sizes
@@ -181,8 +181,8 @@ def _spawn_runtime_daemon(iowarp_core: object, config_path: str, log_level: str)
     env.setdefault("CTP_LOG_LEVEL", log_level)
     if config_path:
         env["CLIO_SERVER_CONF"] = config_path
-    pin_core_child_env(env)
-    ensure_core_memfd_dir(env)
+    pin_core_child_env(env, spawning=True)
+    memfd_dir = ensure_core_memfd_dir(env)
     require_spawnable(env, config_path, _resolve_runtime_port(config_path))
     state_dir = runtime_state_dir()
     log_path = state_dir / "clio-runtime.log"
@@ -234,10 +234,10 @@ def _spawn_runtime_daemon(iowarp_core: object, config_path: str, log_level: str)
     )
     proc_pid = proc.pid
     ctime = _proc_create_time(proc_pid)
-    _daemon_pidfile().write_text(
-        f"{proc_pid} {ctime if ctime is not None else ''}", encoding="utf-8"
+    _daemon_pidfile().write_text(f"{proc_pid} {'' if ctime is None else ctime}", encoding="utf-8")
+    daemon_version.record_daemon_version(
+        state_dir, daemon_binary=exe, config_path=config_path, memfd_dir=str(memfd_dir)
     )
-    daemon_version.record_daemon_version(state_dir, daemon_binary=exe, config_path=config_path)
     logger.info(
         "spawned shared clio-core runtime daemon: %s start (pid %s, log: %s)",
         exe,
