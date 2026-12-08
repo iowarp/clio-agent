@@ -20,12 +20,11 @@ on every login works too; see [Machines that ask for a code](#machines-that-ask-
 ## Add an SSH endpoint
 
 1. Check that `ssh ares hostname` works in a terminal, with your own host name.
-2. On the [Compute page](docs/compute.md), choose **Add endpoint**. For Ares, pick
-   **Ares** on the **Catalog** tab. For another machine, pick its host on the
-   **Saved** tab, or fill in **Your own** with the `Host` name from your
-   `~/.ssh/config`.
-3. Choose **Test**. When the test passes, choose **Save endpoint**. **Ready** in the
-   Status column means relay can log in.
+2. On the [Compute page](docs/compute.md), choose **Add endpoint** and pick your host
+   on the **Saved** tab, which lists the hosts in your `~/.ssh/config`. The dialog
+   shows where it connects, as `ssh -G` resolves it.
+3. Choose **Test**. It shows the scheduler and queues it found. When the test passes,
+   choose **Save endpoint**. **Ready** in the Status column means relay can log in.
 
 From a terminal:
 

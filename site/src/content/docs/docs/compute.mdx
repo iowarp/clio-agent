@@ -13,7 +13,8 @@ See [Install the relay](/docs/relay/install/#in-clio).
 The agent uses the endpoints you keep here. It never adds, changes or removes one.
 The page and the relay's command line, `clio-relay site`, change the same endpoints.
 A change made in a terminal shows on the page within a few seconds. The page follows
-CLIO's language: English, Spanish, Japanese or Greek.
+CLIO's language: English, Spanish, Japanese or Greek. It works before you choose a
+model.
 
 ## The endpoints table
 
@@ -41,23 +42,31 @@ Choose **Add endpoint**. The dialog walks through four steps: **Site**, **Protoc
 
 <Steps>
 1. **Choose a site.** Pick one of three tabs:
-   - **Catalog**: search the sites the relay already knows, such as **Ares**,
-     **TACC Vista** or **ALCF Polaris**. The relay fills in the address, protocol and
-     skill.
-   - **Saved**: the hosts in your `~/.ssh/config` (including files it `Include`s),
-     SSH hosts you saved in CLIO, and endpoints you removed earlier.
+   - **Catalog**: facilities the relay already knows, such as **TACC Vista** or
+     **ALCF Polaris**. The relay fills in the address, protocol and skill.
+   - **Saved**: the hosts in your `~/.ssh/config`, with a **Search computers** box.
+     Pick one, and the dialog shows where it leads, for example **Connects to
+     jdoe@ares.cs.iit.edu, port 2222, through bastion**. OpenSSH itself works this
+     out (`ssh -G`), so `HostName`, `User`, `Port`, `ProxyJump`, `Host *` and `Match`
+     apply exactly as they do in a terminal, on every system.
    - **Your own**: a computer of your own. Give it an **Endpoint ID** (lowercase
      letters, digits, `-` and `_`) and a name.
 2. **Choose a protocol.** A catalog site starts with the one it suggests. Each
-   protocol shows only the settings it takes. For SSH, **Host** takes an alias from
-   `~/.ssh/config` or a saved SSH host. For Worker, **Link mode** picks how the
+   protocol shows only the settings it takes. For Worker, **Link mode** picks how the
    worker's link is carried. The protocol pages list every setting.
-3. **Test.** The relay reaches the site with these choices and says what it found,
-   for example **Reached Ares over SSH**, or that the account has no allocation.
+3. **Test.** The relay reaches the site with these choices and says what it found:
+   the scheduler and its queues, for example Slurm with 3 partitions on Ares, or that
+   the account has no allocation. If the site is on a private address, CLIO's
+   [network fence](/docs/relay/install/#reaching-your-machines-through-clios-network-fence)
+   asks whether the relay may connect there. The question appears in the dialog, and
+   you answer it there.
 4. **Save endpoint.** It stays off until a test of the same choices passes. If you
    change a choice after testing, the dialog says **Test it again before you save
-   it**.
+   it**. A saved endpoint whose test passed reads **Ready**.
 </Steps>
+
+You do not type your login name or the site's queues into a catalog entry: your
+`~/.ssh/config` says how you log in, and the site's own description gives its queues.
 
 A site that needs a sign-in can still be saved. Its row then reads **Sign-in needed**,
 and you connect it from the row's menu. If another endpoint already reaches the same
@@ -76,8 +85,7 @@ computer the same way, the dialog offers to update it instead of adding a copy.
   protocol's tab, **Also reach it this way** keeps a second protocol ready, for
   example SSH as well as Tapis for a TACC system.
 - **Remove** asks first: **Remove Ares from your endpoints? Its operations stay on
-  record.** A removed endpoint shows under **Saved** when you add one again, and the
-  message after removing it offers **Undo**.
+  record.** The message after removing it offers **Undo**.
 
 If the relay cannot read one endpoint, that row reads **Unavailable** with the reason,
 and the rest of the page keeps working.

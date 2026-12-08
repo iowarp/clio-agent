@@ -14,9 +14,12 @@ SkyPilot or its own Worker. A new machine needs one of two things.
 
 ## Add a machine on an existing protocol
 
-On the [Compute page](/docs/compute/), choose **Add endpoint**, then **Your own**.
-Pick the protocol, fill in its settings, then **Test** and **Save**. For a machine you
-reach with `ssh`, **Saved** lists the hosts in your `~/.ssh/config`.
+On the [Compute page](/docs/compute/), choose **Add endpoint**. For a machine you
+reach with `ssh`, pick its host on the **Saved** tab, which lists the hosts in your
+`~/.ssh/config`. The dialog shows where the host leads, worked out by OpenSSH itself,
+so it connects exactly as `ssh <host>` does in a terminal. For another protocol, use
+**Your own**. Then choose **Test**, which shows the scheduler and queues it found,
+and **Save endpoint**.
 
 From a terminal:
 
@@ -40,7 +43,9 @@ connection. You sign in once, and the relay reaches the worker it placed there.
 The catalog is the list under **Catalog** in **Add endpoint**, and
 `clio-relay site catalog` in a terminal. To add a machine to it, add a file to the
 relay's `src/clio_relay/catalog/sites/` with the same fields as an endpoint, plus a
-name, a description and a link to the facility's own documentation.
+name, a description and a link to the facility's own documentation. A catalog entry
+describes the facility, not one person's login: each person's `~/.ssh/config` says how
+they log in, and the site's own description gives its queues.
 `clio-relay site catalog --schema` prints what the file may hold. A short skill page
 beside it can tell the agent what is particular about the machine, such as its queues,
 accounts and file systems.
