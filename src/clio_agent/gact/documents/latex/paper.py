@@ -106,7 +106,9 @@ def build_row(
         if row["venue"].get("status") == "failed":
             row["status"] = "failed"
     if row["status"] == "failed" and "error" not in row:
-        failing = [d for d in diagnostics if d.get("kind") not in {"overfull_box", "font_warning"}]
+        from clio_agent.gact.documents.latex.diagnostics import FAILING_KINDS  # noqa: PLC0415
+
+        failing = [d for d in diagnostics if d.get("kind") in FAILING_KINDS]
         row["error"] = (
             f"{len(failing)} problem(s) make this build fail" if failing else "venue checks failed"
         )

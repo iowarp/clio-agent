@@ -52,10 +52,10 @@ def test_the_report_and_click_through_both_ways(
         body = report.json()
         assert body["entry"] == "paper/main.tex" and body["folder"] == "paper"
         build = body["build"]
-        # The undefined reference fails the build, though a PDF was made.
+        # An undefined reference is a warning: the PDF was built and status is complete.
         assert build["pdf"], (build["network"], build.get("error"))
         assert build["network"].startswith("unrestricted")
-        assert build["status"] == "failed" and build["pdf"]["artifact_id"]
+        assert build["status"] == "complete" and build["pdf"]["artifact_id"]
         assert build["counts"] == {"undefined_reference": 1}
         assert body["files"] == ["main.tex", "sections/eval.tex"]
         assert body["texts"]["sections/eval.tex"].startswith("\\section{Scaling}")
