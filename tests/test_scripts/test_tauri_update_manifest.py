@@ -50,11 +50,25 @@ _LITE_INSTALLERS: dict[str, str] = {
     "linux-aarch64": "CLIO.Desktop_0.9.4.1_aarch64.AppImage",
 }
 
-# Same platforms, BUNDLED variant naming.
+# Bundled variant naming. Linux ships deb/rpm (no AppImage), keyed by the
+# updater's installer suffix.
 _BUNDLED_INSTALLERS: dict[str, str] = {
     "windows-x86_64": "CLIO.Desktop_0.9.4.1_x64-setup-bundled.exe",
     "darwin-aarch64": "CLIO.Desktop-aarch64-apple-darwin-bundled.app.tar.gz",
+    "linux-x86_64-deb": "CLIO.Desktop_0.9.4.1_amd64-bundled.deb",
+    "linux-aarch64-deb": "CLIO.Desktop_0.9.4.1_arm64-bundled.deb",
+    "linux-x86_64-rpm": "CLIO.Desktop-0.9.4.1-1.x86_64-bundled.rpm",
+    "linux-aarch64-rpm": "CLIO.Desktop-0.9.4.1-1.aarch64-bundled.rpm",
 }
+
+# Lite deb/rpm assets the release also carries; they must never satisfy a
+# bundled pattern.
+_LITE_PACKAGES = (
+    "CLIO.Desktop_0.9.4.1_amd64.deb",
+    "CLIO.Desktop_0.9.4.1_arm64.deb",
+    "CLIO.Desktop-0.9.4.1-1.x86_64.rpm",
+    "CLIO.Desktop-0.9.4.1-1.aarch64.rpm",
+)
 
 
 def _assets_for(installers: dict[str, str]) -> list[dict[str, str]]:
@@ -251,12 +265,18 @@ def test_lite_variant_uses_lite_assets(tmp_path: Path) -> None:
 
 
 def test_bundled_variant_uses_bundled_assets(tmp_path: Path) -> None:
-    """The mirror of the lite test: --variant bundled picks the -bundled-token assets."""
+    """The mirror of the lite test: --variant bundled picks the -bundled-token assets,
+    including the Linux deb/rpm payloads, never the lite packages beside them."""
 
-    all_assets = _assets_for(_LITE_INSTALLERS) + _assets_for(_BUNDLED_INSTALLERS)
+    lite_packages = {name: name for name in _LITE_PACKAGES}
+    all_assets = (
+        _assets_for(_LITE_INSTALLERS)
+        + _assets_for(lite_packages)
+        + _assets_for(_BUNDLED_INSTALLERS)
+    )
     sig_dir = tmp_path / "sigs"
     sig_dir.mkdir()
-    for name in [*_LITE_INSTALLERS.values(), *_BUNDLED_INSTALLERS.values()]:
+    for name in [*_LITE_INSTALLERS.values(), *_LITE_PACKAGES, *_BUNDLED_INSTALLERS.values()]:
         _write_sig(sig_dir, name)
 
     manifest, missing = build_manifest(
@@ -270,8 +290,8 @@ def test_bundled_variant_uses_bundled_assets(tmp_path: Path) -> None:
     assert missing == []
     assert manifest is not None
     assert set(manifest["platforms"]) == set(PLATFORM_PATTERNS["bundled"])
-    windows_url = manifest["platforms"]["windows-x86_64"]["url"]
-    assert windows_url.endswith(_BUNDLED_INSTALLERS["windows-x86_64"])
+    for platform, installer_name in _BUNDLED_INSTALLERS.items():
+        assert manifest["platforms"][platform]["url"].endswith(installer_name)
 
 
 def test_main_writes_manifest_and_reports_platforms(tmp_path: Path, capsys: Any) -> None:

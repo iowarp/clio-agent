@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Build and validate the CLIO desktop Tauri updater manifest (``latest.json``).
 
-Signed desktop auto-update (v0.9.4.1) needs one static manifest per desktop
-variant -- ``latest.json`` (bundled) and ``latest-lite.json`` (lite) -- served
-from the GitHub release's own assets, per Tauri's updater plugin schema::
+Signed desktop auto-update (v0.9.4.1) reads a static manifest served from the
+GitHub release's own assets. CLIO publishes only the bundled desktop, so the
+release serves the BUNDLED manifest under both feed names: ``latest.json``
+and ``latest-lite.json`` (the name installations up to 0.9.7.3 request). The
+``lite`` variant remains for the lite assets the release still builds. Per
+Tauri's updater plugin schema::
 
     {"version": "0.9.4+1", "notes": "...", "pub_date": "<RFC3339>",
      "platforms": {"windows-x86_64": {"signature": "...", "url": "..."}, ...}}
@@ -29,7 +32,8 @@ Only the platforms the ``clio-bundles.yml`` desktop matrix actually produces
 an UPDATE-CAPABLE artifact for, per variant, are required (see
 :data:`PLATFORM_PATTERNS`): Windows-on-ARM never bundles at all
 (``--no-bundle``, no NSIS output, either variant); the bundled variant's
-Linux legs drop AppImage (``--bundles deb,rpm``, no updater payload); the
+Linux legs drop AppImage (``--bundles deb,rpm``; those packages are its
+updater payloads); the
 bundled variant never builds ``x86_64-apple-darwin`` at all (matrix
 ``exclude``, no clio-core wheel for that host). A platform this script DOES
 require, with no matching installer asset or ``.sig``, is a hard failure
@@ -43,7 +47,7 @@ Usage (CI, real release)::
     python3 scripts/gen_tauri_update_manifest.py --tag v0.9.4.1 \\
         --variant bundled --out latest.json
     python3 scripts/gen_tauri_update_manifest.py --tag v0.9.4.1 \\
-        --variant lite --out latest-lite.json
+        --variant bundled --out latest-lite.json
 
 Usage (tests, fully offline)::
 
@@ -74,11 +78,19 @@ REPO_URL = "https://github.com/iowarp/clio-agent"
 #: kind per platform matches the updater's OWN artifact type, not the human
 #: installer: Windows -> the NSIS ``-setup.exe`` (never the ``.msi``, which
 #: Tauri's updater does not sign), macOS -> the raw ``.app.tar.gz`` (never
-#: the ``.dmg``), Linux -> the ``.AppImage`` (never ``.deb``/``.rpm``).
+#: the ``.dmg``), lite Linux -> the ``.AppImage``. Bundled Linux builds ship
+#: no AppImage, so their keys carry the updater's installer suffix
+#: (``linux-<arch>-deb`` / ``-rpm``): a ``.deb`` install updates from the
+#: ``.deb``, an ``.rpm`` install from the ``.rpm``. The Arch package is
+#: unsigned and updates by hand.
 PLATFORM_PATTERNS: dict[str, dict[str, str]] = {
     "bundled": {
         "windows-x86_64": r"_x64-setup-bundled\.exe$",
         "darwin-aarch64": r"aarch64-apple-darwin-bundled\.app\.tar\.gz$",
+        "linux-x86_64-deb": r"_amd64-bundled\.deb$",
+        "linux-aarch64-deb": r"_arm64-bundled\.deb$",
+        "linux-x86_64-rpm": r"\.x86_64-bundled\.rpm$",
+        "linux-aarch64-rpm": r"\.aarch64-bundled\.rpm$",
     },
     "lite": {
         "windows-x86_64": r"_x64-setup\.exe$",

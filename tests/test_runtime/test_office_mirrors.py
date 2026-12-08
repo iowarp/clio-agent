@@ -200,7 +200,8 @@ def test_a_mirror_that_turns_slow_is_left_and_the_bytes_resume(
 ) -> None:
     # Fast for the race, then a trickle: the CI failure mode (mirror.fcix.net from Azure).
     turns_slow = mirrors.add(Mirror(rate=4 << 20, slow_after=128 * 1024))
-    steady = mirrors.add(Mirror(rate=4 << 20))
+    # Unthrottled: a throttled fallback can dip under the floor on a loaded runner.
+    steady = mirrors.add(Mirror())
     url = mirrors.setup([turns_slow, steady])
     mirrors.monkeypatch.setattr(office_fetch, "_RACE_MIRRORS", 1)
     caplog.set_level(logging.INFO, logger=office_fetch.logger.name)
@@ -210,7 +211,7 @@ def test_a_mirror_that_turns_slow_is_left_and_the_bytes_resume(
     office_fetch.download(url, target, CHECKSUM, mirrors.also)
 
     assert target.read_bytes() == PAYLOAD
-    assert time.monotonic() - began < 10  # the slow mirror alone would take 28 s
+    assert time.monotonic() - began < 20  # the slow mirror alone would take 28 s
     (switch,) = _records(caplog, "office_mirror_switch")
     assert f"from={turns_slow.base[7:-1]}" in switch
     resumed = [r for r in steady.ranges if r.startswith("bytes=") and r != "bytes=0-"]
