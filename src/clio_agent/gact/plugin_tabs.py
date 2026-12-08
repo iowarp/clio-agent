@@ -33,6 +33,7 @@ from clio_agent.gact.a2ui import (
 from clio_agent.gact.events import Event
 from clio_agent.gact.plugin_page_startup import page_startups
 from clio_agent.gact.plugin_tab_revisions import carry_revisions, new_lifecycle
+from clio_agent.gact.runtime import egress_declared
 from clio_agent.gact.server_actions import (
     ServerActionError,
     deliver_server_action,
@@ -730,9 +731,7 @@ class PluginTabs:
         if not isinstance(message, Mapping):
             raise PluginTabError(422, "validation_error", "A2UI action message is required")
         raw_action = message.get("action")
-        surface_id = (
-            str(raw_action.get("surfaceId") or "") if isinstance(raw_action, Mapping) else ""
-        )
+        surface_id = str(raw_action.get("surfaceId") or "") if isinstance(raw_action, dict) else ""
         with self._lock:
             known = key in self._open
         if not known:
@@ -786,6 +785,7 @@ class PluginTabs:
                     "context": login_context(self._app, session_id),
                 }
             else:
+                egress_declared.approve_click(self._app, session_id, surface, action)
                 outcome = await deliver_server_action(
                     self._app,
                     session_id,

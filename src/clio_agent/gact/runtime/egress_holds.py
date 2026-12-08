@@ -17,6 +17,11 @@ A connection a plugin's page opens (a Test on the Compute page) runs in no turn.
 action the person answered, and the next action asks again; without a turn to end them they
 would otherwise hold until the server restarts.
 
+A person's own click can be the answer too. A plugin's button may declare where its action
+connects (:mod:`egress_declared`): the person picked that computer and pressed the button, so
+the connections to exactly those destinations go through without an ask for
+:data:`PICKED_HOLD_S`. Any other destination still asks.
+
 A workspace ``host_pattern`` policy is consulted before any held answer, so a policy the person
 adds always decides. Nothing here is saved: a server restart forgets every held answer.
 """
@@ -45,6 +50,11 @@ _DENIED: dict[tuple[str, str, bool], tuple[str, str, float | None]] = {}
 _ALLOWED: dict[tuple[str, str, int, bool], tuple[str, str | None, float | None]] = {}
 #: How many parent links :func:`_descends_from` follows (a guard against a cyclic record).
 _MAX_LINEAGE = 16
+#: How long a person's click holds for the destinations its button declared, in seconds: the
+#: action's connections and their retries (a relay Test waits up to 90 s for an answer).
+PICKED_HOLD_S = 120.0
+#: root session id → ``{(host, port): until}``: destinations the person's click approved.
+_PICKED: dict[str, dict[tuple[str, int], float]] = {}
 
 
 def running_turn_id(app: "FastAPI", session_id: str) -> str:
@@ -99,7 +109,10 @@ def allowed_still(
     ``session_id`` is the session the connection is attributed to now. The answer covers the
     session it was given in and the sessions that session started (a delegated or elicitation
     child doing part of the same work); it ends with its turn, not when another session asks.
+    A read connection the person just picked on a page (:func:`picked_by_person`) is covered too.
     """
+    if not write and picked_by_person(app, host, port, session_id):
+        return True
     key = (workspace_id, host, port, write)
     with _LOCK:
         held = _ALLOWED.get(key)
@@ -149,19 +162,74 @@ def hold_allow(
         _ALLOWED[(workspace_id, host, port, write)] = (session_id, turn, until)
 
 
+def root_session(app: "FastAPI", session_id: str) -> str:
+    """The first session of ``session_id``'s chain of parents (itself when it has none)."""
+    sessions = getattr(app.state, "sessions", None)
+    current = session_id
+    for _ in range(_MAX_LINEAGE):
+        try:
+            record = sessions.get(current) if sessions is not None and current else None
+        except (ClioError, OSError, RuntimeError, TimeoutError, ValueError) as exc:
+            logger.warning("egress hold lineage unreadable session=%s error=%r", current, exc)
+            return current
+        parent = str(getattr(record, "parent_session_id", "") or "") if record else ""
+        if not parent:
+            return current
+        current = parent
+    return current
+
+
+def hold_picked(app: "FastAPI", session_id: str, destinations: list[tuple[str, int]]) -> str:
+    """Hold the person's click for exactly ``destinations``; return the session it holds for.
+
+    It holds for the root of ``session_id``'s chain, since a connection's ask goes to the root
+    of the conversation that caused it (``egress_workspace.ask_session``).
+    """
+    root = root_session(app, session_id)
+    until = time.monotonic() + PICKED_HOLD_S
+    hosts = {host for host, _port in destinations}
+    with _LOCK:
+        held = _PICKED.setdefault(root, {})
+        for host, port in destinations:
+            held[(host, port)] = until
+        # The click is newer than an earlier "Deny" for the same computer: it decides now.
+        for key in [key for key in _DENIED if key[1] in hosts and not key[2]]:
+            _DENIED.pop(key, None)
+    return root
+
+
+def picked_by_person(app: "FastAPI", host: str, port: int, session_id: str) -> bool:
+    """Whether the person's click approved ``host:port`` for ``session_id``'s work."""
+    now = time.monotonic()
+    with _LOCK:
+        for root, held in list(_PICKED.items()):
+            for key, until in list(held.items()):
+                if until <= now:
+                    held.pop(key, None)
+            if not held:
+                _PICKED.pop(root, None)
+        roots = [root for root, held in _PICKED.items() if (host, port) in held]
+    return any(session_id == root or _descends_from(app, session_id, root) for root in roots)
+
+
 def clear() -> None:
     """Forget every held answer (test isolation seam)."""
     with _LOCK:
         _DENIED.clear()
         _ALLOWED.clear()
+        _PICKED.clear()
 
 
 __all__ = [
+    "PICKED_HOLD_S",
     "TURNLESS_HOLD_S",
     "allowed_still",
     "clear",
     "denied_this_turn",
     "hold_allow",
     "hold_denial",
+    "hold_picked",
+    "picked_by_person",
+    "root_session",
     "running_turn_id",
 ]
