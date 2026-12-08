@@ -169,6 +169,8 @@ class TurnRunner:
         if pump is None or pump.done():
             # ``call_soon_threadsafe`` runs this callback in the signalling thread's context.
             baseline = self._baseline.copy() if self._baseline is not None else None
+            if baseline is not None:
+                self.revision_gate.carry_parent(baseline)
             self._pumps[sid] = asyncio.create_task(self._pump(sid), context=baseline)
 
     async def run_pending(self, sid: str) -> None:

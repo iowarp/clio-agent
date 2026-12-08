@@ -39,6 +39,7 @@ from clio_agent.tools.builtin_annotations import (
 from clio_agent.tools.fs_inspection import list_directory as _list_directory
 from clio_agent.tools.fs_read import read_lines, read_text_range
 from clio_agent.tools.fs_search_rg import SearchMode, glob_files, search_files
+from clio_agent.tools.result_errors import mcp_tool_result
 
 fs_server = FastMCP("fs")
 
@@ -174,7 +175,7 @@ def write_file(
     The change is listed in the person's diff panel, where they can undo it.
     """
 
-    return fs_edit.write_file(path, content)
+    return mcp_tool_result(fs_edit.write_file(path, content))
 
 
 @fs_server.tool(annotations=_FILE_WRITE_ANNOTATIONS)
@@ -197,7 +198,7 @@ def edit_file(
     ``unified_diff`` of the change, its line counts, and the sha256 before and after.
     """
 
-    return fs_edit.edit_file(path, old_string, new_string, replace_all)
+    return mcp_tool_result(fs_edit.edit_file(path, old_string, new_string, replace_all))
 
 
 @fs_server.tool(annotations=_GIT_COMMIT_ANNOTATIONS)
@@ -236,7 +237,7 @@ def git_commit(
     diff) works with ordinary git commands.
     """
 
-    return _git_commit.git_commit(path, message, files, init, author)
+    return mcp_tool_result(_git_commit.git_commit(path, message, files, init, author))
 
 
 __all__ = ["FS_TOOL_ANNOTATIONS", "fs_server"]

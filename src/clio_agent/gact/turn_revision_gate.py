@@ -6,7 +6,7 @@ import asyncio
 import weakref
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
-from contextvars import ContextVar
+from contextvars import Context, ContextVar
 from typing import Any
 
 
@@ -39,6 +39,17 @@ class TurnRevisionGate:
     def _in_running_turn(self) -> bool:
         parent = self._parent.get()
         return parent is not None and parent() in self._readers
+
+    def carry_parent(self, context: Context) -> None:
+        """Name the current turn in ``context``, a fresh one a child turn will start in.
+
+        A turn starts from a copy of the app's context, not the signalling producer's
+        (call-scoped state must not cross); the parent turn is turn lineage, so a child it
+        wakes still finishes with it under a revision change instead of deadlocking it.
+        """
+        parent = self._parent.get()
+        if parent is not None:
+            context.run(self._parent.set, parent)
 
     async def run(self, coroutine: Coroutine[Any, Any, Any]) -> Any:
         """Run a whole turn under one revision; wait if a revision is being applied."""

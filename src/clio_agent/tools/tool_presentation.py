@@ -212,13 +212,15 @@ def standard_mcp_presentation(result: Any) -> dict[str, Any]:
         )
     if failed and not blocks:
         message = result.get("message") if isinstance(result, Mapping) else None
+        fallback = str(message or semantic_error or "The tool reported an error.")
         blocks.append(
             {
                 "id": "semantic-error",
                 "type": "text",
                 "label": "Request failed",
+                # A failed result's text twin is dropped; its structured value says why.
                 "text": _semantic_error_message(
-                    result, str(message or semantic_error or "The tool reported an error.")
+                    result, _semantic_error_message(_structured(result), fallback)
                 ),
                 "severity": "error",
             }
