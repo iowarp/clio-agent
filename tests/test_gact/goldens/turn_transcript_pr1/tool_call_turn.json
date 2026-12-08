@@ -286,7 +286,7 @@
           "agent_runtime": {
             "agent_id": "standard",
             "agent_resolution": {
-              "digest": "1394eebc6e7666c47f08550612d006e7331defca842fd0a3539f22ccc5fb738d",
+              "digest": "2ba9b7443f0bbca8981235079d3768dca63dab1af615691e6abb49968f4f982a",
               "flow": {
                 "id": "react",
                 "options": {}
