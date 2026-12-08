@@ -37,7 +37,7 @@
 #   CLIO_PREFIX        install root           (default: <agent data>\app)
 #   CLIO_BIN_DIR       launcher location      (default: ...\WindowsApps)
 #   CLIO_INSTALLER_REF pin launcher scripts   (default: the installed release's tag)
-#   CLIO_KIT_PACKAGE   local candidate wheel/base spec (default: released 2.12.7)
+#   CLIO_KIT_PACKAGE   local candidate wheel/base spec (default: released 2.14.0)
 #   CLIO_GIT_PROTOCOL  https | ssh            (default: https; source mode only)
 #   CLIO_INSTALL_PROGRESS human | json        (default: human; -Desktop only)
 #   CLIO_LONG_PATHS    ask | enable | skip    (default: ask; see -EnableLongPaths)
