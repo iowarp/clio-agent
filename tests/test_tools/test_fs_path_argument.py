@@ -180,7 +180,7 @@ async def test_showcase_failures_keep_their_reason(
     assert view["status"] == "failed"
     assert view["subject"] == "file-link"
     assert _block(view, "link")["label"] == "outside.txt"
-    assert "outside allowed roots" in _block(view, "text")["text"]
+    assert "outside the folders this conversation may read" in _block(view, "text")["text"]
     assert "not granted" not in str(view)
 
 
