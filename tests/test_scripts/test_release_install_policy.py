@@ -22,10 +22,10 @@ import yaml
 # A cold node start under a fully loaded xdist worker has taken over 10 s on CI runners.
 NODE_TIMEOUT_S = 60
 ROOT = Path(__file__).resolve().parents[2]
-EXPECTED_VERSION = "0.9.7.2"
+EXPECTED_VERSION = "0.9.7.3"
 #: The release the install docs name: the latest stable one. A beta changes the
 #: package version only; users opt into it explicitly.
-DOCUMENTED_VERSION = "0.9.7.2"
+DOCUMENTED_VERSION = "0.9.7.3"
 #: This tree's exact SDK roots (pyproject.toml), which the release workflow smokes
 #: against the wheel it builds from this tree.
 EXPECTED_DSPY = "dspy==3.4.0"

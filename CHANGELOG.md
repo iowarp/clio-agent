@@ -6,6 +6,14 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+## [0.9.7.3] - 2026-12-08
+
+No GACT-contract surface change; same pins as 0.9.7.2. 0.9.7.2 reached PyPI
+and ghcr but its desktop bundles failed the release build's brand check, which
+still looked for the removed "Gnosis Research Center" tagline, so its GitHub
+release was never published. The check now reads its marker from
+`branding/clio/brand.json`.
+
 ## [0.9.7.2] - 2026-12-08
 
 Ships iowarp/gact-tui v0.15.0, CLIO Marketplace 0.10.0 (with clio-relay 2.0.0)
