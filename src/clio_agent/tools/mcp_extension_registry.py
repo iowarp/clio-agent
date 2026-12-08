@@ -209,8 +209,13 @@ def _build_a2ui(catalogs: tuple[str, ...]) -> MCPExtensionDeclaration:
 
     ``catalogs`` are the catalog ids the server's plugin ships; a server whose plugin
     ships none gets no entry, since it has nothing CLIO could render.
+
+    ``clioSchemas`` is the clio-schemas release CLIO validates kernel components
+    with. Its schemas refuse properties they do not define, so a server built for a
+    newer release sends a newer property only to a host that names that release.
     """
 
+    import clio_schemas  # noqa: PLC0415
     from mcp.client.extension import advertise  # noqa: PLC0415
 
     from clio_agent.gact.protocol.constants import A2UI_WIRE_VERSIONS  # noqa: PLC0415
@@ -223,6 +228,7 @@ def _build_a2ui(catalogs: tuple[str, ...]) -> MCPExtensionDeclaration:
         "clientCapabilities": {
             version: {"supportedCatalogIds": list(catalogs)} for version in versions
         },
+        "clioSchemas": clio_schemas.__version__,
     }
     return MCPExtensionDeclaration(
         identifier=A2UI_EXTENSION_ID,

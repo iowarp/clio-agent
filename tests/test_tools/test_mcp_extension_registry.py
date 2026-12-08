@@ -168,6 +168,15 @@ def test_known_extensions_flags_match_native_sdk_and_clio_declarations() -> None
         assert entry.actively_declared == (entry.identifier in actively_built), entry.identifier
 
 
+def test_a2ui_ad_names_the_schemas_release_clio_validates_with() -> None:
+    """A server gates properties newer than the host's schemas on this (see _build_a2ui)."""
+    import clio_schemas
+
+    declaration = extensions_declaration(Client, object(), a2ui_catalogs=("example/catalog",))
+    (ad,) = [ext for ext in declaration.extensions if ext.identifier == A2UI_EXTENSION_ID]
+    assert ad.settings()["clioSchemas"] == clio_schemas.__version__
+
+
 def test_known_extension_lookup_finds_a_cataloged_identifier() -> None:
     entry = known_extension(OAUTH_CLIENT_CREDENTIALS_EXTENSION_ID)
     assert entry is not None
