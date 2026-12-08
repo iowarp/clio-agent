@@ -22,8 +22,7 @@ it back into clio.
 from __future__ import annotations
 
 import hashlib
-import os
-import tempfile
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -32,6 +31,7 @@ import yaml
 
 from clio_agent import conf, paths
 from clio_agent.gact.infrastructure.service_paths import this_host_counterpart
+from clio_agent.platform_paths import atomic_write_text
 from clio_agent.provenance_config import attention_capture_enabled, configured_provider_names
 
 #: No agentic provenance provider is configured, so there is no store to query.
@@ -79,6 +79,7 @@ HANDOFF_PROBLEMS: dict[str, tuple[str, str]] = {
 }
 
 _NATIVE_ALIASES = {"native", "file", "jsonl"}
+_WRITE_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -223,16 +224,18 @@ def write_provenance_handoff(
 
     handoff = build_provenance_handoff(app, workspace_root=workspace_root)
     target = handoff_path(workspace_root)
-    target.parent.mkdir(parents=True, exist_ok=True)
     text = yaml.safe_dump(handoff.document, sort_keys=False)
-    fd, tmp = tempfile.mkstemp(prefix=".handoff-", suffix=".yaml", dir=target.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        os.replace(tmp, target)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    # Every availability check and server resolution calls this, often at once.
+    # Concurrent replaces of one file, or a replace while a reader has it open,
+    # fail on Windows (WinError 5), so writers take turns, an unchanged document
+    # is not rewritten, and the replace retries a transient sharing violation.
+    with _WRITE_LOCK:
+        try:
+            current = target.read_text(encoding="utf-8")
+        except (FileNotFoundError, UnicodeDecodeError):
+            current = None
+        if current != text:
+            atomic_write_text(target, text)
     return target, handoff
 
 
