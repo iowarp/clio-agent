@@ -355,6 +355,8 @@ def test_store_upgrade_runs_while_packages_are_prepared(
     monkeypatch.setattr(
         sys, "argv", ["document_install", "--workspace", str(tmp_path / "workspace")]
     )
+    # _main sets CLIO_ALLOWED_ROOTS for its own process; restore it after the test.
+    monkeypatch.setenv("CLIO_ALLOWED_ROOTS", str(tmp_path))
     installer._main()
     summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert summary["status"] == "ready"
@@ -630,6 +632,7 @@ def _bundled_kit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, catalogue: dic
     import importlib.util
     from types import SimpleNamespace
 
+    from clio_agent.runtime import managed_launchers
     from clio_agent.tools import desktop_mcp_runtime, mcp_environment
 
     package = tmp_path / "clio_kit"
@@ -654,7 +657,10 @@ def _bundled_kit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, catalogue: dic
     monkeypatch.setattr(
         mcp_environment, "stdio_environment", lambda spec_env, **_: dict(environment)
     )
-    monkeypatch.setattr(tool_servers.shutil, "which", lambda name, path=None: f"{path}/{name}")
+    # CLIO's own uv (754587919), never one found on the servers' PATH.
+    monkeypatch.setattr(
+        managed_launchers, "managed_launcher", lambda name: f"{tmp_path / 'clio'}/{name}"
+    )
     runs: list[Any] = []
 
     def run(command: list[str], **kwargs: Any) -> Any:
@@ -678,7 +684,7 @@ def test_server_python_is_installed_with_the_builds_uv_and_environment(
     assert result["status"] == "ready"
     assert result["request"] == "3.12"
     ((command, env),) = runs
-    uv = f"{tmp_path / 'bin'}/uv"
+    uv = f"{tmp_path / 'clio'}/uv"
     assert command == [uv, "python", "install", "--no-bin", "--no-registry", "3.12"]
     assert env["UV_CACHE_DIR"] == str((tmp_path / "kit-cache").resolve() / "uv-cache")
     assert "VIRTUAL_ENV" not in env
@@ -816,6 +822,8 @@ def test_failed_package_step_waits_for_store_upgrade(
     monkeypatch.setattr(
         sys, "argv", ["document_install", "--workspace", str(tmp_path / "workspace")]
     )
+    # _main sets CLIO_ALLOWED_ROOTS for its own process; restore it after the test.
+    monkeypatch.setenv("CLIO_ALLOWED_ROOTS", str(tmp_path))
     with pytest.raises(installer.DocumentRuntimeError, match="Office"):
         installer._main()
     assert released.is_set()

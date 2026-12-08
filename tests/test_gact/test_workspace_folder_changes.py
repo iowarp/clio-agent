@@ -17,6 +17,7 @@ from clio_agent.gact.workspaces import WorkspaceStore
 from clio_agent.runtime import sandbox_roots
 from clio_agent.tools.execution import get_active_tool_workspace_root, tool_workspace_context
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
+from tests._read_rules import turn_off_read_anywhere
 from tests._workspace_rows import legacy_duplicate
 
 
@@ -109,7 +110,10 @@ def test_root_change_rejects_busy_workspace_before_creating_or_renaming(
         assert stored.root_path == str(root)
 
 
-def test_additional_folder_survives_reload_and_revocation_denies_access(tmp_path: Path) -> None:
+def test_additional_folder_survives_reload_and_revocation_denies_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_off_read_anywhere(monkeypatch, tmp_path)
     app = build_app(sessions_path=tmp_path / "sessions.json")
     client = TestClient(app)
     root = tmp_path / "workspace"

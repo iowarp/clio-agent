@@ -127,8 +127,13 @@ def test_the_plan_renders_todays_text(plan_session: Any) -> None:
     assert text == (
         f"## The plan (active, {path})\n\n"
         "If this plan is relevant to the current work and not finished, continue on it: track "
-        "its steps with write_todos, and revise it with plan_update when a finding changes "
-        "its approach.\n\n"
+        "its work stages with write_todos, revise it with plan_update when a finding changes "
+        "its approach, and close it when its work ends: done once each acceptance checklist "
+        "item is checked against its evidence, or abandoned, with what was reached and why, "
+        "when findings or the person change its course; a request that still stands then "
+        "gets a plan for the new course. When an observation changes the course, record "
+        "what changed and keep the first expectation beside it rather than rewriting it "
+        "away.\n\n"
         f"{_PLAN_TEXT}"
     )
     app.state.sessions.update(sid, metadata_patch={PERSON_EDIT_KEY: True})
@@ -218,8 +223,9 @@ _CONTRACT_TAIL = (
     "yours to answer.\n"
     "- A plan is complete when someone with none of your context could carry it out "
     "without guessing: each piece of work says what it changes or produces and where, "
-    "what it needs first, and how its result is checked. Before handing it back, read it "
-    "as that person would; every place they would have to guess is still open.\n"
+    "what it needs first, and how its result is checked, and the acceptance checklist "
+    "names the evidence that will show the whole result is met. Before handing it back, "
+    "read it as that person would; every place they would have to guess is still open.\n"
     "- If a plan already exists, judge whether it still fits this task before editing "
     "it; a new task gets a fresh plan.\n"
     "- The person reviews the saved plan file itself when you hand it back, so the plan "
@@ -232,7 +238,9 @@ _CONTRACT_TAIL = (
     "their earlier answers are already yours. Put what you need to know now in one "
     "ask_user call, as several questions if there are several. Where you can foresee "
     "the answers, give them as options with your recommended one marked, so the person "
-    "can pick it and still write their own."
+    "can pick it and still write their own. What you can propose yourself (a date, a "
+    "size, a budget, a goal) is that recommendation, not an open field. A later round "
+    "asks only what the answers newly open."
 )
 _CONTRACT_HEAD = (
     "## Plan Mode active — nothing changes until the plan is approved\n"
@@ -260,10 +268,12 @@ def test_the_plan_variants_render_todays_text() -> None:
     assert workflow == (
         _CONTRACT_HEAD
         + (
-            "- Write the plan with its objective, findings, decisions and assumptions, "
-            "and approach, and give the work as numbered stages in the order they run: "
-            "each says what it changes or produces and where, which numbered stages it "
-            "needs first, and how its own result is checked.\n"
+            "- Write the plan with its objective, what stays as it is, findings, decisions "
+            "and assumptions, and approach, and give the work as numbered stages in the "
+            "order they run: each says what it changes or produces and where, which "
+            "numbered stages it needs first, and how its own result is checked. End with "
+            "the acceptance checklist: the end results that show the whole request is met, "
+            "each with the evidence that will show it.\n"
             "- End with the risks: what can go wrong while carrying it out, what outside "
             "the plan it depends on (other people, services, ordering), and for each how "
             "you would undo or work around it.\n"
@@ -280,8 +290,9 @@ def test_the_plan_variants_render_todays_text() -> None:
         _CONTRACT_HEAD
         + (
             "- Keep the plan short: the work, a line each saying what changes and where, "
-            "how the result is checked, and any assumption you took; a small task needs "
-            "no more scaffolding than that.\n"
+            "what must stay as it is, how the finished result is checked and with what "
+            "evidence, and any assumption you took; a small task needs no more scaffolding "
+            "than that.\n"
         )
         + _CONTRACT_TAIL
     )

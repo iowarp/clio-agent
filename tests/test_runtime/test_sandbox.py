@@ -315,6 +315,7 @@ def test_wrap_confined_active_fence_redirects_child_cache_env(
         cwd: Path | str | None = None,
         version: str = "",
         windows_sandbox: str = "",
+        read_spec: Any = None,
     ) -> tuple[str, list[str]]:
         composed.append((roots, binary, cwd))
         return cmd, list(args)

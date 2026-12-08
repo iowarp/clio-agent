@@ -464,6 +464,11 @@ def test_without_a_bundle_a_missing_clio_kit_is_still_typed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _bundle(monkeypatch, None)
+    # CLIO's own environment ships clio-kit; here that copy is missing too (a shipped
+    # launcher is never looked up on PATH, and PATH is empty).
+    monkeypatch.setattr(
+        "clio_agent.runtime.managed_launchers.managed_launcher", lambda _command: None
+    )
     spec = MCPServerSpec(
         name="geo", transport="stdio", command="clio-kit", args=("mcp-server", "geo")
     )

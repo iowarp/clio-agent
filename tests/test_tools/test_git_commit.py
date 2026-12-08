@@ -20,6 +20,7 @@ from clio_agent.tools.catalog import TOOL_CATALOG
 from clio_agent.tools.execution import tool_workspace_context
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
 from clio_agent.tools.git_commit import git_commit
+from clio_agent.tools.result_errors import declared_failure
 from clio_agent.tools.tool_presentation import present_mcp_result, starting_presentation
 
 ADA = "Ada Lovelace <ada@example.org>"
@@ -65,7 +66,9 @@ def folder(tmp_path: Path, home: Path) -> Path:
 
 
 def _structured(row: dict) -> dict:
-    return {"structuredContent": row, "content": [{"type": "text", "text": str(row)}]}
+    """The result as the MCP boundary records it: a declared ToolFailure carries isError."""
+    recorded = {"structuredContent": row, "content": [{"type": "text", "text": str(row)}]}
+    return {**recorded, "isError": True} if declared_failure(row) else recorded
 
 
 def test_init_creates_the_repository_and_commits_everything(folder: Path) -> None:

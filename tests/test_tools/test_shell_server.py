@@ -343,7 +343,9 @@ async def test_shell_bash_passes_requested_cwd_to_fence(
     assert data["exit_code"] == 0 and data["stdout"].strip() == "requested-directory"
     assert len(observed) == 1
     assert observed[0]["cwd"] == directory.resolve()
-    assert directory.resolve() in observed[0]["write_roots"]
+    # Writable through a root that contains it; a folder inside a root is not listed as
+    # its own root (Codex would rewrite its access list).
+    assert any(directory.resolve().is_relative_to(root) for root in observed[0]["write_roots"])
 
 
 def test_tool_session_context_resolves_the_real_session_workspace_root(
@@ -479,32 +481,52 @@ def test_resolve_cwd_falls_back_to_process_cwd_with_a_typed_reason_when_unbound(
 
 
 @pytest.mark.asyncio
-async def test_shell_bash_rejects_cwd_outside_allowed_roots(
+async def test_shell_bash_rejects_a_cwd_a_read_rule_blocks(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The shell working directory must obey the file policy."""
+    """The shell starts wherever the read rules let it read; a blocked cwd is refused typed.
 
-    allowed = tmp_path / "allowed"
-    outside = tmp_path / "outside"
-    allowed.mkdir()
-    outside.mkdir()
-    # allowed_roots lives in the config FILE (file > env); write the NARROWER root
-    # there, overwriting the fixture's ``tmp_path`` list so ``outside`` is rejected
-    # (a bare setenv would be shadowed by the fixture file — #985 residual).
+    Outside the permitted folders is not refused here (writes stay fenced to them); a
+    Block read rule is, as by the file tools, before the command runs.
+    """
+
+    from clio_agent.runtime import read_rules
     from tests._config_layer import set_config
 
+    allowed = tmp_path / "allowed"
+    blocked = tmp_path / "blocked"
+    allowed.mkdir()
+    blocked.mkdir()
     set_config("tools.file_policy.allowed_roots", [str(allowed)])
+    rules = tmp_path / "read-rules-permission-policies.json"
+    rules.write_text(
+        json.dumps(
+            {
+                "policies": [
+                    {
+                        "kind": read_rules.KIND_FS_READ,
+                        "path_pattern": str(blocked),
+                        "action": "deny",
+                        "metadata": {"reason": "test block"},
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(read_rules.POLICIES_ENV, str(rules))
 
     async with Client(shell_server) as client:
         result = await client.call_tool(
             "bash",
-            {"command": "echo should-not-run", "cwd": str(outside)},
+            {"command": "echo should-not-run", "cwd": str(blocked)},
         )
 
     data = _parse_result(result)
     assert data["error"]["type"] == "file_policy"
-    assert data["error"]["code"] == "outside_allowed_roots"
+    assert data["error"]["code"] == read_rules.REASON_READ_BLOCKED
+    assert "should-not-run" not in json.dumps(data)
 
 
 def test_translate_windows_paths_for_bash() -> None:

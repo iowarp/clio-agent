@@ -210,8 +210,9 @@ def test_producer_roots_receive_shared_loadable_guidance(
     tool = build_load_skill_tool(agent, runtime)
     assert "Surface acceptance alone" in tool.func(skill_id="create-dashboard")
     design = tool.func(skill_id="create-dashboard", file="references/report-design.md")
-    assert "Compose related evidence in one initial space" in design
-    assert "inspect the resulting image, reason, and refine" in tool.func(skill_id=SKILL_ID)
+    # Marketplace pin 2c2a442 (8f15d6dc1) rewrote the visuals guidance prose.
+    assert "Related evidence reads best in one initial space" in design
+    assert "and the resulting image each inform the next change" in tool.func(skill_id=SKILL_ID)
 
 
 def test_root_without_producer_tools_keeps_explicit_skills(tmp_path: Path) -> None:

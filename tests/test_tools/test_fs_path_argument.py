@@ -28,6 +28,7 @@ from clio_agent.tools.result_errors import structured_tool_result_error
 from clio_agent.tools.servers.fs_server import fs_server
 from clio_agent.tools.tool_presentation import present_mcp_result, starting_presentation
 from tests._config_layer import set_config
+from tests._read_rules import turn_off_read_anywhere
 
 FS_TOOLS = ("list_directory", "search_text", "glob", "read_file", "write_file", "edit_file")
 LONG_NAME = "station-quality-summary-with-a-deliberately-long-unbroken-name.md"
@@ -153,7 +154,9 @@ async def test_showcase_writes_and_edits_show_a_truthful_diff(root: Path) -> Non
     assert target.read_text(encoding="utf-8") == "Alpha\nB\n"
 
 
-async def test_showcase_failures_keep_their_reason(root: Path) -> None:
+async def test_showcase_failures_keep_their_reason(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     target = root / "dupes.txt"
     target.write_text("x\nx\n", encoding="utf-8")
     observed, view = await _call(
@@ -170,6 +173,8 @@ async def test_showcase_failures_keep_their_reason(root: Path) -> None:
 
     outside = root.parent / "outside.txt"
     outside.write_text("not granted", encoding="utf-8")
+    # Reading anywhere is on by default; the refusal is what a person who turned it off sees.
+    turn_off_read_anywhere(monkeypatch, root)
     observed, view = await _call("read_file", {"path": str(outside)})
     assert observed["isError"] is True
     assert view["status"] == "failed"
@@ -191,9 +196,13 @@ def test_showcase_running_row_names_the_declared_file(root: Path) -> None:
         assert "payload" not in str(view)
 
 
-def test_consumers_read_path_from_the_file_tools(root: Path) -> None:
+def test_consumers_read_path_from_the_file_tools(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = str(root.parent / "elsewhere" / "data.csv")
     assert _permission_path_from_args({"path": path}) == path
+    assert requested_folders("fs_read_file", {"path": path}) == [], "reading anywhere asks none"
+    turn_off_read_anywhere(monkeypatch, root)
     assert requested_folders("fs_read_file", {"path": path}) == [str(root.parent / "elsewhere")]
     for name in ("fs_read_file", "fs_write_file", "fs_edit_file"):
         assert _TOOL_INPUT_FIELDS[name] == ("path",)

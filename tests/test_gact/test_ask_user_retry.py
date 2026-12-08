@@ -429,8 +429,8 @@ def test_cancel_last_pending_question_returns_session_to_idle(
     )
 
     assert question["options"] == [
-        {"label": "Yes", "value": "yes", "description": ""},
-        {"label": "No", "value": "no", "description": ""},
+        {"label": "Yes", "value": "yes", "description": "", "recommended": False},
+        {"label": "No", "value": "no", "description": "", "recommended": False},
     ]
 
     resp = client.post(f"/v1/sessions/{sid}/questions/{question['id']}/cancel")

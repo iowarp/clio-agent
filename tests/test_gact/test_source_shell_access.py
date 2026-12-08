@@ -110,9 +110,10 @@ def test_credentials_stay_private_even_when_declared(
     private.mkdir(parents=True)
     secret = private / "credentials.json"
     secret.write_text("test-only", encoding="utf-8")
-    with pytest.raises(FilePolicyError, match="private"):
-        requested_folders("shell_bash", {"access_paths": [str(snapshot), str(secret)]})
-    with pytest.raises(FilePolicyError, match="private"):
+    # A blocked read is never offered as a folder to approve (8056a2142): the tool and
+    # the fence refuse it, typed, so no grant can open it.
+    assert requested_folders("shell_bash", {"access_paths": [str(snapshot), str(secret)]}) == []
+    with pytest.raises(FilePolicyError, match="stored_secrets"):
         _resolve_cwd(str(private))
 
 

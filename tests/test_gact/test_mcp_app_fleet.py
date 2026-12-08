@@ -68,11 +68,16 @@ def test_a_collected_fleet_counts_as_stopped() -> None:
     assert mcp_app_fleet.server_stopped(record) is True
 
 
-def test_admission_stamps_the_workspace_fleet_that_serves_the_session(tmp_path: Any) -> None:
+def test_admission_stamps_the_workspace_fleet_that_serves_the_session(
+    tmp_path: Any, monkeypatch: Any
+) -> None:
     fleet = _Fleet()
     root = str(tmp_path)
+    from clio_agent.gact import connector_values
     from clio_agent.tools.workspace_root import canonical_workspace_root
 
+    # The session carries no connector values and no own server set: the plain fleet.
+    monkeypatch.setattr(connector_values, "session_fleet_variant", lambda app, sid, root: "")
     agent = SimpleNamespace(
         _workspace_state=lambda: (threading.Lock(), {canonical_workspace_root(root): fleet}, {})
     )

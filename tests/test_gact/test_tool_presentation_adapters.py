@@ -708,13 +708,14 @@ def test_web_search_lists_results_with_the_answering_source_and_notes() -> None:
         "web_search",
         {"query": "research"},
         {
+            "isError": True,
             "structuredContent": {
                 "ok": False,
                 "error": {
                     "code": "search_all_sources_unavailable",
                     "message": "Every source rests.",
                 },
-            }
+            },
         },
     )
     assert "Every source rests" in json.dumps(failed)
@@ -722,6 +723,7 @@ def test_web_search_lists_results_with_the_answering_source_and_notes() -> None:
         "web_search",
         {"query": "research"},
         {
+            "isError": True,
             "structuredContent": {
                 "ok": False,
                 "error": {
@@ -732,7 +734,7 @@ def test_web_search_lists_results_with_the_answering_source_and_notes() -> None:
                 },
                 "retry_after_s": 30,
                 "next_source": "exa",
-            }
+            },
         },
     )
     down_blocks = {block["id"]: block for block in down["blocks"]}
@@ -1069,7 +1071,8 @@ def test_standard_mcp_media_is_declared_once_and_served_by_reference() -> None:
     block = view["blocks"][0]
     assert block["type"] == "media"
     assert block["media_type"] == "image/png"
-    assert block["content_index"] == 0 and "text" not in block
+    # The view names the content block; its base64 is not copied in (text stays empty).
+    assert block["content_index"] == 0 and not block.get("text")
     projected = project_presentation(view, "s", "call", message_id="m")
     assert projected is not None
     media = projected["blocks"][0]

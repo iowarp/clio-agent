@@ -132,7 +132,7 @@ async def test_the_app_example_shows_the_programs_data_and_asks_it_for_more(
             uri = tools["show_fleet"].meta["ui"]["resourceUri"]
             assert tools["float_profile"].meta["ui"]["visibility"] == ["app"]
             (page,) = await client.read_resource(uri)
-            assert page.mimeType == "text/html;profile=mcp-app"
+            assert page.mime_type == "text/html;profile=mcp-app"
             assert "tools/call" in page.text and "float_profile" in page.text
             fleet = await client.call_tool("show_fleet", {"region": "labrador"})
             assert fleet.structured_content == {"floats": floats}

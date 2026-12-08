@@ -90,7 +90,7 @@ def test_an_active_plan_is_working_state_outside_plan_mode(app_session: Any) -> 
     app.state.sessions.update(sid, mode="edit", metadata_patch={PLAN_STATUS_KEY: "approved"})
     text = plan_injection(app, sid, _session(app, sid))
     assert text.startswith("## The plan (approved, ")
-    assert "continue on it, and update it with plan_update" in text and "bisect" in text
+    assert "continue on it: track its work stages" in text and "bisect" in text
     update_plan(app, sid, status="abandoned")
     assert plan_injection(app, sid, _session(app, sid)) == ""
 

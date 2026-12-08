@@ -114,7 +114,7 @@ def test_connected_source_lifecycle_and_protected_paths(
             policy.validate_write(str(upstream / "a.txt"))
         private = tmp_path / "agent" / "config" / "storage-auth"
         (private / "credentials.json").write_text("private")
-        with pytest.raises(FilePolicyError, match="private"):
+        with pytest.raises(FilePolicyError, match="stored_secrets"):
             policy.validate_read(str(private / "credentials.json"))
         profile = synthesize_codex_profile([tmp_path, upstream / "nested", private / "nested"])
         assert profile["filesystem"][str(upstream)] == "read"

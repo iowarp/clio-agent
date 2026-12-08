@@ -18,7 +18,10 @@ def test_shipped_vector_copies_preserve_master_and_full_color_profile() -> None:
     profile = json.loads((REPO_ROOT / BRAND / "brand.json").read_text())
     assert profile["logoImage"] == profile["faviconSvg"] == "mark.svg"
     assert profile["wordmarkImage"] == "wordmark.svg"
-    assert not profile.get("iconSvg"), "A monochrome mask overrides the approved color mark"
+    # The pocket header glyph is the currentColor owl (982e4223b); the logo and
+    # favicon above stay the approved color mark.
+    assert profile["iconSvg"] == "ui-icons/clio-owl-currentColor.svg"
+    assert (REPO_ROOT / BRAND / profile["iconSvg"]).is_file()
 
 
 def test_native_icon_exports_decode_at_required_sizes(tmp_path: Path) -> None:

@@ -681,7 +681,8 @@ def test_allow_session_resolution_adds_policy_and_audits_future_calls(
                 "tool_name_pattern": "shell.exec",
                 "action": "allow",
                 "created_from_permission_id": pending["id"],
-                "path_pattern": "/tmp/old",
+                # A lasting allow covers the file's folder and below (62f460276).
+                "path_pattern": "/tmp/*",
                 "priority": 0,
             }
         ]

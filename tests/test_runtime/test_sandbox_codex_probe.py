@@ -150,19 +150,25 @@ def test_linux_probe_claims_isolation_only_when_the_witness_proves_it(
 def test_linux_probe_runs_the_witness_with_the_proxy_profile(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The probe composes the same Linux layer real spawns use: Codex's managed proxy on."""
+    """The probe composes the same Linux layer real spawns use: Codex's managed proxy on.
+
+    The layer is read while the probe's child runs: the probe releases it when that exits."""
     seen: list[list[str]] = []
+    layers: list[str] = []
 
     def run(argv: list[str], **kwargs: Any) -> probe.ProbeRun:
         seen.append(argv)
+        layer = tmp_path / f"{argv[argv.index('-p') + 1]}.config.toml"
+        layers.append(layer.read_text(encoding="utf-8"))
         return _fake_fence(("started", "net-isolated"))(argv, **kwargs)
 
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     monkeypatch.setattr(probe, "run_probe", run)
     probe.probe_codex_linux_fence("codex")
     argv = seen[0]
-    layer = (tmp_path / f"{argv[argv.index('-p') + 1]}.config.toml").read_text(encoding="utf-8")
+    layer = layers[0]
     assert "network_proxy = true" in layer and "allow_local_binding = false" in layer
+    assert not (tmp_path / f"{argv[argv.index('-p') + 1]}.config.toml").exists()
     child = argv[argv.index("--") + 1 :]
     assert child[:3] == [sys.executable, "-I", "-c"]
     assert child[3] == probe._LINUX_NET_WITNESS and child[4].isdigit()

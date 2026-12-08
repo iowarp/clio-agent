@@ -7,7 +7,7 @@ from typing import Any
 
 from dspy.lm15 import ContextLengthError, Message, TextPart, ToolCallPart, ToolResultPart
 
-from clio_agent.gact import compaction_overflow
+from clio_agent.gact import compaction_overflow, compaction_trigger
 from clio_agent.gact.compaction_policy import keep_policy, overflow_keep_policy
 from clio_agent.gact.compaction_stages import fold_to_fit
 from clio_agent.gact.turn_unfinished import unfinished_turn_error
@@ -26,8 +26,13 @@ def test_a_refused_summary_is_folded_in_parts_and_nothing_is_cut(monkeypatch: An
     )
     accepted: list[str] = []
 
+    def _text(part: Any) -> str:
+        if isinstance(part, ToolResultPart):  # the result's text counts toward the request
+            return "".join(_text(inner) for inner in part.content)
+        return part.text if isinstance(part, TextPart) else ""
+
     def send(request: tuple[Message, ...]) -> str:
-        text = "".join(p.text for m in request for p in m.parts if isinstance(p, TextPart))
+        text = "".join(_text(p) for m in request for p in m.parts)
         if len(text) > 6_000:
             raise ContextLengthError("prompt too long")
         accepted.append(text)
@@ -74,7 +79,7 @@ def test_without_a_context_store_it_reports_and_does_not_compact(
     def audit(stage: str, /, **fields: Any) -> None:
         reported.append((stage, fields))
 
-    monkeypatch.setattr(compaction_overflow, "stream_audit", audit)
+    monkeypatch.setattr(compaction_trigger, "stream_audit", audit)  # its stage reporter
     monkeypatch.setattr(
         "clio_agent.gact.agents.clio_react_record.arc_scope", lambda: (None, "sess_x", "main")
     )

@@ -30,7 +30,7 @@ import clio_agent.gact.compaction as compaction
 from clio_agent.arc.memory import ARCMemory
 from clio_agent.gact.app import build_app
 from clio_agent.gact.protocol.v3.message import part_to_v3_block
-from tests._compaction_summary import keep_open_request_only
+from tests._compaction_summary import keep_open_request_only, summary_window_unknown
 from tests._scripted_engine import Reply, ScriptedEngine, calls
 from tests.test_gact.test_compaction_visible import (
     SCOPE,
@@ -53,6 +53,13 @@ def _fixed_result_room(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests._result_room import pin_result_room
 
     pin_result_room(monkeypatch, 100_000)
+
+
+@pytest.fixture(autouse=True)
+def _summary_sized_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scripted window is the threshold's denominator, not what the scripted model
+    holds: the summary request is sized as on a window it does not know."""
+    summary_window_unknown(monkeypatch)
 
 
 @pytest.fixture

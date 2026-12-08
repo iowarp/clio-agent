@@ -139,7 +139,7 @@ def test_plan_exit_waits_for_an_unanswered_ask_user(
             json={"answer": "the hall"},
         )
         assert reply.status_code == 200, reply.text
-        assert "handed back to the user" in _call_plan_exit(app, sess.id, summary="ship it")
+        assert "handed back for approval" in _call_plan_exit(app, sess.id, summary="ship it")
 
 
 def test_plan_exit_success_records_pending_request(
@@ -151,7 +151,7 @@ def test_plan_exit_success_records_pending_request(
     out = _call_plan_exit(
         app, sess.id, summary="ship it", recommendedMode="auto-edits", riskNotes="none"
     )
-    assert "handed back to the user" in out
+    assert "handed back for approval" in out
     pending = app.state.sessions.get(sess.id).metadata.get("pending_plan_exit")
     assert pending["summary"] == "ship it"
     assert pending["recommended_mode"] == "auto-edits"

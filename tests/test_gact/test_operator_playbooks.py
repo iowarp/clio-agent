@@ -240,12 +240,11 @@ def test_playbook_wins_over_variant_structure_hint(tmp_path: Path) -> None:
     app, sess = _plan_session(tmp_path, variant=PLAN_VARIANT_WORKFLOW)
     record_playbook(app, sess.id, parse_playbook(_PLAYBOOK_JSON))
     out = plan_mode_reminder(app, sess.id, app.state.sessions.get(sess.id))
-    # Playbook present; the workflow's generic "numbered implementation workflow" structure hint
-    # is replaced by the skeleton.
+    # Playbook present; the workflow's numbered-stages structure hint is replaced by the skeleton.
     assert "1. Triage" in out
-    assert "numbered implementation workflow" not in out
-    # The workflow variant's extra section still composes.
-    assert "Risks & Dependencies" in out
+    assert "numbered stages in the order they run" not in out
+    # The workflow variant's extra risks section still composes.
+    assert "End with the risks" in out
 
 
 # --------------------------------------------------------------------------- #

@@ -12,6 +12,7 @@ from clio_agent.tools import fs_inspection
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
 from clio_agent.tools.tool_presentation import present_mcp_result
 from tests._config_layer import set_config
+from tests._read_rules import turn_off_read_anywhere
 
 
 @pytest.fixture
@@ -49,7 +50,10 @@ def test_listing_reports_entry_types_and_bound(approved: Path) -> None:
     assert any("incomplete" in block.get("text", "") for block in view["blocks"])
 
 
-def test_listing_denies_outside_and_traversal(approved: Path) -> None:
+def test_listing_denies_outside_and_traversal(
+    approved: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_off_read_anywhere(monkeypatch, approved.parent)
     outside = approved.parent / "private"
     outside.mkdir()
     (outside / "secret.txt").write_text("secret", encoding="utf-8")

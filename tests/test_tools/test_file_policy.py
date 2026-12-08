@@ -3,7 +3,8 @@
 from clio_agent import conf
 from clio_agent.tools import file_policy
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
-from tests._config_layer import set_config
+from tests._config_layer import delete_config, set_config
+from tests._read_rules import turn_off_read_anywhere
 
 
 def test_validate_read_allows_file_under_allowed_root(tmp_path):
@@ -78,7 +79,8 @@ def test_coerce_path_falls_back_to_process_cwd_with_a_typed_reason_when_unbound(
     assert any("reason=no_active_workspace_root" in fmt for _tag, fmt, *_rest in events), events
 
 
-def test_validate_read_rejects_outside_allowed_roots(tmp_path):
+def test_validate_read_rejects_outside_allowed_roots(tmp_path, monkeypatch):
+    turn_off_read_anywhere(monkeypatch, tmp_path)
     allowed = tmp_path / "allowed"
     allowed.mkdir()
     outside = tmp_path / "outside.h5"
@@ -220,6 +222,8 @@ def test_a_bound_workspace_replaces_the_server_cwd_in_the_default_roots(tmp_path
     launch_dir.mkdir()
     monkeypatch.chdir(launch_dir)
     monkeypatch.delenv("CLIO_ALLOWED_ROOTS", raising=False)
+    # The suite's config file names tmp_path; the default roots apply only without it.
+    delete_config("tools.file_policy.allowed_roots")
 
     with tool_workspace_context(str(workspace_root)):
         roots = FileAccessPolicy.from_env().allowed_roots

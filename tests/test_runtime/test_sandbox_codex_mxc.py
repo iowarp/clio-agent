@@ -358,7 +358,10 @@ def test_only_current_mxc_receipt_activates_accountless_gate_and_explicit_policy
     config = tomllib.loads((isolated_mxc / f"{layer}.config.toml").read_text())
     assert config["windows"]["sandbox"] == "mxc"
     assert config["features"]["network_proxy"] is True
-    assert config["permissions"]["clio"]["network"]["domains"] == {"*": "allow"}
+    domains = config["permissions"]["clio"]["network"]["domains"]
+    assert domains["*"] == "allow"
+    # Codex's own proxy refuses the LAN inside MXC (deny wins over the ``*`` allow).
+    assert domains["10.*.*.*"] == domains["::ffff:192.168.*.*"] == "deny"
     profile = sandbox_codex.synthesize_codex_profile([workspace], platform="win32", mxc=True)
     legacy = sandbox_codex.write_codex_layer(
         "clio", profile, elevated=True, codex_home=isolated_mxc

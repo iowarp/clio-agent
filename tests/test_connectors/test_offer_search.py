@@ -83,9 +83,11 @@ def test_a_plugins_server_instructions_are_searched_and_quoted() -> None:
     # A name hit still ranks first; the instructions widen what is found, not the order.
     assert [r["name"] for r in offer_search.matching(rows, ["fluids"])] == ["Fluids", "Remote"]
     found = offer_search.search_result(rows, [], set(), 20, search="fluids lab")
-    assert [m["name"] for m in found["matches"]] == ["Remote"]
-    assert found["matches"][0]["mentions"] == "Compute sites configured: lab (ssh, slurm)."
-    assert "instructions" not in found["matches"][0]
+    # "fluids lab" also names Fluids as a whole word, so it is found by its name, first.
+    assert [m["name"] for m in found["matches"]] == ["Fluids", "Remote"]
+    assert "mentions" not in found["matches"][0]
+    assert found["matches"][1]["mentions"] == "Compute sites configured: lab (ssh, slurm)."
+    assert "instructions" not in found["matches"][1]
     # A match on the row's own words quotes nothing.
     own = offer_search.search_result(rows, [], set(), 20, search="remote")
     assert "mentions" not in own["matches"][0]
@@ -352,7 +354,13 @@ def test_a_plugin_found_here_hands_over_its_skill(monkeypatch: pytest.MonkeyPatc
     from clio_agent.plugins import recorded_instructions
 
     joined = SimpleNamespace(
-        plugins=[{"id": "compute", "description": "Run jobs on remote sites.", "provenance": {}}],
+        plugins=[
+            {
+                "id": "compute",
+                "description": "Run jobs on remote sites and clusters.",
+                "provenance": {},
+            }
+        ],
         mcp_servers={"runner": {"plugin": "compute"}},
     )
     monkeypatch.setattr(resolution, "session_resolution", lambda _app, _sid: joined)
@@ -363,11 +371,11 @@ def test_a_plugin_found_here_hands_over_its_skill(monkeypatch: pytest.MonkeyPatc
         return SimpleNamespace(id=sid, title=title, description=description)
 
     two = [
-        skill("use-compute", "Use compute", "Reach a cluster and run work there."),
+        skill("use-compute", "Use compute", "Reach a remote cluster and run work there."),
         skill("tune-jobs", "Tune jobs", "Pick wall time."),
     ]
     monkeypatch.setattr(skill_commands, "plugin_skills", lambda *_a: two)
-    here = plugin_offer._here_matching(None, "s", "remote sites cluster")
+    here = plugin_offer._here_matching(None, "s", "remote cluster")
     assert here[0]["skill"] == "use-compute"
     assert [row["id"] for row in here[0]["skills"]] == ["use-compute", "tune-jobs"]
     # Two skills and none named by the search: both are named, none is chosen.

@@ -257,6 +257,9 @@ def short_temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     temp = tmp_path / "t"
     temp.mkdir()
     monkeypatch.setattr(session_scratch.tempfile, "gettempdir", lambda: str(temp))
+    if os.name != "nt":
+        # A test that plays Windows here has no Windows ACL to read (ctypes.WinDLL).
+        monkeypatch.setattr(session_scratch, "_dacl_protected", lambda _folder: False)
     return temp
 
 
@@ -532,7 +535,8 @@ def test_a_session_shell_uses_the_short_uv_cache(
         environment = shell_environment(workspace)
     short = Path(environment["UV_CACHE_DIR"])
     assert short.parent == short_temp
-    assert (short / "owner.txt").read_text(encoding="utf-8").strip().endswith("uv-cache")
+    # Every workspace's shells share one uv cache (f66690458): its stand-in names it.
+    assert (short / "owner.txt").read_text(encoding="utf-8").strip().endswith("uv-shared")
 
 
 def test_a_kernel_starts_with_its_own_session_environment(

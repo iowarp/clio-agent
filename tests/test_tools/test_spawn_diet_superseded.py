@@ -19,7 +19,7 @@ from fastmcp.client.transports import StdioTransport
 from clio_agent.tools import spawn_diet, spawn_diet_transport
 from clio_agent.tools.mcp_config import MCPServerSpec, transport_for
 from clio_agent.tools.mcp_environment_repair import interpreter_path
-from tests.test_tools.test_spawn_diet import _fake_env, _store_plan
+from tests.test_tools.test_spawn_diet import _fake_env, _ship_launcher, _store_plan
 
 SPEC = MCPServerSpec(
     name="pandas", transport="stdio", command="clio-kit", args=("mcp-server", "pandas")
@@ -46,7 +46,7 @@ def _dieted_transport(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[
         interpreter.write_text("stub")
     launcher = tmp_path / "clio-kit.exe"
     launcher.write_text("launcher")
-    monkeypatch.setattr("shutil.which", lambda cmd: str(launcher))
+    _ship_launcher(monkeypatch, launcher)
     _store_plan(str(launcher), [str(shim), str(entry)])
     transport = transport_for(SPEC, cwd=str(tmp_path))
     assert isinstance(transport, spawn_diet_transport.DietStdioTransport)

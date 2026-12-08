@@ -1298,10 +1298,8 @@ def test_plan_mode_deny_carries_mode_message_and_target(tmp_path, monkeypatch):
     assert out.accepted is False
     assert out.reason == RejectionReason.POLICY_DENIED.value
     detail = str(getattr(out, "detail", "") or getattr(out, "message", "") or out.to_wire())
-    # The mode-aware message (names Plan Mode + the writable plan file) reached the model.
-    assert (
-        "plan" in detail.lower() and "read-only" in detail.lower() or "plan file" in detail.lower()
-    )
+    # The mode-aware message (names Plan Mode and how the plan is written) reached the model.
+    assert "plan mode" in detail.lower() and "plan_update writes the plan" in detail
     # The judged target is named, so a wrong `name` is self-evident to the model.
     assert str((tmp_path / "my-plan.md").resolve()) in detail
 

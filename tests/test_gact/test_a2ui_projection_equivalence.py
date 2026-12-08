@@ -411,4 +411,6 @@ def test_resident_eviction_matches_a_fresh_fold(tmp_path: Path) -> None:
         a2ui_module.project_a2ui_parts = real
         a2ui_store_module.project_a2ui_parts = real
 
-    assert sid in resident._resident, "the read above must have rehydrated the ledger"
+    # The reads above are served from the persisted per-session surface index
+    # (a2ui_surface_index), so reading surfaces does not force the ledger resident again.
+    assert sid not in resident._resident, "a surface read must not rehydrate the ledger"

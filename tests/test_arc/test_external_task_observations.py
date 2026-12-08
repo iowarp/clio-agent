@@ -527,7 +527,7 @@ async def test_a_server_that_disowns_its_task_ends_it_cancelled_with_its_answer(
         assert SERVER_DISOWNED_TASK in saved.progress.message
         assert error.message in saved.progress.message  # the server's own answer
         assert saved.result is not None
-        recorded = history.read_content(saved.result)
+        recorded = await history.io.run(history.read_content, saved.result)
         assert isinstance(recorded, dict) and error.message in str(recorded["error"])
         assert "external-reconnect:" + submission.handle not in recovery.pending
         assert host.calls == {}

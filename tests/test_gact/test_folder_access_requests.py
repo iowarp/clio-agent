@@ -27,6 +27,7 @@ from clio_agent.runtime.workspace_folders import folder_locations
 from clio_agent.tools.execution import tool_workspace_context
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
 from clio_agent.tools.servers.fs_server import fs_server
+from tests._read_rules import turn_off_read_anywhere
 
 
 @pytest.fixture(autouse=True)
@@ -71,6 +72,7 @@ def pending(app: Any, future: Any) -> dict[str, Any]:
 def test_real_read_waits_for_human_then_runs_or_returns_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
 ) -> None:
+    turn_off_read_anywhere(monkeypatch, tmp_path)
     app, client, root, external, wid, sid = setup_workspace(tmp_path, monkeypatch)
     source = external / "notes.txt"
     source.write_text("private research", encoding="utf-8")
@@ -122,6 +124,7 @@ def test_real_read_waits_for_human_then_runs_or_returns_refusal(
 def test_additional_folder_browses_previews_and_revokes_without_deleting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    turn_off_read_anywhere(monkeypatch, tmp_path)
     app, client, root, external, wid, _sid = setup_workspace(tmp_path, monkeypatch)
     source = external / "notes.txt"
     source.write_text("source material", encoding="utf-8")
@@ -174,6 +177,7 @@ def test_normalized_permission_response_rechecks_policy_and_only_user_can_grant(
 ) -> None:
     from clio_agent.gact.permission_gate import resolve_permission
 
+    turn_off_read_anywhere(monkeypatch, tmp_path)
     app, client, root, external, wid, sid = setup_workspace(tmp_path, monkeypatch)
     client.__enter__()
     request.addfinalizer(lambda: client.__exit__(None, None, None))
@@ -403,6 +407,7 @@ def test_a_servers_declared_local_paths_need_folder_access(
     """A read-only MCP tool's local path meets folder access like fs_read_file's."""
     from clio_agent.tools import tool_path_contract as tool_paths
 
+    turn_off_read_anywhere(monkeypatch, tmp_path)
     root, outside = tmp_path / "workspace", tmp_path / "elsewhere"
     root.mkdir()
     outside.mkdir()
@@ -436,6 +441,7 @@ def test_a_path_the_call_puts_on_a_remote_machine_needs_no_folder(
     ``pvserver``; with one, the path is on that server's machine and asks for no folder."""
     from clio_agent.tools import tool_path_contract as tool_paths
 
+    turn_off_read_anywhere(monkeypatch, tmp_path)
     root = tmp_path / "workspace"
     root.mkdir()
     monkeypatch.setenv("CLIO_ALLOWED_ROOTS", str(root))

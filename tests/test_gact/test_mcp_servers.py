@@ -427,6 +427,7 @@ def test_stdio_install_retains_environment_and_redacts_response(
             "args": ["serve"],
             "env": expected_env,
             "always_load": False,
+            "name": "Web search",  # its own fence identity
         }
     ]
     assert stored_spec["env"] == expected_env

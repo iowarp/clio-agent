@@ -13,7 +13,17 @@ from fastmcp import Client
 
 from clio_agent import conf
 from clio_agent.tools.servers.shell_server import shell_server
-from tests.test_tools.test_shell_server import _shell_env, _spawn_tree_command, _wait_for_pid
+from tests.test_tools.test_shell_server import _shell_env, _spawn_tree_command
+
+
+async def _wait_for_pid_on_loop(pid_file: Path, timeout_s: float = 20.0) -> int:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_s
+    while loop.time() < deadline:
+        if pid_file.exists() and pid_file.read_text().strip():
+            return int(pid_file.read_text())
+        await asyncio.sleep(0.1)
+    raise AssertionError("grandchild never recorded its pid")
 
 
 @pytest.mark.asyncio
@@ -46,7 +56,9 @@ async def test_cancel_retires_real_descendant_with_default_executor_occupied(
                 )
             )
             try:
-                pid = await asyncio.to_thread(_wait_for_pid, tmp_path / "child.pid")
+                # Polled on the loop: the one default-executor worker is the shell's own
+                # setup thread (909d405a1), so a to_thread wait here would starve it.
+                pid = await _wait_for_pid_on_loop(tmp_path / "child.pid")
                 birth = psutil.Process(pid).create_time()
                 pending_io = asyncio.create_task(asyncio.to_thread(block))
                 await asyncio.wait_for(entered.wait(), 5)

@@ -207,7 +207,10 @@ def test_a_turn_starts_no_warmup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     with TestClient(app) as c:
         sid = c.post("/v1/sessions", json={"title": "x"}).json()["id"]
         complete_turn(c, sid, "hi")
-    assert starts == [(sid, "session_created")]
+    # complete_turn polls GET /messages, and each newest-page read opens the
+    # conversation (its own trigger); the turn itself adds none.
+    assert starts[0] == (sid, "session_created")
+    assert {trigger for _, trigger in starts[1:]} <= {"conversation_opened"}
 
 
 class _LeasingAgent:

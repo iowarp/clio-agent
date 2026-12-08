@@ -17,6 +17,15 @@ def _uv_cache_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(session_scratch, "short_uv_cache", lambda cache: cache)
 
 
+@pytest.fixture(autouse=True)
+def _no_fence_ssh_overlay(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave out the fence's SSH routing, which depends on the host's fence and ``ssh``
+    (``test_fence_ssh`` covers it): these tests are about the workspace's own tools."""
+    from clio_agent.runtime import fence_ssh
+
+    monkeypatch.setattr(fence_ssh, "fence_ssh_environment", lambda environment: {})
+
+
 def _without_clio_tools(environment: dict[str, str]) -> dict[str, str]:
     """The environment less CLIO's own interpreter and uv (tested on their own)."""
     return {k: v for k, v in environment.items() if k not in execution.CLIO_TOOL_VARIABLES}

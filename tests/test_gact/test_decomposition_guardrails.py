@@ -301,7 +301,14 @@ from clio_agent.gact.app import build_app
 # (publishing the private marketplace to GitHub, routes/extensions.py).
 # 507 -> 509: tool bodies and media by reference (routes/messages.py, gact/tool_bodies.py):
 # GET /v1/sessions/{sid}/tools and GET /v1/sessions/{sid}/tools/{call_id}/media/{block_id}.
-EXPECTED_ROUTE_METHOD_PAIRS = 509
+# 509 -> 517: routes merged from the relay/compute branches without a recount: GET
+# /v1/relays/quit and POST /v1/relays/shutdown (74611e291, routes/relays.py); GET and DELETE
+# /v1/sessions/{sid}/mcp-apps/pending/{pid} (3231c9935, gact/view_pending.py); POST
+# .../mcp/{namespace}/resources/read and PUT .../resources/watch (a0ef466a1,
+# routes/server_resources.py); DELETE /v1/connectors/{connector_id}/outside-sandbox
+# (4573ffdd9, routes/connectors.py); POST /v1/plugins/marketplaces/default/retry
+# (50bf9bdda, routes/plugins.py).
+EXPECTED_ROUTE_METHOD_PAIRS = 517
 
 # app.py is build_app + lifecycle + re-export shims only. The ceiling is
 # the current size (~2892 lines) plus ~300 lines of headroom so ordinary

@@ -58,7 +58,7 @@ def test_a_saved_key_survives_a_restart_of_the_app_factory(tmp_path: Path) -> No
 
     # Never an in-memory-only copy: nothing went into the environment.
     assert "OPENROUTER_API_KEY" not in os.environ
-    store_file = paths.user_config_dir() / "provider_api_keys.json"
+    store_file = paths.secret_store_dir() / "provider_api_keys.json"
     assert store_file.is_file()
     if os.name != "nt":  # POSIX mode bits; Windows relies on the profile ACL
         assert stat.S_IMODE(store_file.stat().st_mode) == 0o600

@@ -40,6 +40,8 @@ def test_shipped_entries_load_without_diagnostics() -> None:
         ("address", False, True),
         ("via", False, True),
         ("prepare", False, True),
+        ("pvserver", False, True),
+        ("version", False, True),
     ]
     quantum = catalog.entries["ibm-quantum"]
     assert quantum.plugin == "ibm-quantum" and quantum.logo == "ibm-quantum.svg"

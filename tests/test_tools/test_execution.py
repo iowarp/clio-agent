@@ -136,38 +136,43 @@ class PlotLikeClient(FakeClient):
 
 
 class StructuredErrorClient(FakeClient):
-    """Fake client that returns a structured tool error payload."""
+    """Fake client whose tool reports a structured failure (MCP ``isError``), its
+    structured value repeated as JSON text the way a conforming server sends it."""
 
     async def call_tool(self, name: str, args: dict[str, Any], *, progress_handler: Any = None):
         self.started_call = True
+        payload = {
+            "error": {
+                "type": "file_policy",
+                "code": "parent_not_found",
+                "message": "Output directory does not exist",
+            },
+            "tool": name,
+            "args": args,
+        }
         return SimpleNamespace(
-            data={
-                "error": {
-                    "type": "file_policy",
-                    "code": "parent_not_found",
-                    "message": "Output directory does not exist",
-                },
-                "tool": name,
-                "args": args,
-            }
+            is_error=True,
+            content=[TextContent(type="text", text=json.dumps(payload))],
+            structured_content=payload,
+            data=payload,
         )
 
 
 class OversizedStructuredErrorClient(FakeClient):
-    """Return an error whose raw truth falls outside the bounded model preview."""
+    """Return a failure (MCP ``isError``) whose text does not fit the model preview."""
 
     async def call_tool(self, name: str, args: dict[str, Any], *, progress_handler: Any = None):
         self.started_call = True
+        payload = {
+            "code": "catalog_unavailable",
+            "message": "Catalog lookup failed",
+            "head": "h" * 15_000,
+            "tail": "t" * 15_000,
+        }
         return SimpleNamespace(
-            data={
-                "head": "h" * 15_000,
-                "error": {
-                    "type": "remote_failure",
-                    "code": "catalog_unavailable",
-                    "message": "Catalog lookup failed",
-                },
-                "tail": "t" * 15_000,
-            }
+            is_error=True,
+            content=[TextContent(type="text", text=json.dumps(payload))],
+            data=payload,
         )
 
 
@@ -696,7 +701,8 @@ def test_sync_mcp_tool_executor_reports_structured_tool_error_result():
     assert observed[-1][3] is not None
     assert "parent_not_found" in observed[-1][3]
     # #964: the observer receives the preserved structured projection, not the
-    # flattened model text — the full structuredContent payload is retained.
+    # flattened model text — the full structuredContent payload is retained (its JSON
+    # text twin dropped) with the transport's failure flag.
     assert {key: value for key, value in observed[-1][4].items() if key != "presentation"} == {
         "content": [],
         "structuredContent": {
@@ -708,10 +714,11 @@ def test_sync_mcp_tool_executor_reports_structured_tool_error_result():
             "tool": "ndp_plot_csv_timeseries",
             "args": {"output_path": "/missing/plot.png"},
         },
+        "isError": True,
     }
-    # #1333 (de0b7dd7): a structured error now surfaces as FAILED telemetry, never
-    # hidden -- one semantic-error text block carrying the error's own type/message
-    # (never a silently empty presentation for a real failure).
+    # #1333 (de0b7dd7): a failed call surfaces as FAILED telemetry, never hidden -- one
+    # semantic-error text block carrying the error's own message, read from the
+    # structured value (never a silently empty presentation for a real failure).
     presentation = observed[-1][4]["presentation"]
     assert presentation["status"] == "failed"
     assert presentation["summary"] == ""
@@ -720,8 +727,7 @@ def test_sync_mcp_tool_executor_reports_structured_tool_error_result():
     assert block["id"] == "semantic-error"
     assert block["type"] == "text"
     assert block["severity"] == "error"
-    assert "parent_not_found" in block["text"]
-    assert "Output directory does not exist" in block["text"]
+    assert block["text"] == "Output directory does not exist"
 
 
 def test_oversized_structured_failure_uses_raw_result_for_error_truth(
@@ -877,7 +883,9 @@ class NotFoundClient(FakeClient):
 
     async def call_tool(self, name: str, args: dict[str, Any], *, progress_handler: Any = None):
         self.seen = dict(args)
-        return SimpleNamespace(data={"error": {"code": "not_found", "message": "no such file"}})
+        return SimpleNamespace(
+            is_error=True, data={"error": {"code": "not_found", "message": "no such file"}}
+        )
 
 
 class RaisingNotFoundClient(FakeClient):

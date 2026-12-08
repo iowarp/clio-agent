@@ -152,7 +152,8 @@ class TestOutsideToolsFollowTheMode:
             other = _session(client, "ask")
             fresh = _call(app, other, tool, name)
             _answer(client, app, fresh, "deny")
-            assert "was not run" in fresh["refused"]
+            # A person's decline reaches the agent as the action the card named (26527ebb6).
+            assert fresh["refused"] == 'The person declined "Move card"'
 
     def test_this_workspace_carries_across_sessions(self, tmp_path: Path) -> None:
         from fastapi.testclient import TestClient
@@ -307,7 +308,7 @@ class TestTheBrowserFollowsTheMode:
             sid = _session(client, "ask")
             pending = _call(app, sid, BUILDERS["browser_act"](), "browser_act")
             _answer(client, app, pending, "deny")
-            assert "was not run" in pending["refused"]
+            assert pending["refused"] == 'The person declined "Act on page"'
 
 
 @pytest.mark.usefixtures("host_agent_executor")
@@ -333,4 +334,4 @@ class TestALinkedSaveFollowsTheMode:
             assert not [r for r in app.state.permissions.values() if r["status"] == "pending"]
             asked = _call(app, _session(client, "ask"), tool, name)
             _answer(client, app, asked, "deny")
-            assert "was not run" in asked["refused"]
+            assert asked["refused"] == 'The person declined "Save linked file"'

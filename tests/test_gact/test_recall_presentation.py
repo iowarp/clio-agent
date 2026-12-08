@@ -28,9 +28,9 @@ def test_a_query_recall_names_the_query_and_shows_each_step() -> None:
     assert blocks["step-1"]["text"] == "Colours: teal, amber"
     assert blocks["step-1"]["detail"] == "step_b"
     assert blocks["step-1"]["label"] == (
-        "Tool result, compacted · recorded 2023-11-14 22:13:20Z, 1 h 2 min ago"
+        "Tool result, compacted (recorded 2023-11-14 22:13:20Z, 1 h 2 min ago)"
     )
-    assert blocks["step-0"]["label"] == "Tool call, compacted · time not recorded"
+    assert blocks["step-0"]["label"] == "Tool call, compacted (time not recorded)"
     assert blocks["notes"]["text"].startswith("Now 2023-11-14 23:15:20Z.")
     assert "left out" in blocks["notes"]["text"] and "step_c" in blocks["notes"]["text"]
     # The raw step markers are never shown as text.

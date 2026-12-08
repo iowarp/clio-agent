@@ -46,6 +46,8 @@ def test_web_mcp_endpoint_is_a_durable_user_configuration() -> None:
             "--remote-url",
             "http://search.example:8089",
         ],
+        # The remote deployment takes the web plugin's server name (a9c82e49c).
+        "replaces_plugin_server": True,
     }
 
 

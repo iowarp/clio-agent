@@ -6,15 +6,16 @@ sessions_path so tests don't share state.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
+from dspy.lm15 import BillingError, RateLimitError
 from fastapi.testclient import TestClient
 
 from clio_agent.arc.schema import Conversation as ARCConversation
+from clio_agent.gact import compaction_retry
 from clio_agent.gact.a2ui_catalogs.builtin import workspace_catalog_id
 from clio_agent.gact.app import build_app
 from clio_agent.gact.types import Message, Part, Tokens
@@ -162,11 +163,14 @@ class CompactArc:
 
 
 class RetryCompactAgent:
-    """Fake compact agent that succeeds only when the endpoint uses retry wrapping."""
+    """Fake compact agent whose provider rate-limits the first summary request.
+
+    Compaction sends a summary request again after a transient provider failure
+    (``compaction_retry.until_sent``), so the second request answers.
+    """
 
     def __init__(self) -> None:
         self.chat_calls = 0
-        self.retry_labels: list[str] = []
         self.arc = CompactArc()
 
     @property
@@ -176,31 +180,19 @@ class RetryCompactAgent:
     def checkpoint(self, question: str) -> str:
         self.chat_calls += 1
         if self.chat_calls == 1:
-            raise RuntimeError("Tokens/minute limit exceeded")
+            raise RateLimitError("Tokens/minute limit exceeded")
         assert "important experiment details" in question
         assert "## Findings and evidence" in question
         assert "Do not fill gaps with plausible details" in question
         return "Recovered compact summary."
 
-    def _call_with_transient_provider_retries(
-        self,
-        label: str,
-        call: Callable[[], Any],
-    ) -> Any:
-        self.retry_labels.append(label)
-        try:
-            return call()
-        except RuntimeError as exc:
-            if "tokens/minute" not in str(exc).lower():
-                raise
-            return call()
-
     def forward(self, question: str, session_id: str) -> Any:  # pragma: no cover
         raise AssertionError("compact tests should not call forward()")
 
 
-class ExhaustedCompactAgent(RetryCompactAgent):
-    """Fake compact agent whose retry wrapper exhausts and re-raises."""
+class RefusedCompactAgent(RetryCompactAgent):
+    """Fake compact agent whose provider fails every request for a reason no resend
+    gets past (billing), so compaction surfaces it at once."""
 
     @property
     def _main_lm(self) -> Any:
@@ -208,7 +200,7 @@ class ExhaustedCompactAgent(RetryCompactAgent):
 
     def checkpoint(self, question: str) -> str:
         self.chat_calls += 1
-        raise RuntimeError("Tokens/minute limit exceeded")
+        raise BillingError("Monthly token quota exhausted")
 
 
 class CapturingCompactAgent(RetryCompactAgent):
@@ -227,16 +219,18 @@ class CapturingCompactAgent(RetryCompactAgent):
         self.prompts.append(question)
         return "captured exact identifiers"
 
-    def _call_with_transient_provider_retries(
-        self,
-        label: str,
-        call: Callable[[], Any],
-    ) -> Any:
-        self.retry_labels.append(label)
-        return call()
+
+@pytest.fixture(autouse=True)
+def retry_waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The waits before each resend of a summary request, recorded instead of slept."""
+    waits: list[float] = []
+    monkeypatch.setattr(compaction_retry, "_wait", waits.append)
+    return waits
 
 
-def test_compact_retries_transient_provider_errors(tmp_path: Path) -> None:
+def test_compact_retries_transient_provider_errors(
+    tmp_path: Path, retry_waits: list[float]
+) -> None:
     """Compaction APPENDS its record row (the summarization injection) -- the seed row
     is retained, and the fake agent's own ``.arc`` is never touched; the fold runs
     through ``app.state.arc``, replacing the seeded segment with the summary."""
@@ -254,7 +248,7 @@ def test_compact_retries_transient_provider_errors(tmp_path: Path) -> None:
         [done] = body["compactions"]
         assert done["summary"].startswith("Recovered compact summary.")
         assert done["compaction_id"].startswith("cmp_")
-        assert agent.retry_labels == ["compact_summary"]
+        assert len(retry_waits) == 1  # one resend, after one wait
         assert agent.chat_calls == 2
         assert agent.arc.conversation is None
         ledger = c.app.state.messages[sid]
@@ -339,8 +333,12 @@ def test_compact_retains_the_a2ui_surface_and_every_row(tmp_path: Path) -> None:
         assert not any(m.metadata.get("synthetic") == "a2ui_preservation" for m in messages)
 
 
-def test_compact_surfaces_exhausted_transient_provider_errors(tmp_path: Path) -> None:
-    agent = ExhaustedCompactAgent()
+def test_compact_surfaces_provider_errors_no_resend_gets_past(
+    tmp_path: Path, retry_waits: list[float]
+) -> None:
+    """A transient failure is sent again until it answers (no attempt cap, the person
+    stops it); any other provider error surfaces at once, typed."""
+    agent = RefusedCompactAgent()
     with TestClient(build_app(sessions_path=tmp_path / "sessions.json", agent=agent)) as c:
         sid = c.post("/v1/sessions", json={"title": "compact me"}).json()["id"]
         _seed_text_message(c, sid, "important experiment details and next steps")
@@ -352,8 +350,8 @@ def test_compact_surfaces_exhausted_transient_provider_errors(tmp_path: Path) ->
         assert body["error"]["error"] == "upstream_error"
         assert body["error"]["recoverable"] is True
         assert "compact summarisation failed" in body["error"]["message"]
-        assert "Tokens/minute limit exceeded" in body["error"]["message"]
-        assert agent.retry_labels == ["compact_summary"]
+        assert "Monthly token quota exhausted" in body["error"]["message"]
+        assert (agent.chat_calls, retry_waits) == (1, [])
 
 
 def test_memory_events_unknown_session_and_event_404(tmp_path: Path) -> None:
@@ -412,7 +410,6 @@ def test_compact_prompt_preserves_late_scientific_identifiers(tmp_path: Path) ->
         assert "/plasma/electron_temperature" in done["summary"]
         assert "anomaly_score" in done["summary"]
         assert "operator_note" in done["summary"]
-        assert agent.retry_labels == ["compact_summary"]
         assert len(agent.prompts) == 1
         prompt = agent.prompts[0]
         assert "## Findings and evidence" in prompt

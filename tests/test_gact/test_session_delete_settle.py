@@ -141,7 +141,10 @@ def test_a_lost_external_task_ends_interrupted(
     app, waited = _app(tasks)
     _with_external(app, tasks)
     finished: list[str] = []
-    monkeypatch.setattr(settle, "finish_terminal", lambda owner, handle: finished.append(handle))
+    monkeypatch.setattr(
+        "clio_agent.gact.external_task_inputs.finish_terminal",
+        lambda owner, handle: finished.append(handle),
+    )
     assert asyncio.run(settle.settle_held_assignments(app, "sess_1")) == ["task_a", "task_serve"]
     ended = tasks["task_serve"]
     assert ended.status == "interrupted" and ended.settlement == "unknown"

@@ -133,7 +133,12 @@ def test_create_inspect_variation_and_compose_saved_connection(client: TestClien
     )
     assert saved.status_code == 201, saved.text
     declarations = server_set_declarations(agent_server_set(client.app, "user/test-ha"))
-    assert declarations["my-ha"]["ha"]["headers"]["Secret"] == "test-credential-not-for-export"
+    # The saved connection keeps a reference; the secret store fills it when the server starts.
+    headers = declarations["my-ha"]["ha"]["headers"]
+    assert headers["Secret"] == "${secret.headers.Secret}"
+    from clio_agent.tools.mcp_secrets import fill
+
+    assert fill("home", headers)["Secret"] == "test-credential-not-for-export"
     inspect_composed = client.get("/v1/plugins/inspect", params={"ref": "private-local/my-ha"})
     assert "test-credential-not-for-export" not in inspect_composed.text
     remove_user_mcp_server("home")

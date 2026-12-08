@@ -40,8 +40,8 @@ from clio_agent.tools.execution import tool_workspace_context
 pytestmark = pytest.mark.usefixtures("host_agent_executor")
 
 # Sentinels distinguishing the full contract from the sparse one-liner.
-_FULL_ONLY = "Ending the turn:"
-_SPARSE_ONLY = "Keep the plan current with plan_update"
+_FULL_ONLY = "Asking and handing back:"
+_SPARSE_ONLY = "keep the plan current with plan_update"
 _USER_TEXT = "investigate the failing test"
 
 
@@ -86,7 +86,7 @@ def test_first_plan_turn_gets_full_reminder(tmp_path: Path) -> None:
     assert PLAN_MODE_REMINDER_MARKER in out
     assert _FULL_ONLY in out
     assert str(_session_plans(app, sess)) in out
-    assert "call plan_exit" in out
+    assert "plan_exit hands the saved plan back for approval" in out
     # The block is the reminder alone; the user's text is never glued onto it.
     assert _USER_TEXT not in out
 
@@ -99,7 +99,7 @@ def test_second_plan_turn_is_sparse_within_window(tmp_path: Path) -> None:
     assert _SPARSE_ONLY in out
     assert _FULL_ONLY not in out
     assert str(_session_plans(app, sess)) in out
-    assert "with plan_exit" in out
+    assert "call plan_exit" in out
 
 
 def test_post_compaction_turn_reinjects_full(tmp_path: Path) -> None:
@@ -148,10 +148,10 @@ def test_suppression_state_lives_on_session_metadata(tmp_path: Path) -> None:
 # P1.3 #1065 — plan-file lifecycle (path + existence + create/edit guidance)   #
 # --------------------------------------------------------------------------- #
 
-_LEDGER_HEADERS = "Keep what you know apart from what you still must find out"
+_LEDGER_HEADERS = "An unknown is working state"
 _STRUCTURE_HINT = "Fit the plan to the task"
 _STALENESS = "judge whether it still fits this task"
-_SHOW_THE_PLAN = "Show the plan to the person in your reply"
+_SHOW_THE_PLAN = "The person reviews the saved plan file itself"
 _CREATE_ONLY = "No plan file exists yet"
 _EDIT_ONLY = "already exists at"
 

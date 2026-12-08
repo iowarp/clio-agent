@@ -69,6 +69,7 @@ from clio_agent.gact.app import (
     _merge_tool_call_rows,
     build_app,
 )
+from clio_agent.tools.result_errors import ToolFailure
 
 
 class _FakePred:
@@ -890,25 +891,28 @@ def test_live_tool_observer_marks_native_semantic_error_failed(tmp_path: Path) -
     observer = _make_tool_observer(app)
 
     observer("raise_alert_card", {"title": "Notice"}, "started", None)
+    # A native tool declares its failure with ToolFailure (f5b42c3f4); an error key in a
+    # plain result is the tool's report, not a verdict.
     observer(
         "raise_alert_card",
         {"title": "Notice"},
         "completed",
         None,
-        {
-            "error": "alert_card_no_parent",
-            "message": "This session has no parent session.",
-        },
+        ToolFailure(
+            {
+                "error": "alert_card_no_parent",
+                "message": "This session has no parent session.",
+            }
+        ),
     )
 
     completed = [
         event for event in _settled_history(app, sid) if event.type == "tool.call.completed"
     ]
     assert completed[-1].payload["ok"] is False
-    # The typed code keeps its own message beside it (f3b0d888a), not a bare code.
-    assert completed[-1].payload["error"] == (
-        "alert_card_no_parent: This session has no parent session."
-    )
+    # The failure keeps the typed code and its own message, not a bare code.
+    assert "alert_card_no_parent" in completed[-1].payload["error"]
+    assert "This session has no parent session." in completed[-1].payload["error"]
     assert completed[-1].payload["presentation"]["status"] == "failed"
     assert completed[-1].payload["presentation"]["summary"] == ""
     assert completed[-1].payload["presentation"]["blocks"][-1]["text"] == (

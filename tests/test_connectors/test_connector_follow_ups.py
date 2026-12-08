@@ -154,7 +154,8 @@ def test_join_running_turn_joins_with_the_conversation_spec(
 
     executor = SimpleNamespace(to_dspy_tools=lambda: [], tools_revision=0)
     program = SimpleNamespace(_clio_tool_refresh=AppToolRefresher(None))
-    monkeypatch.setattr(clio_react, "active_loop", lambda: SimpleNamespace(agent=program))
+    loop = SimpleNamespace(agent=program, _listed_tools=dict)
+    monkeypatch.setattr(clio_react, "active_loop", lambda: loop)
     monkeypatch.setattr(service, "saved_connection", lambda cid: {"command": "x"})
     monkeypatch.setattr(
         "clio_agent.gact.agents.builders._active_base_agent_tool_executor", lambda _a: executor
@@ -174,7 +175,9 @@ def test_join_running_turn_joins_with_the_conversation_spec(
 
     monkeypatch.setattr(connector_rebind, "conversation_spec", spec)
     monkeypatch.setattr(connector_rebind, "join_namespace", join)
-    app = SimpleNamespace(state=SimpleNamespace(agent=None))
+    from tests.test_connectors.conftest import FakeSessions
+
+    app = SimpleNamespace(state=SimpleNamespace(agent=None, sessions=FakeSessions()))
     assert offer.join_running_turn(app, "fixture-plain") == (["fixture-plain_ping"], "")
     assert asked == [("sess_a", "fixture-plain")]
 

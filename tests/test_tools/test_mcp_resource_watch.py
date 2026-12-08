@@ -82,7 +82,7 @@ def _scripted(monkeypatch: pytest.MonkeyPatch, scripts: list[Any]) -> list[list[
 
 def _connect() -> Any:
     async def connect() -> Any:
-        return SimpleNamespace(session=object())
+        return SimpleNamespace(session=object(), is_connected=lambda: True)
 
     return connect
 
@@ -264,7 +264,7 @@ class _Namespaces(AsyncNamespacePreparationMixin):
         self.connected: list[Any] = []
 
     async def _connect_namespace(self, namespace: str, proxy: Any) -> Any:
-        client = SimpleNamespace(server=proxy)
+        client = SimpleNamespace(server=proxy, is_connected=lambda: True)
         self.connected.append(proxy)
         self._namespace_clients[namespace] = client
         self._namespace_direct_routes[namespace] = True

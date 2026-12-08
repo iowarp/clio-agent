@@ -148,7 +148,9 @@ def test_custom_cache_dir_means_nothing_vendored(monkeypatch: pytest.MonkeyPatch
     assert tv.repair_vendored_rank_files(force=True) == []
 
 
-def test_installed_litellm_vendored_files_are_valid_after_repair(no_network: list[str]) -> None:
+def test_installed_litellm_vendored_files_are_valid_after_repair(
+    monkeypatch: pytest.MonkeyPatch, no_network: list[str]
+) -> None:
     """The real bundle: every vendored encoding is hash-valid and loads with no download."""
 
     directory = tv.litellm_vendored_dir()
@@ -160,6 +162,8 @@ def test_installed_litellm_vendored_files_are_valid_after_repair(no_network: lis
         assert hashlib.sha256(path.read_bytes()).hexdigest() == pin, url
     import tiktoken
 
+    # litellm 1.110 no longer sets this when imported; name the bundle as it used to.
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(directory))
     enc = tiktoken.get_encoding("cl100k_base")
     assert enc.encode("hello world")
     assert no_network == []

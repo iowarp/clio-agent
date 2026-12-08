@@ -495,8 +495,8 @@ def test_interactive_analysis_skill_is_when_why_guidance_with_no_prop_lore() -> 
     assert 'load_skill("a2ui-catalog-<slug>")' in body
     assert 'file="catalog.json#/components/<ExactComponentId>")' in body
     assert "generated images and SVG figures" in body
-    assert "Give a new figure a distinct surface ID" in body
-    assert "Show each figure once in A2UI" in body
+    assert "A new figure on a distinct surface ID" in body
+    assert "A figure shown once in A2UI" in body
     # #1533 S4 adversarial review item 7: the retired clio.time-series.v1
     # component is never named as a distinct view choice -- both time-series
     # and multi-entity bullets point at the one real chart component.

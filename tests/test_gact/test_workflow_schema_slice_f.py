@@ -78,6 +78,19 @@ def test_resolver_returns_typed_schema_for_earthscope_session_without_fallback(
         ignore=shutil.ignore_patterns(".git", ".venv", "node_modules", "__pycache__"),
     )
     monkeypatch.setenv("CLIO_DEFAULT_MARKETPLACE", str(snapshot))
+    # The marketplace's pinned git plugins are network sources; a unit test does not
+    # fetch them (each becomes its plugin_source_unavailable diagnostic instead).
+    from clio_agent.plugins import store as plugin_store
+    from clio_agent.plugins.sources import SourceError
+
+    local_fetch = plugin_store.fetch
+
+    def offline_fetch(source: str, **kwargs: Any) -> Any:
+        if kwargs.get("declared"):
+            raise SourceError(f"{source}: unit tests do not fetch network plugin sources")
+        return local_fetch(source, **kwargs)
+
+    monkeypatch.setattr(plugin_store, "fetch", offline_fetch)
     app: Any = SimpleNamespace(
         state=SimpleNamespace(
             plugin_service=PluginService(), sessions=SessionStore(path=tmp_path / "sessions.json")

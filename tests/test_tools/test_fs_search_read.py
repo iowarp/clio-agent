@@ -17,6 +17,7 @@ from clio_agent.tools.gateway import build_gateway
 from clio_agent.tools.mcp_result_text import result_to_text
 from clio_agent.tools.tool_presentation import present_mcp_result
 from tests._config_layer import set_config
+from tests._read_rules import turn_off_read_anywhere
 
 
 @pytest.fixture
@@ -232,7 +233,10 @@ def test_glob_finds_paths_across_folders_newest_first(approved: Path) -> None:
     assert view["action"] == "Find files" and view["summary"] == "2 files match **/*.py"
 
 
-def test_search_and_glob_stay_inside_the_allowed_roots(approved: Path) -> None:
+def test_search_and_glob_stay_inside_the_allowed_roots(
+    approved: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    turn_off_read_anywhere(monkeypatch, approved.parent)
     outside = approved.parent / "private"
     outside.mkdir()
     (outside / "secret.txt").write_text("needle", encoding="utf-8")
@@ -318,5 +322,5 @@ def test_stopping_the_turn_ends_a_running_search(
         cancellation_checker(lambda: time.monotonic() > stop_at),
         pytest.raises(ToolError, match="fs_search_cancelled"),
     ):
-        fs_search_rg._run(["-c", "import time; time.sleep(30)"], tmp_path)
+        fs_search_rg._run(["-c", "import time; time.sleep(30)"], tmp_path, tmp_path)
     assert time.monotonic() - started < 15

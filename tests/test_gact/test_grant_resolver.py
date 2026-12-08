@@ -1478,9 +1478,15 @@ def test_validate_rejects_invalid_explicit_kind() -> None:
     assert any(e["field"] == "kind" for e in garbage_kind)
 
     # A missing kind is legitimate (synthesized from row shape); every valid kind is preserved.
+    # A read rule's subject is a path, so its row carries the path_pattern it requires.
+    def _row(kind: str) -> dict[str, str]:
+        row = {"kind": kind, "scope": "session", "action": "deny"}
+        if kind == "fs_read":
+            row["path_pattern"] = "/secrets/*"
+        return row
+
     clean, ok_errors = _validate_permission_policies(
-        [{"scope": "session", "action": "deny"}]
-        + [{"kind": k, "scope": "session", "action": "deny"} for k in sorted(_VALID_KINDS)]
+        [{"scope": "session", "action": "deny"}] + [_row(k) for k in sorted(_VALID_KINDS)]
     )
     assert ok_errors == []
     assert "kind" not in clean[0]

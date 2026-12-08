@@ -76,6 +76,11 @@ def _spawn_with_popen(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, popen: An
         lambda _core: str(tmp_path / "clio_run.exe"),
     )
     monkeypatch.setattr("clio_agent.arc.storage.subprocess.Popen", popen)
+    # With ``sys.platform`` faked to win32 the preflight sizes the Windows socket path
+    # (``<host temp>\clio_<USERNAME>``), and on a POSIX runner the host temp is the long
+    # pytest runtime folder. The preflight has its own tests (test_clio_core_ipc_path,
+    # test_clio_core_durable_config); these tests are about the Popen call.
+    monkeypatch.setattr("clio_agent.arc.storage.require_spawnable", lambda *_a: None)
     # The log pump is spawned through the same Popen; these tests count daemon spawns only.
     monkeypatch.setattr("clio_agent.arc.runtime_log.start_log_pump", lambda *_a: None)
 

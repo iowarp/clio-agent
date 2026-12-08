@@ -523,6 +523,7 @@ def test_a_plan_mode_kernel_writes_only_scratch_and_temp(monkeypatch: Any, tmp_p
     other mode is replaced rather than reused.
     SABOTAGE: start every kernel with ``effective_write_roots`` (ignore ``read_only``), or
     drop the ``read_only`` comparison in ``kernel_for``, and this fails."""
+    from clio_agent import conf
     from clio_agent.gact.code_mode import kernels
     from clio_agent.runtime import sandbox, sandbox_roots, session_scratch
 
@@ -530,6 +531,11 @@ def test_a_plan_mode_kernel_writes_only_scratch_and_temp(monkeypatch: Any, tmp_p
     monkeypatch.setattr(session_scratch, "active_scratch_dir", lambda: scratch)
     monkeypatch.setattr(session_scratch, "system_temp_roots", lambda: (tmp_path / "tmp",))
     assert sandbox_roots.read_only_write_roots() == (scratch, tmp_path / "tmp")
+    # The process cwd is an allowed root when none is configured; tmp_path can sit inside it
+    # (CI keeps test state in the checkout), which would cover the workspace as a sub-folder.
+    allowed = str(tmp_path / "allowed")
+    monkeypatch.setenv("CLIO_ALLOWED_ROOTS", allowed)
+    monkeypatch.setitem(conf.store().data["tools"]["file_policy"], "allowed_roots", [allowed])
 
     seen: list[tuple[Path, ...]] = []
 

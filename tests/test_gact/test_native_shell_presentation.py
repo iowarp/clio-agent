@@ -117,8 +117,10 @@ def test_shell_presentation_reads_the_reply_inside_a_task_envelope() -> None:
 
 def test_recorded_failure_shows_output_and_exit_code_not_status_failed() -> None:
     result = observed(FAILED)
-    error = structured_tool_result_error(result)
-    assert error == "status=failed"  # the envelope's verdict, which the view must not echo
+    # The envelope's ``status: failed`` is the tool's report, not a transport verdict
+    # (f5b42c3f4); the settled task still reaches the view as the failure it records.
+    assert structured_tool_result_error(result) is None
+    error = "status=failed"  # the envelope's verdict, which the view must not echo
     _result, view = completed_presentation(
         "shell_bash", {"command": COMMAND}, result, result["structuredContent"], "", error=error
     )
@@ -155,8 +157,11 @@ def test_a_settled_reply_with_its_own_error_still_says_so() -> None:
     result = observed(FAILED)
     reply = result["structuredContent"]["result"]["result"]
     reply["structuredContent"] = {"error": {"code": "bad", "message": "Readable reason"}}
+    # The reply's own failure is its transport's isError, not its words (f5b42c3f4).
+    reply["isError"] = True
+    assert structured_tool_result_error(reply) is not None
     _result, view = completed_presentation(
-        "shell_bash", {}, result, None, "", error=structured_tool_result_error(result)
+        "shell_bash", {}, result, None, "", error="status=failed"
     )
     assert view["blocks"][-1]["id"] == "execution-error"
 

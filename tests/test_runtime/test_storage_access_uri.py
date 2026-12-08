@@ -40,7 +40,7 @@ def test_windows_namespace_aliases_do_not_bypass_source_protection(
     storage_access.check_storage_access(source)
     with pytest.raises(PermissionError, match="read-only"):
         storage_access.check_storage_access(source, write=True)
-    with pytest.raises(PermissionError, match="private"):
+    with pytest.raises(PermissionError, match="excluded from tools"):
         storage_access.check_storage_access(
             cast(Path, ResolvedAlias(r"D:\config\storage-auth\credentials.json"))
         )
@@ -131,7 +131,7 @@ def test_vault_is_read_only_and_private_folders_are_denied(
         vault / ".git" / "config",
         vault / "Private" / "note.md",
     ):
-        with pytest.raises(PermissionError, match="private"):
+        with pytest.raises(PermissionError, match="excluded from tools"):
             storage_access.check_storage_access(path)
 
 

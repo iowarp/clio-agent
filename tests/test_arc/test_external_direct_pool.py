@@ -590,6 +590,7 @@ def _host(**fields: Any) -> Any:
         "calls": {},
         "rpcs": set(),
         "holders": 0,
+        "relaunches": 0,
     }
     return SimpleNamespace(**(base | fields))
 

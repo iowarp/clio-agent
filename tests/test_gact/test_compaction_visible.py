@@ -69,6 +69,7 @@ from tests._compaction_summary import (
     keep_open_request_only,
     request_text,
     summary_lm,
+    summary_window_unknown,
 )
 from tests._harness import install_scripted_module
 from tests._scripted_engine import Reply, ScriptedEngine, calls, scripted_lm, summarize
@@ -86,6 +87,13 @@ def _fixed_result_room(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests._result_room import pin_result_room
 
     pin_result_room(monkeypatch, 100_000)
+
+
+@pytest.fixture(autouse=True)
+def _summary_sized_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``WINDOW`` is the auto-compaction threshold's denominator, not what the scripted
+    model holds: the summary request is sized as on a window it does not know."""
+    summary_window_unknown(monkeypatch)
 
 
 class SummarizerAgent:
@@ -180,7 +188,17 @@ def _turn(client: TestClient, sid: str, text: str) -> None:
 
 
 def _compaction_events(events: list[Any]) -> list[Any]:
-    return [e for e in events if e.event_type.startswith("compaction.")]
+    """The compaction's highway events; its trace-only ``compaction.progress`` steps
+    between them are read by :func:`_progress_events`."""
+    return [
+        e
+        for e in events
+        if e.event_type.startswith("compaction.") and e.event_type != "compaction.progress"
+    ]
+
+
+def _progress_events(events: list[Any]) -> list[Any]:
+    return [e for e in events if e.event_type == "compaction.progress"]
 
 
 # A recorded tool result ends with its ``[call:<session>/<call_id>]`` reference (the
@@ -382,8 +400,9 @@ def test_a_record_that_cannot_be_written_fails_typed_folds_nothing_and_the_turn_
     _patch_tokens(monkeypatch, high_on={2})
     status = post_turn_and_wait(client, sid, {"parts": [{"type": "text", "text": "near LA?"}]})
 
-    # The prompt still fit the window: the turn goes on whole, the agent told why.
-    assert status == "completed"
+    # The prompt still fit the window: the turn goes on whole (it ends idle, not in
+    # error), the agent told why.
+    assert status == "idle"
     seq = _compaction_events(events)
     assert [e.event_type for e in seq][:2] == ["compaction.started", "compaction.failed"]
     failed = seq[1].payload
@@ -570,6 +589,13 @@ def test_panel_compaction_with_scope_gives_the_same_events_and_record(
     assert started == {k: completed[k] for k in started}
     assert (started["trigger"], started["scope"], started["turn_id"]) == ("manual", SCOPE, "")
     assert {k: v for k, v in done.items() if k != "summary"} == completed
+    # Between them, trace-only, the summary's progress: its request sent, then answered.
+    progress = _progress_events(events)
+    assert [e.payload["stage"] for e in progress][-2:] == ["request.sent", "request.completed"]
+    assert {e.payload["compaction_id"] for e in progress} == {completed["compaction_id"]}
+    order = [id(e) for e in events]
+    assert order.index(id(seq[0])) < order.index(id(progress[0]))
+    assert order.index(id(progress[-1])) < order.index(id(seq[1]))
 
     # Between turns the record is its own row: one assistant message, one injection.
     live_wire = _transcript(client, sid)

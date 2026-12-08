@@ -79,6 +79,16 @@ def _launcher(tmp_path: Path) -> str:
     return str(launcher)
 
 
+def _ship_launcher(monkeypatch: pytest.MonkeyPatch, launcher: Path) -> None:
+    """Make ``launcher`` the clio-kit copy CLIO's own environment ships.
+
+    A shipped launcher resolves from CLIO's environment, never PATH (754587919).
+    """
+    monkeypatch.setattr(
+        "clio_agent.runtime.managed_launchers.managed_launcher", lambda _command: str(launcher)
+    )
+
+
 def _store_plan(
     launcher: str,
     argv: list[str],
@@ -541,7 +551,7 @@ def test_transport_for_applies_valid_plan(tmp_path, monkeypatch) -> None:
         interpreter.write_text("stub")
     launcher = tmp_path / "clio-kit.exe"
     launcher.write_text("launcher")
-    monkeypatch.setattr("shutil.which", lambda cmd: str(launcher))
+    _ship_launcher(monkeypatch, launcher)
     _store_plan(str(launcher), [str(shim), str(entry)])
 
     spec = MCPServerSpec(
@@ -564,7 +574,7 @@ def test_an_applied_plan_is_reported_once_not_per_call(tmp_path, monkeypatch) ->
         interpreter.write_text("stub")
     launcher = tmp_path / "clio-kit.exe"
     launcher.write_text("launcher")
-    monkeypatch.setattr("shutil.which", lambda cmd: str(launcher))
+    _ship_launcher(monkeypatch, launcher)
     _store_plan(str(launcher), [str(shim), str(entry)])
     events: list[str] = []
     monkeypatch.setattr(spawn_diet.trace, "event", lambda _kind, fmt, *a: events.append(fmt))
@@ -594,7 +604,7 @@ def test_kill_switch_is_typed_and_disables(tmp_path, monkeypatch) -> None:
     shim, entry = _fake_env(tmp_path)
     launcher = tmp_path / "clio-kit.exe"
     launcher.write_text("launcher")
-    monkeypatch.setattr("shutil.which", lambda cmd: str(launcher))
+    _ship_launcher(monkeypatch, launcher)
     _store_plan(str(launcher), [str(shim), str(entry)])
     monkeypatch.setenv("CLIO_MCP_SPAWN_DIET", "0")
     spec = MCPServerSpec(
@@ -611,7 +621,7 @@ def test_transport_for_no_plan_registers_learn_on_connect(tmp_path, monkeypatch)
 
     launcher = tmp_path / "clio-kit.exe"
     launcher.write_text("launcher")
-    monkeypatch.setattr("shutil.which", lambda cmd: str(launcher))
+    _ship_launcher(monkeypatch, launcher)
     monkeypatch.setattr(spawn_diet, "_pending_learns", {})
     scheduled: list[str] = []
     monkeypatch.setattr(

@@ -41,6 +41,7 @@ from tests._compaction_summary import (
     auto_guard,
     keep_open_request_only,
     summary_lm,
+    summary_window_unknown,
 )
 from tests._scripted_engine import AsyncScriptedEngine, Reply, ScriptedEngine, calls
 
@@ -219,7 +220,8 @@ def test_maybe_autocompact_wires_ops_reset_through_the_loop(
 
     # The summary is not a step of the agent's conversation: it runs outside the
     # forward's stateful scope, so it never replaces the agent's kept conversation.
-    # Sabotage: drop ``outside_stateful_scope`` in ``compaction._summary`` -> ["s"] -> red.
+    # Sabotage: drop ``outside_stateful_scope`` in ``compaction_summarizer._ask_outside``
+    # -> ["s"] -> red.
     summary_scopes: list[str | None] = []
     now = "2026-09-11T00:00:00+00:00"
     # This file lives outside tests/test_gact/, so it does not get that package's
@@ -255,6 +257,8 @@ def test_maybe_autocompact_wires_ops_reset_through_the_loop(
     monkeypatch.setattr(_ctx, "active_react_context_window", lambda: 1000)
     monkeypatch.setattr(_ctok, "_last_prompt_tokens", lambda: 950)
     monkeypatch.setattr(_ctok, "_autocompact_threshold", lambda: 0.5)
+    # The window is the threshold's denominator; the summary goes whole.
+    summary_window_unknown(monkeypatch)
 
     summarize_calls: list[tuple[Any, ...]] = []
     real_summarize = arc.summarize_segments
@@ -274,9 +278,9 @@ def test_maybe_autocompact_wires_ops_reset_through_the_loop(
         finally:
             _ctx.reset(app_token)
         assert len(summarize_calls) == 1  # the op really fired
-        # The auto summary continues the agent's own kept conversation (its cached
-        # prefix); the fold then resets that conversation typed.
-        assert summary_scopes == ["s"], "the auto summary left the agent's conversation"
+        # Outside a loop the summary is one request of its own (there is no loop request
+        # to continue); the fold then resets the agent's kept conversation typed.
+        assert summary_scopes == [None], "the auto summary ran in the agent's conversation"
         assert active_stateful_scope() == "s", "the forward's scope is restored"
         send = _plan(entry, _r("q", "a", "b"))
         assert (send.handle, send.reason) == (None, "ops_reset")

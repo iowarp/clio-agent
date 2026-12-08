@@ -165,7 +165,12 @@ def test_a_card_is_titled_with_the_action_and_keeps_the_technical_line(titled: N
     from clio_agent.gact.routes.interactions import _permission_interaction
 
     app = SimpleNamespace(
-        state=SimpleNamespace(sessions=None, workspaces=None, task_history=None, agent_tasks=None)
+        state=SimpleNamespace(
+            sessions=None,
+            workspaces=None,
+            task_history=SimpleNamespace(latest_assignment=lambda owner: None),
+            agent_tasks=None,
+        )
     )
     shell = {
         "id": "perm_3",

@@ -321,9 +321,9 @@ async def test_a_superseded_server_drawing_a_view_is_retained_until_the_view_clo
     old._namespace_clients["paraview"] = object()
     views = {"open": True}
     remove = namespace_instances.add_in_use_probe(
-        lambda owner, ns: "open_views"
-        if views["open"] and owner is old and ns == "paraview"
-        else ""
+        lambda owner, ns: (
+            "open_views" if views["open"] and owner is old and ns == "paraview" else ""
+        )
     )
     try:
         new, new_proxy, new_backend = _served(tmp_path)  # the connector value changed
@@ -407,9 +407,11 @@ async def test_a_failure_on_the_new_server_names_the_views_holding_the_old_one(
             lambda owner, ns: "open_views" if views["open"] and owner is old else ""
         ),
         namespace_instances.add_view_namer(
-            lambda owner, ns: ["open_view view mapp_1 (conversation sess_1)"]
-            if views["open"] and owner is old
-            else []
+            lambda owner, ns: (
+                ["open_view view mapp_1 (conversation sess_1)"]
+                if views["open"] and owner is old
+                else []
+            )
         ),
     ]
     try:
