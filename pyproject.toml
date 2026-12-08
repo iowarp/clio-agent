@@ -217,7 +217,7 @@ claude-code = [
     #
     # CLIO uses the SDK PURELY as an LLM provider (ClaudeSDKClient /
     # ClaudeAgentOptions -- owner decision: "to us he is a provider of llm, not a
-    # tool calling semantics"). Since 0.2.187 (the floor) the SDK accepts mcp<3,
+    # tool calling semantics"). Since 0.2.187 the SDK accepts mcp<3,
     # so the mcp-2 core co-resolves without the old [tool.uv] override (#1107).
     # USER-UPDATABLE COMPONENT (providers/components/registry.py): a floor,
     # never an upper bound; updated in place from the provider panel and bumped
