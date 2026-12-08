@@ -107,6 +107,28 @@ async def test_a_slow_call_answers_202_then_its_result_at_the_location() -> None
 
 
 @pytest.mark.asyncio
+async def test_a_probe_in_flight_at_detach_ignores_the_202s_own_close() -> None:
+    """SABOTAGE: return the probe's answer after detach -> the 202 close cancels the call."""
+
+    class Held:
+        def __init__(self) -> None:
+            self.release = asyncio.Event()
+
+        async def is_disconnected(self) -> bool:
+            await self.release.wait()
+            return True  # the 202 answer completed: its connection reads as closed
+
+    held = Held()
+    lease = view_pending._Lease(held)
+    probe = asyncio.ensure_future(lease.is_disconnected())
+    await asyncio.sleep(0)
+    lease.detach()
+    held.release.set()
+    assert await probe is False
+    assert lease.cancelled is False
+
+
+@pytest.mark.asyncio
 async def test_an_error_is_answered_at_the_location_as_the_original_would_have() -> None:
     gate, seen = asyncio.Event(), []
     async with _client(_app(gate, seen)) as client:
