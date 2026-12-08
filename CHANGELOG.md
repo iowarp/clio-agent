@@ -44,6 +44,16 @@ TUI/HTTP surface aren't tracked here.
   sandbox the first download still ends with "Failed to create Python minor
   version link directory" (the sandbox blocks that shortcut); the Python is
   installed and the next run uses it.
+- Linking GitHub once is enough. The agent's `gh` in shells and kernels now uses
+  the same GitHub link as GitHub Copilot and GitHub data sources, through a `gh`
+  config folder CLIO owns (`GH_CONFIG_DIR`; the short-lived access token only,
+  removed on sign-out). When the link cannot serve one of them (not linked,
+  expired, missing OAuth access such as `repo`, or a host `GH_TOKEN` that `gh`
+  prefers), CLIO says which access is missing and how to link again.
+  `GET /v1/storage/providers` adds `github_link` to the GitHub row: `linked`,
+  `link_step`, `account_url`, and per consumer (`copilot`, `sources`,
+  `agent_gh`) `usable`, `reason`, `message`, `token_kind`, `missing_access`,
+  `access_limit` and `link_step`.
 
 ### Removed
 

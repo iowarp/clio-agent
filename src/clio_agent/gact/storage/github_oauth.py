@@ -85,6 +85,9 @@ def token_bundle(data: dict[str, Any]) -> dict[str, object]:
     }
     if "refresh_token_expires_in" in data:
         result["refresh_expires_at"] = time.time() + float(data["refresh_token_expires_in"])
+    if "scope" in data:
+        # What GitHub granted (empty for an app user token); the GitHub link reads it.
+        result["scope"] = str(data["scope"] or "")
     return result
 
 

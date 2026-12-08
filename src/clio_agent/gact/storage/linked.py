@@ -332,9 +332,10 @@ def linked_adapter(
                 raise PermissionError(
                     "Sign in to GitHub to access this repository, or check its address"
                 ) from None
-            raise PermissionError(
-                "GitHub could not access this repository or folder. Check the address and allow this repository in the CLIO GitHub App settings."
-            ) from None
+            from clio_agent.gact.storage.github_link import GitHubLink  # noqa: PLC0415
+
+            # What the link can reach (app installation or missing scope), plainly.
+            raise PermissionError(GitHubLink.of(service).denied_message()) from None
     elif provider == "google_drive":
         with drive_folder(service, record) as adapter:
             yield adapter

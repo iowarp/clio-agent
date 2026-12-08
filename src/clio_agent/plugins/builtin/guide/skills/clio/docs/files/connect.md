@@ -59,7 +59,7 @@ Your credentials stay in the private sign-in flow. The agent receives account st
 
 Attaching a new source goes through the session's confirmation policy. **Bypass checks** can approve that attachment automatically. Read-only access is the default; choose a working copy when changes should be reviewed before publication. See [Downloads and links](docs/files/download-or-link.md) for what each access mode means.
 
-For GitHub reads through CLIO's managed GitHub CLI, CLIO uses its current signed-in account and the approved repository or folder. You do not need a second CLI login. GitHub's app permissions still determine which repositories it can access, and signing out stops subsequent private reads. Source edits keep their existing review and publication rules.
+For GitHub reads through CLIO's managed GitHub CLI, CLIO uses its current signed-in account and the approved repository or folder. You do not need a second CLI login. The agent's own `gh` in shells uses the same GitHub link: linking GitHub once (from Sources or from the GitHub Copilot model) covers Copilot, GitHub sources and `gh`. If the link cannot serve one of them, CLIO says what access is missing and how to link GitHub again. GitHub's app permissions still determine which repositories it can access, and signing out stops subsequent private reads. Source edits keep their existing review and publication rules.
 
 ## Files already in the workspace
 

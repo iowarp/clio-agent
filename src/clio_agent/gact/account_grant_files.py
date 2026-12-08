@@ -6,6 +6,10 @@ there while the account stays connected: it is written on sign-in, refreshed at 
 five minutes before the token expires, and deleted on sign-out or disconnect. A file is
 rewritten only when its tokens change, so a server watching it re-reads it only then.
 Nothing here names a particular plugin or server.
+
+The same loop keeps the agent's ``gh`` account (:func:`sync_agent_github_cli`) equal to the
+person's one GitHub link (:mod:`clio_agent.gact.storage.github_link`), on the same refresh
+lead and the same sign-in wake-ups.
 """
 
 from __future__ import annotations
@@ -66,6 +70,20 @@ def sync_account_grants(app: Any) -> None:
                 )
 
 
+def sync_agent_github_cli(app: Any) -> None:
+    """Keep the agent's gh account equal to the person's one GitHub link (blocking)."""
+
+    from clio_agent.gact.storage.github_link import GitHubLink, sync_agent_gh  # noqa: PLC0415
+    from clio_agent.runtime import github_cli_account  # noqa: PLC0415
+
+    service = getattr(app.state, "connected_storage", None)
+    if service is None:
+        if github_cli_account.remove_account():
+            logger.info("agent gh account removed reason=storage_unavailable")
+        return
+    sync_agent_gh(GitHubLink.of(service), refresh_within=REFRESH_LEAD_S)
+
+
 def _comparable(rows: list[dict[str, object]]) -> list[dict[str, Any]]:
     from clio_agent.plugins.account_grants import grant_document  # noqa: PLC0415
 
@@ -80,6 +98,10 @@ async def _run(app: Any, wake: asyncio.Event) -> None:
             await run_off_loop(sync_account_grants, app)
         except Exception:  # noqa: BLE001 - the loop outlives one failed pass
             logger.exception("account grant sync failed")
+        try:
+            await run_off_loop(sync_agent_github_cli, app)
+        except Exception:  # noqa: BLE001 - the loop outlives one failed pass
+            logger.exception("agent gh account sync failed")
         try:
             await asyncio.wait_for(wake.wait(), timeout=SYNC_INTERVAL_S)
         except TimeoutError:
@@ -101,4 +123,10 @@ def start(app: Any) -> asyncio.Task[None]:
     return task
 
 
-__all__ = ["REFRESH_LEAD_S", "SYNC_INTERVAL_S", "start", "sync_account_grants"]
+__all__ = [
+    "REFRESH_LEAD_S",
+    "SYNC_INTERVAL_S",
+    "start",
+    "sync_account_grants",
+    "sync_agent_github_cli",
+]

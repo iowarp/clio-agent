@@ -48,12 +48,17 @@ import. So a full send (the first call, a reset, after compaction) carries the
 transcript as a prose record ("I ran the tool X with arguments ..."), never as
 call syntax a model could copy.
 
-## Sign-in: one GitHub account for sources and Copilot
+## Sign-in: one GitHub link for sources, Copilot and the agent's `gh`
 
 Copilot does not have its own login in CLIO. It uses the GitHub account CLIO
 already signs in to for GitHub sources (the `clio-agent` GitHub App device flow;
 the token lives in CLIO's credential vault). Signing in from the Copilot row and
-signing in from **Settings › Sources › GitHub** are the same sign-in:
+signing in from **Settings › Sources › GitHub** are the same sign-in, and the
+agent's `gh` uses it too (see
+[the agent's gh](../source-access-runtime.md#the-agents-gh-uses-clios-one-github-link)).
+All three read it through `clio_agent.gact.storage.github_link`, which answers
+with the token or a typed reason (`github_link` on the GitHub row of
+`GET /v1/storage/providers`):
 
 - The Copilot row's **Sign in** starts the GitHub device flow when CLIO is not
   signed in to GitHub yet, and reuses the existing sign-in when it is.

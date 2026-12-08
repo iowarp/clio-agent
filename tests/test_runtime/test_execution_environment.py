@@ -172,6 +172,23 @@ def test_shell_without_any_gh_still_runs_other_commands(
     assert _without_clio_tools(execution.shell_environment(tmp_path)) == {}
 
 
+def test_shell_gh_reads_clios_github_link_when_linked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from clio_agent.runtime import github_cli_account
+
+    token = "ghu_" + "a" * 36
+    root = tmp_path / "gh-account"
+    monkeypatch.setattr(github_cli_account, "account_config_dir", lambda: root)
+    monkeypatch.setenv("GH_CONFIG_DIR", "/host/account")
+    monkeypatch.setattr(execution.shutil, "which", lambda name, *, path: "/host/bin/gh")
+    assert github_cli_account.write_account(token)
+    environment = _without_clio_tools(execution.shell_environment(tmp_path / "workspace"))
+    assert environment == {"GH_CONFIG_DIR": str(root)}  # a file, never the token itself
+    assert github_cli_account.remove_account()
+    assert _without_clio_tools(execution.shell_environment(tmp_path / "workspace")) == {}
+
+
 def test_every_shell_names_clios_own_python_and_uv(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

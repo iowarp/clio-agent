@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException, Request
 
 from clio_agent.gact.routes.storage_inputs import CompleteSignIn, StartSignIn
 from clio_agent.gact.storage.auth import application
+from clio_agent.gact.storage.github_link import GitHubLink
 from clio_agent.gact.storage.github_oauth import account_url
 from clio_agent.gact.storage.models import SourceRecord
 from clio_agent.gact.storage.ndp_oauth import configuration as ndp_configuration
@@ -49,7 +50,14 @@ def register_storage_account_routes(
             definitions.append(
                 {
                     "id": identifier,
-                    **({"account_url": account_url()} if identifier == "github" else {}),
+                    **(
+                        {
+                            "account_url": account_url(),
+                            "github_link": GitHubLink.of(service).wire(),
+                        }
+                        if identifier == "github"
+                        else {}
+                    ),
                     "name": label,
                     "account_name": service.auth.account_name(
                         service.principal, service.store.clio_id, identifier
