@@ -306,10 +306,13 @@ if (Test-Path $scriptsDir) {
     Where-Object { $_.Name -notmatch '^python' } |
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
 }
-# distlib/setuptools launcher stubs under site-packages (t64.exe, w64-arm.exe,
-# ...) are dead weight because console scripts are deleted and ``-m`` is the
-# GACT entry. Keep real packaged runtimes: the Codex SDK provider executable
-# and iowarp-core's native daemon/tools. Removing clio-run.exe (clio_run.exe before 2.5) leaves imports
+# setuptools' launcher stubs and distlib's GUI stubs under site-packages are dead
+# weight because console scripts are deleted and ``-m`` is the GACT entry. Keep
+# real packaged runtimes: the Codex SDK provider executable, iowarp-core's native
+# daemon/tools, and distlib's console launchers (t64.exe, t64-arm.exe), which
+# runtime/fence_ssh.py builds the fenced shell's ssh.exe/scp.exe/sftp.exe from.
+# Without them the fence has only .cmd shims, and cmd.exe refuses any ssh command
+# line over 8191 characters (a relay script). Removing clio-run.exe (clio_run.exe before 2.5) leaves imports
 # healthy but silently forces ARC to degrade when the first agent is built.
 # Playwright's node.exe is fetched, hash-checked, the first time the agent opens a browser
 # (gact/browser/driver.py), the same step as macOS and Linux. Staged before the sweep below,
@@ -324,14 +327,20 @@ if (Test-Path $sitePkgs) {
 if (Test-Path $sitePkgs) {
   $codexCli = Join-Path $sitePkgs 'codex_cli_bin\bin\codex.exe'
   $iowarpCoreBin = Join-Path $sitePkgs 'iowarp_core\bin'
+  $distlibDir = Join-Path $sitePkgs 'distlib'
   Get-ChildItem -LiteralPath $sitePkgs -Recurse -File -Filter '*.exe' -ErrorAction SilentlyContinue |
     Where-Object {
       $_.FullName -ne $codexCli -and
-      -not $_.FullName.StartsWith($iowarpCoreBin, [System.StringComparison]::OrdinalIgnoreCase)
+      -not $_.FullName.StartsWith($iowarpCoreBin, [System.StringComparison]::OrdinalIgnoreCase) -and
+      -not ($_.DirectoryName -eq $distlibDir -and $_.Name -match '^t(32|64|64-arm)\.exe$')
     } |
     ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
   if (-not (Test-Path -LiteralPath $codexCli)) {
     throw 'build-gact-runtime: packaged Codex provider executable is missing'
+  }
+  $fenceLauncher = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 't64-arm.exe' } else { 't64.exe' }
+  if (-not (Test-Path -LiteralPath (Join-Path $distlibDir $fenceLauncher))) {
+    throw "build-gact-runtime: distlib's $fenceLauncher (the fenced shell's ssh launcher) is missing"
   }
   # iowarp-core 2.5 ships the daemon as clio-run.exe; earlier releases as clio_run.exe.
   $clioCoreLauncher = @('clio-run.exe', 'clio_run.exe') |
