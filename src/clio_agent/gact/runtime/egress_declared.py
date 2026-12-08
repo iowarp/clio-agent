@@ -1,18 +1,24 @@
 """Destinations a plugin's button declares it connects to, approved by the person's click.
 
-A plugin page may put a literal ``reaches`` list in a button's event context: the hosts and
-ports the action will connect to, worked out by the plugin when it drew the button (for an SSH
-computer, its address and any jump host as ``ssh -G`` resolves them). When the person clicks
-that button, the click is the approval for exactly those destinations, so the network gate does
-not ask again (:func:`egress_holds.picked_by_person`). Any other destination still asks.
+A plugin page may say in a button's event context where the action will connect, under
+``reaches``. It is either a literal list of ``{host, port}``, worked out when the plugin drew
+the button, or a string: the name of the plugin's own app-only tool that answers
+``{"reaches": [...]}`` when asked at the click, for a button whose destination depends on what
+the person just typed (an SSH host typed into a form, resolved with ``ssh -G``). When the person
+clicks that button, the click is the approval for exactly those destinations, so the network
+gate does not ask again (:func:`egress_holds.picked_by_person`). Any other destination still
+asks, and a resolver that fails or is slow approves nothing.
 
-Only what the server drew counts: the list is read from the surface's stored components, never
-from the action the browser sent, and a value bound to the data model (which the browser can
-change) is ignored. Each approval is recorded as a ``permission.resolved`` event.
+Only what the server drew decides: the click is matched to the drawn event context whose
+literal values it carries (each drawn context has its own single-use token), the declaration is
+read from that context, never from the action the browser sent, and a ``reaches`` bound to the
+data model is ignored. A resolver gets the drawn literal values and, for the values bound to the
+page's data, what the person entered. Each approval is recorded as ``permission.resolved``.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
@@ -23,12 +29,15 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
     from clio_agent.gact.a2ui import A2UISurfaceRecord
+    from clio_agent.gact.plugin_tabs import TabState
 
 logger = logging.getLogger(__name__)
 #: The event-context key a button names its destinations under.
 REACHES_KEY = "reaches"
 #: The most destinations one click may approve.
 MAX_REACHES = 8
+#: How long a resolver may take before the click approves nothing, in seconds.
+RESOLVE_TIMEOUT_S = 10.0
 
 
 def _component(surface: "A2UISurfaceRecord", component_id: str) -> Mapping[str, Any] | None:
@@ -76,27 +85,92 @@ def _destinations(raw: Any) -> list[tuple[str, int]] | None:
     return found
 
 
-def declared_reach(
-    surface: "A2UISurfaceRecord", component_id: str, action_name: str
-) -> list[tuple[str, int]]:
-    """The destinations the drawn button ``component_id`` declares for ``action_name``."""
+def _bound(value: Any) -> bool:
+    """Whether ``value`` is bound to the page's data (the browser fills it in)."""
+    return isinstance(value, Mapping) and set(value) == {"path"}
+
+
+def _clicked(
+    surface: "A2UISurfaceRecord", component_id: str, action: Mapping[str, Any]
+) -> Mapping[str, Any] | None:
+    """The drawn event context the click came from, when exactly one matches it.
+
+    A component may draw the same event many times (a table's menu, once per row); the click's
+    context carries the drawn literal values, the single-use token among them.
+    """
     component = _component(surface, component_id)
     if component is None:
-        return []
-    lists = [
-        _destinations(context.get(REACHES_KEY))
-        for context in _events(component, action_name)
+        return None
+    sent = action.get("context")
+    sent = sent if isinstance(sent, Mapping) else {}
+    matches = [
+        context
+        for context in _events(component, str(action.get("name") or ""))
         if REACHES_KEY in context
+        and all(
+            key in sent and sent[key] == value
+            for key, value in context.items()
+            if key != REACHES_KEY and not _bound(value)
+        )
     ]
-    if not lists or any(item is None for item in lists):
-        return []
-    first = lists[0] or []
-    return first if all(item == first for item in lists) else []
+    return matches[0] if len(matches) == 1 else None
 
 
-def approve_click(
+def declared_reach(
+    surface: "A2UISurfaceRecord", component_id: str, action: Mapping[str, Any]
+) -> list[tuple[str, int]]:
+    """The literal destinations the drawn context the click came from declares."""
+    context = _clicked(surface, component_id, action)
+    return (_destinations(context.get(REACHES_KEY)) or []) if context is not None else []
+
+
+async def _resolved(
     app: "FastAPI",
     session_id: str,
+    state: "TabState",
+    tool: str,
+    drawn: Mapping[str, Any],
+    sent: Mapping[str, Any],
+) -> list[tuple[str, int]]:
+    """Ask the plugin's ``tool`` where the click connects; ``[]`` when it cannot say."""
+    from clio_agent.gact import server_actions  # noqa: PLC0415
+
+    args = {
+        key: (sent.get(key) if _bound(value) else value)
+        for key, value in drawn.items()
+        if key != REACHES_KEY
+    }
+    try:
+        raw = await asyncio.wait_for(
+            server_actions.call_server_action(
+                app,
+                session_id,
+                state.scope,
+                tool,
+                args,
+                place="page" if state.declared.get("placement") == "primary" else "tab",
+            ),
+            RESOLVE_TIMEOUT_S,
+        )
+    except Exception as exc:  # noqa: BLE001 - a resolver that fails approves nothing
+        logger.warning("egress click resolver failed tool=%s reason=%s", tool, exc)
+        return []
+    structured = getattr(raw, "structured_content", None)
+    if structured is None and isinstance(raw, Mapping):
+        structured = raw.get("structuredContent")
+    if server_actions.is_error_result(raw) or not isinstance(structured, Mapping):
+        logger.warning("egress click resolver gave no answer tool=%s", tool)
+        return []
+    found = _destinations(structured.get(REACHES_KEY))
+    if found is None:
+        logger.warning("egress click resolver answer refused tool=%s", tool)
+    return found or []
+
+
+async def approve_click(
+    app: "FastAPI",
+    session_id: str,
+    state: "TabState",
     surface: "A2UISurfaceRecord",
     action: Mapping[str, Any],
 ) -> list[tuple[str, int]]:
@@ -105,7 +179,17 @@ def approve_click(
     name = str(action.get("name") or "")
     if not component_id or not name:
         return []
-    destinations = declared_reach(surface, component_id, name)
+    drawn = _clicked(surface, component_id, action)
+    declared = drawn.get(REACHES_KEY) if drawn is not None else None
+    if drawn is None or declared is None:
+        return []
+    tool = declared if isinstance(declared, str) else None
+    if isinstance(tool, str) and tool:
+        sent = action.get("context")
+        sent = sent if isinstance(sent, Mapping) else {}
+        destinations = await _resolved(app, session_id, state, tool, drawn, sent)
+    else:
+        destinations = _destinations(declared) or []
     if not destinations:
         return []
     held_for = egress_holds.hold_picked(app, session_id, destinations)
@@ -161,4 +245,10 @@ def _record(
         record()
 
 
-__all__ = ["MAX_REACHES", "REACHES_KEY", "approve_click", "declared_reach"]
+__all__ = [
+    "MAX_REACHES",
+    "REACHES_KEY",
+    "RESOLVE_TIMEOUT_S",
+    "approve_click",
+    "declared_reach",
+]

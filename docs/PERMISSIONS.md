@@ -608,9 +608,15 @@ that page and presses Test, the click is the approval: the plugin's button names
 hosts and ports the Test connects to (a `reaches` list of `{host, port}` in its event
 context, for an SSH host its address and any jump host as `ssh -G` resolves them), and
 CLIO lets connections to exactly those through for two minutes without asking,
-recorded as `permission.resolved` with reason `person_picked`. CLIO reads the list from
-the button it drew, never from what the browser sends, and ignores a value bound to the
-page's data. Any other destination still asks. A request whose programs have all
+recorded as `permission.resolved` with reason `person_picked`. A host the person typed
+into the form counts the same way: the button then names a plugin tool
+(`reaches` is then the tool's name) that CLIO calls at the click with what the person
+entered, and the plugin answers with the destinations `ssh -G` resolves. A resolver
+that fails or takes over ten seconds approves nothing, so the Test asks as usual. CLIO
+reads the declaration from the button it drew (matched to the click by its single-use
+token), never from what the browser sends, and ignores a `reaches` bound to the page's
+data. Only a click on a page served by CLIO's local API counts; an agent's or a tool's
+call never does. Any other destination still asks. A request whose programs have all
 closed their connections (their own connect timeout gave up) is withdrawn as
 cancelled ten seconds later, unless a new connection to the same host rejoined it,
 so no card waits for an answer nobody will use. The connection is recorded as

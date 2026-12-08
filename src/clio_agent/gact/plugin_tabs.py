@@ -785,7 +785,7 @@ class PluginTabs:
                     "context": login_context(self._app, session_id),
                 }
             else:
-                egress_declared.approve_click(self._app, session_id, surface, action)
+                await egress_declared.approve_click(self._app, session_id, state, surface, action)
                 outcome = await deliver_server_action(
                     self._app,
                     session_id,
