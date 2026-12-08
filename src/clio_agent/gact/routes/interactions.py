@@ -227,6 +227,13 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
                 if isinstance(row.get("standing_scope"), Mapping)
                 else {}
             ),
+            # How it was answered, so a run's record can say it (labels are the UI's).
+            **(
+                {"decision": str(row["action"])}
+                if status != "pending" and row.get("action")
+                else {}
+            ),
+            **({"comment": str(row["comment"])} if row.get("comment") else {}),
         },
         actions=(list(row.get("actions") or STANDARD_ANSWERS) if status == "pending" else []),
     )

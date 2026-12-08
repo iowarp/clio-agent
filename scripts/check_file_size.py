@@ -1112,7 +1112,8 @@ RATCHET_BASELINE: dict[str, int] = {
     # RC1 DEBT, second pass (develop CI-to-green pass): these crossed the
     # flat cap while CI stayed red from 2026-11-24, so nothing stopped them. Recorded at
     # their exact counts for the release; split them and ratchet down after it.
-    "src/clio_agent/arc/clio_core_config.py": 854,
+    # (arc/clio_core_config.py entry retired: the shared-memory folder moved to
+    # arc/clio_core_memfd.py, bringing it to 774 lines.)
     "src/clio_agent/arc/storage.py": 801,
     "src/clio_agent/flows/context.py": 809,
     "src/clio_agent/gact/agents/builders.py": 804,

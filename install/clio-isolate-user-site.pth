@@ -1,0 +1,5 @@
+# CLIO's runtime interpreter imports only the packages CLIO ships. The person's own
+# site-packages (`pip install --user`) comes first on sys.path by default and would
+# shadow them (a user Playwright 1.64 hid the runtime's 1.65); drop it and the paths
+# its .pth files added. Only this interpreter is affected. Installed by build-gact-runtime.
+import os, site, sys; _u = os.path.normcase(os.path.abspath(site.USER_SITE)) if site.ENABLE_USER_SITE and site.USER_SITE else None; site.ENABLE_USER_SITE = False; sys.path[:] = [p for p in sys.path if not (_u and p and (os.path.normcase(os.path.abspath(p)) + os.sep).startswith(_u + os.sep))]

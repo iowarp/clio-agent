@@ -378,6 +378,16 @@ def shared_uv_cache_dir() -> Path:
     return _windows_short_root(shared, _WINDOWS_UV_CACHE_DIR) or shared
 
 
+def shared_uv_python_dir() -> Path:
+    """Return the folder holding the Pythons uv installs for every workspace's shells.
+
+    A sibling of :func:`shared_uv_cache_dir`, granted to the shell fence by itself, so a
+    Python one session installs serves every later one and the person's own uv folder
+    stays theirs.
+    """
+    return user_cache_dir() / "uv-python"
+
+
 def workspace_shared_dir(root: str | Path) -> Path:
     """Return the explicit, authored project configuration location."""
     return Path(root) / ".clio-agent" / "shared"

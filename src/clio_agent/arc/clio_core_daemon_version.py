@@ -90,6 +90,7 @@ class DaemonVersionRecord:
     daemon_binary: str
     config_path: str
     home: str = ""  # the spawner's CLIO home; "" in a record from an older CLIO
+    memfd_dir: str = ""  # its shared-memory/IPC folder; "" from an older CLIO (clio-core's own)
 
 
 def _record_file(state_dir: Path) -> Path:
@@ -104,7 +105,9 @@ def installed_iowarp_core_version() -> str:
         return ""
 
 
-def record_daemon_version(state_dir: Path, *, daemon_binary: str, config_path: str) -> None:
+def record_daemon_version(
+    state_dir: Path, *, daemon_binary: str, config_path: str, memfd_dir: str = ""
+) -> None:
     """Record the spawned daemon's iowarp-core version and config next to its pidfile.
 
     Called only from the spawn path: the ``clio_run`` binary ships in this process's
@@ -115,6 +118,8 @@ def record_daemon_version(state_dir: Path, *, daemon_binary: str, config_path: s
         state_dir: ``runtime_state_dir()``.
         daemon_binary: The launched ``clio_run`` path.
         config_path: The ``cte.yaml`` the daemon was launched with.
+        memfd_dir: The shared-memory and IPC folder the daemon was launched with; its
+            clients follow it (:func:`clio_agent.arc.clio_core_memfd.pin_core_memfd_dir`).
     """
     from clio_agent.arc.home_namespace import home_identity  # noqa: PLC0415
 
@@ -123,6 +128,7 @@ def record_daemon_version(state_dir: Path, *, daemon_binary: str, config_path: s
         "daemon_binary": daemon_binary,
         "config_path": config_path,
         "home": home_identity(),
+        "memfd_dir": memfd_dir,
     }
     _record_file(state_dir).write_text(json.dumps(payload), encoding="utf-8")
 
@@ -136,6 +142,7 @@ def read_daemon_version(state_dir: Path) -> DaemonVersionRecord | None:
             daemon_binary=str(data["daemon_binary"]),
             config_path=str(data.get("config_path", "")),
             home=str(data.get("home", "")),
+            memfd_dir=str(data.get("memfd_dir", "")),
         )
     except (OSError, ValueError, KeyError, TypeError):
         return None

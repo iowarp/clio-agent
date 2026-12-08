@@ -294,6 +294,8 @@ if (Test-Path $sitePkgs) {
     $offenders | ForEach-Object { Write-Host "  installer-hostile: $($_.FullName)" }
     throw "build-gact-runtime: $($offenders.Count) installer-hostile filenames remain after prune"
   }
+  # The runtime's interpreter ignores the person's user site-packages (see the file).
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'clio-isolate-user-site.pth') -Destination $sitePkgs
 }
 
 # Console-script exes embed the absolute build path -- relocation traps.

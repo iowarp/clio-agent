@@ -24,6 +24,26 @@ TUI/HTTP surface aren't tracked here.
   `latest.json` and `latest-lite.json` now serve the bundled installer, and new
   builds read `latest.json`. Linux deb and rpm installations get their own
   update entries; the Arch package still updates by hand.
+- On Windows, the memory store keeps its shared-memory files (about 3 GB) with
+  CLIO's runtime state instead of the system temporary folder, so they follow
+  the drive CLIO is installed on. A store started by an earlier version keeps
+  its folder until it restarts, and the uninstaller cleans both places.
+- The installers download and unpack into a `_staging` folder inside the install
+  location instead of the system temporary folder, so an install on D: no longer
+  needs about 600 MB free on C:. It is removed when the install ends, and an
+  interrupted install's leftovers are cleared by the next install or the uninstaller.
+- CLIO's bundled runtime no longer imports packages from the person's own Python
+  user folder (`pip install --user`). A user copy of Playwright used to take the
+  place of the bundled one, so the browser tool fetched Chromium for the wrong
+  version. Other Python installations on the machine are unaffected.
+- A shell command can run uv with another Python version again
+  (`"$CLIO_UV" run --python 3.11 ...`). uv keeps those Pythons in one folder of
+  CLIO's that every session shares and the sandbox lets shells write, not in the
+  person's own uv folder, which the sandbox refused ("Access is denied" on its
+  `.lock`). They are not added to the person's PATH or registry. In the Windows
+  sandbox the first download still ends with "Failed to create Python minor
+  version link directory" (the sandbox blocks that shortcut); the Python is
+  installed and the next run uses it.
 
 ### Removed
 
