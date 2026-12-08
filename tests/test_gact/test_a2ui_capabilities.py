@@ -657,7 +657,12 @@ def test_action_route_rejects_unknown_top_level_fields(client: TestClient) -> No
     assert resp.status_code == 422
 
 
-def test_action_route_accepts_and_remembers_metadata(client: TestClient) -> None:
+def test_action_route_accepts_and_remembers_metadata(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_gact.input_capture import capture_inputs
+
+    capture_inputs(client.app, monkeypatch)
     sid = _create_session(client)
     create = client.post(
         f"/v1/sessions/{sid}/a2ui/messages",
@@ -692,9 +697,10 @@ def test_action_route_accepts_and_remembers_metadata(client: TestClient) -> None
             },
         },
     )
-    # The action itself 404s (unknown permission_id) -- the point of this test is
-    # that "metadata" is an accepted top-level key and is applied BEFORE dispatch.
-    assert resp.status_code == 404, resp.text
+    # The action reaches the agent lane (clio-schemas#60: approval.respond is an
+    # ordinary agent action) -- the point of this test is that "metadata" is an
+    # accepted top-level key and is applied BEFORE dispatch.
+    assert resp.status_code == 200, resp.text
     stored = client.app.state.sessions.get(sid).metadata[A2UI_CLIENT_CAPABILITIES_METADATA_KEY]
     assert stored == {"v0.9": {"supportedCatalogIds": [WORKSPACE_ID]}}
 

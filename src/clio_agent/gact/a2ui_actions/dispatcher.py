@@ -32,6 +32,12 @@ calls :func:`dispatch_action` with the parsed pieces. Order, every call:
    present but unknown/expired still reaches ``_deliver_permission`` and
    gets its existing typed 404 — never a silent reroute.
 
+   Since clio-schemas#60 the workspace sidecar declares ``approval.respond``
+   with ``destination: "agent"``, and pack catalogs cannot declare
+   ``permission``: a model-written surface never answers a pending
+   permission. The ``permission`` lane remains for a built-in catalog that
+   declares it; none does today.
+
 ⚑ No deterministic decision-making in core (.claude/CLAUDE.md #1): every
 branch below routes on the sidecar's DECLARED ``destination``/``operation``,
 the structural PRESENCE of a ``permission_id`` in the action's own context,

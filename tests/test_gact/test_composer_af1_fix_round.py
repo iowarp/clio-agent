@@ -152,9 +152,11 @@ def test_approval_respond_context_action_is_data_not_a_nested_action_envelope() 
             )
 
 
-def test_a2ui_approval_respond_refuses_a_permission_outside_its_session_scope(
-    tmp_path,
+def test_a2ui_approval_respond_never_resolves_a_permission_outside_its_session(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from tests.test_gact.input_capture import capture_inputs
+
     app = build_app(sessions_path=tmp_path / "sessions.json")
     dispatcher = app.state.sessions.create(workspace_id="ws_default", title="dispatcher")
     victim = app.state.sessions.create(workspace_id="ws_default", title="victim")
@@ -179,39 +181,35 @@ def test_a2ui_approval_respond_refuses_a_permission_outside_its_session_scope(
 
     with TestClient(app) as client:
         _a2ui_surface(client, dispatcher.id, "approve-form")
+        capture_inputs(app, monkeypatch)
         crossed = client.post(
             f"/v1/sessions/{dispatcher.id}/a2ui/actions",
             headers=HEADERS,
             json={"message": action},
         )
 
-    assert crossed.status_code == 404
+    # clio-schemas#60: approval.respond reaches the agent as an ordinary action.
+    assert crossed.status_code == 200, crossed.text
+    assert crossed.json()["destination"] == "agent"
     assert app.state.permissions["perm_other"]["status"] == "pending"
 
 
-def test_a2ui_approval_respond_still_resolves_its_own_session_permission(
+def test_a2ui_approval_respond_never_resolves_its_own_session_permission(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # S5 moved the ``permission`` destination's resolve_permission call out of
-    # routes/a2ui.py into the owner dispatcher (docs/design/a2ui-compat-
-    # campaign-2026-09.md S5) -- the seam to audit is now
-    # gact.a2ui_actions.dispatcher, which imports resolve_permission directly
-    # and calls it via run_off_loop from ``_deliver_permission``.
+    """A model-written surface control cannot answer a pending permission.
+
+    Before clio-schemas#60 the workspace sidecar routed ``approval.respond`` to
+    the permission lane, so a button labelled anything could approve an
+    unrelated tool call. The person answers on CLIO's own permission card only.
+    """
     from clio_agent.gact.a2ui_actions import dispatcher as a2ui_dispatcher
+    from tests.test_gact.input_capture import capture_inputs
 
-    original = a2ui_dispatcher.resolve_permission
-    called_off_loop: list[bool] = []
-
-    def audited_resolve(*args: Any, **kwargs: Any) -> dict[str, Any] | None:
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            called_off_loop.append(True)
-        else:
-            called_off_loop.append(False)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(a2ui_dispatcher, "resolve_permission", audited_resolve)
+    calls: list[object] = []
+    monkeypatch.setattr(
+        a2ui_dispatcher, "resolve_permission", lambda *args, **kwargs: calls.append(args)
+    )
     app = build_app(sessions_path=tmp_path / "sessions.json")
     owner = app.state.sessions.create(workspace_id="ws_default", title="owner")
     app.state.permissions["perm_other"] = {
@@ -235,15 +233,17 @@ def test_a2ui_approval_respond_still_resolves_its_own_session_permission(
 
     with TestClient(app) as client:
         _a2ui_surface(client, owner.id, "approve-form")
+        capture_inputs(app, monkeypatch)
         allowed = client.post(
             f"/v1/sessions/{owner.id}/a2ui/actions",
             headers=HEADERS,
             json={"message": action},
         )
 
-    assert allowed.status_code == 200
-    assert app.state.permissions["perm_other"]["status"] == "resolved"
-    assert called_off_loop == [True]
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["destination"] == "agent"
+    assert app.state.permissions["perm_other"]["status"] == "pending"
+    assert calls == []
 
 
 def test_interaction_permission_response_forwards_the_intercept_payload(tmp_path) -> None:
