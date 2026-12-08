@@ -45,7 +45,25 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/browser.md`: **Use the browser with CLIO**. Watch and use the web pages CLIO opens, sign in to sites yourself, choose which sites it may load, and pick the browser it runs.
 - `docs/apps.md`: **Apps**. See a connector's live view in the conversation, open it in a tab, show it to the agent, comment on it, link it to a table in a dashboard, and reopen it later.
 - `docs/kicad.md`: **Design a circuit board with KiCad**. Turn on the KiCad connector, let the agent design a board from a brief, and watch and steer it in the board, schematic, BOM, checks, stackup and parts views.
+- `docs/ocean-and-weather.md`: **Ocean and weather science**. Ask ocean, weather and climate questions in plain words. CLIO fetches the data, runs the analysis with a record of where every number came from, and shows the result in views you can check and steer.
 - `docs/ibm-quantum.md`: **Quantum programs with IBM Quantum**. Turn on the IBM Quantum connector, let the agent write and simulate Qiskit programs on this machine, see circuits, layouts, results and devices in views, and run on IBM quantum computers within your time.
+- `docs/relay/index.md`: **Relay**. Relay is an MCP server that runs jobs, commands, file transfers and services on the clusters and computers you use. CLIO, Claude Code, Codex or any other MCP client can use it.
+- `docs/relay/install.md`: **Install relay**. Install relay in CLIO as a plugin, or run it as an MCP server in Claude Code, Codex, GitHub Copilot CLI or another MCP client.
+- `docs/compute.md`: **The Compute page**. Add the clusters and computers relay may use as endpoints, pick each one's protocol and security, probe it, sign in, and edit or remove it from CLIO's Compute page.
+- `docs/relay/ssh.md`: **SSH**. Reach a cluster or server with the ssh and keys already on your computer. Relay keeps no connection open, needs nothing installed on the machine, and serves all five tools.
+- `docs/relay/worker.md`: **Worker**. Sign in to a cluster once over ssh and leave a small relay worker there. Every later call travels over a link the worker dials out to, so the cluster needs no open port and you answer one-time codes once.
+- `docs/relay/tapis.md`: **Tapis**. Run jobs on TACC systems such as Vista and Stampede3 through TACC's Tapis API, or register your own host with Tapis. You sign in on TACC's page; relay never sees your password.
+- `docs/relay/globus.md`: **Globus**. Run jobs on a Globus Compute endpoint, such as ALCF Polaris, ALCF Aurora or NCSA DeltaAI, and move files with Globus Transfer. The machine needs no open port, and in CLIO your Globus sign-in is CLIO's own.
+- `docs/relay/iri.md`: **IRI**. Run jobs and move files through a facility's IRI API, the common REST interface NERSC, ALCF, OLCF and ESnet serve. Relay needs the API's address and a token; nothing is installed on the machine.
+- `docs/relay/skypilot.md`: **SkyPilot**. Run jobs on cloud machines, Kubernetes or Slurm through SkyPilot managed jobs. Relay shows SkyPilot's price for a job before it runs, and asks you first.
+- `docs/relay/local.md`: **Local**. Run jobs, commands and services on the computer relay runs on. Use it to try relay without a cluster, or on a login node where relay itself is installed.
+- `docs/relay/files.md`: **Files**. How relay's files tool behaves on every endpoint, which paths it takes, how large files move in chunks and resume after a dropped link, and which protocols take each operation.
+- `docs/relay/serve.md`: **Serve a service**. Start a long-running service on an endpoint, such as an MCP server, a Jupyter server, a dashboard or a ParaView server, and reach its ports from your computer. An MCP server's tools join the conversation.
+- `docs/relay/asks.md`: **Asks and sign-in**. When relay needs a person, for a sign-in, a one-time code, a choice or approval to spend an allocation, it asks. This page covers where those questions appear, how to answer them and where sign-ins are kept.
+- `docs/relay/guardrails.md`: **Guardrails**. What a Secure endpoint lets the agent do, how a package is reviewed before it runs, when relay asks before spending an allocation, and how to tune each endpoint.
+- `docs/relay/bring-your-own-machine.md`: **Bring your own machine**. Add your lab's machines to relay on a protocol it already speaks, or write a new adapter for an interface relay does not know yet.
+- `docs/relay/cli.md`: **CLI reference**. Every clio-relay command, what it does and its options, as printed by clio-relay --help.
+- `docs/relay/troubleshooting.md`: **Troubleshooting**. What relay's refusals mean, and fixes for the problems people hit most often with endpoints, sign-ins, packages and served ports.
 - `docs/scripts.md`: **Scripts and background work**. How the agent writes Python scripts that call its tools, how you approve them, and how a script keeps running in the background.
 - `docs/live-sources.md`: **Watch something live**. Keep an eye on a job, an instrument or a device, with a dashboard that updates by itself while it is open.
 - `docs/following-work.md`: **Follow work in progress**. See what is running, what is waiting for you and which results are ready to inspect.
@@ -84,6 +102,8 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/examples/hdf5-paraview.md`: **Explore a hurricane in HDF5 data**. Use public ERA5 reanalysis of Hurricane Helene to inspect HDF5 files, track the storm, see its clouds in ParaView and share a time-linked dashboard.
 - `docs/examples/branched-study.md`: **A branched study**. Ask a question that needs experiments, then follow the study in the Science log as parallel branches test competing answers.
 - `docs/examples/hybrid-qml.md`: **A hybrid quantum classifier**. Train a hybrid quantum-classical classifier beside a classical baseline, then see what a noisy quantum device does to its predictions, image by image.
+- `docs/examples/chemistry.md`: **Computational chemistry with Alembic**. Recorded sessions with the Alembic agent. An imaginary mode played in the 3D view, a conformer edited by hand and re-optimized, a reaction energy across three methods, and Fe K-edge XANES of magnetite.
+- `docs/examples/wing-airflow.md`: **From a CAD sketch to live airflow on Ares**. A recorded conversation. A NACA 0012 wing modelled in CadQuery, then an Xcompact3d simulation of the air flowing past it on four Ares nodes, drawn live in CLIO by ParaView while it ran.
 - `docs/examples/deep-research.md`: **Research a question in depth: lossy compression for HDF5**. Run one deep research question from start to finish, watch the researchers and their checks, and read the report knowing what each part was checked against.
 - `docs/examples/research-notes.md`: **Find a decision in research notes**. Use a fictional field notebook to find a calibration decision, inspect its source and bring it into a conversation.
 - `docs/examples/reports-and-slides.md`: **Create a report and presentation**. Use fictional sensor notes to generate, review and revise editable documents.
@@ -130,6 +150,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 
 ## Other pages
 
+- `docs/examples/copper-co2.md`: **Why copper turns CO₂ into fuel**. A recorded conversation, still running. A Cu(100) surface with CO₂ and its first intermediates, relaxed with Quantum ESPRESSO on Ares and shown live in CLIO, on the way to a reaction barrier.
 - `docs/widgets/action-card.md`: **Action card**. A short pitch with up to six labeled actions.
 - `docs/widgets/approval.md`: **Approval**. A gated decision with one to four actions.
 - `docs/widgets/artifact.md`: **Artifact**. A reference card for one registered artifact.

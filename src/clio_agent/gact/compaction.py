@@ -881,7 +881,7 @@ def _notice_above_threshold(app: Any, sid: str, scope: str, compaction_id: str) 
     )
     try:
         write_notice(app, sid, notice)
-    except Exception as exc:  # noqa: BLE001 - audited typed: the skip must be visible
+    except Exception as exc:  # noqa: BLE001 - forwards: into the visible stream audit
         message = f"auto compaction waits above its floor but its notice was not written: {exc!r}"
         stream_audit(
             AUDIT_AUTO_FAILED,

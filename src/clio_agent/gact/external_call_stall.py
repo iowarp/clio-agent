@@ -17,6 +17,9 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from anyio import BrokenResourceError, ClosedResourceError
+from mcp.shared.exceptions import MCPError
+
 from clio_agent.tools.mcp_server_progress import mcp_no_progress_s
 
 logger = logging.getLogger(__name__)
@@ -85,7 +88,13 @@ async def await_reply(
             )
             try:
                 await progress_handler(round(silent, 1), None, message)
-            except Exception:  # the notice is best-effort; the call goes on
+            except (
+                MCPError,
+                OSError,
+                RuntimeError,
+                BrokenResourceError,
+                ClosedResourceError,
+            ):  # the notice is best-effort; the call goes on
                 logger.debug("reason=mcp_call_stall_undelivered tool=%s", tool, exc_info=True)
         mark, window = loop.time(), min(window * 2, MAX_NOTICE_GAP_S)
 

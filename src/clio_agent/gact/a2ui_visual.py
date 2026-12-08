@@ -177,7 +177,7 @@ class A2UIVisualFeedback:
             }
             try:
                 self._notify(request.session_id, payload)
-            except Exception as exc:  # noqa: BLE001 - a polling viewer still claims it
+            except (OSError, RuntimeError, ValueError) as exc:  # a polling viewer still claims it
                 logger.warning(
                     "a2ui_visual_push_failed session_id=%s request_id=%s error=%r",
                     request.session_id,

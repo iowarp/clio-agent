@@ -37,8 +37,11 @@ import threading
 from collections.abc import Collection, Mapping
 from typing import Any
 
+from mcp.shared.exceptions import MCPError
+
 from clio_agent.connectors import overlay, state
 from clio_agent.connectors.entries import Entry
+from clio_agent.errors import ClioError
 from clio_agent.runtime import trace
 
 #: Typed reason: the session's fleet variant could not be resolved (plain fleet used).
@@ -227,7 +230,7 @@ def move_tree_turns(app: Any, sid: str, namespace: str, resolve: Any) -> int:
             merge = getattr(executor, "merge_namespace_tools", None)
             if callable(merge):
                 merge(namespace, ensure_namespace(namespace, spec))
-        except Exception as exc:  # noqa: BLE001 - that turn keeps its tools; typed
+        except (ClioError, MCPError, OSError, RuntimeError, ValueError) as exc:  # keeps its tools
             trace.event(
                 "TOOLS",
                 "connector_values_tree_move_failed session=%s namespace=%s error=%r",

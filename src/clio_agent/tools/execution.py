@@ -6,7 +6,6 @@ import asyncio
 import concurrent.futures
 import contextvars
 import hashlib
-import inspect
 import json
 import logging
 import threading
@@ -27,15 +26,18 @@ from clio_agent.tools import foreground_cancellation as foreground_cancel
 from clio_agent.tools import (
     harness_notes,
     mcp_result_media,
-    server_confirm,
     stall_watch,
-    task_descriptions,
     tool_presentation,
 )
 from clio_agent.tools import task_call_context as task_calls
 from clio_agent.tools import tool_path_contract as tool_paths
 from clio_agent.tools.mcp_a2ui_result import model_result
 from clio_agent.tools.mcp_client_lifecycle import EXECUTOR_CLOSE_S, log_close_failure
+from clio_agent.tools.mcp_dspy_tools import (  # noqa: F401
+    TOOL_OBSERVED_ATTR,
+    _make_dspy_tool,
+    _make_dspy_tools,
+)
 from clio_agent.tools.mcp_executor import (
     SYNC_TOOL_RESULT_GRACE_SECONDS,
     AsyncMCPToolExecutor,
@@ -43,11 +45,12 @@ from clio_agent.tools.mcp_executor import (
     MCPClientProtocol,
     UncertainMutatingToolOutcomeError,
     _clean_tool_timeouts,
-    _tool_annotations,
-    _tool_input_schema,
-    _tool_visible_to_model,
 )
 from clio_agent.tools.mcp_namespace_executor import SyncNamespacePreparationMixin
+from clio_agent.tools.mcp_permission_context import (
+    _declared_mcp_permission_context,
+    _invoke_permission_gate,
+)
 from clio_agent.tools.path_hints import missing_path_hint
 from clio_agent.tools.result_errors import FailedObservation, structured_tool_result_error
 from clio_agent.tools.tool_hooks import InterceptDecision, PostToolHook, assemble_model_observation
@@ -270,12 +273,6 @@ def current_tool_runtime() -> ToolRuntimeHooks:
     return fallback
 
 
-# Marker on a tool CALLABLE whose execution path already reaches the observer
-# (stamped by _make_dspy_tool here and by gact.agents.tool_instrumentation), so
-# the default-on instrumentation seam never double-notifies a call.
-TOOL_OBSERVED_ATTR = "_clio_tool_observed"
-
-
 def notify_global_tool_observer(
     name: str,
     args: Mapping[str, Any],
@@ -341,59 +338,6 @@ class SyncToolExecutor(Protocol):
 
 
 ToolExecutor = SyncToolExecutor
-
-
-def _invoke_permission_gate(
-    gate: PermissionGate,
-    name: str,
-    args: Mapping[str, Any],
-    context: Mapping[str, Any] | None,
-) -> str:
-    """Invoke a permission gate with MCP context when its signature accepts it.
-
-    Two-argument permission hooks are a public compatibility seam. Signature
-    binding selects the legacy form before invocation instead of catching a
-    ``TypeError`` from inside the hook and accidentally executing it twice.
-    """
-
-    if context is None:
-        return gate(name, args)  # type: ignore[call-arg]
-    try:
-        gate_signature = inspect.signature(gate)
-    except (TypeError, ValueError):
-        return gate(name, args, context)  # type: ignore[call-arg]
-    try:
-        gate_signature.bind(name, args, context)
-    except TypeError:
-        return gate(name, args)  # type: ignore[call-arg]
-    return gate(name, args, context)  # type: ignore[call-arg]
-
-
-def _declared_mcp_permission_context(
-    name: str,
-    tool: Any,
-    namespace_servers: Mapping[str, Any],
-) -> dict[str, Any] | None:
-    """Return annotation context for a tool owned by a declared MCP server.
-
-    Built-in ``fs``/``shell`` tools retain their existing explicit semantics.
-    Every configured server in ``namespace_servers`` is an external MCP
-    capability, so missing or malformed annotations remain visible to the GACT
-    gate and fail closed there.
-    """
-
-    namespace, separator, _bare_name = name.partition("_")
-    if not separator or namespace not in namespace_servers:
-        return None
-    title = tool.get("title") if isinstance(tool, Mapping) else getattr(tool, "title", None)
-    context: dict[str, Any] = {
-        "kind": "external_mcp",
-        "annotations": dict(_tool_annotations(tool)),
-        "server": namespace,
-    }
-    if server_confirm.declares(tool):  # its server asks the person itself (one card)
-        context["server_confirm"] = True
-    return {**context, "title": title} if title else context  # a view-only tool's own title
 
 
 def create_async_tool_executor(
@@ -984,45 +928,6 @@ def _bind_server_cwd(name: str, cwd: str) -> None:
     from clio_agent.gact.artifacts.designation import bind_server_cwd  # noqa: PLC0415
 
     bind_server_cwd(name, cwd)
-
-
-def _make_dspy_tools(
-    mcp_tools: Mapping[str, Any],
-    call_tool: Callable[[str, Mapping[str, Any]], str],
-) -> list[dspy.Tool]:
-    """Convert discovered MCP tool definitions to DSPy Tool objects."""
-    return [
-        _make_dspy_tool(name, mcp_tool, call_tool)
-        for name, mcp_tool in mcp_tools.items()
-        if _tool_visible_to_model(name, mcp_tool)
-    ]
-
-
-def _make_dspy_tool(
-    name: str,
-    mcp_tool: Any,
-    call_tool: Callable[[str, Mapping[str, Any]], str],
-) -> dspy.Tool:
-    # Keep DSPy off the agent-less desktop startup path until a tool is constructed.
-    from clio_agent.tools.dspy_mcp_tool import MCPBoundTool, bind_input_contract
-
-    description = task_descriptions.mcp_task_description(mcp_tool, fallback=name)
-
-    def tool_fn(**kwargs: Any) -> str:
-        return call_tool(name, kwargs)
-
-    tool_fn.__name__ = name
-    tool_fn.__doc__ = description
-    # Bridged calls notify here; prevent instrumentation from adding a duplicate.
-    setattr(tool_fn, TOOL_OBSERVED_ATTR, True)
-    from clio_agent.gact.agents.tool_instrumentation import stamp_mcp_tool_title  # noqa: PLC0415
-
-    stamp_mcp_tool_title(tool_fn, mcp_tool)
-
-    properties = task_calls.task_arguments(_tool_input_schema(mcp_tool).get("properties", {}))
-
-    tool = MCPBoundTool(func=tool_fn, name=name, desc=description, args=properties)
-    return bind_input_contract(tool, _tool_input_schema(mcp_tool))
 
 
 __all__ = [

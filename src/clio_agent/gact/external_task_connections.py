@@ -11,6 +11,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from anyio import BrokenResourceError, ClosedResourceError
 from fastmcp import Client
 from fastmcp.client.transports import FastMCPTransport, SSETransport, StdioTransport
 from fastmcp_tasks.client_models import ClientGetTaskResult
@@ -396,7 +397,8 @@ async def live_client(self: ExternalTasks, server: str, owners: Iterable[Any]) -
     host = max(ready, key=lambda candidate: candidate.holders)
     try:
         await revive(host, by="reader")
-    except Exception as error:  # a reader only needs a server that answers now
+    except (MCPError, OSError, RuntimeError, BrokenResourceError, ClosedResourceError) as error:
+        # a reader only needs a server that answers now
         logger.info("external_mcp_live_client_relaunch_failed server=%s error=%r", server, error)
         return None
     return host.client

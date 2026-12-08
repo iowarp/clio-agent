@@ -40,7 +40,7 @@ def allow_breakaway(job: Any) -> bool:
         info = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
         info["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_BREAKAWAY_OK
         win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, info)
-    except Exception as exc:  # noqa: BLE001 - pywintypes.error; the launch still works
+    except (win32job.error, OSError, LookupError, TypeError) as exc:  # the launch still works
         logger.warning(
             "mcp launch job breakaway not allowed reason=set_limits_failed error=%r", exc
         )

@@ -162,17 +162,21 @@ def soak(out: Path, vers: list[str]) -> list[str]:
         ),
         (
             "Ops/min, first → last",
-            lambda d: f"{d['per_minute'][0]['n']} → {d['per_minute'][-1]['n']}"
-            if d["per_minute"]
-            else "n/a",
+            lambda d: (
+                f"{d['per_minute'][0]['n']} → {d['per_minute'][-1]['n']}"
+                if d["per_minute"]
+                else "n/a"
+            ),
         ),
         ("Ops over 1 s / over 15 s", lambda d: f"{d['over_1s']} / {d['over_15s']}"),
         ("Errors", lambda d: str(d["errors"])),
         (
             "Daemon RSS start → peak → end MiB",
-            lambda d: "{start_mib} → {peak_mib} → {end_mib}".format(**d["daemon_rss"])
-            if d["daemon_rss"].get("samples")
-            else "n/a",
+            lambda d: (
+                "{start_mib} → {peak_mib} → {end_mib}".format(**d["daemon_rss"])
+                if d["daemon_rss"].get("samples")
+                else "n/a"
+            ),
         ),
     ]
     for label, fn in rows:

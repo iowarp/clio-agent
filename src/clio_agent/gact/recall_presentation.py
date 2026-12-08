@@ -63,7 +63,7 @@ def present_recall(args: Mapping[str, Any], result: Any, structured: Any) -> dic
             {
                 "id": f"step-{index}",
                 "type": "text",
-                "label": f"{label} · {when.strip()}" if when.strip() else label,
+                "label": f"{label} ({when.strip()})" if when.strip() else label,
                 "text": text[step.end() : end].strip(),
                 "detail": step["id"],
             }

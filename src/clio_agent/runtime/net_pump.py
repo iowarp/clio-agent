@@ -316,7 +316,7 @@ class _Loop:
                         conn.ready(key.fileobj, mask)  # type: ignore[arg-type]
                 self._run_posted()
                 self._run_timers()
-        except Exception as exc:  # noqa: BLE001 — a loop failure ends its connections, typed
+        except (OSError, RuntimeError, ValueError) as exc:  # ends its connections, typed
             self.engine.log(TUNNEL_LOGGER, logging.ERROR, "net pump loop failed error=%r", exc)
             for conn in list(self._conns.values()):
                 conn.close(REASON_CLOSED_LOCALLY)

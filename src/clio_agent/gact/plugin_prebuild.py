@@ -37,6 +37,8 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
+from clio_agent.errors import ClioError
+
 logger = logging.getLogger(__name__)
 
 _LOCK = threading.Lock()
@@ -92,14 +94,14 @@ def prebuild(app: Any, record: Any) -> dict[str, str]:
     outcomes: dict[str, str] = {}
     try:
         specs = _plugin_specs(app, record)
-    except Exception as exc:  # noqa: BLE001 - a prebuild never fails an install
+    except Exception as exc:  # noqa: BLE001 - forwards: the skipped outcome returned
         logger.warning("plugin prebuild skipped plugin=%s error=%r", record.id, exc)
         return {"*": f"skipped: {exc}"}
     for name, spec in specs.items():
         compiled = replace(spec, env={"UV_COMPILE_BYTECODE": "1", **dict(spec.env)})
         try:
             outcomes[name] = mcp_prepare.provision(name, compiled)
-        except Exception as exc:  # noqa: BLE001 - the first start builds it again
+        except Exception as exc:  # noqa: BLE001 - forwards: the failed outcome returned
             outcomes[name] = f"failed: {exc}"
             logger.warning(
                 "plugin prebuild failed plugin=%s server=%s error=%r", record.id, name, exc
@@ -196,14 +198,14 @@ def schedule(app: Any) -> threading.Thread | None:
     try:
         if not enabled():
             return None
-    except Exception as exc:  # noqa: BLE001 - a prebuild never fails an install
+    except (ClioError, OSError, RuntimeError, ValueError) as exc:  # never fails an install
         logger.warning("plugin prebuild not scheduled error=%r", exc)
         return None
 
     def run() -> None:
         try:
             records = _pending(app)
-        except Exception as exc:  # noqa: BLE001 - a prebuild never fails an install
+        except (ClioError, OSError, RuntimeError, ValueError) as exc:  # never fails an install
             logger.warning("plugin prebuild not started error=%r", exc)
             return
         for record in records:
@@ -211,7 +213,7 @@ def schedule(app: Any) -> threading.Thread | None:
                 continue
             try:
                 prestart(app, record)
-            except Exception as exc:  # noqa: BLE001 - the first open starts it as before
+            except (ClioError, OSError, RuntimeError, ValueError) as exc:  # first open starts it
                 logger.warning("plugin page prestart failed plugin=%s error=%r", record.id, exc)
 
     thread = threading.Thread(target=run, name="clio-plugin-prebuild", daemon=True)

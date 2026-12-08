@@ -48,7 +48,7 @@ def _declared_scripts() -> frozenset[str]:
         names = {point.name for point in metadata.entry_points(group="console_scripts")}
         names.update(_installed_script_names(metadata.distributions()))
         return frozenset(names)
-    except Exception as exc:  # noqa: BLE001 - a broken distribution must not stop spawns
+    except (OSError, ValueError) as exc:  # a broken distribution must not stop spawns
         trace.event("TOOLS", "managed_launchers_unreadable error=%s", exc)
         return frozenset()
 

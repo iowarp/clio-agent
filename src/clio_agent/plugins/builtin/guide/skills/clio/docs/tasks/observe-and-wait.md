@@ -94,17 +94,7 @@ pagination. `observe_tasks` accepts an optional output pattern and timeout.
 Its returned cursor supports subsequent incremental reads. Reads default to the
 caller's conversation and descendants. Authorized peer reads use an explicit
 `scope="authorized"` and human-recorded grants; `observe_tasks(..., notify=True)` creates an
-independent result subscription. Adding `progress_every_s` to it wakes the agent with
-the task's own status line when it changes, at most once per that many seconds. A
-running task's line changes on almost every reading, so each window is a full turn
-whether or not anything changed that the agent would act on; the task's end, failure
-and questions arrive without it. Each turn also lists your open tasks with the status
-each last reported. An external job you started (an MCP task, such as a relay job)
-also wakes you when it changes: its phase, outcome or a component's state on the
-relay's job card, or contact with its server coming back after it was lost. CLIO
-subscribes you to that when it starts observing the job, and again after a restart;
-`observe_tasks(..., notify=False)` turns it off. Its status line and counters do not
-wake you. Peer reads and messaging do not grant permission
+independent result subscription. Peer reads and messaging do not grant permission
 to cancel, pause or restart that peer. See [Session coordination](docs/tasks/session-coordination.md).
 
 </details>

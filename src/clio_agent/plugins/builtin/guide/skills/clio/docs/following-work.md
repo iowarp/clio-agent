@@ -145,7 +145,8 @@ While a plan is open, the agent is reminded of it when it changes and after its 
 is compacted. If an active plan goes 25 steps without an update to it or to the todo
 list, the agent gets a
 one-line note and decides whether the plan needs one. When the agent marks a plan done,
-CLIO tells it how many todos are still not completed.
+CLIO tells it how many threads the plan still marks as open or active, or that no thread
+carries a state such as `[open]` or `[closed]`.
 
 ## Focus on current todos
 

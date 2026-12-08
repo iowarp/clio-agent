@@ -34,6 +34,7 @@ imports only the standard library: it must start fast inside the fence and never
 from __future__ import annotations
 
 import base64
+import ctypes
 import os
 import shlex
 import shutil
@@ -507,6 +508,35 @@ def copy_argv(real: str, shim_dir: str, args: list[str], tool: str = "scp") -> l
     return [real, "-S", shim_ssh(shim_dir), *args]
 
 
+class _JobBasicLimits(ctypes.Structure):
+    """winnt.h JOBOBJECT_BASIC_LIMIT_INFORMATION (a DWORD is 32 bits)."""
+
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64),
+        ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", ctypes.c_uint32),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", ctypes.c_uint32),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", ctypes.c_uint32),
+        ("SchedulingClass", ctypes.c_uint32),
+    ]
+
+
+class _JobExtendedLimits(ctypes.Structure):
+    """winnt.h JOBOBJECT_EXTENDED_LIMIT_INFORMATION passed to SetInformationJobObject."""
+
+    _fields_ = [
+        ("BasicLimitInformation", _JobBasicLimits),
+        ("IoInfo", ctypes.c_uint64 * 6),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
 def _bind_to_launcher() -> object | None:
     """Windows: put this launcher in a kill-on-close Job its descendants inherit.
 
@@ -518,31 +548,7 @@ def _bind_to_launcher() -> object | None:
     if os.name != "nt":
         return None
     try:
-        import ctypes
         from ctypes import wintypes
-
-        class _Basic(ctypes.Structure):
-            _fields_ = [
-                ("PerProcessUserTimeLimit", ctypes.c_int64),
-                ("PerJobUserTimeLimit", ctypes.c_int64),
-                ("LimitFlags", wintypes.DWORD),
-                ("MinimumWorkingSetSize", ctypes.c_size_t),
-                ("MaximumWorkingSetSize", ctypes.c_size_t),
-                ("ActiveProcessLimit", wintypes.DWORD),
-                ("Affinity", ctypes.c_size_t),
-                ("PriorityClass", wintypes.DWORD),
-                ("SchedulingClass", wintypes.DWORD),
-            ]
-
-        class _Extended(ctypes.Structure):
-            _fields_ = [
-                ("BasicLimitInformation", _Basic),
-                ("IoInfo", ctypes.c_uint64 * 6),
-                ("ProcessMemoryLimit", ctypes.c_size_t),
-                ("JobMemoryLimit", ctypes.c_size_t),
-                ("PeakProcessMemoryUsed", ctypes.c_size_t),
-                ("PeakJobMemoryUsed", ctypes.c_size_t),
-            ]
 
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
@@ -561,7 +567,7 @@ def _bind_to_launcher() -> object | None:
         job = kernel.CreateJobObjectW(None, None)
         if not job:
             return None
-        limits = _Extended()
+        limits = _JobExtendedLimits()
         limits.BasicLimitInformation.LimitFlags = 0x00002000  # KILL_ON_JOB_CLOSE
         if not kernel.SetInformationJobObject(
             job, 9, ctypes.byref(limits), ctypes.sizeof(limits)
@@ -793,8 +799,7 @@ def _listen(bind_host: str, bind_port: int) -> socket.socket:
 def _die_with_parent(parent: int) -> None:
     """Ask Linux to end this process when its parent does; exit now if it already has."""
     try:
-        import ctypes  # noqa: PLC0415 - only in the forwarder
-        import signal  # noqa: PLC0415
+        import signal  # noqa: PLC0415 - only in the forwarder
 
         ctypes.CDLL(None, use_errno=True).prctl(1, int(signal.SIGTERM), 0, 0, 0)  # SET_PDEATHSIG
     except (OSError, AttributeError):
@@ -819,6 +824,43 @@ def _hosts_text(original: str, remap: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _own_namespace(libc: ctypes.CDLL, uid: int, gid: int) -> bool:
+    """Enter a user and mount namespace that maps ``uid`` and ``gid`` to themselves.
+
+    ``False`` when ``unshare`` refused (``errno`` says why); a refused id map raises ``OSError``.
+    """
+    if libc.unshare(0x10000000 | 0x00020000) != 0:  # CLONE_NEWUSER | CLONE_NEWNS
+        return False
+    maps = (("setgroups", "deny"), ("uid_map", f"{uid} {uid} 1"), ("gid_map", f"{gid} {gid} 1"))
+    for name, value in maps:
+        with open(f"/proc/self/{name}", "w", encoding="ascii") as handle:
+            handle.write(value)
+    return True
+
+
+def _namespace_refusal(libc: ctypes.CDLL, uid: int, gid: int) -> str:
+    """Why the kernel would refuse :func:`_own_namespace`, found in a throwaway child.
+
+    Some kernels let ``unshare`` succeed and then refuse the id maps (Ubuntu 24.04 restricts
+    unprivileged user namespaces through AppArmor), which would leave the program unmapped.
+    Trying first in a forked child leaves this process unchanged. ``""`` when the child got
+    its namespace.
+    """
+    pid = os.fork()
+    if pid == 0:
+        code = 1
+        try:
+            code = 0 if _own_namespace(libc, uid, gid) else ctypes.get_errno() or 1
+        except OSError as exc:
+            code = exc.errno or 1
+        finally:
+            os._exit(code)
+    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    if code < 0:
+        return f"the namespace probe ended on signal {-code}"
+    return os.strerror(code) if code else ""
+
+
 def _remap_hosts(remap: dict[str, str]) -> str:
     """Give this process a private ``/etc/hosts`` naming the forwarder's addresses.
 
@@ -827,20 +869,17 @@ def _remap_hosts(remap: dict[str, str]) -> str:
     looks the name up finds the listener. Returns ``""``, or why the kernel refused before
     anything changed. A failure after the namespace exists raises ``OSError``.
     """
-    import ctypes  # noqa: PLC0415 - only in the forwarder
-    import tempfile  # noqa: PLC0415
+    import tempfile  # noqa: PLC0415 - only in the forwarder
 
     libc = ctypes.CDLL(None, use_errno=True)
     uid, gid = os.getuid(), os.getgid()
     with open("/etc/hosts", encoding="utf-8", errors="surrogateescape") as handle:
         text = _hosts_text(handle.read(), remap)
-    if libc.unshare(0x10000000 | 0x00020000) != 0:  # CLONE_NEWUSER | CLONE_NEWNS
+    refused = _namespace_refusal(libc, uid, gid)
+    if refused:
+        return refused
+    if not _own_namespace(libc, uid, gid):
         return os.strerror(ctypes.get_errno())
-    for name, value in (("setgroups", "deny"), ("uid_map", f"{uid} {uid} 1")):
-        with open(f"/proc/self/{name}", "w", encoding="ascii") as handle:
-            handle.write(value)
-    with open("/proc/self/gid_map", "w", encoding="ascii") as handle:
-        handle.write(f"{gid} {gid} 1")
     libc.mount(b"none", b"/", None, 0x4000 | 0x40000, None)  # MS_REC | MS_PRIVATE
     fd, path = tempfile.mkstemp(prefix="clio-hosts-")
     try:

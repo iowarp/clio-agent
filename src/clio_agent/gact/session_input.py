@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from clio_agent.arc.task_types import MailAdmission, MailItem, MailKind
+from clio_agent.errors import ClioError
 from clio_agent.gact.native_work import now
 from clio_agent.gact.task_history import TaskHistory
 
@@ -247,7 +248,7 @@ def _starts_after_stop(item: MailItem, read: Callable[[Any], Any] | None) -> boo
     if item.kind == "hook" and read is not None:
         try:
             value = read(item.content)
-        except Exception:  # noqa: BLE001 - an unreadable input does not start work here
+        except (ClioError, OSError, RuntimeError, ValueError):  # unreadable: starts no work here
             return False
         metadata = value.get("metadata") if isinstance(value, dict) else None
         # A Stop hook's "not done, continue" is the agent's own loop, not the person.

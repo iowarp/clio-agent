@@ -51,9 +51,21 @@
     "source": "site/src/assets/captures/commands/at-popover-typed.png",
     "hash": "a7a5e95e230fe091"
   },
+  "avogadro-stream": {
+    "source": "site/src/assets/tutorials/chemistry/avogadro-stream.png",
+    "hash": "0ec4add30b735552"
+  },
   "boundary-answer": {
     "source": "site/src/assets/tutorials/hybrid-qml/boundary-answer.png",
     "hash": "5bcd3cd33837bc33"
+  },
+  "cad-plugin": {
+    "source": "site/src/assets/tutorials/wing-airflow/cad-plugin.png",
+    "hash": "7743f1a7a80ab7cc"
+  },
+  "cad-prompt": {
+    "source": "site/src/assets/tutorials/wing-airflow/cad-prompt.png",
+    "hash": "62ba879b9f19b47a"
   },
   "cad-region-comment": {
     "source": "site/src/assets/captures/files/cad-region-comment.png",
@@ -91,6 +103,22 @@
     "source": "site/src/assets/captures/commands/chip-in-draft.png",
     "hash": "b6d5cf6b841a0e8b"
   },
+  "cli-adapters": {
+    "source": "site/src/assets/captures/relay/cli-adapters.png",
+    "hash": "2aca1efdb047186a"
+  },
+  "cli-adapters-phone": {
+    "source": "site/src/assets/captures/relay/cli-adapters-phone.png",
+    "hash": "ac92bd48ed99f947"
+  },
+  "cli-help": {
+    "source": "site/src/assets/captures/relay/cli-help.png",
+    "hash": "0a2be4d9ebd31137"
+  },
+  "cli-help-phone": {
+    "source": "site/src/assets/captures/relay/cli-help-phone.png",
+    "hash": "b1313f25ec9cbdb5"
+  },
   "clouds-first-view": {
     "source": "site/src/assets/captures/helene/clouds-first-view.png",
     "hash": "6ba31415bde8c6d4"
@@ -126,6 +154,50 @@
   "connector-card": {
     "source": "site/src/assets/captures/connectors/connector-card.png",
     "hash": "0b1c0aa510f8c03a"
+  },
+  "convo-approve-files": {
+    "source": "site/src/assets/captures/relay/convo-approve-files.png",
+    "hash": "10fa0039f526b909"
+  },
+  "convo-approve-files-phone": {
+    "source": "site/src/assets/captures/relay/convo-approve-files-phone.png",
+    "hash": "63e52df4596a934c"
+  },
+  "convo-approve-run": {
+    "source": "site/src/assets/captures/relay/convo-approve-run.png",
+    "hash": "a4ec7e34e478eb61"
+  },
+  "convo-approve-run-phone": {
+    "source": "site/src/assets/captures/relay/convo-approve-run-phone.png",
+    "hash": "3a6ff28e2d217c15"
+  },
+  "convo-ares-describe": {
+    "source": "site/src/assets/captures/relay/convo-ares-describe.png",
+    "hash": "ad061e41e2911073"
+  },
+  "convo-ares-describe-phone": {
+    "source": "site/src/assets/captures/relay/convo-ares-describe-phone.png",
+    "hash": "d0ef5546f1304965"
+  },
+  "convo-relay-offer": {
+    "source": "site/src/assets/captures/relay/convo-relay-offer.png",
+    "hash": "35d8753232bc795f"
+  },
+  "convo-relay-offer-phone": {
+    "source": "site/src/assets/captures/relay/convo-relay-offer-phone.png",
+    "hash": "09b4ffef475870f7"
+  },
+  "convo-run-result": {
+    "source": "site/src/assets/captures/relay/convo-run-result.png",
+    "hash": "2431eb5269ae399b"
+  },
+  "convo-run-result-phone": {
+    "source": "site/src/assets/captures/relay/convo-run-result-phone.png",
+    "hash": "965139b1174e5387"
+  },
+  "cruise-plan": {
+    "source": "site/src/assets/captures/ocean-weather/cruise-plan.png",
+    "hash": "ce8ca57a737802ed"
   },
   "current-dashboard": {
     "source": "site/src/assets/captures/current-dashboard.png",
@@ -170,6 +242,10 @@
   "deepen-answer": {
     "source": "site/src/assets/captures/helene/deepen-answer.png",
     "hash": "17e5c67866511f7f"
+  },
+  "dihedral-edit": {
+    "source": "site/src/assets/tutorials/chemistry/dihedral-edit.png",
+    "hash": "b41b35c447175773"
   },
   "discover-catalog": {
     "source": "site/src/assets/captures/connectors/discover-catalog.png",
@@ -531,6 +607,14 @@
     "source": "site/src/assets/captures/helene/field-msl.png",
     "hash": "a513cde72f1c0f6a"
   },
+  "final-flow": {
+    "source": "site/src/assets/tutorials/wing-airflow/final-flow.png",
+    "hash": "45343ab805bbf0fd"
+  },
+  "flow-prompt": {
+    "source": "site/src/assets/tutorials/wing-airflow/flow-prompt.png",
+    "hash": "15e73e618690440b"
+  },
   "geo-card-inline": {
     "source": "site/src/assets/captures/apps/geo-card-inline.png",
     "hash": "04955ac9c94a15ca"
@@ -555,6 +639,18 @@
     "source": "site/src/assets/captures/apps/geo-reopened.png",
     "hash": "dc1d81c52b23d55e"
   },
+  "globus-show-polaris": {
+    "source": "site/src/assets/captures/relay/globus-show-polaris.png",
+    "hash": "eca8fa910715bac6"
+  },
+  "globus-show-polaris-phone": {
+    "source": "site/src/assets/captures/relay/globus-show-polaris-phone.png",
+    "hash": "94f85a6ccb972bc3"
+  },
+  "grid-editor": {
+    "source": "site/src/assets/captures/ocean-weather/grid-editor.png",
+    "hash": "d21f4bcaf7c8e49a"
+  },
   "guide-connect": {
     "source": "site/public/media/guide-connect.jpg",
     "hash": "c28451dd8923448d"
@@ -574,6 +670,26 @@
   "guide-source-management": {
     "source": "site/public/media/guide-source-management.jpg",
     "hash": "2583dc6a9d754533"
+  },
+  "imaginary-mode": {
+    "source": "site/src/assets/tutorials/chemistry/imaginary-mode.png",
+    "hash": "d68fb9a673c0eeb4"
+  },
+  "install-serve-help": {
+    "source": "site/src/assets/captures/relay/install-serve-help.png",
+    "hash": "5b5095dd2d34f38a"
+  },
+  "install-serve-help-phone": {
+    "source": "site/src/assets/captures/relay/install-serve-help-phone.png",
+    "hash": "d2d581628ec56afd"
+  },
+  "iri-skipped": {
+    "source": "site/src/assets/captures/relay/iri-skipped.png",
+    "hash": "ca41e0d70334142c"
+  },
+  "iri-skipped-phone": {
+    "source": "site/src/assets/captures/relay/iri-skipped-phone.png",
+    "hash": "cc20707e4cdf6fe2"
   },
   "knowledge-connect": {
     "source": "site/public/media/knowledge-connect.jpg",
@@ -631,6 +747,18 @@
     "source": "site/src/assets/captures/papers/latex-workspace-source-to-pdf.png",
     "hash": "85b6b7237c5ca1d6"
   },
+  "local-add": {
+    "source": "site/src/assets/captures/relay/local-add.png",
+    "hash": "11cd0f9b1d55349f"
+  },
+  "local-add-phone": {
+    "source": "site/src/assets/captures/relay/local-add-phone.png",
+    "hash": "13dcb50db0ecce16"
+  },
+  "magnetite-unit-cell": {
+    "source": "site/src/assets/tutorials/chemistry/magnetite-unit-cell.png",
+    "hash": "d698ff34a7fbf227"
+  },
   "marketplaces": {
     "source": "site/src/assets/captures/connectors/marketplaces.png",
     "hash": "94259691b674f4bc"
@@ -638,6 +766,10 @@
   "mcp-prompt-sent": {
     "source": "site/src/assets/captures/commands/mcp-prompt-sent.png",
     "hash": "b7654dee33cba17d"
+  },
+  "mistaken-stop": {
+    "source": "site/src/assets/tutorials/copper-co2/mistaken-stop.png",
+    "hash": "739cc3a38d1fa70a"
   },
   "ndp-catalog": {
     "source": "site/src/assets/tutorials/ndp/ndp-catalog.jpg",
@@ -719,6 +851,50 @@
     "source": "site/src/assets/captures/apps/pdf-dashboard-table.png",
     "hash": "174e6a7a80b48b4e"
   },
+  "pilot-comparison": {
+    "source": "site/src/assets/tutorials/copper-co2/pilot-comparison.png",
+    "hash": "c436154fed0dfbbb"
+  },
+  "pilot-frame": {
+    "source": "site/src/assets/tutorials/copper-co2/pilot-frame.png",
+    "hash": "902b1e19a9c9a1c1"
+  },
+  "pilot-snapshot": {
+    "source": "site/src/assets/tutorials/wing-airflow/pilot-snapshot.png",
+    "hash": "e085c0c094c7fa18"
+  },
+  "pilots-frame-zero": {
+    "source": "site/src/assets/tutorials/copper-co2/pilots-frame-zero.png",
+    "hash": "5cbfb3d7ee208811"
+  },
+  "plugin-offer": {
+    "source": "site/src/assets/tutorials/copper-co2/plugin-offer.png",
+    "hash": "ec9b439197023356"
+  },
+  "production-card": {
+    "source": "site/src/assets/tutorials/copper-co2/production-card.png",
+    "hash": "4aa0a531d40bf76f"
+  },
+  "production-snapshots": {
+    "source": "site/src/assets/tutorials/wing-airflow/production-snapshots.png",
+    "hash": "2b97fb8fdabe680a"
+  },
+  "production-start": {
+    "source": "site/src/assets/tutorials/copper-co2/production-start.png",
+    "hash": "ced5a550e8576d2f"
+  },
+  "production-step3": {
+    "source": "site/src/assets/tutorials/copper-co2/production-step3.png",
+    "hash": "ea3ff93c503672cb"
+  },
+  "profiles": {
+    "source": "site/src/assets/captures/ocean-weather/profiles.png",
+    "hash": "93657d18652c7d46"
+  },
+  "prompt": {
+    "source": "site/src/assets/tutorials/copper-co2/prompt.png",
+    "hash": "138cdb761f737025"
+  },
   "question-answer-phone": {
     "source": "site/src/assets/captures/tasks/question-answer-phone.png",
     "hash": "eeaecf5c3ffcf882"
@@ -735,9 +911,25 @@
     "source": "site/src/assets/tutorials/hybrid-qml/results-view.png",
     "hash": "740cfa542c329aa0"
   },
+  "retest": {
+    "source": "site/src/assets/tutorials/wing-airflow/retest.png",
+    "hash": "5ee5657d21bbd3a6"
+  },
+  "section-picked": {
+    "source": "site/src/assets/captures/ocean-weather/section-picked.png",
+    "hash": "8add3a7a46caf07c"
+  },
   "selected-image": {
     "source": "site/src/assets/tutorials/hybrid-qml/selected-image.png",
     "hash": "40a4287663256329"
+  },
+  "serve-rendezvous": {
+    "source": "site/src/assets/captures/relay/serve-rendezvous.png",
+    "hash": "7421cde050d5231c"
+  },
+  "serve-rendezvous-phone": {
+    "source": "site/src/assets/captures/relay/serve-rendezvous-phone.png",
+    "hash": "9faa71781a319869"
   },
   "settings-literature": {
     "source": "site/src/assets/captures/search/settings-literature.png",
@@ -751,6 +943,14 @@
     "source": "site/src/assets/captures/search/settings-web-phone.png",
     "hash": "33cdbf7f25fd32b0"
   },
+  "skypilot-add": {
+    "source": "site/src/assets/captures/relay/skypilot-add.png",
+    "hash": "7fabab897a6d8db6"
+  },
+  "skypilot-add-phone": {
+    "source": "site/src/assets/captures/relay/skypilot-add-phone.png",
+    "hash": "522dd7788ac3eb59"
+  },
   "slash-menu": {
     "source": "site/src/assets/captures/commands/slash-menu.png",
     "hash": "03ca8107c82d361d"
@@ -762,6 +962,18 @@
   "slash-menu-same-name": {
     "source": "site/src/assets/captures/commands/slash-menu-same-name.png",
     "hash": "b22b123a55159bf8"
+  },
+  "ssh-add-ares": {
+    "source": "site/src/assets/captures/relay/ssh-add-ares.png",
+    "hash": "ef0a9eb0b498115a"
+  },
+  "ssh-add-ares-phone": {
+    "source": "site/src/assets/captures/relay/ssh-add-ares-phone.png",
+    "hash": "329c88ee6e877f15"
+  },
+  "starting-structure": {
+    "source": "site/src/assets/tutorials/copper-co2/starting-structure.png",
+    "hash": "b18c72b07d0e0fb8"
   },
   "stream-earthquake-map": {
     "source": "site/src/assets/tutorials/ndp/stream-earthquake-map.jpg",
@@ -802,6 +1014,14 @@
   "tahoe-native-area": {
     "source": "site/src/assets/tutorials/ndp/tahoe-native-area.png",
     "hash": "1b7e53d6c88966f9"
+  },
+  "tapis-add-stampede3": {
+    "source": "site/src/assets/captures/relay/tapis-add-stampede3.png",
+    "hash": "6d138426518dbb89"
+  },
+  "tapis-add-stampede3-phone": {
+    "source": "site/src/assets/captures/relay/tapis-add-stampede3-phone.png",
+    "hash": "92c788c251ee8cea"
   },
   "tasks-current-cancel-phone": {
     "source": "site/public/media/tasks-current-cancel-phone.png",
@@ -858,6 +1078,18 @@
   "two-chips-phone": {
     "source": "site/src/assets/captures/commands/two-chips-phone.png",
     "hash": "40041f28817e48fe"
+  },
+  "view-check": {
+    "source": "site/src/assets/tutorials/wing-airflow/view-check.png",
+    "hash": "1946ab2ef421a5aa"
+  },
+  "worker-help": {
+    "source": "site/src/assets/captures/relay/worker-help.png",
+    "hash": "98a807792096657e"
+  },
+  "worker-help-phone": {
+    "source": "site/src/assets/captures/relay/worker-help-phone.png",
+    "hash": "2c7ca34f6f34a1eb"
   },
   "wtfp-commands": {
     "source": "site/src/assets/captures/papers/wtfp-commands.png",

@@ -26,7 +26,6 @@ import contextvars
 import functools
 import inspect
 import logging
-import time
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
@@ -53,6 +52,7 @@ from clio_agent.tools.catalog import (
     normalize_mcp_annotations,
 )
 from clio_agent.tools.catalog_visibility import expert_visibility as _expert_visibility
+from clio_agent.tools.listing_spawns import _await_spawned_exit, _descendant_pids
 from clio_agent.tools.mcp_config import (
     BUILTIN_SERVER_NAMES,
     MCPServerSpec,
@@ -498,56 +498,6 @@ def list_tool_definitions(gw: FastMCP) -> dict[str, Any]:
             # read ``tool.name`` (catalog rows), so the object is renamed too.
             tools[prefixed] = tool.model_copy(update={"name": prefixed})
     return tools
-
-
-def _descendant_pids() -> frozenset[int]:
-    """Snapshot of this process's recursive descendant pids."""
-
-    import psutil  # noqa: PLC0415
-
-    try:
-        return frozenset(p.pid for p in psutil.Process().children(recursive=True))
-    except Exception as exc:  # noqa: BLE001 - typed: a failed snapshot weakens the
-        # one-chain-at-a-time bound (pre-existing children look "spawned", or a
-        # mid-wait failure ends the wait early) — say so instead of silence.
-        logger.warning("descendant snapshot failed (%s); listing serialization weakened", exc)
-        return frozenset()
-
-
-def _await_spawned_exit(before: frozenset[int], timeout: float = 10.0) -> None:
-    """Block until descendants spawned since ``before`` have exited (#942).
-
-    Bounds the boot listing to one live chain at a time. On timeout the pass
-    continues with a typed warning — a wedged chain must not hang boot.
-    A provider rebind reconstructs the agent while sessions may run: a
-    concurrent shell command or lazy fleet spawn can land in the diff and
-    cause a bounded bogus wait (≤10s, nothing is killed) — accepted.
-    """
-
-    import psutil  # noqa: PLC0415
-
-    deadline = time.monotonic() + timeout
-    lingering: frozenset[int] = frozenset()
-    while time.monotonic() < deadline:
-        now = _descendant_pids()
-        lingering = now - before
-        if not lingering:
-            return
-        real = []
-        for pid in lingering:
-            try:
-                if psutil.Process(pid).name().lower() != "conhost.exe":
-                    real.append(pid)
-            except psutil.Error:
-                continue
-        if not real:
-            return
-        time.sleep(0.05)
-    logger.warning(
-        "boot listing chain did not exit within %.0fs; continuing (pids=%s)",
-        timeout,
-        sorted(lingering),
-    )
 
 
 def namespace_specs(gw: FastMCP) -> dict[str, MCPServerSpec]:

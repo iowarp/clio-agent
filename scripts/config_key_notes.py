@@ -1036,6 +1036,10 @@ KEY_NOTES: dict[str, str] = {
         "Provider-generic reasoning level (off/low/medium/high); set to raise or lower reasoning "
         'effort, or "off" to actively disable it.'
     ),
+    "lm.plan_thinking_level": (
+        "Reasoning level for turns in plan mode when the message names none; unset uses the "
+        "highest level the turn's model offers."
+    ),
     "lm.top_k": (
         "Sets the top-k sampling param (via extra_body on llama.cpp/LM Studio); tune for reasoning "
         "models needing fuller sampling than temp-0."
@@ -1715,6 +1719,10 @@ KEY_NOTES: dict[str, str] = {
     "tools.mcp.provision_max_wait_s": (
         "Ceiling (seconds) on building one MCP server's environment before it starts (uv sync, "
         "clio-kit --prepare); a build that stops making progress fails sooner, typed."
+    ),
+    "tools.mcp.provisioned_direct": (
+        "Start a provisioned uv run --project MCP server from its built environment instead of "
+        "through uv at every spawn; set false to keep the declared uv run."
     ),
     "tools.mcp.install_prebuild": (
         "Build a trusted page plugin's MCP server environments (byte-compiled) in the background "

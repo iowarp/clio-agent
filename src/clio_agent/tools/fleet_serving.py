@@ -121,7 +121,7 @@ def close_fleet_channels(key: str, executor: Any) -> int:
             continue
         try:
             close_child_channel(child)
-        except Exception as exc:  # noqa: BLE001 - a channel-close error is typed, never silent
+        except (OSError, RuntimeError, ValueError) as exc:  # typed, never silent
             logger.warning(
                 "net child channel close skipped reason=net_child_close_failed fleet=%s "
                 "child=%s error=%r",

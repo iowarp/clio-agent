@@ -39,6 +39,7 @@ import threading
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from clio_agent.errors import ClioError
 from clio_agent.runtime import trace
 
 #: ``listener(root, proxies, reason)``; called on the thread that dropped them.
@@ -56,6 +57,17 @@ HOLD_VIEWS = "views"
 Holder = Callable[[tuple[Any, ...]], bool | str]
 #: ``probe(executor)``: labels of the open views whose live service the fleet runs.
 ViewProbe = Callable[[Any], list[str]]
+
+#: What a failing holder or view probe raises; the fleet then counts as held (typed).
+_PROBE_FAILURES = (
+    AttributeError,
+    ClioError,
+    LookupError,
+    OSError,
+    RuntimeError,
+    TypeError,
+    ValueError,
+)
 
 _LOCK = threading.Lock()
 _LISTENERS: list[Listener] = []
@@ -126,7 +138,7 @@ def fleet_hold(executor: Any) -> str:
     for holder in holders:
         try:
             found = holder(proxies)
-        except Exception as exc:  # noqa: BLE001 - can't prove idle: keep the fleet
+        except _PROBE_FAILURES as exc:  # can't prove idle: keep the fleet
             trace.event("TOOLS", "fleet_hold_probe_failed error=%s", type(exc).__name__)
             return HOLD_CALLS
         if found is True or found == HOLD_CALLS:
@@ -135,7 +147,7 @@ def fleet_hold(executor: Any) -> str:
             hold = HOLD_TASKS
     try:
         views = held_views(executor)
-    except Exception as exc:  # noqa: BLE001 - can't prove no view is open: keep the fleet
+    except _PROBE_FAILURES as exc:  # can't prove no view is open: keep the fleet
         trace.event("TOOLS", "fleet_view_probe_failed error=%s", type(exc).__name__)
         return HOLD_CALLS
     return HOLD_VIEWS if views else hold

@@ -142,29 +142,7 @@ hashing and version tracking; allowing a folder does not bulk-index its contents
 
 ### Requests for another folder
 
-What tools may read is set by two rules in **Settings > Permissions**, which you can
-edit or remove like any other rule:
-
-- **Allow: read anywhere** (on by default). Tools read anywhere on the computer
-  without asking.
-- **Block: read stored secrets**. Sign-in tokens and API keys are never read. A
-  Block rule wins over an Allow rule.
-
-A shell command, a tool server and the file tools all follow the same rules. A
-blocked read fails with `read_blocked` and is not something you can approve per
-call. Your settings, histories and other conversations are ordinary data that tools
-can read. Secrets are kept apart from them in CLIO's secret store, so a key you put
-in `mcp.yaml` is moved there and the file keeps a `${secret.<name>}` reference.
-
-If you turn **read anywhere** off, tools read only the permitted folders and what
-they run from: CLIO's cache (tool environments, the ParaView client), its plugins
-and installed services, and for a shell command its own program, the folders on
-`PATH` and the system's own files. A read elsewhere asks you for the folder, with
-CLIO's reason, the same as a write. After you allow it, the agent runs the call
-again.
-
-When a built-in file tool needs to write an unpermitted path, CLIO asks before
-running it.
+When a built-in file tool needs an unpermitted path, CLIO asks before running it.
 The request shows the operation, service computer, exact file and folder paths,
 reason, and permission duration. **Allow for workspace** adds read/write access to
 the displayed folders, saves the decision, and continues the original operation.
@@ -173,9 +151,7 @@ The grant persists after restart; remove it from **Additional permitted folders*
 Workspaces with the same primary folder share that boundary.
 
 For shell commands, the agent declares `access_paths` and `access_reason` before
-execution for what the command writes, moves or deletes outside the permitted
-folders. A move includes both source and destination. Reads need no declaration
-while **read anywhere** is on. When an undeclared write (or, with it off, a read)
+execution. A move includes both source and destination. When an undeclared write
 hits the OS fence, the failed call's result says so: it names the folder that was
 refused and tells the agent to run the command again with that folder in
 `access_paths` and a reason, which brings you the same approval request. Nothing is
@@ -184,30 +160,28 @@ partly run. A Python script (`run_code`) refused the same way is told to make th
 write through a shell command with `access_paths`, and a tool server's refusal gets
 the same advice, worded as a likely cause. A command that needs administrator
 rights, such as an installer, cannot be approved from CLIO: the agent tells you the
-exact file to run yourself. Folder approval cannot override a Block read rule,
-connected-source credential protection, read-only source storage, or disabled symlinks.
+exact file to run yourself. Arbitrary shell reads are not universally restricted by
+the write sandbox. Folder approval cannot override connected-source credential protection,
+read-only source storage, or disabled symlinks.
 
 Remove a folder in the editor and save to withdraw that additional grant. This
 does not delete files or remove access supplied by another rule. Already-running
 tool processes keep their sandbox until they finish and restart; new processes
-use the updated boundary. The OS sandbox controls writes and applies the read
-rules, the same as the file tools. On Linux hosts that fall back to Landlock, the
-sandbox controls writes only, and the process records that the read rules are not
-enforced (`read_rule_unenforced`). A permitted folder is not a read-only source
-connection.
+use the updated boundary. The OS sandbox controls writes, while file-tool policy
+also checks reads. A permitted folder is not a read-only source connection.
 
 Workspaces using the same primary folder share its file-tool boundary. Removing
 an additional grant from one keeps any grant still held by the other.
 
 ### Other file-policy settings
 
-File tools can only write to certain folders. By default these are:
+File tools can only reach certain folders. By default these are:
 
 - The workspace root.
 - The directory CLIO was started in.
 - The operating system's temporary directory.
 
-Managed built-in file calls request your approval to write outside these folders.
+Managed built-in file calls request your approval for paths outside these folders.
 App-less callers have no approval channel and receive `outside_allowed_roots`.
 Administrators can also configure `CLIO_ALLOWED_ROOTS` or
 `tools.file_policy.allowed_roots`. Two more settings apply:

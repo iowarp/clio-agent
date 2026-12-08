@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.connectors import outside_sandbox
+from clio_agent.errors import ClioError
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
@@ -123,7 +124,7 @@ def ask_if_needed(
             return
         try:
             _ask(app, connector, name, args, context)
-        except Exception as exc:  # noqa: BLE001 - the server stays fenced; the call goes on
+        except (ClioError, OSError, RuntimeError, ValueError) as exc:  # stays fenced; call goes on
             trace.event(
                 "TOOLS",
                 "connector_outside_sandbox_ask_failed connector=%s reason=%s",

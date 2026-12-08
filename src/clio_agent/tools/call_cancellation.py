@@ -17,7 +17,7 @@ import threading
 import time
 from typing import Any
 
-from clio_agent.errors import CancellationError
+from clio_agent.errors import CancellationError, ClioError
 
 _POLL_S = 0.05
 #: How long a stopped call lets its own work close (client, spawned server) before it
@@ -41,7 +41,7 @@ def call_cancelled() -> bool:
         hooks = resolved_tool_runtime()
         checker = hooks.cancellation_checker if hooks is not None else None
         return bool(checker is not None and checker())
-    except Exception:  # noqa: BLE001 - a broken checker never ends a wait
+    except (ClioError, LookupError, OSError, RuntimeError, ValueError):  # broken: not stopped
         return False
 
 

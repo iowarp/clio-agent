@@ -90,7 +90,7 @@ def offered_instructions(row: Mapping[str, Any]) -> str:
     for plugin in dict.fromkeys(str(v) for v in (row.get("plugin_id"), _target(row)) if v):
         try:
             text = plugin_instructions(plugin).strip()
-        except Exception as exc:  # noqa: BLE001 - the offer stands without them
+        except (OSError, ValueError) as exc:  # the offer stands without them
             trace.event("TOOLS", "plugin_offer_instructions_unread plugin=%s (%s)", plugin, exc)
             continue
         if text and text not in texts:

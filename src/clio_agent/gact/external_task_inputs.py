@@ -10,7 +10,9 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import mcp_types
+from anyio import BrokenResourceError, ClosedResourceError
 from fastmcp_tasks.client_models import ClientGetTaskResult
+from mcp.shared.exceptions import MCPError
 
 from clio_agent.arc.task_types import (
     QuestionDefinition,
@@ -254,9 +256,15 @@ async def _answered_or_left(
                 continue  # nothing to poll; the question alone decides
             try:
                 reply = await call.task.status()
-            except Exception as error:  # noqa: BLE001 - a failed poll just retries
+            except (
+                MCPError,
+                OSError,
+                RuntimeError,
+                BrokenResourceError,
+                ClosedResourceError,
+            ) as error:
                 logger.debug("External input poll failed task=%s: %s", task.handle, error)
-                continue
+                continue  # a failed poll just retries
             if reply.status != "input_required":
                 return reply.status
             if key not in (reply.input_requests or {}):

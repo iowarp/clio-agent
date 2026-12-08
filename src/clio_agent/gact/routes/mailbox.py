@@ -510,10 +510,12 @@ def register_mailbox_routes(app: FastAPI) -> None:
         def apply() -> dict[str, Any]:
             history = app.state.task_history
             with history.serialized():
+                # A conversation deleted meanwhile is gone (404), not a revision conflict:
+                # its erase also removed the queued item (session_erase).
+                recheck_scope(sid, scope)
                 current = history.mail_item(sid, identity)
                 if current is None or current != item or current.revision != body.get("revision"):
                     raise HTTPException(409, "Queued message revision changed")
-                recheck_scope(sid, scope)
                 content = history.write_content(
                     sid,
                     {

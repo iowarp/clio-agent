@@ -36,6 +36,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from clio_agent import conf
+from clio_agent.errors import ClioError
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.runtime import trace
 
@@ -540,7 +541,7 @@ def _here_matching(app: Any, session_id: str, search: str) -> list[dict[str, Any
         return []
     try:
         keywords = {record.id: list(record.keywords) for record in library(app)}
-    except Exception:  # noqa: BLE001 - the library is a hint here, never a failure
+    except (ClioError, OSError, RuntimeError, ValueError):  # a hint here, never a failure
         keywords = {}
     out: list[dict[str, Any]] = []
     for plugin in resolution.plugins:
@@ -573,7 +574,7 @@ def _relevant_skills(app: Any, session_id: str, plugin: str, words: list[str]) -
 
     try:
         refs = plugin_skills(app, session_id, plugin)
-    except Exception:  # noqa: BLE001 - the skills are a hint here, never a failure
+    except (ClioError, OSError, RuntimeError, ValueError):  # a hint here, never a failure
         return {"skills": []}
     named = [
         ref
@@ -599,7 +600,8 @@ def _load_here_skill(app: Any, session_id: str, here: list[dict[str, Any]]) -> d
         if skill_id := row.get("skill"):
             try:
                 content = load_skill_for_agent(app, session_id, str(skill_id))
-            except Exception as exc:  # noqa: BLE001 - the note still names it to load
+            except (ClioError, LookupError, OSError, RuntimeError, ValueError) as exc:
+                # The note still names it to load.
                 trace.event("TOOLS", "plugin_offer_skill_load_failed skill=%s (%s)", skill_id, exc)
                 return {}
             return {"plugin": row["id"], "id": str(skill_id), "content": content}

@@ -185,6 +185,8 @@ lm.max_request_images: 0
 # lm.model:  # default unset; resolved in code
 
 # CLIO_LM_PLAN_THINKING_LEVEL  (str)  <- src/clio_agent/gact/plan_reasoning.py
+# Reasoning level for turns in plan mode when the message names none; unset
+# uses the highest level the turn's model offers.
 # lm.plan_thinking_level:  # default unset; resolved in code
 
 # CLIO_LM_PRESENCE_PENALTY  (float)  <- src/clio_agent/config.py
@@ -1804,6 +1806,9 @@ tools.mcp.probe_timeout_retries: 3
 tools.mcp.provision_max_wait_s: 900.0
 
 # CLIO_MCP_PROVISIONED_DIRECT  (bool)  <- src/clio_agent/tools/uv_provisioned_launch.py
+# Start a provisioned uv run --project MCP server from its built environment
+# instead of through uv at every spawn; set false to keep the declared uv
+# run.
 tools.mcp.provisioned_direct: true
 
 # CLIO_MCP_RESPONSE_CACHE_ENABLED  (bool)  <- src/clio_agent/tools/mcp_runtime.py

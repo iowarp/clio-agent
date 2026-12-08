@@ -93,11 +93,7 @@ Add the folder that `uv tool dir --bin` prints to your `PATH`. The install scrip
 
 ## outside_allowed_roots
 
-A tool tried to write a file outside the folders CLIO allows. Move the file into your workspace, or add its folder to `CLIO_ALLOWED_ROOTS`. See [Configuration](docs/configuration.md).
-
-## read_blocked
-
-A tool tried to read a path that a Block read rule names, by default CLIO's stored sign-in tokens and API keys. It cannot be approved per call. Manage sign-ins and keys in the CLIO interface, or change the rule in Settings > Permissions.
+A tool tried to use a file outside the folders CLIO allows. Move the file into your workspace, or add its folder to `CLIO_ALLOWED_ROOTS`. See [Configuration](docs/configuration.md).
 
 ## The desktop app and the command line clash
 

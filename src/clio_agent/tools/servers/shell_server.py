@@ -52,6 +52,7 @@ from clio_agent.tools.servers.shell_output import (
     compose_shell_result,
     read_process_stream,
 )
+from clio_agent.tools.servers.shell_spawn_settle import _cancel_pending_spawn
 from clio_agent.tools.servers.shell_spill_store import (
     active_session_id,
     new_call_id,
@@ -762,36 +763,6 @@ async def execute_shell(
     finally:
         # The child has exited (or never started): its egress channel goes with it.
         await asyncio.to_thread(confined.release)
-
-
-async def _cancel_pending_spawn(spawn: asyncio.Task[asyncio.subprocess.Process]) -> None:
-    """Resolve an exact spawn race and physically settle it without replaying the command."""
-    from clio_agent.runtime.task_process_tree import TaskProcessTree
-
-    async def cleanup() -> None:
-        process = await spawn
-        tree = None
-        try:
-            tree = TaskProcessTree(process.pid)
-            tree.terminate()
-            await process.wait()
-            while tree.active():
-                await asyncio.sleep(0.05)
-        finally:
-            if tree is not None:
-                tree.close()
-            elif process.returncode is None:
-                process.kill()
-                await process.wait()
-
-    pending = asyncio.create_task(cleanup())
-    while True:
-        try:
-            await asyncio.shield(pending)
-            return
-        except asyncio.CancelledError:
-            if pending.cancelled():
-                raise
 
 
 __all__ = [

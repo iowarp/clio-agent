@@ -231,7 +231,7 @@ class Page {
 
 	/** A capture image: register it for copying and return its reference. */
 	image(source, alt, caption) {
-		const name = source.split('/').pop().replace(/\.(png|jpe?g|webp)$/i, '');
+		const name = source.split(/[\\/]/).pop().replace(/\.(png|jpe?g|webp)$/i, '');
 		if (!this.captures.some((c) => c.name === name)) this.captures.push({ name, source });
 		const ref = TARGET === 'guide' ? `plugin-asset://guide/captures/${name}.webp` : `${ORIGIN}/docs-captures/${name}.webp`;
 		const cap = caption ? `\n*${caption.trim()}*` : '';
@@ -320,7 +320,10 @@ class Page {
 
 	prose(text) {
 		let t = text.replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
-		t = this.render(t);
+		// Inline code is literal: a placeholder such as `<NAME>` in it is not a component.
+		const spans = [];
+		t = t.replace(/`[^`\n]+`/g, (span) => `\u0000CODE${spans.push(span) - 1}\u0000`);
+		t = this.render(t).replace(/\u0000CODE(\d+)\u0000/g, (_, n) => spans[Number(n)]);
 		// Markdown links and raw HTML hrefs to site pages.
 		t = t.replace(/\]\((\/[^)\s]*)\)/g, (_, href) => `](${this.link(href)})`);
 		t = t.replace(/href="(\/[^"]*)"/g, (_, href) => `href="${this.link(href)}"`);
@@ -328,7 +331,8 @@ class Page {
 	}
 
 	export() {
-		const raw = readFileSync(this.entry.file, 'utf8');
+		// A Windows checkout may carry CRLF line endings; the export is LF everywhere.
+		const raw = readFileSync(this.entry.file, 'utf8').replace(/\r\n/g, '\n');
 		const { data, body } = frontmatter(raw);
 		this.title = data.title || this.entry.path;
 		this.description = data.description || '';
@@ -480,7 +484,7 @@ async function main() {
 		const drift = [];
 		for (const [rel, text] of files) {
 			const path = join(SKILL, rel);
-			if (!existsSync(path) || readFileSync(path, 'utf8') !== text) drift.push(rel);
+			if (!existsSync(path) || readFileSync(path, 'utf8').replace(/\r\n/g, '\n') !== text) drift.push(rel);
 		}
 		const committed = existsSync(join(SKILL, 'docs')) ? listFiles(join(SKILL, 'docs')).map((p) => `docs/${p}`) : [];
 		for (const rel of committed) if (!files.has(rel)) drift.push(`${rel} (stale)`);

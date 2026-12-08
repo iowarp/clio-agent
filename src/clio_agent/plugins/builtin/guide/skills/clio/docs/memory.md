@@ -156,12 +156,6 @@ that replaced an earlier summary leads back to that one's steps. Where CLIO's st
 can search, the agent can also search earlier steps for words and get the matching
 ones, best match first, at most 50.
 
-Each recalled step says when it happened, in UTC and how long before the recall: a
-message by when it was sent, any other step by when it was recorded. A step whose
-time was never kept says so. The summary also ends with a list of your messages it
-replaced and when you sent each, so the agent can tell an old instruction from a
-current one.
-
 Recall returns only what the agent's own context would have shown: a result still
 waiting for its authorization reads as such, and input not yet given to the agent is
 left out. A recall result has a fixed size, 16,000 characters

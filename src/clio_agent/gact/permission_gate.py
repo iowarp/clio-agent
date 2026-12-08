@@ -58,10 +58,7 @@ import threading
 import uuid
 from collections.abc import Mapping
 from datetime import datetime, timezone
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
-
-from fastapi import HTTPException
 
 from clio_agent.gact import mcp_app_view_grants, permission_timeout, unattended
 from clio_agent.gact.cancellation_check import (
@@ -104,7 +101,7 @@ from clio_agent.gact.runtime.grant_resolver import (
     resolve_detail,
 )
 from clio_agent.gact.runtime.grants import GRANTOR_REVIEWER, GRANTOR_USER
-from clio_agent.gact.runtime.permission_actions import POLICY_ALLOWING, allows
+from clio_agent.gact.runtime.permission_actions import allows
 from clio_agent.gact.runtime.permission_policies import (
     _append_permission_policy_from_resolution,
     _flush_permission_policies,
@@ -115,7 +112,6 @@ from clio_agent.gact.runtime.permission_policies import (
 from clio_agent.gact.runtime.retention import enforce_dict_bound
 from clio_agent.gact.side_sessions import policy_deny_reason, policy_deny_source, policy_mode
 from clio_agent.gact.spotter_permission import enforce_spotter_clearance as _spotter_clearance
-from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.tools.catalog import action_subject
 from clio_agent.tools.tool_observation import call_identity_claimed, peek_call_identity
 
@@ -279,82 +275,6 @@ def _policy_detail_for_tool(
         path=path,
         mode=mode,
         playbook_allowed=active_playbook_allowed_tools(session),
-    )
-
-
-def _direct_permission_denied(
-    *,
-    tool_name: str,
-    args: Mapping[str, Any],
-    summary: str,
-) -> HTTPException:
-    return HTTPException(
-        status_code=403,
-        detail=ErrorEnvelope(
-            error=ErrorInfo(
-                error="permission_error",
-                message=f"{summary} blocked by permission policy",
-                details={
-                    "tool_name": tool_name,
-                    "input": dict(args),
-                    "reason": "policy_deny",
-                    "recovery_actions": ["change_policy", "retry", "exit"],
-                },
-                recoverable=True,
-            )
-        ).model_dump(exclude_none=True),
-    )
-
-
-def _guard_direct_destructive_action(
-    app: "FastAPI",
-    *,
-    session_id: str = "",
-    workspace_id: str = "",
-    tool_name: str,
-    args: Mapping[str, Any],
-    summary: str,
-    reason: str,
-) -> None:
-    """Apply permission policy/audit semantics to direct GACT DELETE actions.
-
-    These routes are already explicit user actions, so there is no extra
-    interactive prompt. Policies can still deny before mutation, and all
-    allowed direct destructive actions land in `/v1/permissions` as resolved
-    audit rows.
-    """
-
-    session = app.state.sessions.get(session_id) if session_id else None
-    if session is None and workspace_id:
-        session = SimpleNamespace(workspace_id=workspace_id)
-    policy_action = _policy_action_for_tool(
-        app,
-        session_id=session_id,
-        session=session,
-        tool_name=tool_name,
-        args=args,
-    )
-    if policy_action == "deny":
-        _record_resolved_permission(
-            app,
-            session_id=session_id,
-            tool_name=tool_name,
-            args=args,
-            status="auto_denied",
-            action="deny",
-            summary=f"{summary} blocked by permission policy",
-            reason="policy_deny",
-        )
-        raise _direct_permission_denied(tool_name=tool_name, args=args, summary=summary)
-    _record_resolved_permission(
-        app,
-        session_id=session_id,
-        tool_name=tool_name,
-        args=args,
-        status="auto_approved",
-        action="allow",
-        summary=summary,
-        reason="policy_allow" if policy_action in POLICY_ALLOWING else reason,
     )
 
 

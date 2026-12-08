@@ -65,6 +65,8 @@ lists each problem under `diagnostics`, with the file, the entry and a code:
       PARAVIEW_ADDRESS: ${need.address}
       PARAVIEW_VIA: ${need.via}
       PARAVIEW_PREPARE: ${need.prepare}
+      PARAVIEW_PVSERVER: ${need.pvserver}
+      PARAVIEW_VERSION: ${need.version}
   needs:
     - key: address
       kind: address
@@ -83,6 +85,18 @@ lists each problem under `diagnostics`, with the file, the entry and a code:
       required: false
       agent_settable: true
       help: For example "module load paraview".
+    - key: pvserver
+      kind: address
+      label: ParaView server to join
+      required: false
+      agent_settable: true
+      help: A running pvserver as host:port, for example the local port a relay service gives. Leave empty to join one on port 11111 where ParaView runs, if there is one.
+    - key: version
+      kind: value
+      label: ParaView version
+      required: false
+      agent_settable: true
+      help: The ParaView to fetch for this machine when none is installed. It must match the server it joins, for example 5.13.1.
   plugin: paraview
 ```
 
@@ -332,16 +346,6 @@ ParaView declares the scene's id, so a view first opened with `new: true` reopen
 scene the person built. Make your opening tool restore from these arguments; CLIO
 keeps no copy of the view's state.
 
-An address in these arguments that a relay `serve` published (a port's `host:port`,
-or the `host:port` of a port URL) is not replayed as saved. A served port can move
-when the relay agent restarts and its forward binds a new local port. CLIO remembers
-which served operation and port each address came from. On reopen it asks the same
-relay server's `describe` for that operation and puts the port's current address in
-its place, and keeps every other argument, the scene included. This holds for every
-link relay carries a port on. If the service has ended or no longer lists the port,
-the reopen fails with `served_address_unavailable` and says why, instead of dialling
-the old port.
-
 **`ai.iowarp.clio/paths`**, in a tool's definition (`tools/list`), not a result. Which
 arguments are paths, and on which machine:
 
@@ -357,33 +361,6 @@ arguments are paths, and on which machine:
 records a remote read in the result's provenance without trying to read the file
 here. A server whose machine is a setting computes this when it lists its tools; CLIO
 restarts it when the setting changes.
-
-When another argument of the call picks the machine (a server address, a host, a
-session), name that argument in `remote_when_set`:
-
-```json
-"path": {"machine": "local", "access": "read", "remote_when_set": "pvserver"}
-```
-
-If a call gives `pvserver` a non-empty value, `path` is a file on the machine that
-value reaches: CLIO treats it as `remote` and shows the value as its host. It asks for
-no folder on this computer, and records the read as a remote input. If the call leaves
-`pvserver` out or empty, the entry's own `machine` applies. `access` is the same either
-way. The value must be the name of an argument; anything else (not a string, empty,
-more than one line) makes CLIO ignore that entry with `path_declaration_invalid`.
-`remote_when_set` always names a top-level argument of the call.
-
-A path inside an object argument is declared by its dotted key. For a call with
-`{"view": {"path": "/data/run_*.vtr"}}`, declare `"view.path"`:
-
-```json
-"view.path": {"machine": "local", "access": "read", "remote_when_set": "pvserver"}
-```
-
-CLIO first looks for an argument named exactly `view.path`, so an argument whose name
-has a dot keeps working. Otherwise it follows `view`, then `path`. If a step is missing
-or is not an object, the call doesn't set that path. Folder access, provenance and the
-sandbox note all read the path the same way.
 
 ### Looks and comments
 

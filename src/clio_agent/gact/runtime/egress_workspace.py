@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from clio_agent.errors import ClioError
 from clio_agent.runtime.net_refusals import EgressDenial
 
 if TYPE_CHECKING:
@@ -89,7 +90,7 @@ def _record_egress_denied(
                 "workspace_id": workspace_id,
             },
         )
-    except Exception as exc:  # noqa: BLE001
+    except (ClioError, OSError, RuntimeError, ValueError) as exc:  # the denial stands unrecorded
         logger.debug("egress deny record skipped error=%r", exc)
     return EgressDenial(reason, rule)
 

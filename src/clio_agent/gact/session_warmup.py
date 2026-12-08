@@ -225,7 +225,7 @@ def _provision_ahead(namespace: str, spec: Any) -> str:
 
     try:
         mcp_prepare.provision(namespace, spec)
-    except Exception as exc:  # noqa: BLE001 - the server's first start builds it again
+    except Exception as exc:  # noqa: BLE001 - forwards: its classified reason, returned
         reason = mcp_prepare.classify(exc, mcp_prepare.PHASE_PROVISION)
         logger.warning(
             "session_warmup_provision_failed namespace=%s reason=%s error=%s",

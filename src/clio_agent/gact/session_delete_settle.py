@@ -28,7 +28,6 @@ from uuid import uuid4
 
 from clio_agent.arc.task_types import TaskProgress
 from clio_agent.gact.assignment_pending import uncertain_call
-from clio_agent.gact.external_task_inputs import finish_terminal
 from clio_agent.gact.human_controls import intervene
 from clio_agent.gact.native_work import now
 from clio_agent.gact.task_access import TaskCaller
@@ -134,6 +133,9 @@ async def settle_held_assignments(app: Any, sid: str) -> list[str]:
         if await history.io.run(_end_unreachable, history, handle):
             external = getattr(app.state, "external_tasks", None)
             if external is not None:  # its notice, open questions and obligation
+                # The MCP client stack loads on first use, not at HTTP startup.
+                from clio_agent.gact.external_task_inputs import finish_terminal  # noqa: PLC0415
+
                 await history.io.run(finish_terminal, external, handle)
     for handle in held:
         logger.info(

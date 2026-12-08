@@ -47,7 +47,6 @@ _install_sigusr1_diagnostic()
 # native types (#1551); cold live qualification also saw a missing openai.Omit.
 # Preloading the SDK here keeps LiteLLM from seeing its partial namespace. This
 # must happen at module import: build_app can race a prior app's startup worker.
-from collections.abc import Mapping
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
@@ -161,79 +160,6 @@ def _web_dir() -> str:
 # ``agent_initialization.agent_not_available_error``; not re-exported here
 # because it is not in test_import_seams.SEAM_SYMBOLS (no other caller).
 
-# Session message-ledger + context-file helpers now live in
-# clio_agent.gact.session_store (#714 decomposition). Re-exported here so
-# `from clio_agent.gact.app import ...` and test_import_seams stay green.
-# Per-turn context enrichment + context-frame provenance now live in
-# clio_agent.gact.enrichment (#714 decomposition): context-file injection +
-# its structured access error and binary-inspector hook, explicit memory-search
-# enrichment, context-frame record/finalize + their token-accounting leaves,
-# and the turn provenance projection. Re-exported here so existing
-# ``from clio_agent.gact.app import <name>`` callers (the turn engine, tests) +
-# test_import_seams stay green.
-from clio_agent.gact.enrichment import (  # noqa: E402,F401
-    _BINARY_CONTEXT_INSPECTORS,
-    _context_file_access_error,
-    _context_file_turn_provenance,
-    _enrich_with_context_files,
-    _estimate_context_tokens,
-    _finalize_context_frame,
-    _message_text_for_frame,
-    _record_context_frame,
-)
-from clio_agent.gact.session_store import (  # noqa: E402,F401
-    _append_session_message,
-    _delete_session_context_files,
-    _delete_session_messages,
-    _extend_session_messages,
-    _flush_context_files,
-    _load_context_files,
-    _release_session_arc,
-    _replace_session_messages,
-)
-
-
-def _cancellation_attempt_summary(attempt: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Project the durable ``cancel_attempts`` record (what was actually stopped)."""
-    if not attempt:
-        return {}
-    return {
-        key: attempt[key]
-        for key in (
-            "id",
-            "session_id",
-            "requested_at",
-            "in_flight",
-            "cooperative_signal_sent",
-            "asyncio_task_cancel_scheduled",
-            "asyncio_task_cancel_sent",
-            "children_cancelled",
-            "provider_streams_killed",
-            "composer_autostart_suspended",
-        )
-        if key in attempt
-    }
-
-
-def _enrich_cancellation_error_info(
-    app: "FastAPI",
-    sid: str,
-    error_info: "ErrorInfo | None",
-) -> "ErrorInfo | None":
-    """Attach durable cancellation-attempt evidence to cancelled turns."""
-
-    if error_info is None or error_info.error != "cancelled":
-        return error_info
-    attempts = getattr(app.state, "cancel_attempts", None)
-    attempt = attempts.get(sid) if isinstance(attempts, Mapping) else None
-    if not attempt:
-        return error_info
-    details = error_info.details
-    details.setdefault("cancellation_attempt_id", attempt.get("id", ""))
-    details.setdefault("cancellation_attempt", _cancellation_attempt_summary(attempt))
-    return error_info
-
-
 # --------------------------------------------------------------------------- #
 # Agent resolution + prompt composition re-export shims (#714 step 5/A).         #
 #                                                                               #
@@ -290,6 +216,10 @@ from clio_agent.gact.agents.resolution import (  # noqa: E402, F401
     resolve_session_agent,
     session_resolution,
 )
+from clio_agent.gact.cancellation_attempts import (  # noqa: E402,F401
+    _cancellation_attempt_summary,
+    _enrich_cancellation_error_info,
+)
 
 # gact/delegation.py -- delegation + workflow-state derivation cluster.
 from clio_agent.gact.delegation import (  # noqa: E402,F401
@@ -302,6 +232,24 @@ from clio_agent.gact.delegation import (  # noqa: E402,F401
     _workflow_state_from_handoff_rows,
     _workflow_state_from_outputs,
     _workflow_state_payload,
+)
+
+# Per-turn context enrichment + context-frame provenance now live in
+# clio_agent.gact.enrichment (#714 decomposition): context-file injection +
+# its structured access error and binary-inspector hook, explicit memory-search
+# enrichment, context-frame record/finalize + their token-accounting leaves,
+# and the turn provenance projection. Re-exported here so existing
+# ``from clio_agent.gact.app import <name>`` callers (the turn engine, tests) +
+# test_import_seams stay green.
+from clio_agent.gact.enrichment import (  # noqa: E402,F401
+    _BINARY_CONTEXT_INSPECTORS,
+    _context_file_access_error,
+    _context_file_turn_provenance,
+    _enrich_with_context_files,
+    _estimate_context_tokens,
+    _finalize_context_frame,
+    _message_text_for_frame,
+    _record_context_frame,
 )
 
 # gact/evidence.py -- evidence-grounding + tool-result / trajectory-evidence.
@@ -486,6 +434,20 @@ from clio_agent.gact.runtime.type_parsing import (  # noqa: E402,F401
     _sanitize_model_name,
 )
 
+# Session message-ledger + context-file helpers now live in
+# clio_agent.gact.session_store (#714 decomposition). Re-exported here so
+# `from clio_agent.gact.app import ...` and test_import_seams stay green.
+from clio_agent.gact.session_store import (  # noqa: E402,F401
+    _append_session_message,
+    _delete_session_context_files,
+    _delete_session_messages,
+    _extend_session_messages,
+    _flush_context_files,
+    _load_context_files,
+    _release_session_arc,
+    _replace_session_messages,
+)
+
 # --------------------------------------------------------------------------- #
 # Turn-orchestration engine extracted to gact/turn.py (#714 decomposition).      #
 #                                                                               #
@@ -548,10 +510,12 @@ from clio_agent.gact.catalog import (  # noqa: E402, F401
     _tool_tags_for_catalog,
     _tool_visible_to_for_catalog,
 )
-from clio_agent.gact.events import EventBus
-from clio_agent.gact.permission_gate import (  # noqa: E402,F401
+from clio_agent.gact.direct_action_guard import (  # noqa: E402,F401
     _direct_permission_denied,
     _guard_direct_destructive_action,
+)
+from clio_agent.gact.events import EventBus
+from clio_agent.gact.permission_gate import (  # noqa: E402,F401
     _make_cancellation_checker,
     _make_permission_gate,
     _policy_action_for_tool,
@@ -598,7 +562,6 @@ from clio_agent.gact.transcript import TurnTranscriptRegistry
 from clio_agent.gact.transcript_file import boot_transcript_store
 from clio_agent.gact.types import (
     AgentDef,
-    ErrorInfo,
 )
 from clio_agent.gact.usage import (  # noqa: E402,F401
     _entry_prompt_text,
