@@ -627,6 +627,8 @@ def test_every_core_tool_and_a_plain_tool_lands_a_tool_call_part(
             "offer_plugin": {"plugin": "missing"},
             # No view is open in this session: the immediate typed answer.
             "look_at_view": {},
+            # No browser page is open in this session: typed workbench_target_not_found.
+            "show_in_workbench": {"kind": "browser"},
             # No parent AgentTask in this harness -> returns the typed
             # alert_card_no_parent error rather than raising; the tool_call part
             # still lands unconditionally (that is exactly the invariant here).

@@ -109,8 +109,12 @@ def _choice(value: Any, allowed: tuple[str, ...], name: str) -> str:
 
 
 # ---- the tools ---------------------------------------------------------------------------
-def browser_open(url: str | None = None, label: str = "") -> dict[str, Any]:
-    """Open a page for this conversation, loading ``url`` when given; returns its id."""
+def browser_open(url: str | None = None, label: str = "", show: bool = False) -> dict[str, Any]:
+    """Open a page for this conversation, loading ``url`` when given; returns its id.
+
+    Pass ``show=True`` when the person asked to see the page so the UI brings the
+    shared Browser tab on screen in the workbench.
+    """
     app, session_id = _session()
     session = app.state.sessions.get(session_id) if app is not None else None
     name = label or str(getattr(session, "title", "") or "")
@@ -121,7 +125,21 @@ def browser_open(url: str | None = None, label: str = "") -> dict[str, Any]:
         svc.run(
             record, f"open {url}", lambda r: r.page.goto(url, wait_until="load"), navigates=True
         )
-    extra = {"already_open": same} if same else {}
+    extra: dict[str, Any] = {"already_open": same} if same else {}
+    if show:
+        from clio_agent.gact.workbench_reveal import publish_workbench_reveal  # noqa: PLC0415
+
+        extra["shown"] = publish_workbench_reveal(
+            app,
+            session_id,
+            {
+                "kind": "browser",
+                "page_id": record.id,
+                "session_id": session_id,
+                "label": record.label or record.title or record.url() or record.id,
+                "url": record.url(),
+            },
+        )
     return _result(app, record, opened=True, label=record.label, **extra)
 
 
@@ -427,6 +445,7 @@ BUILDERS: dict[str, Callable[[], Any]] = {
         False,
         url={"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
         label={"type": "string", "default": ""},
+        show={"type": "boolean", "default": False},
     ),
     "browser_pages": _builder(browser_pages, "List pages", True),
     "browser_close": _builder(browser_close, "Close page", False, page=_PAGE),
