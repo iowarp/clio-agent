@@ -412,7 +412,7 @@ foreach ($f in @($LauncherCmd, $LauncherPs1)) {
 if (Test-Path $Prefix) {
     Say "Removing installed application payloads in $Prefix"
     $ResolvedPrefix = [IO.Path]::GetFullPath($Prefix)
-    $Owned = @('clio-agent\.venv', 'clio-agent\web', 'uv-tools', 'gact.exe', 'uninstall.ps1', 'libexec\clio.ps1', 'libexec\clio.cmd')
+    $Owned = @('clio-agent\.venv', 'clio-agent\web', 'uv-tools', 'gact.exe', 'uninstall.ps1', 'libexec\clio.ps1', 'libexec\clio.cmd', '_staging')
     if (-not $KitPythonUsed) { $Owned += @('uv-python', 'clio-kit-owned.json') }
     foreach ($relative in $Owned) {
         $OwnedPath = [IO.Path]::GetFullPath((Join-Path $ResolvedPrefix $relative))

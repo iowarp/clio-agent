@@ -115,7 +115,7 @@ function Remove-ClioOfficeTreeFetch {
     if ($env:CLIO_INSTALL_DOWNLOADS -and $env:CLIO_INSTALL_DOWNLOADS.StartsWith($script:OfficeTreeScratch)) {
         Remove-Item Env:CLIO_INSTALL_DOWNLOADS -ErrorAction SilentlyContinue
     }
-    Remove-Item -LiteralPath $script:OfficeTreeScratch -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-ClioStaging $script:OfficeTreeScratch
     $script:OfficeTreeScratch = $null
 }
 # Run as a file (-File, CI), the installer exits with its status. Run from a URL
@@ -127,7 +127,7 @@ function Exit-Installer ([int]$code) {
 }
 function Die  ($m) { Stop-BytecodePrepare; Stop-OfficePrepare; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer 1 }
 # DieWith CODE MESSAGE: Die, keeping the failed command's exit status.
-function DieWith ([int]$code, $m) { Stop-BytecodePrepare; Stop-OfficePrepare; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer $code }
+function DieWith ([int]$code, $m) { Stop-BytecodePrepare; Stop-OfficePrepare; foreach ($d in @($script:ClioStagings)) { if ($d) { Remove-ClioStaging $d } }; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer $code }
 
 # The desktop install's shared steps (install.sh has the same): resolve, download, verify,
 # install. Each step's time is reported; -Progress json writes one JSON object per line
@@ -227,6 +227,41 @@ function Remove-ClioTreeLater([string]$Path) {
     $deleter = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList '/d', '/c', "rd /s /q `"$(LongPath $doomed)`"" -WindowStyle Hidden -PassThru
     # Idle priority also lowers its disk priority, so the install keeps the disk.
     try { $deleter.PriorityClass = [Diagnostics.ProcessPriorityClass]::Idle } catch { }
+}
+# New-ClioStaging NAME: a new folder for NAME's downloads under the install itself
+# ($Prefix\_staging), not %TEMP%. The runtime alone is about 600 MB with the Office and
+# browser archives beside it, and %TEMP% stays on the system drive whichever drive the
+# install was given. A folder left by an interrupted run is removed a day later.
+$ClioStagings = @()
+$ClioStagingMade = @()
+function New-ClioStaging([string]$Name) {
+    $root = [IO.Path]::GetFullPath((Join-Path $Prefix '_staging'))
+    $stale = (Get-Date).AddDays(-1)
+    Get-ChildItem -LiteralPath $root -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -lt $stale } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+    # The folders this creates on the way (a desktop install has no prefix yet), deepest
+    # first, are removed again with the last staging folder when nothing else is in them.
+    for ($p = $root; $p -and -not (Test-Path -LiteralPath $p); $p = Split-Path -Parent $p) {
+        if ($script:ClioStagingMade -notcontains $p) { $script:ClioStagingMade += $p }
+    }
+    $dir = Join-Path $root ("$Name-" + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $script:ClioStagings += $dir
+    return $dir
+}
+# Remove-ClioStaging DIR: DIR, and the staging folder once nothing else is in it.
+function Remove-ClioStaging([string]$Dir) {
+    if (-not $Dir) { return }
+    Remove-Item -LiteralPath $Dir -Recurse -Force -ErrorAction SilentlyContinue
+    $script:ClioStagings = @($script:ClioStagings | Where-Object { $_ -ne $Dir })
+    if ($script:ClioStagings.Count) { return }
+    $root = Split-Path -Parent $Dir
+    foreach ($p in @($root) + @($script:ClioStagingMade | Where-Object { $_ -ne $root })) {
+        if ((Test-Path -LiteralPath $p) -and -not @(Get-ChildItem -LiteralPath $p -Force -ErrorAction SilentlyContinue).Count) {
+            Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 # ---------- defaults ---------------------------------------------------
@@ -761,8 +796,7 @@ function Install-ClioDesktopRelease([string]$repo) {
     if (-not $tag) { Die 'Could not find a CLIO release on GitHub.' }
     $version = $tag -replace '^v', ''
     $asset = "CLIO.Desktop_${version}_x64-setup-bundled.exe"
-    $scratch = [IO.Path]::GetFullPath((Join-Path ([IO.Path]::GetTempPath()) ("clio-desktop-" + [Guid]::NewGuid().ToString('N'))))
-    New-Item -ItemType Directory -Path $scratch | Out-Null
+    $scratch = New-ClioStaging 'desktop'
     try {
         $sums = Join-Path $scratch 'checksums'
         try { Invoke-WebRequest -UseBasicParsing "$repo/releases/download/$tag/SHA256SUMS.$triple.bundled.txt" -OutFile $sums }
@@ -861,7 +895,7 @@ function Install-ClioDesktopRelease([string]$repo) {
         Complete-ClioRun $true
     } finally {
         Stop-ClioDownloads
-        Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-ClioStaging $scratch
     }
 }
 if ($OptDesktop) {
@@ -1275,8 +1309,7 @@ function Start-ClioOfficeTreeFetch {
     try {
         $release = Resolve-ClioRelease $true
         if (-not $release) { return }
-        $scratch = Join-Path ([IO.Path]::GetTempPath()) ("clio-office-tree-" + [guid]::NewGuid())
-        New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+        $scratch = New-ClioStaging 'office-tree'
         $script:OfficeTreeScratch = $scratch
         $plan = @(Get-ClioReleasePlan $release.Tag $scratch "laying LibreOffice from TDF's MSI" "office-plan.$($script:ClioRuntimeTriple).txt")
         $entry = @($plan | Where-Object { $_.Kind -eq 'office' -and $_.Name -like 'office-*-windows-x64.tar.zst' }) | Select-Object -First 1
@@ -1388,8 +1421,7 @@ function Install-ClioSourceDeps([string]$Python) {
     if ($Python -notmatch '^3\.(\d+)') { return }
     $minor = $Matches[1]
     $name = "clio-deps-$((Get-ClioSha256 $lock).Substring(0, 16))-py3$minor-windows-x64.tar.zst"
-    $scratch = Join-Path ([IO.Path]::GetTempPath()) ("clio-deps-" + [guid]::NewGuid())
-    New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+    $scratch = New-ClioStaging 'deps'
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $failed = ''
     try {
@@ -1445,7 +1477,7 @@ function Install-ClioSourceDeps([string]$Python) {
     } catch {
         $failed = "$_"
     } finally {
-        Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-ClioStaging $scratch
     }
     if ($failed) {
         Warn "$failed; uv installs the dependencies"
@@ -1903,8 +1935,7 @@ if ($OptSource) {
         $PackageVersion = $release.Version
     }
     $tag = Get-ClioReleaseTag $PackageVersion
-    $RuntimeScratch = Join-Path ([System.IO.Path]::GetTempPath()) ("clio-runtime-" + [guid]::NewGuid())
-    New-Item -ItemType Directory -Force -Path $RuntimeScratch | Out-Null
+    $RuntimeScratch = New-ClioStaging 'runtime'
     $RuntimePlan = Get-ClioRuntimePlan $tag $RuntimeScratch
 }
 if (-not $OptSource -and $RuntimePlan) {
@@ -1939,10 +1970,9 @@ if (-not $OptSource -and $RuntimePlan) {
     }
 }
 if (-not $OptSource -and -not $RuntimePlan) {
-    if ($RuntimeScratch) { RemoveTree $RuntimeScratch; $RuntimeScratch = $null }
+    if ($RuntimeScratch) { Remove-ClioStaging $RuntimeScratch; $RuntimeScratch = $null }
     Initialize-ClioUv
-    $LockDir = Join-Path ([System.IO.Path]::GetTempPath()) ("clio-lock-" + [guid]::NewGuid())
-    New-Item -ItemType Directory -Force -Path $LockDir | Out-Null
+    $LockDir = New-ClioStaging 'lock'
     foreach ($f in @('pyproject.toml', 'uv.lock', '.python-version')) {
         try {
             Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/iowarp/clio-agent/$tag/$f" -OutFile (Join-Path $LockDir $f)
@@ -1973,7 +2003,7 @@ if (-not $OptSource -and -not $RuntimePlan) {
         Die "could not install $pkgSpec$(if ($Previous) { '; the previous installation is unchanged' })"
     }
     if ($Previous) { Remove-ClioTreeLater $Previous }
-    RemoveTree $LockDir
+    Remove-ClioStaging $LockDir
     $ClioVersion = $PackageVersion
 }
 
@@ -2224,7 +2254,7 @@ if ($DocJob) {
 }
 if ($RuntimeScratch) {
     Stop-ClioSideFetches
-    Remove-Item -LiteralPath $RuntimeScratch -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-ClioStaging $RuntimeScratch
     Remove-Item Env:CLIO_INSTALL_DOWNLOADS -ErrorAction SilentlyContinue
 }
 if ($KitReadyFile) {

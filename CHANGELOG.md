@@ -28,6 +28,14 @@ TUI/HTTP surface aren't tracked here.
   CLIO's runtime state instead of the system temporary folder, so they follow
   the drive CLIO is installed on. A store started by an earlier version keeps
   its folder until it restarts, and the uninstaller cleans both places.
+- The installers download and unpack into a `_staging` folder inside the install
+  location instead of the system temporary folder, so an install on D: no longer
+  needs about 600 MB free on C:. It is removed when the install ends, and an
+  interrupted install's leftovers are cleared by the next install or the uninstaller.
+- CLIO's bundled runtime no longer imports packages from the person's own Python
+  user folder (`pip install --user`). A user copy of Playwright used to take the
+  place of the bundled one, so the browser tool fetched Chromium for the wrong
+  version. Other Python installations on the machine are unaffected.
 
 ### Removed
 

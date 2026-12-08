@@ -223,6 +223,8 @@ if [ -d "$SITE_PKGS" ]; then
     echo "$remaining" >&2
     exit 1
   fi
+  # The runtime's interpreter ignores the person's user site-packages (see the file).
+  cp "$SCRIPT_DIR/clio-isolate-user-site.pth" "$SITE_PKGS/"
 fi
 
 # Console-script shims embed the absolute build path — relocation traps.
