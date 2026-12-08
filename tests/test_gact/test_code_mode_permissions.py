@@ -366,3 +366,130 @@ def test_a_background_scripts_question_resumes_on_the_answer_with_no_turn(
         )
         thread.join(timeout=5)
         assert result["decision"] == "allow"
+
+
+def test_site_domain_grant_covers_sibling_subdomains_without_widening_shared_hosts(
+    tmp_path: Path,
+) -> None:
+    """Finding #11: approving one subdomain of a site covers its sibling subdomains,
+    while shared hosting suffixes (github.io) stay bounded to their tenant and explicit
+    subdomain denies still win."""
+    from fastapi.testclient import TestClient
+
+    from clio_agent.gact.browser import host_gate
+    from clio_agent.gact.runtime.grant_resolver import KIND_BROWSER_HOST
+    from clio_agent.gact.runtime.grants import GRANTOR_USER
+    from clio_agent.gact.runtime.permission_policies import _appended
+
+    assert host_gate.site_domain_for_host("www.blender.org") == "blender.org"
+    assert host_gate.site_domain_for_host("download.blender.org") == "blender.org"
+    assert host_gate.site_domain_for_host("foo.github.io") == "foo.github.io"
+    assert host_gate.site_domain_for_host("127.0.0.1") == "127.0.0.1"
+    assert host_gate.site_domain_for_host("localhost") == "localhost"
+
+    app = build_app(sessions_path=tmp_path / "s.json")
+    with TestClient(app) as client:
+        sid = _session(client, "ask")
+        host_gate.grant(app, sid, "www.blender.org", grantor=GRANTOR_USER)
+        assert host_gate.decision_for(app, sid, "blender.org") == "allow"
+        assert host_gate.decision_for(app, sid, "download.blender.org") == "allow"
+        assert host_gate.decision_for(app, sid, "notblender.org") == ""
+
+        host_gate.grant(app, sid, "foo.github.io", grantor=GRANTOR_USER)
+        assert host_gate.decision_for(app, sid, "foo.github.io") == "allow"
+        assert host_gate.decision_for(app, sid, "bar.github.io") == ""
+
+        _appended(
+            app,
+            {
+                "kind": KIND_BROWSER_HOST,
+                "scope": "session",
+                "scope_id": sid,
+                "host_pattern": "admin.blender.org",
+                "action": "deny",
+                "grantor": GRANTOR_USER,
+            },
+        )
+        assert host_gate.decision_for(app, sid, "admin.blender.org") == "deny"
+
+
+def test_browser_tools_under_ask_defer_to_host_gate_and_honor_host_grants(
+    tmp_path: Path,
+) -> None:
+    """Finding #11: under Ask first, browser_open/browser_navigate defer to host_gate
+    instead of asking a duplicate tool-level question, and once a site is granted,
+    navigation and page actions on that site (including sibling subdomains) auto-approve."""
+    from types import SimpleNamespace
+
+    from fastapi.testclient import TestClient
+
+    from clio_agent.gact.browser import host_gate
+    from clio_agent.gact.browser import service as browser_service
+    from clio_agent.gact.runtime.grants import GRANTOR_USER
+
+    app = build_app(sessions_path=tmp_path / "s.json")
+    with TestClient(app) as client:
+        sid = _session(client, "ask")
+        gate = _make_permission_gate(app)
+        with _tool_session_context(sid):
+            # Before any host grant, browser_open defers to host_gate (no duplicate tool prompt).
+            assert gate("browser_open", {"url": "https://www.blender.org"}) == "allow"
+            # Once the site is granted, navigate + act on a sibling subdomain are covered.
+            host_gate.grant(app, sid, "www.blender.org", grantor=GRANTOR_USER)
+            assert (
+                gate("browser_navigate", {"page": "p1", "url": "https://download.blender.org"})
+                == "allow"
+            )
+            fake_page = SimpleNamespace(
+                id="p1",
+                session_id=sid,
+                closed=False,
+                host=lambda: "download.blender.org",
+            )
+            svc = browser_service.service()
+            svc.pages["p1"] = fake_page  # type: ignore[assignment]
+            try:
+                assert gate("browser_act", {"page": "p1", "action": "click"}) == "allow"
+                assert gate("browser_evaluate", {"page": "p1", "script": "1+1"}) == "allow"
+                assert gate("browser_close", {"page": "p1"}) == "allow"
+            finally:
+                svc.pages.pop("p1", None)
+        reasons = [r.get("reason") for r in app.state.permissions.values()]
+        assert host_gate.REASON_HOST_GATE_DEFERRED in reasons
+        assert reasons.count(host_gate.REASON_HOST_GRANTED) == 4
+
+
+def test_session_approved_run_code_still_covers_named_calls_in_script(tmp_path: Path) -> None:
+    """Finding #11: when run_code is already allowed by a user's session rule, its
+    ScriptGrant is marked approved so named calls inside the script don't re-ask."""
+    from fastapi.testclient import TestClient
+
+    from clio_agent.gact.runtime.grant_resolver import KIND_TOOL
+    from clio_agent.gact.runtime.grants import GRANTOR_USER
+    from clio_agent.gact.runtime.permission_policies import _appended
+
+    app = build_app(sessions_path=tmp_path / "s.json")
+    with TestClient(app) as client:
+        sid = _session(client, "ask")
+        _appended(
+            app,
+            {
+                "kind": KIND_TOOL,
+                "scope": "session",
+                "scope_id": sid,
+                "tool_name_pattern": "run_code",
+                "action": "allow_session",
+                "grantor": GRANTOR_USER,
+            },
+        )
+        gate = _make_permission_gate(app)
+        grant = grants.ScriptGrant("c", "await tools.lab.download()", servers=("lab",))
+        with _tool_session_context(sid):
+            with grants.approving(grant):
+                assert gate("run_code", {"code": grant.code}) == "allow"
+            assert grant.approved is True
+            token = grants.bind_grant(grant)
+            try:
+                assert gate("lab_download", {}) == "allow"
+            finally:
+                grants.reset_grant(token)

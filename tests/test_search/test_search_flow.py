@@ -316,6 +316,24 @@ def test_blocked_private_page_never_reaches_a_hosted_reader(monkeypatch) -> None
     assert all(r.url.host != "api.keenable.ai" for r in seen)
 
 
+def test_http_403_preserves_real_status_and_reason_in_result_and_presentation(monkeypatch) -> None:
+    from clio_agent.tools.tool_presentation import present_tool_result
+
+    install(monkeypatch, lambda request: httpx.Response(403, text="Forbidden"))
+    result = asyncio.run(fetch.web_fetch("https://www.blender.org/"))
+    assert result["ok"] is False
+    assert result["status"] == 403
+    assert result["error"]["detail"] == "HTTP 403 Forbidden"
+    presented = present_tool_result(
+        "web_fetch",
+        {"url": "https://www.blender.org/"},
+        {"isError": True, "structuredContent": dict(result)},
+    )
+    assert presented is not None
+    error_texts = [b.get("text", "") for b in presented.get("blocks", []) if isinstance(b, dict)]
+    assert any("HTTP 403 Forbidden" in text for text in error_texts)
+
+
 def test_pdf_is_saved_for_view_pdf_when_no_reader_can_help(monkeypatch, tmp_path) -> None:
     install(
         monkeypatch,

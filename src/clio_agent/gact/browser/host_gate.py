@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import fnmatch
+import ipaddress
 import threading
 import time
 import uuid
@@ -48,12 +49,91 @@ if TYPE_CHECKING:
 
 __all__ = [
     "GRANTOR_PERSON_NAVIGATION",
+    "REASON_HOST_GATE_DEFERRED",
+    "REASON_HOST_GRANTED",
     "admit_call",
     "allow_blocked",
+    "allow_tool_if_covered",
     "attach",
     "decision_for",
     "grant",
+    "site_domain_for_host",
+    "tool_allowed_reason",
 ]
+
+#: Typed audit reasons when the browser host gate owns a browser tool call.
+REASON_HOST_GRANTED = "browser_host_granted"
+REASON_HOST_GATE_DEFERRED = "browser_host_gate_deferred"
+_BROWSER_NAV_TOOLS = frozenset({"browser_open", "browser_navigate"})
+_BROWSER_PAGE_TOOLS = frozenset({"browser_act", "browser_evaluate", "browser_close"})
+
+#: Multi-label public / shared hosting suffixes where the registrable site is 3 labels
+#: (so approving ``foo.github.io`` never approves ``bar.github.io``).
+_MULTIPART_SUFFIXES = frozenset(
+    {
+        "co.uk",
+        "org.uk",
+        "ac.uk",
+        "gov.uk",
+        "com.au",
+        "org.au",
+        "edu.au",
+        "co.jp",
+        "ne.jp",
+        "or.jp",
+        "co.nz",
+        "com.br",
+        "com.cn",
+        "co.kr",
+        "co.in",
+        "github.io",
+        "gitlab.io",
+        "pages.dev",
+        "vercel.app",
+        "netlify.app",
+        "herokuapp.com",
+        "appspot.com",
+        "cloudfront.net",
+        "amazonaws.com",
+        "azurewebsites.net",
+        "readthedocs.io",
+        "readthedocs.org",
+        "pythonanywhere.com",
+        "web.app",
+        "firebaseapp.com",
+        "workers.dev",
+        "fly.dev",
+        "onrender.com",
+        "r2.dev",
+        "s3.amazonaws.com",
+    }
+)
+
+
+def site_domain_for_host(host: str) -> str:
+    """Registrable site domain for ``host`` so sibling subdomains share one approval.
+
+    ``www.blender.org`` and ``download.blender.org`` both map to ``blender.org``.
+    IP addresses, ``localhost``, single-label hosts and multi-tenant hosting suffixes
+    (``foo.github.io``) stay bounded to their own tenant.
+    """
+    clean = host.strip().lower().rstrip(".")
+    if not clean or clean == "localhost" or "." not in clean:
+        return clean
+    try:
+        ipaddress.ip_address(clean.strip("[]"))
+        return clean
+    except ValueError:
+        pass
+    labels = [part for part in clean.split(".") if part]
+    if len(labels) <= 2:
+        return clean
+    if len(labels) >= 4 and ".".join(labels[-3:]) in _MULTIPART_SUFFIXES:
+        return ".".join(labels[-4:])
+    if ".".join(labels[-2:]) in _MULTIPART_SUFFIXES:
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
 
 #: How a host the person opened in the shared tab is recorded.
 GRANTOR_PERSON_NAVIGATION = "user_navigation"
@@ -92,20 +172,105 @@ def decision_for(app: Any, session_id: str, host: str) -> str:
     return action if action in {"deny", "ask"} else ""
 
 
+def tool_allowed_reason(
+    app: Any, session_id: str, tool_name: str, args: dict[str, Any] | Any
+) -> tuple[str, str] | None:
+    """Return ``(reason, summary)`` when ``host_gate`` already covers a browser tool call.
+
+    ``browser_open`` and ``browser_navigate`` are gated by ``host_gate`` on the target
+    host (so asking at the tool-name layer too would double-ask for the same navigation).
+    ``browser_act``, ``browser_evaluate`` and ``browser_close`` on a page whose current
+    host is already allowed are covered by that host grant.
+    """
+    if tool_name not in _BROWSER_NAV_TOOLS and tool_name not in _BROWSER_PAGE_TOOLS:
+        return None
+    mapping = args if isinstance(args, dict) else {}
+    if tool_name in _BROWSER_NAV_TOOLS:
+        url = str(mapping.get("url") or "").strip()
+        if url:
+            parts = urlsplit(url)
+            scheme = parts.scheme.lower()
+            host = (parts.hostname or "").strip().lower()
+            if scheme in _WEB_SCHEMES and host:
+                decision = decision_for(app, session_id, host)
+                if decision == "deny":
+                    return None
+                if decision == "allow":
+                    return (
+                        REASON_HOST_GRANTED,
+                        f"browser tool {tool_name!r} allowed by host grant for {host!r}",
+                    )
+                return (
+                    REASON_HOST_GATE_DEFERRED,
+                    f"browser tool {tool_name!r} deferred to browser host gate for {host!r}",
+                )
+        elif tool_name == "browser_open":
+            return (
+                REASON_HOST_GATE_DEFERRED,
+                "blank browser page deferred to browser host gate on navigation",
+            )
+    page_id = str(mapping.get("page") or "").strip()
+    if not page_id:
+        return None
+    from clio_agent.gact.browser.service import service  # noqa: PLC0415
+
+    record = service().pages.get(page_id)
+    if record is None or record.closed or record.session_id != session_id:
+        return None
+    host = record.host()
+    if host and decision_for(app, session_id, host) == "allow":
+        return (
+            REASON_HOST_GRANTED,
+            f"browser tool {tool_name!r} allowed by host grant for {host!r}",
+        )
+    return None
+
+
+def allow_tool_if_covered(
+    app: Any,
+    session_id: str,
+    tool_name: str,
+    args: Any,
+    *,
+    record_resolved: Any,
+) -> bool:
+    """Record and allow a browser tool call when ``host_gate`` owns or covers its host."""
+    covered = tool_allowed_reason(app, session_id, tool_name, args)
+    if covered is None:
+        return False
+    reason, summary = covered
+    record_resolved(
+        app,
+        session_id=session_id,
+        tool_name=tool_name,
+        args=args,
+        status="auto_approved",
+        action="allow",
+        summary=summary,
+        reason=reason,
+    )
+    return True
+
+
 def _allowed_in_call(record: "PageRecord", host: str, decision: str) -> bool:
-    """Whether the person already allowed ``host`` once during the agent call running on
-    the page: the rest of that call (the script, or a call outside one) loads it unasked,
-    unless a rule asks every time."""
+    """Whether the person already allowed ``host`` (or its site domain) once during the
+    agent call running on the page: the rest of that call loads it unasked, unless a rule
+    asks every time."""
     from clio_agent.gact.code_mode import grants as script_grants  # noqa: PLC0415
     from clio_agent.gact.runtime.grant_resolver import KIND_BROWSER_HOST  # noqa: PLC0415
 
     inflight = record.inflight
     if inflight is None or decision in {"ask", "deny"}:
         return False
-    if host in inflight.allowed_hosts:
+    site = site_domain_for_host(host)
+    if host in inflight.allowed_hosts or site in inflight.allowed_hosts:
         return True
     grant = script_grants.grant_in(inflight.context)
-    return script_grants.allowed_once(KIND_BROWSER_HOST, host, grant) if grant else False
+    if not grant:
+        return False
+    return script_grants.allowed_once(KIND_BROWSER_HOST, host, grant) or (
+        site != host and script_grants.allowed_once(KIND_BROWSER_HOST, site, grant)
+    )
 
 
 def _remember(record: "PageRecord", host: str) -> None:
@@ -115,33 +280,37 @@ def _remember(record: "PageRecord", host: str) -> None:
     inflight = record.inflight
     if inflight is None:
         return
-    inflight.allowed_hosts.add(host)
+    site = site_domain_for_host(host)
+    inflight.allowed_hosts.add(site)
     grant = script_grants.grant_in(inflight.context)
     if grant is not None:
-        script_grants.allow_once(KIND_BROWSER_HOST, host, grant)
+        script_grants.allow_once(KIND_BROWSER_HOST, site, grant)
 
 
 def grant(app: Any, session_id: str, host: str, *, grantor: str) -> None:
-    """Grant ``host`` to this conversation (the person opened it, or allowed a blocked one)."""
+    """Grant ``host`` (scoped to its registrable site domain) to this conversation."""
     from clio_agent.gact.runtime.grant_resolver import KIND_BROWSER_HOST  # noqa: PLC0415
     from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
         _appended,
         _flush_permission_policies,
     )
 
+    site = site_domain_for_host(host)
     _appended(
         app,
         {
             "kind": KIND_BROWSER_HOST,
             "scope": "session",
             "scope_id": session_id,
-            "host_pattern": host,
+            "host_pattern": site,
             "action": "allow",
             "grantor": grantor,
         },
     )
     _flush_permission_policies(app)
-    trace.event("BROWSER", "host granted host=%s session=%s by=%s", host, session_id, grantor)
+    trace.event(
+        "BROWSER", "host granted host=%s site=%s session=%s by=%s", host, site, session_id, grantor
+    )
 
 
 def _page_shown(record: "PageRecord", url: str) -> str:
@@ -303,7 +472,11 @@ async def admit_call(
     decision = decision_for(service.app, record.session_id, host)
     if decision == "allow" or _allowed_in_call(record, host, decision):
         return
-    if not decision and host == record.admitted_host:
+    if (
+        not decision
+        and record.admitted_host
+        and (site_domain_for_host(host) == site_domain_for_host(record.admitted_host))
+    ):
         return
     if decision != "deny" and await _ask_for_call(service, record, host, record.url()):
         return
@@ -322,7 +495,7 @@ async def _ask_for_call(
     assert inflight is not None
     inflight.waiting = True
     started = time.monotonic()
-    key = (record.session_id, host)
+    key = (record.session_id, site_domain_for_host(host))
     try:
         pending = _questions.get(key)
         if pending is not None:  # another page of this conversation is asking already

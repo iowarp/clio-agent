@@ -1096,7 +1096,6 @@ RATCHET_BASELINE: dict[str, int] = {
     # #2234 (+40, 816 -> 856): Windows download cancel (replace retry, chunked cancellable
     # verification, taskkill of the identity-checked supervisor) -- same one-script constraint.
     "src/clio_agent/gact/infrastructure/node_models.py": 856,
-    "src/clio_agent/gact/permission_gate.py": 821,
     # (protocol/v3/message.py entry retired: action cards and comment chips moved to sibling
     # modules, 765 lines, back under the flat 800 cap.)
     "src/clio_agent/gact/routes/system.py": 817,
@@ -1126,7 +1125,7 @@ RATCHET_BASELINE: dict[str, int] = {
     "src/clio_agent/gact/plan_mode.py": 859,
     "src/clio_agent/gact/plugin_offer.py": 903,
     "src/clio_agent/gact/plugin_tabs.py": 869,
-    "src/clio_agent/gact/runtime/grant_resolver.py": 805,
+    "src/clio_agent/gact/runtime/grant_resolver.py": 803,
     "src/clio_agent/gact/runtime/grants.py": 886,
     "src/clio_agent/gact/task_history.py": 804,
     "src/clio_agent/plugins/loader.py": 1263,

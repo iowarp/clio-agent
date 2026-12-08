@@ -178,6 +178,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
     from clio_agent.gact.view_image_tool import build_view_image_tool  # noqa: PLC0415
     from clio_agent.gact.view_pdf_tool import build_view_pdf_tool  # noqa: PLC0415
     from clio_agent.gact.weather_tools import build_weather_forecast_tool  # noqa: PLC0415
+    from clio_agent.gact.workbench_reveal import build_show_in_workbench_tool  # noqa: PLC0415
     from clio_agent.providers.model_discovery import (  # noqa: PLC0415
         build_refresh_provider_models_tool,
     )
@@ -242,6 +243,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         "set_connector_value": build_set_connector_value_tool,
         "offer_plugin": build_offer_plugin_tool,
         "look_at_view": build_look_at_view_tool,
+        "show_in_workbench": build_show_in_workbench_tool,
     }
 
 
@@ -300,6 +302,7 @@ _SINGLE_NAMES = frozenset(
         "set_connector_value",
         "offer_plugin",
         "look_at_view",
+        "show_in_workbench",
         *_A2UI_PRODUCERS,
         *SCIENCE_LOG_TOOLS,
         *BUILDER_TOOLS,

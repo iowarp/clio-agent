@@ -39,6 +39,7 @@ from typing import Any
 
 # The full raw action vocabulary a policy row may carry (never collapsed).
 from clio_agent.gact.runtime.permission_actions import POLICY_ACTIONS as _VALID_ACTIONS
+from clio_agent.gact.runtime.permission_actions import host_pattern_matches
 from clio_agent.gact.runtime.plan_acl import (
     PLAN_ACL_ALLOW_TOOL_PRIORITY,
     PLAN_ACL_ARCHITECT_TOOLS,
@@ -364,10 +365,7 @@ def _subject_matches(
             bool(host and fingerprint) and host == pattern.strip().lower() and (fingerprint == path)
         )
     if kind in HOST_KINDS:
-        host_pattern = str(policy.get("host_pattern") or "")
-        if not host_pattern:
-            return False
-        return fnmatch.fnmatchcase(pattern.strip().lower(), host_pattern.strip().lower())
+        return host_pattern_matches(pattern, str(policy.get("host_pattern") or ""))
     if kind in (KIND_ROOT, KIND_READ):
         path_pattern = str(policy.get("path_pattern") or "")
         if not path_pattern:

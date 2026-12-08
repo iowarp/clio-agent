@@ -35,6 +35,8 @@ set_connector_value = native_tool("set_connector_value")
 offer_plugin = native_tool("offer_plugin", defer=False)
 # The pixels and the last report of an app view open in the conversation (CM1).
 look_at_view = native_tool("look_at_view", defer=True)
+# Bring a browser tab, workspace file/folder, or artifact on screen when the person asks.
+show_in_workbench = native_tool("show_in_workbench", defer=False)
 run_code = native_tool("run_code")
 
 # Goals, loops and schedules.

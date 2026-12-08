@@ -293,6 +293,7 @@
               "set_connector_value",
               "offer_plugin",
               "look_at_view",
+              "show_in_workbench",
               "run_code",
               "set_goal",
               "wait_for",
