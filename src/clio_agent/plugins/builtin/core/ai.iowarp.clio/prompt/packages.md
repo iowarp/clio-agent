@@ -15,7 +15,10 @@ to rewrite the work without it:
   venv "$TMPDIR/venv" --python "$CLIO_PYTHON"`, then `"$CLIO_UV" pip install --python
   "$TMPDIR/venv" <packages>`, and run its own `python`.
 - A package with no build for CLIO's Python: name a version (`--python 3.12`) and uv
-  fetches that Python.
+  fetches that Python into a folder every session shares. In the Windows sandbox uv
+  installs it but then stops with `Failed to create Python minor version link
+  directory`: the sandbox cannot make that shortcut, the Python itself is installed,
+  and the same command run again uses it.
 
 Environments, runtimes and packages you install for the work go in the scratch folder,
 which is removed with the session, not in the person's workspace unless they ask for

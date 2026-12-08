@@ -166,7 +166,14 @@ def _bundled_git(environment: dict[str, str]) -> None:
 
 
 #: The variables naming CLIO's own interpreter and uv in every shell and kernel.
-CLIO_TOOL_VARIABLES = ("CLIO_PYTHON", "CLIO_UV", "UV_CACHE_DIR")
+CLIO_TOOL_VARIABLES = (
+    "CLIO_PYTHON",
+    "CLIO_UV",
+    "UV_CACHE_DIR",
+    "UV_PYTHON_INSTALL_DIR",
+    "UV_PYTHON_INSTALL_BIN",
+    "UV_PYTHON_INSTALL_REGISTRY",
+)
 
 
 def _clio_tools(
@@ -176,9 +183,12 @@ def _clio_tools(
 
     ``CLIO_PYTHON`` is the interpreter ``run_code`` runs on (the prepared execution
     Python, else CLIO's own); ``CLIO_UV`` is CLIO's uv (bundled first, see
-    ``clio_tool``). uv's cache stays CLIO's, never the person's own: the prepared
-    workspace scratch, else :func:`shared_uv_cache`. A read-only shell writes only its
-    scratch, so its cache stays there.
+    ``clio_tool``). uv's cache and the Pythons it installs stay CLIO's, never the
+    person's own: the prepared workspace scratch, else :func:`shared_uv_cache` and
+    :func:`shared_uv_python`. uv locks its Python folder even to look a Python up, so
+    the folder must be one the shell's fence grants. A read-only shell writes only its
+    scratch, so both stay there. An installed Python is not added to the person's
+    ``PATH`` or registry: the shell's fence does not grant either.
     """
     from clio_agent.gact.infrastructure.native_service_platform import clio_tool  # noqa: PLC0415
 
@@ -187,16 +197,42 @@ def _clio_tools(
     uv = clio_tool("uv", python)
     if uv:
         tools["CLIO_UV"] = uv
-    if "UV_CACHE_DIR" not in environment:
-        if read_only is None:
-            from clio_agent.tools.write_scope import active_tool_read_only  # noqa: PLC0415
+    if read_only is None:
+        from clio_agent.tools.write_scope import active_tool_read_only  # noqa: PLC0415
 
-            read_only = active_tool_read_only()
+        read_only = active_tool_read_only()
+    scratch = Path(environment["TMPDIR"]) if environment.get("TMPDIR") else None
+    if "UV_CACHE_DIR" not in environment:
         if workspace is not None and not read_only:
             tools["UV_CACHE_DIR"] = str(shared_uv_cache(workspace))
-        elif environment.get("TMPDIR"):
-            tools["UV_CACHE_DIR"] = str(Path(environment["TMPDIR"]) / "uv-cache")
+        elif scratch is not None:
+            tools["UV_CACHE_DIR"] = str(scratch / "uv-cache")
+    if "UV_PYTHON_INSTALL_DIR" not in environment:
+        if workspace is not None and not read_only:
+            tools["UV_PYTHON_INSTALL_DIR"] = str(shared_uv_python(workspace))
+        elif scratch is not None:
+            tools["UV_PYTHON_INSTALL_DIR"] = str(scratch / "uv-python")
+    tools["UV_PYTHON_INSTALL_BIN"] = "0"
+    tools["UV_PYTHON_INSTALL_REGISTRY"] = "0"
     return tools
+
+
+def shared_uv_python(workspace: Path) -> Path:
+    """The folder a writable shell of ``workspace`` installs uv's Pythons into.
+
+    Every workspace's shells share :func:`clio_agent.paths.shared_uv_python_dir`, so a
+    Python one session installs serves the next. The shell fence grants it like the
+    uv cache (:func:`shared_uv_cache`); it is created here, before the shell is
+    confined. If it cannot be, the workspace's sandbox cache is used and the reason
+    is traced.
+    """
+    from clio_agent import paths  # noqa: PLC0415
+
+    return _shared_folder(
+        paths.shared_uv_python_dir(),
+        paths.workspace_cache_dir(workspace) / "uv-python",
+        "shared_uv_python",
+    )
 
 
 def shared_uv_cache(workspace: Path) -> Path:
@@ -213,15 +249,23 @@ def shared_uv_cache(workspace: Path) -> Path:
     """
     from clio_agent import paths  # noqa: PLC0415
 
-    shared = paths.shared_uv_cache_dir()
+    return _shared_folder(
+        paths.shared_uv_cache_dir(),
+        paths.workspace_cache_dir(workspace) / "uv-cache",
+        "shared_uv_cache",
+    )
+
+
+def _shared_folder(shared: Path, fallback: Path, kind: str) -> Path:
+    """Create ``shared`` before the fence rules on it, else trace why ``fallback`` is used."""
     try:
         shared.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        fallback = paths.workspace_cache_dir(workspace) / "uv-cache"
         trace.event(
             "SHELL-ENV",
-            "shared_uv_cache_unavailable reason=shared_uv_cache_create_failed "
-            "dir=%s fallback=%s error=%s: %s",
+            "%s_unavailable reason=%s_create_failed dir=%s fallback=%s error=%s: %s",
+            kind,
+            kind,
             shared,
             fallback,
             type(exc).__name__,

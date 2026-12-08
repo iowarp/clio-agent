@@ -36,6 +36,14 @@ TUI/HTTP surface aren't tracked here.
   user folder (`pip install --user`). A user copy of Playwright used to take the
   place of the bundled one, so the browser tool fetched Chromium for the wrong
   version. Other Python installations on the machine are unaffected.
+- A shell command can run uv with another Python version again
+  (`"$CLIO_UV" run --python 3.11 ...`). uv keeps those Pythons in one folder of
+  CLIO's that every session shares and the sandbox lets shells write, not in the
+  person's own uv folder, which the sandbox refused ("Access is denied" on its
+  `.lock`). They are not added to the person's PATH or registry. In the Windows
+  sandbox the first download still ends with "Failed to create Python minor
+  version link directory" (the sandbox blocks that shortcut); the Python is
+  installed and the next run uses it.
 
 ### Removed
 
