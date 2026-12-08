@@ -6,8 +6,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import pytest
-
 from clio_agent.gact import context as gact_context
 from clio_agent.gact.app import build_app
 from clio_agent.gact.browser import service as browser_service
@@ -90,15 +88,15 @@ def test_show_in_workbench_workspace_file_and_folder_validate_and_emit(tmp_path:
     try:
         res_file = show_in_workbench(path="report.docx", line=12, find="Summary")
         res_dir = show_in_workbench(path="outputs")
-        with pytest.raises(ToolFailure) as exc_outside:
-            show_in_workbench(path=str(outside))
-        with pytest.raises(ToolFailure) as exc_missing:
-            show_in_workbench(path="does_not_exist.docx")
+        res_outside = show_in_workbench(path=str(outside))
+        res_missing = show_in_workbench(path="does_not_exist.docx")
     finally:
         _unbind_session(*tokens)
 
-    assert exc_outside.value.reason == "workbench_outside_workspace"
-    assert exc_missing.value.reason == "workbench_target_not_found"
+    assert isinstance(res_outside, ToolFailure)
+    assert res_outside["error"] == "workbench_outside_workspace"
+    assert isinstance(res_missing, ToolFailure)
+    assert res_missing["error"] == "workbench_target_not_found"
     assert res_file == {
         "shown": True,
         "kind": "workspace-file",

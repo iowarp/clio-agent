@@ -379,7 +379,6 @@ def test_site_domain_grant_covers_sibling_subdomains_without_widening_shared_hos
     from clio_agent.gact.browser import host_gate
     from clio_agent.gact.runtime.grant_resolver import KIND_BROWSER_HOST
     from clio_agent.gact.runtime.grants import GRANTOR_USER
-    from clio_agent.gact.runtime.permission_policies import _appended
 
     assert host_gate.site_domain_for_host("www.blender.org") == "blender.org"
     assert host_gate.site_domain_for_host("download.blender.org") == "blender.org"
@@ -399,16 +398,16 @@ def test_site_domain_grant_covers_sibling_subdomains_without_widening_shared_hos
         assert host_gate.decision_for(app, sid, "foo.github.io") == "allow"
         assert host_gate.decision_for(app, sid, "bar.github.io") == ""
 
-        _appended(
-            app,
+        app.state.permission_policies.append(
             {
                 "kind": KIND_BROWSER_HOST,
                 "scope": "session",
                 "scope_id": sid,
                 "host_pattern": "admin.blender.org",
                 "action": "deny",
+                "priority": 100,
                 "grantor": GRANTOR_USER,
-            },
+            }
         )
         assert host_gate.decision_for(app, sid, "admin.blender.org") == "deny"
 

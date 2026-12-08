@@ -30,13 +30,20 @@ WORKBENCH_REVEAL = "workbench.reveal"
 _VALID_KINDS = frozenset({"browser", "file", "folder", "artifact"})
 
 
+class _RevealError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
 def _active_session() -> tuple[Any, str]:
     from clio_agent.gact import context  # noqa: PLC0415
 
     app = context.active_app()
     session_id = str(context.active_session_id() or "").strip()
     if app is None or not session_id:
-        raise ToolFailure(
+        raise _RevealError(
             "workbench_no_session",
             "show_in_workbench can only be called inside an active conversation.",
         )
@@ -72,11 +79,11 @@ def _resolve_browser_target(app: Any, session_id: str, page_id: str | None) -> d
         try:
             record = svc.owned(session_id, page_id)
         except BrowserError as exc:
-            raise ToolFailure("workbench_target_not_found", str(exc)) from exc
+            raise _RevealError("workbench_target_not_found", str(exc)) from exc
     else:
         pages = svc.session_pages(session_id)
         if not pages:
-            raise ToolFailure(
+            raise _RevealError(
                 "workbench_target_not_found",
                 "No open browser page exists in this conversation to show.",
             )
@@ -97,16 +104,17 @@ def _resolve_artifact_target(app: Any, session_id: str, artifact_id: str) -> dic
     session = getattr(app.state, "sessions", {}).get(session_id)
     workspace_id = str(getattr(session, "workspace_id", "") or "")
     registry = get_registry(app)
-    version = registry.get_latest(artifact_id) if registry is not None else None
-    if version is None:
-        raise ToolFailure(
+    located = registry.get_by_artifact_id(artifact_id) if registry is not None else None
+    if located is None:
+        raise _RevealError(
             "workbench_target_not_found",
             f"Artifact {artifact_id!r} was not found.",
         )
+    record, version = located
     return {
         "kind": "artifact",
         "artifact_id": version.artifact_id,
-        "label": str(getattr(version, "name", "") or version.artifact_id),
+        "label": str(getattr(record, "name", "") or version.artifact_id),
         **({"workspace_id": workspace_id} if workspace_id else {}),
     }
 
@@ -126,31 +134,31 @@ def _resolve_path_target(
     workspace_id = str(getattr(session, "workspace_id", "") or "")
     root = _workspace_root(app, workspace_id)
     if root is None:
-        raise ToolFailure(
+        raise _RevealError(
             "workbench_no_workspace",
             "This conversation has no resolved workspace root to open files from.",
         )
     candidate = Path(raw_path)
     resolved = (candidate if candidate.is_absolute() else (root / candidate)).resolve()
     if not _contained(resolved, root):
-        raise ToolFailure(
+        raise _RevealError(
             "workbench_outside_workspace",
             f"Path {raw_path!r} is outside the active workspace.",
         )
     if not resolved.exists():
-        raise ToolFailure(
+        raise _RevealError(
             "workbench_target_not_found",
             f"Path {raw_path!r} does not exist in the active workspace.",
         )
     rel = resolved.relative_to(root).as_posix()
     is_dir = resolved.is_dir()
     if requested_kind == "folder" and not is_dir:
-        raise ToolFailure(
+        raise _RevealError(
             "workbench_target_kind_mismatch",
             f"Path {raw_path!r} is a file, not a folder.",
         )
     if requested_kind == "file" and is_dir:
-        raise ToolFailure(
+        raise _RevealError(
             "workbench_target_kind_mismatch",
             f"Path {raw_path!r} is a folder, not a file.",
         )
@@ -189,38 +197,41 @@ def show_in_workbench(
     for a workspace file or folder (optionally with ``line`` or ``find``), or
     ``artifact_id`` for an existing artifact.
     """
-    app, session_id = _active_session()
-    clean_kind = str(kind or "").strip().lower() or None
-    if clean_kind is not None and clean_kind not in _VALID_KINDS:
-        raise ToolFailure(
-            "workbench_argument_invalid",
-            f"kind must be one of {', '.join(sorted(_VALID_KINDS))}.",
-        )
-    if clean_kind == "browser" or page_id:
-        payload = _resolve_browser_target(
-            app, session_id, str(page_id).strip() if page_id else None
-        )
-    elif clean_kind == "artifact" or artifact_id:
-        if not artifact_id:
-            raise ToolFailure(
+    try:
+        app, session_id = _active_session()
+        clean_kind = str(kind or "").strip().lower() or None
+        if clean_kind is not None and clean_kind not in _VALID_KINDS:
+            raise _RevealError(
                 "workbench_argument_invalid",
-                "Showing an artifact requires artifact_id.",
+                f"kind must be one of {', '.join(sorted(_VALID_KINDS))}.",
             )
-        payload = _resolve_artifact_target(app, session_id, str(artifact_id).strip())
-    elif path:
-        payload = _resolve_path_target(
-            app,
-            session_id,
-            str(path).strip(),
-            requested_kind=clean_kind,
-            line=line,
-            find=find,
-        )
-    else:
-        raise ToolFailure(
-            "workbench_argument_invalid",
-            "Provide path, artifact_id, page_id, or kind='browser' to show in the workbench.",
-        )
+        if clean_kind == "browser" or page_id:
+            payload = _resolve_browser_target(
+                app, session_id, str(page_id).strip() if page_id else None
+            )
+        elif clean_kind == "artifact" or artifact_id:
+            if not artifact_id:
+                raise _RevealError(
+                    "workbench_argument_invalid",
+                    "Showing an artifact requires artifact_id.",
+                )
+            payload = _resolve_artifact_target(app, session_id, str(artifact_id).strip())
+        elif path:
+            payload = _resolve_path_target(
+                app,
+                session_id,
+                str(path).strip(),
+                requested_kind=clean_kind,
+                line=line,
+                find=find,
+            )
+        else:
+            raise _RevealError(
+                "workbench_argument_invalid",
+                "Provide path, artifact_id, page_id, or kind='browser' to show in the workbench.",
+            )
+    except _RevealError as exc:
+        return ToolFailure({"ok": False, "error": exc.code, "message": exc.message})
 
     published = publish_workbench_reveal(app, session_id, payload)
     target = str(payload.get("path") or payload.get("artifact_id") or payload.get("page_id") or "")
@@ -337,7 +348,7 @@ def build_show_in_workbench_tool() -> Any:
         },
         presentation=_present_show_in_workbench,
         presentation_start=_starting_show_in_workbench,
-        domain="workbench",
+        domain="surfaces",
         title="Show in workbench",
         read_only=True,
         outside=False,
