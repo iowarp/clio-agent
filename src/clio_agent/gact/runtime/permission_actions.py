@@ -10,6 +10,7 @@ policy, since it lasts for one script.
 
 from __future__ import annotations
 
+import fnmatch
 from collections.abc import Mapping
 from typing import Any
 
@@ -21,6 +22,7 @@ __all__ = [
     "POLICY_ALLOWING",
     "STANDARD_ANSWERS",
     "allows",
+    "host_pattern_matches",
     "offered",
 ]
 
@@ -40,6 +42,19 @@ ANSWERS = ALLOWING | {"deny"}
 def allows(action: object) -> bool:
     """Whether an answer lets the call run."""
     return action in ALLOWING
+
+
+def host_pattern_matches(
+    candidate: str, host_pattern: str, *, include_subdomains: bool = True
+) -> bool:
+    """Match ``candidate`` against ``host_pattern``, covering subdomains for bare site grants."""
+    hp = host_pattern.strip().lower()
+    if not hp:
+        return False
+    cand = candidate.strip().lower()
+    if fnmatch.fnmatchcase(cand, hp):
+        return True
+    return include_subdomains and "*" not in hp and "?" not in hp and cand.endswith(f".{hp}")
 
 
 def offered(row: Mapping[str, Any], action: str) -> bool:

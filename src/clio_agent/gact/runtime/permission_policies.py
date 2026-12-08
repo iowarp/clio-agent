@@ -423,7 +423,9 @@ def _append_permission_policy_from_resolution(
         if not host:
             logger.warning("browser host policy skipped reason=browser_grant_missing_host")
             return None
-        policy["host_pattern"] = host
+        from clio_agent.gact.browser.host_gate import site_domain_for_host  # noqa: PLC0415
+
+        policy["host_pattern"] = site_domain_for_host(host)
         policy["kind"] = KIND_BROWSER_HOST
         policy.pop("tool_name_pattern", None)
         return _appended(app, policy)
