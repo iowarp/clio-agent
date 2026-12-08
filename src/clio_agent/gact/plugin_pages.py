@@ -200,7 +200,7 @@ class PluginPages:
             context = contexts.get((row["plugin"], row["page"]))
             row["context_session_id"] = context
             failure = tabs.failure(context, row["plugin"], row["page"]) if context else ""
-            if row["available"] and failure:
+            if row["available"] and failure and context:
                 row["available"], row["reason"] = False, failure
                 detail = tabs.failure_detail(context, row["plugin"], row["page"])
                 if detail:
