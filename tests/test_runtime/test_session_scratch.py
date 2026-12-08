@@ -534,6 +534,27 @@ def test_a_daemon_clio_starts_keeps_its_shared_memory_with_its_runtime_state(
     assert legacy == {}  # an older CLIO's daemon keeps clio-core's own folder
 
 
+def test_a_state_folder_too_deep_for_the_socket_keeps_clio_cores_own_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folder holds the IPC sockets too: a deep one would stop the daemon starting."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from clio_agent.arc import clio_core_memfd  # noqa: PLC0415
+
+    limits = {session_scratch.SOCKET_LIMIT: 108, session_scratch.PATH_LIMIT: 4096}
+    monkeypatch.setattr(session_scratch, "_os_limits", lambda: limits)
+    monkeypatch.setattr(clio_core_memfd, "os", SimpleNamespace(name="nt"))
+    budget = session_scratch.short_root_budget(session_scratch.CORE_IPC_ROLE)
+    shallow = tmp_path / "s"
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(shallow))
+    if len(str(shallow / "core-shm")) <= budget:
+        assert clio_core_memfd.clio_memfd_dir() == shallow / "core-shm"
+    deep = tmp_path / ("d" * budget)
+    monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(deep))
+    assert clio_core_memfd.clio_memfd_dir() is None
+
+
 def test_a_short_uv_cache_never_takes_a_folder_it_does_not_own(
     tmp_path: Path, short_temp: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
