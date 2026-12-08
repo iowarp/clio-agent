@@ -68,7 +68,9 @@ def _canonical_root(app: Any, sid: str) -> str:
 
 def _current_fleet(app: Any, sid: str) -> Any:
     """The resident executor serving ``sid`` now, without building one."""
-    agent = getattr(getattr(app, "state", None), "agent", None)
+    from clio_agent.gact.tool_host import fleet_host  # noqa: PLC0415
+
+    agent = fleet_host(app)
     if agent is None:
         return None
     root = _canonical_root(app, sid)

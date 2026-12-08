@@ -121,6 +121,7 @@ class ClioAgent(dspy.Module):
         data_dir: str | None = None,
         arc: ARCMemory | None = None,
         provider_config: LMProviderConfig | None = None,
+        bind_lm: bool = True,
     ):
         """Initialize the ClioAgent host: chat, tool execution, ARC, and runtime storage.
 
@@ -143,6 +144,9 @@ class ClioAgent(dspy.Module):
                 environment independently (the dropped boot env-handoff). ``None``
                 reads :func:`load_config_from_env` directly — the standalone CLI / test
                 baseline, byte-identical to before.
+            bind_lm: False builds the tool host only, with no model bound and no model
+                discovery (``gact.tool_host``: plugin pages before a model is chosen);
+                :meth:`rebind_lms` binds one later.
         """
         super().__init__()
         self.verbose = verbose
@@ -165,7 +169,9 @@ class ClioAgent(dspy.Module):
             provider_config if provider_config is not None else load_config_from_env()
         )
 
-        if self._provider_config.provider == "lm_studio" and not has_explicit_model_override():
+        if not bind_lm:
+            main_model = expert_model = "(none)"
+        elif self._provider_config.provider == "lm_studio" and not has_explicit_model_override():
             # LM Studio without an explicit model pin: discover loaded models
             # from the configured API base and use the same selected model for
             # planning and the global DSPy runtime.
@@ -189,7 +195,10 @@ class ClioAgent(dspy.Module):
             print(f"[ClioAgent] Expert model: {expert_model}")
 
         # Bind the LM surface (``_main_lm`` / ``_dspy_adapter``).
-        self.rebind_lms(self._provider_config)
+        if bind_lm:
+            self.rebind_lms(self._provider_config)
+        else:
+            self._main_lm = self._dspy_adapter = None
 
         # Shared MCP executor: one explicit sync boundary for CLI/API thread calls.
         # The tool gateway is built from the universal in-process built-ins

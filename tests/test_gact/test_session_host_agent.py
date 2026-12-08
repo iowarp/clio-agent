@@ -42,10 +42,18 @@ class _Prediction:
 class _HostAgent:
     """The runtime host the lazy build produces (records its turns)."""
 
-    def __init__(self, provider_config: Any, arc: Any) -> None:
+    def __init__(self, provider_config: Any, arc: Any, bind_lm: bool = True) -> None:
         self._provider_config = provider_config
         self.arc = arc
+        self.bound = bind_lm
         self.calls: list[str] = []
+
+    def rebind_lms(self, provider_config: Any) -> None:
+        self._provider_config = provider_config
+        self.bound = True
+
+    def shutdown(self) -> None:
+        raise AssertionError("an adopted host keeps its servers")
 
     def forward(self, question: str, session_id: str) -> Any:
         self.calls.append(question)
@@ -58,8 +66,10 @@ def built(monkeypatch: pytest.MonkeyPatch) -> list[_HostAgent]:
 
     hosts: list[_HostAgent] = []
 
-    def _construct(*, verbose: bool, arc: Any, provider_config: Any) -> _HostAgent:
-        host = _HostAgent(provider_config, arc)
+    def _construct(
+        *, verbose: bool, arc: Any, provider_config: Any = None, bind_lm: bool = True
+    ) -> _HostAgent:
+        host = _HostAgent(provider_config, arc, bind_lm)
         hosts.append(host)
         return host
 
@@ -68,6 +78,7 @@ def built(monkeypatch: pytest.MonkeyPatch) -> list[_HostAgent]:
 
     monkeypatch.setattr("clio_agent.agent.ClioAgent", _construct)
     monkeypatch.setattr(session_host_agent, "process_arc_off_loop", _arc)
+    monkeypatch.setattr("clio_agent.gact.server_boot.process_arc_off_loop", _arc)
     return hosts
 
 
@@ -283,11 +294,31 @@ def test_a_tab_or_app_call_before_any_turn_builds_the_host_from_the_session_mode
     assert cast(FastAPI, client.app).state.agent is built[0]
 
 
-def test_a_call_before_any_turn_for_a_session_without_a_model_builds_nothing(
+def test_a_call_before_any_model_opens_the_page_on_a_host_without_a_model(
     client: TestClient, built: list[_HostAgent]
 ) -> None:
-    sid = _session(client)
+    from .conftest import complete_turn
 
-    with pytest.raises(RuntimeError, match="agent is not available"):
-        _bound_call(client, sid)
-    assert built == []
+    app = cast(FastAPI, client.app)
+    sid = _session(client)
+    executor = object()
+    _HostAgent.tool_executor = executor
+    try:
+        assert _bound_call(client, sid) is executor
+        assert _bound_call(client, sid) is executor
+        assert len(built) == 1 and built[0].bound is False
+        assert app.state.agent is None and app.state.tool_host is built[0]
+
+        resp = client.post(f"/v1/sessions/{sid}/messages", json={"text": "hi"})
+        assert resp.status_code == 503
+        assert resp.json()["error"]["error"] == "agent_not_available"
+
+        complete_turn(client, sid, "hi", json_override={"model": _CODEX})
+    finally:
+        del _HostAgent.tool_executor
+
+    assert len(built) == 1
+    assert app.state.agent is built[0] and app.state.tool_host is None
+    cfg = built[0]._provider_config
+    assert (cfg.provider_id, cfg.model) == ("codex", "gpt-5.5")
+    assert built[0].bound and built[0].calls == ["hi"]

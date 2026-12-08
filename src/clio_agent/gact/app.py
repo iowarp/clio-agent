@@ -731,7 +731,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # the agent's MCP stdio executors + pooled SDK CLI transports now, with typed logging,
         # off the event loop (thread joins). A HARD kill skips this; the Job Object / pdeathsig
         # binding above is the backstop. The owner helper never raises.
-        _agent = getattr(app.state, "agent", None)
+        _agent = getattr(app.state, "agent", None) or getattr(app.state, "tool_host", None)
         await desktop_lifecycle.finalize_desktop_shutdown(app, _agent)
         server_boot.unwire_egress_policy(app)
         if task_cleanup_errors:

@@ -78,7 +78,9 @@ def _acquire(app: Any, sid: str) -> None:
         hold.views += 1
         if hold.views > 1:
             return
-    agent = getattr(getattr(app, "state", None), "agent", None)
+    from clio_agent.gact.tool_host import fleet_host  # noqa: PLC0415
+
+    agent = fleet_host(app)
     lease = getattr(agent, "lease_workspace_fleet", None)
     root = _fleet_root(app, sid)
     if not root or not callable(lease):

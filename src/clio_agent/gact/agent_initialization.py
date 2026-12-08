@@ -73,6 +73,9 @@ def mark_agent_ready(app: Any, agent: Any, *, boot: bool = False) -> None:
     """
 
     app.state.agent = agent
+    from clio_agent.gact import tool_host  # noqa: PLC0415
+
+    tool_host.retire(app, agent)  # a page's model-less host: kept when the agent took it over
     if boot:
         from clio_agent.gact import boot_timing  # noqa: PLC0415
         from clio_agent.gact.providers import boot_handshake  # noqa: PLC0415

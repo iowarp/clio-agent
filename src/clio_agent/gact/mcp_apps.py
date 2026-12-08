@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact import context as gact_context
-from clio_agent.gact import mcp_app_fleet, view_call_cancel, view_call_transcript
+from clio_agent.gact import mcp_app_fleet, tool_host, view_call_cancel, view_call_transcript
 from clio_agent.gact.mcp_app_cleanup import app_closed
 from clio_agent.gact.mcp_app_fleet import MCP_APP_SERVER_STOPPED, server_stopped
 from clio_agent.gact.mcp_app_label import view_label
@@ -673,9 +673,9 @@ def install_mcp_app_runtime(app: FastAPI) -> None:
 
 
 def _bound_executor(app: FastAPI, sid: str, record: Any = None) -> Any:
-    agent = getattr(app.state, "agent", None)
+    agent = tool_host.fleet_host(app)  # the agent, or the host built before any model
     if agent is None:
-        raise RuntimeError("agent is not available")
+        raise RuntimeError("the tool service has not started yet")
     # A view's own call goes to the fleet whose server drew it, even after its
     # conversation moved to another fleet (a connector value change, take 1s gap 15).
     executor = mcp_app_fleet.drawing_fleet(record) if record is not None else None
