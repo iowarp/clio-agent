@@ -135,6 +135,11 @@ def shell_environment(
     from clio_agent.runtime.fence_ssh import fence_ssh_environment  # noqa: PLC0415
 
     environment.update(fence_ssh_environment(environment))
+    from clio_agent.runtime.github_cli_account import linked_config_dir  # noqa: PLC0415
+
+    # GitHub linked in CLIO: the agent's gh reads that one link from CLIO's gh config.
+    if (gh_config := linked_config_dir()) is not None:
+        environment["GH_CONFIG_DIR"] = str(gh_config)
     path = environment.get("PATH", os.environ.get("PATH", ""))
     if shutil.which("gh", path=path):
         return environment

@@ -36,12 +36,43 @@ to every provider and to root and child agents with that capability. It does not
 attach a shell to agents without one. A repository URL does not request a source
 connection. Public API/browser reads remain available when the CLI cannot read.
 
-The shell keeps an existing `gh` on its PATH and its configured CLI account.
-When none is available, it adds the already installed, verified managed CLI to
-the child process's PATH. This lookup downloads nothing, mutates no global PATH
-and injects no CLIO account grant. The ordinary shell permission gate and
-filesystem boundary continue to apply. There is no `github_cli` agent tool or
+The shell keeps an existing `gh` on its PATH. When none is available, it adds the
+already installed, verified managed CLI to the child process's PATH. This lookup
+downloads nothing and mutates no global PATH. The ordinary shell permission gate
+and filesystem boundary continue to apply. There is no `github_cli` agent tool or
 restricted wrapper around ordinary shell commands.
+
+### The agent's `gh` uses CLIO's one GitHub link
+
+Once the person links GitHub in CLIO (Settings › Sources › GitHub, or the GitHub
+Copilot row: the same device-flow sign-in), the agent's `gh` uses that link too.
+The owner is `clio_agent.gact.storage.github_link`: Copilot, GitHub data sources
+and the agent's `gh` all ask it for the token and get it, or a typed reason.
+
+- The server writes the link's current **access token** (never the refresh
+  token) to a `gh` config folder CLIO owns (`<cache>/github-cli/account`,
+  `hosts.yml` + `config.yml`), refreshes it at least five minutes before it
+  expires, and deletes it on sign-out. Every shell and kernel names that folder
+  as `GH_CONFIG_DIR`, so the token is in a file `gh` reads, not in the
+  environment, and `env` in a transcript never shows it. Without a link nothing
+  is set and the host's own `gh` account stays as it was.
+- A CLIO GitHub App link (`ghu_` token) reaches only the repositories the app is
+  installed on, within its permissions (Contents read/write, Metadata read).
+  Agent-run code can read the file, so it can use that access directly; the
+  link is short-lived (8 hours) and bounded by the app installation.
+- An OAuth-app link (custom `CLIO_STORAGE_GITHUB_CLIENT_ID`) is given to `gh`
+  only when GitHub granted `repo` and `read:org` (`gh`'s minimum); otherwise the
+  status names the missing access.
+- `GH_TOKEN`/`GITHUB_TOKEN` in CLIO's environment win over any `gh` account;
+  the status says so (`github_cli_host_token`) instead of overriding it.
+
+`GET /v1/storage/providers` reports this on the GitHub row as `github_link`:
+`linked`, `link_step` (`POST /v1/storage/accounts/github/auth/start`),
+`account_url` (the app installations page) and `consumers.{copilot,sources,agent_gh}`,
+each with `usable`, `reason` (`github_not_linked`, `github_link_expired`,
+`github_app_changed`, `github_access_missing`, `github_access_unrecorded`,
+`github_cli_host_token`), a plain `message`, `token_kind`, `missing_access`,
+`access_limit` and `link_step`. GitHub source errors use the same messages.
 
 Release guidance inspects live publication records, excludes drafts, and
 distinguishes stable releases from prereleases. Local tags and the latest-stable
@@ -59,8 +90,8 @@ For an explicitly requested source attachment, internal connection validation
 resolves the current CLIO account privately and
 enforces source ownership, workspace, repository, folder and revision. Inherited
 host CLI authentication/debug variables are removed. CLIO supplies a private
-process grant and a separate CLI config directory; it never runs `gh auth login`
-or exposes tokens to the agent. Sign-out prevents later authenticated calls.
+process grant and a separate CLI config directory; it never runs `gh auth login`.
+Sign-out prevents later authenticated calls.
 
 These checks belong to connected-source validation, not the agent's tool catalog.
 Connected-source writes continue through editing/review/publication.

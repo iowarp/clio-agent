@@ -3,7 +3,8 @@
 Copilot has no sign-in of its own. The Copilot row hands sign-in to the same
 GitHub App device flow Settings > Sources uses
 (:mod:`clio_agent.gact.storage.github_oauth`) and writes the same account-vault
-entry, so one GitHub sign-in in CLIO covers sources, CLIO's ``gh`` and Copilot.
+entry, so one GitHub sign-in in CLIO covers sources, the agent's ``gh`` and Copilot: all
+three read it through :mod:`clio_agent.gact.storage.github_link`.
 
 ``start`` returns the device code, or, when CLIO is already signed in to
 GitHub, a flow that is complete as soon as it is polled (the account is reused,
@@ -93,15 +94,14 @@ def install_copilot_token_source(service: Any) -> None:
     GitHub clients (sign-out, a rejected token, a new grant) releases the
     Copilot sessions and marks its model list unverified.
     """
+    from clio_agent.gact.storage.github_link import COPILOT, GitHubLink  # noqa: PLC0415
     from clio_agent.providers.copilot import auth  # noqa: PLC0415
 
+    link = GitHubLink.of(service)
+
     def token() -> tuple[str, int]:
-        return service.auth.account_token(
-            service.principal,
-            service.store.clio_id,
-            _GITHUB,
-            refresh_within=auth.TOKEN_REFRESH_LEAD_S,
-        )
+        # The one GitHub link; an unusable one raises its typed reason (a PermissionError).
+        return link.credential(COPILOT, refresh_within=auth.TOKEN_REFRESH_LEAD_S)
 
     auth.set_token_source(token)
     service.github.on_client_dropped(_github_grant_changed)
@@ -254,7 +254,8 @@ async def copilot_start(
             "interval": int(started["interval"]),
         },
         "instructions": prefix
-        + "Enter the code on GitHub. This one GitHub sign-in covers GitHub sources and Copilot.",
+        + "Enter the code on GitHub. This one GitHub sign-in covers GitHub sources, Copilot "
+        "and the agent's GitHub CLI (gh).",
     }
 
 

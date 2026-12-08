@@ -7,6 +7,7 @@ import re
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from clio_agent.gact.storage.github_link import SOURCES, GitHubLink
 from clio_agent.gact.storage.linked import github_location
 from clio_agent.gact.storage.models import SourceRecord
 from clio_agent.gact.storage.service import StorageService
@@ -71,8 +72,14 @@ def source_cli(
     """Resolve a fresh private grant and invoke the pinned CLI for this source."""
     if not record.connected or record.source.provider != "github":
         raise PermissionError("Use an approved, connected GitHub source")
+    link = GitHubLink.of(service)
     if not service.auth.connected(record):
-        raise PermissionError("Sign in to GitHub in CLIO before using this source")
+        status = link.status(SOURCES)
+        raise PermissionError(
+            "Sign in to GitHub in CLIO before using this source"
+            if status.usable  # linked, but this source is bound to another account
+            else status.message
+        )
     command = source_arguments(record, arguments)
     completed = run_github_cli(
         command,
@@ -81,7 +88,9 @@ def source_cli(
     )
     if completed.returncode:
         raise PermissionError(
-            "GitHub rejected the source read. Check CLIO sign-in, repository access and app permissions. "
+            "GitHub rejected the source read. "
+            + link.denied_message()
+            + " "
             + completed.stderr[:2000]
         )
     if len(completed.stdout.encode("utf-8")) > 4 * 1024 * 1024:

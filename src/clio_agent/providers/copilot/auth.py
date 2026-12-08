@@ -52,7 +52,10 @@ def github_credential() -> tuple[str, int]:
     try:
         token, expires_in = source()
     except PermissionError as exc:
-        raise CopilotAuthRequiredError(COPILOT_SIGNED_OUT_MESSAGE, detail=str(exc)) from exc
+        # The GitHub link's typed reason (github_link.py), with its plain words.
+        reason = getattr(exc, "reason", "")
+        detail = f"{reason}: {exc}" if reason else str(exc)
+        raise CopilotAuthRequiredError(COPILOT_SIGNED_OUT_MESSAGE, detail=detail) from exc
     if not token:
         raise CopilotAuthRequiredError(COPILOT_SIGNED_OUT_MESSAGE, detail="github_token_empty")
     return token, max(1, int(expires_in))
