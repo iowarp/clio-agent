@@ -23,7 +23,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlencode
 
-from clio_agent.gact.artifacts.records import ArtifactKind, ArtifactVersion
+from clio_agent.gact.artifacts.records import ArtifactKind, ArtifactVersion, Custody
+from clio_agent.gact.resource_mime import (
+    DEFAULT_MEDIA_TYPE,
+    detect_media_type,
+    has_known_suffix,
+    read_sniff_head,
+)
 from clio_agent.gact.types import Part
 from clio_agent.runtime.humanize import format_bytes
 from clio_agent.tools.mcp_extension_registry import MCP_APP_MIME_TYPE as UI_PAYLOAD_MIME
@@ -122,8 +128,72 @@ def workspace_file_fetch_url(workspace_id: str, source: Path, root: Path) -> str
     return f"/v1/workspaces/{quote(workspace_id, safe='')}/files/read?{query}"
 
 
-def mime_for(version: ArtifactVersion, name: str) -> str:
-    """Prefer a published filename's type, then the source for friendly labels."""
+def _sniff_name(name: str, path: str) -> str:
+    """Choose the best filename hint for content sniffing."""
+    for candidate in (name, path):
+        if candidate and has_known_suffix(candidate):
+            return candidate
+    return name or path
+
+
+def _artifact_sniff_path(
+    version: ArtifactVersion,
+    *,
+    app: "FastAPI | None" = None,
+    workspace_id: str = "",
+) -> Path | None:
+    """Locate a readable local file for ``version`` when sniffing unknown-suffix bytes."""
+    if app is not None and workspace_id:
+        from clio_agent.gact.artifacts.cas import CASStore  # noqa: PLC0415
+        from clio_agent.gact.artifacts.storage import (  # noqa: PLC0415
+            resolve_owned_artifact_path,
+            resolve_workspace_state_artifact_path,
+        )
+        from clio_agent.tools.file_policy import _is_relative_to  # noqa: PLC0415
+
+        root: Path | None = None
+        workspaces = getattr(app.state, "workspaces", None)
+        if workspaces is not None:
+            try:
+                ws = workspaces.get(workspace_id)
+            except Exception:  # noqa: BLE001 — unresolvable workspace falls back cleanly
+                ws = None
+            raw_root = str(getattr(ws, "root_path", "") or "") if ws is not None else ""
+            if raw_root:
+                root = Path(raw_root).expanduser().resolve(strict=False)
+        owned = resolve_owned_artifact_path(app, version, workspace_root=root)
+        if owned is not None:
+            return owned
+        if root is not None:
+            if version.custody == Custody.CAS and version.sha256:
+                blob = CASStore(root).blob_path(version.sha256)
+                if blob.is_file():
+                    return blob
+            managed = resolve_workspace_state_artifact_path(version, workspace_root=root)
+            if managed is not None:
+                return managed
+            if version.path:
+                source = Path(version.path).expanduser().resolve(strict=False)
+                if _is_relative_to(source, root) and source.is_file():
+                    return source
+        return None
+    if version.path:
+        return Path(version.path)
+    return None
+
+
+def mime_for(
+    version: ArtifactVersion,
+    name: str,
+    *,
+    head: bytes | None = None,
+    source: Path | None = None,
+    app: "FastAPI | None" = None,
+    workspace_id: str = "",
+) -> str:
+    """Prefer a known suffix, then sniff content (UTF-8 text vs binary) when readable."""
+    if version.kind == ArtifactKind.STREAM:
+        return STREAM_MIME
     if version.kind == ArtifactKind.UI_PAYLOAD:
         # ``ui_payload`` is the storage/delivery designation used by both HTML
         # MCP Apps and declarative UI payloads such as A2UI JSON. Preserve the
@@ -135,7 +205,7 @@ def mime_for(version: ArtifactVersion, name: str) -> str:
                 return UI_PAYLOAD_MIME
             if suffix in _MIME_BY_SUFFIX:
                 return _MIME_BY_SUFFIX[suffix]
-        return "application/octet-stream"
+        return DEFAULT_MEDIA_TYPE
     from clio_agent.gact.documents.profiles import document_format, supported_extensions
 
     for candidate in (name, version.path):
@@ -144,7 +214,27 @@ def mime_for(version: ArtifactVersion, name: str) -> str:
             return _MIME_BY_SUFFIX[suffix]
         if suffix in supported_extensions():
             return document_format(candidate).mime_type
-    return _MIME_BY_KIND.get(version.kind, "application/octet-stream")
+
+    sniff_head = head
+    if sniff_head is None:
+        candidate_path = source or _artifact_sniff_path(version, app=app, workspace_id=workspace_id)
+        if candidate_path is not None:
+            try:
+                sniff_head = read_sniff_head(candidate_path)
+            except OSError:
+                sniff_head = None
+
+    sniff_name = _sniff_name(name, version.path)
+    if sniff_head:
+        detected, detection_source = detect_media_type(sniff_name, sniff_head)
+        if detection_source != "fallback":
+            return detected
+        return DEFAULT_MEDIA_TYPE
+
+    detected, detection_source = detect_media_type(sniff_name, b"")
+    if detection_source != "fallback":
+        return detected
+    return _MIME_BY_KIND.get(version.kind, DEFAULT_MEDIA_TYPE)
 
 
 def resource_link_metadata(
@@ -206,7 +296,13 @@ def presentation_for(version: ArtifactVersion) -> dict[str, Any]:
 
 
 def resource_link_part(
-    workspace_id: str, name: str, version: ArtifactVersion, *, part_id: str, agent_id: str = ""
+    workspace_id: str,
+    name: str,
+    version: ArtifactVersion,
+    *,
+    part_id: str,
+    agent_id: str = "",
+    app: "FastAPI | None" = None,
 ) -> Part:
     """Project one artifact version to a ``resource_link`` :class:`Part`.
 
@@ -227,7 +323,7 @@ def resource_link_part(
         server_id=ARTIFACT_SERVER_ID,
         uri=uri,
         name=name,
-        mime_type=mime_for(version, name),
+        mime_type=mime_for(version, name, app=app, workspace_id=workspace_id),
         metadata=resource_link_metadata(workspace_id, name, version),
     )
 
@@ -260,6 +356,7 @@ def append_turn_resource_links(
                     version,
                     part_id=_new_part_id(),
                     agent_id=agent_id,
+                    app=app,
                 ),
                 stream_source="batch",
             )
@@ -339,6 +436,7 @@ def append_turn_child_resource_links(
                 entry["version"],
                 part_id=_new_part_id(),
                 agent_id=agent_id,
+                app=app,
             ),
             stream_source="batch",
         )

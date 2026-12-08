@@ -46,6 +46,7 @@ from clio_agent.gact.artifacts.reproduce import (
 )
 from clio_agent.gact.artifacts.transforms import TransformRecord
 from clio_agent.gact.artifacts.wire import mime_for
+from clio_agent.gact.resource_mime import SNIFF_PREFIX_BYTES
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -245,10 +246,19 @@ def _node_entity_id(node: ArtifactNode) -> str:
 
 
 def _file_entity(
-    record: ArtifactRecord, version: ArtifactVersion, nodes: dict[str, ArtifactNode]
+    record: ArtifactRecord,
+    version: ArtifactVersion,
+    nodes: dict[str, ArtifactNode],
+    *,
+    bundle_files: Optional[dict[str, bytes]] = None,
 ) -> dict:
     """One ``File`` graph entity for a version (PROV wasGeneratedBy / wasRevisionOf)."""
     node = nodes[version.artifact_id]
+    head = (
+        bundle_files[node.bundle_path][:SNIFF_PREFIX_BYTES]
+        if bundle_files and node.bundle_path and node.bundle_path in bundle_files
+        else None
+    )
     entity: dict[str, Any] = {
         "@id": _node_entity_id(node),
         "@type": ["File", "prov:Entity"],
@@ -259,7 +269,7 @@ def _file_entity(
         "clio:custody": version.custody.value,
         "clio:mechanism": version.mechanism.value,
         "clio:evidence_class": version.evidence.evidence_class.value,
-        "encodingFormat": mime_for(version, record.name),
+        "encodingFormat": mime_for(version, record.name, head=head),
     }
     if version.sha256:
         entity["sha256"] = version.sha256
@@ -365,6 +375,7 @@ def _ro_crate_metadata(
     transforms: list[TransformRecord],
     nodes: dict[str, ArtifactNode],
     lineage_truncated: Optional[dict[str, Any]] = None,
+    bundle_files: Optional[dict[str, bytes]] = None,
 ) -> dict:
     """Assemble the ``ro-crate-metadata.json`` JSON-LD graph.
 
@@ -384,7 +395,7 @@ def _ro_crate_metadata(
     file_entities: list[dict] = []
     for record in records:
         for version in record.versions:
-            ent = _file_entity(record, version, nodes)
+            ent = _file_entity(record, version, nodes, bundle_files=bundle_files)
             file_entities.append(ent)
             file_ids.append({"@id": ent["@id"]})
 
@@ -479,6 +490,7 @@ def _assemble_bundle(
         transforms=transforms,
         nodes=nodes,
         lineage_truncated=lineage_truncated,
+        bundle_files=bundle.files,
     )
     bundle.add_file(
         "ro-crate-metadata.json",

@@ -11,9 +11,10 @@ so the client can show them.
 
 from __future__ import annotations
 
-import mimetypes
 from collections.abc import Mapping
 from typing import Any
+
+from clio_agent.gact.resource_mime import DEFAULT_MEDIA_TYPE, detect_media_type
 
 REVIEW_THREADS = "comment_threads"
 REVIEW_LABELS = "comment_labels"
@@ -56,8 +57,8 @@ def artifact_review_reference(
         "ref_id": str(part.get("artifact_id") or ""),
         "label": name or "Commented file",
         "revision": str(part.get("artifact_sha256") or ""),
-        "media_type": (mimetypes.guess_type(name)[0] if name else None)
-        or "application/octet-stream",
+        "media_type": str(metadata.get("media_type") or "")
+        or (detect_media_type(name, b"")[0] if name else DEFAULT_MEDIA_TYPE),
         "navigation": navigation,
         **common,
     }
