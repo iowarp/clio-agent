@@ -199,9 +199,20 @@ def test_a_bundle_file_tex_went_on_without_is_a_warning_not_a_failure() -> None:
 
 def test_a_clean_build_with_only_warnings_is_not_failed() -> None:
     found = parse_diagnostics(
-        "warning: main.tex:4: Overfull \\hbox (11.99588pt too wide) in paragraph at lines 4--4"
+        "warning: main.tex:4: Overfull \\hbox (11.99588pt too wide) in paragraph at lines 4--4",
+        log="\n".join(
+            [
+                "LaTeX Warning: Reference `sec:missing' on page 1 undefined on input line 5.",
+                "LaTeX Warning: Citation `nokey' on page 1 undefined on input line 5.",
+            ]
+        ),
+        texts=_TEXTS,
     )
-    assert [item.kind for item in found] == ["overfull_box"]
+    assert [item.kind for item in found] == [
+        "overfull_box",
+        "undefined_reference",
+        "undefined_citation",
+    ]
     assert not build_failed(found)
 
 
@@ -250,7 +261,7 @@ def test_a_multi_file_paper_builds_with_its_citation_and_read_set(tmp_path: Path
 
 
 @live
-def test_a_broken_reference_fails_the_build_although_tectonic_exits_cleanly(
+def test_an_undefined_reference_is_a_warning_not_a_build_failure(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "main.tex").write_text(
@@ -258,7 +269,7 @@ def test_a_broken_reference_fails_the_build_although_tectonic_exits_cleanly(
     )
     result = build_project(tmp_path / "main.tex", workspace_root=tmp_path)
     assert result.exit_code == 0 and result.pdf
-    assert not result.ok
+    assert result.ok
     [undefined] = [item for item in result.diagnostics if item.kind == "undefined_reference"]
     assert (undefined.file, undefined.line, undefined.detail) == ("main.tex", 3, "nowhere")
 

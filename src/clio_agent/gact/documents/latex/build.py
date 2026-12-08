@@ -11,8 +11,9 @@ else runs Tectonic. A build:
   channel is limited to :data:`~clio_agent.runtime.tectonic.BUNDLE_HOSTS`. Where no fence is
   active the result says so (``network``), rather than claiming a restriction it did not have;
 - reads the dependency list into the set of project files the run read, with their hashes;
-- returns the PDF, SyncTeX file, page count and typed diagnostics. A build with errors or
-  broken references is failed even when Tectonic exits cleanly.
+- returns the PDF, SyncTeX file, page count and typed diagnostics. A build with errors,
+  missing files/packages, or unsupported packages is failed even when Tectonic exits cleanly;
+  undefined references and citations are reported as warnings.
 """
 
 from __future__ import annotations

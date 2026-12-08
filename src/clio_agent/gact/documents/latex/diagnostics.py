@@ -7,8 +7,10 @@ hold: undefined references and citations, and BibTeX's missing style files. Unde
 carry no file in the log, so each is located in the project's sources by its ``\\ref`` or
 ``\\cite``.
 
-A build is failed when it has an ``error``, an undefined reference or citation, a missing
-file or package, or an unsupported package, even when Tectonic exited cleanly.
+A build is failed when it has an ``error``, a missing file or package, or an unsupported
+package, even when Tectonic exited cleanly. Undefined references and citations are LaTeX
+warnings: Tectonic still builds the PDF with ``?`` in their place, so they are reported in
+diagnostics without failing the build.
 """
 
 from __future__ import annotations
@@ -32,16 +34,14 @@ SHELL_ESCAPE_PACKAGES = ("minted", "pythontex", "gnuplottex")
 FAILING_KINDS = frozenset(
     {
         "error",
-        "undefined_reference",
-        "undefined_citation",
         "missing_file",
         "missing_package",
         "shell_escape_unsupported",
         "unsupported_bibliography_backend",
     }
 )
-# "warning" is a file TeX went on without (a hyphenation pattern the bundle could not send):
-# reported, never failing.
+# "undefined_reference", "undefined_citation", "overfull_box", "font_warning", and "warning"
+# are reported in diagnostics without failing a build that produced a PDF.
 
 # Files TeX loads from the bundle, as opposed to the project's own files.
 _PACKAGE_SUFFIXES = (
@@ -328,5 +328,5 @@ def parse_diagnostics(
 
 
 def build_failed(diagnostics: Iterable[Diagnostic]) -> bool:
-    """Whether these diagnostics make the build a failure (an error or a broken reference)."""
+    """Whether these diagnostics make the build a failure (an error or missing/unsupported asset)."""
     return any(item.kind in FAILING_KINDS for item in diagnostics)
