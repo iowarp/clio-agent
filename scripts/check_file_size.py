@@ -1124,7 +1124,7 @@ RATCHET_BASELINE: dict[str, int] = {
     "src/clio_agent/gact/external_tasks.py": 952,
     "src/clio_agent/gact/plan_mode.py": 859,
     "src/clio_agent/gact/plugin_offer.py": 903,
-    "src/clio_agent/gact/plugin_tabs.py": 869,
+    "src/clio_agent/gact/plugin_tabs.py": 868,
     "src/clio_agent/gact/runtime/grant_resolver.py": 803,
     "src/clio_agent/gact/runtime/grants.py": 886,
     "src/clio_agent/gact/task_history.py": 804,

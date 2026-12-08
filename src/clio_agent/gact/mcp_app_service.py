@@ -42,6 +42,7 @@ from clio_agent.gact.mcp_app_service_declaration import (
     service_prefix,
 )
 from clio_agent.runtime.stream_audit import stream_audit
+from clio_agent.tools import request_locale
 
 if TYPE_CHECKING:
     from clio_agent.gact.mcp_apps import MCPAppRecord
@@ -79,26 +80,150 @@ _MESSAGES: dict[str, str] = {
     "service_not_declared": "This view has no live service.",
 }
 
-#: What a person reads when the view's service does not answer (the proxy and the tab).
+#: What a person reads when a local view's service does not answer (the proxy and the tab).
 SERVICE_DOWN_MESSAGE = (
     "This view's live service is not answering. Its server may have stopped; "
     "reopen the view to start it again."
 )
+#: What a person reads when a cluster/remote-hosted service stops answering.
+REMOTE_SERVICE_DOWN_MESSAGE = (
+    "This view's remote service is no longer answering; its compute allocation "
+    "may have ended. Ask CLIO to start it again (with your approval)."
+)
 _MESSAGES["service_unreachable"] = SERVICE_DOWN_MESSAGE
+
+_LOCALIZED_MESSAGES: dict[str, dict[str, str]] = {
+    "service_server_not_launched": {
+        "es": (
+            "El servicio en vivo de esta vista no está disponible: solo un servidor "
+            "iniciado por CLIO en esta máquina puede proporcionarlo."
+        ),
+        "el": (
+            "Η ζωντανή υπηρεσία αυτής της προβολής δεν είναι διαθέσιμη: μόνο ένας "
+            "διακομιστής που ξεκίνησε το CLIO σε αυτό το μηχάνημα μπορεί να την παρέχει."
+        ),
+        "ja": (
+            "このビューのライブサービスは利用できません。このマシン上で CLIO が起動した"
+            "サーバーのみが提供できます。"
+        ),
+    },
+    "service_port_is_clio": {
+        "es": (
+            "El servicio en vivo de esta vista no está disponible: indicó la propia "
+            "dirección de CLIO."
+        ),
+        "el": (
+            "Η ζωντανή υπηρεσία αυτής της προβολής δεν είναι διαθέσιμη: ανέφερε την "
+            "ίδια τη διεύθυνση του CLIO."
+        ),
+        "ja": ("このビューのライブサービスは利用できません。CLIO 自身のアドレスが指定されました。"),
+    },
+    "service_not_declared": {
+        "es": "Esta vista no tiene un servicio en vivo.",
+        "el": "Αυτή η προβολή δεν διαθέτει ζωντανή υπηρεσία.",
+        "ja": "このビューにはライブサービスがありません。",
+    },
+    "service_unreachable": {
+        "es": (
+            "El servicio en vivo de esta vista no responde. Es posible que su servidor "
+            "se haya detenido; vuelve a abrir la vista para iniciarlo de nuevo."
+        ),
+        "el": (
+            "Η ζωντανή υπηρεσία αυτής της προβολής δεν αποκρίνεται. Ο διακομιστής της "
+            "ενδέχεται να έχει σταματήσει· άνοιξε ξανά την προβολή για να ξεκινήσει πάλι."
+        ),
+        "ja": (
+            "このビューのライブサービスが応答していません。サーバーが停止した可能性があります。"
+            "ビューを開き直して再起動してください。"
+        ),
+    },
+    "remote_service_unreachable": {
+        "es": (
+            "El servicio remoto de esta vista ya no responde; es posible que su "
+            "asignación de cómputo haya terminado. Pide a CLIO que lo inicie de nuevo "
+            "(con tu aprobación)."
+        ),
+        "el": (
+            "Η απομακρυσμένη υπηρεσία αυτής της προβολής δεν αποκρίνεται πλέον· η "
+            "εκχώρηση υπολογιστικών πόρων της ενδέχεται να έληξε. Ζήτησε από το CLIO "
+            "να τη ξεκινήσει ξανά (με την έγκρισή σου)."
+        ),
+        "ja": (
+            "このビューのリモートサービスは応答しなくなりました。計算リソースの割り当てが"
+            "終了した可能性があります。CLIO に再起動を依頼してください（承認が必要です）。"
+        ),
+    },
+}
+
+_ERROR_PAGE_TITLES: dict[str, str] = {
+    "es": "Servicio no disponible",
+    "el": "Μη διαθέσιμη υπηρεσία",
+    "ja": "サービスを利用できません",
+}
+
+_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "0.0.0.0"})
+
+
+def _is_remote_hosted_service(record: Any) -> bool:
+    """Infer from real service/record state whether the backing service is remote/cluster-hosted."""
+    service = getattr(record, "service", None)
+    hosted = getattr(service, "hosted", None)
+    if hosted in ("cluster", "remote"):
+        return True
+    if hosted == "local":
+        return False
+    for mapping in (
+        getattr(record, "tool_arguments", None),
+        getattr(record, "reopen_arguments", None),
+    ):
+        if not isinstance(mapping, dict):
+            continue
+        for key in ("site", "operation_id", "remote_host", "cluster", "relay_operation_id"):
+            val = mapping.get(key)
+            if isinstance(val, str) and val.strip():
+                return True
+        host = mapping.get("host") or mapping.get("server_host")
+        if isinstance(host, str) and host.strip() and host.strip().lower() not in _LOCAL_HOSTS:
+            return True
+    return False
+
+
+def service_down_message(record: Any = None) -> str:
+    """Localized, state-accurate message when a view's service stops answering."""
+    service = getattr(record, "service", None)
+    declared = getattr(service, "down_message", None)
+    if isinstance(declared, dict):
+        fallback = declared.get("en") or next(iter(declared.values()), SERVICE_DOWN_MESSAGE)
+        return request_locale.localized(declared, fallback)
+    if isinstance(declared, str) and declared.strip():
+        return declared.strip()
+    if record is not None and _is_remote_hosted_service(record):
+        return request_locale.localized(
+            _LOCALIZED_MESSAGES["remote_service_unreachable"],
+            REMOTE_SERVICE_DOWN_MESSAGE,
+        )
+    return request_locale.localized(
+        _LOCALIZED_MESSAGES["service_unreachable"],
+        SERVICE_DOWN_MESSAGE,
+    )
 
 
 def service_error_page(message: str, reason: str) -> str:
     """A small readable page for a document load the proxy cannot serve."""
+    lang = request_locale.current() or "en"
+    title = request_locale.localized(_ERROR_PAGE_TITLES, "Service unavailable")
     text, code = html.escape(message), html.escape(reason)
+    title_html = html.escape(title)
+    lang_html = html.escape(lang)
     return (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        f'<!doctype html><html lang="{lang_html}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        "<title>Service unavailable</title><style>"
+        f"<title>{title_html}</title><style>"
         ":root{color-scheme:light dark;font:15px/1.5 system-ui,sans-serif}"
         "body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px}"
         "main{max-width:32rem}h1{font-size:1.1rem;margin:0 0 .5rem}"
         "p{margin:0 0 .5rem;opacity:.85}code{font-size:.8rem;opacity:.6}"
-        f"</style></head><body><main><h1>Service unavailable</h1><p>{text}</p>"
+        f"</style></head><body><main><h1>{title_html}</h1><p>{text}</p>"
         f"<code>{code}</code></main></body></html>"
     )
 
@@ -160,10 +285,15 @@ def recorded_service_reasons() -> list[dict[str, Any]]:
         return list(_RECORDED)
 
 
-def refusal(reason: str) -> ServiceRefusal:
-    """The person-facing refusal for ``reason``."""
-
-    return ServiceRefusal(reason, _MESSAGES.get(reason, SERVICE_REASONS[reason]))
+def refusal(reason: str, *, record: Any = None) -> ServiceRefusal:
+    """The localized person-facing refusal for ``reason``."""
+    if reason == "service_unreachable":
+        return ServiceRefusal(reason, service_down_message(record))
+    default = _MESSAGES.get(reason, SERVICE_REASONS[reason])
+    return ServiceRefusal(
+        reason,
+        request_locale.localized(_LOCALIZED_MESSAGES.get(reason), default),
+    )
 
 
 async def service_refusal(
@@ -244,7 +374,7 @@ async def service_descriptor_fields(
     denied = await service_refusal(app, record, _listener_port(request))
     if denied is None and not await service_answers(app, record):
         record_service_reason("service_unreachable", app_instance_id=record.app_instance_id)
-        denied = refusal("service_unreachable")  # the tab says so instead of "Ready"
+        denied = refusal("service_unreachable", record=record)  # the tab says so instead of "Ready"
     if denied is not None:
         fields["service_refusal"] = denied.to_wire()
         return fields
