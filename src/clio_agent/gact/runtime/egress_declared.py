@@ -152,8 +152,15 @@ async def _resolved(
             ),
             RESOLVE_TIMEOUT_S,
         )
-    except Exception as exc:  # noqa: BLE001 - a resolver that fails approves nothing
-        logger.warning("egress click resolver failed tool=%s reason=%s", tool, exc)
+    except TimeoutError:
+        logger.warning("egress click resolver timed out tool=%s", tool)
+        return []
+    except server_actions.ServerActionError as exc:
+        logger.warning("egress click resolver refused tool=%s reason=%s", tool, exc.reason)
+        return []
+    except Exception:
+        # A resolver that fails approves nothing; the traceback says why.
+        logger.exception("egress click resolver failed tool=%s", tool)
         return []
     structured = getattr(raw, "structured_content", None)
     if structured is None and isinstance(raw, Mapping):
