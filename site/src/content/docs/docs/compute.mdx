@@ -31,9 +31,14 @@ found. The columns are:
 You can change **Protocol**, **Security** and **Spending** on the row. With **Ask
 above a limit**, the relay also asks when a job sets no walltime.
 
-The **Defaults for new endpoints** row sets the protocol, security and spending that
-endpoints you add later start with. Out of the box they are **SSH**, **Secure** and
-**Ask every time**.
+The **Defaults for new endpoints** row sits at the bottom of the endpoints table and
+sets the protocol, security and spending that endpoints you add later start with. Out
+of the box they are **SSH**, **Secure** and **Ask every time**.
+
+Below the endpoints table, **From `~/.ssh/config`** lists unadded hosts from your SSH
+config in their own searchable, sortable group, collapsed by default and kept apart
+from your saved endpoints. Picking a host opens **Add endpoint** with that host
+selected.
 
 ## Add an endpoint
 
@@ -46,16 +51,18 @@ Choose **Add endpoint**. The dialog walks through four steps: **Site**, **Protoc
      **ALCF Polaris**. The relay fills in the address, protocol and skill. Over SSH or
      Worker, it uses your own `~/.ssh/config` host for the site's address, and asks
      for one if you have none.
-   - **Saved**: the hosts in your `~/.ssh/config`, with a **Search computers** box.
+   - **Saved**: a searchable, sortable list of the hosts in your `~/.ssh/config`
+     (collapsed by default) and any endpoints you removed earlier.
      Pick one, and the dialog shows where it leads, for example **Connects to
      jdoe@ares.cs.iit.edu, port 2222, through bastion**. OpenSSH itself works this
      out (`ssh -G`), so `HostName`, `User`, `Port`, `ProxyJump`, `Host *` and `Match`
      apply exactly as they do in a terminal, on every system.
-   - **Your own**: a computer of your own. Give it an **Endpoint ID** (lowercase
-     letters, digits, `-` and `_`) and a name.
+   - **Your own**: a computer of your own. Give it a **Name**, an **Address** and a
+     **Protocol**.
 2. **Choose a protocol.** A catalog site starts with the one it suggests. Each
    protocol shows only the settings it takes. For Worker, **Link mode** picks how the
-   worker's link is carried. The protocol pages list every setting.
+   worker's link is carried (`ssh` by default when no rendezvous is set). The protocol
+   pages list every setting.
 3. **Test.** The relay reaches the site with these choices and says what it found:
    the scheduler and its queues, for example Slurm with 3 partitions on Ares, or that
    the account has no allocation. If the site is on a private address, CLIO's
@@ -76,9 +83,10 @@ computer the same way, the dialog offers to update it instead of adding a copy.
 
 ## The row's menu
 
-- **Connect** signs in. Where CLIO holds the account, as with Globus, CLIO's own
-  sign-in is used. Where the site asks for a code or password, the relay asks you once
-  and keeps that one connection open. See [Asks and sign-in](/docs/relay/asks/).
+- **Connect** signs in. For SSH and Worker endpoints, sign-in runs inside the Compute
+  dialog, and only asks you for input if SSH prompts for a password, passphrase or
+  one-time code. Where CLIO holds the account, as with Globus, CLIO's own sign-in is
+  used; other web logins open a sign-in page. See [Asks and sign-in](/docs/relay/asks/).
 - **Test** checks that the relay can reach the endpoint and run there, and shows what
   it found: **Ready**, **Missing an allocation**, **Needs a sign-in**, **Unreachable**
   or **Not configured**.

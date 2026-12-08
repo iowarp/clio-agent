@@ -36,9 +36,9 @@ so the tools behave the same on each.
 
 | Link mode | How calls travel |
 | --- | --- |
-| `stcp` (default) | Through the rendezvous. Works wherever both ends reach it. |
+| `ssh` (default when no rendezvous is set) | Over an ssh port forward to the login node. Needs no rendezvous. |
+| `stcp` (default when a rendezvous is set) | Through the rendezvous. Works wherever both ends reach it. |
 | `xtcp` | Straight to the cluster, through a path the rendezvous helps open. Until that path opens, and whenever it fails, calls go through the rendezvous. |
-| `ssh` | Over an ssh port forward to the login node. Needs no rendezvous. |
 
 When `xtcp` falls back to the rendezvous, `describe` says so in the endpoint's `link`
 record, with the reason. It also shows when a link is down and since when. Changing
@@ -46,14 +46,17 @@ the link mode asks for a new sign-in, which places the worker again.
 
 ## Add a Worker endpoint
 
-1. On the [Compute page](docs/compute.md), choose **Add endpoint**, then **Your own**,
+1. On the [Compute page](docs/compute.md), choose **Add endpoint**, pick a cluster
+   from **Catalog**, **Saved** or **Your own** (**Name**, **Address** and **Protocol**),
    and pick **Worker** as the protocol.
-2. Set the ssh host to the cluster's `Host`, and choose a **Link mode**.
-3. For `stcp` or `xtcp`, fill in the rendezvous: its address, port and protocol, and
-   where relay reads its token.
+2. Set the ssh host to the cluster's `Host`, and choose a **Link mode** (`ssh` needs
+   no rendezvous).
+3. For `stcp` or `xtcp`, fill in the **Rendezvous** fields: address, port, protocol,
+   and the frps token (pasted directly in the dialog so relay stores it as a secret,
+   or read from a token file or environment variable).
 4. Choose **Save endpoint**. The row reads **Sign-in needed**.
-5. Choose **Connect** from the row's menu and answer what ssh asks, such as a
-   password or a one-time code, on relay's page.
+5. Choose **Connect** from the row's menu. Sign-in runs inside the Compute dialog;
+   if ssh asks for a password, passphrase or one-time code, answer it there.
 
 In `sites.yaml`:
 
@@ -112,11 +115,11 @@ remove what relay placed, use [`clio-relay site clean`](docs/relay/running-a-stu
 | --- | --- | --- |
 | `ssh_profile` | required | The ssh `Host` that signs in to the cluster |
 | `ssh_config_file` | `~/.ssh/config` | Another ssh config file |
-| `link_mode` | `stcp` | `stcp`, `xtcp` or `ssh` |
+| `link_mode` | `ssh` (`stcp` when a rendezvous is set) | `ssh`, `stcp` or `xtcp` |
 | `scheduler` | `auto` | `slurm`, `pbs`, `lsf`, `cobalt`, `none`, or `auto` |
 | `work_dir` | `.clio-relay` | Relay's folder on the cluster: JARVIS, Spack, jobs. The same folder SSH uses. |
 | `outputs_dir` | relay's own | Where runs write their results, as on [SSH](docs/relay/ssh.md#settings) |
-| `rendezvous` | from the environment | The frps server, as below |
+| `rendezvous` | none | Optional frps server settings for `stcp` and `xtcp`, as below |
 | `remote_dir` | `~/.local/share/clio-relay/worker/<key>` | The worker's own folder |
 | `jarvis_graph` | the site's own | The cluster's published JARVIS resource graph |
 | `install_walltime_s` | JARVIS's estimate | The time limit of the job that builds a package's software |
@@ -132,5 +135,6 @@ remove what relay placed, use [`clio-relay site clean`](docs/relay/running-a-stu
 | `address`, `port` | The frps server, as your computer reaches it |
 | `protocol` | `wss` (default), `websocket` or `tcp` |
 | `site_address`, `site_port` | The frps server as the cluster reaches it, when that differs |
-| `token_env` or `token_file` | Where relay reads the frps token |
+| `token` | The frps token pasted in the Compute dialog (stored as a secret in relay's state) |
+| `token_file` or `token_env` | A file path or environment variable where relay reads the frps token |
 | `direct_wait_s` | With `xtcp`, how long a call waits for the direct path. 10 seconds. |
