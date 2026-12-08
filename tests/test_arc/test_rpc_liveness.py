@@ -363,28 +363,45 @@ def test_malformed_env_value_falls_back_to_default_with_warning(monkeypatch, cap
 
 
 def test_clear_over_many_blobs_each_prompt_succeeds(monkeypatch):
-    """Each ``DelBlob`` responds well under ``stall_after_s`` but the TOTAL clear
+    """Each guarded delete RPC responds well under ``stall_after_s`` but the TOTAL clear
     exceeds it. With per-RPC guarding (not whole-method) the clear SUCCEEDS — a
     legitimately long, progressing op is never misclassified as a stalled peer.
 
-    Timing is margin, not a race: each RPC takes 0.1 s against a 1 s window (0.9 s of
-    headroom for a loaded runner), and 12 of them take 1.2 s in total, so only the total
-    exceeds the window -- and load only makes the total longer, never shorter. (It was
-    0.03 s per RPC against 0.05 s: 20 ms of headroom, which the first delete's one-time
-    setup could eat.)
+    ``clear`` guards one listing RPC per kind and one ``store_delete_many`` RPC per batch
+    of deletes, so the unit under the window is a batch. 130 blobs make three batches;
+    each takes 0.4 s against a 1 s window (0.6 s of headroom for a loaded runner) and the
+    three take 1.2 s in total, so only the total exceeds the window. (Twelve blobs were a
+    single 1.2 s batch, which passed or failed with whatever daemon process the runner
+    happened to resolve.)
+
+    The daemon's work is pinned flat, so any RPC still unanswered after a whole window
+    is judged stalled whatever runs on the machine.
 
     Sabotage: re-wrap ``clear`` as ``@guard_store_op`` (one whole-method window) and the
     1.2 s clear stalls attempt-1, retries from the top thrice, and raises here instead."""
+    from clio_agent.arc import daemon_progress, storage
+
     window = LivenessPolicy(stall_after_s=1.0, retries=2, backoff_initial_s=0.0, backoff_max_s=0.0)
     monkeypatch.setattr("clio_agent.arc.rpc_liveness.resolve_liveness_policy", lambda: window)
+    monkeypatch.setattr(daemon_progress, "daemon_work", lambda: 0.0)
     # No ``time.sleep`` patch here: ``rpc_liveness.time`` IS the ``time`` module, so patching
     # its ``sleep`` also turned the per-RPC delay below into a no-op -- the test never had a
     # total longer than the window, and its sabotage check could not fail. The ladder's
     # backoff is already 0 in ``window``.
 
+    batches: list[int] = []
+    delete_many = storage.store_delete_many
+
+    def slow_delete_many(store, kind, names):
+        time.sleep(0.4)  # each batch RPC: 0.4 s (< the 1 s window); 3x in total: > the window
+        batches.append(len(names))
+        delete_many(store, kind, names)
+
+    monkeypatch.setattr(storage, "store_delete_many", slow_delete_many)
+
     from clio_agent.arc.storage import ARC_KINDS
 
-    _BLOBS = [f"b{i}" for i in range(1, 13)]
+    _BLOBS = [f"b{i}" for i in range(1, 131)]
 
     class _Tag:
         def __init__(self, blobs):
@@ -406,7 +423,6 @@ def test_clear_over_many_blobs_each_prompt_succeeds(monkeypatch):
             self.deleted: list[str] = []
 
         def AsyncDelBlob(self, tag_id, name):  # noqa: N802 - native API shape
-            time.sleep(0.1)  # each RPC: 0.1 s (< the 1 s window); 12x in total: > the window
             self.deleted.append(name)
             return _ReadyFuture(0)
 
@@ -414,6 +430,7 @@ def test_clear_over_many_blobs_each_prompt_succeeds(monkeypatch):
     store = _stalling_store(_Cte(), reconnect=lambda: None)
     store._client = client
     store.clear()  # must NOT raise
+    assert batches == [64, 64, 2]  # three guarded RPCs, so only the total exceeds the window
     assert client.deleted == _BLOBS
     assert store._gate.quarantined is False  # no spurious stall/quarantine
 
