@@ -116,7 +116,7 @@
           "agent_runtime": {
             "agent_id": "standard",
             "agent_resolution": {
-              "digest": "1adb8e2372396f331f2c3ed81978482e434364a56a13be9efa3f1ea95452ca8e",
+              "digest": "a0730ce214fdee7500243cb586377ee6391bc63c6dbbd37a922188bcb7393f3d",
               "flow": {
                 "id": "react",
                 "options": {}
@@ -125,6 +125,8 @@
               "plugins": [
                 "core",
                 "memory",
+                "guide",
+                "builder",
                 "workspace",
                 "shell",
                 "visuals",
@@ -163,6 +165,8 @@
             "skills": [
               "planning",
               "task-protocol",
+              "clio",
+              "capture",
               "update-models",
               "live-status"
             ],
@@ -215,6 +219,10 @@
               "session_search",
               "session_read_summary",
               "session_read_context_frame",
+              "session_record",
+              "optimize_scope",
+              "optimize_report_shown",
+              "make_plugin",
               "fs_read_file",
               "fs_list_directory",
               "fs_search_text",

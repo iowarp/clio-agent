@@ -91,7 +91,9 @@ def test_an_active_plan_is_working_state_outside_plan_mode(app_session: Any) -> 
     text = plan_injection(app, sid, _session(app, sid))
     assert text.startswith("## The plan (approved, ")
     assert "continue on it: track its work stages" in text and "bisect" in text
-    update_plan(app, sid, status="abandoned")
+    update_plan(
+        app, sid, status="abandoned", reason="The person set a different goal; nothing reached."
+    )
     assert plan_injection(app, sid, _session(app, sid)) == ""
 
 

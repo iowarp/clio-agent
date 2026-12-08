@@ -591,6 +591,7 @@ def _host(**fields: Any) -> Any:
         "rpcs": set(),
         "holders": 0,
         "relaunches": 0,
+        "reconnect_lock": asyncio.Lock(),
     }
     return SimpleNamespace(**(base | fields))
 

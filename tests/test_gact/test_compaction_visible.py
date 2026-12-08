@@ -504,13 +504,20 @@ def test_a_failed_fold_retracts_the_record_and_records_a_notice_the_model_never_
 
 
 def _recalled_steps(text: str) -> dict[str, dict[str, Any]]:
-    """recall_context's text by step id: ``--- <id> (<label>[, compacted])`` then the text."""
+    """recall_context's text by step id: ``--- <id> (<label>[, compacted]; <when>)`` then
+    the text."""
     steps: dict[str, dict[str, Any]] = {}
     for block in text.split("\n--- ")[1:]:
         header, _, body = block.partition("\n")
         step_id, _, rest = header.partition(" (")
-        label, _, flag = rest.rstrip(")").partition(", ")
-        steps[step_id] = {"label": label, "compacted": flag == "compacted", "text": body}
+        kind, _, when = rest.removesuffix(")").partition("; ")
+        label, _, flag = kind.partition(", ")
+        steps[step_id] = {
+            "label": label,
+            "compacted": flag == "compacted",
+            "when": when,
+            "text": body,
+        }
     return steps
 
 
@@ -546,6 +553,8 @@ def test_recall_context_returns_a_compacted_step_byte_exact(
     replaced = [history[i] for i in recalled]
     assert replaced and all(s.status == "tombstoned" for s in replaced)
     assert all(recalled[s.id]["compacted"] for s in replaced)
+    # Each step says when it was sent or recorded (none is "time not recorded").
+    assert all(recalled[s.id]["when"].startswith(("sent ", "recorded ")) for s in replaced)
     for seg in replaced:  # exact: each step's text as clio-core holds it
         assert recalled[seg.id]["text"] == recall_readable(seg)
     obs = [row for row in recalled.values() if row["label"] == "result"][0]

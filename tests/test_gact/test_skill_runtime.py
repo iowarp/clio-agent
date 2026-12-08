@@ -1190,31 +1190,54 @@ def test_catalog_skill_fragment_inlines_defs_at_every_nesting_depth(tmp_path: Pa
     assert "Standard refs (not loadable here):" in out
 
 
-def test_catalog_skill_fragment_leaves_a_genuinely_recursive_def_as_a_noted_ref(
-    tmp_path: Path,
-) -> None:
-    """The chart spec guard's ``SpecNoForbiddenKeys``/``SpecDataNamedSource``
-    $ref THEMSELVES (walking a Vega-Lite spec at any depth) -- a true cycle.
+def test_catalog_skill_fragment_leaves_a_genuinely_recursive_def_as_a_noted_ref() -> None:
+    """A def that $refs ITSELF (walking a nested spec at any depth) is a true cycle.
     The outermost reference still inlines (its own if/then/else shape is
     visible); only the SELF-referencing occurrence inside it is left as a
-    $ref, annotated as recursive rather than expanded forever."""
+    $ref, annotated as recursive rather than expanded forever.
 
-    from clio_agent.gact.app import build_app
+    The shipped catalog no longer holds a recursive def (clio-schemas 0.9.0 moved
+    the chart spec guard out of the schema), so the cycle is a catalog of the same
+    shape the guard had."""
 
-    app = build_app(sessions_path=tmp_path / "sessions.json")
-    session = app.state.sessions.create(workspace_id="ws_default", title="root")
-    root = session_agent_def(app, session.id)
-    rt = skill_runtime_for_agent(app, root, session_id=session.id)
-    tool = build_load_skill_tool(root, rt)
+    from clio_agent.gact.agents.skill_json_fragment import resolve_json_pointer_fragment
 
-    out = tool.func(
-        skill_id="a2ui-catalog-clio-workspace",
-        file="catalog.json#/components/clio.chart.v1",
+    catalog = {
+        "$defs": {
+            "SpecNoForbiddenKeys": {
+                "if": {"type": "object"},
+                "then": {
+                    "not": {"anyOf": [{"required": ["url"]}, {"required": ["usermeta"]}]},
+                    "additionalProperties": {"$ref": "#/$defs/SpecNoForbiddenKeys"},
+                },
+                "else": {"items": {"$ref": "#/$defs/SpecNoForbiddenKeys"}},
+            },
+            "SpecDataNamedSource": {
+                "properties": {"data": {"const": {"name": "source"}}},
+                "additionalProperties": {"$ref": "#/$defs/SpecDataNamedSource"},
+            },
+        },
+        "components": {
+            "clio.chart.v1": {
+                "properties": {
+                    "spec": {
+                        "allOf": [
+                            {"$ref": "#/$defs/SpecNoForbiddenKeys"},
+                            {"$ref": "#/$defs/SpecDataNamedSource"},
+                        ]
+                    }
+                }
+            }
+        },
+    }
+
+    out = resolve_json_pointer_fragment(
+        "catalog.json", json.dumps(catalog), "/components/clio.chart.v1"
     )
 
     # The outer reference inlined: SpecNoForbiddenKeys' own if/then/else shape
     # (the "no url/usermeta key" rule) is visible, not just a bare $ref.
-    assert '"usermeta"' in out
+    assert '"usermeta"' in out and '"if"' in out and '"name": "source"' in out
     # The self-referencing occurrence is left as a $ref, with a note.
     assert '"$ref": "#/$defs/SpecNoForbiddenKeys"' in out
     assert '"$ref": "#/$defs/SpecDataNamedSource"' in out

@@ -209,6 +209,7 @@ def test_a_context_that_regrows_above_its_floor_compacts_again(
     the old permanent stop (``if guard.floor: return``) and the second compaction never
     runs (1, not 2).
     """
+    from clio_agent.gact import compaction_trigger
     from clio_agent.gact.runtime import context_tokens
 
     app, client, summarizer, events, audits = env
@@ -218,6 +219,10 @@ def test_a_context_that_regrows_above_its_floor_compacts_again(
     monkeypatch.setattr(
         context_tokens, "_last_prompt_tokens", _Sizes({1: 950, 2: 950, 3: 970, 4: 995})
     )
+    # The scripted sizes stand for the whole next request. The projected trigger (last
+    # size plus the newest step, ``compaction_trigger.crosses``) would add each real
+    # step's ~30 tokens on top and compact at 970 too; this test is about the floor.
+    monkeypatch.setattr(compaction_trigger, "crosses", lambda *_args: False)
     _turn(client, sid, "which stations are near LA?")
     assert compaction.compaction_limit(1000, 0.85, 950) == pytest.approx(992.5)
     assert len(_completed(events)) == 2

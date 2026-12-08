@@ -528,7 +528,10 @@ async def test_a_server_that_disowns_its_task_ends_it_cancelled_with_its_answer(
         assert error.message in saved.progress.message  # the server's own answer
         assert saved.result is not None
         recorded = await history.io.run(history.read_content, saved.result)
-        assert isinstance(recorded, dict) and error.message in str(recorded["error"])
+        # Written as the tasks/get reply every external task result is read back as.
+        reply = ClientGetTaskResult.model_validate(recorded)
+        assert reply.status == "cancelled" and reply.task_id == "native-task"
+        assert reply.status_message is not None and error.message in reply.status_message
         assert "external-reconnect:" + submission.handle not in recovery.pending
         assert host.calls == {}
         notices = await history.io.run(history.pending_mail, "owner")

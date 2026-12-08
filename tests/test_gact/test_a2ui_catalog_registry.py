@@ -290,17 +290,19 @@ def _write_routed_plugin(tmp_path: Path, trust: str, destination: str) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("trust", "destination"),
+    ("trust", "destination", "refusal", "reason"),
     [
-        ("pack", "permission"),
-        ("pack", "run"),
-        ("pack", "client"),
-        ("builtin", "agent"),
-        ("builtin", "permission"),
+        # The sidecar schema itself (clio-schemas 0.9.0) refuses a pack's other lanes.
+        ("pack", "permission", "may route events only to 'agent'", "a2ui_sidecar_invalid"),
+        ("pack", "run", "may route events only to 'agent'", "a2ui_sidecar_invalid"),
+        ("pack", "client", "may route events only to 'agent'", "a2ui_sidecar_invalid"),
+        # A plugin claiming builtin trust is valid to the schema; CLIO refuses the claim.
+        ("builtin", "agent", "only CLIO's builtin catalogs", "a2ui_plugin_route_reserved"),
+        ("builtin", "permission", "only CLIO's builtin catalogs", "a2ui_plugin_route_reserved"),
     ],
 )
 def test_plugin_catalog_is_held_to_the_agent_lane(
-    tmp_path: Path, trust: str, destination: str
+    tmp_path: Path, trust: str, destination: str, refusal: str, reason: str
 ) -> None:
     """A plugin writes its own sidecar, so its claimed trust earns it no other lane."""
 
@@ -310,9 +312,9 @@ def test_plugin_catalog_is_held_to_the_agent_lane(
 
     assert entry is None
     assert len(errors) == 1
-    assert "only CLIO's builtin catalogs" in errors[0]
+    assert refusal in errors[0]
     assert any(
-        row["reason"] == "a2ui_plugin_route_reserved" and row["catalog"] == "routed"
+        row["reason"] == reason and row["catalog"] == "routed"
         for row in recorded_a2ui_catalog_reasons()
     )
 
