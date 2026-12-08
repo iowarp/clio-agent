@@ -104,12 +104,15 @@ def ps_filter_expr_is_safe(expr: str) -> bool:
     i = 0
     n = len(expr)
     prev_was_prop_or_ident = False
+    saw_property_chain = False
     while i < n:
         ch = expr[i]
         if ch.isspace():
             i += 1
             continue
         if ch in "\"'":
+            if prev_was_prop_or_ident:
+                return False
             q = ch
             i += 1
             while i < n and expr[i] != q:
@@ -119,7 +122,7 @@ def ps_filter_expr_is_safe(expr: str) -> bool:
             if i >= n:
                 return False
             i += 1
-            prev_was_prop_or_ident = False
+            prev_was_prop_or_ident = True
             continue
         if ch == "(":
             if prev_was_prop_or_ident:
@@ -127,8 +130,9 @@ def ps_filter_expr_is_safe(expr: str) -> bool:
             extracted = extract_balanced(expr, i, "(", ")")
             if extracted is None or not ps_filter_expr_is_safe(extracted[0]):
                 return False
+            saw_property_chain = True
             i = extracted[1] + 1
-            prev_was_prop_or_ident = False
+            prev_was_prop_or_ident = True
             continue
         if ch in "{}[]=;|&<>`":
             return False
@@ -142,12 +146,19 @@ def ps_filter_expr_is_safe(expr: str) -> bool:
         tok = expr[i:j]
         if tok.lower() in _PS_SAFE_OPERATORS:
             prev_was_prop_or_ident = False
-        elif _PS_PROPERTY_CHAIN.match(tok) or _PS_SAFE_LITERAL.match(tok):
+        elif _PS_PROPERTY_CHAIN.match(tok):
+            if prev_was_prop_or_ident:
+                return False
+            saw_property_chain = True
+            prev_was_prop_or_ident = True
+        elif _PS_SAFE_LITERAL.match(tok):
+            if prev_was_prop_or_ident:
+                return False
             prev_was_prop_or_ident = True
         else:
             return False
         i = j
-    return True
+    return saw_property_chain
 
 
 def ps_array_literal_is_safe(inner: str) -> bool:
