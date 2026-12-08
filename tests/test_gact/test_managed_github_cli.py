@@ -150,9 +150,9 @@ def test_sign_out_stops_later_cli_calls(tmp_path: Path, monkeypatch: pytest.Monk
     result = github_tool.source_cli(service, record, ["repo", "view"])
     assert calls[0]["token"] == "private-grant" and "private-grant" not in str(result)
     connected = False
-    with pytest.raises(PermissionError, match="Sign in"):
+    with pytest.raises(PermissionError, match="Link GitHub"):
         github_tool.source_cli(service, record, ["repo", "view"])
-    with pytest.raises(PermissionError, match="Sign in"):
+    with pytest.raises(PermissionError, match="Link GitHub"):
         github_tool.source_cli(service, record, ["api", "repos/iowarp/clio-agent/releases/latest"])
     assert len(calls) == 1
 
