@@ -219,7 +219,8 @@ def test_process_work_counts_network_filesystem_reads(monkeypatch: pytest.Monkey
     reads["chars"] = 3 << 20
     after = process_work(pid)
     assert before is not None and after is not None
-    assert after - before >= 3.0
+    # Both readings are rounded floats; an exact 3 MiB delta can subtract to 2.9999...
+    assert round(after - before, 6) >= 3.0
 
 
 def test_tree_work_measures_only_the_awaited_tree(
