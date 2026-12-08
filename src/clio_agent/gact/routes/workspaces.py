@@ -592,8 +592,10 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
 
         Supplying ``directory`` switches to immediate-child browsing with pages
         of 200 entries. ``next_offset`` is null when that directory is complete;
-        otherwise request it with ``offset``. Closed descendants and file bodies
-        are not read. Omitting ``directory`` retains the recursive picker contract.
+        otherwise request it with ``offset``. Closed descendants and off-page
+        files are not read; files on the returned page have their leading block
+        sniffed for ``media_type``. Omitting ``directory`` retains the recursive
+        picker contract.
 
         ``include_hidden`` (default ``true``) controls EVERY dotfile/dot-directory
         generically — there is no server-side reason to hide a workspace's own

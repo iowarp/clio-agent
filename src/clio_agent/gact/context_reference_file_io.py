@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-import mimetypes
 from pathlib import Path
 
 from clio_agent.gact.context_reference_domain import BoundedFileSnapshot
+from clio_agent.gact.resource_mime import detect_file_media_type, detect_media_type
 from clio_agent.gact.runtime.constants import _CTX_MAX_BYTES
 
 #: Streaming granularity, deliberately NOT configuration. It bounds nothing a
@@ -51,5 +51,7 @@ def read_bounded_file(path: Path) -> BoundedFileSnapshot:
 def file_media_type(path: Path) -> str:
     """Return the best available media type for a workspace file."""
 
-    guessed, _ = mimetypes.guess_type(path.name)
-    return guessed or "application/octet-stream"
+    try:
+        return detect_file_media_type(path)[0]
+    except OSError:
+        return detect_media_type(path.name, b"")[0]

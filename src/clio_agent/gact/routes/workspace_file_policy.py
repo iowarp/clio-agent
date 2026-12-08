@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-import mimetypes
 from pathlib import Path
 
+from clio_agent.gact.resource_mime import (
+    SNIFF_PREFIX_BYTES,
+    detect_media_type,
+    is_text_media_type,
+)
 from clio_agent.runtime.sandbox import CHILD_CACHE_DIRNAME
 from clio_agent.runtime.sandbox_stubs import SANDBOX_MOUNT_STUB_NAMES, is_sandbox_mount_stub
 
@@ -126,17 +130,8 @@ def workspace_read_redaction_reason(relative_path: Path) -> str | None:
 def is_textual_workspace_file(name: str, raw: bytes) -> bool:
     """Return whether a workspace file should be served as decoded text."""
 
-    guessed, _ = mimetypes.guess_type(name)
-    if guessed is not None:
-        return guessed.startswith("text/") or guessed in TEXTUAL_WORKSPACE_MIME_TYPES
-    sample = raw[:8192]
-    if b"\x00" in sample:
-        return False
-    try:
-        sample.decode("utf-8")
-    except UnicodeDecodeError:
-        return False
-    return True
+    media_type, _source = detect_media_type(name, raw[:SNIFF_PREFIX_BYTES])
+    return is_text_media_type(media_type) or media_type in TEXTUAL_WORKSPACE_MIME_TYPES
 
 
 __all__ = [

@@ -49,6 +49,7 @@ from clio_agent.gact.artifacts.registry_index import produced_by
 from clio_agent.gact.artifacts.wire import fetch_url_for, mime_for
 from clio_agent.gact.artifacts.wire import version_uri as _version_uri
 from clio_agent.gact.inline_safety import inline_safe
+from clio_agent.gact.resource_mime import SNIFF_PREFIX_BYTES
 from clio_agent.gact.runtime.retention import enforce_list_bound
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
@@ -145,6 +146,8 @@ def _version_wire(
     name: str,
     version: ArtifactVersion,
     registry: Optional[ArtifactRegistry] = None,
+    *,
+    app: Optional[FastAPI] = None,
 ) -> dict[str, Any]:
     """Project one immutable version to its route wire dict.
 
@@ -164,7 +167,7 @@ def _version_wire(
         "evidence_class": version.evidence.evidence_class.value,
         "sha256": version.sha256,
         "size_bytes": version.size_bytes,
-        "media_type": mime_for(version, name),
+        "media_type": mime_for(version, name, app=app, workspace_id=workspace_id),
         "authority": version.evidence.authority,
         "path": version.path,
         "created_at": version.created_at,
@@ -181,7 +184,10 @@ def _version_wire(
 
 
 def _record_wire(
-    record: ArtifactRecord, registry: Optional[ArtifactRegistry] = None
+    record: ArtifactRecord,
+    registry: Optional[ArtifactRegistry] = None,
+    *,
+    app: Optional[FastAPI] = None,
 ) -> dict[str, Any]:
     """Project a logical record (its version chain + aliases) to its wire dict."""
     head = record.head
@@ -193,13 +199,17 @@ def _record_wire(
         "head_artifact_id": head.artifact_id if head is not None else "",
         "aliases": dict(record.aliases),
         "versions": [
-            _version_wire(record.workspace_id, record.name, v, registry) for v in record.versions
+            _version_wire(record.workspace_id, record.name, v, registry, app=app)
+            for v in record.versions
         ],
     }
 
 
 def _record_wire_attributed(
-    record: ArtifactRecord, registry: Optional[ArtifactRegistry] = None
+    record: ArtifactRecord,
+    registry: Optional[ArtifactRegistry] = None,
+    *,
+    app: Optional[FastAPI] = None,
 ) -> dict[str, Any]:
     """A record wire dict PLUS ``producing_session_ids`` (parent-aggregation, GAP B).
 
@@ -208,7 +218,7 @@ def _record_wire_attributed(
     session ids across the record's versions; a chain can span sessions). The
     flag-off listing uses the base :func:`_record_wire` unchanged.
     """
-    wire = _record_wire(record, registry)
+    wire = _record_wire(record, registry, app=app)
     wire["producing_session_ids"] = sorted(
         {str((v.producer or {}).get("session_id") or "") for v in record.versions} - {""}
     )
@@ -389,7 +399,7 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
         )
         wire = _record_wire_attributed if include_children else _record_wire
         body: dict[str, Any] = {
-            "artifacts": [wire(r, registry) for r in page],
+            "artifacts": [wire(r, registry, app=app) for r in page],
             "count": len(records),
             "next_cursor": next_cursor,
         }
@@ -415,7 +425,7 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
                 used_records.append(used_record)
             used_records.sort(key=lambda r: (r.workspace_id, r.name))
             body["include_used"] = True
-            body["used"] = [_record_wire(r, registry) for r in used_records]
+            body["used"] = [_record_wire(r, registry, app=app) for r in used_records]
         return body
 
     @app.get("/v1/workspaces/{wid}/artifacts")
@@ -428,7 +438,7 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
         page, next_cursor = _paginate_records(records, limit=_clamp_limit(limit), before=before)
         _audit(app, route="list_workspace_artifacts", workspace_id=wid, returned=len(page))
         return {
-            "artifacts": [_record_wire(r, registry) for r in page],
+            "artifacts": [_record_wire(r, registry, app=app) for r in page],
             "count": len(records),
             "next_cursor": next_cursor,
         }
@@ -469,8 +479,8 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         _audit(app, route="resolve_artifact_by_name", workspace_id=wid, name=name, ref=ref)
         return {
-            "artifact": _record_wire(record, registry),
-            "resolved": _version_wire(wid, name, version, registry),
+            "artifact": _record_wire(record, registry, app=app),
+            "resolved": _version_wire(wid, name, version, registry, app=app),
             "ref": ref,
         }
 
@@ -495,8 +505,8 @@ def register_artifacts_routes(app: FastAPI, deps: "GactDeps") -> None:
         record, version = found
         _audit(app, route="get_artifact", artifact_id=artifact_id)
         return {
-            "artifact": _record_wire(record, registry),
-            "resolved": _version_wire(record.workspace_id, record.name, version, registry),
+            "artifact": _record_wire(record, registry, app=app),
+            "resolved": _version_wire(record.workspace_id, record.name, version, registry, app=app),
         }
 
     # ---- bytes (re-hash on read) -----------------------------------------
@@ -767,7 +777,15 @@ def _open_verify_stream(
     Residual TOCTOU: a same-fd truncation between hash and stream is a documented app-private-
     store limit. Extended Windows paths preserve deep CAS downloads."""
     handle = _open_verified_handle(source, recorded_sha, version)
-    media_type = mime_for(version, record_name)  # inline_safe: no script if a browser opens it
+    try:
+        head = handle.read(SNIFF_PREFIX_BYTES)
+        handle.seek(0)
+    except OSError:
+        handle.close()
+        raise
+    media_type = mime_for(
+        version, record_name, head=head
+    )  # inline_safe: no script if a browser opens it
     return inline_safe(StreamingResponse(_stream_handle(handle), media_type=media_type))
 
 
@@ -891,7 +909,7 @@ def _pin_mint(
             message="artifact pin mint returned no version",
             details={"workspace_id": workspace_id, "name": artifact_name},
         )
-    return _version_wire(workspace_id, artifact_name, version, get_registry(app))
+    return _version_wire(workspace_id, artifact_name, version, get_registry(app), app=app)
 
 
 __all__ = ["register_artifacts_routes"]

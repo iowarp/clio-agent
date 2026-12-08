@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from clio_agent.gact.resource_mime import detect_media_type
+from clio_agent.gact.resource_mime import detect_file_media_type
 from clio_agent.gact.routes.workspace_file_policy import (
     hide_workspace_entry,
     is_internal_workspace_file_directory,
@@ -24,9 +24,7 @@ from clio_agent.runtime.sandbox import CHILD_CACHE_DIRNAME
 def workspace_file_media_type(path: Path) -> str:
     """Detect one file from a bounded prefix using CLIO's pinned MIME table."""
 
-    with path.open("rb") as stream:
-        head = stream.read(8192)
-    return detect_media_type(path.name, head)[0]
+    return detect_file_media_type(path)[0]
 
 
 @dataclass(frozen=True)

@@ -14,7 +14,7 @@ from clio_agent.gact.routes import workspace_directory_listing as listing
 from clio_agent.gact.storage.models import FileEntry, Manifest
 
 
-def test_directory_pages_closed_children_without_reading_bodies(
+def test_directory_pages_closed_children_and_sniffs_page_media_types(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     root = tmp_path / "workspace"
@@ -24,6 +24,8 @@ def test_directory_pages_closed_children_without_reading_bodies(
     for index in range(7):
         (folder / f"plot-{index}.csv").write_text("sample,value\n1,2\n")
     (root / "README.md").write_text("Workspace description")
+    (root / "production-log.lammps").write_text("LAMMPS (29 Aug 2024)\nStep Temp\n0 300.0\n")
+    (root / "trajectory.bin").write_bytes(b"\x00\x01\x02\xff\xfe")
     monkeypatch.setattr(listing, "DIRECTORY_PAGE_SIZE", 3)
     client = TestClient(build_app(sessions_path=tmp_path / "sessions.json"))
     workspace = client.post(
@@ -31,16 +33,25 @@ def test_directory_pages_closed_children_without_reading_bodies(
     ).json()
     url = f"/v1/workspaces/{workspace['id']}/files"
     first = client.get(url, params={"directory": ""}).json()
-    assert {entry["path"] for entry in first["entries"]} >= {"analysis", "README.md"}
-    assert not any("plot-" in entry["path"] for entry in first["entries"])
-    assert first["next_offset"] is None
+    second = client.get(url, params={"directory": "", "offset": 3}).json()
+    root_entries = {row["path"]: row for row in [*first["entries"], *second["entries"]]}
+    assert set(root_entries) >= {
+        "analysis",
+        "README.md",
+        "production-log.lammps",
+        "trajectory.bin",
+    }
+    assert not any("plot-" in path for path in root_entries)
+    assert root_entries["README.md"]["media_type"] == "text/markdown"
+    assert root_entries["production-log.lammps"]["media_type"] == "text/plain"
+    assert root_entries["trajectory.bin"]["media_type"] == "application/octet-stream"
     pages = [
         client.get(url, params={"directory": "analysis", "offset": offset}).json()
         for offset in (0, 3, 6)
     ]
     assert [page["next_offset"] for page in pages] == [3, 6, None]
     assert len({row["path"] for page in pages for row in page["entries"]}) == 7
-    assert all("media_type" not in row for page in pages for row in page["entries"])
+    assert all(row["media_type"] == "text/csv" for page in pages for row in page["entries"])
     assert client.get(url, params={"directory": "../outside"}).status_code == 400
     assert client.get(url, params={"directory": "/outside"}).status_code == 400
 
