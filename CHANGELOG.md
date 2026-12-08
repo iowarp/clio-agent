@@ -16,6 +16,15 @@ TUI/HTTP surface aren't tracked here.
 - Pin CLIO Marketplace v0.10.2 (5cc5d2d), which carries clio-relay 2.0.1 and
   its Compute catalog with the picker table rows.
 
+### Fixed
+
+- CLIO Desktop updates install the bundled installer again. The update feed had
+  served the lite installer since 0.9.4.3, which left a bundled installation's
+  runtime behind, so the update reported "Update did not finish". Both
+  `latest.json` and `latest-lite.json` now serve the bundled installer, and new
+  builds read `latest.json`. Linux deb and rpm installations get their own
+  update entries; the Arch package still updates by hand.
+
 ## [0.9.7.3] - 2026-12-08
 
 No GACT-contract surface change; same pins as 0.9.7.2. 0.9.7.2 reached PyPI
