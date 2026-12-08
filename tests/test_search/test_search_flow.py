@@ -317,14 +317,14 @@ def test_blocked_private_page_never_reaches_a_hosted_reader(monkeypatch) -> None
 
 
 def test_http_403_preserves_real_status_and_reason_in_result_and_presentation(monkeypatch) -> None:
-    from clio_agent.tools.tool_presentation import present_tool_result
+    from clio_agent.tools.tool_presentation import present_mcp_result
 
     install(monkeypatch, lambda request: httpx.Response(403, text="Forbidden"))
     result = asyncio.run(fetch.web_fetch("https://www.blender.org/"))
     assert result["ok"] is False
     assert result["status"] == 403
     assert result["error"]["detail"] == "HTTP 403 Forbidden"
-    presented = present_tool_result(
+    presented = present_mcp_result(
         "web_fetch",
         {"url": "https://www.blender.org/"},
         {"isError": True, "structuredContent": dict(result)},

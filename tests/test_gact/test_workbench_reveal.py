@@ -26,14 +26,14 @@ def _bind_session(app: Any, workspace_root: Path | None = None) -> tuple[str, An
         ws = app.state.workspaces.create(name="workbench-test")
         ws_id = ws.id
     session = app.state.sessions.create(workspace_id=ws_id, title="Workbench test")
-    tok_app = gact_context._ACTIVE_APP.set(app)
-    tok_sid = gact_context._ACTIVE_SESSION_ID.set(session.id)
+    tok_app = gact_context.set_app(app)
+    tok_sid = gact_context.set_session_id(session.id)
     return session.id, tok_app, tok_sid
 
 
 def _unbind_session(tok_app: Any, tok_sid: Any) -> None:
-    gact_context._ACTIVE_SESSION_ID.reset(tok_sid)
-    gact_context._ACTIVE_APP.reset(tok_app)
+    gact_context.reset(tok_sid)
+    gact_context.reset(tok_app)
 
 
 def test_show_in_workbench_browser_emits_workbench_reveal_event(tmp_path: Path) -> None:
@@ -115,11 +115,11 @@ def test_show_in_workbench_workspace_file_and_folder_validate_and_emit(tmp_path:
 
 
 def test_show_in_workbench_tool_is_read_only_and_has_human_presentation() -> None:
-    from clio_agent.gact.runtime.grant_resolver import is_read_only
+    from clio_agent.gact.agents.native_tool_registry import _SINGLE_NAMES
 
     tool = build_show_in_workbench_tool()
     assert tool.name == "show_in_workbench"
-    assert is_read_only("tool", "show_in_workbench", {}, {}) is True
+    assert "show_in_workbench" in _SINGLE_NAMES
 
     pres = _present_show_in_workbench(
         {"kind": "browser", "page_id": "p7"},
