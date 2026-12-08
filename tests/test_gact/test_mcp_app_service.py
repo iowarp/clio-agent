@@ -23,6 +23,7 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from clio_agent.gact.app import build_app
+from clio_agent.gact.mcp_app_link import SERVICE_CLOSED_EVENT
 from clio_agent.gact.mcp_app_sandbox import _csp_header
 from clio_agent.gact.mcp_app_sandbox_origin import sandbox_host_for
 from clio_agent.gact.mcp_app_service import recorded_service_reasons
@@ -153,6 +154,9 @@ class _Upstream:
                 while True:
                     text = await websocket.receive_text()
                     self.socket_messages.append(text)
+                    if text == "bye":  # the service ends the connection itself
+                        await websocket.close(code=1001, reason="service_restarting")
+                        return
                     await websocket.send_text(f"echo:{text}")
             except WebSocketDisconnect:
                 return
@@ -344,6 +348,45 @@ def test_route_is_bound_to_its_own_app_and_closes_with_it(
             with client.websocket_connect(f"{prefix}/service/{first.data_ref}/ws") as socket_:
                 socket_.receive_text()
         assert any(row["reason"] == "mcp_app_closed" for row in recorded_service_reasons())
+
+
+def test_the_service_ending_a_live_view_connection_is_published(
+    tmp_path: Path, upstream: _Upstream
+) -> None:
+    app, client = _client(tmp_path)
+    published: list[Any] = []
+    with client:
+        bus = app.state.bus
+        original = bus.publish
+
+        def recording(event: Any) -> None:
+            published.append(event)
+            original(event)
+
+        bus.publish = recording
+        sid = client.post("/v1/sessions", json={"title": "svc"}).json()["id"]
+        record = _open(app, sid, upstream.port)
+        prefix = f"/v1/sessions/{sid}/mcp-apps/{record.app_instance_id}"
+        with client.websocket_connect(f"{prefix}/service/{record.data_ref}/ws") as socket_:
+            socket_.send_text("bye")
+            message = socket_.receive()
+            assert message["type"] == "websocket.close"
+            assert message["reason"] == "service_restarting"
+        closed = [event for event in published if event.type == SERVICE_CLOSED_EVENT]
+        assert len(closed) == 1 and closed[0].transient
+        assert closed[0].payload == {
+            "session_id": sid,
+            "app_instance_id": record.app_instance_id,
+            "code": 1001,
+            "reason": "service_restarting",
+        }
+        published.clear()
+        with client.websocket_connect(f"{prefix}/service/{record.data_ref}/ws") as socket_:
+            socket_.send_text("hello")
+            assert socket_.receive_text() == "echo:hello"
+            assert client.delete(prefix, params={"data_ref": record.data_ref}).status_code == 204
+            assert socket_.receive()["reason"] == "mcp_app_closed"
+        assert not [event for event in published if event.type == SERVICE_CLOSED_EVENT]
 
 
 def test_a_server_clio_did_not_launch_gets_no_service(tmp_path: Path, upstream: _Upstream) -> None:
