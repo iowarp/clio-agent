@@ -124,6 +124,16 @@ codes and sites beyond these as untested.
 
 ### Fixed
 
+- `GET /v1/spotter/availability` no longer fails with a 500 on Windows. Each check
+  rewrote the provenance handoff file, and concurrent rewrites (or a rewrite while
+  a reader had the file open) hit `PermissionError` (WinError 5). Writers now take
+  turns, an unchanged file is not rewritten, and the replace retries a transient
+  Windows sharing violation.
+- When a person picks a computer in a plugin dialog and clicks Test, that click
+  approves the connections its button names (the host and any ProxyJump hops) for
+  120 s, recorded as `permission.resolved` with reason `person_picked`. Other
+  destinations still ask. The clio-relay side lands with clio-relay 2.0.1, not yet
+  pinned.
 - `prepare_document` now accepts files CLIO's own tools saved for the workspace, such
   as a PDF that `web_fetch` downloaded into the workspace's `tool-output/` state. It
   used to refuse them as "not inside the active workspace", so the agent had to copy
