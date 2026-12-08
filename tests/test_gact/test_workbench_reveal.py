@@ -18,17 +18,17 @@ from clio_agent.gact.workbench_reveal import (
 from clio_agent.tools.result_errors import ToolFailure
 
 
-def _bind_session(app: Any, session_id: str, workspace_root: Path | None = None) -> tuple[Any, Any]:
-    ws_id = ""
+def _bind_session(app: Any, workspace_root: Path | None = None) -> tuple[str, Any, Any]:
     if workspace_root is not None:
-        ws = app.state.workspace_registry.ensure_workspace(str(workspace_root))
+        ws = app.state.workspaces.create(name="workbench-test", root_path=str(workspace_root))
         ws_id = ws.id
-    app.state.sessions[session_id] = SimpleNamespace(
-        id=session_id, title="Workbench test", workspace_id=ws_id
-    )
+    else:
+        ws = app.state.workspaces.create(name="workbench-test")
+        ws_id = ws.id
+    session = app.state.sessions.create(workspace_id=ws_id, title="Workbench test")
     tok_app = gact_context._ACTIVE_APP.set(app)
-    tok_sid = gact_context._ACTIVE_SESSION_ID.set(session_id)
-    return tok_app, tok_sid
+    tok_sid = gact_context._ACTIVE_SESSION_ID.set(session.id)
+    return session.id, tok_app, tok_sid
 
 
 def _unbind_session(tok_app: Any, tok_sid: Any) -> None:
@@ -42,9 +42,10 @@ def test_show_in_workbench_browser_emits_workbench_reveal_event(tmp_path: Path) 
     orig_publish = app.state.bus.publish
     app.state.bus.publish = lambda evt: (events.append(evt), orig_publish(evt))[1]
 
+    session_id, tok_app, tok_sid = _bind_session(app)
     fake_page = SimpleNamespace(
         id="p7",
-        session_id="sess-wb-1",
+        session_id=session_id,
         closed=False,
         label="Blender Download",
         title="Download — blender.org",
@@ -52,11 +53,10 @@ def test_show_in_workbench_browser_emits_workbench_reveal_event(tmp_path: Path) 
     )
     svc = browser_service.service()
     svc.pages["p7"] = fake_page  # type: ignore[assignment]
-    tokens = _bind_session(app, "sess-wb-1")
     try:
         res = show_in_workbench(kind="browser")
     finally:
-        _unbind_session(*tokens)
+        _unbind_session(tok_app, tok_sid)
         svc.pages.pop("p7", None)
 
     assert res["shown"] is True
@@ -64,7 +64,7 @@ def test_show_in_workbench_browser_emits_workbench_reveal_event(tmp_path: Path) 
     assert res["target"] == "p7"
     reveal_events = [e for e in events if e.type == WORKBENCH_REVEAL]
     assert len(reveal_events) == 1
-    assert reveal_events[0].session_id == "sess-wb-1"
+    assert reveal_events[0].session_id == session_id
     assert reveal_events[0].payload["kind"] == "browser"
     assert reveal_events[0].payload["page_id"] == "p7"
 
@@ -84,14 +84,14 @@ def test_show_in_workbench_workspace_file_and_folder_validate_and_emit(tmp_path:
     orig_publish = app.state.bus.publish
     app.state.bus.publish = lambda evt: (events.append(evt), orig_publish(evt))[1]
 
-    tokens = _bind_session(app, "sess-wb-2", workspace_root=ws_dir)
+    _session_id, tok_app, tok_sid = _bind_session(app, workspace_root=ws_dir)
     try:
         res_file = show_in_workbench(path="report.docx", line=12, find="Summary")
         res_dir = show_in_workbench(path="outputs")
         res_outside = show_in_workbench(path=str(outside))
         res_missing = show_in_workbench(path="does_not_exist.docx")
     finally:
-        _unbind_session(*tokens)
+        _unbind_session(tok_app, tok_sid)
 
     assert isinstance(res_outside, ToolFailure)
     assert res_outside["error"] == "workbench_outside_workspace"
@@ -119,7 +119,7 @@ def test_show_in_workbench_tool_is_read_only_and_has_human_presentation() -> Non
 
     tool = build_show_in_workbench_tool()
     assert tool.name == "show_in_workbench"
-    assert is_read_only("show_in_workbench") is True
+    assert is_read_only("tool", "show_in_workbench", {}, {}) is True
 
     pres = _present_show_in_workbench(
         {"kind": "browser", "page_id": "p7"},
