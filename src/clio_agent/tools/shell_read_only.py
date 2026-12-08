@@ -239,7 +239,8 @@ def shell_call_is_read_only(args: Mapping[str, Any] | None) -> bool:
 
     if not isinstance(args, Mapping) or args.get("outside_sandbox"):
         return False
-    return command_is_read_only(args.get("command"), shell_dialect())
+    command = args.get("command")
+    return isinstance(command, str) and command_is_read_only(command, shell_dialect())
 
 
 #: Commands that delete, overwrite, move or kill when they start a segment. Matched

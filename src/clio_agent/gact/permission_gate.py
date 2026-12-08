@@ -521,10 +521,10 @@ def _ask_and_wait(
     ):
         return decision
     script_grants.answered(row, name, args)
-    decision = person_decision(row)  # carries the comment the person wrote, if any
-    if decision == "allow" and row.get("grantor") == GRANTOR_USER:
+    answer = person_decision(row)  # carries the comment the person wrote, if any
+    if answer == "allow" and row.get("grantor") == GRANTOR_USER:
         mcp_app_view_grants.person_allowed(name, row)  # held for reopening the view it opens
-    return decision
+    return answer
 
 
 def _layered_deny(

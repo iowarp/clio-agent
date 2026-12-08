@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from clio_agent.connectors import outside_sandbox
 from clio_agent.errors import ClioError
@@ -174,7 +174,7 @@ def _ask(
     )
     if cancelled is not None and cancelled.is_set():
         return  # the question ended with the turn: asked again next time
-    value = "allow" if decision == "allow" else "deny"
+    value: Literal["allow", "deny"] = "allow" if decision == "allow" else "deny"
     outside_sandbox.record(connector, value)
     trace.event(
         "TOOLS", "connector_outside_sandbox_decided connector=%s decision=%s", connector, value

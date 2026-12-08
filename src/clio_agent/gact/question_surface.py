@@ -245,7 +245,10 @@ def answer_question(
             form_fields = [field for field in raw_fields if isinstance(field, dict)]
             if len(form_fields) != len(raw_fields):
                 raise ValueError("The MCP form's field definitions are malformed")
-            built = {"selected_options": reply.selected_options, "answer_metadata": metadata}
+            built: dict[str, Any] = {
+                "selected_options": reply.selected_options,
+                "answer_metadata": metadata,
+            }
             metadata = build_form_content(form_fields, answer=reply.answer, **built)
             if metadata != build_form_content(form_fields, answer="", **built):
                 comment = ""

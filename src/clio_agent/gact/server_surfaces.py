@@ -109,7 +109,7 @@ def is_a2ui_contents(item: Any) -> bool:
     return mime.split(";", 1)[0].strip().lower() == "application/a2ui+json"
 
 
-def payload_messages(resource: Any) -> list[dict[str, Any]]:
+def payload_messages(resource: Any) -> list[Mapping[str, Any]]:
     """Parse one A2UI resource's ``text`` into its ordered message batch.
 
     Raises:

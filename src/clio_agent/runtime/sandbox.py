@@ -593,7 +593,7 @@ def _compose_fence_prefix(
         if mechanism == MECHANISM_LANDLOCK:
             from clio_agent.runtime import landlock_exec, sandbox_landlock  # noqa: PLC0415
 
-            refused = (
+            refused = sorted(
                 sandbox_landlock.clio_server_ports()
                 if int(state.details.get("landlock_abi", 0)) >= landlock_exec.ABI_NET
                 else set()

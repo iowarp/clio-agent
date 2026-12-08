@@ -545,7 +545,7 @@ def _bind_to_launcher() -> object | None:
     the Job's handle, so when it exits or is killed, Windows ends the whole chain with it.
     Best effort: on any failure the launcher runs unbound, as before.
     """
-    if os.name != "nt":
+    if sys.platform != "win32":
         return None
     try:
         from ctypes import wintypes
@@ -583,9 +583,7 @@ def _bind_to_launcher() -> object | None:
 _WIN32_FD_STATE = "c28fc6f98a2c44abbbd89d6a3037d0d9_POSIX_FD_STATE"
 # struct std_fd_state {int num_inherited; char in_type, out_type, err_type, padding;}:
 # stdin is NONSOCK_FD (2, overlapped I/O), stdout and stderr stay NONSOCK_SYNC_FD (3).
-_ASYNC_STDIN_STATE = base64.b64encode((0).to_bytes(4, "little") + bytes((2, 3, 3, 0))).decode(
-    "ascii"
-)
+_ASYNC_STDIN_STATE = base64.b64encode((0).to_bytes(4, "little") + bytes((2, 3, 3, 0))).decode()
 
 
 def _speaks_fd_state(program: str) -> bool:
@@ -621,6 +619,8 @@ def _call_with_async_stdin(argv: list[str]) -> int | None:
     across unchanged, and its EOF closes ``ssh``'s stdin. Returns None when stdin is not a
     pipe or the pipe cannot be made, so the caller runs ``ssh`` with plain inherited stdio.
     """
+    if sys.platform != "win32":
+        return None
     import _winapi
     import msvcrt
 

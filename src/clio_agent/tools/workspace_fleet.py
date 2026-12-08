@@ -177,10 +177,10 @@ def _resolve_locked(
     )
     if executor is None or stale or configuration_switched:
         if configuration_switched:
-            assert executor is not None
             # Out of the registry before the close waits on the loop (lock released there).
             if executors.get(key) is executor:
                 executors.pop(key, None)
+            assert executor is not None
             try:
                 executor.close()
             except Exception as exc:  # noqa: BLE001 - typed, never fatal

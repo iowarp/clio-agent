@@ -199,5 +199,5 @@ def reuse(app: Any, sid: str, name: str, arguments: Mapping[str, Any]) -> dict[s
         fields["granted_endpoints"],
         endpoints,
     )
-    _ALLOWED.set(_Allowed(name, fields["permission_id"], "view_grant"))
+    _ALLOWED.set(_Allowed(name, str(fields["permission_id"]), "view_grant"))
     return fields

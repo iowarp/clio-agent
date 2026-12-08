@@ -328,7 +328,7 @@ def _before_clio_upgrades(text: str) -> list[str]:
 
     def without_durability(base: str) -> list[str]:
         # Every combination of the two durability lines CLIO may have added.
-        out = []
+        out: list[str] = []
         for line in (_PERSISTENCE_LINE, DURABILITY_LINE):
             out += [v.replace(line, "", 1) for v in [base, *out] if line in v]
         return out

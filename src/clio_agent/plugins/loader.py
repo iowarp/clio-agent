@@ -480,7 +480,7 @@ def _defined_here(module: types.ModuleType) -> list[tuple[str, Any]]:
     return [(name, value) for name, value in vars(module).items() if not name.startswith("_")]
 
 
-def _flow_base() -> type | None:
+def _flow_base() -> type[Any] | None:
     """``Flow``, once some flow module has imported it; ``None`` while none has.
 
     A flow subclasses ``Flow``, so a module defining one has imported
@@ -585,7 +585,7 @@ def _class_fields(node: ast.ClassDef) -> dict[str, str] | None:
                 return None
             if name not in _FLOW_FIELDS:
                 continue
-            value = item.value
+            value = item.value if isinstance(item, (ast.Assign, ast.AnnAssign)) else None
             try:
                 literal = ast.literal_eval(value) if value is not None else None
             except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
@@ -609,7 +609,7 @@ def _class_doc(node: ast.ClassDef) -> str | None:
     # The compiler cleans a docstring's indentation; compiling only the docstring into an
     # empty class gives exactly what it stores, with none of the module's code run.
     probe = ast.Module(
-        body=[ast.ClassDef(name="_Doc", bases=[], keywords=[], body=[first], decorator_list=[])],
+        body=[ast.ClassDef(name="_Doc", bases=[], keywords=[], body=[first], decorator_list=[])],  # type: ignore[call-arg]
         type_ignores=[],
     )
     namespace: dict[str, Any] = {}
@@ -727,10 +727,10 @@ def _static_flows(path: Path, relative: str, plugin: str) -> _PythonParts | None
     for node in classes:
         if bound.get(node.name) is not node:
             return None  # rebound after its definition
-        bases = [base_kind(base) for base in node.bases]
-        if "" in bases:
+        base_kinds = [base_kind(base) for base in node.bases]
+        if "" in base_kinds:
             return None
-        if "flow" not in bases:
+        if "flow" not in base_kinds:
             kinds[node.name] = "other"
             continue
         if node.decorator_list or node.keywords or len(node.bases) != 1:
@@ -767,7 +767,7 @@ def _static_flows(path: Path, relative: str, plugin: str) -> _PythonParts | None
     for stmt in tree.body:
         if isinstance(stmt, ast.ClassDef):
             bases = {id(base) for base in stmt.bases}
-            nodes: list[ast.AST] = [*stmt.decorator_list, *stmt.bases]
+            nodes = [*stmt.decorator_list, *stmt.bases]
             nodes += [keyword.value for keyword in stmt.keywords]
             nodes = [n for top in nodes for n in _import_time(top)]
             callees = [*stmt.decorator_list, *(keyword.value for keyword in stmt.keywords)]

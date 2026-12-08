@@ -16,6 +16,7 @@ model. Nothing here names a particular plugin or server.
 from __future__ import annotations
 
 import asyncio
+import builtins
 import logging
 import threading
 import weakref
@@ -316,12 +317,12 @@ class PluginTabs:
 
     # -- reading -----------------------------------------------------------------
 
-    def _fold_contents(self, state: TabState, contents: list[Any]) -> tuple[Surfaces, str, str]:
+    def _fold_contents(
+        self, state: TabState, contents: builtins.list[Any]
+    ) -> tuple[Surfaces, str, str]:
         """The tab's surfaces from one ``resources/read``, or ``({}, reason, detail)``."""
 
-        from clio_agent.gact.a2ui_catalogs.activation import (  # noqa: PLC0415
-            session_catalog_resolver,
-        )
+        from clio_agent.gact.a2ui_catalogs.activation import session_catalog_resolver  # noqa: PLC0415
 
         surfaces: Surfaces = {}
         uri = str(state.declared["resource"])
@@ -544,7 +545,7 @@ class PluginTabs:
             # What the server reaches may have changed with what it shows.
             refresh_soon(self._app, namespace, loop)
 
-    def _start_refreshes(self, keys: list[TabKey]) -> None:
+    def _start_refreshes(self, keys: builtins.list[TabKey]) -> None:
         for key in keys:
             task = asyncio.ensure_future(self.refresh(key))
             self._tasks.add(task)
@@ -585,7 +586,7 @@ class PluginTabs:
         if keys:
             loop.call_soon_threadsafe(self._start_rebinds, keys)
 
-    def _start_rebinds(self, keys: list[TabKey]) -> None:
+    def _start_rebinds(self, keys: builtins.list[TabKey]) -> None:
         for key in keys:
             task = asyncio.ensure_future(self.rebind(key))
             self._tasks.add(task)
@@ -659,12 +660,10 @@ class PluginTabs:
 
     # -- actions -----------------------------------------------------------------
 
-    def _apply_result(self, key: TabKey, raw_result: Any) -> list[PayloadOutcome] | None:
+    def _apply_result(self, key: TabKey, raw_result: Any) -> builtins.list[PayloadOutcome] | None:
         """Apply a server result's A2UI to the tab (HS2 for tab surfaces)."""
 
-        from clio_agent.gact.a2ui_catalogs.activation import (  # noqa: PLC0415
-            session_catalog_resolver,
-        )
+        from clio_agent.gact.a2ui_catalogs.activation import session_catalog_resolver  # noqa: PLC0415
 
         resources = a2ui_resources(result_blocks(raw_result))
         if not resources:
@@ -720,9 +719,7 @@ class PluginTabs:
             compute_idempotency_key,
             new_record_id,
         )
-        from clio_agent.gact.a2ui_catalogs.activation import (  # noqa: PLC0415
-            session_catalog_resolver,
-        )
+        from clio_agent.gact.a2ui_catalogs.activation import session_catalog_resolver  # noqa: PLC0415
 
         key: TabKey = (session_id, plugin, tab)
         if set(body) - {"message", "correlation", "metadata"}:

@@ -955,8 +955,7 @@ def connect(pid: int, port: int, timeout: float) -> socket.socket:
         OSError: No such server listens on ``port``, or its agent could not connect.
     """
 
-    found = _PUBLISHER.find(port) if _PUBLISHER is not None else None
-    if found is None or found[0].pid != pid:
+    if _PUBLISHER is None or (found := _PUBLISHER.find(port)) is None or found[0].pid != pid:
         raise OSError(f"no fenced server listens on port {port}")
     server, address = found
     return _PUBLISHER.dial(server, address, port, timeout)

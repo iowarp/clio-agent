@@ -174,7 +174,11 @@ def completed_presentation(
                         "type": "text",
                         "label": "Request failed",
                         "severity": "error",
-                        "text": _result_error_message(result) or _human_execution_error(error),
+                        "text": _result_error_message(result)
+                        # A failed MCP result's text twin is dropped; its structured value
+                        # carries the tool's own reason.
+                        or _result_error_message(structured)
+                        or _human_execution_error(error),
                     }
                 )
         if terminal_output:

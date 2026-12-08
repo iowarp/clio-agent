@@ -380,7 +380,7 @@ def _dacl_protected(folder: Path) -> bool:
     import ctypes  # noqa: PLC0415
     from ctypes import wintypes  # noqa: PLC0415
 
-    api = ctypes.WinDLL("advapi32", use_last_error=True)
+    api = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
     get_security = api.GetFileSecurityW
     get_security.argtypes = [
         wintypes.LPCWSTR,
@@ -442,7 +442,7 @@ def _make_short_root(short: Path, target: Path, role: ShortRootRole) -> None:
         if _host_os() == "windows":
             import _winapi  # noqa: PLC0415 - CPython's junction call; needs no privilege
 
-            _winapi.CreateJunction(str(target), str(short))
+            _winapi.CreateJunction(str(target), str(short))  # type: ignore[attr-defined]
         else:
             os.symlink(target, short)
         return

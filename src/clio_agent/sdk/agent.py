@@ -28,7 +28,7 @@ import hashlib
 import json
 import sys
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 from clio_agent.sdk.model import Prefers, Requires
 from clio_agent.sdk.versions import PluginRef, VersionRangeError
@@ -134,7 +134,7 @@ def _flow_selection(value: Any) -> dict[str, Any]:
         if isinstance(value, flow_class):
             return value.reference()
         if isinstance(value, type) and issubclass(value, flow_class):
-            return {"id": value.id, "options": {}}
+            return {"id": cast(Any, value).id, "options": {}}
     text = str(value or "").strip()
     if not text:
         raise AgentDefinitionError("agent flow must name a flow id")

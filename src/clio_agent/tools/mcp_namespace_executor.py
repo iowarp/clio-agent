@@ -602,7 +602,7 @@ class SyncNamespacePreparationMixin:
     _async_executor: Any
     _closed: bool
     _loop: asyncio.AbstractEventLoop
-    _timeout: float | None
+    _timeout: float
     _run_coroutine: Any  # the executor's bounded run on its loop
 
     def _run_while_server_works(

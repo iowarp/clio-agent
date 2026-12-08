@@ -359,7 +359,7 @@ def _fetch_archive(archive: str, staging: Path, *, url: str, reason: str) -> str
     try:
         with (
             _open_archive(archive) as response,
-            tempfile.SpooledTemporaryFile(_SPOOL_BYTES, dir=staging.parent) as spool,
+            tempfile.SpooledTemporaryFile(_SPOOL_BYTES, dir=str(staging.parent)) as spool,
         ):
             capped = _Capped(response, ARCHIVE_MAX_BYTES)
             shutil.copyfileobj(capped, spool, 1024 * 1024)
@@ -416,7 +416,7 @@ def _data_view(member: tarfile.TarInfo) -> tarfile.TarInfo:
     """``tarfile.data_filter``'s result for a regular file or folder with a plain name
     below a link-free destination: its containment check holds by construction, so only
     the attributes are rewritten (the same safe modes, no ownership)."""
-    mode = member.mode
+    mode: int | None = member.mode
     if mode is not None:
         if member.isdir():
             mode = None
@@ -425,7 +425,8 @@ def _data_view(member: tarfile.TarInfo) -> tarfile.TarInfo:
             if not mode & 0o100:
                 mode &= ~0o111
             mode |= 0o600
-    return member.replace(mode=mode, uid=None, gid=None, uname=None, gname=None, deep=False)
+    # uid/gid/uname/gname=None is valid at runtime (tarfile docs); the stubs type them int/str.
+    return member.replace(mode=mode, uid=None, gid=None, uname=None, gname=None, deep=False)  # type: ignore[arg-type]
 
 
 def _unpack(bundle: tarfile.TarFile, staging: Path) -> None:

@@ -64,8 +64,8 @@ def session_record(args: Mapping[str, Any], result: Any, structured: Any) -> dic
     wanted = [str(s) for s in args.get("sessions") or [] if str(s)]
     if not row.get("written"):
         refused = [str(s) for s in row.get("refused") or wanted]
-        blocks = [_session_link(sid, sid, f"refused-{i}") for i, sid in enumerate(refused)]
-        return _failed("Read the record of", row, blocks)
+        refused_blocks = [_session_link(sid, sid, f"refused-{i}") for i, sid in enumerate(refused)]
+        return _failed("Read the record of", row, refused_blocks)
     records = [r for r in row.get("records") or [] if isinstance(r, Mapping)]
     blocks: list[dict[str, Any]] = []
     for i, record in enumerate(records):
@@ -225,7 +225,7 @@ def make_plugin_presentation(
     if row.get("diff"):
         blocks.append({"id": "diff", "type": "diff", "text": str(row["diff"])})
     if row.get("reason") == "check_failed":
-        report = row.get("check") if isinstance(row.get("check"), Mapping) else {}
+        report: Mapping[str, Any] = check if isinstance(check := row.get("check"), Mapping) else {}
         for i, diag in enumerate(report.get("diagnostics") or []):
             if not isinstance(diag, Mapping):
                 continue

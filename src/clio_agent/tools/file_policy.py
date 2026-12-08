@@ -83,7 +83,7 @@ def workspace_allowed_roots(workspace_root: str) -> tuple[Path, ...]:
     from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
 
     workspace = _resolve_root(Path(workspace_root).expanduser())
-    configured = conf.resolve(
+    configured: tuple[Path, ...] = conf.resolve(
         "tools.file_policy.allowed_roots",
         env="CLIO_ALLOWED_ROOTS",
         default=(),
