@@ -45,7 +45,9 @@ Choose **Add endpoint**. The dialog walks through four steps: **Site**, **Protoc
 
 1. **Choose a site.** Pick one of three tabs:
    - **Catalog**: facilities the relay already knows, such as **TACC Vista** or
-     **ALCF Polaris**. The relay fills in the address, protocol and skill.
+     **ALCF Polaris**. The relay fills in the address, protocol and skill. Over SSH or
+     Worker, it uses your own `~/.ssh/config` host for the site's address, and asks
+     for one if you have none.
    - **Saved**: the hosts in your `~/.ssh/config`, with a **Search computers** box.
      Pick one, and the dialog shows where it leads, for example **Connects to
      jdoe@ares.cs.iit.edu, port 2222, through bastion**. OpenSSH itself works this
