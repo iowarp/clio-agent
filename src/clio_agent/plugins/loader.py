@@ -890,7 +890,7 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                     and value is not flow
                     and value.__module__ == module.__name__
                 ):
-                    if not value.id:
+                    if not value.id:  # type: ignore[attr-defined]
                         parts.diagnostics.append(
                             Diagnostic(
                                 "error", "flow_invalid", f"{relative}:{attr} has no id", plugin
@@ -899,10 +899,10 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                         continue
                     parts.flows.append(
                         FlowRecord(
-                            id=value.id,
+                            id=value.id,  # type: ignore[attr-defined]
                             module=relative,
                             attr=attr,
-                            description=value.description or (value.__doc__ or "").strip(),
+                            description=value.description or (value.__doc__ or "").strip(),  # type: ignore[attr-defined]
                             shape=str(getattr(value, "shape", "") or ""),
                         )
                     )
