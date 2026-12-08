@@ -25,6 +25,14 @@ TUI/HTTP surface aren't tracked here.
   builds read `latest.json`. Linux deb and rpm installations get their own
   update entries; the Arch package still updates by hand.
 
+### Removed
+
+- Lite (attach-only) CLIO Desktop installers. CLIO publishes only the bundled
+  desktop, which carries its backend, and the standalone Web interface. The
+  Windows-on-ARM and Intel macOS desktop builds go with it (no bundled build
+  exists for those hosts); use Web there. `latest-lite.json` is still published,
+  with the same bundled content as `latest.json`, for installations up to 0.9.7.3.
+
 ## [0.9.7.3] - 2026-12-08
 
 No GACT-contract surface change; same pins as 0.9.7.2. 0.9.7.2 reached PyPI

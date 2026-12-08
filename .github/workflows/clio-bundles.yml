@@ -808,7 +808,7 @@ jobs:
               done
           fi
           # Payload floor: a bundled installer embeds the clio-agent Python
-          # runtime, so it is much larger than the ~10-20 MB lite Tauri bundle.
+          # runtime, so it is much larger than the ~10-20 MB bare Tauri bundle.
           # A bundled artifact under the floor means the runtime never got
           # embedded (the connect-mode regression behind #841) -- fail loudly.
           # `.sig` files are excluded: a detached signature is a few hundred

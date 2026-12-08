@@ -5,7 +5,7 @@ Signed desktop auto-update (v0.9.4.1) reads a static manifest served from the
 GitHub release's own assets. CLIO publishes only the bundled desktop, so the
 release serves the BUNDLED manifest under both feed names: ``latest.json``
 and ``latest-lite.json`` (the name installations up to 0.9.7.3 request). The
-``lite`` variant remains for the lite assets the release still builds. Per
+release no longer builds lite desktops, so ``bundled`` is the only variant. Per
 Tauri's updater plugin schema::
 
     {"version": "0.9.4+1", "notes": "...", "pub_date": "<RFC3339>",
@@ -29,13 +29,10 @@ the listing -- a draft's listed download URL points at a temporary
 ``untagged-...`` path that stops resolving once the release is published.
 
 Only the platforms the ``clio-bundles.yml`` desktop matrix actually produces
-an UPDATE-CAPABLE artifact for, per variant, are required (see
-:data:`PLATFORM_PATTERNS`): Windows-on-ARM never bundles at all
-(``--no-bundle``, no NSIS output, either variant); the bundled variant's
-Linux legs drop AppImage (``--bundles deb,rpm``; those packages are its
-updater payloads); the
-bundled variant never builds ``x86_64-apple-darwin`` at all (matrix
-``exclude``, no clio-core wheel for that host). A platform this script DOES
+an UPDATE-CAPABLE artifact for are required (see :data:`PLATFORM_PATTERNS`):
+the matrix builds no Windows-on-ARM or ``x86_64-apple-darwin`` desktop (no
+clio-core wheel for those hosts), and its Linux legs build no AppImage
+(``--bundles deb,rpm``; those packages are the updater payloads). A platform this script DOES
 require, with no matching installer asset or ``.sig``, is a hard failure
 naming it -- no silent partial manifest ever ships (the cleanup program's
 no-silent-fallback ground rule). ``--allow-missing`` is an explicit,
@@ -51,8 +48,8 @@ Usage (CI, real release)::
 
 Usage (tests, fully offline)::
 
-    python3 scripts/gen_tauri_update_manifest.py --tag v0.9.4.1 --variant lite \\
-        --out latest-lite.json --assets-json assets.json --sig-dir sigs/
+    python3 scripts/gen_tauri_update_manifest.py --tag v0.9.4.1 --variant bundled \\
+        --out latest.json --assets-json assets.json --sig-dir sigs/
 """
 
 from __future__ import annotations
@@ -72,14 +69,16 @@ from release_notes_from_changelog import section_for  # noqa: E402
 
 REPO_URL = "https://github.com/iowarp/clio-agent"
 
-#: Update-payload platform key -> installer-asset-name regex, one map per
-#: desktop variant, matched with ``re.search`` against staged asset names.
+#: Update-payload platform key -> installer-asset-name regex, per desktop
+#: variant (only ``bundled``), matched with ``re.search`` against staged asset
+#: names. The ``-bundled`` token keeps the lite assets that releases up to
+#: 0.9.7.3 also carry from ever matching.
 #: Each pattern's ``.sig`` sibling is derived by :func:`_sig_pattern`. Payload
 #: kind per platform matches the updater's OWN artifact type, not the human
 #: installer: Windows -> the NSIS ``-setup.exe`` (never the ``.msi``, which
 #: Tauri's updater does not sign), macOS -> the raw ``.app.tar.gz`` (never
-#: the ``.dmg``), lite Linux -> the ``.AppImage``. Bundled Linux builds ship
-#: no AppImage, so their keys carry the updater's installer suffix
+#: the ``.dmg``). Linux builds ship no AppImage, so their keys carry the
+#: updater's installer suffix
 #: (``linux-<arch>-deb`` / ``-rpm``): a ``.deb`` install updates from the
 #: ``.deb``, an ``.rpm`` install from the ``.rpm``. The Arch package is
 #: unsigned and updates by hand.
@@ -91,13 +90,6 @@ PLATFORM_PATTERNS: dict[str, dict[str, str]] = {
         "linux-aarch64-deb": r"_arm64-bundled\.deb$",
         "linux-x86_64-rpm": r"\.x86_64-bundled\.rpm$",
         "linux-aarch64-rpm": r"\.aarch64-bundled\.rpm$",
-    },
-    "lite": {
-        "windows-x86_64": r"_x64-setup\.exe$",
-        "darwin-aarch64": r"aarch64-apple-darwin\.app\.tar\.gz$",
-        "darwin-x86_64": r"x86_64-apple-darwin\.app\.tar\.gz$",
-        "linux-x86_64": r"_amd64\.AppImage$",
-        "linux-aarch64": r"_aarch64\.AppImage$",
     },
 }
 

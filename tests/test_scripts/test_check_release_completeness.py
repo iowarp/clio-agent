@@ -58,13 +58,6 @@ _SIGNING_ASSETS: list[str] = [
     "CLIO.Desktop_0.7.1_x64-setup-bundled.exe.sig",
     "CLIO.Desktop-aarch64-apple-darwin-bundled.app.tar.gz",
     "CLIO.Desktop-aarch64-apple-darwin-bundled.app.tar.gz.sig",
-    "CLIO.Desktop_0.7.1_x64-setup.exe.sig",
-    "CLIO.Desktop-aarch64-apple-darwin.app.tar.gz",
-    "CLIO.Desktop-aarch64-apple-darwin.app.tar.gz.sig",
-    "CLIO.Desktop-x86_64-apple-darwin.app.tar.gz",
-    "CLIO.Desktop-x86_64-apple-darwin.app.tar.gz.sig",
-    "CLIO.Desktop_0.7.1_amd64.AppImage.sig",
-    "CLIO.Desktop_0.7.1_aarch64.AppImage.sig",
     "latest.json",
     "latest-lite.json",
 ]
@@ -195,15 +188,8 @@ _SIGNING_LABELS: set[str] = {
     "bundled nsis sig (x86_64 Windows)",
     "bundled macOS updater bundle (aarch64)",
     "bundled macOS updater sig (aarch64)",
-    "lite nsis sig (x86_64 Windows)",
-    "lite macOS updater bundle (aarch64)",
-    "lite macOS updater sig (aarch64)",
-    "lite macOS updater bundle (x86_64)",
-    "lite macOS updater sig (x86_64)",
-    "lite AppImage sig (x86_64 Linux)",
-    "lite AppImage sig (aarch64 Linux)",
     "Tauri update manifest (bundled)",
-    "Tauri update manifest (lite)",
+    "Tauri update manifest (legacy name)",
 }
 
 
@@ -233,16 +219,17 @@ def test_complete_listing_has_no_gaps() -> None:
     assert find_missing(_COMPLETE_ASSETS) == []
 
 
-def test_lite_pattern_does_not_satisfy_a_bundled_expectation() -> None:
-    """A bundled expectation is not satisfied by the lite artifact alone.
+def test_lite_assets_do_not_satisfy_a_desktop_expectation() -> None:
+    """Lite installers alone never satisfy the desktop expectations.
 
-    The lite ``_x64_en-US.msi`` must not mask a missing bundled MSI -- the
-    ``-bundled`` token is what distinguishes them.
+    The lite ``_x64_en-US.msi`` or ``_amd64.deb`` of an older release must not
+    mask a missing bundled installer: the ``-bundled`` token distinguishes them.
     """
     lite_only = [n for n in _V0517_ASSETS if "-bundled" not in n]
     missing_labels = {label for label, _ in find_missing(lite_only)}
     assert "bundled msi (x86_64 Windows)" in missing_labels
-    assert "lite msi (x86_64 Windows)" not in missing_labels
+    assert "bundled deb (x86_64 Linux)" in missing_labels
+    assert not any(label.startswith("lite ") for label, _ in EXPECTED_ASSETS)
 
 
 def test_empty_listing_reports_everything_missing() -> None:
@@ -251,7 +238,7 @@ def test_empty_listing_reports_everything_missing() -> None:
 
 
 def test_extra_assets_are_ignored() -> None:
-    """Unexpected extras (checksums, the lite ARM sidecar) never cause a failure."""
+    """Unexpected extras (checksums, older releases' lite assets) never cause a failure."""
     noisy = [
         *_COMPLETE_ASSETS,
         "SHA256SUMS.web.txt",
@@ -316,7 +303,7 @@ def test_release_without_updater_manifests_fails_the_gate() -> None:
         if n not in {"latest.json", "latest-lite.json"}
     ]
     labels = {label for label, _ in find_missing(listing)}
-    assert labels == {"Tauri update manifest (bundled)", "Tauri update manifest (lite)"}
+    assert labels == {"Tauri update manifest (bundled)", "Tauri update manifest (legacy name)"}
 
 
 def test_main_exits_nonzero_on_incomplete_release(tmp_path: Path) -> None:
@@ -359,7 +346,10 @@ def test_beta_macos_exception_removes_only_desktop_requirements(tmp_path: Path) 
     required = expected_assets("v0.9.5-beta.5.1", True)
     for name in ("clio-web-0.5.17.zip", "install.sh", "latest-lite.json"):
         assert find_missing([asset for asset in listing if asset != name], required)
-    for name in ("CLIO.Desktop_0.7.1_x64-setup.exe.sig", "CLIO.Desktop_0.7.1_amd64.AppImage"):
+    for name in (
+        "CLIO.Desktop_0.7.1_x64-setup-bundled.exe.sig",
+        "CLIO.Desktop_0.7.1_amd64-bundled.deb",
+    ):
         assert find_missing([asset for asset in listing if asset != name], required)
 
 
