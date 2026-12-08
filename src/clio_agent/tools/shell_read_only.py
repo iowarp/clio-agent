@@ -2,16 +2,20 @@
 
 The shell tool declares itself destructive (``builtin_annotations._BASH_ANNOTATIONS``):
 an arbitrary command can do anything. A command made only of plain listing and reading
-commands (``Get-ChildItem``, ``Get-Content``, ``Test-Path``, ``Select-String``, ``ls``,
-``cat`` and their aliases), optionally piped through formatting and filtering commands,
-changes nothing. :func:`shell_call_is_read_only` recognises that case and nothing else.
+commands (``Get-ChildItem``, ``Get-Content``, ``Test-Path``, ``Select-String``,
+``Get-ItemProperty``, ``reg query``, ``ls``, ``cat`` and their aliases), optionally piped
+through read-only formatting, filtering (``Where-Object { ... }``) or read-only
+projection (``ForEach-Object { ... }``), changes nothing. :func:`shell_call_is_read_only`
+recognises that case and nothing else.
 
-It is an allowlist over a quote-aware scan, and it is deliberately conservative. A
-command is a read only when every segment between ``|``, ``;``, ``&&``, ``||`` and new
-lines starts with an allowlisted command, and the command has no redirection (other
-than discarding or merging stderr), no subexpression, script block, grouping, call or
-escape character, and no command substitution. Anything it cannot prove is not a read,
-and the gate decides that call as before. The OS fence still contains every command.
+It is an allowlist over a quote- and delimiter-aware scan, and it is deliberately
+conservative. A command is a read only when every segment between ``|``, ``;``, ``&&``,
+``||`` and new lines starts with an allowlisted read command (or a read-only subcommand
+such as ``reg query`` or ``git status``), has no redirection (other than discarding or
+merging stderr), no call/escape character, no method invocation or assignment, and does
+not read secret-bearing environment or certificate stores. Anything it cannot prove is
+not a read, and the gate decides that call as before. The OS fence still contains every
+command.
 """
 
 from __future__ import annotations
@@ -21,6 +25,8 @@ import re
 import shutil
 from collections.abc import Mapping
 from typing import Any
+
+from clio_agent.tools.shell_read_only_ps import ps_segment_is_read_only
 
 __all__ = [
     "SHELL_TOOL_NAMES",
@@ -35,6 +41,7 @@ __all__ = [
 SHELL_TOOL_NAMES = frozenset({"shell_bash", "bash"})
 
 _MAX_COMMAND_CHARS = 4000
+_MAX_RECURSION_DEPTH = 4
 
 #: PowerShell (case-insensitive): reading cmdlets and the pipeline commands that
 #: only shape, filter or discard their input. Their parameters cannot write.
@@ -55,6 +62,8 @@ _POWERSHELL_READS = frozenset(
         "gi",
         "get-itemproperty",
         "gp",
+        "get-itempropertyvalue",
+        "gpv",
         "get-location",
         "gl",
         "pwd",
@@ -72,6 +81,9 @@ _POWERSHELL_READS = frozenset(
         "where-object",
         "where",
         "?",
+        "foreach-object",
+        "foreach",
+        "%",
         "group-object",
         "group",
         "format-table",
@@ -80,6 +92,7 @@ _POWERSHELL_READS = frozenset(
         "fl",
         "format-wide",
         "fw",
+        "format-hex",
         "out-string",
         "out-null",
         "write-output",
@@ -88,11 +101,110 @@ _POWERSHELL_READS = frozenset(
         "write-host",
         "convertto-json",
         "convertfrom-json",
+        "convertfrom-csv",
+        "convertto-csv",
+        "select-xml",
+        "compare-object",
+        "compare",
         "get-command",
         "gcm",
         "get-date",
+        "get-process",
+        "gps",
+        "ps",
+        "get-service",
+        "gsv",
+        "get-ciminstance",
+        "gcim",
+        "get-wmiobject",
+        "gwmi",
+        "get-computerinfo",
+        "get-volume",
+        "get-psdrive",
+        "gdr",
+        "get-module",
+        "gmo",
+        "get-package",
+        "get-appxpackage",
+        "get-executionpolicy",
+        "get-acl",
+        "get-culture",
+        "get-timezone",
+        "get-host",
+        "get-alias",
+        "gal",
+        "get-member",
+        "gm",
+        "get-unique",
+        "gu",
+        "get-hotfix",
+        "get-scheduledtask",
+        "get-localuser",
+        "get-localgroup",
+        "get-netadapter",
+        "get-netipaddress",
+        "get-netipconfiguration",
+        "get-nettcpconnection",
+        "resolve-dnsname",
+        "test-connection",
+        "test-netconnection",
+        "whoami",
+        "hostname",
+        "systeminfo",
+        "where.exe",
+        "ver",
+        "tasklist",
+        "ipconfig",
+        "netstat",
     }
 )
+
+#: PowerShell commands that filter or transform via an inline scriptblock.
+_PS_FILTER_COMMANDS = frozenset({"where-object", "where", "?"})
+_PS_FOREACH_COMMANDS = frozenset({"foreach-object", "foreach", "%"})
+_PS_EXPR_BLOCK_COMMANDS = frozenset(
+    {"select-object", "select", "sort-object", "sort", "group-object", "group"}
+)
+
+#: Commands that are read-only only for specific subcommands.
+_REG_READ_SUBCOMMANDS = frozenset({"query"})
+_SC_EXE_READ_SUBCOMMANDS = frozenset(
+    {
+        "query",
+        "queryex",
+        "qc",
+        "qdescription",
+        "qfailure",
+        "enumdepend",
+        "getdisplayname",
+        "getkeyname",
+    }
+)
+_GIT_READ_SUBCOMMANDS = frozenset(
+    {
+        "status",
+        "log",
+        "diff",
+        "show",
+        "rev-parse",
+        "ls-files",
+        "ls-tree",
+        "cat-file",
+        "describe",
+        "shortlog",
+        "blame",
+        "annotate",
+        "grep",
+        "ls-remote",
+        "merge-base",
+        "rev-list",
+        "for-each-ref",
+        "show-ref",
+        "name-rev",
+        "check-ignore",
+    }
+)
+_GIT_VALUE_FLAGS = frozenset({"-C", "--git-dir", "--work-tree", "-c"})
 
 #: POSIX shells (case-sensitive). Commands with a writing option (``sort -o``,
 #: ``uniq IN OUT``, ``tree -o``, ``file -C``) or that run other commands
@@ -120,11 +232,30 @@ _POSIX_READS = frozenset(
         "md5sum",
         "sha1sum",
         "sha256sum",
+        "whoami",
+        "hostname",
+        "uname",
+        "id",
+        "ps",
     }
 )
 
 #: cmd.exe (case-insensitive).
-_CMD_READS = frozenset({"dir", "type", "findstr", "where", "echo"})
+_CMD_READS = frozenset(
+    {
+        "dir",
+        "type",
+        "findstr",
+        "where",
+        "echo",
+        "whoami",
+        "hostname",
+        "ver",
+        "tasklist",
+        "ipconfig",
+        "netstat",
+    }
+)
 
 _READS = {"powershell": _POWERSHELL_READS, "posix": _POSIX_READS, "cmd": _CMD_READS}
 
@@ -137,9 +268,9 @@ _HARMLESS_REDIRECT = re.compile(
 #: Outside quotes, these characters mean redirection, grouping, a script block, a
 #: subexpression, an escape or command substitution: never a plain read.
 _FORBIDDEN = {
-    "powershell": frozenset("<>(){}`&"),
-    "posix": frozenset("<>(){}`\\"),
-    "cmd": frozenset("<>()^"),
+    "powershell": frozenset("<>`&\x00"),
+    "posix": frozenset("<>(){}`\\\x00"),
+    "cmd": frozenset("<>()^\x00"),
 }
 
 
@@ -158,14 +289,47 @@ def shell_dialect() -> str:
     return "cmd"
 
 
+def _subcommand_is_read_only(name: str, rest: str, dialect: str) -> bool:
+    """Whether a multi-verb CLI command (``reg``, ``sc.exe``, ``git``) is in a read verb."""
+
+    tokens = rest.split()
+    if not tokens:
+        return False
+    lower_name = name.lower()
+    if lower_name in {"reg", "reg.exe"} and dialect in {"powershell", "cmd"}:
+        return tokens[0].lower() in _REG_READ_SUBCOMMANDS
+    if lower_name == "sc.exe" and dialect in {"powershell", "cmd"}:
+        return tokens[0].lower() in _SC_EXE_READ_SUBCOMMANDS
+    if lower_name in {"git", "git.exe"}:
+        idx = 0
+        while idx < len(tokens):
+            tok = tokens[idx]
+            if tok in _GIT_VALUE_FLAGS:
+                idx += 2
+                continue
+            if (
+                tok.startswith("--git-dir=")
+                or tok.startswith("--work-tree=")
+                or tok in {"--no-pager", "-p", "--paginate"}
+            ):
+                idx += 1
+                continue
+            return tok.lower() in _GIT_READ_SUBCOMMANDS
+    return False
+
+
 def _segments(command: str, dialect: str) -> list[str] | None:
     """Split ``command`` into pipeline and list segments, or ``None`` if it is not plain."""
 
     forbidden = _FORBIDDEN[dialect]
     single_quotes = dialect != "cmd"  # cmd.exe has no single-quoted strings
+    is_ps = dialect == "powershell"
     segments: list[str] = []
     current: list[str] = []
     quote = ""
+    brace_depth = 0
+    paren_depth = 0
+    saw_pipe_or_logic = False
     i = 0
     while i < len(command):
         ch = command[i]
@@ -182,26 +346,116 @@ def _segments(command: str, dialect: str) -> list[str] | None:
             current.append(ch)
             i += 1
             continue
-        if ch in "|;\n\r" or (ch == "&" and dialect != "powershell"):
-            if command[i : i + 2] in ("||", "&&"):
+        if is_ps:
+            if ch == "#" and brace_depth == 0 and paren_depth == 0 and not "".join(current).strip():
+                # Skip a full-line comment.
+                while i < len(command) and command[i] not in "\n\r":
+                    i += 1
+                continue
+            if ch == "{":
+                brace_depth += 1
+                current.append(ch)
                 i += 1
-            segments.append("".join(current))
-            current = []
-            i += 1
-            continue
-        if ch == "&" and command[i : i + 2] == "&&":  # PowerShell 7's && chains
-            segments.append("".join(current))
-            current = []
-            i += 2
-            continue
-        if ch in forbidden or command[i : i + 2] == "$(":
+                continue
+            if ch == "}":
+                if brace_depth == 0:
+                    return None
+                brace_depth -= 1
+                current.append(ch)
+                i += 1
+                continue
+            if ch == "(":
+                paren_depth += 1
+                current.append(ch)
+                i += 1
+                continue
+            if ch == ")":
+                if paren_depth == 0:
+                    return None
+                paren_depth -= 1
+                current.append(ch)
+                i += 1
+                continue
+            if command[i : i + 2] == "::":
+                return None  # static .NET method call
+        if brace_depth == 0 and paren_depth == 0:
+            if ch in "|;\n\r" or (ch == "&" and not is_ps):
+                is_sep_requiring_rhs = ch == "|" or command[i : i + 2] in ("||", "&&")
+                if command[i : i + 2] in ("||", "&&"):
+                    i += 1
+                seg = "".join(current).strip()
+                if seg:
+                    segments.append(seg)
+                    saw_pipe_or_logic = is_sep_requiring_rhs
+                elif is_sep_requiring_rhs:
+                    return None  # empty LHS of |, ||, &&
+                current = []
+                i += 1
+                continue
+            if ch == "&" and is_ps and command[i : i + 2] == "&&":  # PowerShell 7's && chains
+                seg = "".join(current).strip()
+                if not seg:
+                    return None
+                segments.append(seg)
+                saw_pipe_or_logic = True
+                current = []
+                i += 2
+                continue
+        if ch in forbidden:
+            return None
+        if not is_ps and command[i : i + 2] == "$(":
             return None
         current.append(ch)
         i += 1
-    if quote:
+    if quote or brace_depth != 0 or paren_depth != 0:
         return None
-    segments.append("".join(current))
+    tail = "".join(current).strip()
+    if tail:
+        segments.append(tail)
+    elif saw_pipe_or_logic:
+        return None  # dangling |, ||, &&
     return segments
+
+
+def _ps_inner_is_read_only(inner: str, depth: int) -> bool:
+    if depth > _MAX_RECURSION_DEPTH:
+        return False
+    return _command_is_read_only_depth(inner, "powershell", depth)
+
+
+def _powershell_segment_is_read_only(segment: str, depth: int) -> bool:
+    return ps_segment_is_read_only(
+        segment,
+        depth,
+        reads=_POWERSHELL_READS,
+        subcommand_ok=_subcommand_is_read_only,
+        check_inner=_ps_inner_is_read_only,
+    )
+
+
+def _command_is_read_only_depth(command: str, dialect: str, depth: int) -> bool:
+    reads = _READS.get(dialect)
+    if reads is None or not isinstance(command, str):
+        return False
+    if not command.strip() or len(command) > _MAX_COMMAND_CHARS:
+        return False
+    segments = _segments(_HARMLESS_REDIRECT.sub(" ", command), dialect)
+    if not segments:
+        return False
+    if dialect == "powershell":
+        return all(_powershell_segment_is_read_only(seg, depth) for seg in segments)
+    for segment in segments:
+        parts = segment.split(None, 1)
+        if not parts:
+            return False
+        name = parts[0] if dialect == "posix" else parts[0].lower()
+        rest = parts[1] if len(parts) > 1 else ""
+        if name in reads:
+            continue
+        if _subcommand_is_read_only(name, rest, dialect):
+            continue
+        return False
+    return True
 
 
 def command_is_read_only(command: str, dialect: str) -> bool:
@@ -216,19 +470,7 @@ def command_is_read_only(command: str, dialect: str) -> bool:
         nothing in the line can redirect, execute or write.
     """
 
-    reads = _READS.get(dialect)
-    if reads is None or not isinstance(command, str):
-        return False
-    if not command.strip() or len(command) > _MAX_COMMAND_CHARS:
-        return False
-    segments = _segments(_HARMLESS_REDIRECT.sub(" ", command), dialect)
-    if not segments:
-        return False
-    words = [segment.split(None, 1) for segment in segments]
-    if any(not w for w in words):
-        return False  # an empty segment: a dangling or doubled separator
-    names = [w[0] if dialect == "posix" else w[0].lower() for w in words]
-    return all(name in reads for name in names)
+    return _command_is_read_only_depth(command, dialect, 0)
 
 
 def shell_call_is_read_only(args: Mapping[str, Any] | None) -> bool:
