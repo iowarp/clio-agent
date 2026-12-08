@@ -419,13 +419,15 @@ jobs:
           # The desktop bundle must compile the CLIO brand, not the neutral
           # connect-mode default that shipped before #841. Two independent
           # signals: the generated backend descriptor is managed-mode, and the
-          # web dist carries a CLIO-distinctive marker string.
+          # web dist carries a CLIO-distinctive marker string, read from the
+          # CLIO brand itself so copy edits cannot drift from this check.
           gen="external/gact-tui/desktop/src-tauri/gen/brand-backend.json"
           jq -e '.mode == "managed" and .sidecarName == "clio-agent"' "$gen" >/dev/null \
             || { echo "::error::brand assert: $gen is not managed/clio-agent (neutral connect-mode build)"; exit 1; }
           dist="external/gact-tui/web/dist"
-          if ! grep -rqI 'Gnosis Research Center' "$dist"; then
-            echo "::error::brand assert: CLIO marker absent from $dist (neutral web build)"
+          marker="$(jq -er '.landing.headline' branding/clio/brand.json)"
+          if ! grep -rqIF -- "$marker" "$dist"; then
+            echo "::error::brand assert: CLIO marker '$marker' absent from $dist (neutral web build)"
             exit 1
           fi
       - name: Check CLIO icon set completeness
