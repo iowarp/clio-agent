@@ -127,9 +127,13 @@ refusal `verb_not_implemented`.
 
 ## The catalog
 
-Relay ships a catalog of endpoints it already knows. Adding one from the catalog
+Relay ships a catalog of the facilities it already knows. Adding one from the catalog
 fills in its address, protocol and defaults, and links a skill that tells the agent
-how that machine works.
+how that machine works. An entry describes the facility only. It never names your
+login or lists the site's queues: the site's own `describe` reports its queues. When
+the protocol is SSH or Worker, the dialog uses your own host for the site, the one in
+your `~/.ssh/config` or CLIO's saved hosts whose `HostName` is the site's address. If
+you have none, it asks you for one.
 
 | ID | Name | Protocol | Also reached by |
 | --- | --- | --- | --- |
