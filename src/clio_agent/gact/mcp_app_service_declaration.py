@@ -67,12 +67,17 @@ class ViewService:
         token: Sent to the service on every proxied request; never serialized.
         refusal: Set once CLIO has decided not to carry the service.
         checked: Whether the launched-server check has run.
+        hosted: Optional hosting hint (``"cluster"`` / ``"remote"`` / ``"local"``).
+        down_message: Optional person-facing message (or ``{locale: text}`` map)
+            shown when the service stops answering.
     """
 
     port: int
     token: str = field(repr=False)
     refusal: ServiceRefusal | None = None
     checked: bool = False
+    hosted: str | None = None
+    down_message: str | dict[str, str] | None = None
 
 
 def _invalid(detail: str) -> ViewService:
@@ -108,7 +113,23 @@ def parse_service_declaration(value: Any) -> ViewService:
         or any(ch in token for ch in "\r\n\0")
     ):
         return _invalid("the token is not a single-line string")
-    return ViewService(port=port, token=token)
+    hosted_raw = value.get("hosted")
+    hosted = (
+        hosted_raw.strip().lower() if isinstance(hosted_raw, str) and hosted_raw.strip() else None
+    )
+    down_raw = value.get("down_message")
+    down_message: str | dict[str, str] | None = None
+    if isinstance(down_raw, str) and down_raw.strip():
+        down_message = down_raw.strip()
+    elif isinstance(down_raw, Mapping):
+        cleaned = {
+            str(k).strip(): str(v).strip()
+            for k, v in down_raw.items()
+            if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()
+        }
+        if cleaned:
+            down_message = cleaned
+    return ViewService(port=port, token=token, hosted=hosted, down_message=down_message)
 
 
 def _meta_of(result: Mapping[str, Any]) -> tuple[str, Mapping[str, Any]] | None:
