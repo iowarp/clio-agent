@@ -287,7 +287,7 @@ after it.
 
 The `clio-bundles.yml` **`release-check`** job must be green. In order it: generates
 and uploads the `latest.json` / `latest-lite.json` updater manifests to the draft,
-asserts every expected asset is present (bundled msi/nsis/dmg/deb/rpm/Arch pkg, lite set,
+asserts every expected asset is present (bundled msi/nsis/dmg/deb/rpm/Arch pkg,
 updater payloads + sigs + manifests, web zip, installer scripts + launchers;
 #841 F-15), backstops the notes, then **publishes** the draft
 (`scripts/github_release.py publish`: draft → public, marked latest) and verifies
@@ -337,7 +337,7 @@ CLIO ships **one engine with Desktop and Web**, plus a headless service (see
 - **Service installer:** `install.sh`/`install.ps1` install clio-agent, the Web bundle and the `clio` launcher. Verify `clio start`, `clio status` and `clio stop`; bare `clio` opens Web. No TUI binary, Docker image or Go build is required.
 - **Local Web:** `clio web` serves the SPA same-origin via `CLIO_WEB_DIR`; the installer unpacks the release's `clio-web-<ver>.zip`. Confirm the Web zip exists; offline-test the mount (GET `/` = index.html, SPA fallback works, `/v1/*` remains the API).
 - **Containers:** `docker compose up clio-web` or the API profile. Verify the published `ghcr.io/iowarp/clio-{web,api}` images.
-- **Desktop:** verify the published bundled and lite installers and updater assets, including the installed app and complete managed-package setup.
+- **Desktop:** verify the published bundled installers and updater assets, including the installed app and complete managed-package setup. CLIO publishes no lite desktop; `latest-lite.json` carries the bundled manifest for installations up to 0.9.7.3.
 - **Source service:** `--source` / `-Source` installs the backend only; `uv sync` and `uv run clio-agent serve` support contributor development. Build Web/Desktop through the contributor guide when needed.
 
 Confirm the new release contains no `clio-tui-*` assets and no new TUI container

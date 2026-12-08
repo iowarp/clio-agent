@@ -691,17 +691,12 @@ def test_release_completeness_expects_signed_updater_assets() -> None:
         "bundled nsis sig (x86_64 Windows)",
         "bundled macOS updater bundle (aarch64)",
         "bundled macOS updater sig (aarch64)",
-        "lite nsis sig (x86_64 Windows)",
-        "lite macOS updater bundle (aarch64)",
-        "lite macOS updater sig (aarch64)",
-        "lite macOS updater bundle (x86_64)",
-        "lite macOS updater sig (x86_64)",
-        "lite AppImage sig (x86_64 Linux)",
-        "lite AppImage sig (aarch64 Linux)",
         "Tauri update manifest (bundled)",
-        "Tauri update manifest (lite)",
+        "Tauri update manifest (legacy name)",
     ):
         assert expected_label in labels
+    # CLIO publishes only the bundled desktop.
+    assert not any(label.startswith("lite ") for label in labels)
 
 
 def test_clio_brand_overlay_declares_the_updater() -> None:

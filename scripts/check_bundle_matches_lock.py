@@ -71,9 +71,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 #: install/build-gact-runtime.sh and .ps1 (a test enforces this).
 BUNDLE_EXTRAS: tuple[str, ...] = ("argonne", "desktop", "flowcept")
 
-#: The targets clio-bundles.yml builds the BUNDLED variant for (its matrix
-#: excludes x86_64-apple-darwin and aarch64-pc-windows-msvc: iowarp-core ships no
-#: wheels there, so those targets ship lite only).
+#: The targets clio-bundles.yml builds the desktop for (no x86_64-apple-darwin
+#: or aarch64-pc-windows-msvc: iowarp-core ships no wheels there, so those
+#: hosts get no desktop build).
 BUNDLE_TARGETS: tuple[str, ...] = (
     "x86_64-pc-windows-msvc",
     "aarch64-apple-darwin",

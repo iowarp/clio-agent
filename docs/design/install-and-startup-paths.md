@@ -27,8 +27,8 @@ install --source     # build from source
 |---|---|---|---|---|
 | 1 | `install.sh` / `install.ps1` (`curl \| bash`, `irm \| iex`) | Linux, macOS / Windows | `clio-agent` backend (PyPI), TUI (prebuilt release binary), web UI bundle (best-effort), `clio-kit`, launcher. **No desktop app.** | PyPI + GitHub Releases |
 | 2 | `desktop.ps1` | Windows | Desktop app: downloads the **bundled** NSIS setup, verifies SHA256, runs it silently. The bundled setup carries its own `clio-agent` runtime. | GitHub Releases |
-| 3 | `desktop.sh` | macOS only | Desktop app. Apple Silicon: bundled DMG. Intel: lite (attach-only) DMG. Needs macOS 15+. | GitHub Releases |
-| 4 | Native installers (MSI/NSIS, DMG, deb, rpm, AppImage) | all | Desktop app. `-bundled` variants include the backend; the others (all AppImage, Intel DMG) are attach-only and need a separately installed `clio-agent` (`docs/INSTALL.md`). | GitHub Releases |
+| 3 | `desktop.sh` | macOS only | Desktop app. Apple Silicon: bundled DMG. Intel Macs get no desktop build (use Web). Needs macOS 15+. | GitHub Releases |
+| 4 | Native installers (MSI/NSIS, DMG, deb, rpm) | Windows x64, Apple Silicon macOS, Linux x64/arm64 | Desktop app with its backend (`-bundled`). Releases from 0.9.7.4 build no attach-only (lite) installers. | GitHub Releases |
 | 5 | Build the desktop from source (`pnpm ... tauri:build`) | all | A bare binary with no runtime. On first launch the app falls back to the in-app install below. | `gact-tui` repo |
 
 Plus the **in-app first-run install**: when a managed-brand build finds no
@@ -136,7 +136,7 @@ Supporting changes:
 ## Open questions
 
 - Why does a managed-brand build ship with the in-app install fallback at all,
-  when released lite builds are documented as attach-only?
+  now that every released desktop carries its backend?
 - Plans for a bundled Intel macOS build, a bundled AppImage, and a Linux desktop
   script?
 - Not tested: `desktop.ps1` end to end on this machine.
