@@ -115,10 +115,11 @@ def test_show_in_workbench_workspace_file_and_folder_validate_and_emit(tmp_path:
 
 
 def test_show_in_workbench_tool_is_read_only_and_has_human_presentation() -> None:
+    from clio_agent.gact.runtime.grant_resolver import is_read_only
+
     tool = build_show_in_workbench_tool()
     assert tool.name == "show_in_workbench"
-    annotations = getattr(tool, "annotations", None) or {}
-    assert annotations.get("readOnlyHint") is True
+    assert is_read_only("show_in_workbench") is True
 
     pres = _present_show_in_workbench(
         {"kind": "browser", "page_id": "p7"},
