@@ -6,6 +6,16 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+### Changed
+
+- Pin clio-schemas 0.9.1 from PyPI. The picker gains a table variant with
+  collapsible row groups, and a field's enabled state can follow a bound value.
+  The A2UI ad names 0.9.1, so a plugin server sends these only to a host that
+  validates them; an older host keeps the list picker.
+- Desktop and Web include gact-tui v0.15.1 (tag on main 71e6371).
+- Pin CLIO Marketplace v0.10.2 (5cc5d2d), which carries clio-relay 2.0.1 and
+  its Compute catalog with the picker table rows.
+
 ## [0.9.7.3] - 2026-12-08
 
 No GACT-contract surface change; same pins as 0.9.7.2. 0.9.7.2 reached PyPI

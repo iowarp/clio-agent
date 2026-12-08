@@ -912,7 +912,7 @@ requires-dist = [
     { name = "claude-agent-sdk", marker = "extra == 'claude-code'", specifier = ">=0.2.190" },
     { name = "clio-agent", extras = ["optimizers", "adios", "argonne", "claude-code", "copilot", "desktop", "flowcept", "dev"], marker = "extra == 'all'" },
     { name = "clio-kit", specifier = "==2.14.0" },
-    { name = "clio-schemas", specifier = "==0.9.0" },
+    { name = "clio-schemas", specifier = "==0.9.1" },
     { name = "distlib", marker = "sys_platform == 'win32'", specifier = ">=0.4,<1" },
     { name = "dspy", specifier = "==3.4.0" },
     { name = "fastapi", specifier = ">=0.140" },
@@ -1017,7 +1017,7 @@ wheels = [
 
 [[package]]
 name = "clio-schemas"
-version = "0.9.0"
+version = "0.9.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
@@ -1025,9 +1025,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "referencing" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/74/64/39c7647442148c51c94a904f8fb0361201b912becffcd276161eac81fcae/clio_schemas-0.9.0.tar.gz", hash = "sha256:40a0b8b51e2958ad5544ff9632ea45e545edaef2ea318858957afc422c185d39", size = 337636, upload-time = "2026-12-08T07:36:40.021Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/31/d3/6e99eab700ebbb7f324fb52e7be76524b8a092ad55a3eb9af1d314b5153b/clio_schemas-0.9.1.tar.gz", hash = "sha256:a308736884865472d8f1a68aec1dfbe61c74b0f62c711f9e454c9bbca13bc1b1", size = 340533, upload-time = "2026-12-08T10:12:03.982Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b7/94/215016c52482b198616049250062755c4a5866d8c2b4cbc58b310e853c26/clio_schemas-0.9.0-py3-none-any.whl", hash = "sha256:551ea534b1e7eb4c035b9532201eb028a8362386eebec8a5e7f34563a1d9c3ac", size = 270464, upload-time = "2026-12-08T07:36:38.863Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/80/eb960cb1d71444f14c9fa45435d73e48e92d9ff61194df90f9b514a446a3/clio_schemas-0.9.1-py3-none-any.whl", hash = "sha256:914370075866646ab527784e827a1d86767891c60d84bfe27c74ba7d958bff4c", size = 272697, upload-time = "2026-12-08T10:12:02.83Z" },
 ]
 
 [[package]]
