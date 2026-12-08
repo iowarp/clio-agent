@@ -25,6 +25,7 @@ from clio_agent.gact.mcp_app_context import (
     stored_app_context,
 )
 from clio_agent.gact.mcp_app_downloads import DownloadRefused, save_app_download
+from clio_agent.gact.mcp_app_link import served_operations
 from clio_agent.gact.mcp_app_look_routes import register_app_look_routes
 from clio_agent.gact.mcp_app_sandbox import (
     _SANDBOX_DOCUMENT,
@@ -143,6 +144,8 @@ def register_mcp_app_routes(app: FastAPI, deps: GactDeps) -> None:
                 "tool_result": record.tool_result,
                 "sandbox_url": sandbox_url,
                 **service_fields,
+                # The relay operations whose link the view follows (relay's viewer contract).
+                "served": served_operations(app, record),
                 "display_mode": record.display_mode,
                 "pinned": record.pinned,
             },

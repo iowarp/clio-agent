@@ -48,6 +48,7 @@ from starlette.websockets import WebSocketState
 from websockets.asyncio.client import connect as connect_websocket
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
+from clio_agent.gact.mcp_app_link import publish_service_closed
 from clio_agent.gact.mcp_app_service import (
     SERVICE_DOWN_MESSAGE,
     record_service_reason,
@@ -349,6 +350,8 @@ def register_mcp_app_service_routes(
             record_service_reason(
                 "service_unreachable", app_instance_id=app_id, error=type(exc).__name__
             )
+            # A view joining again learns its service did not answer yet, and retries.
+            publish_service_closed(app, record, 1011, "service_unreachable")
             await websocket.accept()
             await websocket.close(code=1011, reason="service_unreachable")
             return
@@ -361,10 +364,14 @@ def register_mcp_app_service_routes(
                 return False
             return True
 
+        browser_left = False
+
         async def browser_to_service() -> None:
+            nonlocal browser_left
             while True:
                 message = await websocket.receive()
                 if message["type"] == "websocket.disconnect":
+                    browser_left = True
                     await upstream.close(code=_close_code(message.get("code")))
                     return
                 if not alive():
@@ -383,6 +390,11 @@ def register_mcp_app_service_routes(
                         await websocket.send_bytes(data)
             except ConnectionClosed:
                 pass
+            if not browser_left and alive():
+                # The service ended a live view's connection: the view connects again in place.
+                publish_service_closed(
+                    app, record, upstream.close_code, upstream.close_reason or ""
+                )
             await _close_browser(
                 websocket, _close_code(upstream.close_code), upstream.close_reason or ""
             )

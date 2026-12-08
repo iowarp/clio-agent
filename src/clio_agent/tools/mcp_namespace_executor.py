@@ -229,13 +229,34 @@ class AsyncNamespacePreparationMixin:
 
         from clio_agent.tools.mcp_listen import watch_resource  # noqa: PLC0415
 
+        backend_ctx: Any = None
+
+        async def close_backend() -> None:
+            nonlocal backend_ctx
+            ctx, backend_ctx = backend_ctx, None
+            if ctx is not None:
+                with suppress(Exception):
+                    await ctx.__aexit__(None, None, None)
+
         async def connect() -> Any:
+            nonlocal backend_ctx
             proxy = self._namespace_servers.get(namespace)  # the mounted server, not a stale one
             if proxy is None:
                 raise LookupError(f"MCP namespace {namespace!r} is no longer mounted")
             # Shielded: a reconnect that evicts the namespace cancels this watch, and the
             # reconnect (which starts the watch again) must still finish.
-            return await asyncio.shield(self._namespace_client(namespace, proxy))
+            client = await asyncio.shield(self._namespace_client(namespace, proxy))
+            backend = getattr(proxy, "client_factory", None)
+            if self._namespace_direct_routes.get(namespace, False) or not callable(backend):
+                return client
+            # The front is CLIO's own proxy, which has no listen: listen on a client of
+            # its backend, on the newest era, as the tools watch does.
+            await close_backend()
+            made = backend()
+            backend_client = await made if inspect.isawaitable(made) else made
+            backend_client.mode = "auto"
+            backend_ctx = backend_client
+            return await backend_client.__aenter__()
 
         try:
             await watch_resource(connect, namespace, uri, catch_up=catch_up)
@@ -248,6 +269,8 @@ class AsyncNamespacePreparationMixin:
                 uri,
                 exc,
             )
+        finally:
+            await asyncio.shield(close_backend())
 
     async def _stop_resource_watches(
         self, namespace: str | None = None, uri: str | None = None
