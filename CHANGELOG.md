@@ -88,7 +88,11 @@ codes and sites beyond these as untested.
   `browser_close`, `browser_evaluate`) follow the session's approval mode, as an MCP
   tool does: plan mode refuses them, `ask` asks, `bypass` runs them. Called from a
   `run_code` script they had run unasked in every mode. Its reads are unchanged.
-- Pin `clio-kit==2.13.1` (802172ea, clio-kit#448): paraview 3.3.0, which joins a
+- Pin `clio-kit==2.14.0` from PyPI (main 968b602d), in the lock and in the launcher
+  that `install.sh` and `install.ps1` provision, which had stayed on 2.12.7. 2.14.0
+  adds `mcp-server --prepare` and self-heals half-built server environments, and
+  drops Clio Coder support (iowarp/clio-kit#449). It carries 2.13.1's paraview
+  3.3.0, which joins a
   running pvserver, keeps its last picture when its server stops and says
   "stopped" plainly, with 2.13.0's ocean, weather, grids and copernicus servers.
   It carries the 2.12.x fixes: every MCP server picks up opentelemetry-api 1.45.2
@@ -98,8 +102,7 @@ codes and sites beyond these as untested.
   the ADIOS server no longer builds ADIOS2 from source on Windows (no Windows
   wheels exist), so its ADIOS2 tools report `Adios2Unavailable` there and the
   first ADIOS prepare on a new Windows install takes seconds, not minutes.
-  `install.sh` keeps its own pin.
-- Pin clio-schemas 0.9.0 (36fc6ce, iowarp/clio-schemas#64). A surface's
+- Pin clio-schemas 0.9.0 from PyPI (tag v0.9.0, iowarp/clio-schemas#64). A surface's
   `approval.respond` now goes to the agent, never the permission lane, so a surface
   control can no longer answer a pending tool-call permission. A2UI messages that
   use the `regex` function or `TextField.validationRegexp`, an `href` in a chart
@@ -108,8 +111,9 @@ codes and sites beyond these as untested.
   on every door (#2398) in place of the schema's recursive chart rules. New
   components: `clio.choice-table.v1`, `clio.dialog.v1` and `clio.picker.v1`.
 - Desktop and Web include gact-tui v0.15.0 (a06084b, iowarp/gact-tui#1384).
-- The default marketplace is CLIO Marketplace v0.10.0 (018f3b3,
-  iowarp/clio-agent-marketplace#159): the `clio-relay` plugin and Compute page,
+- The default marketplace is CLIO Marketplace v0.10.0 (tag on main f651889,
+  iowarp/clio-agent-marketplace#159): the `clio-relay` plugin (1.6.284, on
+  clio-relay 2.0.0) and Compute page,
   `spack`, `cad` and `teardown`; the `ssh` plugin is retired.
 
 ### Removed

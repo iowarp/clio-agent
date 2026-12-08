@@ -911,8 +911,8 @@ requires-dist = [
     { name = "adios2", marker = "sys_platform != 'win32' and extra == 'adios'", specifier = ">=2.10.0" },
     { name = "claude-agent-sdk", marker = "extra == 'claude-code'", specifier = ">=0.2.190" },
     { name = "clio-agent", extras = ["optimizers", "adios", "argonne", "claude-code", "copilot", "desktop", "flowcept", "dev"], marker = "extra == 'all'" },
-    { name = "clio-kit", git = "https://github.com/iowarp/clio-kit?rev=e39d2bb4ce161e8129933efefb2d8e43789056c6" },
-    { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas?rev=36fc6ce7af55ea8620536b199dd8b2abedea6e11" },
+    { name = "clio-kit", specifier = "==2.14.0" },
+    { name = "clio-schemas", specifier = "==0.9.0" },
     { name = "distlib", marker = "sys_platform == 'win32'", specifier = ">=0.4,<1" },
     { name = "dspy", specifier = "==3.4.0" },
     { name = "fastapi", specifier = ">=0.140" },
@@ -1003,23 +1003,31 @@ install-bootstrap = [
 
 [[package]]
 name = "clio-kit"
-version = "2.13.1"
-source = { git = "https://github.com/iowarp/clio-kit?rev=e39d2bb4ce161e8129933efefb2d8e43789056c6#e39d2bb4ce161e8129933efefb2d8e43789056c6" }
+version = "2.14.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "pyyaml" },
     { name = "tomli-w" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/0e/7c/4f05d8d2ce0dc06b420651fae10a00a8c27502721ad69f2d078216c4a393/clio_kit-2.14.0.tar.gz", hash = "sha256:1e6790543fe44590696903961678108a51ac1f9ec18c4f46d723afeb28b3f25f", size = 290806, upload-time = "2026-12-08T08:18:50.38Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4f/08/cf4713acd05803f41786028f9bc0658dc339bc660408ed1c5cfacdd1fc44/clio_kit-2.14.0-py3-none-any.whl", hash = "sha256:1714af6e7285254c3461d52b6dc9c5987348cc06b4df353627d401f36b7ce078", size = 327607, upload-time = "2026-12-08T08:18:49.156Z" },
+]
 
 [[package]]
 name = "clio-schemas"
 version = "0.9.0"
-source = { git = "https://github.com/iowarp/clio-schemas?rev=36fc6ce7af55ea8620536b199dd8b2abedea6e11#36fc6ce7af55ea8620536b199dd8b2abedea6e11" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
     { name = "jsonschema", extra = ["format"] },
     { name = "pydantic" },
     { name = "referencing" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/74/64/39c7647442148c51c94a904f8fb0361201b912becffcd276161eac81fcae/clio_schemas-0.9.0.tar.gz", hash = "sha256:40a0b8b51e2958ad5544ff9632ea45e545edaef2ea318858957afc422c185d39", size = 337636, upload-time = "2026-12-08T07:36:40.021Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b7/94/215016c52482b198616049250062755c4a5866d8c2b4cbc58b310e853c26/clio_schemas-0.9.0-py3-none-any.whl", hash = "sha256:551ea534b1e7eb4c035b9532201eb028a8362386eebec8a5e7f34563a1d9c3ac", size = 270464, upload-time = "2026-12-08T07:36:38.863Z" },
 ]
 
 [[package]]

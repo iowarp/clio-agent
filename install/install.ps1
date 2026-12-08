@@ -1704,7 +1704,7 @@ function Set-ClioVenvAside([string]$Venv) {
 $KitJob = $null
 $WebJob = $null
 if (-not $ClioKitPackage) {
-    $ClioKitSpec = 'clio-kit==2.12.7'
+    $ClioKitSpec = 'clio-kit==2.14.0'
 } elseif ($ClioKitPackage.Contains('==')) {
     $ClioKitParts = $ClioKitPackage.Split('==', 2)
     $ClioKitSpec = "$($ClioKitParts[0])[science]==$($ClioKitParts[1])"

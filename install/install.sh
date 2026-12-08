@@ -1578,7 +1578,7 @@ start_clio_kit() {
     return 0
   fi
   if [ -z "$CLIO_KIT_PACKAGE" ]; then
-    clio_kit_spec="clio-kit==2.12.7"
+    clio_kit_spec="clio-kit==2.14.0"
     say "Provisioning released clio-kit launcher ($clio_kit_spec) at the same time"
   elif [[ "$CLIO_KIT_PACKAGE" == *"=="* ]]; then
     clio_kit_spec="${CLIO_KIT_PACKAGE%%==*}[science]==${CLIO_KIT_PACKAGE#*==}"
