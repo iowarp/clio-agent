@@ -49,12 +49,33 @@ def core_default_memfd_dir(env: Mapping[str, str]) -> Path:
 #: to memory-backed segments, so clio-core's own ``/tmp`` folder stays.
 CORE_SHM_FOLDER = "core-shm"
 
+#: The runtime state folder is too deep for clio-core's IPC socket below ``core-shm``, so a
+#: new daemon keeps clio-core's own folder (shared memory in the system temp folder).
+CORE_SHM_DIR_TOO_DEEP_REASON = "clio_core_shm_dir_too_deep"
+
 
 def clio_memfd_dir() -> Path | None:
-    """The folder a daemon CLIO starts uses, ``None`` for clio-core's own default."""
+    """The folder a daemon CLIO starts uses, ``None`` for clio-core's own default.
+
+    The folder also holds the daemon's IPC sockets. A short stand-in elsewhere would put
+    the shared memory back on the system drive, so a state folder too deep for the socket
+    keeps clio-core's own folder, with a logged reason.
+    """
     if os.name != "nt":
         return None
-    return runtime_state_dir() / CORE_SHM_FOLDER
+    from clio_agent.runtime import session_scratch  # noqa: PLC0415 - keep arc a leaf
+
+    folder = runtime_state_dir() / CORE_SHM_FOLDER
+    budget = session_scratch.short_root_budget(session_scratch.CORE_IPC_ROLE)
+    if len(str(folder)) > budget:
+        logger.warning(
+            "clio-core shared memory stays in its own folder reason=%s path=%s budget=%d",
+            CORE_SHM_DIR_TOO_DEEP_REASON,
+            folder,
+            budget,
+        )
+        return None
+    return folder
 
 
 def pin_core_memfd_dir(env: MutableMapping[str, str], *, spawning: bool = False) -> None:
