@@ -77,25 +77,22 @@ TUI/HTTP surface aren't tracked here.
   `browser_close`, `browser_evaluate`) follow the session's approval mode, as an MCP
   tool does: plan mode refuses them, `ask` asks, `bypass` runs them. Called from a
   `run_code` script they had run unasked in every mode. Its reads are unchanged.
+- Pin `clio-kit==2.13.1` (802172ea, clio-kit#448): paraview 3.3.0, which joins a
+  running pvserver, keeps its last picture when its server stops and says
+  "stopped" plainly, with 2.13.0's ocean, weather, grids and copernicus servers.
+  It carries the 2.12.x fixes: every MCP server picks up opentelemetry-api 1.45.2
+  (CVE-2026-126360); the adios and paraview servers install ADIOS2 from wheels on
+  macOS; the hdf5 server keeps its metrics under its granted cache directory
+  instead of creating `~/.hdf5_mcp`; every Python server runs on Python 3.12; and
+  the ADIOS server no longer builds ADIOS2 from source on Windows (no Windows
+  wheels exist), so its ADIOS2 tools report `Adios2Unavailable` there and the
+  first ADIOS prepare on a new Windows install takes seconds, not minutes.
+  `install.sh` keeps its own pin.
 
 ### Removed
 
 - `routing_mode` in the Python client, and the `"main"` default of a session
   request's `agent.id`.
-
-- Pin `clio-kit==2.13.1` (802172ea, clio-kit#448): paraview 3.3.0, which joins a
-  running pvserver, keeps its last picture when its server stops and says
-  "stopped" plainly, with 2.13.0's ocean, weather, grids and copernicus servers.
-
-- Pin `clio-kit==2.12.7`. Every MCP server picks up opentelemetry-api 1.45.2
-  (CVE-2026-126360). The adios and paraview servers install ADIOS2 from wheels
-  on macOS, the hdf5 server keeps its metrics under its granted cache directory
-  instead of creating `~/.hdf5_mcp`, and every Python server runs on Python
-  3.12. `install.sh` keeps its own pin.
-- Pin `clio-kit==2.12.5`. The ADIOS server no longer builds ADIOS2 from source on
-  Windows (no Windows wheels exist); its ADIOS2 tools report `Adios2Unavailable`
-  there instead. This cuts the first ADIOS prepare on a new Windows install from
-  minutes to seconds. `install.sh` keeps its own pin.
 
 ### Fixed
 
