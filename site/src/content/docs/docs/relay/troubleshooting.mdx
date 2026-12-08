@@ -10,7 +10,7 @@ to do. This page lists the reasons and the common fixes.
 Start with `describe`. Ask the agent to describe relay, or call `describe` with an
 endpoint's id. It reports whether the endpoint answers, what it needs from you, which
 tools it takes and where its sign-ins are kept. On the
-[Compute page](/docs/compute/), **Probe** in a row's menu runs the same check.
+[Compute page](/docs/compute/), **Test** in a row's menu runs the same check.
 
 ## Common problems
 
@@ -22,12 +22,12 @@ Relay cannot reach the machine. Check that you can reach it yourself:
   IIT network or the IIT VPN.
 - **Tapis, Globus, IRI**: check the facility's status page; these go through its web
   API.
-- **Worker**: check that the worker is running on the cluster
-  (`clio-relay worker status` there) and that the rendezvous is up.
+- **Worker**: the worker runs on the cluster's login node and stops when it has been
+  idle for a while. Choose **Connect** to sign in again, which starts it again.
 
-Then choose **Probe** on the row again.
+Then choose **Test** on the row again.
 
-### The endpoint Needs a sign-in
+### The endpoint reads Sign-in needed
 
 Choose **Connect** from the row's menu and finish the sign-in page. From a terminal,
 `clio-relay asks sign-in <provider>`. If a Globus sign-in in CLIO keeps expiring,
@@ -39,7 +39,7 @@ Relay runs SSH in batch mode, so a login that asks for a password or a one-time 
 on every connection is refused with `interactive_auth_required`. You have two
 choices:
 
-- Set `interactive_sign_in: true` on the endpoint. It then shows **Needs a sign-in**;
+- Set `interactive_sign_in: true` on the endpoint. It then shows **Sign-in needed**;
   **Connect** opens a page where you type the code once, and relay keeps that
   connection open for its later calls. See
   [Machines that ask for a code](/docs/relay/ssh/#machines-that-ask-for-a-code).
@@ -66,6 +66,17 @@ set its **Security** to **Open** on the Compute page.
 
 `policy_refused` on `exec` means the command does not only read. The refusal lists
 what is allowed. Add a site's own read-only tools under `read_only` in `guard.yaml`.
+
+### A run fails while setting up its software
+
+`install_failed` means JARVIS could not set up, check or build the run's software.
+The message carries JARVIS's own line. Often this happened on the login node while
+checking the pipeline, before any job reached the queue. See
+[JARVIS](/docs/relay/jarvis/#installing-software).
+
+`login_limit` means the relay stopped a call it ran on a login node because it went
+over the memory the relay allows itself there. Call again. A large Spack build plan
+may need the endpoint's `login_limits.memory_mb` raised.
 
 ### Sign-ins are not kept
 
@@ -115,7 +126,11 @@ yet, such as `delete` over SSH. [Files](/docs/relay/files/) has the table.
 | `path_exists` | The file exists and `overwrite` was not set |
 | `not_cancellable` | The scheduler or service would not cancel the job |
 | `submit_failed` | The scheduler refused the job. The message has its answer. |
+| `install_failed` | JARVIS could not set up, check or build the job's software. The message has JARVIS's line. |
 | `unreachable` | Relay could not reach the endpoint |
+| `punch_failed` | A direct link (frp `xtcp`) could not be made. The relay never falls back to another link. |
+| `host_key_unverified` | The relay could not verify a compute node's SSH host key, so it did not forward the service |
+| `login_limit` | A call on a login node went over the relay's memory cap there. Call again. |
 | `timeout` | The endpoint did not answer in time. Relay tries again. |
 
 A client without MCP tasks or elicitation gets an ask as a refusal too, naming the

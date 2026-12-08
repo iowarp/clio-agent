@@ -55,7 +55,7 @@ The API takes a bearer token.
 - Where a facility issues its own tokens, set `token_command` to a command that prints
   one, such as the facility's own command-line tool.
 
-With no token, the endpoint reads **Needs a sign-in**.
+With no token, the endpoint reads **Sign-in needed**.
 
 ## Settings
 

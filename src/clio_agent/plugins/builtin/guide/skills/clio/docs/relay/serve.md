@@ -9,11 +9,16 @@ source: https://clio.iowarp.ai/docs/relay/serve/
 Start a long-running service on an endpoint, such as an MCP server, a Jupyter server, a dashboard or a ParaView server, and reach its ports from your computer. An MCP server's tools join the conversation.
 
 `serve` starts a service on an endpoint and forwards its ports to your computer. A
-service is a job with ports: it runs like a [`run`](docs/relay/index.md#the-five-tools) job,
+service is a job with ports: it runs like a [`run`](docs/relay/index.md#the-tools) job,
 on a login or compute node, but stays up until it is stopped.
 
 `serve` works on [SSH](docs/relay/ssh.md), [Worker](docs/relay/worker.md) and
-[Local](docs/relay/local.md) endpoints.
+[Local](docs/relay/local.md) endpoints. A Tapis endpoint serves through its SSH or
+Worker protocol.
+
+A service can also be a [JARVIS](docs/relay/jarvis.md) package started beside a run,
+such as a ParaView server for a live view. See
+[Run a study on a cluster](docs/relay/running-a-study.md).
 
 ## What you can serve
 

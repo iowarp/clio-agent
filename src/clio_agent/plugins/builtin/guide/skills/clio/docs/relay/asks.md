@@ -86,7 +86,7 @@ job it was asked for and its cost. If the job changed after the question was ask
 | GitHub | A device code: relay's page shows a code and a link to GitHub, where you type it | Work that needs your GitHub access, with the `repo` and `read:org` scopes |
 | TACC | Your TACC user name, password and token code | [Tapis](docs/relay/tapis.md) endpoints at TACC |
 
-In CLIO, an endpoint that needs a sign-in shows **Needs a sign-in** on the
+In CLIO, an endpoint that needs a sign-in shows **Sign-in needed** on the
 [Compute page](docs/compute.md). Choose **Connect** from its row's menu to open the
 sign-in page.
 

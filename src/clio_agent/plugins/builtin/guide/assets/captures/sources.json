@@ -103,22 +103,6 @@
     "source": "site/src/assets/captures/commands/chip-in-draft.png",
     "hash": "b6d5cf6b841a0e8b"
   },
-  "cli-adapters": {
-    "source": "site/src/assets/captures/relay/cli-adapters.png",
-    "hash": "2aca1efdb047186a"
-  },
-  "cli-adapters-phone": {
-    "source": "site/src/assets/captures/relay/cli-adapters-phone.png",
-    "hash": "ac92bd48ed99f947"
-  },
-  "cli-help": {
-    "source": "site/src/assets/captures/relay/cli-help.png",
-    "hash": "0a2be4d9ebd31137"
-  },
-  "cli-help-phone": {
-    "source": "site/src/assets/captures/relay/cli-help-phone.png",
-    "hash": "b1313f25ec9cbdb5"
-  },
   "clouds-first-view": {
     "source": "site/src/assets/captures/helene/clouds-first-view.png",
     "hash": "6ba31415bde8c6d4"
@@ -1082,14 +1066,6 @@
   "view-check": {
     "source": "site/src/assets/tutorials/wing-airflow/view-check.png",
     "hash": "1946ab2ef421a5aa"
-  },
-  "worker-help": {
-    "source": "site/src/assets/captures/relay/worker-help.png",
-    "hash": "98a807792096657e"
-  },
-  "worker-help-phone": {
-    "source": "site/src/assets/captures/relay/worker-help-phone.png",
-    "hash": "2c7ca34f6f34a1eb"
   },
   "wtfp-commands": {
     "source": "site/src/assets/captures/papers/wtfp-commands.png",

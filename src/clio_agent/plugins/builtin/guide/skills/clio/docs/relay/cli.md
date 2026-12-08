@@ -1,39 +1,31 @@
 ---
 title: "CLI reference"
-description: "Every clio-relay command, what it does and its options, as printed by clio-relay --help."
+description: "Every clio-relay command, what it does and its options."
 source: https://clio.iowarp.ai/docs/relay/cli/
 ---
 
 # CLI reference
 
-Every clio-relay command, what it does and its options, as printed by clio-relay --help.
+Every clio-relay command, what it does and its options.
 
-`clio-relay` serves relay to an MCP client and manages its endpoints, sign-ins and
-rendezvous from a terminal. The CLI and the [Compute page](docs/compute.md) edit the
+`clio-relay` serves the relay to an MCP client and manages its endpoints, sign-ins
+and rendezvous from a terminal. The CLI and the [Compute page](docs/compute.md) edit the
 same files, so a change in one shows in the other.
 
 The CLI calls endpoints *sites*. Run any command with `--help` for its options.
 
-```text
-Usage: clio-relay [OPTIONS] COMMAND [ARGS]...
-
-Relay: run work on the sites you use.
-
-Commands:
-  serve       Serve relay as an MCP server.
-  connect     Forward a running service's ports to this machine and hold them open.
-  adapters    List installed adapters and their verbs.
-  site        Add, edit and remove sites.
-  rendezvous  Where services meet relay's forwards.
-  asks        See and answer what relay is asking, and sign in.
-  worker      Set up and run the worker adapter: clusters, endpoint, session,
-              queue, scheduler.
-```
-
-![The output of clio-relay --help, listing the serve, connect, adapters, site, rendezvous, asks and worker commands](plugin-asset://guide/captures/cli-help.webp)
-*clio-relay --help lists its seven commands.*
-
-![The output of clio-relay --help, listing the serve, connect, adapters, site, rendezvous, asks and worker commands, on a phone-width terminal](plugin-asset://guide/captures/cli-help-phone.webp)
+| Command | Does |
+| --- | --- |
+| `serve` | Serve the relay as an MCP server |
+| `connect <handle>` | Forward a running service's ports to this machine and hold them open |
+| `describe [site]` | Describe one site, or all of them, as the `describe` tool does |
+| `cancel <operation>` | Cancel a job from `run`, or stop a service from `serve` |
+| `shutdown --site <site>` or `--all` | Stop the relay's long-lived processes. Jobs keep running. |
+| `adapters` | List the installed protocols and the tools each one takes |
+| `site` | Add, edit, remove and clean sites |
+| `rendezvous` | Where services meet the relay's forwards |
+| `asks` | See and answer what the relay is asking, and sign in |
+| `worker` | The worker the relay places on a site. Nobody runs it by hand. |
 
 ## Where it keeps its files
 
@@ -77,14 +69,9 @@ code behind a protocol; the CLI uses its short name, such as `ssh` or `sky`.
 | Adapter | Tools |
 | --- | --- |
 | `local`, `ssh`, `worker` | describe, exec, files, run, serve |
-| `globus`, `iri`, `tapis` | describe, files, run |
+| `tapis` | describe, exec, files, run |
+| `globus`, `iri` | describe, files, run |
 | `sky` | describe, run |
-| `fixture` | describe, exec, files, run. A test adapter, not for real work. |
-
-![The output of clio-relay adapters: each installed adapter and the tools it implements, as JSON](plugin-asset://guide/captures/cli-adapters.webp)
-*clio-relay adapters prints each installed adapter and its tools.*
-
-![The output of clio-relay adapters: each installed adapter and the tools it implements, as JSON, on a phone-width terminal](plugin-asset://guide/captures/cli-adapters-phone.webp)
 
 ## site
 
@@ -98,6 +85,8 @@ code behind a protocol; the CLI uses its short name, such as `ssh` or `sky`.
 | `site edit <site> <changes>` | Change an endpoint's top-level fields, given as JSON or YAML |
 | `site switch <site> <adapter>` | Make one of the endpoint's other protocols the one in use |
 | `site remove <site>` | Remove an endpoint. Its operations stay on record. |
+| `site defaults [--adapter] [--policy] [--spend]` | Show or change what new endpoints start with |
+| `site clean <site>` | Remove the relay's deployment on a site, after asking. See [Clean a site](docs/relay/running-a-study.md#clean-a-site). |
 
 Each command prints the endpoints it touched as JSON.
 
@@ -105,12 +94,21 @@ Each command prints the endpoints it touched as JSON.
 
 | Option | Default | |
 | --- | --- | --- |
-| `--adapter` | required | The protocol in use |
+| `--adapter` | from `site defaults` | The protocol in use |
 | `--config` | `{}` | The protocol's settings, as JSON or YAML |
 | `--name` | | A display name |
-| `--policy` | `guarded` | `open` or `guarded`. See [Guardrails](docs/relay/guardrails.md). |
-| `--spend` | `always` | `always`, `never`, or a node-hour threshold |
+| `--policy` | from `site defaults` (`guarded`) | `open` or `guarded`. See [Guardrails](docs/relay/guardrails.md). |
+| `--spend` | from `site defaults` (`always`) | `always`, `never`, or a node-hour threshold |
 | `--skill` | | A skill name, or the path of your own Markdown skill |
+
+`site clean` options:
+
+| Option | |
+| --- | --- |
+| `--remove-spack` | Delete the Spack store too. Rebuilding it takes hours. |
+| `--forget-decisions` | Delete JARVIS's recorded install answers, so they are asked again |
+| `--remove-outputs` | Delete what the relay's runs wrote outside its folders too |
+| `--yes` | Approve here instead of answering an ask |
 
 For example:
 
@@ -154,14 +152,5 @@ See [Asks and sign-in](docs/relay/asks.md).
 
 ## worker
 
-Set up and run the [Worker](docs/relay/worker.md) protocol. Most of these run on the
-cluster, where the worker lives.
-
-| Command | Does |
-| --- | --- |
-| `worker status` | Show registered worker capacity and leases |
-| `worker init` | Create the local queue, spool and cluster registry files |
-| `worker install-frp` | Download and install frp on this computer |
-| `worker installation-info` | Print the installed package and the cluster's install receipt |
-| `worker installation-write-receipt` | Write an install receipt for this installation |
-| `worker endpoint`, `relay-host`, `cluster`, `api`, `session`, `queue`, `scheduler` | Groups for the worker's own parts. `worker api start` runs the worker on a cluster. |
+`worker site-serve` is the worker the [Worker](docs/relay/worker.md) protocol places on
+a cluster. Signing in starts it, so you never run it yourself.

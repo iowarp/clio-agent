@@ -13,10 +13,14 @@ TACC's web API for systems, jobs and files. Relay talks to Tapis over HTTPS, and
 logs in to the machine and runs the job. Your computer needs no ssh access to the
 machine while a job runs.
 
-It takes `describe`, `run` and `files`. `exec` and `serve` are not Tapis operations;
-an endpoint that needs them keeps [SSH](docs/relay/ssh.md) or
-[Worker](docs/relay/worker.md) as a second protocol, and `describe` says which
-protocol serves each tool.
+It takes `describe`, `run`, `exec` and `files`. `exec` runs as a short Tapis job, on
+the login host when the system allows it, and keeps the same read-only rules as on
+every protocol. `serve` is not a Tapis operation: an endpoint that needs it keeps
+[SSH](docs/relay/ssh.md) or [Worker](docs/relay/worker.md) as a second protocol, and
+`describe` says which protocol serves each tool.
+
+The site's [JARVIS](docs/relay/jarvis.md) root sits in the relay's Tapis folder, and
+package runs are the same JARVIS jobs as over SSH.
 
 Install relay with the `tapis` extra when you run it yourself:
 `uv tool install --python 3.12 --no-config "clio-relay[tapis]"`. CLIO's plugin
@@ -79,7 +83,7 @@ python -m clio_relay.adapters.tapis sign-out --site vista
 2. Choose **Connect** from its row and sign in to TACC.
 3. Relay registers your credential for that machine with TACC's trust manager. TACC
    keeps the key; relay makes none.
-4. Choose **Probe**. **Missing an allocation** means your TACC account has no
+4. Choose **Test**. **Missing an allocation** means your TACC account has no
    allocation on that machine.
 
 ## Register your own host
@@ -102,8 +106,8 @@ the endpoint:
 The host must accept ssh logins from TACC with a key. A host that asks for a second
 factor on every login cannot be registered this way.
 
-If you are not signed in when you add the endpoint, it is kept and reads **Needs a
-sign-in**. Sign in, then probe it, or register by hand:
+If you are not signed in when you add the endpoint, it is kept and reads **Sign-in
+needed**. Sign in, then test it, or register by hand:
 
 ```sh
 python -m clio_relay.adapters.tapis register-host --site ares-tapis
@@ -158,6 +162,6 @@ duration, else the queue's own limit, else a year.
 | Refusal | What it means |
 | --- | --- |
 | `needs_sign_in` | Sign in to TACC on the page it names. |
-| `invalid_config` | The endpoint has no Tapis system yet. Probe it after signing in, or run `register-host`. |
+| `invalid_config` | The endpoint has no Tapis system yet. Test it after signing in, or run `register-host`. |
 | `policy_refused` | A command of the agent's own on a Secure endpoint. See [Guardrails](docs/relay/guardrails.md). |
 | `submit_failed` | Tapis refused the job or the credential. The message carries Tapis's own words. |

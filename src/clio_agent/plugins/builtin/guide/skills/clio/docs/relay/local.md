@@ -11,7 +11,7 @@ Run jobs, commands and services on the computer relay runs on. Use it to try rel
 The **Local** protocol runs work on the computer relay itself runs on. It needs no
 sign-in and no network.
 
-It takes all five tools: `describe`, `run`, `exec`, `files` and `serve`.
+It takes every tool: `describe`, `run`, `exec`, `files` and `serve`.
 
 Use it to try relay before you add a cluster, to let the agent run longer jobs on your
 own computer with relay's records and cancel, or on a cluster's login node where you

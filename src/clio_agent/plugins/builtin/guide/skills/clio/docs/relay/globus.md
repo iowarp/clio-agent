@@ -47,7 +47,7 @@ Globus Transfer.
 
 - **In CLIO**, the relay plugin asks CLIO for a Globus account. CLIO signs you in and
   keeps the sign-in current, and relay uses it. Choose **Connect** on the endpoint's
-  row if it reads **Needs a sign-in**.
+  row if it reads **Sign-in needed**.
 - **Elsewhere**, run `clio-relay asks sign-in globus`. It opens Globus's page; paste
   the code it gives you back into the terminal.
 
@@ -56,7 +56,7 @@ Globus Transfer.
 1. On the [Compute page](docs/compute.md), choose **Add endpoint** and pick
    **ALCF Polaris** or **NCSA DeltaAI** under **From the catalog**.
 2. Choose **Edit** from its row and fill in **Default account**.
-3. Choose **Probe**.
+3. Choose **Test**.
 
 ### Your own endpoint
 

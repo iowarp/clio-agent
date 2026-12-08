@@ -1,101 +1,96 @@
 ---
 title: "The Compute page"
-description: "Add the clusters and computers relay may use as endpoints, pick each one's protocol and security, probe it, sign in, and edit or remove it from CLIO's Compute page."
+description: "Add the clusters and computers the relay may use, test and save each one, sign in, set its spending rule, and edit or remove it from CLIO's Compute page."
 source: https://clio.iowarp.ai/docs/compute/
 ---
 
 # The Compute page
 
-Add the clusters and computers relay may use as endpoints, pick each one's protocol and security, probe it, sign in, and edit or remove it from CLIO's Compute page.
+Add the clusters and computers the relay may use, test and save each one, sign in, set its spending rule, and edit or remove it from CLIO's Compute page.
 
-The **Compute** page is where you keep the endpoints [relay](docs/relay/index.md) may use:
-the clusters, supercomputers, cloud accounts and computers the agent can run work on.
-It is in CLIO's left bar once the relay plugin is installed. See
-[Install relay](docs/relay/install.md#in-clio).
+The **Compute** page lists the endpoints [the relay](docs/relay/index.md) may use: the
+clusters, supercomputers, cloud accounts and computers where the agent can run work
+for your conversations. It is in CLIO's left bar once the relay plugin is installed.
+See [Install the relay](docs/relay/install.md#in-clio).
 
-The page is laid out like **Settings → Tools**: one table, one row per endpoint, with
-the choices you change most often right on the row. The agent uses the endpoints you
-keep here. It never adds, changes or removes one.
-
-The page and relay's command line, `clio-relay site`, change the same endpoints in
-the same way. If you change one from a terminal, the page shows it within a couple of
-seconds. When the plugin is updated, an open page picks up the new version by itself.
+The agent uses the endpoints you keep here. It never adds, changes or removes one.
+The page and the relay's command line, `clio-relay site`, change the same endpoints.
+A change made in a terminal shows on the page within a few seconds. The page follows
+CLIO's language: English, Spanish, Japanese or Greek.
 
 ## The endpoints table
 
-**Endpoints** has a row for each endpoint, and three columns:
+Each endpoint has one row. Under its name are its address and what the last test
+found. The columns are:
 
 | Column | What it means |
 | --- | --- |
-| **Protocol** | How relay reaches the endpoint: **SSH**, **Worker**, **Tapis**, **Globus**, **IRI**, **SkyPilot** or **Local**. Each has its own page under [Relay](docs/relay/index.md). |
-| **Security** | **Secure** runs only reviewed packages. **Open** runs what the agent writes. See [Guardrails](docs/relay/guardrails.md). |
-| **Status** | **Ready**, **Needs a sign-in** or **Unavailable**. |
+| **Protocol** | How the relay reaches it: **SSH**, **Worker**, **Tapis**, **Globus**, **IRI**, **SkyPilot** or **Local**. Each has a page under [The relay](docs/relay/index.md). |
+| **Security** | **Secure** runs only reviewed [JARVIS packages](docs/relay/jarvis.md). **Open** runs what the agent writes. See [Guardrails](docs/relay/guardrails.md). |
+| **Spending** | When the relay asks before it submits a job: **Ask every time**, **Ask above a limit** (a number of node-hours) or **Always allow**. A job's node-hours are its nodes times its walltime: 8 nodes for 2 hours is 16. |
+| **Status** | **Ready** (answers and needs nothing from you), **Sign-in needed** (connect it from the row's menu), **Unavailable** (the relay cannot reach it now) or **Checking**. |
 
-Under each endpoint's name is its address, and a second line that says what the status
-needs, such as **Needs a tacc sign-in**, and what the last probe found.
+You can change **Protocol**, **Security** and **Spending** on the row. With **Ask
+above a limit**, the relay also asks when a job sets no walltime.
 
-You can change **Protocol** and **Security** right on the row. Picking a protocol the
-endpoint has no settings for yet opens its edit form, so you can fill them in first.
-
-At the top of the table, **Defaults for new endpoints** sets the protocol and security
-a new endpoint starts with. Out of the box they are **SSH** and **Secure**.
-
-With no endpoints, the table reads **No endpoints yet.**
+The **Defaults for new endpoints** row sets the protocol, security and spending that
+endpoints you add later start with. Out of the box they are **SSH**, **Secure** and
+**Ask every time**.
 
 ## Add an endpoint
 
-Choose **Add endpoint**. The **Add an endpoint** form has two parts.
+Choose **Add endpoint**. The dialog walks through four steps: **Site**, **Protocol**,
+**Test** and **Save**.
 
-**From the catalog.** Choose one of the endpoints relay already knows, such as
-**Ares**, **TACC Vista** or **ALCF Polaris**. Optionally give it your own
-**Endpoint ID (optional)**, then choose **Add from catalog**. Relay fills in its
-address, protocol, defaults and skill.
+1. **Choose a site.** Pick one of three tabs:
+   - **Catalog**: search the sites the relay already knows, such as **Ares**,
+     **TACC Vista** or **ALCF Polaris**. The relay fills in the address, protocol and
+     skill.
+   - **Saved**: the hosts in your `~/.ssh/config` (including files it `Include`s),
+     SSH hosts you saved in CLIO, and endpoints you removed earlier.
+   - **Your own**: a computer of your own. Give it an **Endpoint ID** (lowercase
+     letters, digits, `-` and `_`) and a name.
+2. **Choose a protocol.** A catalog site starts with the one it suggests. Each
+   protocol shows only the settings it takes. For SSH, **Host** takes an alias from
+   `~/.ssh/config` or a saved SSH host. For Worker, **Link mode** picks how the
+   worker's link is carried. The protocol pages list every setting.
+3. **Test.** The relay reaches the site with these choices and says what it found,
+   for example **Reached Ares over SSH**, or that the account has no allocation.
+4. **Save endpoint.** It stays off until a test of the same choices passes. If you
+   change a choice after testing, the dialog says **Test it again before you save
+   it**.
 
-**Your own.**
-
-1. Fill in the **Endpoint ID** (lowercase letters, digits, `-` and `_`) and a
-   **Name**.
-2. Choose its **Security** and **Ask before spending**: `always`, `never`, or a number
-   of node-hours above which relay asks you first.
-3. Optionally name a **Skill**: a skill relay ships, or the path of your own Markdown
-   file that tells the agent how this machine works.
-4. Under **Protocol**, pick a tab and fill in its settings. Each tab shows only the
-   settings its protocol takes. The protocol pages list them all.
-5. Choose **Add endpoint**.
-
-A field that is wrong says so beneath it, for example **Enter an endpoint ID**, and
-nothing is saved until you fix it. When it is added, the page says **Added** and the
-endpoint's name.
+A site that needs a sign-in can still be saved. Its row then reads **Sign-in needed**,
+and you connect it from the row's menu. If another endpoint already reaches the same
+computer the same way, the dialog offers to update it instead of adding a copy.
 
 ## The row's menu
 
-Each row has a menu:
-
-- **Connect** appears when the endpoint needs a sign-in. Where CLIO holds the account,
-  as with Globus, CLIO's own sign-in is used. Otherwise the row shows **Open the
-  sign-in page**. See [Asks and sign-in](docs/relay/asks.md).
-- **Probe** checks that relay can reach the endpoint and run there. The page then says
-  what it found: **Ready**, **Missing an allocation**, **Needs a sign-in**,
-  **Unreachable** or **Not configured**.
-- **Edit** opens the endpoint's settings under the row: its name, address, security,
-  spend, skill, default account and queue, and one tab per protocol. The tab in use
-  says **In use**. On another tab, **Also reach it this way** keeps a second protocol
-  ready, for example SSH as well as Tapis for a TACC system. **Save** keeps your
-  changes; **Cancel** leaves them.
+- **Connect** signs in. Where CLIO holds the account, as with Globus, CLIO's own
+  sign-in is used. Where the site asks for a code or password, the relay asks you once
+  and keeps that one connection open. See [Asks and sign-in](docs/relay/asks.md).
+- **Test** checks that the relay can reach the endpoint and run there, and shows what
+  it found: **Ready**, **Missing an allocation**, **Needs a sign-in**, **Unreachable**
+  or **Not configured**.
+- **Edit** opens the endpoint's settings in a dialog: its name, address, security,
+  spending, skill, default account and queue, and one tab per protocol. On another
+  protocol's tab, **Also reach it this way** keeps a second protocol ready, for
+  example SSH as well as Tapis for a TACC system.
 - **Remove** asks first: **Remove Ares from your endpoints? Its operations stay on
-  record.** **Remove endpoint** removes it; **Keep it** does not.
+  record.** A removed endpoint shows under **Saved** when you add one again, and the
+  message after removing it offers **Undo**.
 
-If relay cannot read one endpoint, that row reads **Unavailable** with the reason, and
-the rest of the page keeps working.
+If the relay cannot read one endpoint, that row reads **Unavailable** with the reason,
+and the rest of the page keeps working.
 
 ## Where endpoints and sign-ins live
 
-Relay keeps your endpoints in the plugin's own data folder. To change them from a
+The relay keeps your endpoints in the plugin's own data folder. To change them from a
 terminal, see [Use CLIO's endpoints from a terminal](docs/relay/install.md#use-clios-endpoints-from-a-terminal).
 
 Sign-ins go to your system's keyring. Where no keyring works, such as inside CLIO's
-sandbox on Linux, relay keeps them in a file only you can read. Ask the agent to
-describe relay to see which one it uses.
+sandbox on Linux, the relay keeps them in a file only you can read. Ask the agent to
+describe the relay to see which one it uses.
 
 > **Caution: The page is for you**
 >

@@ -30,15 +30,27 @@ machine in a conversation that does not have relay yet, CLIO offers to add it. C
 
 The plugin gives CLIO:
 
-- relay's MCP server, with its five tools;
+- relay's MCP server, with its [tools](docs/relay/index.md#the-tools);
 - the **Compute** page;
 - a Globus account, so a Globus endpoint uses CLIO's own Globus sign-in;
 - sign-in pages, shown inside CLIO, for relay's own loopback pages and for TACC;
-- the `use-relay` skill, which tells the agent to call `describe` first and to read
-  each endpoint's skill before it works there.
+- the `use-relay` skill, which tells the agent to call `describe` first, to read
+  each endpoint's skill before it works there, and how to size a run.
 
-CLIO runs relay with `uvx` from a pinned version, so you do not install anything
-else. The first start downloads relay and takes a little longer.
+Adding relay to a conversation also adds CLIO's **Spack** plugin, which relay
+needs, so the agent can look up and plan a cluster's software.
+
+The plugin carries relay as a locked project with a pinned release, and CLIO starts
+it with `uv`, so you do not install anything else. The first start downloads relay
+and takes a little longer.
+
+### Reaching your machines through CLIO's network fence
+
+CLIO checks where the programs it starts connect. A shipped rule, **relay-sites**,
+lets relay reach every endpoint you added: its host and port, and any jump host
+your ssh config names for it. It is an ordinary [permission rule](docs/permissions.md),
+so you can see and change it with the others. A private address that no endpoint
+names still asks you first.
 
 ### Use CLIO's endpoints from a terminal
 
@@ -59,15 +71,54 @@ for. Inside the store, relay's endpoints (`sites.yaml`) and your own skills are 
 `data/clio-relay/state`.
 
 To work with the same endpoints from a terminal, set the two variables before you
-run `clio-relay`. On Linux:
+run `clio-relay`:
+
+**Linux**
 
 ```sh
 export CLIO_RELAY_CONFIG_DIR="$HOME/.config/clio-agent/plugins/data/clio-relay/config"
 export CLIO_RELAY_STATE_DIR="$HOME/.config/clio-agent/plugins/data/clio-relay/state"
 clio-relay site list
 ```
+**macOS**
+
+```sh
+P="$HOME/Library/Application Support/clio-agent/config/plugins/data/clio-relay"
+export CLIO_RELAY_CONFIG_DIR="$P/config" CLIO_RELAY_STATE_DIR="$P/state"
+clio-relay site list
+```
+**Windows**
+
+```powershell
+$P = "$env:APPDATA\clio-agent\config\plugins\data\clio-relay"
+$env:CLIO_RELAY_CONFIG_DIR = "$P\config"; $env:CLIO_RELAY_STATE_DIR = "$P\state"
+clio-relay site list
+```
 
 Changes you make from the terminal show on the Compute page within a few seconds.
+
+## What your computer needs
+
+CLIO's installer already provides `uv`, which starts relay. For the SSH and Worker
+protocols, relay also needs the OpenSSH client, because it reads your ssh settings
+with `ssh -G`.
+
+**Linux**
+
+Install the OpenSSH client from your distribution, for example
+`sudo apt install openssh-client`. Your keys and `~/.ssh/config` apply as they are.
+**macOS**
+
+macOS ships the OpenSSH client. Keys in the macOS keychain work through your ssh
+agent, as in a terminal.
+**Windows**
+
+Windows 10 and 11 ship the OpenSSH client (**Settings → System → Optional features**).
+Relay reads `%USERPROFILE%\.ssh\config` and signs in with your keys and ssh agent.
+Relay holds its own connections, so it works the same as on Linux and macOS.
+
+Nothing needs installing on a cluster by hand. Relay sets up
+[JARVIS](docs/relay/jarvis.md) there the first time it is needed, after you agree.
 
 ## In another MCP client
 
@@ -162,5 +213,6 @@ and `--path` change where it listens.
 ## Check it works
 
 Ask the agent to describe relay, or call `describe` with no arguments. It lists your
-endpoints, each with its status. A plain MCP client sees five tools: `describe`,
-`exec`, `files`, `run` and `serve`.
+endpoints, each with its status. A plain MCP client sees relay's
+[tools](docs/relay/index.md#the-tools), starting with `describe`, `run`, `exec`, `files` and
+`serve`.

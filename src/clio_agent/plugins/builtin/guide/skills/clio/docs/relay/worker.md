@@ -1,41 +1,57 @@
 ---
 title: "Worker"
-description: "Sign in to a cluster once over ssh and leave a small relay worker there. Every later call travels over a link the worker dials out to, so the cluster needs no open port and you answer one-time codes once."
+description: "Sign in to a cluster once over ssh and leave a small relay worker there. Every later call travels over a link to it, so the cluster needs no open port and you answer one-time codes once."
 source: https://clio.iowarp.ai/docs/relay/worker/
 ---
 
 # Worker
 
-Sign in to a cluster once over ssh and leave a small relay worker there. Every later call travels over a link the worker dials out to, so the cluster needs no open port and you answer one-time codes once.
+Sign in to a cluster once over ssh and leave a small relay worker there. Every later call travels over a link to it, so the cluster needs no open port and you answer one-time codes once.
 
 The **Worker** protocol is for a cluster you reach over ssh but would rather not log
 in to on every call, for example one that asks for a one-time code each time. You sign
-in once. Relay places a small relay worker on the cluster, and from then on every call
-goes over a link the worker dials out to a meeting point, called the rendezvous. Relay
-dials the same rendezvous and reaches the worker through it.
+in once. Relay places a small relay worker on the cluster's login node, and from then
+on every call goes over a link to that worker.
 
-The cluster needs no open port, and relay keeps no ssh session open. The worker runs
-relay's own [Local](docs/relay/local.md) protocol on the cluster, so a job there
-behaves as it would on that machine.
+The worker runs the same code on the cluster that the [SSH](docs/relay/ssh.md)
+protocol runs over ssh, so a job, a [JARVIS package](docs/relay/jarvis.md) or a file
+behaves the same on either. Both find the same JARVIS, installs and results, so you
+can switch an endpoint between them.
 
-It takes all five tools: `describe`, `run`, `exec`, `files` and `serve`.
+It takes every tool, and runs JARVIS packages.
 
 ## What you need
 
 - A `Host` for the cluster in your `~/.ssh/config`, with the user name, keys and jump
-  hosts ssh needs. Relay passes only that name to ssh.
-- A rendezvous: an [frp](https://github.com/fatedier/frp) server (frps) that both your
-  computer and the cluster can reach. See [Serve a service](docs/relay/serve.md#the-rendezvous)
-  for how to set one up.
+  hosts ssh needs.
+- For the `stcp` and `xtcp` links, a rendezvous: an [frp](https://github.com/fatedier/frp)
+  server (frps) that both your computer and the cluster can reach. See
+  [Serve a service](docs/relay/serve.md#the-rendezvous) for how to set one up. The
+  `ssh` link needs none.
+
+## The link
+
+**Link mode** picks how calls reach the worker. Every link carries the same calls,
+so the tools behave the same on each.
+
+| Link mode | How calls travel |
+| --- | --- |
+| `stcp` (default) | Through the rendezvous. Works wherever both ends reach it. |
+| `xtcp` | Straight to the cluster, through a path the rendezvous helps open. Until that path opens, and whenever it fails, calls go through the rendezvous. |
+| `ssh` | Over an ssh port forward to the login node. Needs no rendezvous. |
+
+When `xtcp` falls back to the rendezvous, `describe` says so in the endpoint's `link`
+record, with the reason. It also shows when a link is down and since when. Changing
+the link mode asks for a new sign-in, which places the worker again.
 
 ## Add a Worker endpoint
 
-1. On the [Compute page](docs/compute.md), choose **Add endpoint**, fill in **Your
-   own**, and choose the **Worker** tab.
-2. Set **ssh_profile** to the cluster's `Host`, and **scheduler** if you know it.
-3. Fill in the rendezvous: its **address**, **port** and **protocol**, and where relay
-   reads its token (`token_env` or `token_file`).
-4. Choose **Add endpoint**. The row reads **Needs a sign-in**.
+1. On the [Compute page](docs/compute.md), choose **Add endpoint**, then **Your own**,
+   and pick **Worker** as the protocol.
+2. Set the ssh host to the cluster's `Host`, and choose a **Link mode**.
+3. For `stcp` or `xtcp`, fill in the rendezvous: its address, port and protocol, and
+   where relay reads its token.
+4. Choose **Save endpoint**. The row reads **Sign-in needed**.
 5. Choose **Connect** from the row's menu and answer what ssh asks, such as a
    password or a one-time code, on relay's page.
 
@@ -48,6 +64,7 @@ In `sites.yaml`:
   config:
     ssh_profile: ares
     scheduler: slurm
+    link_mode: stcp
     rendezvous:
       address: frps.example.org
       port: 443
@@ -56,9 +73,8 @@ In `sites.yaml`:
   policy: guarded
 ```
 
-An endpoint can keep Worker beside another protocol. In the catalog, Polaris, Vista and
-Stampede3 list Worker as a second way in; tick **Also reach it this way** on the
-Worker tab of their edit form.
+An endpoint can keep Worker beside another protocol. In the catalog, Ares, Polaris,
+Vista and Stampede3 list Worker as a second way in.
 
 ## What the sign-in does
 
@@ -66,13 +82,29 @@ In one ssh pass, relay:
 
 1. installs `uv` on the cluster if it is missing;
 2. installs `clio-relay` into the worker's folder;
-3. copies `frpc` over, unless the cluster has its own;
+3. for a rendezvous link, downloads `frpc` on the cluster and checks its SHA-256,
+   unless the cluster has its own;
 4. writes the worker's settings and starts it in the background;
 5. waits for the worker to say it is ready, then closes ssh.
 
 Nothing you type reaches relay's logs. Each sign-in places a fresh worker with new
-secrets and stops the one before it. When the link drops, calls are refused with
-`unreachable`; if the worker is gone, choose **Connect** again.
+secrets and stops the one before it. Jobs and files on the cluster stay. A worker
+placed by an older relay is replaced through the running one, with no new sign-in,
+while it still answers.
+
+## On the cluster
+
+The worker runs on the login node, so it stays light:
+
+- It runs at the lowest CPU and I/O priority.
+- Where the cluster allows it, it runs in a systemd scope capped at 25% of a CPU and
+  512 MB of memory. Elsewhere it runs under ulimits.
+- It exits after 30 minutes with no calls (`idle_exit_s`). The next call asks for a
+  sign-in, which places it again. Jobs keep running meanwhile: JARVIS submitted them,
+  not the worker.
+
+It lives in `~/.local/share/clio-relay/worker/<key>` on the cluster. To stop it and
+remove what relay placed, use [`clio-relay site clean`](docs/relay/running-a-study.md#clean-a-site).
 
 ## Settings
 
@@ -80,15 +112,18 @@ secrets and stops the one before it. When the link drops, calls are refused with
 | --- | --- | --- |
 | `ssh_profile` | required | The ssh `Host` that signs in to the cluster |
 | `ssh_config_file` | `~/.ssh/config` | Another ssh config file |
+| `link_mode` | `stcp` | `stcp`, `xtcp` or `ssh` |
 | `scheduler` | `auto` | `slurm`, `pbs`, `lsf`, `cobalt`, `none`, or `auto` |
-| `work_dir` | in the worker's folder | Where job folders go on the cluster |
+| `work_dir` | `.clio-relay` | Relay's folder on the cluster: JARVIS, Spack, jobs. The same folder SSH uses. |
+| `outputs_dir` | relay's own | Where runs write their results, as on [SSH](docs/relay/ssh.md#settings) |
 | `rendezvous` | from the environment | The frps server, as below |
-| `remote_dir` | `~/.local/share/clio-relay/worker/<endpoint>` | The worker's folder on the cluster |
-| `relay_requirement` | this relay's version | What `uv` installs on the cluster |
-| `relay_wheel` | none | A local relay wheel to install instead |
-| `site_frpc` | relay's own | An `frpc` already on the cluster |
+| `remote_dir` | `~/.local/share/clio-relay/worker/<key>` | The worker's own folder |
+| `jarvis_graph` | the site's own | The cluster's published JARVIS resource graph |
+| `install_walltime_s` | JARVIS's estimate | The time limit of the job that builds a package's software |
+| `relay_requirement`, `relay_wheel` | this relay's version | What `uv` installs on the cluster |
+| `site_frpc`, `frpc_url`, `frpc_binary` | relay's pinned frp | Another `frpc`, for a cluster with no internet access |
 | `python` | `3.12` | The Python the worker runs on |
-| `submit_timeout_s` | 60 | How long one scheduler submit may take |
+| `idle_exit_s` | 1800 | Seconds with no calls before the worker exits. 0 for never. |
 
 `rendezvous` takes:
 
@@ -98,19 +133,4 @@ secrets and stops the one before it. When the link drops, calls are refused with
 | `protocol` | `wss` (default), `websocket` or `tcp` |
 | `site_address`, `site_port` | The frps server as the cluster reaches it, when that differs |
 | `token_env` or `token_file` | Where relay reads the frps token |
-
-## Operator commands
-
-`clio-relay worker` holds the commands for managing worker clusters, sessions and the
-queue by hand:
-
-```sh
-clio-relay worker cluster add --name ares --ssh-host ares
-clio-relay worker cluster list
-clio-relay worker status
-```
-
-![The output of clio-relay worker --help, listing status, init, install-frp and the endpoint, relay-host, cluster, api, session, queue and scheduler groups](plugin-asset://guide/captures/worker-help.webp)
-*clio-relay worker --help lists the operator commands.*
-
-![The output of clio-relay worker --help, listing status, init, install-frp and the endpoint, relay-host, cluster, api, session, queue and scheduler groups, on a phone-width terminal](plugin-asset://guide/captures/worker-help-phone.webp)
+| `direct_wait_s` | With `xtcp`, how long a call waits for the direct path. 10 seconds. |
