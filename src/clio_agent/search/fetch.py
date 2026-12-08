@@ -118,6 +118,13 @@ async def _download(url: str, timeout: float) -> tuple[httpx.Response | None, by
         return None, b"", f"{type(exc).__name__}: {exc}"[:300]
 
 
+def _http_status_reason(response: httpx.Response) -> str:
+    """Real HTTP status and reason phrase, e.g. ``HTTP 403 Forbidden``."""
+
+    reason = (response.reason_phrase or "").strip()
+    return f"HTTP {response.status_code} {reason}" if reason else f"HTTP {response.status_code}"
+
+
 async def web_fetch(url: str, max_chars: int = MAX_CHARS) -> dict[str, Any]:
     """Read ``url``; see the module docstring for the result shape."""
 
@@ -143,8 +150,8 @@ async def web_fetch(url: str, max_chars: int = MAX_CHARS) -> dict[str, Any]:
     title, content, why, pdf_path = "", "", "", ""
     if problem and response is None:
         why = problem
-    elif status in READER_STATUSES:
-        why = f"HTTP {status}"
+    elif response is not None and status in READER_STATUSES:
+        why = _http_status_reason(response)
     elif 200 <= status < 300:
         is_pdf = ctype == "application/pdf" or body[:5] == b"%PDF-"
         if is_pdf:
@@ -199,13 +206,14 @@ async def web_fetch(url: str, max_chars: int = MAX_CHARS) -> dict[str, Any]:
             result["pdf_path"] = pdf_path
         return result
     if not 200 <= status < 300:
+        detail = _http_status_reason(response) if response is not None else f"HTTP {status}"
         return ToolFailure(
             {
                 "ok": False,
                 "url": final_url,
                 "requested_url": url,
                 "status": status,
-                "error": note("fetch_failed", detail=f"HTTP {status}").as_dict(),
+                "error": note("fetch_failed", detail=detail).as_dict(),
                 "notes": [],
             }
         )

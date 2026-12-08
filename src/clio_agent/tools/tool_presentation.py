@@ -110,18 +110,30 @@ def _structured(result: Any) -> Mapping[str, Any]:
     return row if isinstance(row, Mapping) else {}
 
 
+def _combine_message_detail(mapping: Mapping[str, Any]) -> str:
+    """Return a readable error line without dropping ``detail`` behind a generic ``message``."""
+
+    raw_message = mapping.get("message")
+    raw_detail = mapping.get("detail")
+    message = raw_message.strip() if isinstance(raw_message, str) else ""
+    detail = raw_detail.strip() if isinstance(raw_detail, str) else ""
+    if message and detail and detail not in message:
+        return f"{message} ({detail})"
+    return message or detail
+
+
 def _semantic_error_message(value: Any, fallback: str) -> str:
     """Return readable text from a typed tool-error envelope."""
 
     if isinstance(value, Mapping):
-        message = value.get("message") or value.get("detail")
-        if isinstance(message, str) and message.strip():
-            return message.strip()
+        message = _combine_message_detail(value)
+        if message:
+            return message
         error = value.get("error")
         if isinstance(error, Mapping):
-            nested = error.get("message") or error.get("detail")
-            if isinstance(nested, str) and nested.strip():
-                return nested.strip()
+            nested = _combine_message_detail(error)
+            if nested:
+                return nested
         if error:
             return str(error)
     return fallback
