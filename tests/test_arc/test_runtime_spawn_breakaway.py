@@ -152,6 +152,9 @@ def test_a_real_permission_error_still_propagates_on_posix(
         "clio_agent.arc.storage._runtime_launcher_path", lambda _core: str(tmp_path / "clio_run")
     )
     monkeypatch.setattr("clio_agent.arc.storage.subprocess.Popen", popen)
+    # The faked platform is POSIX, but the runner's os is not: the memfd ownership check
+    # (os.geteuid) belongs to the preflight, which this test does not exercise.
+    monkeypatch.setattr("clio_agent.arc.storage.require_spawnable", lambda *_a: None)
 
     class _Core:
         @staticmethod
