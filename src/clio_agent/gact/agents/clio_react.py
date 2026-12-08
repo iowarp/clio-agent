@@ -470,7 +470,10 @@ class _Loop:
     def _one_step(self) -> dspy.Prediction | None:
         from clio_agent.gact import context as _ctx  # noqa: PLC0415
         from clio_agent.gact.compaction import maybe_autocompact  # noqa: PLC0415
-        from clio_agent.gact.compaction_overflow import carry_refusal, compact_after_overflow  # noqa: PLC0415
+        from clio_agent.gact.compaction_overflow import (  # noqa: PLC0415
+            carry_refusal,
+            compact_after_overflow,
+        )
 
         _raise_if_cancelled()
         from clio_agent.gact.run_limits import check_before_step  # noqa: PLC0415

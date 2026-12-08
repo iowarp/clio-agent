@@ -40,7 +40,12 @@ T = TypeVar("T")
 
 def transient_errors() -> tuple[type[BaseException], ...]:
     """The provider failures a resend of the same request can get past."""
-    from dspy.lm15 import RateLimitError, ServerError, StreamAssemblyError, TransportError  # noqa: PLC0415
+    from dspy.lm15 import (  # noqa: PLC0415
+        RateLimitError,
+        ServerError,
+        StreamAssemblyError,
+        TransportError,
+    )
     from dspy.lm15 import TimeoutError as LM15Timeout  # noqa: PLC0415
     from dspy.utils.exceptions import (  # noqa: PLC0415
         LMRateLimitError,

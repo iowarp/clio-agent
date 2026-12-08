@@ -210,7 +210,10 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
     turn runner drains the next input. Returns whether a reminder was queued.
     """
     from clio_agent.gact import plan_checklist as checklist  # noqa: PLC0415
-    from clio_agent.gact.session_input import accept_session_input, stopped_by_person  # noqa: PLC0415
+    from clio_agent.gact.session_input import (  # noqa: PLC0415
+        accept_session_input,
+        stopped_by_person,
+    )
 
     session = app.state.sessions.get(session_id)
     if session is None:
