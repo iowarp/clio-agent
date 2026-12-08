@@ -389,6 +389,28 @@ def test_the_service_ending_a_live_view_connection_is_published(
         assert not [event for event in published if event.type == SERVICE_CLOSED_EVENT]
 
 
+def test_a_view_whose_service_does_not_answer_is_told_to_try_again(tmp_path: Path) -> None:
+    app, client = _client(tmp_path)
+    published: list[Any] = []
+    with client:
+        bus = app.state.bus
+        original = bus.publish
+
+        def recording(event: Any) -> None:
+            published.append(event)
+            original(event)
+
+        bus.publish = recording
+        sid = client.post("/v1/sessions", json={"title": "svc"}).json()["id"]
+        record = _open(app, sid, _free_port())
+        prefix = f"/v1/sessions/{sid}/mcp-apps/{record.app_instance_id}"
+        with client.websocket_connect(f"{prefix}/service/{record.data_ref}/ws") as socket_:
+            assert socket_.receive()["reason"] == "service_unreachable"
+        closed = [event for event in published if event.type == SERVICE_CLOSED_EVENT]
+        assert [event.payload["code"] for event in closed] == [1011]
+        assert closed[0].payload["reason"] == "service_unreachable"
+
+
 def test_a_server_clio_did_not_launch_gets_no_service(tmp_path: Path, upstream: _Upstream) -> None:
     app, client = _client(tmp_path, transport="http")
     with client:

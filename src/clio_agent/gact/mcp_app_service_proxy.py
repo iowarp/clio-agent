@@ -350,6 +350,8 @@ def register_mcp_app_service_routes(
             record_service_reason(
                 "service_unreachable", app_instance_id=app_id, error=type(exc).__name__
             )
+            # A view joining again learns its service did not answer yet, and retries.
+            publish_service_closed(app, record, 1011, "service_unreachable")
             await websocket.accept()
             await websocket.close(code=1011, reason="service_unreachable")
             return

@@ -242,8 +242,14 @@ async def watch_resource(
                 async for event in subscription:
                     if isinstance(event, ResourceUpdated):
                         resource_updated(namespace, uri, via="listen")
-        except ListenNotSupportedError:
-            trace.event("TOOLS", "mcp_listen_resource_push namespace=%s uri=%s", namespace, uri)
+        except ListenNotSupportedError as exc:
+            trace.event(
+                "TOOLS",
+                "mcp_listen_resource_push namespace=%s uri=%s protocol=%s",
+                namespace,
+                uri,
+                exc,
+            )
             return
         except (BrokenResourceError, ClosedResourceError) as exc:
             trace.event(
@@ -256,7 +262,13 @@ async def watch_resource(
             return
         except MCPError as exc:
             if exc.code == METHOD_NOT_FOUND:
-                trace.event("TOOLS", "mcp_listen_resource_push namespace=%s uri=%s", namespace, uri)
+                trace.event(
+                    "TOOLS",
+                    "mcp_listen_resource_push namespace=%s uri=%s refused=%s",
+                    namespace,
+                    uri,
+                    exc,
+                )
                 return
             if exc.code == CONNECTION_CLOSED:
                 if not server_exited(client):
