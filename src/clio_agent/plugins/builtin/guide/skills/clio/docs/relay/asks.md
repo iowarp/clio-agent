@@ -87,8 +87,9 @@ job it was asked for and its cost. If the job changed after the question was ask
 | TACC | Your TACC user name, password and token code | [Tapis](docs/relay/tapis.md) endpoints at TACC |
 
 In CLIO, an endpoint that needs a sign-in shows **Sign-in needed** on the
-[Compute page](docs/compute.md). Choose **Connect** from its row's menu to open the
-sign-in page.
+[Compute page](docs/compute.md). Choose **Connect** from its row's menu: SSH and
+Worker endpoints sign in directly inside the Compute dialog, while web logins
+(Globus, GitHub, Tapis) open a sign-in page.
 
 From a terminal:
 
@@ -123,5 +124,6 @@ sign-in; a grant file stays the host's.
 
 > **Note: SSH prompts**
 >
-> For an SSH login that asks for a password or a code, relay shows the prompt on its
-> page. This needs OpenSSH 8.4 or later on your computer.
+> For an SSH login that asks for a password, passphrase or one-time code, CLIO shows
+> the prompt directly inside the Compute sign-in dialog (outside CLIO, relay shows it
+> on its ask page). This needs OpenSSH 8.4 or later on your computer.
