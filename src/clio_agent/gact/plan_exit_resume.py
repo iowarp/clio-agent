@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -10,28 +9,49 @@ _CONSTRAINT_LIFT_HEADER = "[STATE TRANSITION OVERRIDE]"
 
 
 def approved_plan_resume_text(
-    decision: str, plan_file: str, approved_plan: Mapping[str, Any]
+    decision: str, plan_file: str, approved_plan: Mapping[str, Any], feedback: str = ""
 ) -> str:
-    """Compose the constraint-lifting context for an approved plan exit."""
+    """Compose the context that makes an approved plan the task the model now carries out.
+
+    The approval replaces the original request: a request that asked only for a plan is
+    answered by doing the plan, through to completion and validation. Consent for later steps
+    reaches the person through CLIO's own asks (or, under ``ask``, a prompt for each action),
+    never through a prose "shall I proceed?".
+    """
 
     base = (
-        f"{_CONSTRAINT_LIFT_HEADER} Your plan at {plan_file} has been APPROVED. The previous "
-        "read-only / plan-mode constraints are now LIFTED — you are authorized to modify files to "
-        "implement the approved plan."
+        f"{_CONSTRAINT_LIFT_HEADER} The person approved your plan at {plan_file}. Plan mode is "
+        "over, and the approved plan is now the task, even where the original request asked only "
+        "for a plan. Carry it out yourself through to completion and validation, without stopping "
+        "to ask whether to proceed."
     )
-    instruction = (
-        " Begin implementing it; you will be prompted to approve each action."
-        if decision == "interactive"
-        else " Begin implementing the approved plan now."
+    consent = (
+        " Each action will be put to the person for approval as you take it."
+        if decision in ("ask", "interactive")
+        else " Steps that need the person's consent reach them through CLIO's own asks as you "
+        "take them."
     )
+    stop = (
+        " Track the plan's work stages with write_todos as you carry them out. When a stage's "
+        "result changes what the plan assumed (a pilot reading, a failing check), follow the "
+        "rule the plan states for it; where the plan has none and the choice is the person's, "
+        "ask it with ask_user."
+    )
+    note = f"\n\nThe person added this with their approval: {feedback}" if feedback.strip() else ""
     content = str(approved_plan.get("content") or "")
+    status = str(approved_plan.get("content_status") or "")
+    partial = (
+        ""
+        if status == "complete"
+        else f"\n\nThe copy below is not the whole approved plan; read {plan_file} for all of it."
+    )
     safe_content = content.replace("</approved-plan>", "[closing tag removed]")
-    context_metadata = {key: value for key, value in approved_plan.items() if key != "content"}
     return (
         base
-        + instruction
-        + "\n\nApproved plan context: "
-        + json.dumps(context_metadata, ensure_ascii=False, sort_keys=True, default=str)
+        + consent
+        + stop
+        + note
+        + partial
         + "\n<approved-plan>\n"
         + safe_content
         + "</approved-plan>"

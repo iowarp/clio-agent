@@ -356,8 +356,10 @@ def test_declared_mcp_mutation_blocks_before_transport_until_ui_resolution(
             hooks = original_hooks()
             return replace(
                 hooks,
-                cancellation_checker=lambda: stopping.is_set()
-                or bool(hooks.cancellation_checker and hooks.cancellation_checker()),
+                cancellation_checker=lambda: (
+                    stopping.is_set()
+                    or bool(hooks.cancellation_checker and hooks.cancellation_checker())
+                ),
             )
 
         monkeypatch.setattr(execution, "current_tool_runtime", cancellable_hooks)
@@ -679,7 +681,8 @@ def test_allow_session_resolution_adds_policy_and_audits_future_calls(
                 "tool_name_pattern": "shell.exec",
                 "action": "allow",
                 "created_from_permission_id": pending["id"],
-                "path_pattern": "/tmp/old",
+                # A lasting allow covers the file's folder and below (62f460276).
+                "path_pattern": "/tmp/*",
                 "priority": 0,
             }
         ]

@@ -378,6 +378,10 @@ class _CteShapedStore:
     def exists(self, kind, name) -> bool:
         return (kind, name) in self._blobs
 
+    def sizes(self, kind: str, names: Sequence[str]) -> dict[str, int]:
+        """Stored sizes (0 when absent), as clio-core's batched size probe."""
+        return {name: len(self._blobs.get((kind, name), b"")) for name in names}
+
     def scan_names(self, kind: str, prefix: str = "") -> Iterator[str]:
         """List test-store record addresses."""
         for name, _body in self.scan(kind, prefix):

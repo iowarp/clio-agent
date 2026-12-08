@@ -113,17 +113,48 @@ def test_plan_exit_rejects_bad_recommended_mode(tmp_path: Path) -> None:
         _call_plan_exit(app, sess.id, summary="ok", recommendedMode="whatever")
 
 
+def test_plan_exit_waits_for_an_unanswered_ask_user(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ask_user returns at once, so a plan handed back before the answer would lack it.
+    SABOTAGE: drop the open-question check and the first plan_exit is accepted."""
+    app = _make_app(tmp_path)
+    monkeypatch.setattr("clio_agent.gact.plan_mode.observer_call_id", lambda: "call_plan_exit")
+    with TestClient(app) as client:
+        sess = _plan_session(app, tmp_path)
+        record_assignment_fixture(app, sess.id)
+        assignment = app.state.task_history.latest_assignment(sess.id)
+        assert assignment is not None
+        question = app.state.questions.create(
+            assignment.owner.model_copy(update={"parent_handle": assignment.handle}),
+            QuestionDefinition(prompt="Which venue?"),
+            invocation_id="ask-venue",
+        )
+        with pytest.raises(PlanExitError, match="has not answered") as exc:
+            _call_plan_exit(app, sess.id, summary="ship it")
+        assert question.handle in str(exc.value)
+        assert not app.state.sessions.get(sess.id).metadata.get("pending_plan_exit")
+        reply = client.post(
+            f"/v1/sessions/{sess.id}/questions/{question.handle}/answer",
+            json={"answer": "the hall"},
+        )
+        assert reply.status_code == 200, reply.text
+        assert "handed back for approval" in _call_plan_exit(app, sess.id, summary="ship it")
+
+
 def test_plan_exit_success_records_pending_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app = _make_app(tmp_path)
     sess = _plan_session(app, tmp_path)
     monkeypatch.setattr("clio_agent.gact.plan_mode.observer_call_id", lambda: "call_plan_exit")
-    out = _call_plan_exit(app, sess.id, summary="ship it", recommendedMode="auto", riskNotes="none")
-    assert "handed back to the user" in out
+    out = _call_plan_exit(
+        app, sess.id, summary="ship it", recommendedMode="auto-edits", riskNotes="none"
+    )
+    assert "handed back for approval" in out
     pending = app.state.sessions.get(sess.id).metadata.get("pending_plan_exit")
     assert pending["summary"] == "ship it"
-    assert pending["recommended_mode"] == "auto"
+    assert pending["recommended_mode"] == "auto-edits"
     assert pending["invocation_id"] == "call_plan_exit"
     assert pending["surfaced"] is False
 
@@ -186,7 +217,7 @@ def surface_approval(
     # Context-frame finalization is independent of approval arbitration.
     monkeypatch.setattr("clio_agent.gact.enrichment._finalize_context_frame", lambda *a, **k: None)
     with active_turn_fixture(app, sid):
-        _call_plan_exit(app, sid, summary="ship it", recommendedMode="auto")
+        _call_plan_exit(app, sid, summary="ship it", recommendedMode="auto-edits")
         assert maybe_pause_for_plan_exit(state)
     history = app.state.task_history
     handles = history.session_handles(sid) & history.task_handles(kind="Question")
@@ -223,13 +254,27 @@ def answer(world: ApprovalWorld, selected: list[str], text: str = "") -> dict[st
 @pytest.mark.parametrize(
     "selection,mode,approval_mode,expected_text,expects_resume",
     [
-        (["auto"], "edit", "auto-edits", "Begin implementing the approved plan now.", True),
-        (["interactive"], "edit", "ask", "prompted to approve each action", True),
+        (["ask"], "edit", "ask", "put to the person for approval as you take it", True),
+        (["auto-edits"], "edit", "auto-edits", "through CLIO's own asks as you take them.", True),
+        (["ai-review"], "edit", "ai-review", "through CLIO's own asks as you take them.", True),
+        (["bypass"], "edit", "bypass", "through CLIO's own asks as you take them.", True),
+        (["auto"], "edit", "auto-edits", "through CLIO's own asks as you take them.", True),
+        (["interactive"], "edit", "ask", "put to the person for approval as you take it", True),
         (["exit_only"], "edit", "ask", "", False),
         (["reject"], "plan", "ask", "add a rollback section", True),
         ([], "plan", "ask", "REJECTED", True),
     ],
-    ids=["auto", "interactive", "exit-only", "reject", "empty-safe-reject"],
+    ids=[
+        "ask",
+        "auto-edits",
+        "ai-review",
+        "bypass",
+        "legacy-auto",
+        "legacy-interactive",
+        "exit-only",
+        "reject",
+        "empty-safe-reject",
+    ],
 )
 def test_approval_decision_commits_posture_and_exact_resume_input(
     approval_world: ApprovalWorld,
@@ -278,6 +323,18 @@ def test_approval_decision_commits_posture_and_exact_resume_input(
     assert world.resume_items() == items
     history = world.app.state.task_history
     assert len(history.task_handles(kind="Question", session_id=world.sid)) == 1
+
+
+def test_a_note_typed_with_the_approval_reaches_the_agent(approval_world: ApprovalWorld) -> None:
+    """The approval card takes a note; the resume carries it, and no raw metadata JSON.
+    SABOTAGE: drop ``feedback`` from the approved resume and the note is lost."""
+    world = approval_world
+    answer(world, ["ask"], "keep the old venue as a backup")
+    (item,) = world.resume_items()
+    text = world.app.state.task_history.read_content(item.content)["text"]
+    assert "The person added this with their approval: keep the old venue as a backup" in text
+    assert "Approved plan context" not in text and "artifact_ref" not in text
+    assert "not the whole approved plan" not in text
 
 
 def test_approval_reuses_the_reviewed_immutable_plan_artifact(
@@ -376,11 +433,11 @@ def test_context_modifier_forms_share_one_canonical_answer(
 ) -> None:
     """Old selected-option and explicit-metadata forms have one retained outcome."""
     world = approval_world
-    first = answer(world, ["auto", "clear_context"])
+    first = answer(world, ["auto-edits", "clear_context"])
     current = world.app.state.task_history.task_snapshot(world.question.handle)
     assert current is not None and current.result is not None
     stored = world.app.state.task_history.read_content(current.result)
-    assert stored["selected_options"] == ["auto"]
+    assert stored["selected_options"] == ["auto-edits"]
     assert stored["metadata"]["clear_context"] is True
     response = world.client.post(
         f"/v1/sessions/{world.sid}/questions/{world.question.handle}/answer",
@@ -442,3 +499,88 @@ def test_plan_posture_is_updated_before_approved_work_enters_mailbox(
     monkeypatch.setattr(history, "record_mail", record)
     answer(world, ["auto"])
     assert seen and all(posture == ("edit", "auto-edits") for posture in seen)
+
+
+# --------------------------------------------------------------------------- #
+# One approve option per approval mode (user-directed)
+# --------------------------------------------------------------------------- #
+
+
+def test_the_card_offers_one_approve_option_per_approval_mode(
+    approval_world: ApprovalWorld,
+) -> None:
+    """Values are the approval modes, labels are the approval control's, ask is preselected."""
+    definition = approval_world.app.state.task_history.read_content(approval_world.question.details)
+    options = [(option["value"], option["label"]) for option in definition["options"]]
+    assert options == [
+        ("ask", "Approve — Ask first"),
+        ("auto-edits", "Approve — Workspace edits"),
+        ("ai-review", "Approve — AI review"),
+        ("spotter-ai", "Approve — SPOTTER review"),
+        ("bypass", "Approve — Bypass checks"),
+        ("exit_only", "Approve — exit only"),
+        ("reject", "Request changes — keep planning"),
+        ("clear_context", "Also clear context (modifier)"),
+    ]
+    assert definition["metadata"]["default_option"] == "ask"
+    # The agent recommended auto-edits; the card marks it without preselecting it.
+    assert [o["value"] for o in definition["options"] if o.get("recommended")] == ["auto-edits"]
+
+
+@pytest.mark.parametrize("mode", ["ask", "auto-edits", "ai-review", "spotter-ai", "bypass"])
+def test_the_preselected_option_is_the_mode_the_session_had_before_planning(mode: str) -> None:
+    from clio_agent.gact.plan_mode import plan_exit_default_option
+
+    assert plan_exit_default_option(SimpleNamespace(approval_mode=mode)) == mode
+    assert plan_exit_default_option(SimpleNamespace(approval_mode="")) == "ask"
+
+
+def test_exit_only_keeps_the_sessions_approval_mode(approval_world: ApprovalWorld) -> None:
+    world = approval_world
+    world.app.state.sessions.update(world.sid, approval_mode="bypass")
+    answer(world, ["exit_only"])
+    session = world.app.state.sessions.get(world.sid)
+    assert session.mode == "edit" and session.approval_mode == "bypass"
+
+
+def test_approving_into_spotter_review_arms_its_watcher_or_falls_back_to_ask(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import HTTPException
+
+    from clio_agent.gact import plan_exit_resolution, spotter_watcher
+
+    class _Inline:
+        def __init__(self, *, target: Any, **_: Any) -> None:
+            self.target = target
+
+        def start(self) -> None:
+            self.target()
+
+    updates: list[dict[str, Any]] = []
+    session = SimpleNamespace(id="s", approval_mode="spotter-ai")
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            sessions=SimpleNamespace(
+                get=lambda sid: session, update=lambda sid, **kw: updates.append(kw)
+            ),
+            bus=SimpleNamespace(publish=lambda event: None),
+        )
+    )
+    calls: list[str] = []
+
+    def refused(app: Any, session: Any, *, prior_approval_mode: str = "") -> None:
+        calls.append(prior_approval_mode)
+        raise HTTPException(status_code=422, detail="watcher_unavailable")
+
+    monkeypatch.setattr(plan_exit_resolution.threading, "Thread", _Inline)
+    monkeypatch.setattr(spotter_watcher, "sync_watcher_for_mode", refused)
+    plan_exit_resolution._sync_spotter_watcher(app, "s", "ask")
+    assert calls == ["ask"] and updates == [{"approval_mode": "ask"}]
+
+    calls.clear()
+    updates.clear()
+    plan_exit_resolution._sync_spotter_watcher(app, "s", "spotter-ai")
+    session.approval_mode = "bypass"
+    plan_exit_resolution._sync_spotter_watcher(app, "s", "auto-edits")
+    assert calls == [] and updates == []

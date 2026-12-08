@@ -268,6 +268,8 @@ def test_late_recorded_at_matches_a_fresh_fold(tmp_path: Path) -> None:
     )
     _assert_matches_fresh(app, sid, step="two real batches")
 
+    from clio_agent.gact.session_store import _append_session_message
+
     middle_stamp = app.state.messages[sid][0].parts[0].metadata["recorded_at"]
     middle_part = Part(
         id="a2ui_injected_middle",
@@ -277,7 +279,9 @@ def test_late_recorded_at_matches_a_fresh_fold(tmp_path: Path) -> None:
         a2ui_messages=[_update_message("s1", "middle")],
         metadata={"recorded_at": middle_stamp},
     )
-    app.state.messages[sid].append(
+    _append_session_message(
+        app,
+        sid,
         Message(
             id="msg_injected_middle",
             session_id=sid,
@@ -285,7 +289,7 @@ def test_late_recorded_at_matches_a_fresh_fold(tmp_path: Path) -> None:
             created_at=middle_stamp,
             updated_at=middle_stamp,
             parts=[middle_part],
-        )
+        ),
     )
     _assert_matches_fresh(app, sid, step="late-arriving causally-earlier part")
 
@@ -407,4 +411,6 @@ def test_resident_eviction_matches_a_fresh_fold(tmp_path: Path) -> None:
         a2ui_module.project_a2ui_parts = real
         a2ui_store_module.project_a2ui_parts = real
 
-    assert sid in resident._resident, "the read above must have rehydrated the ledger"
+    # The reads above are served from the persisted per-session surface index
+    # (a2ui_surface_index), so reading surfaces does not force the ledger resident again.
+    assert sid not in resident._resident, "a surface read must not rehydrate the ledger"

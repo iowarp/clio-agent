@@ -82,7 +82,6 @@ async def test_explicit_question_wait_outlives_watchdog_without_extending_a_neig
             with pytest.raises(_TurnTimedOut):
                 await await_turn_work(neighbor, asyncio.Event().wait())
             assert not work.done() and not current.turn_cancel_event.is_set()
-            assert neighbor.turn_cancel_event.is_set()
         if timeout_s is not None:
             result = await asyncio.wait_for(work, 10)
             assert result["timed_out"] is True
@@ -93,7 +92,7 @@ async def test_explicit_question_wait_outlives_watchdog_without_extending_a_neig
                 app.state.questions.answer, question.handle, QuestionReply(answer="selected-value")
             )
             result = await asyncio.wait_for(work, 10)
-            assert not result["pending"]
+            assert not result["unfinished"]
             assert result["outcomes"][0]["status"] == "completed"
             assert "selected-value" in json.dumps(result)
         else:

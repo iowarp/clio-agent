@@ -25,10 +25,17 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any
 
+from clio_agent.providers.stream_stall import (
+    STALL_FIRST_WAIT_S,
+    STALL_GROWTH,
+    STALL_MAX_WAIT_S,
+    StreamSilence,
+    stall_first_wait_s,
+    stall_waits,
+)
 from clio_agent.runtime.progress import NoProgressError, await_while_working, tree_work
 
 logger = logging.getLogger(__name__)
@@ -37,49 +44,8 @@ logger = logging.getLogger(__name__)
 CONNECT_FIRST_WAIT_S = 60.0
 #: After the first wait, each stretch of this length must show CLI work.
 CONNECT_STRETCH_S = 30.0
-#: The first silence that counts as a stall (``limits.lm_stall_wait_s``).
-STALL_FIRST_WAIT_S = 30.0
-#: Each later wait is this much longer than the one before it.
-STALL_GROWTH = 2.0
-#: The longest single wait. Retries never stop; this keeps a visible notice coming
-#: well inside the turn's no-progress window (``limits.turn_timeout_s``, 900 s).
-STALL_MAX_WAIT_S = 300.0
 #: How often a waiting stream checks whether the person stopped the call.
 STOP_POLL_S = 0.25
-
-
-def stall_first_wait_s() -> float:
-    """``limits.lm_stall_wait_s`` / ``CLIO_LM_STALL_WAIT_S``: silence before the first retry."""
-    from clio_agent import conf  # noqa: PLC0415
-
-    try:
-        value = conf.resolve(
-            "limits.lm_stall_wait_s",
-            env="CLIO_LM_STALL_WAIT_S",
-            default=STALL_FIRST_WAIT_S,
-            cast=conf.as_float,
-        )
-    except (ValueError, TypeError):
-        return STALL_FIRST_WAIT_S
-    return value if value > 0 else STALL_FIRST_WAIT_S
-
-
-def stall_waits(first_s: float) -> Iterator[float]:
-    """The growing waits of one call's stall ladder: ``first``, x2, x2 ... capped, endless."""
-    wait = first_s
-    cap = max(first_s, STALL_MAX_WAIT_S)
-    while True:
-        yield wait
-        wait = min(wait * STALL_GROWTH, cap)
-
-
-@dataclass(frozen=True)
-class StreamSilence:
-    """Relayed in place of a message: the stream has been silent for ``silent_s`` and the
-    relay keeps waiting ``next_wait_s`` longer. Never part of the reply."""
-
-    silent_s: float
-    next_wait_s: float
 
 
 class ClaudeCodeConnectTimeout(TimeoutError):

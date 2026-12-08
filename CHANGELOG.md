@@ -6,8 +6,23 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+## [0.9.7.2] - 2026-12-08
+
+Ships iowarp/gact-tui v0.15.0, CLIO Marketplace 0.10.0 (with clio-relay 2.0.0)
+and clio-schemas 0.9.0. The agent can now run work on HPC sites through
+clio-relay, reach many more tools and data sources through connectors, look at
+the views it produces, and be driven from Python. Its generality is not yet
+proven: one recorded end-to-end case is complete (a wing designed in CAD, then its
+airflow simulated on the Ares cluster), and a second in another field (copper and
+CO2, relaxed with Quantum ESPRESSO on Ares) is still running. Treat datasets,
+codes and sites beyond these as untested.
+
 ### Added
 
+- A plugin's page and tabs can name their title in other languages: an optional
+  `titles` map of language tags (`{"es": "Cómputo", "pt-BR": "..."}`) beside `title`.
+  CLIO lists each page and tab in the language of the request's `X-Clio-Locale`
+  (`pt-BR` falls back to `pt`), and uses `title` for any other language.
 - Run CLIO agents and flows from Python: `pip install clio-agent` ships the `clio`
   module (`ClioClient`, `AsyncClioClient`, `ClioOptions`, `RunResult`). Opening a
   client attaches to the CLIO server at `options.url` or starts one on this machine
@@ -36,6 +51,32 @@ TUI/HTTP surface aren't tracked here.
 
 ### Changed
 
+- A conversation's connector values are kept for its whole tree: a parent and all
+  its subagents read and write the same values, so they launch each connector the
+  same way and share one server of it, and through it one desktop app (one KiCad
+  server, one pcbnew). A value set in one session also moves the tree's other
+  running turns to the new server. Before, a parent's values (such as
+  `kicad.kicad_cli`) did not reach its subagents, so each launched its own server and
+  stopped the other's back and forth. Nothing limits spawns: the shared server starts
+  on first use and is reaped once the tree's last turn ends.
+- `connected_data_write` follows the session's approval mode, as an MCP tool does:
+  plan mode refuses it, `ask` and `auto-edits` ask, `bypass` runs it. A
+  `write_through` save changes the original (a GitHub save is a commit), and it had
+  run unasked in every mode, plan mode included.
+- A path argument an MCP server declares as a `local` file (`ai.iowarp.clio/paths`)
+  meets folder access as `fs_read_file`'s does: outside the workspace and approved
+  folders, the call asks for the folder first, read-only tools included. URLs and
+  `remote` paths are unchanged.
+- Every door that accepts an A2UI message (the producer tools, `POST` to a surface,
+  replay) now bounds its nesting before the catalog's JSON Schema runs, and runs the
+  chart guard (`check_chart_spec`) on each `clio.chart.v1` spec. Deep nesting had
+  raised an untyped `RecursionError`, and a spec the guard refuses reached the
+  schema's slow recursive rules. A theme's `iconUrl` is checked like every other URL
+  slot.
+- Installing a marketplace refuses one that contains a link to a folder, or to a file
+  outside the marketplace (`marketplace_invalid`). The snapshot copied each link's
+  target, so a marketplace could copy a file of this computer into itself. A link to
+  a file inside the marketplace still installs.
 - `metadata` on session create and update refuses server-owned keys (`agent_flow`,
   `unattended`, `run_limits`, ...) with `metadata_reserved`.
 - A flow refuses options it does not declare (`flow_options_invalid`).
@@ -43,21 +84,142 @@ TUI/HTTP surface aren't tracked here.
   get the not-available reply, and new `--agent`, `--model` and `--workspace` flags
   apply. Its JSON drops `selected_expert`.
 - `serve.ensure_server` starts `clio-agent serve`, not `clio-agent-gact`.
+- The browser's actions (`browser_open`, `browser_navigate`, `browser_act`,
+  `browser_close`, `browser_evaluate`) follow the session's approval mode, as an MCP
+  tool does: plan mode refuses them, `ask` asks, `bypass` runs them. Called from a
+  `run_code` script they had run unasked in every mode. Its reads are unchanged.
+- Pin `clio-kit==2.14.0` from PyPI (main 968b602d), in the lock and in the launcher
+  that `install.sh` and `install.ps1` provision, which had stayed on 2.12.7. 2.14.0
+  adds `mcp-server --prepare` and self-heals half-built server environments, and
+  drops Clio Coder support (iowarp/clio-kit#449). It carries 2.13.1's paraview
+  3.3.0, which joins a
+  running pvserver, keeps its last picture when its server stops and says
+  "stopped" plainly, with 2.13.0's ocean, weather, grids and copernicus servers.
+  It carries the 2.12.x fixes: every MCP server picks up opentelemetry-api 1.45.2
+  (CVE-2026-126360); the adios and paraview servers install ADIOS2 from wheels on
+  macOS; the hdf5 server keeps its metrics under its granted cache directory
+  instead of creating `~/.hdf5_mcp`; every Python server runs on Python 3.12; and
+  the ADIOS server no longer builds ADIOS2 from source on Windows (no Windows
+  wheels exist), so its ADIOS2 tools report `Adios2Unavailable` there and the
+  first ADIOS prepare on a new Windows install takes seconds, not minutes.
+- Pin clio-schemas 0.9.0 from PyPI (tag v0.9.0, iowarp/clio-schemas#64). A surface's
+  `approval.respond` now goes to the agent, never the permission lane, so a surface
+  control can no longer answer a pending tool-call permission. A2UI messages that
+  use the `regex` function or `TextField.validationRegexp`, an `href` in a chart
+  spec, a nested GeoJSON `GeometryCollection`, or a `theme` key other than
+  `primaryColor` are refused with a typed validation error. The chart guard runs
+  on every door (#2398) in place of the schema's recursive chart rules. New
+  components: `clio.choice-table.v1`, `clio.dialog.v1` and `clio.picker.v1`.
+- Desktop and Web include gact-tui v0.15.0 (tag on main 47c1e64, iowarp/gact-tui#1384).
+- The default marketplace is CLIO Marketplace v0.10.0 (tag on main f651889,
+  iowarp/clio-agent-marketplace#159): the `clio-relay` plugin (1.6.284, on
+  clio-relay 2.0.0) and Compute page,
+  `spack`, `cad` and `teardown`; the `ssh` plugin is retired.
 
 ### Removed
 
+- The `ssh_execute` built-in. Remote work goes through the `clio-relay` plugin.
 - `routing_mode` in the Python client, and the `"main"` default of a session
   request's `agent.id`.
 
-- Pin `clio-kit==2.12.7`. Every MCP server picks up opentelemetry-api 1.45.2
-  (CVE-2026-126360). The adios and paraview servers install ADIOS2 from wheels
-  on macOS, the hdf5 server keeps its metrics under its granted cache directory
-  instead of creating `~/.hdf5_mcp`, and every Python server runs on Python
-  3.12. `install.sh` keeps its own pin.
-- Pin `clio-kit==2.12.5`. The ADIOS server no longer builds ADIOS2 from source on
-  Windows (no Windows wheels exist); its ADIOS2 tools report `Adios2Unavailable`
-  there instead. This cuts the first ADIOS prepare on a new Windows install from
-  minutes to seconds. `install.sh` keeps its own pin.
+### Fixed
+
+- `GET /v1/spotter/availability` no longer fails with a 500 on Windows. Each check
+  rewrote the provenance handoff file, and concurrent rewrites (or a rewrite while
+  a reader had the file open) hit `PermissionError` (WinError 5). Writers now take
+  turns, an unchanged file is not rewritten, and the replace retries a transient
+  Windows sharing violation.
+- When a person types or picks a computer in a plugin dialog and clicks Test, that
+  click approves the connections the plugin resolves for it (the host and any
+  ProxyJump hops) for 120 s, recorded as `permission.resolved` with reason
+  `person_picked`. A resolver that fails or takes over 10 s approves nothing, and
+  other destinations still ask. The clio-relay side lands with clio-relay 2.0.1;
+  with 2.0.0 Test still asks, as before.
+- `prepare_document` now accepts files CLIO's own tools saved for the workspace, such
+  as a PDF that `web_fetch` downloaded into the workspace's `tool-output/` state. It
+  used to refuse them as "not inside the active workspace", so the agent had to copy
+  them into the project first. Other workspace state stays refused.
+- The KiCad connector (kicad-mcp-pro cdc8b592) reports a failed tool call as an
+  error (`isError`) carrying KiCad's own text, exit code and output. It used to return
+  many failures as ordinary text and decide which were errors, and their codes and
+  hints, from keywords in the wording; a DRC failure could say "Install KiCad". Codes
+  and hints now come from the raised error's type, every kicad-cli attempt's output is
+  kept, and an unknown argument is refused with the accepted ones named. IPC failures
+  are no longer classified from their message, and error messages no longer state a
+  "likely" cause the check never found. `kicad_fp_get_info`, which called a kicad-cli
+  verb KiCad 10 does not have, is removed. A library that is not found names the
+  tables searched, and the 3D extra installs on a Python its dependencies support.
+- When one part of a task fails, the agent keeps finishing the parts that do not
+  depend on it, then reports what is done, what failed and why. It used to stop
+  with the rest unfinished.
+- `set_connector_value` no longer cuts off the connector's running calls. Its new
+  server replaces the old one, which used to stop under a call still in flight (the
+  call ended as `mcp_server_stopped_under_call`). New calls now go to the new server
+  at once, and the old server answers the calls it is running and stops after the
+  last one ends.
+- An output path a tool call names is passed to the server as the agent wrote it.
+  CLIO used to rewrite a relative path, and fill in an omitted one, against the
+  workspace or a workflow node's folder. A relative path now lands where the server
+  itself resolves it, in its working directory.
+- On Windows, a shell command whose program the sandbox cannot start at all
+  (`ERROR_CANT_ACCESS_FILE`, 1920, which is what a packaged app such as winget
+  gives inside the fence) now has a `launch_blocked` boundary. It tells the agent to
+  run the command again outside the sandbox with the person's allow. Before, the
+  failure had no diagnosis, so the agent asked for folders or turned to a manual
+  installer instead.
+- An offer the turn does not wait for now tells the agent what the plugin is for
+  (its description and the opening of the instructions its servers last sent), and
+  that while the offer waits it must not do that plugin's work some other way, by
+  shell, script or another tool. Before, "go on with what you can do without it"
+  let the agent probe a compute site over ssh while the offer of the plugin that
+  reaches it was still on screen. Other work goes on as before.
+- CLIO launches `clio-kit`, and every other launcher its own environment ships,
+  from that environment (or a scoped install's own `uv-tools`), never from PATH.
+  Before, a `clio-kit` the person had installed themselves (a global uv tool, an
+  older checkout) ran instead of CLIO's pinned one, with other servers and a much
+  slower first ParaView start. Spawns, provisioning, the listing cache, the doctor
+  and fleet paths share the one resolver on every OS.
+- The same holds for `uv` and `uvx`, which CLIO's environment installs from the
+  `uv` wheel as plain scripts rather than entry points. Before, a connector
+  declared as `uvx ...` (KiCad's, for one) and the server-runtime Python install
+  ran the person's own `uv`/`uvx` from PATH.
+- Connectors and plugins the person adds in answer to offers made together in one
+  step all reach that turn. Before, when the turn had taken no server's tools
+  whole, each join made its own tool refresher and only the last one's tools
+  reached the agent; the others joined the fleet but stayed out of its tool list.
+- A choice question from any MCP elicitation keeps what each option means and
+  which one is recommended. A titled option's `description` reaches the
+  question's option, and the recommended option is the field's `default`, or
+  the one a server's `io.iowarp.clio-relay/choice` `_meta` names. Options gain
+  `recommended`; form fields carry `enum_descriptions` and `recommended`.
+- An MCP elicitation with a choice field reaches the person again. The stored
+  question's options now keep `recommended`; before, every such elicitation
+  failed validation and its task sat in `input_required` with no card.
+- Enabling a connector no longer fails as unreachable when its server's calls
+  move to the proxy route while the check reads its tools: a live read whose
+  connection was retired under it reads once more before the check decides.
+- A structured MCP result without text now reads as what the call found, not a
+  key-path outline ("Site › address: null"). Records read by name and version,
+  envelope and integrity fields (`schema`, `op`, `sha256`, `_*`, cursors) and
+  empty values drop, and long lists are bounded. The exact value stays in
+  Technical details.
+- A session in a workspace without a root folder now mounts its MCP servers. The
+  default executor declares the user-scope `mcp.yaml` servers, so `always_load`
+  services attach there as they do in a rooted workspace, and the session's
+  plugin servers merge into it instead of failing as `mcp_server_not_declared`.
+- An MCP app whose text wraps past its declared height is no longer cut off. The
+  sandbox watches the view's content and, when it overflows the frame, sends the
+  host `clio/notifications/view-content-height` so the card grows to fit.
+- A missing temporary folder no longer crashes clio-core with a ZeroMQ "Bad file
+  descriptor". CLIO creates the daemon's IPC folder (`<TEMP>\clio_<user>` or
+  `CLIO_MEMFD_DIR`) before it starts. When the folder can't be created, ARC reports
+  `clio_core_ipc_dir_unavailable`, naming the folder and the OS error.
+- A live MCP configuration change (`PUT /v1/mcp/configuration`) can no longer leave a
+  workspace's tools waiting forever on the server it replaces. Stopping or resetting
+  that server waits at most 20 seconds (`mcp_namespace_retire_timed_out`), and a stop
+  routed to a retired executor's idle event loop returns at once. A tool call or step
+  that is still not started after 15 seconds traces where it waits
+  (`call_stage_stalled`, with the thread's stack).
 
 ## [0.9.7.1] - 2026-11-13
 

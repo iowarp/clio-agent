@@ -15,6 +15,7 @@ from clio_agent.gact.runtime.globals import _TurnTimedOut
 from clio_agent.gact.turn_watchdog import await_turn_work
 from clio_agent.runtime import commitment_activity
 from clio_agent.runtime.commitment_activity import commitment_wait_in_flight
+from tests.test_gact.test_turn_watchdog import TimeoutRunner
 
 
 class QuietBus:
@@ -53,10 +54,13 @@ async def test_storage_wait_is_scoped_and_ends_before_provider_silence(
         return "done", operation(), None
 
     monkeypatch.setattr(rpc_liveness, "_run_with_stall_watch", native_wait)
+    token = threading.Event()
     state = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(bus=QuietBus())),
+        app=SimpleNamespace(
+            state=SimpleNamespace(bus=QuietBus(), turn_runner=TimeoutRunner(token))
+        ),
         sid=owner if same_session else "unrelated-model",
-        turn_cancel_event=threading.Event(),
+        turn_cancel_event=token,
         turn_progress_timeout_s=0.1,
         _watchdog_poll_s=0.02,
     )

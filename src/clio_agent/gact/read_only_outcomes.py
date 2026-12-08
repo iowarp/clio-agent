@@ -2,7 +2,7 @@
 
 A read-only call (:mod:`clio_agent.gact.external_read_only`) is sent before anything is
 recorded. Its one record (admission and settled outcome) used to be awaited before the
-reply went back, so each call held its ``tools.per_server_concurrency`` slot until
+reply went back, so each call held its per-server slot (since removed) until
 about 13 clio-core round trips were confirmed on the single history writer. On a P7
 burst (2,000 ``get_record`` calls, 8 in flight) calls started 61 ms apart and took a
 median 0.48 s, for a server that answers in milliseconds (2026-11-03).

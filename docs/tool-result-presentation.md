@@ -149,6 +149,39 @@ returns a contiguous page, `next_cursor` (null at EOF), and total character coun
 The endpoint resolves only content owned by that session and call; it cannot read
 an arbitrary file path. Invalid cursors are errors.
 
+### The transcript list: bodies and media by reference
+
+One assistant message holds a whole turn, so a page of a few messages can hold
+thousands of tool calls. A paged GACT 0.3 list read
+(`GET /v1/sessions/{sid}/messages?limit=N`) is therefore bounded by size as well
+as by `limit`: whole messages join it newest first until their projected rows
+exceed `limits.transcript_page_chars` (`CLIO_TRANSCRIPT_PAGE_CHARS`, default
+1 MiB of characters). At least one message always joins, and `next_cursor` names
+where the older ones begin. A read without `limit` keeps its full-ledger meaning.
+Text and thinking parts stay inline.
+
+A tool row inlines an output and presentation of at most 1,024 characters. A
+larger one is named by reference instead:
+
+- `body: {message_id, revision}` says the row's output and/or presentation were
+  deferred. The row keeps its id, name, title, state, timing, the presentation's
+  action, subject, status, summary, diagnostic, subject block and link blocks,
+  and its input with strings past 512 characters cut (`input_truncated: true`).
+  `revision` changes when the row's state, timing or execution record changes.
+- `GET /v1/sessions/{sid}/tools?ids=a,b&message_id=M` returns
+  `{tools, missing}`: the whole rows of up to 100 calls, projected as the list
+  did before it deferred them and joined to their execution tasks. Only this
+  route reads a task's recorded result for the transcript.
+- A terminal task-joined row in the list shows the state its task recorded; a
+  failure only the result declares shows once the body is read.
+
+A `media` block names its bytes by `uri` and carries no base64 `text`. The
+producer stores the image once, in the result's content block, and the block's
+`content_index` names it. `GET /v1/sessions/{sid}/tools/{call_id}/media/{block_id}`
+serves those bytes with the block's media type (a stale `result_sha256` is a 409).
+The live stream uses the same `uri`, so a reloaded transcript matches what
+streamed. Nothing is cut from the record: every body and image stays reachable.
+
 Question and Plan approval boundaries persist the observed assistant turn before
 retiring its live ledger. A resumed answer starts a separate assistant turn;
 previous tool parts remain exactly once in the paused turn. No answer is
@@ -225,8 +258,8 @@ results, with unchanged model observations and consistent history, paging and ex
 views. A declared presenter with empty output is still an incomplete implementation.
 
 What the model reads is a separate lane from these presentations. A result too long for
-the room one result has in the model's context window (`tools.result_share`, capped by the
-room left; `tools/result_room.py`) reaches the model as its first characters after a note
+the room one result has in the model's context window (`tools.result_share`;
+`tools/result_room.py`) reaches the model as its first characters after a note
 marked `[clio: result_spilled]`: the result's length, how much is shown, and the saved file
 with the exact read that continues it (`tools/mcp_result_projection.py`, reminder
 `clio.reminder.result_spilled`). The note with the head is recorded as an injection

@@ -3,6 +3,8 @@
 from clio_agent import conf
 from clio_agent.tools import file_policy
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
+from tests._config_layer import delete_config, set_config
+from tests._read_rules import turn_off_read_anywhere
 
 
 def test_validate_read_allows_file_under_allowed_root(tmp_path):
@@ -77,7 +79,8 @@ def test_coerce_path_falls_back_to_process_cwd_with_a_typed_reason_when_unbound(
     assert any("reason=no_active_workspace_root" in fmt for _tag, fmt, *_rest in events), events
 
 
-def test_validate_read_rejects_outside_allowed_roots(tmp_path):
+def test_validate_read_rejects_outside_allowed_roots(tmp_path, monkeypatch):
+    turn_off_read_anywhere(monkeypatch, tmp_path)
     allowed = tmp_path / "allowed"
     allowed.mkdir()
     outside = tmp_path / "outside.h5"
@@ -153,11 +156,17 @@ def test_policy_from_mapping_reports_effective_settings(tmp_path):
     assert "write_mode" in result
 
 
-def test_policy_from_env_prefers_workspace_config(tmp_path, monkeypatch):
+def test_policy_from_env_prefers_config(tmp_path, monkeypatch):
     config_root = tmp_path / "from-config"
     env_root = tmp_path / "from-env"
+    workspace_root = tmp_path / "from-workspace"
     config_root.mkdir()
     env_root.mkdir()
+    workspace_root.mkdir()
+    # Roots and symlinks are user-only (conf.WORKSPACE_PROTECTED_KEYS); the size limit
+    # may still come from the workspace.
+    set_config("tools.file_policy.allowed_roots", [config_root.as_posix()])
+    set_config("tools.file_policy.allow_symlinks", True)
     config_dir = tmp_path / ".clio"
     config_dir.mkdir()
     (config_dir / "config.yaml").write_text(
@@ -166,9 +175,9 @@ def test_policy_from_env_prefers_workspace_config(tmp_path, monkeypatch):
                 "tools:",
                 "  file_policy:",
                 "    allowed_roots:",
-                f"      - {config_root.as_posix()}",
+                f"      - {workspace_root.as_posix()}",
                 "    max_file_size_bytes: 10GB",
-                "    allow_symlinks: true",
+                "    allow_symlinks: false",
                 "",
             ]
         ),
@@ -201,6 +210,28 @@ def test_default_allowed_roots_use_platform_tempdir(monkeypatch):
     assert Path(tempfile.gettempdir()) in roots
     for root in roots:
         assert root in (Path.cwd(), Path(tempfile.gettempdir()))
+
+
+def test_a_bound_workspace_replaces_the_server_cwd_in_the_default_roots(tmp_path, monkeypatch):
+    """The directory the server started in is not a place the session was given."""
+    from clio_agent.tools.execution import tool_workspace_context
+
+    workspace_root = tmp_path / "workspace"
+    launch_dir = tmp_path / "launching-worktree"
+    workspace_root.mkdir()
+    launch_dir.mkdir()
+    monkeypatch.chdir(launch_dir)
+    monkeypatch.delenv("CLIO_ALLOWED_ROOTS", raising=False)
+    # The suite's config file names tmp_path; the default roots apply only without it.
+    delete_config("tools.file_policy.allowed_roots")
+
+    with tool_workspace_context(str(workspace_root)):
+        roots = FileAccessPolicy.from_env().allowed_roots
+    unbound = FileAccessPolicy.from_env().allowed_roots
+
+    assert workspace_root.resolve() in roots
+    assert launch_dir.resolve() not in roots and launch_dir not in roots
+    assert launch_dir.resolve() in unbound or launch_dir in unbound
 
 
 def test_streaming_reads_have_no_size_limit_and_whole_file_loads_are_told_what_to_do(tmp_path):

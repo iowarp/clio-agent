@@ -152,7 +152,10 @@ def apply_turn_reasoning(
 ) -> "AgentDef":
     """Overlay this turn's reasoning effort onto a LOCAL copy of ``agent_def``.
 
-    The message's own level wins, then the effort a ``Prefers`` chose with the
+    A turn in plan mode runs at the plan-mode level (:mod:`clio_agent.gact.plan_reasoning`),
+    which replaces the message's normal level. A turn outside plan mode carries the
+    message's plan level for a mid-turn ``plan_enter``. Otherwise the message's own level wins,
+    then the effort a ``Prefers`` chose with the
     child's model (``model_choice.effort``). A spawned child without either inherits its
     parent turn's per-message level when it runs on the same provider+model
     (see the module docstring); otherwise the non-inheritance is recorded.
@@ -160,6 +163,26 @@ def apply_turn_reasoning(
     """
 
     level = message_reasoning_effort(user_msg)
+    from clio_agent.gact import plan_reasoning  # noqa: PLC0415
+
+    if plan_reasoning.in_plan_mode(session):
+        planned = plan_reasoning.turn_plan_level(app, user_msg, agent_def)
+        record = {"applied": bool(planned.level), "replaced_level": level}
+        if planned.level:
+            return _with_level(
+                agent_def,
+                planned.level,
+                **{
+                    TURN_REASONING_SOURCE_KEY: planned.source,
+                    plan_reasoning.TURN_REASONING_PLAN_KEY: record,
+                },
+            )
+        record["reason"] = planned.reason
+        metadata = {**agent_def.metadata, plan_reasoning.TURN_REASONING_PLAN_KEY: record}
+        agent_def = agent_def.model_copy(update={"metadata": metadata})
+    elif requested_plan := plan_reasoning.message_plan_effort(user_msg):
+        metadata = {**agent_def.metadata, plan_reasoning.TURN_PLAN_EFFORT_KEY: requested_plan}
+        agent_def = agent_def.model_copy(update={"metadata": metadata})
     if level:
         return _with_level(agent_def, level, **{TURN_REASONING_SOURCE_KEY: "per_message"})
     preferred = _preferred_effort(session)
@@ -274,6 +297,11 @@ def turn_reasoning_provenance(
     inheritance = agent_def.metadata.get(TURN_REASONING_INHERITANCE_KEY)
     if isinstance(inheritance, dict):
         record.update(inheritance)
+    from clio_agent.gact.plan_reasoning import TURN_REASONING_PLAN_KEY  # noqa: PLC0415
+
+    plan = agent_def.metadata.get(TURN_REASONING_PLAN_KEY)
+    if isinstance(plan, dict):
+        record["plan_mode"] = dict(plan)
     return record
 
 

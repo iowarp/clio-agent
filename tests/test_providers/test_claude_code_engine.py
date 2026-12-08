@@ -549,28 +549,41 @@ def test_redacted_thinking_is_recorded_typed_not_dropped(
     assert durable == [40]  # one durable trace event per call
 
 
-def test_a_cli_side_compaction_resets_the_conversation_typed(
+def test_a_cli_side_compaction_is_refused_typed_and_resets_the_conversation(
     pool: FakePool, audit: list[dict[str, Any]], loop_scope: None
 ) -> None:
     """The Claude Code CLI compacting its own session changes the model's real context
-    behind clio-core: the next call is a full send from clio-core, reason recorded."""
-    compacted = SystemMessage(subtype="compact_boundary", data={"trigger": "auto"})
+    behind clio-core: the call is refused as a context limit with the CLI's numbers (the
+    loop compacts clio's transcript), and the next call is a full send, reason recorded."""
+    from dspy.lm15 import ContextLengthError
+
+    compacted = SystemMessage(
+        subtype="compact_boundary",
+        data={
+            "type": "system",
+            "subtype": "compact_boundary",
+            "compact_metadata": {"trigger": "auto", "pre_tokens": 181_000},
+        },
+    )
     pool.turns = [
         [_text("a"), _result()],
         [compacted, _text("b"), _result()],
         [_text("c"), _result()],
     ]
     _run(_request(HEAD))
-    _run(_request(HEAD, *_step(0)))
+    with pytest.raises(ContextLengthError, match="pre_tokens=181000"):
+        _run(_request(HEAD, *_step(0)))
     _run(_request(HEAD, *_step(0), *_step(1)))
 
     assert _stateful(audit) == [
         ("full", "first_call"),
         ("delta", None),
-        ("full", "provider_compacted"),
+        ("full", "provider_truncated"),
     ]
     assert pool.sends[2]["session_id"] != pool.sends[1]["session_id"]
-    assert any(r["stage"] == "provider.compacted" for r in audit)
+    [dropped] = [r for r in audit if r["stage"] == "provider.history_dropped"]
+    assert dropped["trigger"] == "auto"
+    assert dropped["pre_tokens"] == 181_000
 
 
 def test_an_unhandled_sdk_message_is_audited_not_dropped(

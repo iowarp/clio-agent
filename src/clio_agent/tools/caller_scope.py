@@ -37,6 +37,15 @@ def tool_caller_context(session: str, root: str) -> Iterator[None]:
         _ACTIVE_CALLER.reset(token)
 
 
+def active_caller() -> tuple[str, str]:
+    """``(session, root)`` of the turn whose tool call is running, ``("", "")`` off-turn."""
+
+    caller = _ACTIVE_CALLER.get()
+    if not caller:
+        return "", ""
+    return caller["session"], caller["root"]
+
+
 def caller_meta() -> dict[str, Any] | None:
     """The ``_meta`` entry naming the caller, or ``None`` off-turn."""
 
@@ -48,4 +57,4 @@ def caller_meta() -> dict[str, Any] | None:
     return {CALLER_META_KEY: {**caller, "via": "code" if PARENT_CALL_ID.get() else "direct"}}
 
 
-__all__ = ["CALLER_META_KEY", "caller_meta", "tool_caller_context"]
+__all__ = ["CALLER_META_KEY", "active_caller", "caller_meta", "tool_caller_context"]

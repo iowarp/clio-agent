@@ -24,8 +24,9 @@ from fastmcp import Context, FastMCP
 from pydantic import Field
 
 from clio_agent import conf
+from clio_agent.arc.clio_core_indexer import environ_for_model
+from clio_agent.paths import workspace_state_dir
 from clio_agent.runtime import trace
-from clio_agent.runtime.sandbox_diagnosis import diagnose_confined
 from clio_agent.tools.builtin_annotations import (
     _BASH_ANNOTATIONS,
 )
@@ -34,6 +35,9 @@ from clio_agent.tools.builtin_annotations import (
 )
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
 from clio_agent.tools.servers import shell_confinement as confinement
+from clio_agent.tools.servers.shell_commands import (
+    POWERSHELL_PREAMBLE as POWERSHELL_PREAMBLE,
+)
 from clio_agent.tools.servers.shell_commands import (
     command_length_error,
     is_command_length_exception,
@@ -45,10 +49,10 @@ from clio_agent.tools.servers.shell_commands import (
 from clio_agent.tools.servers.shell_output import (
     ProgressReporter,
     StreamCapture,
-    compose_output_fields,
+    compose_shell_result,
     read_process_stream,
-    shell_result_room,
 )
+from clio_agent.tools.servers.shell_spawn_settle import _cancel_pending_spawn
 from clio_agent.tools.servers.shell_spill_store import (
     active_session_id,
     new_call_id,
@@ -223,6 +227,8 @@ def _resolve_cwd(cwd: str | None) -> Path:
     # out-of-root write is DENIED (EROFS/EACCES) and minted as a ``policy_violation``; on the
     # floor it succeeds and is recorded as a ``gap``. This check remains the advisory twin.
     policy = FileAccessPolicy.from_env()
+    # A command may start wherever the read rules let it read (a blocked path is refused
+    # typed, as by the file tools). Writes stay fenced to the permitted folders.
     policy._check_connected_storage(resolved, field="cwd")
     if not policy.allow_symlinks:
         from clio_agent.tools.file_policy import _has_symlink
@@ -235,8 +241,6 @@ def _resolve_cwd(cwd: str | None) -> Path:
                 path=str(raw),
                 next_action="Use a real directory path.",
             )
-    if not policy.allows_source_read(resolved):
-        policy._ensure_allowed(resolved, field="cwd")
     return resolved
 
 
@@ -270,7 +274,7 @@ def _shell_argv(command: str, *, prepared_environment: dict[str, str] | None = N
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                command,
+                POWERSHELL_PREAMBLE + command,
             ]
         return ["cmd.exe", "/d", "/s", "/c", command]
     shell = shutil.which("bash") or shutil.which("sh")
@@ -386,7 +390,9 @@ def build_shell_tool_description(facts: ShellEnvFacts, limits: ShellLimits | Non
         invocation = (
             "Windows drive paths in commands are translated to /mnt/<drive>/ for bash. "
             if is_bash
-            else "The tool invokes PowerShell with -NoLogo -NoProfile -NonInteractive -Command. "
+            else "The tool invokes PowerShell with -NoLogo -NoProfile -NonInteractive -Command, "
+            "with UTF-8 console I/O and UTF-8 the default for Get-Content, Select-String "
+            "and Import-Csv. "
             if "PowerShell" in facts.shell_label
             else "The tool invokes cmd.exe with /d /s /c. "
         )
@@ -463,7 +469,7 @@ async def bash(
     access_paths: Annotated[
         list[str] | None,
         Field(
-            description="Files or folders outside the permitted folders this command reads or writes (for a move, both source and destination); CLIO asks the person to approve them before it runs. Approved downloaded sources need none for reads."
+            description="Files or folders outside the permitted folders this command writes, moves or deletes (for a move, both source and destination); CLIO asks the person to approve them before it runs. With reading anywhere turned off, also name the files or folders it reads there. Stored sign-in tokens and API keys are never readable."
         ),
     ] = None,
     access_reason: Annotated[
@@ -472,7 +478,7 @@ async def bash(
     outside_sandbox: Annotated[
         bool,
         Field(
-            description="Run this one command outside CLIO's sandbox. Use it only when the sandbox, not the account, blocked the command (a boundary of kind privilege_denied, or a system install the sandbox cannot run even with folders allowed), and give access_reason. CLIO shows the person the exact command and runs it only if they allow; it never takes a password."
+            description="Run this one command outside CLIO's sandbox. Use it only when the sandbox, not the account, blocked the command (a boundary of kind privilege_denied or launch_blocked, or a system install the sandbox cannot run even with folders allowed), and give access_reason. CLIO shows the person the exact command and runs it only if they allow; it never takes a password."
         ),
     ] = False,
 ) -> dict[str, Any]:
@@ -574,7 +580,8 @@ async def execute_shell(
         safe_cwd = _resolve_cwd(cwd)
         from clio_agent.runtime.execution_environment import shell_environment
 
-        prepared = shell_environment(_spill_root(safe_cwd))
+        # Off the app loop, which every other call's timers and exit callbacks share.
+        prepared = await asyncio.to_thread(shell_environment, _spill_root(safe_cwd))
         argv = _shell_argv(command, prepared_environment=prepared)
     except FilePolicyError as exc:
         _log_shell_phase(call_id, "environment", phase_started, outcome="denied")
@@ -589,7 +596,12 @@ async def execute_shell(
     if outside_sandbox and (refused := confinement.outside_refusal(command, call_id)):
         return refused
     try:
-        confined = confinement.confine(argv, safe_cwd, outside_sandbox=outside_sandbox)
+        confined = await confinement.confine_off_loop(
+            argv,
+            safe_cwd,
+            outside_sandbox=outside_sandbox,
+            temp={key: prepared[key] for key in ("TEMP", "TMP") if key in prepared},
+        )
     except Exception:
         _log_shell_phase(call_id, "confinement", phase_started, outcome="failed")
         raise
@@ -598,7 +610,7 @@ async def execute_shell(
         run_argv = [confined.command, *confined.args]
         if os.name == "nt" and (launch_error := windows_launch_error(run_argv, command)):
             return launch_error
-        run_env = {**os.environ, **prepared, "PYTHONUTF8": "1", **confined.env_overlay}
+        run_env = {**environ_for_model(), **prepared, "PYTHONUTF8": "1", **confined.env_overlay}
         # The model's shell is not the authenticated human control channel.
         for internal_credential in ("CLIO_AUTH_TOKEN", "CLIO_GACT_BEARER_TOKEN"):
             run_env.pop(internal_credential, None)
@@ -606,8 +618,6 @@ async def execute_shell(
         run_env = {k: v for k, v in run_env.items() if not k.startswith("CLIO_SECRET_")}
         # Prepared scratch (the session's own folder) is already writable territory.
         run_env.update({key: prepared[key] for key in ("TEMP", "TMP", "TMPDIR") if key in prepared})
-        from clio_agent.paths import workspace_state_dir  # noqa: PLC0415
-
         # Skills run in isolated uv environments and cannot import this resolver.
         # Supply the bound workspace's canonical path, never an inherited host value
         # or an explicit command subdirectory. The existing write fence still applies.
@@ -739,54 +749,20 @@ async def execute_shell(
                         "timeout_s": timeout,
                     }
                     # #1905: why the fence refused, against the roots it was given.
-                    err = captures[1]
-                    if boundary := diagnose_confined(
+                    result = await compose_shell_result(
+                        base,
+                        captures,
                         confined.result,
-                        exit_code=base["exit_code"],
-                        stderr=err.full_text() + "\n" + err.tail_excerpt(8192),
                         command=command,
                         cwd=safe_cwd,
-                    ):
-                        base["boundary"] = boundary  # budgeted with the output below
-                    result = compose_output_fields(
-                        base, captures, root=spill_root, budget=shell_result_room()
+                        root=spill_root,
                     )
         if result is None:
             raise RuntimeError("Shell exited without confirmed process-tree settlement")
         return result
     finally:
         # The child has exited (or never started): its egress channel goes with it.
-        confined.release()
-
-
-async def _cancel_pending_spawn(spawn: asyncio.Task[asyncio.subprocess.Process]) -> None:
-    """Resolve an exact spawn race and physically settle it without replaying the command."""
-    from clio_agent.runtime.task_process_tree import TaskProcessTree
-
-    async def cleanup() -> None:
-        process = await spawn
-        tree = None
-        try:
-            tree = TaskProcessTree(process.pid)
-            tree.terminate()
-            await process.wait()
-            while tree.active():
-                await asyncio.sleep(0.05)
-        finally:
-            if tree is not None:
-                tree.close()
-            elif process.returncode is None:
-                process.kill()
-                await process.wait()
-
-    pending = asyncio.create_task(cleanup())
-    while True:
-        try:
-            await asyncio.shield(pending)
-            return
-        except asyncio.CancelledError:
-            if pending.cancelled():
-                raise
+        await asyncio.to_thread(confined.release)
 
 
 __all__ = [

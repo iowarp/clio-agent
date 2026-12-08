@@ -174,7 +174,7 @@ def disable_litellm_cost_recount() -> bool:
 
     _no_recount._clio_no_recount = True  # type: ignore[attr-defined]
     try:
-        litellm.response_cost_calculator = _no_recount  # type: ignore[attr-defined]
+        litellm.response_cost_calculator = _no_recount  # type: ignore[attr-defined,assignment]
     except Exception:  # noqa: BLE001 - litellm shape is best-effort
         return False
 

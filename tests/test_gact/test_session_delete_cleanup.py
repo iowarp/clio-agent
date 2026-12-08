@@ -2,13 +2,14 @@
 
 ``DELETE /v1/sessions/{id}`` (and ``/clear``) erases the session's clio-core data
 FIRST -- the ``_events/m`` transcript payload generations and the ``_events/s`` op
-lane. Its empty visibility marker remains so retained task input cannot restore
-the deleted transcript.
-When clio-core cannot finish, the request fails typed (``transcript_erase_failed``,
-a retryable 503) BEFORE the session row, the in-memory ledger or the file copy is
-touched: the session stays, and repeating the request finishes the erase (every
-step is idempotent). Before this, the failure was logged as a warning after the row
-was already gone, leaving unreachable clio-core data behind.
+lane. Then every remaining clio-core record of the session goes too, the empty
+visibility marker included (``gact/session_erase.py``, 54d91255d: a deleted
+conversation leaves nothing readable by name, and ARC refuses its late events).
+When clio-core cannot finish, the request fails typed (``transcript_erase_failed`` or
+``session_erase_failed``, a retryable 503) BEFORE the session row, the in-memory
+ledger or the file copy is touched: the session stays, and repeating the request
+finishes the erase (every step is idempotent). Before this, the failure was logged
+as a warning after the row was already gone, leaving unreachable clio-core data behind.
 
 Everything runs on a REAL clio-core store (``ARCMemory(data_dir=...)``); a "restart"
 is a second ``build_app`` over the same registry and namespace. Failures are injected
@@ -38,7 +39,6 @@ from fastapi.testclient import TestClient
 
 from clio_agent.arc.lane_chunking import chunk_scope
 from clio_agent.arc.lane_generations import (
-    GENERATION_KIND,
     current_generation,
     generation_base,
     pointer_scope,
@@ -99,57 +99,44 @@ def _seed_with_ops(app: Any, client: TestClient) -> str:
     return sid
 
 
-def _assert_erase_failed(response: Any, cause: str = "LaneReplaceError") -> None:
+def _assert_erase_failed(
+    response: Any, cause: str = "LaneReplaceError", error_type: str = "transcript_erase_failed"
+) -> dict[str, Any]:
     assert response.status_code == 503, response.text
     assert response.headers.get("retry-after") == "1"
     error = response.json()["error"]
-    assert error["error"] == "transcript_erase_failed"
+    assert error["error"] == error_type
     assert error["recoverable"] is True
     assert "the session was kept" in error["message"]
     assert error["details"]["cause"] == cause
+    return error
 
 
-def _assert_only_visibility_marker(app: Any, sid: str) -> str:
-    """Require all payload/op records gone and one valid empty visibility boundary."""
+def _assert_all_records_erased(app: Any, sid: str) -> None:
+    """Require every clio-core segment record of the session gone, the visibility
+    marker included, and every generation of the transcript lane reading empty."""
     segments = app.state.arc._segments
-    scope = pointer_scope(MESSAGE_PART_SCOPE)
-    assert _lane_records(app, sid) == [_record(sid, scope)]
-    pointers = segments.list_segments(sid, scope, include_tombstoned=True)
-    assert len(pointers) == 1 and pointers[0].kind == GENERATION_KIND
-    marker = pointers[0].content
-    visibility = marker.get("transcript_visibility")
-    assert isinstance(visibility, str) and visibility
-    generation = current_generation(segments, sid, MESSAGE_PART_SCOPE)
-    assert generation > 0 and marker["generation"] == generation
-    assert (
-        segments.list_segments(
-            sid, generation_base(MESSAGE_PART_SCOPE, generation), include_tombstoned=True
-        )
-        == []
-    )
-    return visibility
+    assert list(segments._store.scan_names("segments", _record(sid, ""))) == []
+    assert segments.list_segments(sid, pointer_scope(MESSAGE_PART_SCOPE)) == []
+    for generation in (0, 1, 2, 3):
+        base = generation_base(MESSAGE_PART_SCOPE, generation)
+        assert segments.list_segments(sid, base, include_tombstoned=True) == []
 
 
-def _assert_nothing_left(tmp_path: Path, sid: str, visibility: str) -> None:
-    """After restart: deleted row/file/payloads stay gone; the same visibility survives."""
+def _assert_nothing_left(tmp_path: Path, sid: str) -> None:
+    """After restart: the deleted row, file and every clio-core record stay gone."""
 
     app = _app(tmp_path)
     with TestClient(app) as client:
         assert app.state.sessions.get(sid) is None
         assert client.get(f"/v1/sessions/{sid}").status_code == 404
-        assert _assert_only_visibility_marker(app, sid) == visibility
-        segments = app.state.arc._segments
-        assert segments.has_segments(sid, pointer_scope(MESSAGE_PART_SCOPE))
-        for generation in (0, 1, 2, 3):
-            base = generation_base(MESSAGE_PART_SCOPE, generation)
-            assert segments.list_segments(sid, base, include_tombstoned=True) == []
+        _assert_all_records_erased(app, sid)
     assert not (tmp_path / "messages" / f"{sid}.json").exists()
 
 
 # Each case refuses one record the erase of a generation-1 lane touches, naming the
 # stage it fails at: the pointer switch (nothing changed yet), the old generation's
-# second chunk (switched; old chunks remain), or the op lane. The visibility
-# pointer is intentionally retained; its no-delete guarantee is tested separately.
+# second chunk (switched; old chunks remain), or the op lane.
 _FAILURES = {
     "switch": ("put", lambda sid: _record(sid, pointer_scope(MESSAGE_PART_SCOPE))),
     "retire": (
@@ -193,8 +180,8 @@ def test_a_failed_clio_core_erase_fails_the_delete_typed_and_a_retry_finishes_it
         # Not silently left: the retry (same process, store healthy again) removes it.
         retry = client.delete(f"/v1/sessions/{sid}")
         assert retry.status_code == 204, retry.text
-        visibility = _assert_only_visibility_marker(first, sid)
-    _assert_nothing_left(tmp_path, sid, visibility)
+        _assert_all_records_erased(first, sid)
+    _assert_nothing_left(tmp_path, sid)
 
 
 def test_a_failed_erase_keeps_the_session_across_a_restart_and_the_retry_there_finishes(
@@ -213,11 +200,11 @@ def test_a_failed_erase_keeps_the_session_across_a_restart_and_the_retry_there_f
         assert second.state.sessions.get(sid) is not None
         assert _ids(client, sid) == before
         assert client.delete(f"/v1/sessions/{sid}").status_code == 204
-        visibility = _assert_only_visibility_marker(second, sid)
-    _assert_nothing_left(tmp_path, sid, visibility)
+        _assert_all_records_erased(second, sid)
+    _assert_nothing_left(tmp_path, sid)
 
 
-def test_a_successful_delete_removes_payloads_and_preserves_visibility(
+def test_a_successful_delete_removes_payloads_and_the_visibility_marker(
     tmp_path: Path, file_mode: bool
 ) -> None:
     app = _app(tmp_path)
@@ -227,24 +214,31 @@ def test_a_successful_delete_removes_payloads_and_preserves_visibility(
         client.post(f"/v1/sessions/{sid}/undo", json={"count": 1}).raise_for_status()
         assert current_generation(app.state.arc._segments, sid, MESSAGE_PART_SCOPE) == 2
         assert client.delete(f"/v1/sessions/{sid}").status_code == 204
-        visibility = _assert_only_visibility_marker(app, sid)
-    _assert_nothing_left(tmp_path, sid, visibility)
+        _assert_all_records_erased(app, sid)
+    _assert_nothing_left(tmp_path, sid)
 
 
-def test_delete_never_attempts_to_remove_the_visibility_boundary(
+def test_a_refused_visibility_marker_delete_keeps_the_session_and_the_retry_erases_it(
     tmp_path: Path, file_mode: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Refusing pointer deletion cannot block cleanup because that marker must remain."""
+    """The marker is a session record like any other: refusing its delete fails typed
+    (``session_erase_failed``), never a 204 that leaves it behind."""
     app = _app(tmp_path)
     with TestClient(app) as client:
         sid = _seed_with_ops(app, client)
+        marker = _record(sid, pointer_scope(MESSAGE_PART_SCOPE))
         with monkeypatch.context() as injected:
-            refused = _refuse_delete(app, injected, _record(sid, pointer_scope(MESSAGE_PART_SCOPE)))
+            refused = _refuse_delete(app, injected, marker)
             response = client.delete(f"/v1/sessions/{sid}")
-        assert response.status_code == 204, response.text
-        assert refused == []
-        visibility = _assert_only_visibility_marker(app, sid)
-    _assert_nothing_left(tmp_path, sid, visibility)
+        assert refused == [marker]
+        error = _assert_erase_failed(response, "RuntimeError", "session_erase_failed")
+        assert error["details"]["store"] == "arc_records"
+        assert app.state.sessions.get(sid) is not None
+        assert client.get(f"/v1/sessions/{sid}").status_code == 200
+
+        assert client.delete(f"/v1/sessions/{sid}").status_code == 204
+        _assert_all_records_erased(app, sid)
+    _assert_nothing_left(tmp_path, sid)
 
 
 def test_a_failed_clear_is_typed_and_its_retry_clears(tmp_path: Path, file_mode: bool) -> None:

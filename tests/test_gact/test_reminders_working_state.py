@@ -126,8 +126,14 @@ def test_the_plan_renders_todays_text(plan_session: Any) -> None:
     text, path = _plan(app, sid)
     assert text == (
         f"## The plan (active, {path})\n\n"
-        "If this plan is relevant to the current work and not finished, continue on it, and "
-        "update it with plan_update when your understanding or direction changes.\n\n"
+        "If this plan is relevant to the current work and not finished, continue on it: track "
+        "its work stages with write_todos, revise it with plan_update when a finding changes "
+        "its approach, and close it when its work ends: done once each acceptance checklist "
+        "item is checked against its evidence, or abandoned, with what was reached and why, "
+        "when findings or the person change its course; a request that still stands then "
+        "gets a plan for the new course. When an observation changes the course, record "
+        "what changed and keep the first expectation beside it rather than rewriting it "
+        "away.\n\n"
         f"{_PLAN_TEXT}"
     )
     app.state.sessions.update(sid, metadata_patch={PERSON_EDIT_KEY: True})
@@ -204,22 +210,48 @@ def test_switching_the_todos_off_stops_them() -> None:
 # --------------------------------------------------------------------------- #
 
 _CONTRACT_TAIL = (
-    "- The plan file holds your plan, not the deliverable the person asked for: it says how "
-    "the requested result will be made and checked after approval. The deliverable's names "
-    "and places come from the person's request; the plan file's path is CLIO's own.\n"
-    "- Keep what you know apart from what you still must find out: findings carry their "
-    "references, and what is unknown stays an open thread until you look it up.\n"
-    "- If a plan already exists, judge whether it still fits this task before editing it; "
-    "a new task gets a fresh plan.\n"
-    "- Show the plan to the person in your reply as well; they read your reply, not the file.\n"
-    "- Ending the turn: when the plan is complete, call plan_exit to hand the saved plan back "
-    "for approval and end your turn there. Nothing is carried out in plan mode; the work "
-    "starts after approval."
+    "- The plan file holds your plan, not the deliverable the person asked for: it says "
+    "how the requested result will be made and checked after approval. The deliverable's "
+    "names and places come from the person's request; the plan file's path is CLIO's own.\n"
+    "- Write the plan file early and keep it current as you learn: it is your working "
+    "memory, it survives compaction, and the person can follow it while you investigate.\n"
+    "- An unknown is working state. Before approval each one ends as a finding with its "
+    "reference, an answer from the person, an assumption with the default you took and "
+    "what changes if it is wrong, or a stage of the work whose measurement decides a "
+    "later choice, with the rule for choosing. A question the person must answer goes to "
+    "them with ask_user; one that a lookup, a calculation or a source can answer is "
+    "yours to answer.\n"
+    "- A plan is complete when someone with none of your context could carry it out "
+    "without guessing: each piece of work says what it changes or produces and where, "
+    "what it needs first, and how its result is checked, and the acceptance checklist "
+    "names the evidence that will show the whole result is met. Before handing it back, "
+    "read it as that person would; every place they would have to guess is still open.\n"
+    "- If a plan already exists, judge whether it still fits this task before editing "
+    "it; a new task gets a fresh plan.\n"
+    "- The person reviews the saved plan file itself when you hand it back, so the plan "
+    "lives whole in the file; your reply says what you found and what is still open.\n"
+    "- Asking and handing back: planning can take several turns. A question for the "
+    "person goes to them with ask_user, never only in your reply, and plan_exit waits "
+    "until those answers are in; plan_exit hands the saved plan back for approval once "
+    "it is complete.\n"
+    "- Ask only what the person alone knows: today's date, the files, the sources and "
+    "their earlier answers are already yours. Put what you need to know now in one "
+    "ask_user call, as several questions if there are several. Where you can foresee "
+    "the answers, give them as options with your recommended one marked, so the person "
+    "can pick it and still write their own. What you can propose yourself (a date, a "
+    "size, a budget, a goal) is that recommendation, not an open field. A later round "
+    "asks only what the answers newly open."
 )
 _CONTRACT_HEAD = (
-    "## Plan Mode active — read-only except the plan file\n\n"
-    "You are in plan mode. Investigate freely; nothing else changes until the plan is "
-    "approved, so every write, edit and file-mutating tool is blocked except plan_update.\n"
+    "## Plan Mode active — nothing changes until the plan is approved\n"
+    "\n"
+    "You are in plan mode. Until the person approves the plan, the project, the "
+    "deliverables and outside systems (jobs, installs, remote state) stay as they are, "
+    "so tools that write or change them are refused and plan_update is the one write. "
+    "Everything that finds things out stays open: reading and searching, the web and "
+    "literature, run_code in its scratch folder (to compute, parse or try something "
+    "out), child agents, and ask_user. They are how a plan's unknowns get settled before "
+    "approval rather than after.\n"
     "- A plan file already exists at /tmp/plans/x.md. Update it with plan_update as you "
     "learn (old and new replace one passage).\n"
 )
@@ -234,11 +266,19 @@ def test_the_plan_variants_render_todays_text() -> None:
         guidance=plan_variant_guidance(PLAN_VARIANT_WORKFLOW),
     )
     assert workflow == (
-        _CONTRACT_HEAD + "- Structure the plan as an explicit, numbered implementation "
-        "workflow: number every step in order, give each step its own concrete verification, "
-        "and make cross-step ordering and dependencies explicit.\n"
-        "- Add a Risks & Dependencies section to the plan: the risks, external/ordering "
-        "dependencies, and a rollback or mitigation for each.\n" + _CONTRACT_TAIL
+        _CONTRACT_HEAD
+        + (
+            "- Write the plan with its objective, what stays as it is, findings, decisions "
+            "and assumptions, and approach, and give the work as numbered stages in the "
+            "order they run: each says what it changes or produces and where, which "
+            "numbered stages it needs first, and how its own result is checked. End with "
+            "the acceptance checklist: the end results that show the whole request is met, "
+            "each with the evidence that will show it.\n"
+            "- End with the risks: what can go wrong while carrying it out, what outside "
+            "the plan it depends on (other people, services, ordering), and for each how "
+            "you would undo or work around it.\n"
+        )
+        + _CONTRACT_TAIL
     )
     small = plan_mode_reminder_block(
         full=True,
@@ -247,8 +287,14 @@ def test_the_plan_variants_render_todays_text() -> None:
         guidance=plan_variant_guidance(PLAN_VARIANT_SMALL),
     )
     assert small == (
-        _CONTRACT_HEAD + "- Keep the plan short and lightweight — a brief Changes list plus a "
-        "one-line Verification; do not build heavy scaffolding for a small task.\n" + _CONTRACT_TAIL
+        _CONTRACT_HEAD
+        + (
+            "- Keep the plan short: the work, a line each saying what changes and where, "
+            "what must stay as it is, how the finished result is checked and with what "
+            "evidence, and any assumption you took; a small task needs no more scaffolding "
+            "than that.\n"
+        )
+        + _CONTRACT_TAIL
     )
 
 

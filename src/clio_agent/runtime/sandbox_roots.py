@@ -13,6 +13,8 @@ confinement never false-positives on a legitimate ``uv``/``npm`` cache write.
 from __future__ import annotations
 
 import logging
+import os
+import sys
 import threading
 from collections.abc import Mapping
 from pathlib import Path
@@ -168,15 +170,60 @@ def _platform_tool_cache_dirs() -> list[Path]:
             home / ".npm",
         ]
     )
-    # A fence rules only on existing paths, and clio-kit servers create their data folder
-    # on first use (the ParaView node half lives there): create clio-kit's own folders so
-    # the first launch on a fresh machine can write them.
-    for owned in (
+    # A fence rules only on existing paths, and the launchers that start MCP servers create
+    # their homes on first use (uvx takes ``<uv-data>/tools/.lock``, npx fills the npm cache):
+    # create those homes, and clio-kit's own folders, so the first launch on a fresh machine
+    # (or a fresh ``XDG_DATA_HOME``) can write them.
+    for owned in _launcher_homes():
+        _create_granted_root(owned)
+        dirs.append(owned)
+    return dirs
+
+
+def _launcher_homes() -> list[Path]:
+    """The folders an MCP server launcher writes on its first run, created before granting.
+
+    uv's cache and data folders (``platformdirs`` resolves both, ``XDG_*``-aware), uv's tool
+    folder when ``UV_TOOL_DIR`` moves it out of the data folder (Windows keeps it in Roaming
+    AppData), the npm cache ``npx`` writes, and clio-kit's own data and cache folders.
+    """
+    import platformdirs  # noqa: PLC0415 - cheap; only on this path
+
+    homes = [
+        Path(platformdirs.user_cache_dir("uv", appauthor=False)),
+        Path(platformdirs.user_data_dir("uv", appauthor=False)),
         Path(platformdirs.user_data_dir("clio-kit", appauthor=False)),
         Path(platformdirs.user_cache_dir("clio-kit", appauthor=False)),
-    ):
-        _create_granted_root(owned)
-    return dirs
+    ]
+    configured = os.environ.get("UV_TOOL_DIR")
+    if configured:
+        homes.append(Path(configured).expanduser())
+    else:
+        tools = _windows_uv_tool_dir()
+        if tools is not None:
+            homes.append(tools)
+    npm_cache = os.environ.get("npm_config_cache") or os.environ.get("NPM_CONFIG_CACHE")
+    if npm_cache:
+        homes.append(Path(npm_cache).expanduser())
+    elif sys.platform != "win32":
+        homes.append(Path.home() / ".npm")
+    return homes
+
+
+def _windows_uv_tool_dir() -> Path | None:
+    """uv's tool folder on Windows, which ``uvx`` locks (``tools/.lock``) on every run.
+
+    Windows uv keeps tools under Roaming AppData, outside the ``uv`` data folder above
+    (Local AppData), so a fenced plugin server started with ``uvx`` failed to take the lock.
+    On other platforms the folder already sits inside uv's granted data folder.
+    """
+    if sys.platform != "win32":
+        return None
+    configured = os.environ.get("UV_TOOL_DIR")
+    if configured:
+        return Path(configured).expanduser()
+    roaming = os.environ.get("APPDATA")
+    return Path(roaming) / "uv" / "tools" if roaming else None
 
 
 def read_only_write_roots() -> tuple[Path, ...]:
@@ -192,6 +239,16 @@ def read_only_write_roots() -> tuple[Path, ...]:
     roots = [scratch] if scratch is not None else []
     roots.extend(temp for temp in system_temp_roots() if temp not in roots)
     return tuple(roots)
+
+
+def _within_any(path: Path, roots: list[Path]) -> bool:
+    """Whether ``path`` is one of ``roots`` or inside one (case-insensitively on Windows)."""
+    key = os.path.normcase(os.path.abspath(path))
+    for root in roots:
+        base = os.path.normcase(os.path.abspath(root.expanduser()))
+        if key == base or key.startswith(base.rstrip("\\/") + os.sep):
+            return True
+    return False
 
 
 def effective_write_roots(
@@ -215,24 +272,40 @@ def effective_write_roots(
     advisory base (defaults to :meth:`FileAccessPolicy.from_mapping` when ``env`` given, else
     ``from_env``); ``workspace_root`` includes an explicit root (shell computes it per
     invocation). Returns a deduped, order-stable tuple (advisory roots first).
+
+    A :data:`PROFILE_FLEET` call with a ``workspace_root`` and no ``policy`` or ``env``
+    takes its base from that workspace alone
+    (:func:`clio_agent.tools.file_policy.workspace_allowed_roots`), so a workspace's fleet
+    has the same territory whichever session, or none, is bound when a server spawns.
     """
     from clio_agent.runtime.session_scratch import (  # noqa: PLC0415 - avoid cycle
         active_scratch_dir,
         system_temp_roots,
     )
-    from clio_agent.tools.file_policy import FileAccessPolicy  # noqa: PLC0415 - avoid cycle
+    from clio_agent.tools.file_policy import (  # noqa: PLC0415 - avoid cycle
+        FileAccessPolicy,
+        workspace_allowed_roots,
+    )
     from clio_agent.tools.write_scope import active_tool_read_only  # noqa: PLC0415
 
     if profile == PROFILE_SHELL and active_tool_read_only():
         # A read-only session's shell (an explore child): reads anything, writes only
         # its scratch and temp, as a plan-mode run_code kernel.
         return read_only_write_roots()
-    if policy is None:
-        policy = (
-            FileAccessPolicy.from_mapping(env) if env is not None else FileAccessPolicy.from_env()
-        )
-    roots: list[Path] = list(policy.allowed_roots)
     scratch = active_scratch_dir()
+    if profile == PROFILE_FLEET and policy is None and env is None and workspace_root:
+        # A workspace's fleet is shared by all of its sessions, so its territory comes from
+        # that workspace alone, never from the process cwd or the session bound at spawn:
+        # one workspace gives one fence, and so one launch its servers can share.
+        roots: list[Path] = list(workspace_allowed_roots(workspace_root))
+    else:
+        if policy is None:
+            policy = (
+                FileAccessPolicy.from_mapping(env)
+                if env is not None
+                else FileAccessPolicy.from_env()
+            )
+        roots = list(policy.allowed_roots)
     if profile == PROFILE_FLEET and scratch is not None:
         # The fleet is shared by every session of the workspace: one session's own scratch
         # folder (TD56), which the advisory policy carries for that session, stays out.
@@ -257,9 +330,13 @@ def effective_write_roots(
             _add(temp)
         # The node's tool caches (sandbox.py redirects them to its first root's cache).
         _add(paths.workspace_cache_dir(str(roots[0])))
+        _add(paths.shared_uv_cache_dir())  # the machine's one shell uv cache
         return tuple(roots)
 
-    if workspace_root:
+    if workspace_root and not _within_any(Path(workspace_root).expanduser(), roots):
+        # A folder inside a root is already writable through that root's inherited grant.
+        # Listing it as its own root makes Codex rewrite its access list, which fails on a
+        # folder the confined child itself created (it owns it, the person does not).
         _add(Path(workspace_root))
     # Mid-session root grants (B5 #979.3): a recorded workspace root grant takes effect on the
     # NEXT spawn — union the live registry so the fence territory widens without a restart.
@@ -281,7 +358,11 @@ def effective_write_roots(
     # settings, hook trust and credentials. A shell that could write them could break a
     # running server (an `rm -rf` of the cache did, KiCad ledger FN-3), widen its own
     # limits or replace a credential. The shell's caches go to the workspace's cache
-    # folder instead (sandbox.py redirects them there).
+    # folder instead (sandbox.py redirects them there), and its uv cache to the one
+    # folder every workspace's shells share (execution_environment.shared_uv_cache): that
+    # folder exactly, so uv stages and renames inside one grant (Landlock ABI 1).
+    if profile == PROFILE_SHELL:
+        _add(paths.shared_uv_cache_dir())
     if profile == PROFILE_FLEET:
         _add(paths.user_cache_dir())
         _add(paths.user_config_dir())

@@ -13,7 +13,6 @@ from clio_agent.gact.browser.provenance import page_source_edges
 from clio_agent.gact.browser.settings import BrowserError
 from clio_agent.gact.browser.targets import describe, locator_for
 from clio_agent.gact.browser.tools import BROWSER_TOOLS, BUILDERS
-from clio_agent.gact.code_mode.dispatch import CONCURRENCY_GROUP_ATTR
 from clio_agent.tools.tool_settings import CALLERS_ATTR
 
 
@@ -36,14 +35,13 @@ class _Locator:
         return call
 
 
-def test_every_browser_tool_is_code_only_in_one_group_with_a_presenter() -> None:
+def test_every_browser_tool_is_code_only_with_a_presenter() -> None:
     assert set(BUILDERS) == set(BROWSER_TOOLS) and len(BROWSER_TOOLS) == 10
     for name, build in BUILDERS.items():
         tool = build()
         assert tool.name == name
         func = tool.func
         assert getattr(func, CALLERS_ATTR) == "code"
-        assert getattr(func, CONCURRENCY_GROUP_ATTR) == "browser"
     reads = {n for n, b in BUILDERS.items() if getattr(b().func, READ_ONLY_ATTR)}
     assert reads == {
         "browser_pages",

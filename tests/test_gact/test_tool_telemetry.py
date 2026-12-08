@@ -69,6 +69,7 @@ from clio_agent.gact.app import (
     _merge_tool_call_rows,
     build_app,
 )
+from clio_agent.tools.result_errors import ToolFailure
 
 
 class _FakePred:
@@ -711,7 +712,8 @@ def test_workspace_mcp_root_data_reaches_exact_gact_structured_content(
         # The model reads the server's text block (text first), so its size is the
         # server's serialization of the same Root/data.
         size = re.match(
-            r"\[clio: result_spilled\] This result is ([\d,]+) characters", agent.model_text
+            r"\[clio: result_spilled\] This result is about [\d,]+ tokens \(([\d,]+) characters\)",
+            agent.model_text,
         )
         assert size, agent.model_text[:200]
         assert int(size.group(1).replace(",", "")) > 12_000
@@ -889,25 +891,28 @@ def test_live_tool_observer_marks_native_semantic_error_failed(tmp_path: Path) -
     observer = _make_tool_observer(app)
 
     observer("raise_alert_card", {"title": "Notice"}, "started", None)
+    # A native tool declares its failure with ToolFailure (f5b42c3f4); an error key in a
+    # plain result is the tool's report, not a verdict.
     observer(
         "raise_alert_card",
         {"title": "Notice"},
         "completed",
         None,
-        {
-            "error": "alert_card_no_parent",
-            "message": "This session has no parent session.",
-        },
+        ToolFailure(
+            {
+                "error": "alert_card_no_parent",
+                "message": "This session has no parent session.",
+            }
+        ),
     )
 
     completed = [
         event for event in _settled_history(app, sid) if event.type == "tool.call.completed"
     ]
     assert completed[-1].payload["ok"] is False
-    # The typed code keeps its own message beside it (f3b0d888a), not a bare code.
-    assert completed[-1].payload["error"] == (
-        "alert_card_no_parent: This session has no parent session."
-    )
+    # The failure keeps the typed code and its own message, not a bare code.
+    assert "alert_card_no_parent" in completed[-1].payload["error"]
+    assert "This session has no parent session." in completed[-1].payload["error"]
     assert completed[-1].payload["presentation"]["status"] == "failed"
     assert completed[-1].payload["presentation"]["summary"] == ""
     assert completed[-1].payload["presentation"]["blocks"][-1]["text"] == (

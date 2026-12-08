@@ -8,6 +8,8 @@ existing user config file. Assertions read the real generated ``cte.yaml``.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 import yaml
 
@@ -141,6 +143,18 @@ def test_generator_writes_bounded_ram_cap(monkeypatch, tmp_path):
     assert '"0g"' not in text
 
 
+def test_a_fresh_seed_states_a_persistent_core(monkeypatch, tmp_path):
+    """iowarp-core 2.5 infers a volatile core (no WAL) from one volatile device unless
+    ``durability`` is stated; the fresh seed states it, so such a device is refused."""
+    monkeypatch.setattr(conf, "_STORE", _store(env={}, tmp_path=tmp_path))
+    monkeypatch.setattr(clio_core_config, "_default_cte_dir", lambda: tmp_path / "cte")
+
+    text = Path(clio_core_config.default_cte_config_path()).read_text(encoding="utf-8")
+    core = next(m for m in yaml.safe_load(text)["compose"] if m["mod_name"] == "clio_cte_core")
+    assert core["durability"] == "persistent"
+    assert "  - mod_name: clio_cte_core\n    durability: persistent\n" in text
+
+
 def test_generator_respects_env_ram_cap(monkeypatch, tmp_path):
     monkeypatch.setattr(
         conf, "_STORE", _store(env={"CLIO_ARC_CTE_RAM_CAPACITY": "4GB"}, tmp_path=tmp_path)
@@ -156,7 +170,7 @@ def test_generator_respects_env_ram_cap(monkeypatch, tmp_path):
 
 def test_generator_never_rewrites_existing_user_file(monkeypatch, tmp_path):
     """An existing cte.yaml keeps every user value (even a stale 0g cap); the only changes
-    are the durability line, without which clio-core keeps nothing across a restart,
+    are the durability lines, without which clio-core keeps nothing across a restart,
     and the indexer entry appended to compose, without which nothing can be searched."""
     monkeypatch.setattr(conf, "_STORE", _store(env={}, tmp_path=tmp_path))
     monkeypatch.setattr(clio_core_config, "_default_cte_dir", lambda: tmp_path / "cte")
@@ -170,7 +184,14 @@ def test_generator_never_rewrites_existing_user_file(monkeypatch, tmp_path):
     clio_core_config.default_cte_config_path()
     # Not regenerated: the user's explicit (even if unbounded) value survives.
     upgraded = (cte_dir / "cte.yaml").read_text(encoding="utf-8")
-    assert upgraded.replace('        persistence_level: "temporary"\n', "").startswith(stale)
+    # Its RAM data tier would make an iowarp-core 2.5 core volatile (no metadata log),
+    # so CLIO also states the core's durability.
+    assert "  - mod_name: clio_cte_core\n    durability: persistent\n" in upgraded
+    assert (
+        upgraded.replace('        persistence_level: "temporary"\n', "")
+        .replace("    durability: persistent\n", "")
+        .startswith(stale)
+    )
     assert upgraded.endswith(clio_core_indexer.indexer_block(str(cte_dir / "indexer_index.log")))
     assert _ram_tier_cap((cte_dir / "cte.yaml").read_text(encoding="utf-8")) == "0g"
 
@@ -298,3 +319,29 @@ def test_a_pool_clio_bound_is_recomputed_for_a_config_without_the_indexer(tmp_pa
     child = dict(env)  # a child process inherits the parent's binding and its marker
     assert clio_core_indexer.bind_client_to_indexer(str(bare), child) == ""
     assert "CLIO_CTE_POOL" not in child
+
+
+def test_a_model_process_does_not_inherit_clio_own_pool_binding(tmp_path):
+    """A program the model runs against another runtime must not route to CLIO's pool.
+
+    Live: an agent's shell ran a clio-core reader with its own CLIO_SERVER_CONF; the
+    inherited CLIO_CTE_POOL=564.0 sent it to a pool that runtime lacks and the first
+    call hung for the whole turn.
+    """
+    with_indexer = tmp_path / "with.yaml"
+    with_indexer.write_text(
+        "compose:\n  - mod_name: clio_cte_core\n    pool_id: '512.0'\n"
+        + clio_core_indexer.indexer_block("idx.log"),
+        encoding="utf-8",
+    )
+    server: dict[str, str] = {"PATH": "/bin"}
+    clio_core_indexer.bind_client_to_indexer(str(with_indexer), server)
+    model = dict(server)
+    clio_core_indexer.release_agent_binding(model)
+    assert model == {"PATH": "/bin"}
+    # A clio-agent child started from that shell still binds itself on attach.
+    assert clio_core_indexer.bind_client_to_indexer(str(with_indexer), model) == "564.0"
+
+    explicit = {"CLIO_CTE_POOL": "563.0"}  # an operator's own choice is kept
+    clio_core_indexer.release_agent_binding(explicit)
+    assert explicit == {"CLIO_CTE_POOL": "563.0"}

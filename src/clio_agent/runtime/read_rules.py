@@ -1,0 +1,496 @@
+"""What a tool may read: the person's read rules, one answer for every reader (owner module).
+
+Reads are governed by ordinary permission rules of kind ``fs_read`` in the same store
+Settings > Permissions shows (``permission_policies.json``). CLIO seeds two of them, which
+the person may edit or remove like any other rule:
+
+* ``read-anywhere``: Allow, path ``*``. Tools read anywhere on the computer.
+* ``read-stored-secrets``: Block, path :data:`STORED_SECRETS`. Sign-in tokens and API keys
+  (CLIO's secret store ``storage-auth``, the Globus and Obsidian sign-ins) are never read.
+
+A decision (:func:`read_decision`) is, in order:
+
+1. a Block rule matches: refused with the typed :data:`REASON_READ_BLOCKED`, never a card;
+2. the path is in the caller's permitted folders (the workspace, its grants, what the
+   command runs from): allowed;
+3. an Allow rule matches: allowed, without asking;
+4. otherwise the read asks for the folder (``outside_allowed_roots``).
+
+A Block rule whose path is ``*`` blocks nothing by itself; it turns reading anywhere off.
+
+The file tools apply :func:`read_decision`. The OS fence applies the same rules
+(:func:`fence_read_spec`): with reading anywhere on, the fenced child reads the whole
+computer minus the blocked paths; with it off, it reads its permitted folders plus what its
+command needs to run (its interpreter, the folders on ``PATH`` and the OS's own minimum),
+and a read elsewhere fails, is diagnosed (:mod:`.sandbox_diagnosis`) and offers the same
+folder card. A Block rule the fence cannot express (a glob in the middle of a path) is
+recorded on the spawn as :data:`REASON_READ_RULE_UNFENCED`; a fence that cannot deny reads
+at all (Landlock, the floor) records :data:`REASON_READ_RULE_UNENFORCED`.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+import os
+import shutil
+import sys
+import threading
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+#: The permission-rule kind of a read rule.
+KIND_FS_READ = "fs_read"
+#: The read rule subject naming every stored secret (expanded by :func:`secret_roots`).
+STORED_SECRETS = ":stored_secrets"
+#: Typed reason for a read a Block rule refuses (file tools, fence diagnosis).
+REASON_READ_BLOCKED = "read_blocked"
+#: A fence that cannot deny reads (Linux Landlock, the floor) records this, never silently.
+REASON_READ_RULE_UNENFORCED = "read_rule_unenforced"
+#: Block rule paths the fence cannot express; the file tools still apply them.
+REASON_READ_RULE_UNFENCED = "read_rule_unfenced"
+#: Where the policy file lives when the server's is elsewhere (set by the serving process).
+POLICIES_ENV = "CLIO_PERMISSION_POLICIES"
+#: The ids CLIO seeds; until seeded, :data:`DEFAULT_READ_RULES` apply as if they were.
+READ_ANYWHERE_ID = "read-anywhere"
+READ_SECRETS_ID = "read-stored-secrets"
+SECRETS_REASON = "sign-in tokens and API keys"
+
+ACTION_ALLOW = "allow"
+ACTION_BLOCK = "block"
+ACTION_ASK = "ask"
+
+_WILDCARDS = frozenset("*?[")
+_ALL = frozenset({"*", "**"})
+
+
+@dataclass(frozen=True)
+class ReadRule:
+    """One read rule: ``allow``, ``block`` or ``ask``, its path pattern and why."""
+
+    action: str
+    pattern: str
+    reason: str = ""
+    rule_id: str = ""
+
+
+@dataclass(frozen=True)
+class ReadDecision:
+    """The answer for one path: :data:`ACTION_ALLOW`, ``block`` or ``ask``, and the rule."""
+
+    action: str
+    rule: ReadRule | None = None
+
+    @property
+    def reason(self) -> str:
+        return self.rule.reason if self.rule is not None else ""
+
+
+@dataclass(frozen=True)
+class FenceReadSpec:
+    """What a fenced child reads: everything (``anywhere``) or ``roots``, minus ``denied``."""
+
+    anywhere: bool
+    roots: tuple[str, ...] = ()
+    denied: tuple[Path, ...] = ()
+    unfenced: tuple[str, ...] = ()
+
+
+DEFAULT_READ_RULES: tuple[ReadRule, ...] = (
+    ReadRule(ACTION_ALLOW, "*", "tools read anywhere on this computer", READ_ANYWHERE_ID),
+    ReadRule(ACTION_BLOCK, STORED_SECRETS, SECRETS_REASON, READ_SECRETS_ID),
+)
+
+
+class ReadBlockedError(PermissionError):
+    """A read a Block rule refuses (:data:`REASON_READ_BLOCKED`); no card can open it."""
+
+    reason = REASON_READ_BLOCKED
+
+    def __init__(self, path: Path, rule: ReadRule) -> None:
+        why = rule.reason or "a Block rule"
+        super().__init__(
+            f"Reading this is blocked by the read rule {rule.pattern!r} ({why}): {path}"
+        )
+        self.path = path
+        self.rule = rule
+
+
+# --------------------------------------------------------------------------- #
+# The rules, from the permission store.                                        #
+# --------------------------------------------------------------------------- #
+
+_CACHE_LOCK = threading.Lock()
+_CACHE: dict[str, tuple[tuple[int, int], tuple[ReadRule, ...]]] = {}
+
+
+def policies_path() -> Path | None:
+    """The permission-policy file the read rules come from."""
+    override = os.environ.get(POLICIES_ENV, "").strip()
+    if override:
+        return Path(override).expanduser()
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+
+    try:
+        return paths.server_state_dir() / "permission_policies.json"
+    except (paths.HomeDirectoryUnavailable, ValueError):
+        return None
+
+
+def rules_from_policies(
+    policies: Iterable[Mapping[str, Any]], seeded: Mapping[str, Any] | None = None
+) -> tuple[ReadRule, ...]:
+    """The read rules a policy list holds; the defaults for a list CLIO never seeded them in."""
+    rules: list[ReadRule] = []
+    for policy in policies:
+        if str(policy.get("kind") or "") != KIND_FS_READ:
+            continue
+        pattern = str(policy.get("path_pattern") or "").strip()
+        if not pattern:
+            continue
+        raw = str(policy.get("action") or "").strip().lower()
+        action = ACTION_BLOCK if raw == "deny" else ACTION_ASK if raw == "ask" else ACTION_ALLOW
+        metadata = policy.get("metadata") if isinstance(policy.get("metadata"), Mapping) else {}
+        assert isinstance(metadata, Mapping)
+        rules.append(
+            ReadRule(
+                action,
+                pattern,
+                str(metadata.get("reason") or ""),
+                str(metadata.get("default_id") or ""),
+            )
+        )
+    recorded = set(seeded or ())
+    missing = [r for r in DEFAULT_READ_RULES if r.rule_id not in recorded]
+    return (*rules, *missing)
+
+
+def current_rules() -> tuple[ReadRule, ...]:
+    """The read rules in force now (the file is re-read when it changes)."""
+    path = policies_path()
+    if path is None:
+        return DEFAULT_READ_RULES
+    try:
+        stat = path.stat()
+    except OSError:
+        return DEFAULT_READ_RULES
+    key, signature = str(path), (stat.st_mtime_ns, stat.st_size)
+    with _CACHE_LOCK:
+        cached = _CACHE.get(key)
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        # The server refuses to rewrite an unreadable file too; the shipped rules apply.
+        return DEFAULT_READ_RULES
+    policies = data.get("policies") if isinstance(data, Mapping) else None
+    seeded = data.get("seeded_default_rules") if isinstance(data, Mapping) else None
+    rules = rules_from_policies(
+        [p for p in policies or () if isinstance(p, Mapping)],
+        seeded if isinstance(seeded, Mapping) else None,
+    )
+    with _CACHE_LOCK:
+        _CACHE[key] = (signature, rules)
+    return rules
+
+
+def reads_anywhere(rules: Sequence[ReadRule] | None = None) -> bool:
+    """Whether an Allow rule covers every path and no Block rule turns that off."""
+    rules = current_rules() if rules is None else rules
+    if any(r.action == ACTION_BLOCK and r.pattern in _ALL for r in rules):
+        return False
+    return any(r.action == ACTION_ALLOW and r.pattern in _ALL for r in rules)
+
+
+# --------------------------------------------------------------------------- #
+# Matching.                                                                    #
+# --------------------------------------------------------------------------- #
+
+
+def _key(path: Path | str) -> str:
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
+def _within(path: str, root: str) -> bool:
+    return path == root or path.startswith(root.rstrip("\\/") + os.sep)
+
+
+def _resolve(path: Path | str) -> Path:
+    try:
+        return Path(path).expanduser().resolve(strict=False)
+    except (OSError, RuntimeError):
+        return Path(path).expanduser()
+
+
+def secret_roots() -> tuple[Path, ...]:
+    """Where stored secrets live: CLIO's ``storage-auth`` and the sign-ins it relies on."""
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+
+    roots: list[Path] = []
+    try:
+        roots.append(paths.user_config_dir() / "storage-auth")
+    except (paths.HomeDirectoryUnavailable, ValueError):
+        pass
+    roots.append(
+        Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obsidian-headless"
+        if sys.platform == "linux"
+        else Path.home() / ".obsidian-headless"
+    )
+    from clio_agent.providers.argonne_auth import token_paths  # noqa: PLC0415
+
+    roots.extend(Path(token).parent for token in token_paths())
+    return tuple(dict.fromkeys(_resolve(root) for root in roots))
+
+
+def _pattern_matches(pattern: str, target: str) -> bool:
+    if pattern in _ALL:
+        return True
+    if pattern == STORED_SECRETS:
+        return any(_within(target, _key(root)) for root in secret_roots())
+    if not any(ch in _WILDCARDS for ch in pattern):
+        return _within(target, _key(_resolve(pattern)))
+    return fnmatch.fnmatchcase(target, os.path.normcase(os.path.expanduser(pattern)))
+
+
+def read_decision(
+    path: Path | str,
+    permitted: Sequence[Path | str] = (),
+    rules: Sequence[ReadRule] | None = None,
+) -> ReadDecision:
+    """Decide one read of ``path`` for a caller whose permitted folders are ``permitted``."""
+    rules = current_rules() if rules is None else rules
+    target = _key(_resolve(path))
+    for rule in rules:
+        if rule.action == ACTION_BLOCK and rule.pattern not in _ALL:
+            if _pattern_matches(rule.pattern, target):
+                return ReadDecision(ACTION_BLOCK, rule)
+    keep = (*runtime_read_roots(), *permitted)
+    if any(_within(target, _key(_resolve(root))) for root in keep if str(root)):
+        return ReadDecision(ACTION_ALLOW)
+    if reads_anywhere(rules):
+        return ReadDecision(ACTION_ALLOW, next(r for r in rules if r.pattern in _ALL))
+    for rule in rules:
+        if rule.action == ACTION_ALLOW and _pattern_matches(rule.pattern, target):
+            return ReadDecision(ACTION_ALLOW, rule)
+    return ReadDecision(ACTION_ASK)
+
+
+def check_read(path: Path | str, permitted: Sequence[Path | str] = ()) -> ReadDecision:
+    """:func:`read_decision`, raising :class:`ReadBlockedError` for a blocked read."""
+    decision = read_decision(path, permitted)
+    if decision.action == ACTION_BLOCK and decision.rule is not None:
+        raise ReadBlockedError(_resolve(path), decision.rule)
+    return decision
+
+
+def blocked_roots(rules: Sequence[ReadRule] | None = None) -> tuple[Path, ...]:
+    """The existing paths the Block rules name, as a fence denies them."""
+    denied, _ = _expand(r for r in (current_rules() if rules is None else rules) if _blocks(r))
+    return tuple(p for p in denied if p.exists())
+
+
+def _blocks(rule: ReadRule) -> bool:
+    return rule.action == ACTION_BLOCK and rule.pattern not in _ALL
+
+
+def _expand(rules: Iterable[ReadRule]) -> tuple[list[Path], list[str]]:
+    """Each rule's folder (``D:/x``, ``D:/x/*``, ``D:/x/**``); patterns no folder expresses."""
+    roots: list[Path] = []
+    unfenced: list[str] = []
+    for rule in rules:
+        if rule.pattern == STORED_SECRETS:
+            roots.extend(secret_roots())
+            continue
+        head, tail = _split_glob(rule.pattern)
+        if tail and set(tail.replace("\\", "/").strip("/")) - {"*"}:
+            unfenced.append(rule.pattern)
+            continue
+        if head:
+            roots.append(_resolve(head))
+    return roots, unfenced
+
+
+def _split_glob(pattern: str) -> tuple[str, str]:
+    """``pattern`` cut before the first path part holding a wildcard."""
+    parts = Path(os.path.expanduser(pattern)).parts
+    for index, part in enumerate(parts):
+        if any(ch in _WILDCARDS for ch in part):
+            head = str(Path(*parts[:index])) if index else ""
+            return head, "/".join(parts[index:])
+    return pattern, ""
+
+
+# --------------------------------------------------------------------------- #
+# What a tool runs from, and what a fenced command reads.                      #
+# --------------------------------------------------------------------------- #
+
+
+def runtime_read_roots() -> tuple[Path, ...]:
+    """What every tool reads to run, whatever the rules: CLIO's interpreter, package and
+    caches (MCP environments, the ParaView client, fleet venvs), the plugin store,
+    installed services and connected-source copies."""
+    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+
+    keep = [Path(sys.prefix), Path(sys.base_prefix), Path(__file__).resolve().parents[1]]
+    try:
+        keep += [
+            paths.user_cache_dir(),
+            paths.mcp_build_cache_dir(),
+            paths.shared_uv_cache_dir(),
+            paths.plugin_store_dir(),
+            paths.service_data_root() / "services",
+            paths.user_data_dir() / "connected-sources",
+        ]
+    except (paths.HomeDirectoryUnavailable, ValueError):
+        pass
+    return tuple(keep)
+
+
+def command_read_roots(command: str, args: Sequence[str] = ()) -> tuple[Path, ...]:
+    """The folders a command needs to start: its program's and every program it names
+    (a venv's base interpreter too), and each folder on ``PATH``."""
+    found: list[Path] = []
+    for item in (command, *args):
+        if not item or len(item) > 4096 or "\n" in item:
+            continue
+        candidate = Path(item)
+        program = shutil.which(item) if not candidate.is_absolute() else item
+        if program is None or not _is_file(Path(program)):
+            continue
+        found.extend(_program_roots(_resolve(program)))
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if entry.strip() and _is_dir(Path(entry)):
+            found.append(_resolve(entry))
+    return tuple(dict.fromkeys(found))
+
+
+def _program_roots(program: Path) -> list[Path]:
+    roots = [program.parent]
+    venv = program.parent.parent
+    config = venv / "pyvenv.cfg"
+    if program.parent.name in ("Scripts", "bin") and _is_file(config):
+        roots.append(venv)
+        try:
+            lines = config.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            lines = []
+        for line in lines:
+            key, sep, value = line.partition("=")
+            if sep and key.strip().lower() == "home" and value.strip():
+                home = _resolve(value.strip())
+                roots.append(home.parent if home.name == "bin" else home)
+    return roots
+
+
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def _is_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
+def caller_permitted(profile: str) -> tuple[Path, ...]:
+    """The permitted folders of a fenced child of ``profile`` beyond its write roots.
+
+    A per-call child (a shell command, a kernel, a document tool) has what the file tools
+    have: the conversation's workspace, its state and cache, grants and scratch. A fleet
+    server is shared by every conversation of its workspace, so it has its write roots only.
+    """
+    if profile == "fleet":
+        return ()
+    from clio_agent.tools.file_policy import FileAccessPolicy  # noqa: PLC0415 - cycle
+
+    policy = FileAccessPolicy.from_env()
+    return (*policy.allowed_roots, *policy.write_roots)
+
+
+def fence_read_spec(
+    profile: str,
+    write_roots: Sequence[Path | str],
+    command: str = "",
+    args: Sequence[str] = (),
+) -> FenceReadSpec:
+    """The read side of a fenced spawn, from the rules in force."""
+    rules = current_rules()
+    denied, unfenced = _expand(r for r in rules if _blocks(r))
+    denied = [p for p in denied if p.exists()]
+    if reads_anywhere(rules):
+        return FenceReadSpec(True, denied=tuple(denied), unfenced=tuple(unfenced))
+    allowed, unexpressed = _expand(
+        r for r in rules if r.action == ACTION_ALLOW and r.pattern not in _ALL
+    )
+    roots = [
+        *(_resolve(root) for root in write_roots),
+        *(_resolve(root) for root in caller_permitted(profile)),
+        *runtime_read_roots(),
+        *command_read_roots(command, args),
+        *allowed,
+    ]
+    existing = [str(root) for root in dict.fromkeys(roots) if root.exists()]
+    return FenceReadSpec(
+        False,
+        roots=tuple(existing),
+        denied=tuple(denied),
+        unfenced=(*unfenced, *unexpressed),
+    )
+
+
+def fence_detail(*, blocks: bool, scopes: bool) -> dict[str, Any]:
+    """The read rules' outcome on one spawn's record, typed where the fence falls short.
+
+    ``blocks``: the fence denies the Block rules' paths; ``scopes``: it confines reads to
+    the permitted folders when reading anywhere is off.
+    """
+    rules = current_rules()
+    anywhere = reads_anywhere(rules)
+    _, unfenced = _expand(r for r in rules if _blocks(r))
+    enforced = blocks and (anywhere or scopes)
+    return {
+        "read_anywhere": anywhere,
+        "read_rule": "enforced" if enforced else REASON_READ_RULE_UNENFORCED,
+        **({REASON_READ_RULE_UNFENCED: unfenced} if unfenced else {}),
+    }
+
+
+__all__ = [
+    "ACTION_ALLOW",
+    "ACTION_ASK",
+    "ACTION_BLOCK",
+    "DEFAULT_READ_RULES",
+    "KIND_FS_READ",
+    "POLICIES_ENV",
+    "READ_ANYWHERE_ID",
+    "READ_SECRETS_ID",
+    "REASON_READ_BLOCKED",
+    "REASON_READ_RULE_UNENFORCED",
+    "REASON_READ_RULE_UNFENCED",
+    "SECRETS_REASON",
+    "STORED_SECRETS",
+    "FenceReadSpec",
+    "ReadBlockedError",
+    "ReadDecision",
+    "ReadRule",
+    "blocked_roots",
+    "caller_permitted",
+    "check_read",
+    "command_read_roots",
+    "current_rules",
+    "fence_detail",
+    "fence_read_spec",
+    "policies_path",
+    "read_decision",
+    "reads_anywhere",
+    "rules_from_policies",
+    "runtime_read_roots",
+    "secret_roots",
+]

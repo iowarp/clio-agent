@@ -19,6 +19,7 @@ from clio_agent.gact.protocol.v3.comment_presentation import (
 )
 from clio_agent.gact.protocol.v3.summon_presentation import summon_presentation
 from clio_agent.gact.protocol.v3.tool_outcome import MISSING_EXECUTION_OUTCOME, tool_execution_state
+from clio_agent.gact.protocol.v3.tool_reference import tool_reference
 from clio_agent.gact.reasoning_timing import reasoning_timing
 from clio_agent.gact.summarization_record import WIRE_METADATA_KEYS, legacy_compaction_block
 from clio_agent.gact.tool_result_presentation import project_presentation, recorded_presentation
@@ -480,6 +481,7 @@ class _TranscriptProjection:
     wire: Mapping[str, Any]
     subagent_links: Mapping[str, Mapping[str, Any]]
     active_message_ids: frozenset[str] | None = None
+    bodies: bool = True
     tools: dict[str, dict[str, Any]] = field(default_factory=dict)
     tasks: dict[str, dict[str, Any]] = field(default_factory=dict)
     subagents: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -510,6 +512,7 @@ def _project_tool(context: _TranscriptProjection, part: Mapping[str, Any], part_
         tool_id,
         running=state == "running",
         tool_name=str(part.get("tool_name") or current.get("name") or ""),
+        message_id=str(context.wire.get("id") or ""),
     ) or current.get("presentation")
     metadata = _mapping(part.get("metadata"))
     carried = {  # timing, and the call a nested call was made from (run_code)
@@ -529,7 +532,8 @@ def _project_tool(context: _TranscriptProjection, part: Mapping[str, Any], part_
         ),
         "state": state,
         "input": current.get("input", part.get("input")),
-        "output": _bounded_tool_call_result(output),
+        # The list's reference form bounds or defers the output (tool_reference).
+        "output": _bounded_tool_call_result(output) if context.bodies else output,
         **({"presentation": presentation} if presentation is not None else {}),
         "duration_ms": (
             part["duration_ms"]
@@ -641,12 +645,16 @@ def transcript_entities(
     subagent_links: Mapping[str, Mapping[str, Any]] | None = None,
     catalogs: "CatalogResolver | None" = None,
     active_message_ids: frozenset[str] | None = None,
+    bodies: bool = True,
 ) -> dict[str, Any]:
     """Return a normalized transcript snapshot and its referenced entities.
 
     ``active_message_ids`` supplies authoritative runtime ownership when known;
     an empty set marks unfinished historical calls as Unknown, including when
     failed persistence left no terminal stop reason.
+
+    ``bodies=False`` is the list page's form: a tool's larger output and
+    presentation are named by reference (:mod:`.tool_reference`), not inlined.
 
     ``messages`` MUST arrive in ledger order (oldest first) and that order is
     PRESERVED. The projection used to re-sort by the ``created_at`` string, which
@@ -682,6 +690,7 @@ def transcript_entities(
             wire=wire,
             subagent_links=subagent_links or {},
             active_message_ids=active_message_ids,
+            bodies=bodies,
         )
         raw_parts = _list(wire.get("parts"))
         created_at = str(projected.get("created_at") or wire.get("created_at") or "")
@@ -698,6 +707,10 @@ def transcript_entities(
             if projector is not None:
                 projector(context, part, part_id)
 
+        if not bodies:
+            message_id = str(wire.get("id") or "")
+            for tool_id, tool in context.tools.items():
+                context.tools[tool_id] = tool_reference(tool, message_id)
         tools.update(context.tools)
         tasks.update(context.tasks)
         subagents.update(context.subagents)

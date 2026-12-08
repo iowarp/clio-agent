@@ -90,8 +90,10 @@ def test_an_active_plan_is_working_state_outside_plan_mode(app_session: Any) -> 
     app.state.sessions.update(sid, mode="edit", metadata_patch={PLAN_STATUS_KEY: "approved"})
     text = plan_injection(app, sid, _session(app, sid))
     assert text.startswith("## The plan (approved, ")
-    assert "continue on it, and update it with plan_update" in text and "bisect" in text
-    update_plan(app, sid, status="abandoned")
+    assert "continue on it: track its work stages" in text and "bisect" in text
+    update_plan(
+        app, sid, status="abandoned", reason="The person set a different goal; nothing reached."
+    )
     assert plan_injection(app, sid, _session(app, sid)) == ""
 
 
@@ -106,6 +108,20 @@ def test_the_rail_and_the_goal_judge_see_the_plan_and_todos(app_session: Any) ->
     transcript = _build_transcript(app, sid)
     assert transcript.startswith("--- session plan (active) ---")
     assert "bisect the range" in transcript
+
+
+def test_the_rail_says_where_the_plan_was_written_after_it_closes(app_session: Any) -> None:
+    """A done plan keeps its origin: the status alone no longer says it. SABOTAGE: drop
+    ``plan_origin`` and a plan-mode plan, once done, reads as one the agent wrote alone."""
+    app, sid, client = app_session
+    enter_plan(app, sid)
+    update_plan(app, sid, content=_PLAN)
+    update_plan(app, sid, status="done")
+    assert client.get(f"/v1/sessions/{sid}/work").json()["plan"]["origin"] == "plan_mode"
+    app.state.sessions.update(sid, mode="edit")
+    update_plan(app, sid, content=_PLAN)
+    plan = client.get(f"/v1/sessions/{sid}/work").json()["plan"]
+    assert (plan["status"], plan["origin"]) == ("active", "outside_plan_mode")
 
 
 def test_a_fork_gets_its_own_copy_of_the_plan_and_the_todos(app_session: Any) -> None:
@@ -288,17 +304,4 @@ def test_the_shipped_stale_note_threshold_and_wording() -> None:
 
     assert working_state.stale_steps() == 25
     text = injections.render(working_state.PLAN_STALE_SOURCE, {"path": "p", "steps": 8})
-    assert text is not None and "threads have finished" in text
-
-
-def test_a_plan_closed_as_done_says_how_many_threads_it_still_marks_open(
-    app_session: Any,
-) -> None:
-    """On L1P two of seven runs set the plan done while its threads still read open or
-    active, the finished work never recorded. The result states the count; the agent
-    decides. SABOTAGE: drop ``unfinished_threads`` and the closed plan reads as clean."""
-    app, sid, _ = app_session
-    update_plan(app, sid, content="# Objective\nx\n\n- [closed] a\n- [active] b\n1. [open] c\n")
-    assert update_plan(app, sid, status="done")["unfinished_threads"] == 2
-    update_plan(app, sid, content="# Objective\nx\n\n- [closed] a\n- [dropped] b: not needed\n")
-    assert update_plan(app, sid, status="done")["unfinished_threads"] == 0
+    assert text is not None and "keep step progress in write_todos" in text

@@ -22,7 +22,10 @@ A change can reach the model three ways (``PATCH /v1/sessions/{sid}/agent``
 
 Hooks always follow the pinned resolution. The tools that run, the skills
 ``load_skill`` accepts and the MCP servers a session mounts are the union of both,
-so nothing the model can still see, or was told about, fails to load.
+so nothing the model can still see, or was told about, fails to load. A skill or
+server both have comes from the pinned resolution: ``load_skill`` reads an updated
+plugin's installed copy, and a skill read earlier in the conversation shows its
+current text (:mod:`clio_agent.gact.agents.context_reader`).
 """
 
 from __future__ import annotations
@@ -158,12 +161,13 @@ def turn_agent_def(app: Any, session_id: str, current: Resolution) -> tuple[Agen
         return resolution_agent_def(current), current
     listed = set(basis.tool_names)
     added_tools = [row for row in current.tools if row["name"] not in listed]
-    basis_skills = {row["id"] for row in basis.skills}
+    current_skills = {row["id"] for row in current.skills}
     merged = dataclasses.replace(
         current,
         tools=[*basis.tools, *added_tools],
         mcp_servers={**basis.mcp_servers, **current.mcp_servers},
-        skills=[*basis.skills, *(r for r in current.skills if r["id"] not in basis_skills)],
+        # An updated plugin's skills load from its installed copy, as its servers do.
+        skills=[*current.skills, *(r for r in basis.skills if r["id"] not in current_skills)],
     )
     agent_def = resolution_agent_def(basis)
     folders = {(row["plugin"], str(Path(row["path"]).parent.parent)) for row in merged.skills}

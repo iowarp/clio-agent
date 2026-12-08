@@ -26,6 +26,14 @@ from clio_agent.gact.spawn_invocation import spawn_invocation_id
 
 WORKFLOW_EDITOR_TOOLS = ("workflow_add_step", "workflow_cancel_step")
 
+_STEP_INPUT = (
+    "Text or an object. $task is the workflow's task. $<step> in text is that finished "
+    "step's whole response and workflow_state; a value that is only $<step> is its final "
+    "answer, and $<step>.workflow_state its typed state. A step receives only what its "
+    "input names, so name each step whose results it reads; after only orders it. A "
+    "step with no input receives the task."
+)
+
 
 def _runtime() -> tuple[Any, Any]:
     app = context.active_app()
@@ -408,8 +416,12 @@ def build_run_workflow_tool() -> Any:
                 "type": "string",
                 "description": "A subagent, an installed agent (marketplace/id), a flow or a tool.",
             },
-            "input": {"description": "Text or an object; $task and $<step> refer to inputs."},
-            "after": {"type": "array", "items": {"type": "string"}},
+            "input": {"description": _STEP_INPUT},
+            "after": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Steps that must finish before this one starts. Passes no data.",
+            },
             "timeout_s": {
                 "type": "number",
                 "minimum": 0,
@@ -542,13 +554,14 @@ def build_workflow_editor_tools(editor: dict[str, Any]) -> list[Any]:
             title="Propose workflow step",
             desc=(
                 "Propose a new step for the running workflow you are editing: a target, its input "
-                "and the steps it waits on (by default your own step). The workflow applies it after "
+                "and the steps it waits on (by default your own step). Waiting passes no data: "
+                "name $<step> in the input for a step's results. The workflow applies it after "
                 "your call, within its growth bounds and approvals."
             ),
             args={
                 "step_id": {"type": "string"},
                 "target": {"type": "string"},
-                "input": {"description": "Text or an object; $task and $<step> refer to inputs."},
+                "input": {"description": _STEP_INPUT},
                 "after": {
                     "anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "null"}],
                     "default": None,

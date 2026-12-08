@@ -21,7 +21,7 @@ from clio_agent.gact.artifacts.observer_bridge import report_observer_call
 from clio_agent.gact.artifacts.observer_provenance import tool_provenance_metadata
 from clio_agent.gact.artifacts.provenance_presentation import with_provenance_blocks
 from clio_agent.gact.call_effects import effects_result, record_call_effects
-from clio_agent.gact.delegation import _expert_handoff_fields
+from clio_agent.gact.cancellation_check import call_cancel_requested
 from clio_agent.gact.events import Event
 from clio_agent.gact.evidence import _bounded_tool_call_result
 from clio_agent.gact.permission_gate import (
@@ -36,7 +36,7 @@ from clio_agent.gact.runtime.globals import (
     _new_message_id,
     _resolve_tool_session,
 )
-from clio_agent.gact.structured_wire_bound import wire_structured
+from clio_agent.gact.structured_wire_bound import whole_structured, wire_structured
 from clio_agent.gact.task_wait_presentation import completed_after_cancel_error, completion_status
 from clio_agent.gact.thought_dedup import TOOL_THOUGHT_STAGE, resolve_started_tool_call_thought
 from clio_agent.gact.tool_call_merge import (
@@ -58,11 +58,13 @@ from clio_agent.gact.tool_observer_parts import (
     completed_tool_text,
 )
 from clio_agent.gact.tool_progress import ToolProgressRegistry
+from clio_agent.gact.tool_route_context import _emit_live_tool_route_context
 from clio_agent.gact.types import Message, Part
 from clio_agent.runtime import trace
 from clio_agent.runtime.lm_activity import in_live_chunk_order
 from clio_agent.runtime.stream_audit import stream_audit
 from clio_agent.tools.mcp_results import content_blocks_for_wire
+from clio_agent.tools.recorded_results import with_whole_streams
 from clio_agent.tools.result_errors import structured_tool_result_error
 from clio_agent.tools.tool_observation import REFUSED_CALL, claim_call_identity
 
@@ -78,7 +80,7 @@ _OBSERVER_CALL_IDS: ContextVar[str | None] = ContextVar("observer_call_id", defa
 _OBSERVER_CALL_T0: ContextVar[float | None] = ContextVar("observer_call_started", default=None)
 
 
-from clio_agent.gact.tool_call_nesting import live_call_metadata, nested_call_fields
+from clio_agent.gact import tool_call_nesting as nesting
 from clio_agent.gact.tool_event_identity import (
     _tool_call_event_key as _tool_call_event_key,
 )
@@ -395,94 +397,6 @@ def _agent_tool_owner(app: "FastAPI", tool_name: str) -> tuple[str, str]:
     return "", ""
 
 
-def _routing_event_once(app: "FastAPI", sid: str, key: str) -> bool:
-    """Once-per-turn guard for routing events (the part-once key store, reused)."""
-
-    transcript = _session_turn_transcript(app, sid)
-    if transcript is not None:
-        if transcript.has_part_key(key):
-            return False
-        transcript.mark_part_key(key)
-        return True
-    live_keys = getattr(app.state, "live_assistant_part_keys", None)
-    if live_keys is None:
-        live_keys = {}
-        app.state.live_assistant_part_keys = live_keys
-    session_keys = live_keys.setdefault(sid, set())
-    if key in session_keys:
-        return False
-    session_keys.add(key)
-    return True
-
-
-def _emit_live_tool_route_context(app: "FastAPI", sid: str, tool_name: str) -> None:
-    """Emit route/handoff context immediately before a live tool call."""
-
-    public_agent, owner = _agent_tool_owner(app, tool_name)
-    if not public_agent or public_agent in {"chat", "none"}:
-        return
-    # Clean-wire rule (owner 2026-08-05): a routing decision is OBSERVABILITY,
-    # not conversation — it rides the semantic highway (trace + obs SSE), never
-    # a transcript part. Same once-per-turn key the part used.
-    if not _routing_event_once(app, sid, f"route:{public_agent}"):
-        return
-    from clio_agent.gact.runtime.globals import (  # noqa: PLC0415
-        _active_semantic_trace_id,
-        _active_semantic_turn_id,
-        _emit_semantic_event,
-    )
-
-    _emit_semantic_event(
-        app,
-        sid,
-        "routing.decision",
-        turn_id=_active_semantic_turn_id(),
-        trace_id=_active_semantic_trace_id(),
-        status="completed",
-        summary=f"routed to {public_agent}",
-        actor={"agent_id": "main", "role": "orchestrator"},
-        subject={"selected_agent": public_agent},
-        payload={
-            "selected_agent": public_agent,
-            "rationale": f"Agent planner selected {public_agent} for tool {tool_name}.",
-            "route_source": "live_tool_observer",
-            "route_reason": f"Resolved from live tool owner {owner}.",
-            "execution_path": f"orchestrator -> {public_agent}",
-        },
-    )
-    if owner and owner != public_agent:
-        row = {
-            "agent_id": owner,
-            "parent_id": public_agent,
-            "dispatch_target": owner,
-            "status": "running",
-            "stage": "tool.started",
-            "delegation_lifecycle": "sync",
-            "execution_mode": "tool",
-            "depth": 1,
-            # #880: pending state rides the typed status/stage fields, not prose.
-        }
-        handoff_fields = _expert_handoff_fields(row)
-        _append_live_assistant_part_once(
-            app,
-            sid,
-            f"handoff:{public_agent}:{owner}",
-            Part(
-                id=f"live_handoff_{public_agent}_{owner}",
-                type="expert_handoff",
-                # Structured fields are the contract; ``text`` is a short label only.
-                # The parent (decider) generates the handoff.
-                agent_id=public_agent,
-                parent_agent=handoff_fields["parent_agent"],
-                child_agent=handoff_fields["child_agent"],
-                stage=handoff_fields["stage"],
-                status=handoff_fields["status"],
-                text=f"{public_agent} -> {owner}",
-                metadata={**row, "stream_source": "live", "route_source": "live_tool_observer"},
-            ),
-        )
-
-
 def _make_tool_observer(app: "FastAPI"):
     """Build a callable suitable for MCPToolBridge.tool_observer.
 
@@ -571,7 +485,7 @@ def _make_tool_observer(app: "FastAPI"):
                 "telemetry_source": "live_observer",
                 **representation_fields,
                 **tool_title_fields,
-                **nested_call_fields(),
+                **nesting.started_call_fields(call_id),
             }
             _emit_semantic_event(
                 app,
@@ -613,7 +527,7 @@ def _make_tool_observer(app: "FastAPI"):
                     step_id=thought_step_id,
                     head=raw_step_thought[:120],
                 )
-            call_metadata = live_call_metadata(_iso_from_epoch(started_at), thought_step_id)
+            call_metadata = nesting.live_call_metadata(_iso_from_epoch(started_at), thought_step_id)
             # Per-tool STARTED metadata via the registry (tool_instrumentation.py)
             # -- never a hardcoded tool name in this generic path.
             metadata_resolver = tool_call_metadata_resolver(name)
@@ -645,10 +559,7 @@ def _make_tool_observer(app: "FastAPI"):
             completed_epoch = time.time()
             duration_ms = (completed_epoch - t0) * 1000 if t0 else 0.0
             _OBSERVER_CALL_T0.set(None)  # The tool returned, even if recording fails.
-            cancel_event = app.state.cancel_events.get(sid)
-            completed_after_cancel = sid in app.state.cancel_flags or (
-                cancel_event is not None and cancel_event.is_set()
-            )
+            completed_after_cancel = call_cancel_requested(app, sid)
             completion_error = error
             prev, whole = effects_result(result)  # the write's record, before any bounding
             if completion_error is None and result is not None:
@@ -663,8 +574,11 @@ def _make_tool_observer(app: "FastAPI"):
             # A native tool may DECLARE its typed structured payload (P5; the model's
             # return value is unchanged). Read + cleared once per completed call so it
             # never leaks onto a later call; else the MCP-shaped extraction below.
-            # The caller already holds the full value; the wire and trace copies are bounded.
-            structured_content, result = wire_structured(pop_declared_structured_content(), result)
+            # The caller already holds the full value; the wire copies are previews and the
+            # call's clio-core event keeps it whole (``whole_structured`` below).
+            declared = pop_declared_structured_content()
+            whole_result = result
+            structured_content, result = wire_structured(declared, result)
             result, presentation = completed_presentation(
                 name,
                 args,
@@ -707,7 +621,7 @@ def _make_tool_observer(app: "FastAPI"):
                 **({"error": completion_error} if completion_error else {}),
                 **({"result": _bounded_tool_call_result(result)} if result is not None else {}),
                 **cancellation_metadata,
-                **nested_call_fields(),  # a script's call nests under it from any first event
+                **nesting.nested_call_fields(),  # a script's call nests from any first event
             }
             # Append to the per-session ledger FIRST -- before the (potentially I/O-bound)
             # semantic emit + live parts -- so the turn handler's post-forward drain never
@@ -733,9 +647,11 @@ def _make_tool_observer(app: "FastAPI"):
                         **cancellation_metadata,
                     }
                 )
-            # Trace keeps the full result; wire/ledger projections are bounded.
-            # SSE redacts `result` through SENSITIVE_KEYS.
-            trace_payload = {**payload, "result": result} if result is not None else payload
+            # The clio-core event keeps the whole result; wire/ledger projections are previews.
+            # The live bus serves this event only when it failed (SSE_UI_EVENT_TYPES).
+            trace_payload = whole_structured(payload, declared, whole_result, result)
+            if "result" in trace_payload:  # a shell stream's spill file, read back whole
+                trace_payload["result"] = with_whole_streams(trace_payload["result"])
             try:
                 with terminal_tool_delivery(app, sid, payload):
                     _emit_semantic_event(

@@ -24,7 +24,7 @@ lane into fixed-size chunks (``_events/m``, ``_events/m/2``, …) keyed by
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Iterator, Optional
+from typing import Any, Iterator, Optional, Sequence
 
 import pytest
 
@@ -140,6 +140,11 @@ class CountingStore:
 
     def exists(self, kind: str, name: str) -> bool:
         return (kind, name) in self._data
+
+    def sizes(self, kind: str, names: Sequence[str]) -> dict[str, int]:
+        """Stored sizes (0 when absent), as clio-core's ``GetBlobSize``: no body read,
+        so not a ``get``."""
+        return {name: len(self._data.get((kind, name), b"")) for name in names}
 
     def scan_names(self, kind: str, prefix: str = "") -> Iterator[str]:
         """List test-store record addresses."""

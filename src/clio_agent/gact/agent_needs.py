@@ -10,8 +10,10 @@ fact read from the conversation's resolution, never a guess:
   not enabled, so the resolution left that plugin or server out with a typed reason
   (``connector_off``: ``connectors.follow.drop_off``, ``connectors.server_gate``);
 * ``needs``: such a connector has a required value, secret or sign-in missing;
-* ``download``: its clio-kit server's tools are not downloaded yet
-  (:mod:`clio_agent.connectors.kit_readiness`).
+* ``download``: such a connector is off and its clio-kit server's tools are not
+  downloaded yet (:mod:`clio_agent.connectors.kit_readiness`), so enabling downloads
+  them. A connector that is on is never asked for its download alone: its server's
+  first start downloads it, and a clio-kit update leaves every server not downloaded.
 
 **Enable all** (``submit``) runs, for each item (all, or the ones ``metadata.items``
 names), in the background: the clio-kit download (``tools.mcp_prepare.provision``,
@@ -33,6 +35,7 @@ from the resolution when it is missing (after a restart). No store is added.
 from __future__ import annotations
 
 import asyncio
+import threading
 import uuid
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
@@ -47,6 +50,7 @@ WAITING, PREPARING, ENABLING, READY, FAILED = "waiting", "preparing", "enabling"
 #: The card's phases: the question, the work, the work done.
 ASK, WORKING, DONE = "ask", "working", "done"
 _OFF_REASONS = frozenset({"connector_off"})
+_CARD_LOCK = threading.Lock()
 
 
 def _now() -> str:
@@ -107,12 +111,15 @@ def items_for(resolution: Any) -> list[dict[str, Any]]:
         choice = choices.get(cid, state.Choice())
         absent = service.missing(found, choice)
         prepared = kit_readiness.prepared(found.kit) if found.kit else None
+        # An enabled connector's missing download is no question: the person already chose
+        # it, and its server's first start downloads it. A clio-kit update or a new cache
+        # leaves every enabled server not downloaded, so asking would re-ask each time.
         reasons = [
             reason
             for reason, holds in (
                 ("off", not choice.enabled),
                 ("needs", bool(absent)),
-                ("download", prepared is False),
+                ("download", prepared is False and not choice.enabled),
             )
             if holds
         ]
@@ -245,19 +252,33 @@ def ensure_card(app: Any, session_id: str, resolution: Any = None) -> dict[str, 
         return None
     _refs, ref, name = session_agent(app, session_id)
     ref = ref or str(resolution.agent.get("ref") or "")
+    declined = not_now(app, session_id, ref)
+    items = [item for item in items_for(resolution) if item["id"] not in declined]
+    # Listing interactions runs in a thread pool, so two listings at once would both find
+    # no card and both add one: finding and adding are one step.
+    with _CARD_LOCK:
+        return _settle_or_add(app, session_id, ref, name, resolution, items)
+
+
+def _settle_or_add(
+    app: Any, session_id: str, ref: str, name: str, resolution: Any, items: list[dict[str, Any]]
+) -> dict[str, Any] | None:
     existing = _card_of(app, session_id, ref)
     if existing is not None and (existing["status"] != "pending" or existing["phase"] != ASK):
         return existing
-    declined = not_now(app, session_id, ref)
-    items = [item for item in items_for(resolution) if item["id"] not in declined]
     if existing is not None:
         # Still asking: the items follow what was enabled elsewhere meanwhile.
-        if [item["id"] for item in items] != [item["id"] for item in existing["items"]]:
-            existing.update(items=items, updated_at=_now())
+        if [(item["id"], item["reasons"]) for item in items] != [
+            (item["id"], item["reasons"]) for item in existing["items"]
+        ]:
             if not items:
-                existing.update(status="submitted", settled="ready_elsewhere")
+                # Ready without the card: it keeps naming what it asked for, now ready.
+                for item in existing["items"]:
+                    item["progress"] = READY
+                existing.update(status="submitted", settled="ready_elsewhere", updated_at=_now())
                 _publish(app, existing, "connector.setup.resolved")
             else:
+                existing.update(items=items, updated_at=_now())
                 existing["connector_name"] = ", ".join(item["name"] for item in items)
                 _publish(app, existing)
         return existing
@@ -322,6 +343,9 @@ def interaction(app: Any, row: Mapping[str, Any]) -> Any:
         else ["dismiss"]
     )
     names = [item["name"] for item in row["items"]]
+    agent = row.get("agent_name") or "this agent"
+    # Only an item that is off is asked to be enabled; one that is on needs a value.
+    asks_enable = any(not item.get("enabled") for item in row["items"])
     return PendingInteraction(
         id=PREFIX + row["id"],
         kind="connector_setup",
@@ -329,7 +353,8 @@ def interaction(app: Any, row: Mapping[str, Any]) -> Any:
         attended_session_id=attended_session_id(app, row["session_id"]),
         status=_INTERACTION_STATUS.get(row["status"], "cancelled"),
         title=f"{row.get('agent_name') or 'This agent'} uses {', '.join(names)}",
-        prompt=f"Enable {', '.join(names)} for {row.get('agent_name') or 'this agent'}?",
+        prompt=f"{'Enable' if asks_enable else 'Get'} {', '.join(names)}"
+        + f"{'' if asks_enable else ' ready'} for {agent}?",
         requires_human_response=pending,
         source=PendingInteractionSource(protocol="native"),
         created_at=row["created_at"],

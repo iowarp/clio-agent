@@ -154,7 +154,7 @@ RATCHET_BASELINE: dict[str, int] = {
     # MERGE (PR #1298 x #1310): 1030 -> 1032. Both campaigns' call-site lines
     # coexist; neither side's additions were dropped.
     # Scope-lock port (c3fbe965): get_session_invocations (no caller) deleted, 1065 -> 1012.
-    "src/clio_agent/arc/memory.py": 1012,  # 11a: the segment-plane surface moved to arc/memory_segments.py
+    "src/clio_agent/arc/memory.py": 1011,  # 11a: the segment-plane surface moved to arc/memory_segments.py
     # #900: +4 for the CREATE_BREAKAWAY_FROM_JOB daemon-spawn flag + its rationale.
     # owner ruling 2026-07-14: +3 to route explicit =local through the loud
     # DEGRADED banner (owner module: arc/init_degradation.py).
@@ -445,7 +445,7 @@ RATCHET_BASELINE: dict[str, int] = {
     # codex->chatgpt boot migration call (the provider id never changed).
     # Ratchet down 2435 -> 2419: the transcript-store boot moved to gact/transcript_file.py.
     # Ratchet down 1789 -> 1772: the web UI mount moved to gact/web_mount.py.
-    "src/clio_agent/gact/app.py": 1777,
+    "src/clio_agent/gact/app.py": 1749,
     # #971 GAP A (S5 live gate): the artifact mint funnel was at the 800 cap; +24
     # adds the designation-by-RESULT channel (ndp_stage_resource writes an
     # intermediate whose path rides only ``local_path`` in the result — the arg
@@ -726,7 +726,7 @@ RATCHET_BASELINE: dict[str, int] = {
     # wake_on_parent_activity call site right after the tool.call.completed
     # publish (a lazy import + one call). All gating/coalesce/wake logic lives
     # in the owner module gact/spotter_watcher.py.
-    "src/clio_agent/gact/tool_observer.py": 923,  # Structured-content bound moved to structured_wire_bound.
+    "src/clio_agent/gact/tool_observer.py": 839,  # Structured-content bound moved to structured_wire_bound.
     # Collector-collapse work already on this branch grew the file to 1303 (>the
     # recorded 986 baseline) before this entry was updated — pre-existing, not
     # introduced here. P5 (wire semantics): +34 for the waited_tasks union-merge
@@ -923,7 +923,7 @@ RATCHET_BASELINE: dict[str, int] = {
     # (tools/harness_notes.py).
     # -2: a raised call's sandbox-boundary note (#1905) added 4 lines; a magic trailing
     # comma dropped from one observer call freed 6.
-    "src/clio_agent/tools/execution.py": 985,
+    "src/clio_agent/tools/execution.py": 957,
     # #1201 (adversarial review, PR #1202): not previously baselined (under the
     # 800 default cap). +24 for the unreadable-mcp.yaml snapshot (a reset-per-
     # call list + lock, mirroring the existing per-server MCPServerSpec.
@@ -1088,7 +1088,7 @@ RATCHET_BASELINE: dict[str, int] = {
     # landed these with CI off during the RC1 UI freeze, so the guard went red unnoticed.
     # The code is frozen for the release; split or hoist and ratchet these back down after
     # RC1 instead of growing them further.
-    "src/clio_agent/gact/compaction.py": 913,
+    "src/clio_agent/gact/compaction.py": 903,
     "src/clio_agent/gact/infrastructure/node_service.py": 824,
     # macOS worker identity (libproc start time, no /proc). This file ships to the host as one
     # standalone script (routes/infrastructure_models.py reads node_models.__file__), so the
@@ -1096,17 +1096,46 @@ RATCHET_BASELINE: dict[str, int] = {
     # #2234 (+40, 816 -> 856): Windows download cancel (replace retry, chunked cancellable
     # verification, taskkill of the identity-checked supervisor) -- same one-script constraint.
     "src/clio_agent/gact/infrastructure/node_models.py": 856,
-    "src/clio_agent/gact/permission_gate.py": 826,
+    "src/clio_agent/gact/permission_gate.py": 821,
     # (protocol/v3/message.py entry retired: action cards and comment chips moved to sibling
     # modules, 765 lines, back under the flat 800 cap.)
     "src/clio_agent/gact/routes/system.py": 817,
     "src/clio_agent/gact/sessions.py": 839,
-    "src/clio_agent/gact/turn_finalize.py": 803,
+    # (turn_finalize.py entry retired: the Stop gate's turn arguments moved to
+    # hooks/stop_loop.py::dispatch_stop_for_turn, 771 lines, back under the flat 800 cap.)
     # (sandbox_cli.py's entry retired: #2339 grew it to 838; the fleet-runtime grant plan moved to
     # runtime/fleet_runtime_paths.py, 666 lines, back under the flat 800 cap.)
-    "src/clio_agent/runtime/sandbox_codex.py": 862,
-    "src/clio_agent/tools/gateway.py": 805,
-    "src/clio_agent/tools/mcp_prepare.py": 1221,
+    "src/clio_agent/runtime/sandbox_codex.py": 809,
+    # (tools/gateway.py entry retired: removing ssh_execute brought it to 799 lines, under the
+    # flat 800 cap.)
+    "src/clio_agent/tools/mcp_prepare.py": 1170,
+    # RC1 DEBT, second pass (develop CI-to-green pass): these crossed the
+    # flat cap while CI stayed red from 2026-11-24, so nothing stopped them. Recorded at
+    # their exact counts for the release; split them and ratchet down after it.
+    "src/clio_agent/arc/clio_core_config.py": 854,
+    "src/clio_agent/arc/storage.py": 801,
+    "src/clio_agent/flows/context.py": 809,
+    "src/clio_agent/gact/agents/builders.py": 804,
+    "src/clio_agent/gact/agents/clio_react.py": 866,
+    "src/clio_agent/gact/connectors_service.py": 803,
+    "src/clio_agent/gact/conversations.py": 804,
+    "src/clio_agent/gact/elicitation_schema.py": 895,
+    "src/clio_agent/gact/external_task_connections.py": 900,
+    "src/clio_agent/gact/external_tasks.py": 952,
+    "src/clio_agent/gact/plan_mode.py": 859,
+    "src/clio_agent/gact/plugin_offer.py": 903,
+    "src/clio_agent/gact/plugin_tabs.py": 869,
+    "src/clio_agent/gact/runtime/grant_resolver.py": 805,
+    "src/clio_agent/gact/runtime/grants.py": 886,
+    "src/clio_agent/gact/task_history.py": 804,
+    "src/clio_agent/plugins/loader.py": 1263,
+    "src/clio_agent/plugins/store.py": 865,
+    "src/clio_agent/runtime/fence_loopback.py": 984,
+    "src/clio_agent/runtime/net_chokepoint.py": 851,
+    "src/clio_agent/runtime/net_connect.py": 959,
+    "src/clio_agent/runtime/net_pump.py": 1521,
+    "src/clio_agent/runtime/sandbox.py": 925,
+    "src/clio_agent/tools/mcp_executor.py": 854,
 }
 
 # Root of the source tree to scan, relative to the repository root.

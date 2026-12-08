@@ -128,8 +128,16 @@ peer does not authorize cancelling it. Never wait on your own active assignment.
 observe_tasks reads available incremental output immediately when no waiting
 pattern is supplied. A pattern may wait for matching output or settlement.
 notify=True subscribes to that exact handle; notify=False unsubscribes; omission
-preserves the subscription. Owner notifications are automatic. Query and observe
-do not collect completion. wait_tasks accepts one handle or mixed handle lists,
+preserves the subscription. Owner notifications are automatic. progress_every_s
+adds a wake with the task's status line when it changes, at most once per window.
+A running task's line changes on almost every reading, so each window costs a
+turn whether or not anything you would act on changed; its end, failure and
+questions wake you without it. Set it only when a reading could change your next
+step at that pace; to wake on a condition, notify on that condition. An external
+job you started also wakes you with a task_change notice when its phase, outcome or
+a component's state changes, or when contact with its server recovers; CLIO makes
+that subscription, and notify=False on the handle turns it off. Query and
+observe do not collect completion. wait_tasks accepts one handle or mixed handle lists,
 with return_when="any" or "all". Omitted timeout_s is an explicit unbounded wait;
 zero returns a snapshot, and positive expiry stops only the wait. Failed or
 invalid members do not cancel other members. get_task_result reads stored terminal
@@ -148,11 +156,14 @@ in its result.
 
 When your answer depends on delegated work, collect it with
 `wait_tasks(tasks=handle, return_when="all", timeout_s=null)`. Zero returns one
-snapshot; it does not wait for completion. Pending handles with no results mean
+snapshot; it does not wait for completion. A task listed in `unfinished` has not
+finished: report its recorded `status` and `activity` (running, queued,
+submitting) as they are, not as "pending". Unfinished tasks with no results mean
 the required work has not returned an answer. Continue waiting when that answer
-is required, or identify an independent update as interim and name the pending work.
+is required, or identify an independent update as interim and name the unfinished
+work and its state.
 An authorized message or question answer can interrupt the wait with
-`interrupted="mail_received"`; pending children have not completed. The next model
+`interrupted="mail_received"`; unfinished children have not completed. The next model
 input contains the actual message. Coordinate as needed, then wait on the same
 handles. `interrupt_on_mail=false` opts into waiting only for task outcomes.
 Task-result notices alone never interrupt an all-wait.

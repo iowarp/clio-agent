@@ -115,9 +115,68 @@ lazily on first use, in the session workspace rather than the plugin root.
 per-plugin folder under the plugin store) are expanded in `args`, `env` and `cwd`
 and set in the server's environment. A declaration that references
 `${CLIO_PROVENANCE_CONFIG}` also receives the path of a YAML file with the
-effective provenance configuration. Two resolved plugins declaring the same
+effective provenance configuration. A declaration that references
+`${CLIO_SAVED_SSH_CONFIG}` receives the path of an OpenSSH config file listing
+the SSH hosts saved in this CLIO: one `Host` block each, with `HostName`, `User`
+and `Port` (and `IdentityFile` or `ProxyJump` only when the host names them), never
+a secret. CLIO rewrites it whenever the saved hosts change. Write it as
+`${CLIO_SAVED_SSH_CONFIG:-}` so a CLIO without the file expands it to empty. Two
+resolved plugins declaring the same
 server name is `mcp_server_collision`. A server's tools are namespaced by the
 server name (`web_...`).
+
+For a trusted plugin that declares a navigation page, CLIO builds its stdio servers'
+environments in the background, byte-compiled, with the same provisioning step a
+server's first start runs (`uv sync` for `uv run --project`, a warm-up for `uvx`
+and `uv tool run` where builds run outside the sandbox, `clio-kit --prepare`). It
+does so when a marketplace is installed, updated or trusted, and once when the app
+first lists its pages, so the default marketplace and a version that changed while
+CLIO was closed are covered; an unchanged environment is skipped at once. Opening the
+page then finds its server built. Other plugins' servers build on first use, since a
+marketplace holds many a turn may never start. A failed build is logged and never
+fails the install; the server's first start builds it again.
+`tools.mcp.install_prebuild` (`CLIO_MCP_INSTALL_PREBUILD`) turns this off.
+
+A built environment still leaves the server's own start (a Python server's imports
+take seconds, more on the first run of freshly installed files). So once a page
+plugin builds cleanly, CLIO also prestarts its page: it creates the page's context,
+starts its servers as for a new session, and holds them for
+`tools.mcp.page_prestart_s` (`CLIO_MCP_PAGE_PRESTART_S`, 1800 s; `0` turns this off).
+A first open in that time finds the server running.
+
+A plugin may declare its own server here with no connector catalog entry: the
+server starts from the plugin's declaration alone.
+
+### Host semantics
+
+A plugin and its own MCP server can use five host capabilities. None is specific to
+one server, and a server that uses them stays a plain MCP server for any other client.
+[The host semantics contract](design/host-semantics-contract.md) is the exact wire
+contract.
+
+- HS1, A2UI from a server: a tool result, a task's terminal result or a resource read
+  may carry an embedded `application/a2ui+json` resource. CLIO renders it as a surface
+  owned by that server, in the catalogs the plugin lists in
+  `extensions["ai.iowarp.clio"].catalogs`. CLIO advertises the `org.a2ui/a2ui`
+  extension to servers.
+- HS2, actions: an action on a server's surface calls a tool of that server, including
+  tools visible only to apps (`_meta.ui.visibility: ["app"]`), and its A2UI result
+  updates the surface.
+- HS3, tabs: `extensions["ai.iowarp.clio"].tabs` lists `{id, title, icon, resource}`.
+  The tab reads the resource and reopens on every update. At 2026-07-28 an update
+  reaches CLIO only on a `subscriptions/listen` stream: the server must serve listen
+  and publish `ResourceUpdated` (FastMCP needs the SDK's `ListenHandler` registered;
+  see the contract).
+- HS4, accounts: `accounts` lists `{provider, scopes}`. Once the user grants them, CLIO
+  writes the tokens to a 0600 file and passes its path as
+  `$CLIO_ACCOUNT_<PROVIDER>_FILE`, which the declaration may also use in `args` or
+  `env`.
+- HS5, URL elicitation: `elicitation` declares `loopback` and trusted `https`
+  `origins`, accepted from that plugin's servers only. The question CLIO shows names the
+  origin and why it is trusted (`origin_trust`); any other URL is refused.
+
+`tests/fixtures/plugins/host_semantics/` is a complete example: a plugin and a FastMCP
+server that use all five.
 
 ### Skills
 
@@ -377,7 +436,15 @@ marketplace `clio` is installed or refreshed on first use from
 `external/clio-agent-marketplace` checkout, else
 `https://github.com/iowarp/clio-agent-marketplace.git`. A failure is reported
 as `default_marketplace_unavailable` (`GET /v1/plugins` returns it as
-`default_marketplace_error`); other marketplaces stay usable.
+`default_marketplace_error`, and the `default_marketplace` row of `GET /v1/health`
+is degraded with it); other marketplaces stay usable. `POST
+/v1/plugins/marketplaces/default/retry` runs the install again and returns
+`{"ready": ..., "default_marketplace_error": ...}`. A state write or snapshot
+rename that another process's open handle blocks (a virus scan, an indexer)
+waits for it, with a warning after about a second, instead of failing the install.
+A marketplace source not written as a git address (`scheme://`, `user@host:path`,
+`github:owner/repo`, `owner/repo`) is a folder; a folder that is not there fails as
+"the marketplace folder <path> doesn't exist", never as a git fetch.
 
 ### Built-in plugins
 
@@ -654,8 +721,8 @@ from clio_agent.sdk import Step, Workflow
 
 workflow = Workflow(steps=[
     Step("survey", "evidence_researcher", input="$task"),
-    Step("relate", "data_analysis_expert", after=["survey"]),
-    Step("review", "independent_reviewer", after=["relate"]),
+    Step("relate", "data_analysis_expert", input="Relate $survey to batch 7", after=["survey"]),
+    Step("review", "independent_reviewer", input="Review $relate", after=["relate"]),
 ])
 await ctx.call("workflow", {"workflow": workflow.to_dict(), "task": task,
                             "editors": ["independent_reviewer"], "approve_edits": True})
@@ -663,13 +730,17 @@ await ctx.call("workflow", {"workflow": workflow.to_dict(), "task": task,
 
 Step ids are lowercase letters, digits, `-` and `_` (up to 64); `task` is
 reserved; dependencies must exist and form no cycle (`WorkflowError`). In an
-input, `"$task"` is the workflow's task and `"$<step>"` a finished step's
-`answer`: a whole-string reference keeps the value, a reference inside text
-becomes its text. A step with no input receives `{"task", "instructions"
-(its description), "inputs" (its dependencies' answers)}`, or just the task
-when it has neither a description nor dependencies. A tool step's `answer` is
-empty unless the tool returns a mapping with `answer`, so `$<tool step>` and
-`inputs` pass empty text for other tool results.
+input, `"$task"` is the workflow's task. A value that is only `"$<step>"` is
+that finished step's final `answer`, a value for a tool argument or a parser.
+Inside text, `$<step>` is the step's whole public response (`response_text`,
+which keeps earlier material when the answer is a late addendum) followed by
+`workflow_state: <json>` when it returned state. `"$<step>.workflow_state"`
+is the typed state, as JSON inside text. `after`
+only orders execution and passes no data: a step receives only what its input
+names. A step with no input receives `{"task", "instructions" (its
+description)}`, or just the task when it has no description. A tool step's
+`answer` is empty unless the tool returns a mapping with `answer`, so
+`$<tool step>` passes empty text for other tool results.
 
 Every step whose dependencies completed starts at once, with no barrier. A
 positive `max_concurrency` is how many of those steps may be in flight; `0`

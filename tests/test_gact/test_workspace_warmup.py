@@ -47,6 +47,10 @@ class _Executor:
     def is_namespace_prepared(self, namespace: str) -> bool:
         return namespace in self.prepared
 
+    def to_dspy_tools(self) -> list[SimpleNamespace]:
+        # A warm-up skips a server whose tool definitions the fleet already offers.
+        return [SimpleNamespace(name=f"{namespace}_tool") for namespace in sorted(self.prepared)]
+
 
 class _Agent:
     def __init__(self) -> None:

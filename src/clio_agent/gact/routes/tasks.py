@@ -18,6 +18,7 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
 )
 from clio_agent.errors import ClioError
+from clio_agent.gact import conversation_stop_hold
 from clio_agent.gact.auth import configured_bearer_token, has_valid_bearer
 from clio_agent.gact.fleet.child_model import recorded_choice
 from clio_agent.gact.human_controls import intervene
@@ -127,7 +128,7 @@ def process_view(app: Any, task: dict[str, Any]) -> dict[str, Any]:
         "parent_turn_id": task["invocation_id"],
         "cancel_requested": task["cancellation_requested_at"] is not None,
         "placement": backend.get("placement", "local"),
-        "metadata": {},
+        "metadata": task.get("metadata") or {},
         "result_reference": task.get("result"),
         "result": None,
         "error_reason": task.get("progress", {}).get("message", "")
@@ -159,9 +160,11 @@ def register_task_routes(app: FastAPI) -> None:
 
     The science log's read route lives with them: its entries are task-history events.
     """
+    from clio_agent.gact.routes.foreground_scripts import register_foreground_script_routes
     from clio_agent.gact.routes.science_log import register_science_log_routes  # noqa: PLC0415
 
     register_science_log_routes(app)
+    register_foreground_script_routes(app)
 
     def caller(sid: str) -> TaskCaller:
         if not sid:
@@ -195,6 +198,7 @@ def register_task_routes(app: FastAPI) -> None:
         message_after: str | None = None,
         message_before: str | None = None,
         relation: str = "tree",
+        order: Literal["oldest", "newest"] = "oldest",
     ) -> dict[str, Any]:
         try:
             return await run_off_loop(
@@ -215,6 +219,7 @@ def register_task_routes(app: FastAPI) -> None:
                 relation=relation,
                 # The runs list's "active" means queued, running or waiting, not merely open.
                 underway_only=active_only,
+                order=order,
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
@@ -228,8 +233,13 @@ def register_task_routes(app: FastAPI) -> None:
         query: str | None = None,
         message_after: str | None = None,
         message_before: str | None = None,
+        order: Literal["oldest", "newest"] = "oldest",
     ) -> dict[str, Any]:
-        """Page the authenticated human's indexed work across sessions without joins."""
+        """Page the authenticated human's indexed work across sessions without joins.
+
+        ``order=newest`` lists the most recently created work first, so a fresh client
+        on a busy home reaches recent tasks (for example ended MCP tasks it never followed).
+        """
         return await tasks(
             "",
             kind=kind,
@@ -240,6 +250,7 @@ def register_task_routes(app: FastAPI) -> None:
             query=query,
             message_after=message_after,
             message_before=message_before,
+            order=order,
         )
 
     @app.post("/v1/sessions/{sid}/tasks/observe")
@@ -432,6 +443,8 @@ def register_task_routes(app: FastAPI) -> None:
             effect = await intervene(app, task.handle, action)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
+        if action != "pause":
+            conversation_stop_hold.resume(app.state.sessions, sid)
         return {
             **effect,
             "session_id": task.owner.session_id,

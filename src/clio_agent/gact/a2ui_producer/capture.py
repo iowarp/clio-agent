@@ -20,8 +20,16 @@ from clio_agent.gact.artifacts.minting import (
 )
 from clio_agent.gact.artifacts.records import ArtifactKind, Mechanism
 from clio_agent.gact.artifacts.storage import ingest_artifact_identity
+from clio_agent.gact.cancellation_check import make_cancellation_checker
 from clio_agent.gact.view_image_tool import VIEW_IMAGE_DESCRIPTOR_TYPE
 from clio_agent.tools.execution import tool_workspace_context
+
+
+def _conversation_open(app: Any, sid: str) -> bool | None:
+    """Whether a CLIO window follows this session's events; None when unknown."""
+    bus = getattr(app.state, "bus", None)
+    count = getattr(bus, "subscriber_count", None)
+    return None if count is None else count(sid) > 0
 
 
 def build_capture_a2ui_surface_tool() -> Any:
@@ -29,20 +37,22 @@ def build_capture_a2ui_surface_tool() -> Any:
 
     def capture_a2ui_surface(
         surface_id: str,
-        expected_revision: int,
+        expected_revision: int | None = None,
         component_id: str = "",
         viewer_id: str = "",
         expected_view_revision: int | None = None,
         artifact_id: str = "",
-        timeout_seconds: float = 15,
     ) -> dict[str, Any]:
         """Inspect real pixels from an open widget or named saved dashboard version.
 
-        First inspect its definition and viewers with inspect_a2ui_surface.
-        Pass the expected revision; optionally select a viewer and view epoch.
+        Pass the revision you inspected as expected_revision to refuse a view that has
+        changed since; without it the surface's current revision is captured, and the
+        result says which. Optionally select a viewer and view epoch.
         Use expected_view_revision=null while loading; zero is a real epoch.
         component_id captures a displayed component, otherwise the whole view.
-        Hidden tabs and absent viewers fail explicitly. A stale view must be re-inspected.
+        It needs the conversation open in a CLIO window. A hidden tab or a closed
+        conversation fails explicitly, saying which; to check a page or file with no
+        window, open it in your browser and screenshot it. A stale view must be re-inspected.
         The result attaches the matching PNG to your next model step and retains an artifact.
         Use it to review framing, labels and visible patterns, then refine declared controls.
         This operation does not answer an ask_user question.
@@ -56,6 +66,8 @@ def build_capture_a2ui_surface_tool() -> Any:
 
             try:
                 saved = read_dashboard_report(app, sid, artifact_id)["surface"]
+                if expected_revision is None:
+                    expected_revision = int(saved["revision"])
                 if saved["id"] != surface_id or saved["revision"] != expected_revision:
                     return refusal(
                         "a2ui_view_stale",
@@ -66,6 +78,8 @@ def build_capture_a2ui_surface_tool() -> Any:
         surface = app.state.a2ui_store.get(sid, surface_id)
         if not artifact_id and (surface is None or surface.state == "deleted"):
             return refusal("a2ui_surface_not_found", detail=f"No live surface: {surface_id}")
+        if not artifact_id and expected_revision is None:
+            expected_revision = surface.revision
         if not artifact_id and surface.revision != expected_revision:
             return refusal(
                 "a2ui_view_stale", detail="The definition changed; inspect its current revision."
@@ -86,7 +100,8 @@ def build_capture_a2ui_surface_tool() -> Any:
                 viewer_id=viewer_id,
                 view_revision=expected_view_revision,
                 artifact_id=artifact_id,
-                timeout=timeout_seconds,
+                conversation_open=_conversation_open(app, sid),
+                stopped=make_cancellation_checker(app),  # no time limit; Stop ends the wait
             )
             current = app.state.a2ui_store.get(sid, surface_id)
             if not artifact_id and (current is None or current.revision != expected_revision):
@@ -161,7 +176,10 @@ def build_capture_a2ui_surface_tool() -> Any:
             "surface_id": {"type": "string", "description": "Surface id from inspection."},
             "expected_revision": {
                 "type": "integer",
-                "description": "Exact definition revision to capture.",
+                "description": (
+                    "Definition revision you inspected; a changed view is refused. "
+                    "Omit to capture the current revision."
+                ),
             },
             "component_id": {
                 "type": "string",
@@ -178,10 +196,6 @@ def build_capture_a2ui_surface_tool() -> Any:
             "artifact_id": {
                 "type": "string",
                 "description": "Immutable saved dashboard version id, or empty for live surface.",
-            },
-            "timeout_seconds": {
-                "type": "number",
-                "description": "Capture budget in seconds, at most 20.",
             },
         },
     )

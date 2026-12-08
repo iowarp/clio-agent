@@ -27,6 +27,7 @@ from clio_agent.runtime.workspace_folders import folder_locations
 from clio_agent.tools.execution import tool_workspace_context
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
 from clio_agent.tools.servers.fs_server import fs_server
+from tests._read_rules import turn_off_read_anywhere
 
 
 @pytest.fixture(autouse=True)
@@ -71,6 +72,7 @@ def pending(app: Any, future: Any) -> dict[str, Any]:
 def test_real_read_waits_for_human_then_runs_or_returns_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
 ) -> None:
+    turn_off_read_anywhere(monkeypatch, tmp_path)
     app, client, root, external, wid, sid = setup_workspace(tmp_path, monkeypatch)
     source = external / "notes.txt"
     source.write_text("private research", encoding="utf-8")
@@ -122,6 +124,7 @@ def test_real_read_waits_for_human_then_runs_or_returns_refusal(
 def test_additional_folder_browses_previews_and_revokes_without_deleting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    turn_off_read_anywhere(monkeypatch, tmp_path)
     app, client, root, external, wid, _sid = setup_workspace(tmp_path, monkeypatch)
     source = external / "notes.txt"
     source.write_text("source material", encoding="utf-8")
@@ -174,6 +177,7 @@ def test_normalized_permission_response_rechecks_policy_and_only_user_can_grant(
 ) -> None:
     from clio_agent.gact.permission_gate import resolve_permission
 
+    turn_off_read_anywhere(monkeypatch, tmp_path)
     app, client, root, external, wid, sid = setup_workspace(tmp_path, monkeypatch)
     client.__enter__()
     request.addfinalizer(lambda: client.__exit__(None, None, None))
@@ -395,3 +399,72 @@ def test_long_windows_artifact_paths_remain_visible_and_evictable(
     assert entries[0].size_bytes == len(b"long path evidence")
     assert store.evict(sha) == len(b"long path evidence")
     assert not store.has_blob(sha) and not list(store.iter_blobs())
+
+
+def test_a_servers_declared_local_paths_need_folder_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read-only MCP tool's local path meets folder access like fs_read_file's."""
+    from clio_agent.tools import tool_path_contract as tool_paths
+
+    turn_off_read_anywhere(monkeypatch, tmp_path)
+    root, outside = tmp_path / "workspace", tmp_path / "elsewhere"
+    root.mkdir()
+    outside.mkdir()
+    monkeypatch.setenv("CLIO_ALLOWED_ROOTS", str(root))
+    monkeypatch.setitem(conf.store().data["tools"]["file_policy"], "allowed_roots", [str(root)])
+    definition = {
+        "_meta": {
+            tool_paths.PATHS_META_KEY: {
+                "path": {"machine": "local", "access": "read"},
+                "remote": {"machine": "remote", "access": "read"},
+            }
+        }
+    }
+    with tool_workspace_context(root):
+        tool_paths.bind_call("h5_open_file", definition)
+        assert requested_folders("h5_open_file", {"path": str(outside / "run.h5")}) == [
+            str(outside)
+        ]
+        assert requested_folders("h5_open_file", {"path": str(root / "run.h5")}) == []
+        assert requested_folders("h5_open_file", {"path": "run.h5"}) == []
+        assert requested_folders("h5_open_file", {"path": "http://127.0.0.1:1/v1/x"}) == []
+        assert requested_folders("h5_open_file", {"remote": str(outside / "r.h5")}) == []
+        # Only the running call's tool has its declaration bound.
+        assert requested_folders("other_tool", {"path": str(outside / "run.h5")}) == []
+
+
+def test_a_path_the_call_puts_on_a_remote_machine_needs_no_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live failure: ParaView's ``open_view.path`` is ``local`` unless the call names a
+    ``pvserver``; with one, the path is on that server's machine and asks for no folder."""
+    from clio_agent.tools import tool_path_contract as tool_paths
+
+    turn_off_read_anywhere(monkeypatch, tmp_path)
+    root = tmp_path / "workspace"
+    root.mkdir()
+    monkeypatch.setenv("CLIO_ALLOWED_ROOTS", str(root))
+    monkeypatch.setitem(conf.store().data["tools"]["file_policy"], "allowed_roots", [str(root)])
+    entry = {"machine": "local", "access": "read", "remote_when_set": "pvserver"}
+    definition = {"_meta": {tool_paths.PATHS_META_KEY: {"path": entry}}}
+    remote = "/mnt/common/jcernudagarcia/clio-relay-runs/op_1/run/solver/XZ_0000002198.vtr"
+    local = tmp_path / "elsewhere" / "XZ_0000002198.vtr"
+    local.parent.mkdir()
+    with tool_workspace_context(root):
+        tool_paths.bind_call("paraview_open_view", definition)
+        call = {"path": remote, "pvserver": "127.0.0.1:54748"}
+        assert requested_folders("paraview_open_view", call) == []
+        assert requested_folders("paraview_open_view", {"path": str(local)}) == [str(local.parent)]
+        assert requested_folders("paraview_open_view", {"path": str(local), "pvserver": ""}) == [
+            str(local.parent)
+        ]
+        # The same path inside an object argument, declared by its dotted key.
+        nested = {"view.path": entry}
+        tool_paths.bind_call("paraview_open_view", {"_meta": {tool_paths.PATHS_META_KEY: nested}})
+        glob = str(local.parent / "XZ_*.vtr")
+        assert requested_folders("paraview_open_view", {"view": {"path": glob}}) == [
+            str(local.parent)
+        ]
+        remote_view = {"view": {"path": remote}, "pvserver": "127.0.0.1:54748"}
+        assert requested_folders("paraview_open_view", remote_view) == []

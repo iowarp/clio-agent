@@ -18,10 +18,15 @@ broke every plain-HTTP fleet call under the fence — the B2 live gate caught it
 semantic event ``{host, port, resolved_ip, child_id, mechanism, transport, at}`` via a
 registered recorder (:func:`set_egress_recorder`, wired from the gact lifespan so this module
 never imports the god app). Recording happens at connection OPEN — after the upstream dial,
-OFF the per-byte pump — so a failed emit is a typed log that never wedges the pump nor breaks
-egress. ``net.egress`` is durable-only, trace-only substrate (see
+before the bytes flow — so a failed emit is a typed log that never breaks egress.
+``net.egress`` is durable-only, trace-only substrate (see
 ``gact.semantic_events.SSE_TRACE_ONLY_EVENT_TYPES``); the ``used web:domain@time`` ingest
 edge is JOINED from it in the artifacts package.
+
+**Byte pump.** This process parses, gates, dials and records each connection; then it hands
+the open client/upstream pair to the byte pump (:mod:`net_pump`), a process of its own that
+copies the bytes, so a busy server never stalls a live tunnel. The pump reports a transport
+error and each tunnel's end back here, where they are logged as before.
 
 **Per-child attribution (B4, owner decision #974 spike, srt source-verified).** srt, given an
 external ``network.httpProxyPort`` (an int), sets the child's proxy env to
@@ -34,30 +39,56 @@ that port is the child's ``httpProxyPort`` (srt tier: reached via srt's socat br
 child's ``HTTP(S)_PROXY`` env (floor/Landlock tier), so the listener a connection ARRIVES on
 deterministically names the child. No timing heuristic.
 
+**Relay tunnel (Linux fence).** Codex's managed proxy forwards only public hosts upstream, so
+a fenced child's CONNECT helper (:mod:`net_connect`) reaches private, link-local and loopback
+hosts by first opening ``CONNECT [2001:db8::c110]:443``. That documentation address leads
+nowhere else; this proxy answers it itself, reads the real ``CONNECT`` inside the tunnel,
+resolves the host once and dials the addresses it classified. A non-public target carries its
+``network`` kind to the gate, which asks the person unless a workspace host policy decides,
+and is refused when no gate is wired. A relayed connection that lands on a port this process
+listens on (CLIO's own server or proxy) is refused.
+
 NO SILENT FALLBACK: a bind/listen failure raises a typed :class:`ChokepointStartError`
 (``chokepoint_start_failed``); the ladder degrades the RUNG (srt → landlock/floor) rather
 than starting srt children that would silently lose all network. Threads are daemon +
 explicitly joined on :func:`shutdown_chokepoint` (wired to the server lifespan) with an
-``atexit`` backstop, so the proxy never outlives the server.
+``atexit`` backstop, so neither the proxy nor its byte pump outlives the server.
 """
 
 from __future__ import annotations
 
 import atexit
 import logging
+import select
 import socket
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
+from clio_agent.runtime import net_pump as _net_pump
+from clio_agent.runtime import net_refusals as _refusals
 from clio_agent.runtime.net_child_hosts import (  # re-exported for callers
     _child_host_allowed,
     release_child_hosts,
     restrict_child_hosts,
 )
+from clio_agent.runtime.net_targets import (
+    NETWORK_LINK_LOCAL,
+    NETWORK_LOOPBACK,
+    NETWORK_PRIVATE,
+    _dial_addresses,
+    _is_relay,
+    _parse_absolute_form,
+    _parse_connect_target,
+    _reaches_clio_listener,
+    _resolve_target,
+)
+from clio_agent.runtime.net_udp import is_udp_association, serve_udp_association
 from clio_agent.runtime.net_upstream import _dial_tunnel, _upstream_proxy
+
+_refused = _refusals.refused
 
 logger = logging.getLogger(__name__)
 
@@ -71,8 +102,6 @@ MECHANISM_ENV_COOPERATIVE = "env-cooperative"
 
 #: Loopback host the proxy binds (never a routable interface — clio-private).
 _LOOPBACK = "127.0.0.1"
-#: Bounded relay buffer; bidirectional pump copies in these chunks.
-_RELAY_CHUNK = 64 * 1024
 #: Socket timeout on the initial CONNECT line read and the upstream dial (a stalled client
 #: never wedges a thread). NOT kept for the tunnel: once both ends are up the pump waits on
 #: the peers, so a slow upstream answer is relayed, never cut at this bound (#1577).
@@ -98,13 +127,20 @@ class EgressRecord:
     proxy resolves, the fenced child never issues raw UDP/53). ``child_id`` is the per-child
     channel the connection arrived on (``""`` = the shared/unattributed listener).
     ``mechanism`` is the tier's honest net enforcement (:data:`MECHANISM_PROXY_ENFORCED` vs
-    :data:`MECHANISM_ENV_COOPERATIVE`). ``transport`` is ``connect`` (HTTPS tunnel) or
-    ``http`` (absolute-form plain HTTP).
+    :data:`MECHANISM_ENV_COOPERATIVE`). ``transport`` is ``connect`` (HTTPS tunnel),
+    ``http`` (absolute-form plain HTTP) or ``udp`` (a UDP destination, see :mod:`net_udp`).
 
     ``method`` is the plain-HTTP request VERB (``GET``/``POST``/… uppercased), the first token
     of the absolute-form request head — the ONLY write-classification signal clio has (N2). For
     a ``CONNECT`` tunnel it is ``""`` (opaque: clio sees ``host:port`` only, never the verb), so
     an HTTPS write can never be over-claimed as write-shaped (honesty caveat, codex-net design).
+
+    ``network`` is ``""`` for a public (or unclassified) host. For a host reached through the
+    Linux fence's relay tunnel it names a non-public address the host resolved to
+    (:data:`NETWORK_LOOPBACK`, :data:`NETWORK_LINK_LOCAL`, :data:`NETWORK_PRIVATE`), which the
+    gate allows only with the person's approval. ``group`` is the UDP association (one ask).
+    ``alive`` (gate records only) says whether the program that asked still holds its end of
+    the connection, so an ask nobody waits on any more can be withdrawn.
     """
 
     child_id: str
@@ -116,6 +152,9 @@ class EgressRecord:
     workspace_root: str
     at: str
     method: str = ""
+    network: str = ""
+    group: str = ""
+    alive: Optional[Callable[[], bool]] = field(default=None, compare=False, repr=False)
 
 
 #: The registered egress recorder (set from the gact lifespan once ARC is live). ``None``
@@ -153,11 +192,30 @@ def set_egress_gate(gate: Optional[Callable[[EgressRecord], str]]) -> None:
     god app). Consulted at connection OPEN, before the upstream dial: a workspace NOT in deny
     mode returns ``"allow"`` (the B4 default), so wiring the gate is inert until a workspace
     opts in. A gate that raises is treated as allow (fail-open on a wiring bug — the deny
-    decision itself is the only thing that blocks).
+    decision itself is the only thing that blocks), except for a relayed private, link-local
+    or loopback target, which is refused.
     """
     global _GATE
     with _GATE_LOCK:
         _GATE = gate
+
+
+def clear_egress_hooks(
+    gate: Optional[Callable[[EgressRecord], str]],
+    recorder: Optional[Callable[[EgressRecord], None]],
+) -> None:
+    """Clear the gate/recorder only while they are still the given ones (app shutdown).
+
+    A server that stops must not leave a closure over its closed stores consulting later
+    egress, yet must not clear hooks a newer app in the same process has since installed.
+    """
+    global _GATE, _RECORDER
+    with _GATE_LOCK:
+        if gate is not None and _GATE is gate:
+            _GATE = None
+    with _RECORDER_LOCK:
+        if recorder is not None and _RECORDER is recorder:
+            _RECORDER = None
 
 
 class ChokepointStartError(RuntimeError):
@@ -195,8 +253,9 @@ class Chokepoint:
         self._port = 0
         self._accept_thread: Optional[threading.Thread] = None
         self._stopping = threading.Event()
-        self._conns: list[socket.socket] = []
-        self._conns_lock = threading.Lock()
+        #: Ids of the connections this chokepoint handed to the pump and that are still open.
+        self._carried: set[int] = set()
+        self._carried_lock = threading.Lock()
         self._channels: dict[str, _Channel] = {}
         self._channels_lock = threading.Lock()
 
@@ -290,10 +349,19 @@ class Chokepoint:
             thread.start()
             return port
 
+    def listener_ports(self) -> set[int]:
+        """Every loopback port this chokepoint listens on: the shared one and each child's."""
+        with self._channels_lock:
+            ports = {channel.port for channel in self._channels.values()}
+        if self._port:
+            ports.add(self._port)
+        return ports
+
     def close_child_channel(self, child_id: str) -> None:
         """Close + drop a per-child channel (idempotent; called when the child is reaped)."""
         with self._channels_lock:
             channel = self._channels.pop(child_id, None)
+        _refusals.forget(child_id)
         if channel is not None:
             _close_listener(channel.listener)
             channel.thread.join(timeout=1.0)
@@ -325,22 +393,61 @@ class Chokepoint:
             client.settimeout(_CONNECT_READ_TIMEOUT_S)
             header = self._read_request_head(client)
             target = _parse_connect_target(header)
+            network = ""
+            addresses: list[tuple[int, tuple]] = []
+            relayed = target is not None and _is_relay(target)
+            # A Windows MXC child reaches this channel directly (its in-container proxy names
+            # it, see sandbox_net.container_proxy_env), so its target is classified here like a
+            # relayed one: a private host asks, or passes on a rule, instead of riding along
+            # as an ordinary domain.
+            classified = relayed or (
+                target is not None
+                and self._channel_attribution(child_id)[0] == MECHANISM_PROXY_ENFORCED_EXTERNAL
+            )
+            if relayed:
+                # The Linux fence's proxy passes only public hosts on, so the child's helper
+                # tunnels to the relay sentinel and sends the real CONNECT inside that tunnel.
+                client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                header = self._read_request_head(client)
+                target = _parse_connect_target(header)
+                if target is None or _is_relay(target):
+                    client.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+                    return
+            if classified and target is not None and not is_udp_association(target):
+                addresses, network = _resolve_target(*target)
+            if target is not None and is_udp_association(target):
+                serve_udp_association(self, client, child_id)  # gated + recorded per datagram peer
+                return
             if target is not None:
                 # HTTPS: open the tunnel, then pump opaque TLS bytes (domain-level only).
                 host, port = target
                 # Deny-mode gate (B5 #979.5): consult BEFORE dialing so a blocked domain never
                 # opens an upstream socket. Allow-all when no gate is wired (B4 default).
-                if not self._gate_allows(child_id, host, port, "connect"):
+                if not self._gate_allows(
+                    child_id, host, port, "connect", network=network, alive=_peer_alive(client)
+                ):
                     client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                     return
-                upstream = _dial_tunnel(host, port, _CONNECT_READ_TIMEOUT_S)
+                if classified and addresses and _upstream_proxy(host.strip("[]"), "https") is None:
+                    # Dial the addresses just classified, so a second lookup cannot swap them.
+                    upstream = _dial_addresses(addresses, _CONNECT_READ_TIMEOUT_S)
+                else:
+                    upstream = _dial_tunnel(host, port, _CONNECT_READ_TIMEOUT_S)
+                if classified and _reaches_clio_listener(upstream):
+                    logger.warning(
+                        "net egress refused reason=egress_target_is_clio child=%s host=%s port=%d",
+                        child_id,
+                        host,
+                        port,
+                    )
+                    _refusals.record(child_id, host, port, _refusals.TARGET_IS_CLIO)
+                    client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+                    return
                 upstream.settimeout(None)  # the dial is bounded; the tunnel waits on the peers
-                self._record_open(child_id, host, port, upstream, "connect")
+                self._record_open(child_id, host, port, upstream, "connect", network=network)
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
                 client.settimeout(None)
-                self._track(client)
-                self._track(upstream)
-                self._pump(client, upstream, host)
+                self._carry_tunnel(client, upstream, host)
                 return
             forward = _parse_absolute_form(header)
             if forward is None:
@@ -350,7 +457,9 @@ class Chokepoint:
             # The request VERB (``method``) is visible here (unlike CONNECT) — the write-gate's
             # only honest classification signal — so it is threaded into BOTH gate + record.
             host, port, origin_head, method = forward
-            if not self._gate_allows(child_id, host, port, "http", method):
+            if not self._gate_allows(
+                child_id, host, port, "http", method, alive=_peer_alive(client)
+            ):
                 client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                 return
             relay = _upstream_proxy(host, "http")
@@ -365,19 +474,16 @@ class Chokepoint:
             self._record_open(child_id, host, port, upstream, "http", method)
             upstream.sendall(origin_head)
             client.settimeout(None)
-            self._track(client)
-            self._track(upstream)
-            self._pump(client, upstream, host)
+            self._carry_tunnel(client, upstream, host)
         except (OSError, ValueError):
             try:
                 client.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
             except OSError:
                 pass
         finally:
-            self._untrack(client)
+            # Once carried, these are this thread's copies; the pump holds the connection.
             _safe_close(client)
             if upstream is not None:
-                self._untrack(upstream)
                 _safe_close(upstream)
 
     def _record_open(
@@ -385,9 +491,12 @@ class Chokepoint:
         child_id: str,
         host: str,
         port: int,
-        upstream: socket.socket,
+        upstream: Optional[socket.socket],
         transport: str,
         method: str = "",
+        *,
+        network: str = "",
+        resolved_ip: str = "",
     ) -> None:
         """Mint ONE ``net.egress`` record at connection OPEN — off the pump, fully guarded.
 
@@ -400,11 +509,11 @@ class Chokepoint:
         if recorder is None:
             return
         try:
-            resolved_ip = ""
-            try:
-                resolved_ip = str(upstream.getpeername()[0])
-            except OSError:
-                pass
+            if upstream is not None and not resolved_ip:
+                try:
+                    resolved_ip = str(upstream.getpeername()[0])
+                except OSError:
+                    pass
             mechanism, workspace_root = self._channel_attribution(child_id)
             recorder(
                 EgressRecord(
@@ -417,6 +526,7 @@ class Chokepoint:
                     workspace_root=workspace_root,
                     at=_utcnow_iso(),
                     method=method,
+                    network=network,
                 )
             )
         except Exception as exc:  # noqa: BLE001 — a record must never wedge the pump/egress
@@ -428,27 +538,35 @@ class Chokepoint:
             )
 
     def _gate_allows(
-        self, child_id: str, host: str, port: int, transport: str, method: str = ""
+        self,
+        child_id: str,
+        host: str,
+        port: int,
+        transport: str,
+        method: str = "",
+        *,
+        network: str = "",
+        group: str = "",
+        alive: Optional[Callable[[], bool]] = None,
     ) -> bool:
         """Consult the deny-mode / write gate for one egress (B5 #979.5, N2). ``True`` = allow.
 
-        Builds the pre-dial :class:`EgressRecord` the gate decides on (``resolved_ip=""`` — not
-        dialed yet), attributed to the child's channel. No gate wired → allow (the genuinely
-        UNWIRED case = the B4 ALLOW + RECORD default). The wired gate itself
-        (``grants._egress_gate_decision``) is FAIL-CLOSED for every in-deny-mode path — a deny
-        workspace whose decision errors returns ``"deny"`` with a typed reason, never reaching
-        this catch. This residual ``except`` is the last resort for a gate that crashes ENTIRELY
-        (an unrecognised/foreign gate, or record construction) — equivalent to unwired — so a
-        total wiring failure degrades to the B4 default rather than severing all egress.
+        Builds the pre-dial :class:`EgressRecord` (``resolved_ip=""``) attributed to the child's
+        channel; it may block while the person is asked. No gate wired → allow (the B4 ALLOW +
+        RECORD default). The wired gate (``grants._egress_gate_decision``) fails CLOSED with a
+        typed reason in deny mode; this residual ``except`` only covers a gate that crashes
+        entirely (treated as unwired, so egress is not severed). A non-public target
+        (``network`` set) is refused in both cases instead.
         """
         if not _child_host_allowed(child_id, host):
             logger.info(
                 "net egress refused reason=child_host_not_allowed child=%s host=%s", child_id, host
             )
-            return False
+            return _refused(child_id, host, port, _refusals.CHILD_HOST_NOT_ALLOWED)
         gate = _GATE
         if gate is None:
-            return True
+            # Nobody can approve a private, link-local or loopback host, so it stays closed.
+            return not network or _refused(child_id, host, port, _refusals.PRIVATE_ADDRESS)
         mechanism, workspace_root = self._channel_attribution(child_id)
         try:
             decision = gate(
@@ -462,16 +580,23 @@ class Chokepoint:
                     workspace_root=workspace_root,
                     at=_utcnow_iso(),
                     method=method,
+                    network=network,
+                    group=group,
+                    alive=alive,
                 )
             )
         except Exception as exc:  # noqa: BLE001 — a gate wiring bug must never sever egress
             logger.debug(
-                "net egress gate errored (allowing) reason=egress_gate_failed host=%s error=%r",
+                "net egress gate errored reason=egress_gate_failed host=%s network=%s error=%r",
                 host,
+                network,
                 exc,
             )
+            return not network or _refused(child_id, host, port, _refusals.PRIVATE_ADDRESS)
+        if decision != "deny":
             return True
-        return decision != "deny"
+        reason = str(getattr(decision, "reason", "") or _refusals.GATE_DENY)
+        return _refused(child_id, host, port, reason, str(getattr(decision, "rule", "")))
 
     def _channel_attribution(self, child_id: str) -> tuple[str, str]:
         """The ``(mechanism, workspace_root)`` recorded for ``child_id`` (``("","")`` if none)."""
@@ -494,39 +619,51 @@ class Chokepoint:
             data += chunk
         return data
 
-    def _pump(self, a: socket.socket, b: socket.socket, host: str = "") -> None:
-        """Copy bytes both ways between client ``a`` and upstream ``b`` until either closes.
+    def _carry(
+        self, kind: str, socks: tuple[socket.socket, ...], on_event: Callable[[dict], None], **meta
+    ) -> Optional[int]:
+        """Hand ``socks`` to the byte pump (:mod:`net_pump`); the connection's id, or ``None``.
 
-        The upstream->client direction (the response) runs here to its end; the
-        client->upstream direction gets a short grace after it and is then closed, logged,
-        if the client is still sending once the upstream has finished.
+        ``on_event`` gets the pump's reports for it, ending with ``closed``. ``None`` means the
+        chokepoint is stopping and ``socks`` stay with the caller.
         """
-        closing = threading.Event()
+        if self._stopping.is_set():
+            return None
 
-        def _closed_here() -> bool:
-            return closing.is_set() or self._stopping.is_set()
+        def _event(report: dict) -> None:
+            if report.get("op") == "closed":
+                with self._carried_lock:
+                    self._carried.discard(int(report.get("id", 0)))
+            on_event(report)
 
-        t = threading.Thread(
-            target=_copy, args=(a, b, "client->upstream", host, _closed_here), daemon=True
-        )
-        t.start()
-        _copy(b, a, "upstream->client", host, _closed_here)
-        t.join(timeout=1.0)
-        if t.is_alive():
-            logger.info(
-                "net tunnel closing reason=tunnel_closed_after_upstream_eof host=%s",
+        conn_id = _net_pump.pump().hand_off(kind, socks, _event, **meta)
+        if conn_id is None:
+            return None
+        with self._carried_lock:
+            self._carried.add(conn_id)
+        if not _net_pump.pump().carries(conn_id):
+            with self._carried_lock:
+                self._carried.discard(conn_id)  # it ended before it was noted
+        elif self._stopping.is_set():
+            _net_pump.pump().close(conn_id)
+        return conn_id
+
+    def _carry_tunnel(self, client: socket.socket, upstream: socket.socket, host: str) -> None:
+        """Hand an open tunnel to the pump, which copies its bytes from here on."""
+        if (
+            self._carry(
+                _net_pump.KIND_TUNNEL,
+                (client, upstream),
+                lambda report: _tunnel_event(host, report),
+                host=host,
+            )
+            is None
+        ):
+            logger.warning(
+                "net tunnel closed reason=%s host=%s (the byte pump did not take it)",
+                _net_pump.REASON_PUMP_STOPPED,
                 host,
             )
-        closing.set()
-
-    def _track(self, sock: socket.socket) -> None:
-        with self._conns_lock:
-            self._conns.append(sock)
-
-    def _untrack(self, sock: socket.socket) -> None:
-        with self._conns_lock:
-            if sock in self._conns:
-                self._conns.remove(sock)
 
     def stop(self) -> None:
         """Close every listener + all live tunnels and join the accept loops (idempotent)."""
@@ -539,11 +676,12 @@ class Chokepoint:
             self._channels.clear()
         for channel in channels:
             _close_listener(channel.listener)
-        with self._conns_lock:
-            conns = list(self._conns)
-            self._conns.clear()
-        for sock in conns:
-            _safe_close(sock)
+        with self._carried_lock:
+            carried = list(self._carried)
+        client = _net_pump.current_pump()
+        if client is not None:
+            for conn_id in carried:
+                client.close(conn_id)
         if self._accept_thread is not None:
             self._accept_thread.join(timeout=2.0)
             self._accept_thread = None
@@ -551,45 +689,27 @@ class Chokepoint:
             channel.thread.join(timeout=1.0)
 
 
-def _copy(
-    src: socket.socket,
-    dst: socket.socket,
-    direction: str = "",
-    host: str = "",
-    closed_here: Callable[[], bool] = lambda: False,
-) -> None:
-    """Relay ``src`` -> ``dst`` until end of stream; a transport error is logged, never swallowed.
+def _tunnel_event(host: str, report: dict) -> None:
+    """Log what the pump reports about one tunnel: a transport error, or how it ended.
 
-    An error caused by this chokepoint closing the tunnel itself (``closed_here``: the
-    pump's own teardown or :meth:`Chokepoint.stop`) is expected and logged at debug; any
-    other is a tunnel cut short mid-flight and is a WARNING with a typed reason, so a
-    truncated response is never silent.
+    A transport error cutting a tunnel mid-flight is a WARNING with a typed reason, so a
+    truncated response is never silent. When the upstream has finished and the client is
+    still sending after the grace, the tunnel is closed and that is logged.
     """
-    try:
-        while True:
-            chunk = src.recv(_RELAY_CHUNK)
-            if not chunk:
-                break
-            dst.sendall(chunk)
-    except OSError as exc:
-        if closed_here():
-            logger.debug(
-                "net tunnel relay ended reason=tunnel_closed_locally direction=%s host=%s",
-                direction,
-                host,
-            )
-        else:
-            logger.warning(
-                "net tunnel cut reason=tunnel_transport_error direction=%s host=%s error=%r",
-                direction,
-                host,
-                exc,
-            )
-    finally:
-        try:
-            dst.shutdown(socket.SHUT_WR)
-        except OSError:
-            pass
+    op = report.get("op")
+    if op == "cut":
+        logger.warning(
+            "net tunnel cut reason=tunnel_transport_error direction=%s host=%s error=%s",
+            report.get("direction", ""),
+            host,
+            report.get("error", ""),
+        )
+    elif op == "closed":
+        reason = report.get("reason")
+        if reason == _net_pump.REASON_GRACE_EXPIRED:
+            logger.info("net tunnel closing reason=tunnel_closed_after_upstream_eof host=%s", host)
+        elif reason == _net_pump.REASON_PUMP_EXITED:
+            logger.warning("net tunnel cut reason=%s host=%s", reason, host)
 
 
 def _close_listener(listener: socket.socket) -> None:
@@ -601,76 +721,31 @@ def _close_listener(listener: socket.socket) -> None:
     _safe_close(listener)
 
 
+def _peer_alive(client: socket.socket) -> Callable[[], bool]:
+    """Whether the program still holds its end of ``client`` while its gate waits.
+
+    The program sent its request and waits for the reply, so nothing should be readable; a
+    readable socket that peeks no bytes has been closed by the program (its own connect timeout
+    gave up), and a reset one is gone too. Bytes it sent early count as alive.
+    """
+
+    def alive() -> bool:
+        try:
+            readable, _, _ = select.select([client], [], [], 0)
+            if not readable:
+                return True
+            return client.recv(1, socket.MSG_PEEK) != b""
+        except (OSError, ValueError):
+            return False
+
+    return alive
+
+
 def _safe_close(sock: socket.socket) -> None:
     try:
         sock.close()
     except OSError:
         pass
-
-
-def _parse_connect_target(header: bytes) -> Optional[tuple[str, int]]:
-    """Parse ``CONNECT host:port HTTP/1.1`` → ``(host, port)``; ``None`` when not a CONNECT.
-
-    CONNECT is the tunnel every HTTPS client opens through a proxy — the domain-level
-    visibility tier (no MITM). A malformed target or a non-CONNECT verb returns ``None``.
-    """
-    try:
-        line = header.split(b"\r\n", 1)[0].decode("latin-1")
-    except (IndexError, UnicodeDecodeError):
-        return None
-    parts = line.split()
-    if len(parts) < 2 or parts[0].upper() != "CONNECT":
-        return None
-    authority = parts[1]
-    host, _, port_s = authority.rpartition(":")
-    if not host or not port_s.isdigit():
-        return None
-    port = int(port_s)
-    if not (0 < port < 65536):
-        return None
-    return host, port
-
-
-def _parse_absolute_form(header: bytes) -> Optional[tuple[str, int, bytes, str]]:
-    """Parse a proxied plain-HTTP request → ``(host, port, origin_head, method)``; ``None`` if not.
-
-    A client configured with ``HTTP_PROXY`` sends the request line in absolute form —
-    ``GET http://host:port/path HTTP/1.1`` — to the proxy. This rewrites the head to the
-    origin form the target server expects (``GET /path HTTP/1.1``), preserving the method,
-    the rest of the path/query, the HTTP version and every header (incl. ``Host``), so the
-    proxy is a transparent passthrough. Non-HTTP-URL targets (or a malformed head) → ``None``.
-    Only the request HEAD is rewritten; any body streams verbatim through :meth:`_pump`.
-
-    ``method`` is returned UPPERCASED (the write-gate classification token, N2) while the
-    rewritten ``origin_head`` keeps the verb VERBATIM — the passthrough never mutates the wire.
-    """
-    try:
-        head_text = header.decode("latin-1")
-    except UnicodeDecodeError:
-        return None
-    line, sep, rest = head_text.partition("\r\n")
-    if not sep:
-        return None
-    parts = line.split(" ")
-    if len(parts) != 3:
-        return None
-    method, target, version = parts
-    if not target.lower().startswith("http://"):
-        return None
-    without_scheme = target[len("http://") :]
-    authority, slash, path = without_scheme.partition("/")
-    origin_path = f"/{path}" if slash else "/"
-    host, _, port_s = authority.partition(":")
-    if not host:
-        return None
-    if port_s:
-        if not port_s.isdigit() or not (0 < int(port_s) < 65536):
-            return None
-        port = int(port_s)
-    else:
-        port = 80
-    origin_head = f"{method} {origin_path} {version}\r\n{rest}".encode("latin-1")
-    return host, port, origin_head, method.upper()
 
 
 # Process-lifetime singleton (same pattern as the child reaper / sandbox state).           #
@@ -704,6 +779,11 @@ def chokepoint_port() -> Optional[int]:
     return _CHOKEPOINT.port if _CHOKEPOINT is not None else None
 
 
+def chokepoint_listener_ports() -> set[int]:
+    """The running chokepoint's listening ports, or an empty set when none is installed."""
+    return _CHOKEPOINT.listener_ports() if _CHOKEPOINT is not None else set()
+
+
 def open_child_channel(child_id: str, *, mechanism: str = "", workspace_root: str = "") -> int:
     """Open a per-child egress channel on the process chokepoint (installing it if needed).
 
@@ -735,21 +815,25 @@ def close_child_channel(child_id: str) -> None:
 
 
 def shutdown_chokepoint() -> None:
-    """Stop + clear the process chokepoint (idempotent; wired to the server lifespan)."""
+    """Stop + clear the process chokepoint and end the byte pump (idempotent; wired to the
+    server lifespan)."""
     global _CHOKEPOINT
     with _LOCK:
-        if _CHOKEPOINT is None:
-            return
-        try:
-            _CHOKEPOINT.stop()
-        except Exception:  # noqa: BLE001 — teardown must never raise into shutdown
-            logger.debug("net chokepoint stop raised during shutdown", exc_info=True)
-        _CHOKEPOINT = None
+        if _CHOKEPOINT is not None:
+            try:
+                _CHOKEPOINT.stop()
+            except Exception:  # noqa: BLE001 — teardown must never raise into shutdown
+                logger.debug("net chokepoint stop raised during shutdown", exc_info=True)
+            _CHOKEPOINT = None
+    _net_pump.shutdown_pump()
 
 
 __all__ = [
     "MECHANISM_ENV_COOPERATIVE",
     "MECHANISM_PROXY_ENFORCED",
+    "NETWORK_LINK_LOCAL",
+    "NETWORK_LOOPBACK",
+    "NETWORK_PRIVATE",
     "REASON_CHOKEPOINT_START_FAILED",
     "Chokepoint",
     "ChokepointStartError",

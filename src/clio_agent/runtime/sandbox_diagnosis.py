@@ -18,9 +18,12 @@ diagnosis:
    stay. A denied path inside the territory (a read-only file in the workspace), or one
    the person's own account could not write either (an ordinary file permission, so a
    folder grant would not help), is an ordinary permission error and gets no diagnosis.
+   Neither does one a Block read rule names (stored secrets), which no grant opens.
 
 A denial with no path at all gives a hedged ``possible`` diagnosis. An exit code of 740
 or "requires elevation" gives ``elevation_required``, which no folder grant can fix. On
+Windows, ``ERROR_CANT_ACCESS_FILE`` (1920) as a program starts gives ``launch_blocked``: a
+packaged app the fence cannot start at all. On
 the honest floor (mechanism ``none``) nothing is diagnosed: no fence can have caused it.
 
 The diagnosis only adds a field; it never changes the exit code, stdout or stderr, never
@@ -39,6 +42,9 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
+from clio_agent.runtime import sandbox_read_denial as rd
+from clio_agent.runtime.console_wrap import unwrapped
+
 KIND_WRITE_DENIED = "write_denied"
 KIND_ELEVATION_REQUIRED = "elevation_required"
 #: Blocked inside the write roots, on a path the server's own account may write: the
@@ -47,6 +53,10 @@ KIND_ELEVATION_REQUIRED = "elevation_required"
 #: outside the sandbox with the person's allow (:mod:`.sandbox_outside`).
 KIND_PRIVILEGE_DENIED = "privilege_denied"
 KIND_OFFICE_IN_SHELL = "office_in_shell"
+#: The fence refused to start the program itself, before it ran: on Windows a packaged
+#: (MSIX or Store) app, such as winget, starts only outside the sandbox, so no folder
+#: grant helps; the command may run outside the sandbox with the person's allow.
+KIND_LAUNCH_BLOCKED = "launch_blocked"
 CONFIRMED = "confirmed"
 POSSIBLE = "possible"
 
@@ -84,6 +94,13 @@ _ELEVATION_TEXT = re.compile(
     r"requires elevation|\bERROR_ELEVATION_REQUIRED\b"
     # sudo asking for a password a confined, terminal-less command cannot give (macOS, Linux)
     r"|sudo: (?:a terminal is required|a password is required|no tty present)",
+    re.IGNORECASE,
+)
+#: ``ERROR_CANT_ACCESS_FILE`` (1920) when Windows starts a program under the fence: a
+#: packaged app's execution alias cannot be opened from the sandbox's token. The numeric
+#: forms match in any UI language.
+_LAUNCH_BLOCKED_TEXT = re.compile(
+    r"\[WinError 1920\]|0x80070780|\bThe file cannot be accessed by the system",
     re.IGNORECASE,
 )
 #: Quoted text in a denial line (straight and typographic quotes, as GNU tools print).
@@ -140,9 +157,11 @@ class BoundaryDiagnosis:
         """Read a ``boundary`` field back; ``None`` when it is not one."""
         if not isinstance(payload, Mapping) or payload.get("kind") not in (
             KIND_WRITE_DENIED,
+            rd.KIND_READ_DENIED,
             KIND_ELEVATION_REQUIRED,
             KIND_OFFICE_IN_SHELL,
             KIND_PRIVILEGE_DENIED,
+            KIND_LAUNCH_BLOCKED,
         ):
             return None
         return cls(
@@ -224,7 +243,15 @@ def diagnose_boundary(
             message=_office_message(),
             signature="SIGABRT",
         )
-    signature, lines = _denial_lines(text)
+    if platform.startswith("win") and _LAUNCH_BLOCKED_TEXT.search(text):
+        return BoundaryDiagnosis(
+            kind=KIND_LAUNCH_BLOCKED,
+            confidence=CONFIRMED,
+            mechanism=mechanism,
+            message=_launch_blocked_message(seam),
+            signature="ERROR_CANT_ACCESS_FILE",
+        )
+    signature, lines = _denial_lines(unwrapped(text) if platform.startswith("win") else text)
     if not signature:
         return None
     flavor = _flavor(platform)
@@ -241,7 +268,9 @@ def diagnose_boundary(
         )
     resolved = _dedupe(_resolve(c, cwd, flavor) for c in candidates)
     outside = [p for p in resolved if not within_roots(p, write_roots, platform=platform)]
-    blocked = [p for p in outside if _person_could_write(p, flavor)]
+    blocked = [p for p in outside if _person_could_write(p, flavor) and _grantable(p, flavor)]
+    unread = rd.unreadable(outside, write_roots) if flavor.native else []
+    blocked = [p for p in unread if _grantable(p, flavor)] or blocked  # reading off: ask
     if not blocked:
         inside = [p for p in resolved if p not in outside]
         privileged = [p for p in inside if _account_may_write(p, flavor)]
@@ -265,13 +294,14 @@ def diagnose_boundary(
             signature=signature,
         )
     roots = _dedupe(nearest_existing_parent(p, platform=platform) for p in blocked)
+    reading = blocked[0] in unread
     return BoundaryDiagnosis(
-        kind=KIND_WRITE_DENIED,
+        kind=rd.KIND_READ_DENIED if reading else KIND_WRITE_DENIED,
         confidence=CONFIRMED,
         mechanism=mechanism,
         paths=tuple(blocked),
         request_roots=tuple(roots),
-        message=write_denied_message(roots, seam=seam),
+        message=(rd.read_denied_message if reading else write_denied_message)(roots, seam=seam),
         signature=signature,
     )
 
@@ -335,7 +365,7 @@ def diagnose_write_targets(
     absolute = [str(t) for t in targets if str(t) and flavor.absolute(str(t))]
     resolved = _dedupe(_resolve(t, None, flavor) for t in absolute)
     outside = [p for p in resolved if not within_roots(p, write_roots, platform=platform)]
-    blocked = [p for p in outside if _person_could_write(p, flavor)]
+    blocked = [p for p in outside if _person_could_write(p, flavor) and _grantable(p, flavor)]
     if not blocked:
         return None
     roots = _dedupe(nearest_existing_parent(p, platform=platform) for p in blocked)
@@ -397,15 +427,32 @@ def within_roots(
 
 def nearest_existing_parent(path: str, *, platform: str = sys.platform) -> str:
     """The folder to ask for: ``path`` itself when it is a directory, else its nearest
-    existing parent (a grant on a path that does not exist widens nothing). Off this
-    host's flavor, or when nothing exists, the immediate parent."""
+    existing parent (a grant on a path that does not exist widens nothing). On this host
+    it is the canonical folder (symlinks resolved), the form a grant is applied to, so two
+    spellings of one folder ask once. Off this host's flavor, or when nothing exists, the
+    immediate parent."""
     flavor = _flavor(platform)
     pure = flavor.pure(path)
     if flavor.native:
         for candidate in (Path(path), *Path(path).parents):
             if _is_dir(candidate):
-                return str(candidate)
+                return str(_resolved(candidate))
     return str(pure.parent)
+
+
+def _grantable(path: str, flavor: _Flavor) -> bool:
+    """Whether a folder grant could open ``path``: a path a Block read rule names, or one a
+    connected source excludes, stays closed whatever the person allows."""
+    if not flavor.native:
+        return True
+    from clio_agent.runtime.storage_access import storage_access_roots  # noqa: PLC0415
+
+    try:
+        _read_only, private = storage_access_roots()
+    except PermissionError:
+        return True  # an unreadable source ledger: the grant path refuses it on its own
+    target = _resolved(Path(path))
+    return not rd.blocked(target) and not any(target.is_relative_to(r) for r in private)
 
 
 def _resolved(path: Path) -> Path:
@@ -626,6 +673,22 @@ def _office_message() -> str:
     )
 
 
+def _launch_blocked_message(seam: Seam) -> str:
+    retry = (
+        "call shell_bash again with outside_sandbox=true and an access_reason"
+        if seam == "shell"
+        else "run it with a shell_bash call that sets outside_sandbox=true and an access_reason"
+    )
+    return (
+        "CLIO's sandbox could not start this program: on Windows a packaged app (installed "
+        "from the Microsoft Store or as an MSIX package, such as winget) starts only outside "
+        f"the sandbox, and no folder grant changes that. If the step needs it, {retry}: CLIO "
+        "shows the person the exact command and runs it outside the sandbox only if they "
+        "allow. Don't work around it another way; if they decline, give them the exact "
+        "command to run themselves."
+    )
+
+
 def _elevation_message(platform: str = sys.platform) -> str:
     """Administrator rights go through the person twice: CLIO's card, then the OS's own
     prompt, which takes any password itself. CLIO never sees a password."""
@@ -716,6 +779,7 @@ __all__ = [
     "DENIAL_SIGNATURES",
     "ELEVATION_EXIT_CODE",
     "KIND_ELEVATION_REQUIRED",
+    "KIND_LAUNCH_BLOCKED",
     "KIND_OFFICE_IN_SHELL",
     "KIND_WRITE_DENIED",
     "POSSIBLE",

@@ -283,7 +283,32 @@ from clio_agent.gact.app import build_app
 # (routes/session_usage.py, from routes/session_creation.py) and the attached-client
 # count, POST/GET /v1/server/clients and DELETE .../{client_id} (gact/attached_clients.py,
 # from routes/lifecycle.py).
-EXPECTED_ROUTE_METHOD_PAIRS = 490
+# 490 -> 494: plugin tabs (routes/plugin_tabs.py, docs/design/host-semantics-contract.md):
+# GET /v1/sessions/{sid}/plugin-tabs and POST .../plugin-tabs/{plugin}/{tab}/open, .../close
+# and .../actions.
+# 494 -> 498: plugin pages, a plugin's entry in the primary navigation
+# (routes/plugin_pages.py): GET /v1/plugin-pages and POST
+# /v1/plugin-pages/{plugin}/{page}/open, .../close and .../actions.
+# 498 -> 499: GET /v1/plugin-pages/{plugin}/{page}/status, the steps of a page's
+# latest open (routes/plugin_pages.py, gact/plugin_page_startup.py).
+# 499 -> 502: grids as maps and sections (routes/artifact_grid_views.py, 57760bcda):
+# GET /v1/artifacts/{artifact_id}/tiles/{z}/{x}/{y}.png, GET .../grid-info and
+# POST .../section-query.
+# 502 -> 504: a moved run_code script (routes/foreground_scripts.py, #2394):
+# GET /v1/sessions/{sid}/scripts/foreground and POST .../foreground/background.
+# 504 -> 507: GET /v1/sessions/{sid}/plugin-assets/{plugin}/{path} (the guide's bundled
+# screenshots, routes/artifact_references.py) and GET and POST /v1/plugins/local/publish
+# (publishing the private marketplace to GitHub, routes/extensions.py).
+# 507 -> 509: tool bodies and media by reference (routes/messages.py, gact/tool_bodies.py):
+# GET /v1/sessions/{sid}/tools and GET /v1/sessions/{sid}/tools/{call_id}/media/{block_id}.
+# 509 -> 517: routes merged from the relay/compute branches without a recount: GET
+# /v1/relays/quit and POST /v1/relays/shutdown (74611e291, routes/relays.py); GET and DELETE
+# /v1/sessions/{sid}/mcp-apps/pending/{pid} (3231c9935, gact/view_pending.py); POST
+# .../mcp/{namespace}/resources/read and PUT .../resources/watch (a0ef466a1,
+# routes/server_resources.py); DELETE /v1/connectors/{connector_id}/outside-sandbox
+# (4573ffdd9, routes/connectors.py); POST /v1/plugins/marketplaces/default/retry
+# (50bf9bdda, routes/plugins.py).
+EXPECTED_ROUTE_METHOD_PAIRS = 517
 
 # app.py is build_app + lifecycle + re-export shims only. The ceiling is
 # the current size (~2892 lines) plus ~300 lines of headroom so ordinary

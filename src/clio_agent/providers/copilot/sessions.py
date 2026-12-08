@@ -9,8 +9,17 @@ machine's logged-in user (:mod:`.options`). A Copilot *session* is one conversat
 * a **delta send** continues the entry's current session, whose id the conversation
   plan (:mod:`clio_agent.providers.claude_code_conversation`) carries as its handle.
 
-A query yields the session's events until ``session.idle``. A ``session.error`` raises
-its typed CLIO error (:func:`.errors.classify_session_error`); any failure burns the
+A query yields the session's events until ``session.idle``, or until every client tool
+call of the model call is pending on CLIO (:mod:`.native_tools`): the turn then stays
+open on the runtime and the next delta answers those calls instead of sending a new
+message. A silent stream is not at once a failure: the model may think for minutes, so
+each growing wait (:mod:`clio_agent.providers.stream_stall`) pings the runtime and,
+while it answers, relays a ``StreamSilence`` the engine shows the person. Only model
+output ends a silence (``MODEL_OUTPUT_EVENTS``); a model with none for
+``limits.lm_stream_silence_s`` raises ``CopilotStreamSilent``, a retryable timeout,
+though its runtime answers. A ``session.error``
+raises its typed CLIO error (:func:`.errors.classify_session_error`) and a runtime that
+stops answering raises ``CopilotRuntimeUnresponsive``; any failure burns the
 entry, so the next call starts a fresh runtime with a freshly read credential.
 
 Idle entries are reaped after ``providers.copilot.session_idle_ttl_s`` (default 300 s);
@@ -34,16 +43,32 @@ from clio_agent.providers.copilot.auth import github_token, token_provider
 from clio_agent.providers.copilot.errors import (
     COPILOT_NOT_INSTALLED_MESSAGE,
     CopilotNotInstalledError,
+    CopilotRuntimeUnresponsive,
     CopilotSessionError,
+    CopilotStreamSilent,
     classify_session_error,
     teardown_errors,
 )
+from clio_agent.providers.copilot.native_tools import (
+    NativeContinuationLost,
+    NativeTools,
+    ToolRound,
+    answer_pending,
+    replace_tools,
+)
 from clio_agent.providers.copilot.options import client_kwargs, session_kwargs
 from clio_agent.providers.copilot.runtime import runtime_path
+from clio_agent.providers.stream_stall import (
+    STREAM_SILENCE_LIMIT_S,
+    StreamSilence,
+    stall_waits,
+    stream_silence_limit_s,
+)
 from clio_agent.providers.usage.copilot import premium_resets_at, read_copilot_quota
 
 __all__ = [
     "DEAD_ENTRY_MARKER",
+    "MODEL_OUTPUT_EVENTS",
     "SESSION_POOL",
     "CopilotEntry",
     "CopilotSessionPool",
@@ -58,6 +83,25 @@ DEAD_ENTRY_MARKER = "copilot session entry was released"
 _STREAM_END = object()
 _IDLE = "session.idle"
 _ERROR = "session.error"
+#: Events that carry the model's own output: text, reasoning, the bytes of a reply or
+#: tool call still streaming, its calls and usage, its end or failure. Only these end
+#: a silence; the runtime's bookkeeping (``session.info``, quota and usage checkpoints,
+#: pending-message updates, turn starts) does not show its model request is alive.
+MODEL_OUTPUT_EVENTS = frozenset(
+    {
+        "assistant.reasoning_delta",
+        "assistant.reasoning",
+        "assistant.message_delta",
+        "assistant.message",
+        "assistant.streaming_delta",
+        "assistant.tool_call_delta",
+        "assistant.usage",
+        "assistant.turn_end",
+        "external_tool.requested",
+        _IDLE,
+        _ERROR,
+    }
+)
 
 
 def require_copilot_sdk() -> Any:
@@ -119,6 +163,10 @@ class CopilotEntry:
         #: the next kept call must start over with (``claude_code_conversation``).
         self.conversation: Any = None
         self.pending_reset: str | None = None
+        #: The calls the session's open turn waits on CLIO for (tool_call_id ->
+        #: request_id); empty when its last send ended idle (:mod:`.native_tools`).
+        self.pending_calls: dict[str, str] = {}
+        self._tools_fingerprint = ""
 
     @property
     def dead(self) -> bool:
@@ -168,6 +216,7 @@ class CopilotEntry:
 
     async def _open_session(self, client: Any, handle: str, settings: dict[str, Any]) -> Any:
         await self._drop_session()
+        tools: NativeTools = settings["tools"]
         session = await client.create_session(
             session_id=handle,
             **session_kwargs(
@@ -177,14 +226,31 @@ class CopilotEntry:
                 on_event=lambda _event: None,
                 github_token_provider=token_provider,
                 reasoning_effort=settings["reasoning_effort"],
+                tools=tools.sdk_tools(),
+                available_tools=tools.allowlist,
             ),
         )
         self._session, self._session_id, self._model = session, handle, settings["model"]
+        self._tools_fingerprint = tools.fingerprint
+        return session
+
+    async def _continue_session(self, tools: NativeTools) -> Any:
+        """The held session, with this step's tools when they changed (search_tools)."""
+        session = self._session
+        if tools.fingerprint != self._tools_fingerprint:
+            await replace_tools(session, tools)
+            self._tools_fingerprint = tools.fingerprint
+            logger.info(
+                "copilot tools replaced reason=tools_changed session=%s tools=%d",
+                self._session_id,
+                len(tools.tools),
+            )
         return session
 
     async def _drop_session(self) -> None:
         session, session_id = self._session, self._session_id
         self._session = self._session_id = None
+        self.pending_calls = {}
         if session is None:
             return
         try:
@@ -228,28 +294,89 @@ class CopilotEntry:
         else:
             abandon.set()
 
+    async def _confirm_alive(self, silent_s: float, bound_s: float) -> None:
+        """Ping the runtime during a silent stream; raise if it no longer answers.
+
+        ``bound_s`` bounds the ping, not the model: the runtime answers a ping at once
+        even while its model thinks (live: every 30 s ping answered across 178 s of
+        silence at reasoning effort ``max``).
+        """
+        client = self._client
+        if client is None:
+            raise CopilotRuntimeUnresponsive(silent_s, "the runtime client is gone")
+        try:
+            await asyncio.wait_for(client.ping("clio-stream-stall"), bound_s)
+        except TimeoutError as exc:
+            raise CopilotRuntimeUnresponsive(silent_s, f"no answer within {bound_s:.0f}s") from exc
+        except teardown_errors() as exc:
+            raise CopilotRuntimeUnresponsive(silent_s, f"{type(exc).__name__}: {exc}") from exc
+
     async def _relay(
         self,
         session: Any,
         payload: str,
         attachments: list[dict[str, Any]],
-        idle_s: float | None,
+        answers: tuple[tuple[str, Any], ...] | None,
+        stall_wait_s: float,
         put: Callable[[Any], None],
         abandon: threading.Event,
+        silence_limit_s: float = STREAM_SILENCE_LIMIT_S,
     ) -> None:
+        """Relay one model call: until idle, or until its tool calls all wait on CLIO.
+
+        ``answers`` continue the turn the session holds open on CLIO's calls: the
+        payload (CLIO's messages after the results) is steered into the turn's next
+        model request, then each pending call gets its result.
+
+        Silence is waited on (:mod:`clio_agent.providers.stream_stall`): after each
+        growing wait the runtime is pinged; while it answers, a :class:`StreamSilence`
+        is relayed and the call keeps waiting. Only model output
+        (:data:`MODEL_OUTPUT_EVENTS`) ends a silence; the runtime's bookkeeping does
+        not. A runtime that stops answering raises
+        :class:`.errors.CopilotRuntimeUnresponsive`, and a model with no output for
+        ``silence_limit_s`` raises :class:`.errors.CopilotStreamSilent` though its
+        runtime answers. A call that keeps sending output has no deadline.
+        """
         events: asyncio.Queue[Any] = asyncio.Queue()
         loop = asyncio.get_running_loop()
         unsubscribe = session.on(lambda event: loop.call_soon_threadsafe(events.put_nowait, event))
         try:
-            await session.send(payload, attachments=attachments or None)
+            if answers is None:
+                await session.send(payload, attachments=attachments or None)
+            else:
+                if payload:
+                    await session.send(payload, attachments=attachments or None, mode="immediate")
+                await answer_pending(session, answers)
+            self.pending_calls = {}
+            tool_round = ToolRound()
+            ladder = stall_waits(stall_wait_s)
+            last_output = time.monotonic()
+            check_at = last_output + next(ladder)
             while True:
+                give_up_at = last_output + silence_limit_s
+                giving_up = give_up_at <= check_at
                 try:
-                    event = await asyncio.wait_for(events.get(), idle_s)
-                except TimeoutError as exc:
-                    raise TimeoutError(
-                        f"copilot stream idle for {idle_s:.0f}s without an event"
-                    ) from exc
+                    event = await asyncio.wait_for(
+                        events.get(), max(0.0, min(check_at, give_up_at) - time.monotonic())
+                    )
+                except TimeoutError:
+                    silent_s = time.monotonic() - last_output
+                    await self._confirm_alive(silent_s, stall_wait_s)
+                    if abandon.is_set():
+                        return
+                    if giving_up:
+                        raise CopilotStreamSilent(silent_s, silence_limit_s) from None
+                    # A model at high effort thinks for minutes without output.
+                    # Wait longer while the runtime answers, up to the silence limit.
+                    wait = next(ladder)
+                    check_at = time.monotonic() + wait
+                    put(StreamSilence(silent_s=silent_s, next_wait_s=wait))
+                    continue
                 kind = event_type(event)
+                if kind in MODEL_OUTPUT_EVENTS:
+                    last_output = time.monotonic()
+                    ladder = stall_waits(stall_wait_s)
+                    check_at = last_output + next(ladder)
                 if kind == _ERROR:
                     raise classify_session_error(
                         getattr(event, "data", None), resets_at=premium_resets_at()
@@ -257,6 +384,10 @@ class CopilotEntry:
                 if kind == _IDLE:
                     return
                 put(event)
+                if tool_round.note(kind, getattr(event, "data", None)):
+                    # The turn now waits on CLIO's calls; the next step answers them.
+                    self.pending_calls = dict(tool_round.pending)
+                    return
                 if abandon.is_set():
                     return
         finally:
@@ -273,12 +404,18 @@ class CopilotEntry:
         system_prompt: str,
         cwd: str,
         reasoning_effort: str | None,
-        idle_timeout: float | None,
+        stall_wait_s: float,
         on_construct: Callable[[], None],
+        tools: NativeTools,
+        answers: tuple[tuple[str, Any], ...] | None = None,
+        silence_limit_s: float | None = None,
     ) -> AsyncGenerator[Any, None]:
-        """Yield SDK events for one send (cross-loop) until the session goes idle."""
+        """Yield SDK events for one model call (cross-loop): until the session goes idle,
+        or until the turn waits on CLIO's tool calls (``answers`` continue it)."""
         if self._dead:
             raise RuntimeError(DEAD_ENTRY_MARKER)
+        if silence_limit_s is None:
+            silence_limit_s = stream_silence_limit_s()
         self._ensure_loop()
         self._mark(True)
         from clio_agent.providers.stream_queue import (  # noqa: PLC0415
@@ -296,6 +433,7 @@ class CopilotEntry:
             "system_prompt": system_prompt,
             "cwd": cwd,
             "reasoning_effort": reasoning_effort,
+            "tools": tools,
         }
 
         async def _pump() -> None:
@@ -321,20 +459,26 @@ class CopilotEntry:
                             detail=f"held={self._session_id} asked={handle}",
                         )
                     else:
-                        session = self._session
+                        session = await self._continue_session(tools)
                     await self._relay(
                         session,
                         payload,
                         attachments,
-                        idle_timeout,
+                        None if fresh else answers,
+                        stall_wait_s,
                         lambda event: chunks.put(("event", event)),
                         abandon,
+                        silence_limit_s,
                     )
                 clean = True
                 # Read after the call, off the caller's path (at most once per interval).
                 self._quota_task = asyncio.get_running_loop().create_task(
                     read_copilot_quota(client, self._token)
                 )
+            except NativeContinuationLost as exc:
+                # The runtime is alive and nothing was relayed: the caller starts over.
+                clean = True
+                chunks.put(("exc", exc))
             except BaseException as exc:  # noqa: BLE001 - forwards: the caller loop re-raises it
                 chunks.put(("exc", exc))
             finally:

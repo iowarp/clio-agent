@@ -306,8 +306,11 @@ def test_the_execution_projection_reports_its_own_depth_and_truncation(tmp_path)
         assert result["degradations"] == []
 
 
-def test_deleting_a_session_retains_its_historical_core_task(tmp_path: Path) -> None:
-    """Session removal cannot erase task outcomes or rewrite immutable ownership."""
+def test_deleting_a_session_erases_its_core_task_lookup(tmp_path: Path) -> None:
+    """Deleting a conversation erases the task lookup rows it owns (cf20a3b38).
+
+    A later conversation must not find a deleted conversation's task through the index.
+    """
     app = build_app(sessions_path=tmp_path / "sessions.json")
     with TestClient(app) as client:
         root = app.state.sessions.create(workspace_id="ws_default", title="root")
@@ -315,11 +318,11 @@ def test_deleting_a_session_retains_its_historical_core_task(tmp_path: Path) -> 
         original = record_assignment_fixture(
             app, child.id, handle="task_retained", parent_sid=root.id, status="completed"
         )
+        assert app.state.task_history.task_snapshot(original.handle) == original
         response = client.delete(f"/v1/sessions/{child.id}")
         assert response.status_code in {200, 204}, response.text
         assert app.state.sessions.get(child.id) is None
-        assert app.state.task_history.task_snapshot(original.handle) == original
-        assert app.state.task_history.read_content(original.result)["answer"] == "Fixture completed"
+        assert app.state.task_history.task_snapshot(original.handle) is None
 
 
 def test_nested_task_projection_keeps_the_attended_root_lineage(tmp_path: Path) -> None:

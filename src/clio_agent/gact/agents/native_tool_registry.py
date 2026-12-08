@@ -27,6 +27,7 @@ _NONE: Sequence[str] = ()
 
 from clio_agent.gact.agents import toolset_inventory
 from clio_agent.gact.browser.tools import BROWSER_TOOLS
+from clio_agent.gact.builder.tools import BUILDER_TOOLS
 from clio_agent.gact.science_log.tools import SCIENCE_LOG_TOOLS
 from clio_agent.gact.streams.tools import STREAM_TOOLS
 from clio_agent.gact.task_declarations import (
@@ -70,7 +71,11 @@ _RESOURCE_TOOLS = (
     "workspace_resource_search",
     "workspace_resource_structure",
 )
-_NDP_DISCOVERY = ("connected_data_search_ndp", "connected_data_ndp_organizations")
+_NDP_DISCOVERY = (
+    "connected_data_search_ndp",
+    "connected_data_ndp_organizations",
+    "connected_data_ndp_tiles_covering",
+)
 _NDP_ENDPOINT = (
     "connected_data_ndp_endpoint_connect",
     "connected_data_ndp_endpoint_operations",
@@ -101,6 +106,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
     from clio_agent.gact.artifacts.proposals import build_create_artifact_tool  # noqa: PLC0415
     from clio_agent.gact.autonomous_loop import build_loop_wakeup_tool  # noqa: PLC0415
     from clio_agent.gact.browser.tools import BUILDERS as BROWSER_BUILDERS  # noqa: PLC0415
+    from clio_agent.gact.builder.tools import BUILDERS as BUILDER_BUILDERS  # noqa: PLC0415
     from clio_agent.gact.code_mode.tool import build_run_code_tool  # noqa: PLC0415
     from clio_agent.gact.connector_tool import build_set_connector_value_tool  # noqa: PLC0415
     from clio_agent.gact.document_tools import (  # noqa: PLC0415
@@ -152,13 +158,15 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         build_attention_sources_tool,
         build_review_activity_tool,
     )
-    from clio_agent.gact.ssh_tools import build_ssh_execute_tool  # noqa: PLC0415
     from clio_agent.gact.storage.connect_tool import (  # noqa: PLC0415
         build_connected_data_connect_tool,
         build_connected_data_index_tool,
     )
     from clio_agent.gact.storage.download_tool import (  # noqa: PLC0415
         build_connected_data_download_tool,
+    )
+    from clio_agent.gact.storage.release_tool import (  # noqa: PLC0415
+        build_connected_data_release_tool,
     )
     from clio_agent.gact.storage.setup_tool import (  # noqa: PLC0415
         build_connected_data_open_tool,
@@ -201,13 +209,13 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         "latex_build": build_latex_build_tool,
         "latex_outline": build_latex_outline_tool,
         "latex_locate": build_latex_locate_tool,
-        "ssh_execute": build_ssh_execute_tool,
         "clio_search": build_clio_search_tool,
         "clio_search_read": build_clio_search_read_tool,
         **MEMORY_BUILDERS,
         **SCIENCE_LOG_BUILDERS,
         **BROWSER_BUILDERS,
         **STREAM_BUILDERS,
+        **BUILDER_BUILDERS,
         "session_search": lambda: build_session_search_tool(agent_def),
         "session_read_summary": lambda: build_session_summary_tool(agent_def),
         "session_read_context_frame": lambda: build_session_context_frame_tool(agent_def),
@@ -227,6 +235,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         "connected_data_index": build_connected_data_index_tool,
         "connected_data_open": build_connected_data_open_tool,
         "connected_data_write": build_connected_data_write_tool,
+        "connected_data_release": build_connected_data_release_tool,
         "run_flow": build_run_flow_tool,
         "run_workflow": build_run_workflow_tool,
         "make_plugin": build_make_plugin_tool,
@@ -264,7 +273,6 @@ _SINGLE_NAMES = frozenset(
         "latex_build",
         "latex_outline",
         "latex_locate",
-        "ssh_execute",
         "clio_search",
         "clio_search_read",
         "session_search",
@@ -285,6 +293,7 @@ _SINGLE_NAMES = frozenset(
         "connected_data_index",
         "connected_data_open",
         "connected_data_write",
+        "connected_data_release",
         "run_flow",
         "run_workflow",
         "make_plugin",
@@ -293,6 +302,7 @@ _SINGLE_NAMES = frozenset(
         "look_at_view",
         *_A2UI_PRODUCERS,
         *SCIENCE_LOG_TOOLS,
+        *BUILDER_TOOLS,
         *BROWSER_TOOLS,
         *STREAM_TOOLS,
     }

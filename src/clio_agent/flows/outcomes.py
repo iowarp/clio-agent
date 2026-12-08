@@ -171,13 +171,17 @@ def run_ending(error: Exception) -> tuple[str, dict[str, Any]]:
     """How a run that raised ``error`` ended: its record's status and result.
 
     A typed outcome ends it by its reason (a cancellation is not a fault in it); any
-    other error is ``flow_error`` with its type and message, so the record never
-    stays "running" after its task failed.
+    other error is ``flow_error`` with its reason, type and whole message, so the record
+    never stays "running" after its task failed and its parent reads the failure as it was.
     """
 
     if isinstance(error, FlowOutcome):
         return ("cancelled" if isinstance(error, CallCancelled) else error.reason), error.to_dict()
-    return "flow_error", {"error": type(error).__name__, "message": str(error)[:2000]}
+    return "flow_error", {
+        "reason": "flow_error",
+        "error": type(error).__name__,
+        "message": str(error),
+    }
 
 
 __all__ = [

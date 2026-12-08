@@ -16,13 +16,22 @@ Search modes:
 already seen. A content result holds up to ``limit`` matches that fit the room one result
 has in the model's context window (:mod:`clio_agent.tools.result_room`); when matches
 remain, its header names the offset to continue from, so no match is dropped unseen.
+
+A path ripgrep cannot read (a locked file, a socket, a folder without access) does not
+cost the rest: the result keeps what it found and quotes ripgrep's messages verbatim,
+every one in the structured value (``rg_messages``) and in the text as many as fit the
+room the results leave; when some do not, all are saved to the session's tool-output
+folder and the text names the file and the line to read on from (``rg_messages_file``).
+Only a search with nothing to show fails.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -31,12 +40,15 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 
 from clio_agent import conf
+from clio_agent.runtime import trace
 from clio_agent.runtime.cancellation import cancellation_requested
 from clio_agent.runtime.ripgrep import RipgrepMissing, ripgrep_executable
 from clio_agent.tools.file_policy import FileAccessPolicy, validate_non_empty_string
 from clio_agent.tools.result_room import ResultRoom, result_room
 
 __all__ = ["SearchMode", "glob_files", "search_files"]
+
+logger = logging.getLogger(__name__)
 
 SearchMode = Literal["files", "content", "count"]
 
@@ -88,8 +100,19 @@ def _target(path: str) -> Path:
     return policy.validate_read(path, field="path")
 
 
-def _run(arguments: list[str], cwd: Path) -> tuple[list[str], bool]:
-    """Run ripgrep until it ends or the turn is stopped; return its lines and if cut short."""
+def _run(arguments: list[str], cwd: Path, searched: Path) -> tuple[list[str], bool, list[str]]:
+    """Run ripgrep on ``searched`` until it ends or the turn is stopped.
+
+    Returns its output lines, whether its time limit cut it short, and its own messages
+    (stderr lines, verbatim). ripgrep exits 2 on any error, also when it could not read
+    some paths and searched the rest (a locked file, a socket, a folder without access:
+    ``rg: <path>: <error> (os error N)`` on Windows, macOS and Linux alike); that result
+    is kept, with those messages.
+
+    Raises:
+        ToolError: ripgrep is missing, the turn was stopped, or ripgrep failed with
+            nothing to show (a bad pattern or glob, or an error that is not a path's).
+    """
     try:
         executable = str(ripgrep_executable())
     except RipgrepMissing as exc:
@@ -118,13 +141,79 @@ def _run(arguments: list[str], cwd: Path) -> tuple[list[str], bool]:
             raise ToolError("fs_search_cancelled: the search was stopped")
         if limit is not None and time.monotonic() - started > limit:
             process.kill()
-            stdout, _ = process.communicate()
-            return stdout.splitlines(), True
-    if process.returncode not in (0, 1):  # 1 is "no match"
-        raise ToolError(
-            f"fs_search_failed: ripgrep exited {process.returncode}: {stderr.strip()[:500]}"
-        )
-    return stdout.splitlines(), False
+            stdout, stderr = process.communicate()
+            return stdout.splitlines(), True, _messages(stderr)
+    rows, messages = stdout.splitlines(), _messages(stderr)
+    if process.returncode in (0, 1):  # 1 is "no match"
+        return rows, False, messages
+    if process.returncode == 2 and (rows or _only_paths(messages, searched)):
+        return rows, False, messages
+    raise ToolError(
+        f"fs_search_failed: ripgrep exited {process.returncode}: {stderr.strip()[:500]}"
+    )
+
+
+def _messages(stderr: str) -> list[str]:
+    return [line for line in stderr.splitlines() if line.strip()]
+
+
+def _only_paths(messages: list[str], searched: Path) -> bool:
+    """Every message is about one path under ``searched``: the rest was searched.
+
+    ripgrep 14 starts each with ``rg: <path>:``; a host ripgrep 13 writes ``<path>:``.
+    """
+    prefixes = (f"rg: {searched}", str(searched))
+    return bool(messages) and all(line.startswith(prefixes) for line in messages)
+
+
+#: Characters kept for the messages' header and the line naming the file with the rest.
+_NOTE_RESERVE = 600
+#: Traced: ripgrep's messages did not all fit the result; all of them were saved to a file.
+RG_MESSAGES_SAVED = "rg_messages_saved"
+#: Traced: saving them failed, so the result carries them all inline (and its own spill).
+RG_MESSAGES_UNSAVED = "rg_messages_unsaved"
+
+
+def _messages_note(messages: list[str], room_chars: int) -> tuple[list[str], dict[str, Any]]:
+    """ripgrep's messages, verbatim, in ``room_chars`` of the model's text, and the
+    structured fields, which keep every one.
+
+    None is dropped: when they do not all fit, all of them are saved to the session's
+    tool-output folder (where an oversize result goes) and the note names the file and
+    the line to read on from.
+    """
+    if not messages:
+        return [], {}
+    total = len(messages)
+    fields: dict[str, Any] = {"rg_messages": messages, "rg_messages_total": total}
+    noun = "message" if total == 1 else "messages"
+    header = f"ripgrep reported {total:,} {noun} (the results cover what it could read):"
+    left = room_chars - len(header) - 1
+    if sum(len(m) + 1 for m in messages) <= left:
+        return [header, *messages], fields
+    shown, used = 0, 0
+    for message in messages:
+        if used + len(message) + 1 > left - _NOTE_RESERVE:
+            break
+        shown, used = shown + 1, used + len(message) + 1
+    from clio_agent.tools.mcp_result_projection import save_tool_output  # noqa: PLC0415
+
+    try:
+        path = save_tool_output("\n".join(messages) + "\n")
+    except OSError as exc:
+        logger.warning("%s total=%d error=%r", RG_MESSAGES_UNSAVED, total, exc)
+        trace.event("TOOLS", "%s total=%d error=%r", RG_MESSAGES_UNSAVED, total, exc)
+        return [header, *messages], fields
+    trace.event("TOOLS", "%s total=%d shown=%d path=%s", RG_MESSAGES_SAVED, total, shown, path)
+    fields["rg_messages_file"] = str(path)
+    rest = (
+        f"(+{total - shown:,} more; all {total:,} are in {path}: read on from line {shown + 1:,})"
+    )
+    return [header, *messages[:shown], rest], fields
+
+
+def _chars(lines: Sequence[str]) -> int:
+    return sum(len(line) + 1 for line in lines)
 
 
 def _result(text: str, structured: dict[str, Any]) -> ToolResult:
@@ -166,8 +255,8 @@ def search_files(
     base = _query_arguments(query, regex, case_sensitive, file_glob)
     head = {"path": str(target), "query": query, "mode": mode, "regex": regex, "glob": file_glob}
     if mode in ("files", "count"):
-        rows, timed_out = _run(
-            ["--count-matches", "--with-filename", *base, "--", str(target)], cwd
+        rows, timed_out, messages = _run(
+            ["--count-matches", "--with-filename", *base, "--", str(target)], cwd, target
         )
         counts = []
         for row in rows:
@@ -181,13 +270,15 @@ def search_files(
                 text += f". {SKIPPED_NOTE}"
             if timed_out:
                 text += " (search stopped at its time limit; counts are partial)"
+            note, kept = _messages_note(messages, result_room().chars - len(text) - 1)
             return _result(
-                text,
+                "\n".join([text, *note]),
                 {
                     **head,
                     "total_matches": total,
                     "total_files": len(counts),
                     "truncated": timed_out,
+                    **kept,
                 },
             )
         counts.sort(key=lambda item: _mtime(item[0]), reverse=True)
@@ -202,12 +293,17 @@ def search_files(
         lines += [f"{_shown(name, cwd)}  ({count})" for name, count in shown]
         if truncated:
             lines.append(_more(len(counts) - following, "files", timed_out, following))
+        note, kept = _messages_note(messages, result_room().chars - _chars(lines))
+        lines += note
         files = [{"path": name, "matches": count} for name, count in shown]
         structured = {**head, "files": files, "total_files": len(counts), "truncated": truncated}
+        structured |= kept
         return _result("\n".join(lines), {**structured, **_next(truncated, following)})
     context = max(0, min(int(context_lines), 50))
-    rows, timed_out = _run(["--json", "--context", str(context), *base, "--", str(target)], cwd)
-    return _content_result(rows, head, limit, timed_out, offset)
+    rows, timed_out, messages = _run(
+        ["--json", "--context", str(context), *base, "--", str(target)], cwd, target
+    )
+    return _content_result(rows, head, limit, timed_out, offset, messages)
 
 
 #: Said once in a header: the paths below it are written relative to the searched folder.
@@ -253,9 +349,15 @@ def _next(truncated: bool, following: int) -> dict[str, int | None]:
 
 
 def _content_result(
-    rows: list[str], head: dict[str, Any], limit: int, timed_out: bool, offset: int = 0
+    rows: list[str],
+    head: dict[str, Any],
+    limit: int,
+    timed_out: bool,
+    offset: int = 0,
+    messages: list[str] | None = None,
 ) -> ToolResult:
     room = result_room()
+    messages = messages or []
     searched = Path(head["path"])
     base = searched if searched.is_dir() else searched.parent
     found: list[tuple[dict[str, Any], list[str]]] = []
@@ -286,22 +388,26 @@ def _content_result(
             match = {"path": name, "line": number, "text": text, "context": pending_context}
             found.append((match, rendered))
         pending_context = []
-    shown, used, budget = 0, 0, room.chars - _HEADER_RESERVE
+    shown, used = 0, 0
+    budget = room.chars - _HEADER_RESERVE - (_NOTE_RESERVE if messages else 0)
     for _, rendered in found:
         size = sum(len(r) + 1 for r in rendered)
         if shown and used + size > budget:
             break
         shown, used = shown + 1, used + size
     by_room = shown < len(found)
-    text = _content_text(found, shown, head, total, offset, timed_out, room, by_room)
+    # ripgrep's messages fill the room the matches leave; the rest go to a file.
+    note, kept = _messages_note(messages, room.chars - _HEADER_RESERVE - used)
+    text = _content_text(found, shown, head, total, offset, timed_out, room, by_room, note)
     # The model's tokenizer can count more than four characters a token: keep what fits.
     while shown > 1 and not room.fits(text):
         keep = shown * room.tokens // max(1, room.measure(text))
         shown, by_room = max(1, min(shown - 1, keep)), True
-        text = _content_text(found, shown, head, total, offset, timed_out, room, by_room)
+        text = _content_text(found, shown, head, total, offset, timed_out, room, by_room, note)
     matches = [match for match, _ in found[:shown]]
     truncated = timed_out or total > offset + shown
     structured = {**head, "matches": matches, "total_matches": total, "truncated": truncated}
+    structured |= kept
     return _result(text, {**structured, **_next(total > offset + shown, offset + shown)})
 
 
@@ -314,6 +420,7 @@ def _content_text(
     timed_out: bool,
     room: ResultRoom,
     by_room: bool,
+    note: Sequence[str] = (),
 ) -> str:
     searched = Path(head["path"])
     base = searched if searched.is_dir() else searched.parent
@@ -331,14 +438,15 @@ def _content_text(
             header += f" (one result holds about {room.tokens:,} tokens)"
     if timed_out:
         header += " (search stopped at its time limit; matches are partial)"
-    return "\n".join([header, *(line for _, rendered in found[:shown] for line in rendered)])
+    matched = (line for _, rendered in found[:shown] for line in rendered)
+    return "\n".join([header, *matched, *note])
 
 
 def glob_files(pattern: str, path: str, limit: int = 200) -> ToolResult:
     """Files under ``path`` matching ``pattern`` (``**`` crosses folders), newest first."""
     validate_non_empty_string(pattern, field="pattern")
     root = FileAccessPolicy.from_env().validate_read_directory(path)
-    rows, timed_out = _run(["--files", "--glob", pattern, "--", str(root)], root)
+    rows, timed_out, messages = _run(["--files", "--glob", pattern, "--", str(root)], root, root)
     found = sorted(rows, key=_mtime, reverse=True)
     shown = found[:limit]
     truncated = timed_out or len(found) > len(shown)
@@ -350,11 +458,14 @@ def glob_files(pattern: str, path: str, limit: int = 200) -> ToolResult:
         lines = [f"0 files match {pattern} under {root}. {SKIPPED_NOTE}"]
     if truncated:
         lines.append(_more(len(found) - len(shown), "files", timed_out))
+    note, kept = _messages_note(messages, result_room().chars - _chars(lines))
+    lines += note
     structured = {
         "path": str(root),
         "pattern": pattern,
         "files": shown,
         "total_files": len(found),
         "truncated": truncated,
+        **kept,
     }
     return _result("\n".join(lines), structured)

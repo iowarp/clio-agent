@@ -8,6 +8,7 @@ as text (the same marker mechanism as Codex and Claude Code plan limits).
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from clio_agent.providers.terminal_signal import (
@@ -104,6 +105,30 @@ class CopilotSessionError(CopilotError):
     reason = "copilot_session_error"
 
 
+class CopilotContextLimitError(CopilotError):
+    """The request does not fit the model's prompt budget; compacting can make room.
+
+    The engine re-raises it as ``dspy.lm15.ContextLengthError`` with the runtime's
+    words, so the agent loop compacts and sends the step again.
+    """
+
+    reason = "copilot_context_limit"
+    #: ``(tokens, limit)``: the runtime's own count of the refused prompt and the limit
+    #: it enforces, when it said them (:func:`refused_prompt_count`).
+    reading: tuple[int, int] | None = None
+
+
+class CopilotHistoryTruncatedError(CopilotContextLimitError):
+    """The runtime cut its own history to fit the model's budget before sending.
+
+    The model would answer over a history CLIO never chose, so the call is refused as
+    a context limit (``detail`` carries the runtime's numbers): CLIO compacts its own
+    transcript and sends the step again on a fresh session.
+    """
+
+    reason = "copilot_history_truncated"
+
+
 class CopilotPlanLimitError(CopilotError):
     """The account's premium-request allowance is exhausted -- terminal, never retried."""
 
@@ -192,12 +217,50 @@ def _remediation(data: Any) -> str:
     return str(getattr(value, "value", value) or "")
 
 
+#: Typed codes the runtime and its provider give a request larger than the model's budget.
+_CONTEXT_LIMIT_CODES = frozenset({"context_limit", "context_length_exceeded"})
+#: The runtime's own fixed messages for its pre-send prompt-budget check
+#: (``validate_request_context_budget``), which reaches the session as
+#: ``error_type="query"`` with no typed code (seen live, runtime 1.0.112):
+#: "Request exceeds the model's prompt budget after reserving output (N tokens;
+#: limit M). ..." and "The request still exceeds the model's context limit after
+#: automatic recovery (...)". The same constant-marker mechanism as Claude Code's
+#: "prompt is too long"; never model prose.
+_CONTEXT_LIMIT_MARKERS = (
+    "prompt budget after reserving output",
+    "exceeds the model's context limit",
+)
+#: The count and limit in the runtime's fixed prompt-budget message ("(N tokens; limit
+#: M)"); the limit the runtime enforces, which its model list does not report
+#: (``max_prompt_tokens`` 1,050,000 listed, 272,000 enforced for gpt-6.2-sol).
+_PROMPT_COUNT = re.compile(r"\((\d+) tokens; limit (\d+)\)")
+
+
+def refused_prompt_count(message: str) -> tuple[int, int] | None:
+    """``(tokens, limit)`` from one of the runtime's fixed prompt-budget messages."""
+    lowered = message.lower()
+    if not any(marker in lowered for marker in _CONTEXT_LIMIT_MARKERS):
+        return None
+    match = _PROMPT_COUNT.search(message)
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def _is_context_limit(data: Any, kind: str, code_text: str) -> bool:
+    provider_kind = str(getattr(data, "provider_error_type", "") or "").lower()
+    if _CONTEXT_LIMIT_CODES & {kind, code_text, provider_kind}:
+        return True
+    message = str(getattr(data, "message", "") or "").lower()
+    return any(marker in message for marker in _CONTEXT_LIMIT_MARKERS)
+
+
 def classify_session_error(data: Any, *, resets_at: str | None = None) -> CopilotError:
     """Map one ``session.error`` payload to its typed CLIO error.
 
-    Classification reads only the runtime's typed fields (``remediation``,
-    ``status_code``, ``error_type``, ``error_code``); the free-text message is
-    carried verbatim as ``detail`` and never parsed.
+    Classification reads the runtime's typed fields (``remediation``,
+    ``status_code``, ``error_type``, ``error_code``, ``provider_error_type``). The one
+    exception is the runtime's own fixed prompt-budget messages
+    (:data:`_CONTEXT_LIMIT_MARKERS`), which carry no typed code. The free-text message
+    is carried verbatim as ``detail``.
     """
     detail = str(getattr(data, "message", "") or "")
     status = getattr(data, "status_code", None)
@@ -225,12 +288,57 @@ def classify_session_error(data: Any, *, resets_at: str | None = None) -> Copilo
         return CopilotModelUnavailableError(
             COPILOT_MODEL_UNAVAILABLE_MESSAGE, detail=detail, status_code=status, error_code=code
         )
+    if _is_context_limit(data, kind, code_text):
+        refused = CopilotContextLimitError(
+            f"GitHub Copilot failed: {kind or 'context_limit'}",
+            detail=detail,
+            status_code=status,
+            error_code=code,
+        )
+        refused.reading = refused_prompt_count(detail)
+        return refused
     return CopilotSessionError(
         f"GitHub Copilot failed: {kind or 'error'}",
         detail=detail,
         status_code=status,
         error_code=code,
     )
+
+
+class CopilotRuntimeUnresponsive(TimeoutError):
+    """The stream went silent and the runtime itself stopped answering: a dead transport.
+
+    A silent stream alone is never this; the model may be thinking. Only a runtime that
+    no longer answers ``ping`` is (:meth:`.sessions.CopilotEntry._relay`).
+    """
+
+    def __init__(self, silent_s: float, reason: str) -> None:
+        self.silent_s = silent_s
+        self.reason = reason
+        super().__init__(
+            f"copilot runtime stopped answering: the stream was silent for {silent_s:.0f}s "
+            f"and the runtime did not answer a liveness ping ({reason})"
+        )
+
+
+class CopilotStreamSilent(TimeoutError):
+    """The model sent no output for the silence limit, though its runtime still answered.
+
+    A runtime's ``ping`` reply does not prove its model request is alive (OpenSEMBA
+    take ``sess_aeed13e8c50b``: 15 min of silence while every ping was answered).
+    Raised by :meth:`.sessions.CopilotEntry._relay` after
+    :func:`clio_agent.providers.stream_stall.stream_silence_limit_s`; the engine
+    maps it to a retryable provider timeout and burns the entry.
+    """
+
+    def __init__(self, silent_s: float, limit_s: float) -> None:
+        self.silent_s = silent_s
+        self.limit_s = limit_s
+        super().__init__(
+            f"copilot model stream silent: no model output for {silent_s:.0f}s "
+            f"(limit {limit_s:.0f}s, limits.lm_stream_silence_s) although the runtime "
+            "still answered its liveness ping"
+        )
 
 
 def sdk_transport_errors() -> tuple[type[BaseException], ...]:
@@ -259,6 +367,7 @@ __all__ = [
     "COPILOT_RUNTIME_MISSING_MESSAGE",
     "COPILOT_SIGNED_OUT_MESSAGE",
     "CopilotAuthRequiredError",
+    "CopilotContextLimitError",
     "CopilotError",
     "CopilotModelUnavailableError",
     "CopilotNoSeatError",
@@ -266,7 +375,9 @@ __all__ = [
     "CopilotPlanLimitError",
     "CopilotPolicyDisabledError",
     "CopilotRuntimeMissingError",
+    "CopilotRuntimeUnresponsive",
     "CopilotSessionError",
+    "CopilotStreamSilent",
     "classify_session_error",
     "contains_copilot_auth_required",
     "contains_copilot_dependency_error",

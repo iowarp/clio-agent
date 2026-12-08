@@ -16,6 +16,7 @@ from clio_agent.gact.a2ui import (
     utcnow_iso,
 )
 from clio_agent.gact.a2ui_actions.record import ActionFoldState, fold_action_records
+from clio_agent.gact.a2ui_surface_index import surface_index
 from clio_agent.gact.events import Event, EventBus
 from clio_agent.gact.protocol.constants import A2UI_V091
 
@@ -87,6 +88,20 @@ class A2UIBatchOutcome:
     session_surface_ids: tuple[str, ...]
 
 
+def _decode_failed(session_id: str) -> ClioError:
+    """The typed error for a transcript whose stored text cannot be decoded.
+
+    Unreadable persisted bytes stay intact. Readers can report this session's
+    degradation while still returning questions/permissions.
+    """
+
+    return ClioError(
+        f"Interactive transcript for session {session_id!r} contains invalid text",
+        error_type="a2ui_transcript_decode_failed",
+        details={"session_id": session_id},
+    )
+
+
 def _live_surface_ids(surfaces: Mapping[tuple[str, str], A2UISurfaceRecord]) -> tuple[str, ...]:
     """Return the projection's non-deleted surface ids, oldest first.
 
@@ -155,6 +170,9 @@ class A2UIStore:
         with self._session_locks_guard:
             self._session_locks.pop(session_id, None)
         self._projection_cache.pop(session_id, None)
+        index = surface_index(self._app)
+        if index is not None:
+            index.forget(session_id)
 
     def forget_projection(self, session_id: str) -> None:
         """Drop ONLY this session's projection cache entry, never its lock.
@@ -186,13 +204,45 @@ class A2UIStore:
         try:
             return self._app.state.messages.get(session_id, []) or []
         except UnicodeDecodeError as exc:
-            # Keep unreadable persisted bytes intact. Readers can report this
-            # session's degradation while still returning questions/permissions.
-            raise ClioError(
-                f"Interactive transcript for session {session_id!r} contains invalid text",
-                error_type="a2ui_transcript_decode_failed",
-                details={"session_id": session_id},
-            ) from exc
+            raise _decode_failed(session_id) from exc
+
+    def _peek_messages(self, session_id: str) -> list[Any]:
+        """Read the transcript without making it resident (the index rebuild)."""
+        messages: Any = self._app.state.messages
+        peek = getattr(messages, "peek", None)
+        try:
+            rows: Any = peek(session_id) if callable(peek) else messages.get(session_id)
+        except UnicodeDecodeError as exc:
+            raise _decode_failed(session_id) from exc
+        return rows or []
+
+    def _persisted_parts(self, session_id: str) -> list[Any]:
+        """Every part of the session's ledger the A2UI fold reads, in ledger order.
+
+        From the session's A2UI index (:mod:`clio_agent.gact.a2ui_surface_index`)
+        when the app has one: the fold needs only the ``a2ui``/``a2ui_action``
+        parts, and reading them from the ledger made every listing load whole
+        ledgers. A conversation a restart interrupted is closed first, as loading
+        its ledger would have done; one that cannot be closed yet is read as is.
+        """
+
+        index = surface_index(self._app)
+        if index is None:
+            return [
+                part
+                for message in self._messages(session_id)
+                for part in (getattr(message, "parts", None) or [])
+            ]
+        interruptions = getattr(self._app.state, "restart_interruptions", None)
+        if interruptions is not None and interruptions.waiting(session_id):
+            interruptions.settle_quietly(session_id)
+            if interruptions.waiting(session_id):
+                return [
+                    part
+                    for message in self._peek_messages(session_id)
+                    for part in (getattr(message, "parts", None) or [])
+                ]
+        return index.parts(session_id, lambda: self._peek_messages(session_id))
 
     def _all_part_ids(self, session_id: str) -> set[str]:
         """Return every part id already recorded for ``session_id``."""
@@ -208,7 +258,13 @@ class A2UIStore:
         ids.discard("")
         return ids
 
-    def _parts(self, session_id: str, *, part_type: str = "a2ui") -> list[Any]:
+    def _parts(
+        self,
+        session_id: str,
+        *,
+        part_type: str = "a2ui",
+        persisted: list[Any] | None = None,
+    ) -> list[Any]:
         """Return this session's A2UI(-family) parts in causal (recorded) order.
 
         The persisted ledger and the in-flight live parts are two views of one
@@ -221,14 +277,17 @@ class A2UIStore:
 
         Args:
             session_id: Session to project.
+            part_type: The part type to return.
+            persisted: The session's persisted parts in ledger order, when the
+                caller already read them (:meth:`_persisted_parts`).
 
         Returns:
             The session's deduplicated A2UI parts, oldest first.
         """
 
-        candidates: list[Any] = []
-        for message in self._messages(session_id):
-            candidates.extend(getattr(message, "parts", []) or [])
+        candidates: list[Any] = list(
+            persisted if persisted is not None else self._persisted_parts(session_id)
+        )
         candidates.extend(
             (getattr(self._app.state, "live_assistant_parts", {}) or {}).get(session_id, [])
         )
@@ -294,8 +353,9 @@ class A2UIStore:
             registry_generation = registry.generation if registry is not None else 0
             agent_identity = self._agent_identity(session_id)
 
-            a2ui_parts = self._parts(session_id, part_type="a2ui")
-            action_parts = self._action_parts(session_id)
+            persisted = self._persisted_parts(session_id)
+            a2ui_parts = self._parts(session_id, part_type="a2ui", persisted=persisted)
+            action_parts = self._action_parts(session_id, persisted=persisted)
             a2ui_ids = tuple(str(getattr(p, "id", "") or "") for p in a2ui_parts)
             action_ids = tuple(str(getattr(p, "id", "") or "") for p in action_parts)
 
@@ -470,10 +530,10 @@ class A2UIStore:
                 )
         return announced
 
-    def _action_parts(self, session_id: str) -> list[Any]:
+    def _action_parts(self, session_id: str, *, persisted: list[Any] | None = None) -> list[Any]:
         """Return this session's ``a2ui_action`` parts in causal order (S5)."""
 
-        return self._parts(session_id, part_type="a2ui_action")
+        return self._parts(session_id, part_type="a2ui_action", persisted=persisted)
 
     def persist_action_part(
         self, session_id: str, part: "Part", *, idempotency_key: str = ""
@@ -575,6 +635,8 @@ class A2UIStore:
         part_id: str = "",
         persist_part: _PersistPart | None = None,
         expected_revisions: Mapping[str, int] | None = None,
+        owner: Mapping[str, Any] | None = None,
+        producible: frozenset[str] | None = None,
     ) -> A2UIBatchOutcome:
         """Apply a batch and report what it created plus the session's registry.
 
@@ -586,6 +648,10 @@ class A2UIStore:
             part_id: Transcript part id; minted when empty.
             persist_part: Writer for the transcript part; the session message
                 log is used when omitted.
+            owner: The MCP server producing the batch (HS1), recorded on the part
+                and on each surface it creates; ``None`` for the agent.
+            producible: Catalog ids a ``createSurface`` may name; the session's
+                producible set when omitted.
 
         Returns:
             The applied records plus the created/live-registry truth, all read
@@ -628,7 +694,11 @@ class A2UIStore:
             # place: a createSurface against an installed-but-inactive plugin
             # catalog is refused with a2ui_catalog_not_producible regardless of
             # which door it came through.
-            producible = frozenset(session_producible_catalog_ids(self._app, session_id))
+            producible = (
+                frozenset(producible)
+                if producible is not None
+                else frozenset(session_producible_catalog_ids(self._app, session_id))
+            )
             folded, applied = apply_batch(
                 current,
                 session_id,
@@ -639,21 +709,25 @@ class A2UIStore:
                 message_id=message_id,
                 part_id=persisted_part_id,
                 observed_at=timestamp,
+                owner=owner,
             )
             first_surface = applied[0][1]
             existing = current.get((session_id, first_surface))
+            metadata = {
+                "recorded_at": timestamp,
+                "run_id": run_id,
+                "message_id": message_id,
+                "projection_only": bool(existing is not None and existing.state != "deleted"),
+            }
+            if owner:
+                metadata["owner"] = dict(owner)
             part = Part(
                 id=persisted_part_id,
                 type="a2ui",
                 surface_id=first_surface,
                 a2ui_protocol_version=A2UI_V091,
                 a2ui_messages=[dict(message) for message in messages],
-                metadata={
-                    "recorded_at": timestamp,
-                    "run_id": run_id,
-                    "message_id": message_id,
-                    "projection_only": bool(existing is not None and existing.state != "deleted"),
-                },
+                metadata=metadata,
             )
             writer = persist_part or (lambda candidate: self._persist_part(session_id, candidate))
             if not writer(part):

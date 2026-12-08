@@ -16,6 +16,29 @@ Each row carries `id`, `session_id`, `tool_call.{tool_name, input}`,
 `summary`, `created_at`, `status`, `action`, optional `resolved_at` +
 `reason`.
 
+The card is titled with the human action (`interaction.title`, and `title` on the
+`permission.requested` event): the row's own `title` ("Connect to pypi.org"), else a
+summary that is already a sentence, else the tool's declared title ("Run command"),
+else "Use a tool from <server>". It is never a tool id. `payload.summary` keeps the
+technical line.
+
+A person may write a comment with either answer: `answer` on
+`POST /v1/sessions/{sid}/interactions/{iid}/respond` (or on `POST /v1/permissions/{pid}`).
+It is kept on the row as `comment` and reaches the agent with the decision. With Deny the
+agent reads "The person denied <tool> and said: …" in place of the generic refusal; with
+Allow it reads "The person allowed <tool> and commented: …" before the tool's result (a
+`run_code` script's result too). A hook deferral's approval does not carry a comment.
+An MCP elicitation answer's comment (any `answer` that is not a form field's own value)
+reaches the server in the `ElicitResult` as `_meta["io.iowarp/approval"].comment`.
+
+`allow_session` and `allow_workspace` store a policy for the tool in that scope.
+For a call that names a file (`path`, `output_path`, `target_path`), the policy
+covers the folder holding that file and everything below it, so the next file
+written there does not ask again and a waiting question for that folder is
+answered with it. Other folders still ask. The pending row and its interaction
+carry `standing_scope.folder`, the folder such an answer covers, before the
+person answers.
+
 Policy updates are atomic. `PUT /v1/policies` rejects malformed rows with a
 structured `422 invalid_request` and leaves the previous policy set unchanged;
 the backend never silently drops typoed scopes/actions or stores rules that it
@@ -37,10 +60,81 @@ The gate decides in this order:
    `grant_resolver.is_read_only(kind, name, args, context)` returns true when a
    tool call is provably read-only — an MCP `readOnlyHint=true` annotation, or a
    static tool-catalog `read` tag with no `write` tag (e.g. `fs_read_file`,
-   `fs_search_text`). A read returns `allow` **before** the mode lock and
-   records no tool-action permission row, in every `session.mode`. This does not
-   grant access to a new folder: a managed built-in file call outside permitted
-   roots parks on a `kind="folder_access"` request first.
+   `fs_search_text`), or a fenced `shell_bash` command made only of listing and
+   reading commands (`Get-ChildItem`, `Get-Content`, `Test-Path`, `Select-String`,
+   `ls`, `cat`, `grep` and their aliases, optionally piped through `Select-Object`,
+   `Sort-Object`, `Format-*`, `Measure-Object`, `head` or `wc`) with no redirection
+   other than discarding stderr, no subexpression, script block, grouping or call
+   operator, and no pipeline stage outside that list
+   (`clio_agent/tools/shell_read_only.py`). Anything the classifier cannot prove
+   stays a non-read. A read returns `allow` **before** the mode lock and
+   records no tool-action permission row, in every `session.mode`. The durable
+   task check that accepts the call (`task_runtime.authorization_mode`) agrees:
+   a read is accepted with no plan lock, so a plan-mode shell read is not revoked
+   after the gate allowed it; person policies still apply.
+
+   **One read rule set.** What any tool may read is decided by ordinary
+   permission rules of kind `fs_read`, in the same store Settings > Permissions
+   shows (`permission_policies.json`; owner `clio_agent/runtime/read_rules.py`).
+   CLIO seeds two of them once, in the shipped priority band, recorded under
+   `seeded_default_rules` so an edited or removed one is never re-added
+   (`gact/runtime/default_read_rules.py`):
+
+   - **Allow: read anywhere** (`read-anywhere`, path `*`). On by default.
+   - **Block: read stored secrets** (`read-stored-secrets`, path
+     `:stored_secrets`): sign-in tokens and API keys. Block wins over Allow.
+
+   A read is decided in order: a Block rule that names the path refuses it with
+   the typed code `read_blocked` (never a card: no grant opens it); the
+   caller's permitted folders (its workspace, the workspace's state and cache,
+   its scratch and grants, a fleet server's write roots) and what tools run
+   from (CLIO's interpreter, the cache tree with `mcp-runtime`, the ParaView
+   client and fleet environments, the plugin store, installed services,
+   connected-source copies) are readable; then an Allow rule allows it without
+   asking; otherwise the read asks for the folder. A Block rule with path `*`
+   turns reading anywhere off.
+
+   Only credentials are blocked by default, because a fenced shell or a
+   third-party tool that could read them could send them out. Histories, other
+   conversations, `config.yaml` and `mcp.yaml` are ordinary readable data. The
+   fence blocks paths, not parts of files, so every stored secret lives under
+   the secret store `storage-auth` (`paths.secret_store_dir()`): the connected
+   storage vault (the GitHub account Copilot signs in with), provider API keys,
+   CLIO's Codex sign-in and MCP sign-ins. `:stored_secrets` expands to that
+   folder plus the Globus and Obsidian sign-ins CLIO relies on. A credential
+   written inline in the user `mcp.yaml` (an `env` or `headers` value under a
+   key, token or `Authorization` name) is moved into the store on every write
+   and once at boot over an existing file, and the declaration keeps
+   `${secret.<key>}`, filled only when the server starts
+   (`tools/mcp_secrets.py`). Files from older releases move into the store when
+   first read. A workspace `.clio/mcp.yaml` and secrets in `args` are not moved.
+
+   The same rules feed every reader: the file tools (`file_policy`,
+   `storage_access`), the Codex fence on every OS and backend (Windows MXC and
+   elevated, Linux bwrap, macOS Seatbelt), the macOS Office Seatbelt and
+   boundary diagnosis. With reading anywhere on, a fenced child reads the whole
+   computer minus the blocked paths, carried as `deny` entries. With it off, its
+   read roots are its permitted folders plus what its command needs to run (its
+   program's folder and a venv's base interpreter, each folder on `PATH`, and
+   the OS's own `:minimal` set), not a fixed list. The spawn record names the
+   outcome (`read_anywhere`, `read_rule: enforced`); a fence that cannot
+   enforce it records `read_rule: read_rule_unenforced` (Linux Landlock and the
+   floor never deny reads; the Office Seatbelt denies blocked paths but cannot
+   scope reads when reading anywhere is off), and a Block pattern no fence
+   folder expresses (a wildcard mid-path) is listed under `read_rule_unfenced`
+   while the file tools still apply it. Deny entries cover what exists at
+   spawn.
+
+   Folder requests: a managed built-in write (`fs_write_file`, `fs_edit_file`)
+   outside permitted roots parks on a `kind="folder_access"` request first.
+   With reading anywhere off, a file-tool read outside them does the same, with
+   CLIO's reason ("reading outside the permitted folders is turned off"); where
+   nobody can be asked it fails with `outside_allowed_roots`. A fenced command
+   whose read is refused gets a `read_denied` boundary diagnosis
+   (`runtime/sandbox_read_denial.py`) and the same card as a blocked write
+   (`gact/sandbox_folder_offer.py`); the call reruns after the grant. A shell's
+   working directory needs no request and, outside the permitted folders, is
+   not writable.
 
    Folder requests show the exact operation, command, computer, paths, reason,
    and workspace duration. Only a human `allow_workspace` applies the existing
@@ -48,10 +142,10 @@ The gate decides in this order:
    refusal. No broad tool allow policy is derived. The Files browser includes
    granted folders; actual consumed/produced files use the artifact identity and
    version pipeline without bulk indexing. `shell_bash` declares `access_paths`
-   and `access_reason`, including both ends of a move. Built-in calls and newly
+   (the paths it writes, moves or deletes outside the permitted folders,
+   including both ends of a move) and `access_reason`. Built-in calls and newly
    spawned shell children see grants immediately; leased external server fleets
-   retain the existing drain-aware restart. Arbitrary shell reads remain outside
-   the write fence's universal coverage.
+   retain the existing drain-aware restart.
 
 2. **Policy resolution** — `grant_resolver.resolve(kind, pattern, …)` (which
    `_policy_action_for_tool` and the egress `_host_action_for` both delegate to)
@@ -91,6 +185,37 @@ The gate decides in this order:
 > interactive approver) for such calls is the job of the approval-mode work
 > (#1034); until then, give such tools a `read` tag or `readOnlyHint`.
 
+### MCP servers that confirm calls themselves
+
+A person sees one ask per call. When a server also asks during a call, CLIO
+settles the two asks into one:
+
+- **Plain confirms are answered by the person's own permission.** A server's
+  confirm with nothing to choose (no fields, or one boolean) that is correlated
+  to a call a *person* allowed is answered from that permission and recorded as
+  `mcp_confirm_covered_by_host_permission` (`gact/mcp_confirm_coverage.py`).
+  The server's message shows as a note under that call. A confirm with fields,
+  choices or numbers, one carrying typed `_meta` (such as a job plan), or one
+  for a call only a policy allowed still asks.
+- **Server-confirmed tools get the server's card, not CLIO's yes/no.** A tool
+  whose `tools/list` entry declares `_meta["io.iowarp/confirm"] = {"version": 1}`
+  confirms itself. When CLIO would ask a person directly about such a call, it
+  records the call as `mcp_confirm_deferred_to_server` and sends it with
+  `params._meta["io.iowarp/confirm"] = "server"`. The server then asks exactly
+  once before any side effect, or refuses `needs_approval` when it cannot ask
+  (`gact/mcp_server_confirm.py`, `tools/server_confirm.py`). Unattended runs,
+  the ai-review reviewer, `always_ask` decisions and any rule or mode that
+  already decides keep CLIO's own path. A tool without the declaration, or
+  with another version, is never deferred to.
+- **A server that skips its card stops being trusted.** A flagged call that
+  completes without an ask, and without result `_meta["io.iowarp/confirm"] =
+  "not_needed"`, is recorded as `mcp_server_confirm_missing`. A deferred call
+  whose server stopped declaring the confirm is not sent and is recorded as
+  `mcp_server_confirm_undeclared`. Either way CLIO asks about that server's
+  calls itself for the rest of the session. Failed or refused calls report
+  their own error and are not counted. The check is held in memory, so a call
+  that settles after an agent restart is not checked.
+
 ## Scripts and per-tool settings
 
 **A script is approved before it runs.** `run_code` is one non-read call: it asks the
@@ -108,11 +233,16 @@ script was accepted with (a change of mode while it runs does not change it):
 | --- | --- |
 | `bypass` | Run |
 | `auto-edits`, `ai-review`, `spotter-ai`, `spotter-watcher` (`code.covering_postures`) | Covered by the script's approval, recorded with `run_code_script_grant` |
-| `ask` | Each asks, one question per script at a time, showing the script; denial raises in the script |
+| `ask` | A person's "Allow once" on the script covers the calls its code names (`tools.<group>.<tool>` or `tools.call("<name>")`), including the tools a kernel binding the script uses names in its own source (`browser.open(...)` names `browser_open`), recorded with `run_code_script_grant`. Any other call asks, one question per script at a time, showing the script; denial raises in the script |
 
 In `ask` mode the question offers "Allow for the rest of this script"
-(`allow_script`), which covers that script's remaining calls; the next `run_code` asks
-again. A tool whose rule or default is `ask` asks even under a covering mode. A
+(`allow_script`), which covers that script's remaining calls, named or not; the next
+`run_code` asks again. "Allow once" on a nested call covers that same subject for the
+rest of the script: the same tool with the same arguments, or the same browser host
+(its next calls on that page do not ask again). It covers nothing in the next script,
+and a rule set to "Ask every time" still asks each time. A script approved by a rule or the reviewer rather than a person
+covers nothing in `ask` mode. A tool whose rule or default is `ask` asks even under a
+covering mode or a person's approval of the script. A
 background script's question belongs to its task: it is asked in the owner's
 conversation with the task's handle, and only an answer or cancelling the task ends
 the wait. In plan mode a script runs only where the sandbox enforces the write fence:
@@ -141,7 +271,7 @@ asks; a view tool annotated `readOnlyHint` asks nothing unless a rule or default
 so. Other built-ins (`search_tools`, `load_skill`, plans, todos, memory) are CLIO's own
 bookkeeping: only a rule or default makes them ask or refuses them. Built-ins that act
 outside but ask by their own gate call or card keep doing so without the declaration
-(`ssh_execute`, `connected_data_connect`, `run_code`, `offer_plugin`'s card).
+(`connected_data_connect`, `run_code`, `offer_plugin`'s card).
 
 **Deny hides the tool.** A tool whose default is `deny`, or that a person's rule names
 exactly and denies, is left out of the agent's tools: the tool list, the deferred
@@ -331,6 +461,11 @@ changed roots are repaired with one traversal for both restricted users. Allowin
 UAC does not force a fresh native probe. A failed access grant is unsuccessful
 for every entry point.
 
+The setup receipt records the Codex version that was verified. After a Codex
+update the receipt is stale: status reports `codex_setup_stale_version` and names
+both versions. The next server start verifies the new version again without UAC
+and rewrites the receipt.
+
 Open **Infrastructure > CLIO hosts > Protected execution**, or run:
 
 ```powershell
@@ -356,52 +491,429 @@ File edit tools still reject writes to protected source copies before dispatch.
 Private credentials remain excluded from both reads and writes. If the host
 cannot enforce these exclusions, shell execution fails before starting a child.
 
+### Files the fence creates
+
+On Windows, fenced commands run as a restricted sandbox account, which owns what they
+create. A folder made owner-only (Python 3.13+ `tempfile.mkdtemp` and `mkdir(0o700)`
+set a protected ACL) can't be listed, taken over or deleted by the person without
+administrator rights. CLIO's removals go through `runtime/fenced_removal.py`:
+- Scratch, spawn folders, garbage collection and the short-root sweep first try to
+  delete as the person.
+- If that fails, CLIO deletes through the fence's own identity.
+- Each outcome is traced as `fenced_removal_done` or `fenced_removal_failed`, with
+  both errors.
+
+Folder removal never fails silently. Codex can run a command as either sandbox
+account (offline or online), so a folder owned by the other account can survive.
+That case is traced as `fenced_removal_failed`.
+
+For such files in a workspace, run `clio sandbox reclaim` in the folder. It grants the
+person full control through the fence (`fenced_grant_done` or `fenced_grant_failed`).
+
+Deep caches need short roots on Windows. Native-package DLL loads resolve real
+paths, so a junction doesn't keep them inside MAX_PATH. On Windows the shared uv cache
+therefore lives in `%LOCALAPPDATA%\clio-u\<hash of its home path>`, which lasts as long
+as the home, instead of a stand-in in the system temp. At startup the
+short-root sweep removes any of these:
+- stand-ins and links whose home, session or target is gone
+  (`short_root_owner_gone`, `short_root_target_gone`);
+- an old temp stand-in that a home's `clio-u` root replaced (`short_root_superseded`).
+
+A root whose hash doesn't match the path it names isn't CLIO's, and the sweep leaves
+it alone.
+
 ### Network chokepoint + deny mode (#978/#979)
 
-Agents with `shell_bash` also receive `ssh_execute` for remote commands. An
-agent may explicitly declare `ssh_execute` without receiving local shell
-access. Read-only side sessions do not receive this effectful tool. It reuses
-the shared SSH profile/custom route and jump chain, existing keys/agent and
-strict known-host verification. Approval names the route and exact remote
-command before connecting; **Bypass checks** records the usual automatic
-approval. Private keys are not copied into the shell workspace.
+**SSH from the shell.** Remote work uses the ordinary `ssh`, `scp`, `sftp` and
+git-over-SSH commands in `shell_bash`; CLIO has no separate SSH tool. Inside an
+enforced fence the shell's `ssh`, `scp` and `sftp`, and those of fenced MCP servers,
+resolve to small shims
+(`runtime/fence_ssh.py`) that run the real program with CLIO's CONNECT helper
+(`runtime/net_connect.py`) as its `ProxyCommand`. Git reaches the same shim through
+`GIT_SSH_COMMAND`, which outranks the person's `core.sshCommand`. The person's own
+`GIT_SSH_COMMAND`, `core.sshCommand` or `GIT_SSH` program is kept and run through the
+helper, so their options and keys still apply. A `ProxyCommand` from the
+person's ssh config is kept, and a `ProxyJump` chain is rewritten so every hop goes
+through the helper. The connection therefore crosses the chokepoint below like any
+other egress: it is recorded as `net.egress` with its host and port 22, and a host
+outside the workspace's network policy is refused with an explicit message instead
+of a hang. In deny mode a host with no grant raises the same `network_egress`
+request as any other domain, and the connection waits open until the person allows
+it once or always (the helper says it is waiting) or declines it. The person's keys,
+agent and `known_hosts` are used as they are; nothing is copied into the workspace.
+Remote commands run with the SSH account's permissions, and the local write fence
+does not constrain the remote filesystem.
+On Windows each shim is an `.exe` console launcher (distlib's, as pip uses) with a
+`.cmd` beside it. `CreateProcess` — Python's `subprocess` with a list, Node's `spawn`
+without a shell — tries only `.exe` for a bare `ssh`, so without the launcher such a
+spawn reaches System32 OpenSSH, whose direct connect the fence blocks. The launcher
+also passes arguments verbatim; the `.cmd` goes through `cmd.exe`, which expands
+`%VAR%` and strips `^` in a remote command, so `GIT_SSH`, `scp -S` and `ProxyJump`
+hops use the `.exe` too.
+On the floor (no fence) the shims are not installed and `ssh` connects directly.
 
-This is a trusted SSH transport operation, separate from a local shell's
-HTTP-proxy network fence. A raw `ssh` subprocess does not automatically use
-HTTP proxy variables, so approving a local shell command alone cannot make
-its direct TCP connection work. The managed `ssh_execute` connector provides
-finite remote execution through CLIO's configured routes. Ordinary shell SSH
-is still a valid capability, but proxy integration for the enforced network
-route remains unresolved; this tool does not establish Bash/OpenSSH parity.
-Use the NDP connector for NDP service operations. Neither requires disabling
-the local sandbox. Remote commands run with the SSH account's permissions;
-the local workspace write fence does not constrain the remote filesystem.
-The tool captures both output streams, spills large output into session-owned
-files and reports the real exit status. Its finite command deadline or
-cancellation closes the SSH channel, but does not prove remote descendants
-stopped; inspect remote state before retrying an uncertain command.
-
-The normal tool catalog describes its command, profile/custom route, command
-deadline and output limits. Its typed result contains the normalized route,
-stdout/stderr, exit status, stop reason, truncation flags and optional spill
-receipts. Command input and actual output use the existing terminal blocks,
-including an explicit empty-capture message when both streams are empty.
-See [SSH contract and qualification](verification/ssh-agent-execution-2026-10-19.md#contract-and-presentation-follow-up).
+Results recorded by the former built-in SSH tool in old sessions keep their
+recorded presentation and render through the generic tool view.
 
 Child egress defaults to **ALLOW + RECORD**: every spawned child routes through one
 clio-owned CONNECT-only proxy (`runtime/net_chokepoint.py`), and each connection is
 recorded as a trace-only `net.egress` event and joined into provenance as a
-`used web:<domain>@<time>` ingest edge. On the legacy Codex tier (Linux and Windows)
-CLIO labels egress `proxy-enforced`; native MXC records external proxy enforcement and direct host
-loopback separately; on macOS Codex and on Landlock/floor tiers egress is proxy-ENV
-cooperation only (`env-cooperative`, raw sockets bypass) — the per-edge label never
-claims enforcement the tier can't provide.
+`used web:<domain>@<time>` ingest edge. On the legacy Codex tier (Windows) CLIO
+labels egress `proxy-enforced`; native MXC records external proxy enforcement and
+direct host loopback separately; on macOS Codex and on Landlock/floor tiers egress is
+proxy-ENV cooperation only (`env-cooperative`, raw sockets bypass) — the per-edge
+label never claims enforcement the tier can't provide.
+
+A fenced child must not reach CLIO's own server, where it could answer its own
+permission requests. The chokepoint refuses those ports for proxied traffic. On the
+Landlock tier the kernel also refuses them to raw sockets when its Landlock ABI is 4
+or later (Linux 6.7): the ruleset allows TCP connect on every port except the ones
+this CLIO process listens on, less the chokepoint's own. The rule names ports, not
+hosts, so those port numbers are refused on remote hosts too, and building it adds
+roughly 90 ms to each fenced spawn. The sandbox state reports
+`details.clio_port_fence`: `kernel`, or `landlock_net_unsupported` on an older ABI,
+where raw sockets still reach the server.
+
+On Linux the Codex fence runs each child in its own network namespace whose only
+route out is Codex's managed proxy (`[features] network_proxy`, SOCKS and local
+binding off), and that proxy chains every connection to the child's CLIO chokepoint
+port. An `ssh` called by absolute path, `curl --noproxy '*'` and raw sockets
+therefore fail, and everything that does connect is recorded and subject to deny
+mode. The fence probe (`sandbox_codex_probe.probe_codex_linux_fence`) proves this at
+startup: its child must fail to reach a listener on the host's loopback. Only then
+is the tier labelled `proxy-enforced`; if the child can still reach the host network,
+CLIO keeps the write fence, reports `codex_linux_net_unisolated` in
+`details["codex_net"]` and labels egress `env-cooperative`. If the per-child
+chokepoint port cannot be opened, the child's proxy is pointed at a closed port, so
+it stays offline rather than connecting unrecorded. Codex's proxy passes only public
+hosts on to CLIO, so for everything else the fenced `ssh`, `scp`, `sftp` and Git over
+SSH use a relay: the CONNECT helper (told by `CLIO_EGRESS_RELAY`) first opens a
+tunnel to the never-routed documentation address `[2001:db8::c110]:443`, which Codex
+forwards to the child's chokepoint port, and CLIO's proxy answers that tunnel itself
+and reads the real `CONNECT` from inside it. A private, link-local or loopback host
+reached this way (an SSH login node on a cluster network, say) always needs consent,
+in or out of deny mode: unless a workspace `host_pattern` policy already decides it,
+the person gets a `network_egress` request naming the address kind and can allow it
+once, allow it for the workspace, or decline. An allow is held too: "once" covers that
+host and port for the rest of the turn (a scheduler client opens one connection per
+command), and an allow for the session covers it until the session ends; another port
+asks again. An allow also covers the child sessions the session starts (a delegate, or
+the agent that answers a plugin's question). A decline holds for the rest of the turn
+it was given in: a client that retries the same host fails at once without asking
+again, and the next turn asks afresh (a workspace policy the person adds still
+decides first). The same holds for any `network_egress` request. A connection a
+plugin's page opens (a Test on the Compute page) runs in no turn, so there an allow
+once or a decline holds for 60 seconds instead. When the person picks a computer on
+that page and presses Test, the click is the approval: the plugin's button names the
+hosts and ports the Test connects to (a `reaches` list of `{host, port}` in its event
+context, for an SSH host its address and any jump host as `ssh -G` resolves them), and
+CLIO lets connections to exactly those through for two minutes without asking,
+recorded as `permission.resolved` with reason `person_picked`. A host the person typed
+into the form counts the same way: the button then names a plugin tool
+(`reaches` is then the tool's name) that CLIO calls at the click with what the person
+entered, and the plugin answers with the destinations `ssh -G` resolves. A resolver
+that fails or takes over ten seconds approves nothing, so the Test asks as usual. CLIO
+reads the declaration from the button it drew (matched to the click by its single-use
+token), never from what the browser sends, and ignores a `reaches` bound to the page's
+data. Only a click on a page served by CLIO's local API counts; an agent's or a tool's
+call never does. Any other destination still asks. A request whose programs have all
+closed their connections (their own connect timeout gave up) is withdrawn as
+cancelled ten seconds later, unless a new connection to the same host rejoined it,
+so no card waits for an answer nobody will use. The connection is recorded as
+`proxy-enforced` with its `network` kind. CLIO resolves the name once and dials the
+addresses it classified, and refuses any relayed connection that would land on a port
+CLIO itself serves. Other programs (`curl`, Python clients) keep Codex's rule:
+loopback, private and non-public names are refused, and the CONNECT helper says so
+when it happens. Fenced MCP servers get the same `ssh` shims as the shell, so a
+server that runs `ssh` (a remote-site adapter, say) takes the same route and asks the
+same question.
+
+Raw TCP clients that ignore proxies and are not `ssh` (Slurm's `sbatch`, `squeue` and
+`scontrol` dialing `slurmctld`) reach only the endpoints a site declares in
+`sandbox.forward_tcp` (`CLIO_SANDBOX_FORWARD_TCP`, comma-separated `host:port`, for
+example `ares:6817,ares:6819`). Every Linux-fenced child (shell, MCP server, kernel)
+then starts behind the CONNECT helper's forwarder (`runtime/fence_forward.py`), which
+listens inside the sandbox and carries each connection through the same relay, so it
+is recorded and asks the same `network_egress` question. A host that resolves to a
+loopback address on this machine (a login node that is also the controller) is
+forwarded at that address. Any other host gets its own `127.0.0.N` address (N from 2),
+and a host given by name is renamed for the child: the forwarder runs the program in a
+user and mount namespace of its own (same uid and gid, no added privilege, the fence's
+read-only mounts stay read-only) with a private `/etc/hosts` in which the name points at
+that address, so `sbatch` resolving `ares` reaches the forwarder unchanged. Every such
+endpoint is also listed in the child's `CLIO_FORWARDED_TCP` (`host:port=address:port`),
+for a client given an IP address or a kernel that refuses the namespace. Nothing is
+forwarded without a declaration. A client with a
+short connect timeout (Slurm's `MessageTimeout`) may give up while the person is
+deciding; its retry goes through on the held answer.
+
+**Byte pump.** CLIO reads the `CONNECT`, decides, dials and records each tunnel itself,
+then hands the two connected sockets to a separate pump process
+(`runtime/net_pump.py`) that copies bytes with one `selectors` loop. A long or busy
+request in CLIO (a large provenance read, a full message list) therefore doesn't slow a
+live link such as a ParaView view over a relay forward. Windows hands sockets over with
+`socket.share`, other systems pass descriptors over a Unix socket. The pump reports each
+close (why, and the bytes each way) back to CLIO, which keeps its records and closes;
+closes CLIO starts (stopping a chokepoint, shutdown) are sent to the pump. The
+response-then-1-second grace a tunnel gets after its upstream ends is unchanged. The pump
+starts on the first tunnel, and exits when CLIO stops or its link to CLIO closes. If it
+dies, its tunnels close with `reason=net_pump_exited` (logged, and on the stream audit)
+and the next tunnel starts a new one. If a pump can't be used at all, the tunnel is
+copied inside CLIO and the log says `reason=net_pump_in_process`.
+
+**UDP.** No fence has a direct UDP route out: MXC drops it, the Linux fence's namespace
+bridges only TCP to the proxy, and Codex's own SOCKS5 UDP relay (`enable_socks5_udp`)
+sends from the Codex process with no upstream, so it would bypass the chokepoint and
+stays off. UDP instead crosses the chokepoint like TCP, on every OS through one code
+path. A fenced child opens `CONNECT [2001:db8::c111]:443` through its proxy (inside the
+relay tunnel when `CLIO_EGRESS_RELAY` is set); that never-routed documentation address
+reaches the child's chokepoint port, which answers it itself (`runtime/net_udp.py`) and
+gives the tunnel ONE UDP socket, so every destination sees one source address and port
+(what STUN reports and a UDP hole punch needs). The socket is bound at the tunnel's first
+allowed destination to the address the host's routing table sends from toward it, so on a
+split-route host (a VPN beside Wi-Fi) a later destination on the other route still leaves
+from that address; toward loopback, or with no route found, it keeps the wildcard. The
+tunnel then carries SOCKS5 UDP
+datagrams (RFC 1928 section 7), each behind a two-byte length. Each new destination
+is decided by the same egress gate as a TCP connection (workspace host policies, deny
+mode, the person's `network_egress` approval; a private, link-local or loopback address
+always needs consent) and recorded once as `net.egress` with `transport: "udp"` and the
+address it resolved to. Only datagrams from addresses the tunnel has sent to come back.
+A destination is decided apart from the others: while it waits for the person, its newest
+few datagrams are held for it alone (older ones are dropped, as UDP allows) and every
+other destination keeps flowing, so a hole punch's public candidate and its reply are not
+stuck behind a consent question about a peer's private address. A grant sends the held
+datagrams in order; a refusal drops them. The destinations of one association that wait
+at the same time reach the person as ONE ask (`gact/runtime/egress_group.py`): the first
+opens it, later ones are added to its list while it is open, and the answer covers each
+listed destination (an "Allow for this workspace" answer adds a host rule for each). A
+destination that arrives after the answer is asked about anew. Nothing is decided by
+address class; each destination still needs the person unless a rule or held answer
+already covers it. The pump process above carries the tunnel and its UDP socket; it holds
+a new destination's datagrams and asks CLIO, which decides and records as described, and
+an allowed destination's datagrams then flow without going back to CLIO.
+An egress ask (TCP or UDP) goes to the root of the conversation whose call caused the
+egress (`runtime/egress_origin.py`). One server's channel serves every conversation that
+calls it (a proxied fleet server is launched once), so each tool call records its
+conversation on the channels it uses (`runtime/net_refusals.py`, including work that
+outlasts the call), and a UDP association remembers the calls using its channel when it
+opened, so its punch keeps the call that started it. With calls from two conversations
+on one channel at once, the gate cannot tell which one sent the packet: the earliest call
+is chosen, with the typed `egress_origin_calls_overlap` reason and the other
+conversations as `candidates`. With no call involved (a detached program's later TCP, or
+a flow it opened after its call returned) the conversation that launched the channel
+hears it, with `egress_origin_no_call`; a launch made outside any turn (boot discovery, a
+probe) borrows the conversation of another launch of the same MCP server. The browser's
+deny-mode channel records the conversation driving it at launch and at each agent call.
+Concurrent asks about one TCP host coalesce only within one conversation. When no
+conversation is known, or it is gone or in another workspace, the ask goes to the
+workspace's newest session and the server logs why. The ask's `attribution` field says
+which: `via` is `flow`, `call`, `channel`, `server` or `newest_session`, with the typed
+`egress_origin_*` `reason` when it was not one call's.
+Every fenced child gets `CLIO_UDP_EGRESS` (the tunnel's authority) and
+`CLIO_UDP_HELPER` (the path of `runtime/net_udp_client.py`), and starts behind its own
+SOCKS5 endpoint: the fenced launch (`sandbox_net.wrap_udp_proxy`, on every OS) runs the
+program through `net_udp_client.py socks5`, which listens on an ephemeral
+`127.0.0.1` port inside the child's fence (its network namespace on Linux, its container
+on Windows) and gives the program `UDP_PROXY=socks5://127.0.0.1:<port>` and the same URL
+in `CLIO_UDP_SOCKS5`. Any SOCKS5 `UDP ASSOCIATE` client (RFC 1928 section 7) that reads
+`UDP_PROXY` then needs no wrapper; each association opens one tunnel through the child's
+own proxy, so the gate and the `net.egress` record name that child. `ALL_PROXY` keeps the
+HTTP proxy that carries TCP. The endpoint lives exactly as long as the program: on Linux
+and macOS a forked process serves it and the program replaces the helper (same pid,
+streams and signals); on Windows the program runs as its child in a kill-on-close Job. A
+program can also import `UdpAssociation` from the helper, speak the framed tunnel itself,
+or run the helper's proxy explicitly (`python -I "$CLIO_UDP_HELPER" socks5 -- PROGRAM
+ARGS`; `CONNECT` there takes the same route as SSH).
+`python -I "$CLIO_UDP_HELPER" stun HOST:PORT` checks the route and prints the address
+the STUN server saw. A program that sends raw UDP without one of these still has no
+route out under an enforcing fence; on macOS, whose fence records only what uses its
+proxy, raw UDP stays unrecorded, as raw TCP does there (`env-cooperative`).
+
+The Linux fence allows Unix-domain sockets, because `ssh -o ControlMaster`, munge and
+other local IPC need them and they carry no route off the machine (abstract sockets
+belong to the child's own network namespace). A child can bind a socket only where it
+can write (its workspace, data directories and temp). Connecting is not confined by
+path, so CLIO denies the known host control sockets inside the fence: the session's
+runtime directory (`$XDG_RUNTIME_DIR`, which holds the user bus and agent sockets),
+D-Bus, systemd and nscd (a resolver path that would bypass the proxy), Docker,
+containerd, Podman, libvirt, snapd and LXD, and X11, tmux and screen sockets. A socket a
+host service opens elsewhere stays reachable, so treat Unix sockets as local IPC the
+child can use, not as part of the network barrier.
+
+A socket path holds at most 107 bytes. When a fenced shell's, kernel's or plugin
+server's `TMPDIR`, `TEMP` or `TMP` is deeper than 64 bytes (a session scratch folder or
+the fence's per-workspace cache under a long `CLIO_AGENT_HOME`), CLIO points it at a
+short alias instead: a symlink `/tmp/clio-<uid>-<hash>` owned by the user, which leads
+to the same folder. Files and sockets still land in that folder, and deleting or
+sweeping a session removes its scratch alias. A name already there that is not the
+user's own link is never used.
+
+Windows' MXC AppContainer replaces a fenced child's `LOCALAPPDATA`, `TEMP` and `TMP`
+with a per-launch `Packages\sandbox.{GUID}\AC` profile that the fence does not grant and
+that is discarded on the next launch (uv failed there with *Access is denied*). Setting
+them before the container starts breaks MXC's own bootstrap, so the child runs under a
+small in-fence shim (`runtime/fence_container_env.py`) that sets them inside: to the
+child's cache folder under `CLIO_AGENT_HOME` (`cache/sandbox/<hash>`, `Temp` beneath it),
+which is granted and the same on every launch. A fenced shell keeps its session scratch
+`TEMP`. `APPDATA` stays the real roaming folder, which holds uv's tools, Pythons and
+credentials and other tools' settings: a fenced child reads it but does not write it, as
+`~/.config` elsewhere. Python's `platformdirs` asks Windows' Known Folder API rather than
+these variables, so inside MXC it still names the per-launch profile; tools built on it
+need their own override (`FASTMCP_HOME`, `CLIO_KIT_CACHE_DIR`).
+
+The MXC token also cannot open the person's CurrentUser PowerShell policy key
+(`HKCU\...\PowerShell\1\ShellIds\Microsoft.PowerShell`). Windows PowerShell reads it
+before it runs any `.ps1`, so every script and `.ps1` shim (`npm`, `npx`, `pnpm`, `yarn`,
+which PowerShell prefers over their `.cmd` siblings) failed with *AuthorizationManager
+check failed*. The same shim gives the child the person's own effective policy (CLIO asks
+`Get-ExecutionPolicy` as the person) as `PSExecutionPolicyPreference`, the Process scope.
+It ranks above CurrentUser, so PowerShell stops there, while Group Policy still outranks
+it. A policy the person already set for the process is inherited unchanged, and CLIO
+never widens it (for example to `Bypass`) (`runtime/fence_powershell.py`).
+
+A fenced MCP server's loopback is its own network namespace's, so a port an MCP App
+declares for its live service (MA23) is not on the host's `127.0.0.1`. CLIO reaches it
+from inside instead: each Linux-fenced child carries `CLIO_FENCE_CHILD` (its egress
+channel), and the probe and both service proxies find the one namespace among CLIO's
+own descendants that carries the serving child's mark and listens on the declared port.
+A short helper joins that namespace (through the user namespace that owns it, which
+this user created, so no privilege is added), connects to `127.0.0.1:<port>` and hands
+the connected socket back (`runtime/fence_service.py`,
+`gact/mcp_app_service_dial.py`). Nothing listens for it on the host, and no other port
+in the namespace is dialed, so the fence gains no inbound path. When two namespaces
+could be the server's, CLIO refuses to guess and the view reports `service_unreachable`.
+
+On Windows the Codex fence runs a fenced MCP server in an MXC AppContainer. The
+container shares the host's port space, but the desktop (a browser, the ParaView
+client, CLIO itself) cannot connect to a port the server listens on inside it: the
+loopback SYN is dropped. CLIO adds no firewall rule or loopback exemption. Instead each
+fenced stdio server runs under a small in-fence agent (`runtime/fence_loopback_agent.py`,
+marked by `CLIO_FENCE_LOOPBACK`), and a host publisher in CLIO
+(`runtime/fence_loopback.py`) carries traffic for that one container:
+
+- When the server writes a `127.0.0.1`/`localhost` address or URL to its stdout, the agent
+  asks the publisher to publish that port. The publisher answers only a CLIO descendant
+  holding that spawn's token, and only for a port the server listens on, on loopback: in
+  that agent's own tree, or in a fence (AppContainer) that another launch of the same
+  server had (see the ownership rule below).
+- It opens a host listener on `127.0.0.1:<new port>`, plus `[::1]:<same port>` when the
+  server bound only IPv4. Each accepted connection is spliced to a connection that the
+  agent dials from inside the container (outbound to host loopback is allowed). The
+  bytes are copied by the chokepoint's pump process, not by CLIO itself.
+- The agent rewrites the address in the server's output, a URL or a bare address alike, to
+  `127.0.0.1:<new port>`: the socket CLIO bound. It never gives out `localhost:<port>`. On
+  Windows the container shares the host's port space, so `127.0.0.1:<port>` is the
+  server's own in-fence listener, which the host cannot reach, or another program's
+  socket; a browser that resolves `localhost` to it would time out or reach the wrong
+  page. The `[::1]:<same port>` listener is not given out: it catches a `localhost:<port>`
+  the agent never sees, such as a page's own redirect. On Linux, when the host had the
+  port free, the address stays as the server wrote it, since CLIO holds it.
+- On the way in, published addresses are mapped back to the server's own port.
+- Every request to publish is answered, and the agent waits for that answer rather than a
+  clock, so a slow publish is still a publish. If publishing fails (the host listener
+  cannot be bound, the socket table cannot be read), the address is never handed out as
+  the server wrote it, a link that would only time out. CLIO opens a page on a fresh
+  `127.0.0.1` port that says which address it could not publish and the real error (HTTP
+  502), and the address becomes that page's. CLIO's words are added to the message's text
+  (a tool result's `content`, an elicitation's `message`), so the agent and the person see
+  why, and the log records `fence loopback publish failed reason=publish_error`. If the
+  agent cannot reach the publisher, or the publisher refuses it (its token is not one this
+  CLIO issued) or its connection ends, the address is kept and the same words are added.
+  The next mention of the port, five seconds later, asks again.
+- A published port listens only while the server's launch listens on it. When that listener
+  closes (a forward ended with its job, say), the host port stops listening within about a
+  second, so a connection is refused at once, as to a closed port. If the launch listens on
+  the same port again within 45 seconds, the same host address listens again; otherwise it is
+  released, and the agent publishes the port afresh the next time the server names it.
+  When the server exits, its ports wait for a relaunch of it, and close if none starts within
+  two minutes. A published port belongs to the server (its name, connector and folder), not
+  to one launch: a respawn, a new connection that supersedes the old one or a re-add of the
+  same server takes the port over as soon as its launch listens on it, even while the old
+  launch is still running, so an address handed to a client (a ParaView forward, say) keeps
+  working across the relaunch. A port no launch of that server listens on is never
+  published, so the fence gains no general inbound path.
+- A listener belongs to a server, not only to the launch that asks. Each launch has its own
+  fence (an AppContainer SID on Windows, a network namespace on Linux), and a listener
+  belongs to a server when it is in a fence some launch of that server has had: a live one,
+  or one seen in the last two minutes, or one still behind a published port. That covers a
+  host-wide forward one launch spawned and left running (relay shares one forward per site
+  across every conversation's launch) when another launch prints its address. Its
+  connections are dialled through a live launch in that fence when there is one. On Windows,
+  whose containers share the host's port space, every launch of the server that names the
+  listener gets the same host port, whichever folder it was launched for (a plugin's
+  navigation page and a conversation each launch it): the second launch is handed the first
+  one's published port rather than refused, and when that port is released every launch it
+  was handed to forgets it. A fence
+  seen under two different servers belongs to neither, and is logged
+  (`reason=ambiguous_fence`). "The server" is its source, name and connector; a server
+  declared in a project's own `mcp.json` is also scoped to that folder, while a user or
+  plugin declaration is the same server in every folder.
+- The MCP App service probe and proxies use the same publisher (`fence_service.py`).
+
+`inbound_loopback: "published"` in the fence details reports this.
+
+On Linux the same publisher covers a fenced stdio server's loopback listeners, so a desktop
+client reaches any port the server (or a forward it started) listens on, not only an MCP
+App's declared one. The agent runs outside the fence there, around the whole fenced argv,
+since the server's namespace cannot reach the host's loopback; the publisher finds the
+listener in the network namespace the fence started under that agent (every process of the
+launch, detached ones included, stays in it) and dials it through the same namespace join
+as above. The host listener takes the server's own port on `127.0.0.1` when the host has it
+free, so the address the server gives out works unchanged; when the host port is taken it
+gets a fresh one and the agent rewrites the address, as on Windows. The lineage, the
+refusal of a closed listener, the 45-second rebind and the takeover by a relaunch are the
+same, so a relaunched server keeps its host addresses.
+
+Known limits:
+
+- Only addresses in the server's text output are translated. A port sent as a separate
+  JSON number is not.
+- A sign-in that sends an identity provider straight to the server's own loopback
+  callback is not translated.
+- A desktop CLI that reads the server's state files, such as `clio-relay asks answer`,
+  sees the unpublished port.
+- A page that checks `Origin` against the port it bound sees the new port and may refuse
+  its form posts. Relay's ask page (2.0.0a103 and later) accepts its own loopback `Host`.
 
 On macOS the Codex write fence does not restrict network routes. Tools that honor
-`HTTP(S)_PROXY`/`ALL_PROXY` (curl, Python, pip/uv, git over HTTPS) go through CLIO's
-proxy and are recorded. A client that ignores those variables (raw `ssh`, raw sockets,
-some Node `fetch` clients) connects directly: that connection works but is not
-recorded.
+`HTTP(S)_PROXY`/`ALL_PROXY` (curl, Python, pip/uv, git over HTTPS) and the shell's
+`ssh`/`scp`/`sftp` shims go through CLIO's proxy and are recorded. A client that
+ignores those variables (an `ssh` called by absolute path, raw sockets, some Node
+`fetch` clients) connects directly: that connection works but is not recorded.
+
+On Windows, the system's own clients (WinHTTP, WinINet, and so CryptoAPI's revocation
+fetches, .NET Framework and many installers) do not read those variables. They take
+their proxy from the machine's WinHTTP setting or from the registry of the current user
+(HKCU). The legacy Codex fence blocks their direct connections, so they fail closed:
+nothing leaves unrecorded, but no ask appears either. The visible case is the
+certificate revocation check of the `curl.exe` that ships with Windows (schannel). It
+fails with `CRYPT_E_REVOCATION_OFFLINE`, although the download itself would have gone
+through the proxy. Go-based tools such as `gh`, and Python, pip and uv, honor the
+variables and work. The tool's own error reaches the agent.
+
+CLIO cannot hand these clients a proxy:
+
+- Codex runs the fenced child without loading the sandbox account's profile, so the
+  child's HKCU is the machine's default hive, `HKU\.DEFAULT`.
+- The child's restricted token cannot write HKCU.
+- Writing `.DEFAULT` or the machine's WinHTTP setting needs administrator rights and
+  would redirect every profile-less process on the machine.
+- Concurrent children each get their own proxy port, and one shared registry value
+  cannot tell them apart.
+
+Such a download runs outside the sandbox with the person's approval, or through a tool
+that honors the variables.
+
+CLIO's own shell is the exception, since CLIO starts it. Windows PowerShell 5.1 runs on
+.NET Framework, so `Invoke-WebRequest`, `Invoke-RestMethod` and `WebClient` would
+otherwise take the registry proxy and be refused. The shell tool starts every PowerShell
+command with a preamble that sets `[System.Net.WebRequest]::DefaultWebProxy` to the
+`http://` proxy in `HTTPS_PROXY`, `ALL_PROXY` or `HTTP_PROXY` (the chokepoint, inside the
+fence), bypassing local names. Those requests are then recorded, asked about and subject
+to deny mode like curl's. PowerShell 7 reads the variables itself and is left alone. The
+preamble covers requests made inside that shell process. A nested `powershell.exe`, BITS
+and CryptoAPI's own fetches still use the system settings above.
 
 **Deny-by-default** is an opt-in per-workspace mode: egress is refused unless the
 domain is granted, and the first connection to a new domain raises a
@@ -409,6 +921,43 @@ domain is granted, and the first connection to a new domain raises a
 vocabulary scopes a domain grant. Deny mode is decided at CLIO's proxy, so on macOS
 (and other `env-cooperative` tiers) it cannot stop a client that ignores the proxy
 variables; treat it as a policy for cooperating tools, not a network barrier there.
+On Linux, when the fence probe proves isolation, deny mode is a real barrier.
+
+**Network rules: ports, every workspace, and the rules CLIO ships.** A domain rule's
+`host_pattern` may name a port: `github.com:22` matches only connections to port 22,
+and `[::1]:8080` works for an IPv6 literal. A rule with no port matches every port. A
+connection whose port is unknown never matches a rule that names one, so it asks.
+`scope_id: "*"` on a workspace rule means every workspace. An empty `scope_id` on a
+domain rule matches no workspace: a session with no workspace leaves that value, and
+it must not widen into "all". Validation rejects a non-numeric or out-of-range port,
+and `"*"` on a session rule.
+
+At its first boot, the server seeds the rules in
+`gact/runtime/default_network_rules.py`. They are ordinary `allow` rules in
+`permission_policies.json`, so they appear in Settings > Permissions and the person
+can edit or remove them there. Each carries `metadata.source: "clio_default"`, an id,
+a reason and a protocol. `permission_policies.json` records each id it seeds under
+`seeded_default_rules`, so a removed or edited rule is never seeded again, and a later
+release seeds only the ids it adds. The rules share the bottom priority band, so any
+rule the person adds or answers wins over them. Protocol is a description only: the
+chokepoint relays an opaque tunnel and doesn't check what runs inside it.
+
+| Rule | Protocol | Why it ships |
+|---|---|---|
+| `github.com:22`, `ssh.github.com:443` | ssh | git and gh over SSH (gh's `git_protocol=ssh`) |
+| `github.com:443`, `api.github.com:443` | https | git and gh over HTTPS, CLIO's GitHub storage |
+| `codeload.github.com:443`, `objects.githubusercontent.com:443` | https | plugin and skill archives, release assets |
+| `pypi.org:443`, `files.pythonhosted.org:443` | https | uv and pip installs |
+| `registry.npmjs.org:443` | https | npm installs for skills and tools |
+
+Every rule the person sets holds in every workspace mode: a `deny` rule refuses the
+connection and an "Ask every time" (`ask`) rule asks each time, whether or not the
+workspace is in deny mode. Deny mode decides only a host no rule covers: it asks,
+while outside deny mode the connection is allowed and recorded. The ask's card is
+titled "Connect to pypi.org" ("on port 22" when not 80 or 443). A connection served
+from a local cache (a `uv` or npm cache hit) opens no connection, so nothing asks.
+Other forges, conda-forge, crates and site mirrors are added the same way, as a rule
+in Settings or with `PUT /v1/policies`.
 
 ### Local listeners
 
@@ -455,6 +1004,13 @@ servers' environments, settings, hook trust, credentials, the plugin store) are 
 servers' only, so a shell command cannot break a running server, widen its own limits or
 replace a credential (`runtime/sandbox_roots.py`; KiCad ledger FN-3).
 
+**Server launchers' homes exist before the fence starts.** A fence rules only on
+folders that exist, and the launchers that start MCP servers create theirs on first
+use (`uvx` locks `<uv data>/tools/.lock`, `npx` fills the npm cache). CLIO creates uv's
+data, cache and tool folders (`UV_TOOL_DIR` when set), the npm cache and clio-kit's
+folders before granting them, so a fresh machine or a fresh `XDG_DATA_HOME` starts a
+plugin server on its first try.
+
 **Boundary feedback in the result (#1905).** A denial is diagnosed once, in the
 confinement layer (`runtime/sandbox_diagnosis.py`): a per-platform denial signature
 in stderr (PowerShell "Access to the path … is denied", `UnauthorizedAccessException`,
@@ -495,6 +1051,30 @@ the command unfenced (mechanism `none`, reason `outside_sandbox_allowed`, logged
 shell refuses `outside_sandbox` without a recorded allow (`outside_sandbox_not_approved`), so
 a path that skipped the gate fails closed. CLIO never takes a password: a command that needs
 one (`sudo` on a desktop) is still the person's to run, as `elevation_required` says.
+
+**A connector's server outside the sandbox, once per connector.** Some connector servers
+start a desktop app or a user-scope installer, and those keep the person's own settings
+where the fence blocks them: the registry and Documents on Windows, `~/Library` on macOS,
+`~/.config` and the display on Linux. Such a connector's catalog entry says so in
+`outside_sandbox`. The first time an agent calls one of its tools under an active fence,
+before the call reaches the server, the gate asks the person whether that server may run
+outside CLIO's sandbox (`gact/connector_outside.py`). As with a command outside the
+sandbox, only the person answers, whatever the approval mode, rules or AI reviewer; the
+card states what the server starts and what running outside the sandbox means, and offers
+only **allow** or **deny**. The row's `consent` (`scope: connector_outside_sandbox`,
+`lasting: true`) tells the card the allow is kept, so it reads **Allow**, not "Allow
+once". The answer is kept for that connector and its server
+declaration (`connectors/outside_sandbox.py`, in `connectors.yaml`), so a new command or
+pinned release is asked again. An allow starts the connector's server again, unconfined,
+in every resident fleet (mechanism `none`, reason `outside_sandbox_allowed_for_connector`,
+logged), so the call that asked already reaches it; a deny keeps it fenced. The call
+itself then goes through the gate's other layers as usual. Nothing is asked in an
+unattended run, when a rule or the mode denies the call, or when the question ends with
+the turn. The person takes it back on the connector (`DELETE
+/v1/connectors/{id}/outside-sandbox`), and the server runs fenced again. The same code
+runs on every platform; only the fence it leaves differs (MXC AppContainer on Windows,
+Seatbelt on macOS, Landlock or bubblewrap on Linux), and with no active fence nothing is
+asked.
 
 ### Provenance tiers under the fence (#980)
 

@@ -257,7 +257,9 @@ def office_seatbelt_prefix(
     """``sandbox-exec`` argv running ``command`` under the Office policy.
 
     Seatbelt applies the last matching rule, so protected roots stay read-only or denied
-    even inside the write territory, matching the Codex profile's precedence.
+    even inside the write territory, matching the Codex profile's precedence. The denied
+    roots include every path a Block read rule names (:mod:`.read_rules`); reads elsewhere
+    stay open, so reading anywhere turned off is recorded on the spawn as unenforced here.
 
     ``pipe_dir`` (from :func:`create_office_pipe_dir`) becomes one more write root. When
     ``command`` is ``soffice`` itself, its ``-env:OSL_SOCKET_PATH`` argument follows the

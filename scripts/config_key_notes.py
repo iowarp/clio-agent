@@ -170,6 +170,10 @@ KEY_NOTES: dict[str, str] = {
     "browser.frame_width": (
         "Width in pixels of the live view's frames; lower it for a slow connection."
     ),
+    "browser.prepare_at_start": (
+        "Download CLIO's Chromium when the server starts without it, so the first browser "
+        "open does not wait; turn off to fetch it only at install or at first use."
+    ),
     "a2ui.max_message_bytes": (
         "Byte ceiling on one encoded A2UI server-to-client message; raise only for trusted "
         "producers emitting larger surface updates."
@@ -264,6 +268,11 @@ KEY_NOTES: dict[str, str] = {
         "Worker slots for background run_code scripts; each running script holds one for its "
         "life. Default 10000: nothing bounds how many scripts run, the person stops them."
     ),
+    "plugins.join_set_up": (
+        "Whether a plugin the person has set up (its manifest setup.files hold a value) joins "
+        "new conversations by default, unless the person left it out of the plugin list in "
+        "Settings or the request removes it."
+    ),
     "plugins.offer_listed": (
         "How many plugins and connectors not in a conversation the session facts name, so the "
         "agent can offer one; the total is always given and offer_plugin with no plugin lists "
@@ -325,6 +334,11 @@ KEY_NOTES: dict[str, str] = {
         "Cap on the clio-core daemon log (one rotation to .1 keeps a second capped file); "
         "raise to keep more daemon history."
     ),
+    "arc.clio_core.blob_calls": (
+        "async (default) or sync: sync uses iowarp-core 2.5's synchronous PutBlob/GetBlob/"
+        "GetBlobSize for one-blob ops (the only calls that use a shm cache); they carry no "
+        "stall bound, so a stuck daemon holds the caller. Applies on restart."
+    ),
     "arc.clio_core.liveness_ttl_s": (
         "Seconds a clio-core liveness probe is trusted before re-checking the socket; raise to cut "
         "overhead, lower to catch a dead daemon faster."
@@ -349,6 +363,12 @@ KEY_NOTES: dict[str, str] = {
         "Directory clio-core's CTE artifacts (config, file-tier data, logs) are written under; "
         "change to relocate ARC's disk storage."
     ),
+    "arc.cte.shm_cache": (
+        "off (default) or md_only: composes iowarp-core 2.5's shared-memory cache in "
+        "metadata-only mode between the indexer and the core in CLIO's seed (puts are still "
+        "acknowledged by the persistent core). Used only with arc.clio_core.blob_calls=sync; "
+        "applies from the daemon's next start."
+    ),
     "arc.cte.metadata_disk_reserve": (
         "Free space (for example 256MB) below which CLIO refuses clio-core writes, so the "
         "metadata log is never torn by a full disk; writing resumes once space is freed. "
@@ -360,11 +380,14 @@ KEY_NOTES: dict[str, str] = {
     ),
     "arc.cte.auto_expand": (
         "Allow bounded live capacity additions when CLIO's generated file store is full; "
-        "disable to retain a fixed capacity. Explicit file_capacity settings disable growth."
+        "disable to retain a fixed capacity. An explicit file_capacity is the seed size, not a "
+        "ceiling: that store grows too."
     ),
     "arc.cte.file_capacity": (
         'Capacity (e.g. "20GB") of clio-core\'s disk file tier; unset, a fresh install sizes it '
-        "to 10% of the disk's free space (2-50 GB). Windows allocates it up front."
+        "to 10% of the disk's free space (2-50 GB). The file grows in 1 GiB chunks up to that "
+        "limit on every OS. A full tier grows unless arc.cte.auto_expand is off; a store CLIO "
+        "cannot grow that is under 2 GB is warned at boot with the fix."
     ),
     "arc.cte.ram_capacity": (
         'Hard byte ceiling (e.g. "1GB") for clio-core\'s RAM working arena; raise for more '
@@ -572,6 +595,11 @@ KEY_NOTES: dict[str, str] = {
         "verbatim, newest first (default 80000, about 20k tokens; 0 = only the open turn's "
         "request)."
     ),
+    "compaction.summary_thinking_level": (
+        'Reasoning effort a compaction summary runs at (default "low"; "inherit" keeps the '
+        "loop's). Only ever lowers the loop's effort, and only to a level the model offers: a "
+        "summary at max effort blocked the turn for minutes."
+    ),
     "debug.level": (
         'Log verbosity ("off"/"low"/"med"/"high", default "low"); raise to "high" for '
         'per-call firehose logs, drop to "off" for quiet.'
@@ -611,6 +639,10 @@ KEY_NOTES: dict[str, str] = {
     "gact.auth.bearer_token": (
         "Optional bearer token required on non-loopback GACT API requests; set to protect a server "
         "exposed beyond localhost."
+    ),
+    "gact.auth.loopback_requires_token": (
+        "Require the bearer token from loopback peers too (only when a token is set); default off. "
+        "Set when a same-host reverse proxy forwards network requests, as the clio-web image does."
     ),
     "gact.context_references.browse_limit_per_kind": (
         "Rows returned per reference kind when the picker opens with no query typed; raise to "
@@ -734,6 +766,10 @@ KEY_NOTES: dict[str, str] = {
     "gact.resident_ledgers.sweep_interval_s": (
         "Seconds between the idle sweeps that release unused sessions from memory."
     ),
+    "gact.resident_ledgers.active_session_arc_bytes": (
+        "Bytes of context a conversation in use keeps in memory; context it has not read "
+        "recently is dropped above this and re-read from clio-core when needed."
+    ),
     "gact.recall_index.rebuild_delay_s": (
         "Seconds a conversation's transcript must be quiet before its recall search digest is "
         "rebuilt; until then searches read that conversation's transcript instead."
@@ -813,8 +849,9 @@ KEY_NOTES: dict[str, str] = {
         "assumes it's wedged; raise for slow long-output models."
     ),
     "limits.lm_inter_token_idle_s": (
-        "When streaming, seconds a call may go without a new token before it's stalled; raise to "
-        "tolerate slower generation, lower to catch it faster."
+        "When streaming, seconds without a new token before an LM call stops counting as turn "
+        "progress for the no-progress watchdog; it fails no call (a silent stream is waited on: "
+        "limits.lm_stall_wait_s)."
     ),
     "limits.lm_transient_retries": (
         "Bounded retry count for a transient (non-parse) provider failure before giving up; raise "
@@ -829,8 +866,16 @@ KEY_NOTES: dict[str, str] = {
         "Cancellation removes queued work without sending a request."
     ),
     "limits.lm_stall_wait_s": (
-        "Seconds a Claude Code reply may go silent before it counts as a stall (each later wait "
-        "doubles); the person sees the stall and can stop the turn, nothing fails on silence."
+        "Seconds a Claude Code or GitHub Copilot reply may go silent before it counts as a stall "
+        "(each later wait doubles, up to 5 min); the person sees the stall and can stop the turn. "
+        "A Copilot runtime that does not answer a ping then fails typed, and a Copilot model "
+        "silent past limits.lm_stream_silence_s fails as a retryable timeout."
+    ),
+    "limits.lm_stream_silence_s": (
+        "Seconds a GitHub Copilot model may send no output, though its runtime still answers, "
+        "before the call fails as a retryable provider timeout. Only silence counts: a call that "
+        "keeps streaming output is never cut off. Keep it below limits.turn_timeout_s so the call "
+        "fails before the whole turn."
     ),
     "limits.mcp_content_block_max_bytes": (
         "Byte cap on one MCP content block's decoded binary payload (image/audio/resource) before "
@@ -863,18 +908,21 @@ KEY_NOTES: dict[str, str] = {
         "ceiling. When set, a call without a timeout runs up to this ceiling."
     ),
     "limits.tool_structured_bytes": (
-        "Byte bound on a tool result's structured content in the transcript and trace (a "
-        "script still receives the whole value); larger payloads are recorded as an envelope "
-        "with reason structured_content_over_wire_cap."
-    ),
-    "limits.tool_result_record_bytes": (
-        "Largest tool result, in JSON bytes, a call's record keeps inline (at least 1024); "
-        "past it the record keeps the result's head and the whole result in a file."
+        "Byte bound on the preview of a tool result's structured content on the wire and in "
+        "the transcript row (a script still receives the whole value); larger payloads show "
+        "an envelope with reason structured_content_over_wire_cap. The call's "
+        "tool.call.completed event in clio-core keeps the whole value."
     ),
     "limits.tool_result_chars": (
         "Character bound on the transcript/evidence-metadata preview of a tool result; raise to "
         "keep more result text visible in the transcript. Not what the model is shown "
         "(tools.result_share)."
+    ),
+    "limits.transcript_page_chars": (
+        "Size bound (characters of projected rows) on one paged GACT 0.3 transcript read "
+        "(limit=N): whole "
+        "messages join it newest first until it is spent, at least one always does, and older "
+        "ones page in by cursor. Larger tool bodies and media are read on demand; nothing is cut."
     ),
     "limits.transient_provider_retry_delays": (
         "Comma-separated backoff delays (seconds) between retries of a transient provider error; "
@@ -941,6 +989,15 @@ KEY_NOTES: dict[str, str] = {
         "CLAUDE_CODE_MAX_OUTPUT_TOKENS); set it to bound a runaway reply, else the provider "
         "default applies."
     ),
+    "lm.accepts_images": (
+        "Set false for a text-only model (ALCF's beam answers HTTP 400 'not a multimodal "
+        "model'): each image in a request becomes a one-line note instead."
+    ),
+    "lm.max_request_images": (
+        "Caps the images sent in one request to the newest N (older ones become a one-line "
+        "note), for a server that limits images per prompt (vLLM --limit-mm-per-prompt; "
+        "ALCF's nemotron takes 1); 0 sends them all."
+    ),
     "lm.min_p": (
         "Sets the min-p sampling param (via extra_body on llama.cpp/LM Studio); tune for reasoning "
         "models needing fuller sampling than temp-0."
@@ -978,6 +1035,10 @@ KEY_NOTES: dict[str, str] = {
     "lm.thinking_level": (
         "Provider-generic reasoning level (off/low/medium/high); set to raise or lower reasoning "
         'effort, or "off" to actively disable it.'
+    ),
+    "lm.plan_thinking_level": (
+        "Reasoning level for turns in plan mode when the message names none; unset uses the "
+        "highest level the turn's model offers."
     ),
     "lm.top_k": (
         "Sets the top-k sampling param (via extra_body on llama.cpp/LM Studio); tune for reasoning "
@@ -1299,6 +1360,10 @@ KEY_NOTES: dict[str, str] = {
         "Whether tool-execution sandboxing/confinement is applied; disable only for trusted local "
         "dev where sandbox setup gets in the way."
     ),
+    "sandbox.forward_tcp": (
+        "Raw TCP host:port endpoints (a Slurm controller) that Linux-fenced children reach "
+        "through CLIO's proxy, which records them and asks the person; empty forwards nothing."
+    ),
     "scheduler.jitter_window_s": (
         "Seconds-wide window a schedule's fire time is deterministically jittered within; raise to "
         "spread schedules sharing one provider quota."
@@ -1363,6 +1428,10 @@ KEY_NOTES: dict[str, str] = {
         "How many conversation-list rows stay in memory; older rows are read from clio-core "
         "when the list pages to them."
     ),
+    "sessions.delete_settle_s": (
+        "Seconds deleting a conversation waits for the turn and tasks it stopped to settle "
+        "before refusing with 409; raise for servers that take long to cancel."
+    ),
     "spotter.clearance_progress_timeout_s": (
         "No-progress window (seconds) between observable SPOTTER watcher signals before a "
         "protected tool call fails closed; active checks never trip it."
@@ -1397,6 +1466,10 @@ KEY_NOTES: dict[str, str] = {
         "Seconds one counted record covers for a background run_code script's repeated "
         "successful calls to one tool (errors and calls that asked are recorded on their own). "
         "Default 60."
+    ),
+    "code.foreground_background_after_s": (
+        "Seconds a foreground run_code script runs before it moves to a background task and "
+        "the call returns; the script keeps running. 0 never moves it. Default 180."
     ),
     "code.idle_minutes": (
         "Minutes a run_code kernel keeps its variables without a script before it is stopped."
@@ -1435,10 +1508,6 @@ KEY_NOTES: dict[str, str] = {
         "advertises (polls start at 20 ms and double up to it). Replies that change nothing "
         "are recorded at most every 5 s, so a shorter ceiling does not add writes."
     ),
-    "tools.per_server_concurrency": (
-        "Tool calls to one server that run at once, for a step's calls and a run_code "
-        "script's calls alike; the others wait their turn."
-    ),
     "tools.defer_share": (
         "Share of the model's context window (0-1) an MCP server's tool schemas may take before "
         "its tools are deferred behind search_tools, when its plugin does not say; the smaller "
@@ -1460,8 +1529,8 @@ KEY_NOTES: dict[str, str] = {
         "of the context window applies."
     ),
     "tools.call_workers": (
-        "Threads one step's tool calls, or one run_code script's calls, run on; "
-        "tools.per_server_concurrency still bounds the calls to each server."
+        "Threads one step's tool calls, or one run_code script's calls, run on. CLIO does "
+        "not bound or order the calls to one server; each server orders its own work."
     ),
     "tools.never_defer": (
         "Tools never deferred behind search_tools whatever a plugin declares (the core loop); "
@@ -1469,13 +1538,19 @@ KEY_NOTES: dict[str, str] = {
     ),
     "tools.result_share": (
         "Share of the model's context window (0-1] one tool result may use before it is saved "
-        "to a file and the model gets its head; never more than the room left before "
-        "compaction. 0.125 is 25,000 tokens on a 200k window; also sizes file reads, searches, "
+        "to a file and the model gets its head. A result past the room left before "
+        "compaction is still shown whole: the context before it is compacted first. 0.125 "
+        "is 25,000 tokens on a 200k window; also sizes file reads, searches, "
         "shell output, task pages, mail per step and the offered plan."
     ),
     "tools.unknown_window_result_tokens": (
         "Tokens of one tool result the model is shown when its context window is unknown (no "
         "handshake or catalog entry); a longer result is saved to a file with its head."
+    ),
+    "tools.spilled_sample_chars": (
+        "Characters of a tool result shown as a sample when the result is saved to a file "
+        "instead of shown; the note says how large it is, where it is, and (for JSON) its "
+        "structure, so the agent explores the file for the rest."
     ),
     "tools.script_media_max": (
         "Images or PDFs one run_code script may attach to its result by viewing them "
@@ -1503,16 +1578,18 @@ KEY_NOTES: dict[str, str] = {
         "the prompt entry names them all."
     ),
     "tools.instructions_chars": (
-        "Characters of an MCP server's own instructions used to describe a deferred server in "
-        "the prompt's listing, when its plugin gives no description; a shortened entry says "
-        "so, and search_tools returns the whole instructions with the server's tools."
+        "Characters of each MCP server's own instructions that the prompt carries, for a "
+        "listed or a deferred server; a shortened excerpt says so, and search_tools returns "
+        "the whole instructions with a deferred server's tools."
+    ),
+    "tools.instructions_refresh_s": (
+        "Seconds a turn waits, before its prompt is built, for each kept-alive MCP server to "
+        "say again what it says about itself (server/discover on its open connection), so a "
+        "server whose instructions change while it runs is described as it is now; 0 turns "
+        "the refresh off."
     ),
     "code.max_script_chars": (
         "Characters of a run_code script that a permission question shows the person."
-    ),
-    "code.max_output_bytes": (
-        "Bytes of one run_code script's printed output the kernel returns; the rest is cut "
-        "with a note. Read when a kernel starts."
     ),
     "code.start_timeout_s": (
         "Seconds a run_code kernel has to start, or to take its tools, before it counts as failed."
@@ -1564,8 +1641,9 @@ KEY_NOTES: dict[str, str] = {
         "legitimately relies on symlinked paths."
     ),
     "tools.file_policy.allowed_roots": (
-        "Root directories every tool file read/write must resolve inside (default: cwd + system "
-        "temp dir); add a root to grant access."
+        "Root directories every tool file read/write must resolve inside (default: system "
+        "temp dir, plus the session's workspace, or cwd when no workspace is bound); add a "
+        "root to grant access."
     ),
     "tools.file_policy.max_file_size_bytes": (
         "Byte-size cap (accepts K/M/G/T suffixes) on a file a tool loads whole into memory "
@@ -1589,11 +1667,11 @@ KEY_NOTES: dict[str, str] = {
         "recover faster, raise to cut retry noise."
     ),
     "tools.mcp.elicitation.agent_audience.default_unhinted": (
-        "Whether an UNHINTED form-mode elicitation defaults to the agent. fastmcp drops the "
-        "nested _meta on the InputRequiredResult round-trip, so an explicit "
-        "x-clio-agent/audience tag cannot survive MRTR; on = route by the negotiated "
-        "agent-driven-elicitation extension contract, off = strict explicit-tag routing "
-        "(unhinted questions go to the human)."
+        "Whether an UNHINTED form-mode elicitation goes to the agent. Off: only an explicit "
+        "x-clio-agent/audience=agent tag routes to the agent, and an untagged question (a "
+        "spend approval, a review) reaches the person while the turn waits. fastmcp drops the "
+        "nested _meta on the InputRequiredResult round-trip, so turn on only when your "
+        "servers need agent answers over MRTR."
     ),
     "tools.mcp.elicitation.agent_audience.denied_servers": (
         "CSV of declared MCP server names whose agent-audience elicitations always fall back to "
@@ -1641,6 +1719,21 @@ KEY_NOTES: dict[str, str] = {
     "tools.mcp.provision_max_wait_s": (
         "Ceiling (seconds) on building one MCP server's environment before it starts (uv sync, "
         "clio-kit --prepare); a build that stops making progress fails sooner, typed."
+    ),
+    "tools.mcp.provisioned_direct": (
+        "Start a provisioned uv run --project MCP server from its built environment instead of "
+        "through uv at every spawn; set false to keep the declared uv run."
+    ),
+    "tools.mcp.install_prebuild": (
+        "Build a trusted page plugin's MCP server environments (byte-compiled) in the background "
+        "when its marketplace is installed, updated or trusted and when the app first lists its "
+        "pages, so opening the page does not wait; set false to build them only when a server "
+        "first starts."
+    ),
+    "tools.mcp.page_prestart_s": (
+        "Seconds a page plugin that built cleanly keeps its servers after CLIO starts them in "
+        "the background (at install and when the app first lists its pages), so the first open "
+        "of the page finds its server running; 0 turns prestarting off."
     ),
     "tools.mcp.probe_timeout_retries": (
         "Retries of the era-negotiation probe after a client-side timeout before giving up; raise "

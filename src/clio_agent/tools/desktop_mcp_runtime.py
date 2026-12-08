@@ -125,6 +125,9 @@ def build_confined_stdio_transport(confined: Any, env: dict[str, str], namespace
 
     from fastmcp.client.transports import StdioTransport
 
+    from clio_agent.tools.mcp_launch_job import install_launch_breakaway  # noqa: PLC0415
+
+    install_launch_breakaway()
     transport = StdioTransport(
         command=confined.command,
         args=confined.args,

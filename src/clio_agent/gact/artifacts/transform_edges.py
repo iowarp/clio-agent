@@ -11,7 +11,7 @@ Both return edges and typed notes in an :class:`EdgeScan`, including deliberate 
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
@@ -60,9 +60,6 @@ _NDP_DETAILS_TOOLS: frozenset[str] = frozenset({"get_dataset_details"})
 #: ``catalog_hits_not_consumed`` so the discovery is honestly recorded.
 _NDP_SEARCH_TOOLS: frozenset[str] = frozenset({"search_datasets", "list_organizations"})
 _NDP_STAGE_TOOL = "stage_resource"
-# Relay results carry remote authority invisible to the args scan; accept
-# both gateway-mounted and bare tool names (#1200).
-_RELAY_FETCH_TOOLS: frozenset[str] = frozenset({"relay_fetch_artifact", "fetch_artifact"})
 
 #: Bound on how many authority-asserted catalog resources one result contributes,
 #: so a large search result cannot grow a transform record unboundedly.
@@ -87,8 +84,12 @@ _MAX_CANDIDATE_STRLEN = 4096
 _DECLARED_CHANNEL_ARG_NAMES: frozenset[str] = frozenset({"used"})
 
 
-def _candidate_arg_strings(args: Any) -> list[tuple[str, str]]:
-    """Walk call args for candidate path strings as ``(arg_name, value)`` pairs.
+def _candidate_arg_strings(args: Any) -> list[tuple[str, str, str]]:
+    """Walk call args for candidate path strings as ``(arg_name, value, key)`` triples.
+
+    ``arg_name`` is the innermost argument name; ``key`` is its dotted address from the
+    top level (``view.path``), the form a server's path declaration uses, or ``""`` when
+    a list sits between them (a declaration cannot address that).
 
     Output-path args (:data:`OUTPUT_PATH_ARG_NAMES`) are EXCLUDED — those are the
     generated side, not used inputs. :data:`_DECLARED_CHANNEL_ARG_NAMES` (``used``)
@@ -97,32 +98,33 @@ def _candidate_arg_strings(args: Any) -> list[tuple[str, str]]:
     bounded depth and fan-out so a pathological arg blob cannot explode the scan
     (precision over recall — a missed deep path is a lost edge, never a false one).
     """
-    out: list[tuple[str, str]] = []
+    out: list[tuple[str, str, str]] = []
 
     def _excluded(key: str) -> bool:
         return key in OUTPUT_PATH_ARG_NAMES or key in _DECLARED_CHANNEL_ARG_NAMES
 
-    def walk(name: str, value: Any, depth: int) -> None:
+    def walk(name: str, value: Any, depth: int, key: str, in_list: bool) -> None:
         if len(out) >= _MAX_ARG_STRINGS or depth > _MAX_ARG_DEPTH:
             return
         if isinstance(value, str):
             if value.strip() and len(value) <= _MAX_CANDIDATE_STRLEN:
-                out.append((name, value))
+                out.append((name, value, key))
             return
         if isinstance(value, dict):
-            for key, sub in value.items():
-                if _excluded(str(key)):
+            for sub_key, sub in value.items():
+                if _excluded(str(sub_key)):
                     continue
-                walk(str(key), sub, depth + 1)
+                address = f"{key}.{sub_key}" if key and not in_list else ""
+                walk(str(sub_key), sub, depth + 1, address, False)
         elif isinstance(value, (list, tuple)):
             for sub in value:
-                walk(name, sub, depth + 1)
+                walk(name, sub, depth + 1, key, True)
 
     if isinstance(args, dict):
         for key, value in args.items():
             if _excluded(str(key)):
                 continue
-            walk(str(key), value, 0)
+            walk(str(key), value, 0, str(key), False)
     return out
 
 
@@ -261,12 +263,14 @@ def detect_used_edges(
         return EdgeScan([], [])
     registry = get_registry(app)
     declared = declared_path_scan(tool_name, args, ok=allow_external_inputs)  # server _meta
+    file_inputs = external_file_input_args(tool_name, args)
     edges: list[ProvEdge] = [*declared.edges]
     notes: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for arg_name, raw in _candidate_arg_strings(args):
-        if arg_name in declared.skip:
+    for arg_name, raw, key in _candidate_arg_strings(args):
+        if arg_name in declared.skip or key in declared.skip:
             continue  # declared remote, not a file, or a local write: never a local input
+        file_input = arg_name in file_inputs or key in file_inputs
         try:
             candidate = Path(raw)
             # Resolve a relative/bare value against the WORKSPACE ROOT, not the server
@@ -296,11 +300,7 @@ def detect_used_edges(
             # Successful calls may consume user-supplied files beyond the output
             # workspace (#1320). Record their declared locator without opening,
             # hashing or minting it: schema-arg evidence is not byte custody.
-            if (
-                allow_external_inputs
-                and Path(raw).is_absolute()
-                and arg_name in external_file_input_args(tool_name)
-            ):
+            if allow_external_inputs and Path(raw).is_absolute() and file_input:
                 resolved = str(candidate.expanduser().resolve(strict=False))
                 if resolved not in seen:
                     seen.add(resolved)
@@ -319,7 +319,7 @@ def detect_used_edges(
                 allow_external_inputs
                 and Path(raw).is_absolute()
                 and not is_known_non_consuming_path_tool(tool_name)
-                and arg_name not in external_file_input_args(tool_name)
+                and not file_input
                 and is_path_schema_arg(arg_name)
                 and _looks_like_path(raw)
             ):
@@ -381,9 +381,7 @@ def detect_used_edges(
             # it stays the external leaf below (matching the arg channel's semantics,
             # and ``_script_instrument`` skips a hashless edge anyway). A non-SCRIPT
             # suffix (plain data/report input) also falls through unchanged.
-            granted_input = not candidate.resolve().is_relative_to(
-                root
-            ) and arg_name in external_file_input_args(tool_name)
+            granted_input = not candidate.resolve().is_relative_to(root) and file_input
             if (
                 kind_for_path(resolved) is ArtifactKind.SCRIPT or granted_input
             ) and evidence.sha256:
@@ -651,8 +649,6 @@ def detect_authority_edges(
     short = tool_name.rsplit(".", 1)[-1] if "." in tool_name else tool_name
     if short == _NDP_STAGE_TOOL:
         return EdgeScan(_stage_resource_edges(app, structured, workspace_id), [])
-    if short in _RELAY_FETCH_TOOLS:
-        return EdgeScan(_relay_fetch_edges(structured), [])
     if short in _NDP_DETAILS_TOOLS:
         return EdgeScan(_catalog_resource_edges(structured), [])
     if short.startswith("browser_"):  # a screenshot or download names its page (BR15)
@@ -704,41 +700,6 @@ def _stage_resource_edges(
             sha256=sha,
             path=local_path,
             note="ndp_stage_resource",
-        )
-    ]
-
-
-def _relay_fetch_edges(structured: dict[str, Any]) -> list[ProvEdge]:
-    """Authority edge recording where a fetched artifact's bytes were produced.
-
-    The transfer is the transform: the local file exists because
-    ``relay_fetch_artifact`` moved custody of a remote artifact into this
-    workspace. The remote reference (cluster + relay job + artifact id) is the
-    authority for that file, so it rides a used-edge and the provenance graph
-    shows the local artifact standing on its cluster-side origin rather than
-    appearing from nowhere. The digest is relay's own recorded ``sha256``,
-    already verified against the transferred bytes by the tool -- so this edge
-    pins the REMOTE identity, not a re-hash of the local copy.
-    """
-    origin = structured.get("origin")
-    if not isinstance(origin, Mapping):
-        return []
-    artifact_id = str(origin.get("artifact_id") or "").strip()
-    job_id = str(origin.get("job_id") or "").strip()
-    if not artifact_id or not job_id:
-        return []
-    cluster = str(origin.get("cluster") or "").strip() or "unknown-cluster"
-    authority = str(origin.get("uri") or "").strip() or f"relay://{cluster}/{job_id}/{artifact_id}"
-    remote_sha = origin.get("remote_sha256")
-    return [
-        ProvEdge(
-            role=EdgeRole.USED,
-            evidence=EdgeEvidence.AUTHORITY,
-            authority=authority,
-            external_ref=f"external:relay://{cluster}/{job_id}/{artifact_id}",
-            sha256=remote_sha if isinstance(remote_sha, str) and remote_sha else None,
-            path=str(structured.get("local_path") or "").strip(),
-            note="relay_fetch_artifact",
         )
     ]
 

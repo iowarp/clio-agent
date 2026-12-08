@@ -347,9 +347,17 @@ class Analyst(Agent):
 """
 
 
-#: The skills every agent carries: core's planning and task protocol, the fleet
-#: plugin's update-models and the streaming plugin's live-status.
-CORE_SKILLS = ("planning", "task-protocol", "update-models", "live-status")
+#: The skills every agent carries: core's planning and task protocol, the guide's
+#: clio, the builder's capture, the fleet plugin's update-models and the streaming
+#: plugin's live-status.
+CORE_SKILLS = (
+    "planning",
+    "task-protocol",
+    "clio",
+    "capture",
+    "update-models",
+    "live-status",
+)
 
 
 def _write_inventory_skill(root: Path, skill_id: str, description: str, body: str) -> Path:
@@ -487,8 +495,8 @@ def test_interactive_analysis_skill_is_when_why_guidance_with_no_prop_lore() -> 
     assert 'load_skill("a2ui-catalog-<slug>")' in body
     assert 'file="catalog.json#/components/<ExactComponentId>")' in body
     assert "generated images and SVG figures" in body
-    assert "Give a new figure a distinct surface ID" in body
-    assert "Show each figure once in A2UI" in body
+    assert "A new figure on a distinct surface ID" in body
+    assert "A figure shown once in A2UI" in body
     # #1533 S4 adversarial review item 7: the retired clio.time-series.v1
     # component is never named as a distinct view choice -- both time-series
     # and multi-entity bullets point at the one real chart component.
@@ -587,7 +595,19 @@ def test_react_builder_wires_block_and_tool(
     module = build_agent_module(
         SimpleNamespace(tool_executor=None), resolution_agent_def(resolution), resolution
     )
-    assert module.system_prompt.startswith(resolution.prompt_text.strip())
+    # The module's prompt is the composition kept for its provider (here openai): a
+    # fragment scoped to other providers (core.finish, for Claude) is left out.
+    from clio_agent.plugins.compose_final import final_prompt_text  # noqa: PLC0415
+
+    kept = final_prompt_text(
+        resolution.prompt_text,
+        resolution.prompt,
+        {row["name"] for row in resolution.tools},
+        delegated=False,
+        provider="openai",
+    ).strip()
+    assert module.system_prompt.startswith(kept.split("\n\n")[0])
+    assert "Finish the work the person asked for" not in module.system_prompt
     assert "quality-rubric" in module.system_prompt
     assert "SECRET_PROCEDURE_MARKER" not in module.system_prompt
     assert any(getattr(t, "name", "") == "load_skill" for t in module.tools)
@@ -812,12 +832,14 @@ def test_session_agent_sees_plugin_skills_and_catalog_skills_together(
         app, session_agent_def(app, session.id), session_id=session.id
     )
 
-    # Plugin skills follow resolution order: core, then the agent's plugins, then
+    # Plugin skills follow resolution order: core, guide and builder, then the agent's plugins, then
     # the plugins they require (fleet and streaming, which core requires, resolve after
     # visuals).
     assert list(runtime.resolved) == [
         "planning",
         "task-protocol",
+        "clio",
+        "capture",
         "present-interactive-analysis",
         "update-models",
         "live-status",
@@ -1168,31 +1190,54 @@ def test_catalog_skill_fragment_inlines_defs_at_every_nesting_depth(tmp_path: Pa
     assert "Standard refs (not loadable here):" in out
 
 
-def test_catalog_skill_fragment_leaves_a_genuinely_recursive_def_as_a_noted_ref(
-    tmp_path: Path,
-) -> None:
-    """The chart spec guard's ``SpecNoForbiddenKeys``/``SpecDataNamedSource``
-    $ref THEMSELVES (walking a Vega-Lite spec at any depth) -- a true cycle.
+def test_catalog_skill_fragment_leaves_a_genuinely_recursive_def_as_a_noted_ref() -> None:
+    """A def that $refs ITSELF (walking a nested spec at any depth) is a true cycle.
     The outermost reference still inlines (its own if/then/else shape is
     visible); only the SELF-referencing occurrence inside it is left as a
-    $ref, annotated as recursive rather than expanded forever."""
+    $ref, annotated as recursive rather than expanded forever.
 
-    from clio_agent.gact.app import build_app
+    The shipped catalog no longer holds a recursive def (clio-schemas 0.9.0 moved
+    the chart spec guard out of the schema), so the cycle is a catalog of the same
+    shape the guard had."""
 
-    app = build_app(sessions_path=tmp_path / "sessions.json")
-    session = app.state.sessions.create(workspace_id="ws_default", title="root")
-    root = session_agent_def(app, session.id)
-    rt = skill_runtime_for_agent(app, root, session_id=session.id)
-    tool = build_load_skill_tool(root, rt)
+    from clio_agent.gact.agents.skill_json_fragment import resolve_json_pointer_fragment
 
-    out = tool.func(
-        skill_id="a2ui-catalog-clio-workspace",
-        file="catalog.json#/components/clio.chart.v1",
+    catalog = {
+        "$defs": {
+            "SpecNoForbiddenKeys": {
+                "if": {"type": "object"},
+                "then": {
+                    "not": {"anyOf": [{"required": ["url"]}, {"required": ["usermeta"]}]},
+                    "additionalProperties": {"$ref": "#/$defs/SpecNoForbiddenKeys"},
+                },
+                "else": {"items": {"$ref": "#/$defs/SpecNoForbiddenKeys"}},
+            },
+            "SpecDataNamedSource": {
+                "properties": {"data": {"const": {"name": "source"}}},
+                "additionalProperties": {"$ref": "#/$defs/SpecDataNamedSource"},
+            },
+        },
+        "components": {
+            "clio.chart.v1": {
+                "properties": {
+                    "spec": {
+                        "allOf": [
+                            {"$ref": "#/$defs/SpecNoForbiddenKeys"},
+                            {"$ref": "#/$defs/SpecDataNamedSource"},
+                        ]
+                    }
+                }
+            }
+        },
+    }
+
+    out = resolve_json_pointer_fragment(
+        "catalog.json", json.dumps(catalog), "/components/clio.chart.v1"
     )
 
     # The outer reference inlined: SpecNoForbiddenKeys' own if/then/else shape
     # (the "no url/usermeta key" rule) is visible, not just a bare $ref.
-    assert '"usermeta"' in out
+    assert '"usermeta"' in out and '"if"' in out and '"name": "source"' in out
     # The self-referencing occurrence is left as a $ref, with a note.
     assert '"$ref": "#/$defs/SpecNoForbiddenKeys"' in out
     assert '"$ref": "#/$defs/SpecDataNamedSource"' in out

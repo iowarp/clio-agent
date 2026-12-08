@@ -13,11 +13,15 @@ so this owner module adds no import cycle.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from clio_agent.runtime.sandbox import ConfinedSpawn
+
+logger = logging.getLogger(__name__)
 
 
 def folder_refusal(access_paths: list[str] | None, outside_sandbox: bool) -> dict[str, Any] | None:
@@ -49,13 +53,60 @@ def outside_refusal(command: str, call_id: str) -> dict[str, Any] | None:
     return None
 
 
-def confine(argv: list[str], safe_cwd: Path, *, outside_sandbox: bool) -> "ConfinedSpawn":
+async def confine_off_loop(
+    argv: list[str],
+    safe_cwd: Path,
+    *,
+    outside_sandbox: bool,
+    temp: dict[str, str] | None = None,
+) -> "ConfinedSpawn":
+    """:func:`confine` on a worker thread, in a copy of this call's context.
+
+    The shell runs on the app loop, which every other call's exit callbacks, timers and
+    permission answers share. Composing a fence can block for seconds on a cold host (the
+    first one asks the person's PowerShell for its execution policy), which held all of
+    them. When the call is cancelled meanwhile, the spawn the thread composes is released,
+    so its egress channel does not outlive the call.
+    """
+    work = asyncio.ensure_future(
+        asyncio.to_thread(confine, argv, safe_cwd, outside_sandbox=outside_sandbox, temp=temp)
+    )
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        work.add_done_callback(_release_abandoned)
+        raise
+
+
+def _release_abandoned(work: "asyncio.Future[ConfinedSpawn]") -> None:
+    if work.cancelled():
+        return
+    if (error := work.exception()) is not None:
+        logger.warning(
+            "shell confinement failed after its call was cancelled "
+            "reason=confinement_failed_after_cancel error=%s: %s",
+            type(error).__name__,
+            error,
+        )
+        return
+    asyncio.get_running_loop().run_in_executor(None, work.result().release)
+
+
+def confine(
+    argv: list[str],
+    safe_cwd: Path,
+    *,
+    outside_sandbox: bool,
+    temp: dict[str, str] | None = None,
+) -> "ConfinedSpawn":
     """The spawn for ``argv``: fenced to the ``shell`` profile, or unfenced once allowed.
 
     Floor-first: when the backend is passthrough, argv/env are byte-identical; the shell
-    seam carries no pdeathsig today, so it stays off here.
+    seam carries no pdeathsig today, so it stays off here. ``temp`` is the session scratch
+    ``TEMP``/``TMP``, kept inside Windows' MXC container, which would replace them.
     """
     from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
 
     if outside_sandbox:
         return sandbox.ConfinedSpawn(
@@ -73,10 +124,30 @@ def confine(argv: list[str], safe_cwd: Path, *, outside_sandbox: bool) -> "Confi
         argv[0],
         argv[1:],
         write_roots=sandbox.effective_write_roots(
-            sandbox.PROFILE_SHELL, workspace_root=str(safe_cwd)
+            sandbox.PROFILE_SHELL, workspace_root=_write_root_for(safe_cwd)
         ),
         net_policy=sandbox.NET_ALLOW_RECORD,
         profile=sandbox.PROFILE_SHELL,
         pdeathsig=False,
         cwd=safe_cwd,
+        egress_root=get_active_tool_workspace_root() or safe_cwd,
+        container_env=temp,
     )
+
+
+def _write_root_for(safe_cwd: Path) -> str | None:
+    """The folder whose territory a command writes: its cwd only when that is permitted.
+
+    A command may start in any folder the read rules let it read,
+    but starting there grants no write: outside the permitted folders the territory
+    stays the conversation's workspace.
+    """
+    from clio_agent.platform_paths import path_is_within  # noqa: PLC0415
+    from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
+    from clio_agent.tools.file_policy import FileAccessPolicy  # noqa: PLC0415
+
+    cwd = safe_cwd.resolve(strict=False)
+    roots = FileAccessPolicy.from_env().allowed_roots
+    if any(path_is_within(cwd, root.resolve(strict=False)) for root in roots):
+        return str(safe_cwd)
+    return get_active_tool_workspace_root() or None

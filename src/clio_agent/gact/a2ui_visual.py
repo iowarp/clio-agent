@@ -10,8 +10,11 @@ import base64
 import binascii
 import io
 import json
+import logging
+import math
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Condition
 from typing import Any
@@ -20,7 +23,61 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 
 MAX_IMAGE_BYTES = 5_000_000
+#: The lease of a polling viewer, one that reports on a timer to claim its requests.
 VIEWER_TTL = 4.0
+#: The session event naming a viewer that has a request to claim. A viewer that follows
+#: its session's events and reports ``push=True`` claims on it instead of on a timer.
+PUSH_EVENT = "a2ui_visual_request"
+#: A push viewer's lease, renewed by a report on any change to its view and by a
+#: keepalive; it ends early with a ``closed`` report.
+PUSH_LEASE = 30.0
+PUSH_KEEPALIVE = 10.0
+#: How long a request waits for its viewer to claim it before that viewer counts as
+#: gone. A polling viewer claims within its period; a push viewer within milliseconds.
+CLAIM_WAIT = 4.0
+#: How long a capture waits for an open conversation's window to mount a surface: the
+#: surface reaches the window by its event stream, and its viewer reports when it mounts.
+MOUNT_WAIT = 3.0
+#: What a report's reply tells the viewer about push delivery.
+PUSH_CONTRACT = {"event": PUSH_EVENT, "lease_s": PUSH_LEASE, "keepalive_s": PUSH_KEEPALIVE}
+
+logger = logging.getLogger(__name__)
+
+
+_NOT_MOUNTED = (
+    "No CLIO window has this surface mounted: its conversation is not open, or the surface "
+    "is in an older part of a long conversation that is not loaded. It can be captured while "
+    "a person has its conversation open in CLIO with that part loaded; it need not be on "
+    "screen, since a surface scrolled out of view is captured where it is. Otherwise ask the "
+    "person to open it, or show the view again in a new surface."
+)
+_NOT_OPEN = (
+    "No CLIO window has this conversation open, so nothing renders the surface to capture. "
+    "This is not a fault in the surface: it is kept, and it shows when the person opens the "
+    "conversation. Pixels from it need that window. To check a page or file without one, "
+    "render it yourself, for example open it in your browser, take a screenshot and look "
+    "at it with view_image."
+)
+_OPEN_NOT_MOUNTED = (
+    "This conversation is open in CLIO, but no window rendered this surface within "
+    f"{MOUNT_WAIT:g} s: it is in an older part of a long conversation that is not loaded, "
+    "or it is still loading. A surface scrolled out of view is captured where it is. Retry, "
+    "ask the person to scroll back to it, or show the view again in a new surface."
+)
+_VIEWER_HIDDEN = (
+    "The surface is open but hidden: its CLIO window is in the background or minimized, "
+    "or the section holding it is collapsed. It can be captured once that window is in "
+    "the foreground with the section expanded."
+)
+_VIEWER_CLOSED = (
+    "The viewer showing this surface closed during the capture: its conversation was "
+    "closed, reloaded or left. Retry while the conversation is open."
+)
+_VIEWER_SILENT = (
+    f"The viewer showing this surface did not take the request within {CLAIM_WAIT:g} s: "
+    "its window closed, lost its connection to CLIO, or is busy or asleep. Retry; if it "
+    "fails again, ask the person to bring the conversation to the foreground."
+)
 
 
 class VisualFeedbackError(ValueError):
@@ -43,6 +100,10 @@ class ViewerReport(BaseModel):
     ready: bool
     state: dict[str, Any] = Field(default_factory=dict)
     artifact_id: str = Field(default="", max_length=128)
+    #: The viewer follows its session's events and claims on ``PUSH_EVENT``.
+    push: bool = False
+    #: The viewer is unmounting: its lease ends now.
+    closed: bool = False
 
 
 class CaptureReply(BaseModel):
@@ -76,17 +137,66 @@ class _Capture:
 
 
 class A2UIVisualFeedback:
-    """Short-lived viewer leases and bounded, single-owner capture requests."""
+    """Short-lived viewer leases and bounded, single-owner capture requests.
 
-    def __init__(self) -> None:
+    ``notify(session_id, payload)`` announces a new request to the session's windows,
+    so a push viewer claims it at once; it is called from the producer's thread.
+    """
+
+    def __init__(self, notify: Callable[[str, dict[str, Any]], None] | None = None) -> None:
         self._condition = Condition()
         self._viewers: dict[tuple[str, str], _Viewer] = {}
         self._requests: dict[str, _Capture] = {}
+        self._notify = notify
+
+    def _working(self, key: tuple[str, str], now: float) -> bool:
+        """Whether this viewer claimed a request still in progress, within its deadline.
+
+        Capturing runs on the page's main thread; a large view can hold it for seconds,
+        and then no viewer on the page renews its lease. A viewer at work on a claimed
+        request keeps its lease until that request's deadline, which bounds the wait.
+        """
+        return any(
+            (job.session_id, job.report.viewer_id) == key and job.claimed and job.deadline > now
+            for job in self._requests.values()
+        )
+
+    def _live(self, key: tuple[str, str], row: _Viewer, now: float) -> bool:
+        ttl = PUSH_LEASE if row.report.push else VIEWER_TTL
+        return now - row.seen < ttl or self._working(key, now)
+
+    def _post(self, request_id: str, request: _Capture) -> float:
+        """Hold a new request for its viewer, announce it, and return when it was posted."""
+        self._requests[request_id] = request
+        if self._notify is not None:
+            payload = {
+                "request_id": request_id,
+                "viewer_id": request.report.viewer_id,
+                "surface_id": request.report.surface_id,
+                "artifact_id": request.report.artifact_id,
+            }
+            try:
+                self._notify(request.session_id, payload)
+            except (OSError, RuntimeError, ValueError) as exc:  # a polling viewer still claims it
+                logger.warning(
+                    "a2ui_visual_push_failed session_id=%s request_id=%s error=%r",
+                    request.session_id,
+                    request_id,
+                    exc,
+                )
+        return time.monotonic()
+
+    def _assert_claimed(self, request: _Capture, posted: float) -> None:
+        """A request its viewer has not taken within ``CLAIM_WAIT`` ends that viewer's lease."""
+        if request.claimed or time.monotonic() - posted < CLAIM_WAIT:
+            return
+        self._viewers.pop((request.session_id, request.report.viewer_id), None)
+        raise VisualFeedbackError("a2ui_viewer_unavailable", _VIEWER_SILENT)
 
     def _prune(self) -> None:
         now = time.monotonic()
         self._viewers = {
-            key: row for key, row in self._viewers.items() if now - row.seen < VIEWER_TTL
+            key: row for key, row in self._viewers.items() if self._live(key, row, now)
         }
 
     def report(self, sid: str, report: ViewerReport) -> list[dict[str, Any]]:
@@ -96,6 +206,10 @@ class A2UIVisualFeedback:
         with self._condition:
             self._prune()
             key = (sid, report.viewer_id)
+            if report.closed:
+                self._viewers.pop(key, None)
+                self._condition.notify_all()
+                return []
             previous = self._viewers.get(key)
             if previous and report.view_revision < previous.report.view_revision:
                 raise VisualFeedbackError("a2ui_view_stale", "Viewer epoch moved backwards.")
@@ -168,10 +282,6 @@ class A2UIVisualFeedback:
                 raise VisualFeedbackError(
                     "a2ui_capture_wrong_viewer", "Another viewer owns this request."
                 )
-            if time.monotonic() >= request.deadline:
-                raise VisualFeedbackError(
-                    "a2ui_capture_timeout", "Capture arrived after its deadline."
-                )
             control = request.data_model_update is not None
             self._assert_current(request, allow_epoch_change=control)
             if control:
@@ -197,11 +307,12 @@ class A2UIVisualFeedback:
             self._condition.notify_all()
 
     def _assert_current(self, request: _Capture, *, allow_epoch_change: bool = False) -> None:
-        row = self._viewers.get((request.session_id, request.report.viewer_id))
-        if row is None or time.monotonic() - row.seen >= VIEWER_TTL or not row.report.visible:
-            raise VisualFeedbackError(
-                "a2ui_viewer_unavailable", "The requested viewer is no longer visible."
-            )
+        key = (request.session_id, request.report.viewer_id)
+        row = self._viewers.get(key)
+        if row is None or not self._live(key, row, time.monotonic()):
+            raise VisualFeedbackError("a2ui_viewer_unavailable", _VIEWER_CLOSED)
+        if not row.report.visible:
+            raise VisualFeedbackError("a2ui_viewer_unavailable", _VIEWER_HIDDEN)
         if (
             row.report.surface_id != request.report.surface_id
             or row.report.artifact_id != request.report.artifact_id
@@ -211,6 +322,46 @@ class A2UIVisualFeedback:
             raise VisualFeedbackError(
                 "a2ui_view_stale", "The view changed during capture; inspect and retry."
             )
+
+    def _viewers_of(
+        self, sid: str, surface_id: str, artifact_id: str, viewer_id: str
+    ) -> list[_Viewer]:
+        """Every live viewer of this surface, visible or hidden."""
+        return [
+            row
+            for (session, _), row in self._viewers.items()
+            if session == sid
+            and row.report.surface_id == surface_id
+            and row.report.artifact_id == artifact_id
+            and (not viewer_id or row.report.viewer_id == viewer_id)
+        ]
+
+    def _unavailable_detail(
+        self,
+        sid: str,
+        surface_id: str,
+        artifact_id: str,
+        viewer_id: str,
+        conversation_open: bool | None = None,
+    ) -> str:
+        """Why no viewer can take this capture, and what would make one able to."""
+        if self._viewers_of(sid, surface_id, artifact_id, viewer_id):
+            return _VIEWER_HIDDEN
+        if artifact_id:
+            return (
+                "No CLIO window has this saved dashboard open. It can be captured while a "
+                "person has it open."
+            )
+        if viewer_id:
+            return (
+                "That viewer is no longer open. Inspect the surface again for the viewers "
+                "showing it now."
+            )
+        if conversation_open is False:
+            return _NOT_OPEN
+        if conversation_open:
+            return _OPEN_NOT_MOUNTED
+        return _NOT_MOUNTED
 
     def control(
         self,
@@ -223,6 +374,7 @@ class A2UIVisualFeedback:
         view_revision: int,
         path: str,
         value: Any,
+        stopped: Callable[[], bool] = lambda: False,
     ) -> dict[str, Any]:
         """Apply one declared local binding to a pinned saved view, with an epoch guard."""
         if len(json.dumps(value)) > 4096:
@@ -257,21 +409,17 @@ class A2UIVisualFeedback:
                 sid,
                 row.report.model_copy(deep=True),
                 "",
-                time.monotonic() + 15,
+                math.inf,  # waits for the viewer's answer, its absence, or a stop; no limit
                 data_model_update={"path": path, "value": value},
             )
             request_id = uuid.uuid4().hex
-            self._requests[request_id] = request
+            posted = self._post(request_id, request)
             try:
                 while request.reply is None:
                     self._assert_current(request, allow_epoch_change=True)
-                    remaining = request.deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise VisualFeedbackError(
-                            "a2ui_view_control_timeout",
-                            "The viewer did not acknowledge the control; inspect its state before retrying.",
-                        )
-                    self._condition.wait(min(remaining, 0.25))
+                    self._assert_claimed(request, posted)
+                    _raise_if_stopped(stopped)
+                    self._condition.wait(0.25)
                 self._assert_current(request, allow_epoch_change=True)
                 reply = request.reply
                 if reply.error:
@@ -302,28 +450,51 @@ class A2UIVisualFeedback:
         viewer_id: str = "",
         view_revision: int | None = None,
         artifact_id: str = "",
-        timeout: float = 15,
+        conversation_open: bool | None = None,
+        stopped: Callable[[], bool] = lambda: False,
     ) -> tuple[bytes, dict[str, Any]]:
-        """Wait for an eligible mounted renderer and its matching fresh PNG."""
-        if not 0 < timeout <= 20:
-            raise VisualFeedbackError(
-                "a2ui_capture_timeout_invalid", "Timeout must be in (0, 20] seconds."
-            )
+        """Wait for an eligible mounted renderer and its matching fresh PNG.
+
+        There is no time limit: the wait ends when the viewer answers, when the viewer is
+        gone (its lease lapses or its view changes, a typed refusal), when a matched viewer
+        reports its view failed to render (``a2ui_render_failed`` with the app's own text),
+        or when ``stopped`` says the call was stopped (``a2ui_capture_stopped``).
+
+        ``conversation_open`` says whether a CLIO window follows the session's events.
+        While one does, a surface it has not mounted yet (one just created) gets up to
+        ``MOUNT_WAIT`` to appear before the capture says why it cannot be taken.
+        """
         with self._condition:
-            deadline = time.monotonic() + timeout
+            deadline = math.inf
             self._prune()
             eligible = [
                 row
-                for (session, _), row in self._viewers.items()
-                if session == sid
-                and row.report.surface_id == surface_id
-                and row.report.artifact_id == artifact_id
-                and row.report.visible
-                and (not viewer_id or row.report.viewer_id == viewer_id)
+                for row in self._viewers_of(sid, surface_id, artifact_id, viewer_id)
+                if row.report.visible
             ]
+            mount_by = min(deadline, time.monotonic() + MOUNT_WAIT)
+            while (
+                conversation_open
+                and not artifact_id
+                and not viewer_id
+                and not self._viewers_of(sid, surface_id, artifact_id, viewer_id)
+            ):
+                remaining = mount_by - time.monotonic()
+                if remaining <= 0:
+                    break
+                self._condition.wait(min(remaining, 0.25))
+                self._prune()
+                eligible = [
+                    row
+                    for row in self._viewers_of(sid, surface_id, artifact_id, viewer_id)
+                    if row.report.visible
+                ]
             if not eligible:
                 raise VisualFeedbackError(
-                    "a2ui_viewer_unavailable", "Open the requested surface or dashboard first."
+                    "a2ui_viewer_unavailable",
+                    self._unavailable_detail(
+                        sid, surface_id, artifact_id, viewer_id, conversation_open
+                    ),
                 )
             matched = [
                 row
@@ -333,15 +504,17 @@ class A2UIVisualFeedback:
             ]
             # A producer update may reach the mounted browser on its next SSE/poll.
             # Wait only for an older definition; never substitute a newer revision
-            # or a different explicit human view epoch.
+            # or a different explicit human view epoch. A failed view is terminal.
             while view_revision is None and (
                 (not matched and any(row.report.revision < revision for row in eligible))
-                or (matched and not any(row.report.ready for row in matched))
+                or (
+                    matched
+                    and not any(row.report.ready for row in matched)
+                    and not _failed(matched)
+                )
             ):
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                self._condition.wait(min(remaining, 0.25))
+                _raise_if_stopped(stopped)
+                self._condition.wait(0.25)
                 self._prune()
                 eligible = [
                     row
@@ -354,9 +527,14 @@ class A2UIVisualFeedback:
                 ]
                 matched = [row for row in eligible if row.report.revision == revision]
             if matched and not any(row.report.ready for row in matched):
+                if failed := _failed(matched):
+                    raise VisualFeedbackError(
+                        "a2ui_render_failed",
+                        "The view failed to render" + _viewer_reasons(failed),
+                    )
                 raise VisualFeedbackError(
                     "a2ui_render_not_ready",
-                    "Required data or rendering did not become ready within the capture budget; inspect viewer state.",
+                    "Required data or rendering is not ready" + _viewer_reasons(matched),
                 )
             matched = [row for row in matched if row.report.ready]
             if not matched:
@@ -378,20 +556,18 @@ class A2UIVisualFeedback:
                     "a2ui_viewer_busy",
                     "Matching viewers are already capturing; retry after they complete.",
                 )
-            row = sorted(matched, key=lambda item: item.report.viewer_id)[0]
+            # The most recently renewed lease: a viewer that just unmounted still has
+            # one until it lapses, and must not win over one that is still reporting.
+            row = sorted(matched, key=lambda item: (-item.seen, item.report.viewer_id))[0]
             request = _Capture(sid, row.report.model_copy(deep=True), component_id, deadline)
             request_id = uuid.uuid4().hex
-            self._requests[request_id] = request
+            posted = self._post(request_id, request)
             try:
                 while request.reply is None:
                     self._assert_current(request)
-                    remaining = request.deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise VisualFeedbackError(
-                            "a2ui_capture_timeout",
-                            "The viewer did not deliver pixels within the capture budget.",
-                        )
-                    self._condition.wait(min(remaining, 0.5))
+                    self._assert_claimed(request, posted)
+                    _raise_if_stopped(stopped)
+                    self._condition.wait(0.25)
                 self._assert_current(request)
                 reply = request.reply
                 if reply.error:
@@ -405,6 +581,32 @@ class A2UIVisualFeedback:
                 }
             finally:
                 self._requests.pop(request_id, None)
+
+
+def _readiness(row: _Viewer) -> dict[str, Any]:
+    """The viewer's reported ``state.readiness`` (empty when an older build omits it)."""
+    readiness = row.report.state.get("readiness")
+    return readiness if isinstance(readiness, dict) else {}
+
+
+def _failed(rows: list[_Viewer]) -> list[_Viewer]:
+    """Viewers whose view failed to render as reported; ``loading`` or no state may recover."""
+    return [row for row in rows if _readiness(row).get("state") == "failed"]
+
+
+def _viewer_reasons(rows: list[_Viewer]) -> str:
+    """What the viewers say keeps the view from being ready (a chart's own error), verbatim.
+
+    Its reason tells the producer what to change (its data, a field name). The report
+    state is bounded on intake, so each reason is kept whole.
+    """
+
+    reasons: list[str] = []
+    for row in rows:
+        detail = str(_readiness(row).get("detail") or "").strip()
+        if detail and detail not in reasons:
+            reasons.append(detail)
+    return f": {'; '.join(reasons)}" if reasons else "; inspect viewer state."
 
 
 def decode_png(encoded: str) -> tuple[bytes, dict[str, int]]:
@@ -421,3 +623,9 @@ def decode_png(encoded: str) -> tuple[bytes, dict[str, int]]:
     except (ValueError, OSError, binascii.Error, Image.DecompressionBombError) as exc:
         raise VisualFeedbackError("a2ui_capture_invalid_image", str(exc)) from exc
     return data, {"width": width, "height": height}
+
+
+def _raise_if_stopped(stopped: Callable[[], bool]) -> None:
+    """End a wait the calling tool was stopped in, with its typed reason."""
+    if stopped():
+        raise VisualFeedbackError("a2ui_capture_stopped", "The call was stopped.")

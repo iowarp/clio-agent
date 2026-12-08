@@ -61,9 +61,8 @@ def compile_dashboard_surface(
     app: FastAPI, sid: str, document: DashboardDocument, report_id: str
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Validate the authored system using normal producer gates without creating a chat view."""
-    tree_error = _common.component_tree_error(document.components)
-    if tree_error or sum(component.get("id") == "root" for component in document.components) != 1:
-        raise ValueError(tree_error or "The dashboard needs exactly one root component.")
+    if sum(component.get("id") == "root" for component in document.components) != 1:
+        raise ValueError("The dashboard needs exactly one root component.")
     exported = _export.export_workspace_paths(app, sid, document.components)
     if isinstance(exported, dict):
         raise ValueError(json.dumps(exported))
@@ -110,6 +109,10 @@ def compile_dashboard_surface(
     selection = select_catalog(app, sid, preferred=document.catalog_id or None)
     if not selection.ok:
         raise ValueError(f"The dashboard catalog could not be selected: {selection}")
+    slots = _common.surface_reference_slots(app, sid, selection.catalog_id or "")
+    tree_error = _common.component_tree_error(components, slots) if slots is not None else None
+    if tree_error:
+        raise ValueError(tree_error)
     surface_id = f"dashboard_{report_id}"
     messages: list[Mapping[str, Any]] = [
         {

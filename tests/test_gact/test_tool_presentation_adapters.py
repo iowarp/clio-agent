@@ -232,7 +232,7 @@ def test_wait_reports_lifecycle_without_repeating_child_output(status: str) -> N
             "result": {"output": "FULL CHILD ANSWER"},
         }
     )
-    payload = {"outcomes": [outcome], "pending": [], "timed_out": False}
+    payload = {"outcomes": [outcome], "unfinished": [], "timed_out": False}
     before = json.dumps(payload)
     view = native_presentation(
         "wait",
@@ -708,13 +708,14 @@ def test_web_search_lists_results_with_the_answering_source_and_notes() -> None:
         "web_search",
         {"query": "research"},
         {
+            "isError": True,
             "structuredContent": {
                 "ok": False,
                 "error": {
                     "code": "search_all_sources_unavailable",
                     "message": "Every source rests.",
                 },
-            }
+            },
         },
     )
     assert "Every source rests" in json.dumps(failed)
@@ -722,6 +723,7 @@ def test_web_search_lists_results_with_the_answering_source_and_notes() -> None:
         "web_search",
         {"query": "research"},
         {
+            "isError": True,
             "structuredContent": {
                 "ok": False,
                 "error": {
@@ -732,7 +734,7 @@ def test_web_search_lists_results_with_the_answering_source_and_notes() -> None:
                 },
                 "retry_after_s": 30,
                 "next_source": "exa",
-            }
+            },
         },
     )
     down_blocks = {block["id"]: block for block in down["blocks"]}
@@ -1059,19 +1061,24 @@ def test_loop_presentation_distinguishes_scheduled_stopped_and_absent(
     )
 
 
-def test_standard_mcp_media_is_declared_and_binary_is_paged_not_dumped() -> None:
-    from clio_agent.gact.tool_result_presentation import project_presentation
+def test_standard_mcp_media_is_declared_once_and_served_by_reference() -> None:
+    from clio_agent.gact.tool_result_presentation import media_content, project_presentation
 
     data = "AAAA" * 1000
     original = {"content": [{"type": "image", "mimeType": "image/png", "data": data}]}
     view = present_mcp_result("third_party", {}, original)
     assert view is not None
-    assert view["blocks"][0]["type"] == "media"
-    assert view["blocks"][0]["media_type"] == "image/png"
-    projected = project_presentation(view, "s", "call")
+    block = view["blocks"][0]
+    assert block["type"] == "media"
+    assert block["media_type"] == "image/png"
+    # The view names the content block; its base64 is not copied in (text stays empty).
+    assert block["content_index"] == 0 and not block.get("text")
+    projected = project_presentation(view, "s", "call", message_id="m")
     assert projected is not None
-    assert len(projected["blocks"][0]["text"]) == 2048
-    assert projected["blocks"][0]["content_ref"]["total_chars"] == 4000
+    media = projected["blocks"][0]
+    assert "text" not in media and "content_ref" not in media
+    assert media["uri"] == f"/v1/sessions/s/tools/call/media/{block['id']}?message_id=m"
+    assert media_content(view, original["content"], block["id"]) == ("image/png", data)
     assert original["content"][0]["data"] == data
 
 

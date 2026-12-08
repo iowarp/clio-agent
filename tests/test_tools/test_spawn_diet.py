@@ -79,6 +79,16 @@ def _launcher(tmp_path: Path) -> str:
     return str(launcher)
 
 
+def _ship_launcher(monkeypatch: pytest.MonkeyPatch, launcher: Path) -> None:
+    """Make ``launcher`` the clio-kit copy CLIO's own environment ships.
+
+    A shipped launcher resolves from CLIO's environment, never PATH (754587919).
+    """
+    monkeypatch.setattr(
+        "clio_agent.runtime.managed_launchers.managed_launcher", lambda _command: str(launcher)
+    )
+
+
 def _store_plan(
     launcher: str,
     argv: list[str],
@@ -541,7 +551,7 @@ def test_transport_for_applies_valid_plan(tmp_path, monkeypatch) -> None:
         interpreter.write_text("stub")
     launcher = tmp_path / "clio-kit.exe"
     launcher.write_text("launcher")
-    monkeypatch.setattr("shutil.which", lambda cmd: str(launcher))
+    _ship_launcher(monkeypatch, launcher)
     _store_plan(str(launcher), [str(shim), str(entry)])
 
     spec = MCPServerSpec(
@@ -552,6 +562,32 @@ def test_transport_for_applies_valid_plan(tmp_path, monkeypatch) -> None:
     assert transport.args == [str(entry)]
     assert transport.env["CLIO_KIT_LOCKED_SERVER_SCHEMA"] == "clio-kit.locked-server.v4"
     assert transport.env["CLIO_KIT_ARTIFACTS"] == str(tmp_path), "workspace pinning survives"
+
+
+def test_an_applied_plan_is_reported_once_not_per_call(tmp_path, monkeypatch) -> None:
+    shim, entry = _fake_env(tmp_path)
+    environment = shim.parent.parent
+    (environment / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    interpreter = interpreter_path(environment)
+    interpreter.parent.mkdir(exist_ok=True)
+    if not interpreter.exists():
+        interpreter.write_text("stub")
+    launcher = tmp_path / "clio-kit.exe"
+    launcher.write_text("launcher")
+    _ship_launcher(monkeypatch, launcher)
+    _store_plan(str(launcher), [str(shim), str(entry)])
+    events: list[str] = []
+    monkeypatch.setattr(spawn_diet.trace, "event", lambda _kind, fmt, *a: events.append(fmt))
+
+    spec = MCPServerSpec(
+        name="pandas", transport="stdio", command="clio-kit", args=("mcp-server", "pandas")
+    )
+    for _ in range(3):
+        assert transport_for(spec, cwd=str(tmp_path)).command == str(shim)
+
+    assert [e for e in events if e.startswith("mcp_spawn_diet applied")] == [
+        "mcp_spawn_diet applied server=%s argv0=%s"
+    ]
 
 
 def test_transport_for_ineligible_spec_untouched(tmp_path, monkeypatch) -> None:
@@ -568,7 +604,7 @@ def test_kill_switch_is_typed_and_disables(tmp_path, monkeypatch) -> None:
     shim, entry = _fake_env(tmp_path)
     launcher = tmp_path / "clio-kit.exe"
     launcher.write_text("launcher")
-    monkeypatch.setattr("shutil.which", lambda cmd: str(launcher))
+    _ship_launcher(monkeypatch, launcher)
     _store_plan(str(launcher), [str(shim), str(entry)])
     monkeypatch.setenv("CLIO_MCP_SPAWN_DIET", "0")
     spec = MCPServerSpec(
@@ -585,7 +621,7 @@ def test_transport_for_no_plan_registers_learn_on_connect(tmp_path, monkeypatch)
 
     launcher = tmp_path / "clio-kit.exe"
     launcher.write_text("launcher")
-    monkeypatch.setattr("shutil.which", lambda cmd: str(launcher))
+    _ship_launcher(monkeypatch, launcher)
     monkeypatch.setattr(spawn_diet, "_pending_learns", {})
     scheduled: list[str] = []
     monkeypatch.setattr(

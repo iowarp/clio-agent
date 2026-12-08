@@ -27,6 +27,10 @@ from clio_agent.arc.task_types import CoreReference, argument_digest
 from clio_agent.tools import call_origin
 from clio_agent.tools.task_receipt import AcceptedTaskResult
 
+#: The ``_meta`` key under which a server reads which caller a ``tools/call`` is for
+#: (clio-relay asks a conversation only about the services it started itself).
+CALLER_META_KEY = "io.iowarp.clio-relay/caller"
+
 
 class AcceptedCallResult(CallToolResult):
     """SDK-facing parsed receipt created only from CLIO's typed raw acceptance."""
@@ -42,6 +46,8 @@ class TaskSubmission:
     tool_version: str | None
     output_schema: dict[str, Any] | None
     argument_digest: str
+    # The conversation the call is made for, named to the server so it can tell callers apart.
+    caller: str | None = None
 
     def __post_init__(self) -> None:
         # Catalog refresh must not alter an accepted call's output contract.
@@ -264,8 +270,43 @@ class TaskAwareClient(Client):
             raise ValueError("Tool version differs from the captured submission contract")
         if context.tool_version is not None:
             request_meta["fastmcp"] = {**tool_meta, "version": context.tool_version}
+        if context.caller:
+            request_meta.setdefault(CALLER_META_KEY, context.caller)
         return await super().call_tool_mcp(
             name, submitted_arguments, progress_handler, timeout, request_meta or None
+        )
+
+    async def _drive_input_required(self, first: Any, retry: Any) -> Any:
+        """Drive SEP-2322 rounds with each round's carrier ``_meta`` on its input requests.
+
+        A 2026-07-28 embedded input request has no ``_meta``, so a server carries typed
+        data for it on the ``InputRequiredResult`` itself. The SDK driver keeps only the
+        embedded request's, so the input context gets the round's ``_meta`` beneath it
+        (the request's own keys win); the elicitation handler reads ``request.meta``.
+        """
+        if not isinstance(first, mcp_types.InputRequiredResult):
+            return first
+        from mcp.client._input_required import run_input_required_driver  # noqa: PLC0415
+        from mcp.client.session import ClientRequestContext  # noqa: PLC0415
+
+        carried: dict[str, Any] = {"meta": first.meta}
+
+        async def tracked(responses: Any, state: str | None) -> Any:
+            result = await retry(responses, state)
+            if isinstance(result, mcp_types.InputRequiredResult):
+                carried["meta"] = result.meta
+            return result
+
+        session = self.session
+
+        async def dispatch(key: str, request: Any) -> Any:
+            own = request.params.meta if request.params else None
+            meta: Any = {**(carried["meta"] or {}), **(own or {})} or None
+            context = ClientRequestContext(session=session, request_id=key, meta=meta)
+            return await session.dispatch_input_request(context, request)
+
+        return await run_input_required_driver(
+            first, dispatch=dispatch, retry=tracked, max_rounds=self.input_required_max_rounds
         )
 
     async def _resolve_claimed_result(
@@ -349,6 +390,7 @@ class TaskAwareClient(Client):
         name: str,
         result: mcp_types.CallToolResult,
         raise_on_error: bool = False,
+        pinned_version: str | None = None,
     ) -> CallToolResult:
         if isinstance(result, AcceptedTaskResult):
             return AcceptedCallResult(
@@ -358,7 +400,9 @@ class TaskAwareClient(Client):
                 is_error=result.is_error,
                 meta=result.meta,
             )
-        return await super()._parse_call_tool_result(name, result, raise_on_error)
+        return await super()._parse_call_tool_result(
+            name, result, raise_on_error, pinned_version=pinned_version
+        )
 
     async def close(self) -> None:
         """Retain custody until recording settles, without a hidden cutoff.

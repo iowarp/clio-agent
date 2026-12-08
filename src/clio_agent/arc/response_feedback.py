@@ -83,6 +83,14 @@ class ResponseFeedbackLedger:
         rows = self.history(session_id, message_id)
         return rows[-1] if rows else None
 
+    def forget_session(self, session_id: str) -> int:
+        """Delete every rating of a deleted conversation; how many records."""
+        with self._lock:
+            names = list(self._store.scan_names(KIND, _prefix(session_id)))
+            for name in names:
+                self._store.delete(KIND, name)
+            return len(names)
+
     def record(
         self, feedback: ResponseFeedback, *, expected_feedback_id: UUID | None
     ) -> ResponseFeedback:

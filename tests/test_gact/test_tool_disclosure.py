@@ -145,6 +145,14 @@ class TestPlan:
         plan = plan_disclosure(_resolution(memory={"defer": True}), tools)
         assert plan.deferred == {"memory_write"}
 
+    def test_a_workflow_editors_own_tools_stay_listed(self) -> None:
+        """An editor's input names workflow_add_step and workflow_cancel_step, and they
+        exist only in that call. SABOTAGE: drop them from the default never-defer list
+        and, declaring nothing, both are deferred."""
+        tools = _tools(SEARCH_TOOLS, "workflow_add_step", "workflow_cancel_step", "cron_list")
+        plan = plan_disclosure(_resolution(), tools)
+        assert plan.deferred == {"cron_list"}
+
     def test_the_never_deferred_names_and_prefixes_are_configured(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

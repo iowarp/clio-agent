@@ -8,6 +8,22 @@ from pathlib import Path
 import pytest
 
 from clio_agent.runtime import execution_environment as execution
+from clio_agent.runtime import session_scratch
+
+
+@pytest.fixture(autouse=True)
+def _uv_cache_in_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep uv's cache where it is named; its short stand-in is tested on its own."""
+    monkeypatch.setattr(session_scratch, "short_uv_cache", lambda cache: cache)
+
+
+@pytest.fixture(autouse=True)
+def _no_fence_ssh_overlay(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave out the fence's SSH routing, which depends on the host's fence and ``ssh``
+    (``test_fence_ssh`` covers it): these tests are about the workspace's own tools."""
+    from clio_agent.runtime import fence_ssh
+
+    monkeypatch.setattr(fence_ssh, "fence_ssh_environment", lambda environment: {})
 
 
 def _without_clio_tools(environment: dict[str, str]) -> dict[str, str]:
@@ -45,8 +61,9 @@ def test_prepared_shell_uses_uv_python_and_pnpm_without_host_tools(tmp_path: Pat
     scratch = workspace / ".tmp" / "clio-documents"
     assert Path(runtime["scratch_directory"]) == scratch
     assert scratch.is_dir()
-    for key in ("TEMP", "TMP", "TMPDIR", "CLIO_DOCUMENT_SCRATCH"):
-        assert Path(environment[key]) == scratch
+    for key in ("TEMP", "TMP", "TMPDIR"):
+        assert Path(environment[key]).resolve() == scratch.resolve()  # maybe a short alias
+    assert Path(environment["CLIO_DOCUMENT_SCRATCH"]) == scratch
     assert Path(environment["UV_CACHE_DIR"]) == scratch / "uv-cache"
     suffix = ".cmd" if os.name == "nt" else ""
     assert "--no-project" in (cache / "shell-bin" / f"python{suffix}").read_text()
@@ -174,12 +191,49 @@ def test_every_shell_names_clios_own_python_and_uv(
     environment = execution.shell_environment(tmp_path / "workspace")
     assert environment["CLIO_PYTHON"] == sys.executable  # nothing prepared: CLIO's own
     assert environment["CLIO_UV"] == str(bundled_uv)
+    # One cache per machine, shared by every workspace's sessions, never per session folder.
+    from clio_agent import paths
+
+    shared = paths.shared_uv_cache_dir()
+    assert environment["UV_CACHE_DIR"] == str(shared)
+    assert shared.is_dir()  # created before the fence, which rules only on existing paths
+    assert execution.shell_environment(tmp_path / "other")["UV_CACHE_DIR"] == str(shared)
+    from clio_agent.tools import write_scope
+
+    monkeypatch.setattr(write_scope, "active_tool_read_only", lambda: True)
+    environment = execution.shell_environment(tmp_path / "workspace")
+    assert environment["UV_CACHE_DIR"] == str(tmp_path / "s" / "uv-cache")  # read-only: scratch
+    monkeypatch.setattr(write_scope, "active_tool_read_only", lambda: False)
+    # A plan-mode kernel says so itself: its fence grants only scratch and temp.
+    environment = execution.shell_environment(tmp_path / "workspace", read_only=True)
     assert environment["UV_CACHE_DIR"] == str(tmp_path / "s" / "uv-cache")
     prepared = {"CLIO_EXECUTION_PYTHON": "/clio/python/bin/python", "UV_CACHE_DIR": "/ws/.tmp/uv"}
     monkeypatch.setitem(execution._ENVIRONMENTS, (tmp_path / "w2").resolve(), prepared)
     environment = execution.shell_environment(tmp_path / "w2")
     assert environment["CLIO_PYTHON"] == "/clio/python/bin/python"  # the run_code interpreter
     assert environment["UV_CACHE_DIR"] == "/ws/.tmp/uv"  # the prepared cache is kept
+
+
+def test_shared_uv_cache_unavailable_falls_back_to_the_workspace_cache_with_a_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No silent fallback: a shared folder that cannot be created is traced with a typed
+    reason, and the shell keeps the workspace's own (fence-granted) cache."""
+    from clio_agent import paths
+    from clio_agent.runtime import trace
+
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(paths, "shared_uv_cache_dir", lambda: blocker / "uv-shared")
+    events: list[str] = []
+    monkeypatch.setattr(trace, "event", lambda tag, msg, *args: events.append(msg % args))
+
+    cache = execution.shared_uv_cache(tmp_path / "workspace")
+
+    assert cache == paths.workspace_cache_dir(tmp_path / "workspace") / "uv-cache"
+    assert len(events) == 1
+    assert "reason=shared_uv_cache_create_failed" in events[0]
+    assert str(blocker / "uv-shared") in events[0]
 
 
 def test_bundled_runtime_children_never_write_bytecode(

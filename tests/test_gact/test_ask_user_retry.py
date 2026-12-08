@@ -429,8 +429,8 @@ def test_cancel_last_pending_question_returns_session_to_idle(
     )
 
     assert question["options"] == [
-        {"label": "Yes", "value": "yes", "description": ""},
-        {"label": "No", "value": "no", "description": ""},
+        {"label": "Yes", "value": "yes", "description": "", "recommended": False},
+        {"label": "No", "value": "no", "description": "", "recommended": False},
     ]
 
     resp = client.post(f"/v1/sessions/{sid}/questions/{question['id']}/cancel")
@@ -621,3 +621,35 @@ def test_retry_execute_with_model_override_returns_structured_policy_error(
     assert body["error"]["details"]["message_id"] == "msg_original"
     assert "retry_without_model_override" in body["error"]["details"]["recovery_actions"]
     assert client.get(f"/v1/sessions/{sid}/attempts").json()["attempts"] == []
+
+
+def test_retry_execute_on_the_session_pinned_model_is_not_a_model_change(
+    tmp_path: Path,
+) -> None:
+    """A session pinned to a model other than the global LM retries on its own model:
+    the retry names the model the session's turns already run on, so it is queued, not
+    refused as an override. A different model is still refused (above)."""
+
+    agent = _FakeAgent()
+    with TestClient(build_app(sessions_path=tmp_path / "sessions.json", agent=agent)) as client:
+        sid = _create_session(client)
+        _seed_turn(client, sid, user_text="Inspect the large dataset.")
+        pinned = {"provider_id": "openai", "model_id": "gpt-5.1", "variant": ""}
+        cast(FastAPI, client.app).state.sessions.update(sid, model=pinned)
+
+        resp = client.post(
+            f"/v1/sessions/{sid}/messages/msg_original/retry",
+            json={"execute": True, "provider_id": "openai", "model_id": "gpt-5.1"},
+        )
+
+        assert resp.status_code == 202, resp.text
+        attempt = resp.json()
+        assert attempt["status"] == "queued"
+        assert attempt["warning"] == ""
+
+        other = client.post(
+            f"/v1/sessions/{sid}/messages/msg_original/retry",
+            json={"execute": True, "provider_id": "openai", "model_id": "gpt-4.1"},
+        )
+        assert other.status_code == 422, other.text
+        assert other.json()["error"]["details"]["session_model"] == pinned

@@ -29,6 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
+from clio_agent.gact.code_task_context import question_cancel_token
 from clio_agent.gact.runtime.permission_actions import POLICY_ALLOWING
 
 __all__ = [
@@ -39,6 +40,7 @@ __all__ = [
     "answered",
     "decide",
     "native_gate",
+    "person_answered",
     "person_rule",
     "tool_default",
 ]
@@ -141,6 +143,21 @@ def answered(name: str) -> bool:
     return bool(name) and _ANSWERED.get() == name
 
 
+@contextlib.contextmanager
+def person_answered(name: str) -> Iterator[None]:
+    """Mark a host call of ``name`` the person approved in CLIO's own UI.
+
+    For a call CLIO makes on the person's explicit choice outside any conversation (the
+    Desktop quit prompt's "Also close open relays"), so the gate does not ask again.
+    """
+
+    token = _ANSWERED.set(name)
+    try:
+        yield
+    finally:
+        _ANSWERED.reset(token)
+
+
 def _native(tool: Any) -> bool:
     from clio_agent.gact.agents.dspy_native_tool import ClioNativeTool  # noqa: PLC0415
 
@@ -240,7 +257,7 @@ def _layered(
             "native tool",
             mode,
             "ask",
-            app.state.cancel_events.get(sid),
+            question_cancel_token(app, sid),
         )
     if decision != "allow":
         message = f"{name} was not run: the person did not approve it."

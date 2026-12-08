@@ -37,7 +37,7 @@
 #   CLIO_PREFIX        install root           (default: <agent data>\app)
 #   CLIO_BIN_DIR       launcher location      (default: ...\WindowsApps)
 #   CLIO_INSTALLER_REF pin launcher scripts   (default: the installed release's tag)
-#   CLIO_KIT_PACKAGE   local candidate wheel/base spec (default: released 2.12.7)
+#   CLIO_KIT_PACKAGE   local candidate wheel/base spec (default: released 2.14.0)
 #   CLIO_GIT_PROTOCOL  https | ssh            (default: https; source mode only)
 #   CLIO_INSTALL_PROGRESS human | json        (default: human; -Desktop only)
 #   CLIO_LONG_PATHS    ask | enable | skip    (default: ask; see -EnableLongPaths)
@@ -1102,14 +1102,19 @@ function Update-SourceClone([string]$Path, [string]$Ref) {
     if ($LASTEXITCODE -ne 0) { Die "could not fetch '$Ref' into '$Path' (git's message is above): check that the branch, tag or commit exists and that this machine reaches GitHub, then run this installer again" }
     & git -C $Path checkout -q --detach FETCH_HEAD
     if ($LASTEXITCODE -ne 0) { Die "could not check out '$Ref' in '$Path' (git's message is above; untracked files in the way are never removed: move them, then run this installer again)" }
+    # A sparse clone an older installer made lacks directories the build now needs.
+    if ("$(& git -C $Path config --get core.sparseCheckout 2>$null)".Trim() -eq 'true') {
+        RunNative git (@('-C', $Path, 'sparse-checkout', 'set', '--cone') + $SourceSparseDirs)
+    }
     Update-SourceSubmodules $Path
     if ($LASTEXITCODE -ne 0) { Die "could not update the submodules of '$Path' to '$Ref' (git's message is above); run this installer again" }
 }
 
 # The clone holds what the agent runs: the root files (pyproject, uv.lock), src,
-# install and the submodule mount points, sparse and blobless. The site, docs and tests
-# were 11,600 files and ~400 MB of the clone; 'git sparse-checkout disable' brings them.
-$SourceSparseDirs = @('src', 'install', 'external')
+# install, the shipped catalogs (the wheel force-includes catalogs/connectors) and the
+# submodule mount points, sparse and blobless. The site, docs and tests were 11,600
+# files and ~400 MB of the clone; 'git sparse-checkout disable' brings them.
+$SourceSparseDirs = @('src', 'install', 'catalogs', 'external')
 # Of the submodules, the agent reads only the marketplace (plugins/service.py); gact-tui
 # is the desktop's source, used by bundle builds.
 $SourceSubmodules = @('external/clio-agent-marketplace')
@@ -1699,7 +1704,7 @@ function Set-ClioVenvAside([string]$Venv) {
 $KitJob = $null
 $WebJob = $null
 if (-not $ClioKitPackage) {
-    $ClioKitSpec = 'clio-kit==2.12.7'
+    $ClioKitSpec = 'clio-kit==2.14.0'
 } elseif ($ClioKitPackage.Contains('==')) {
     $ClioKitParts = $ClioKitPackage.Split('==', 2)
     $ClioKitSpec = "$($ClioKitParts[0])[science]==$($ClioKitParts[1])"

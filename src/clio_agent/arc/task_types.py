@@ -62,6 +62,8 @@ MailKind = Literal[
     "peer",
     "delegation",
     "task_result",
+    "task_progress",  # a running task's changed status line (gact/task_progress.py)
+    "task_change",  # an observed external job's typed change (gact/task_changes.py)
     "attention",
     "question_answer",
     "control",
@@ -169,6 +171,9 @@ class TaskSnapshot(TaskRecord):
     resource_id: str | None = None
     #: The handle this task was forked from: whoever waits on that handle waits on this too.
     fork_of: str | None = None
+    #: The latest ``_meta`` an MCP server sent on this task's status or ``tasks/get``
+    #: reply, passed through for renderers of a server's typed data (e.g. a job card).
+    metadata: dict[str, Any] | None = None
 
     @classmethod
     def read_history(cls, record: dict[str, Any]) -> TaskSnapshot:
@@ -415,6 +420,9 @@ class TaskSubscription(TaskRecord):
     enabled: bool
     updated_at: str
     generation: int = Field(default=1, ge=1)
+    #: Opt-in progress wakes: at most one ``task_progress`` mail per this many seconds,
+    #: carrying the task's changed status line. ``None``: outcomes and attention only.
+    progress_every_s: float | None = Field(default=None, gt=0)
 
 
 class AssignmentEvidence(TaskRecord):
@@ -499,6 +507,7 @@ class QuestionOption(TaskRecord):
     label: str
     value: str
     description: str = ""
+    recommended: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -547,6 +556,9 @@ class QuestionReply(TaskRecord):
     responder_session: str | None = None
     source_action: QuestionAnswerAction | None = None
     action: Literal["accept", "decline", "cancel"] = "accept"
+    #: An MCP elicitation answer's comment from the person (not a form value); it reaches
+    #: the server as ``_meta["io.iowarp/approval"].comment``.
+    comment: str = ""
 
 
 def question_surface_resource(session_id: str, surface_id: str) -> str:

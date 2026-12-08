@@ -27,8 +27,9 @@ records :data:`PAGE_FULL_READ_REASON`.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from clio_agent.arc.chunk_records import read_segments
 from clio_agent.arc.lane_chunking import chunk_scope
@@ -234,11 +235,101 @@ def read_message_page(
     return page
 
 
+def _holds(content: dict[str, Any], call_id: str, message_id: str) -> bool:
+    if message_id:
+        return str(content.get("message_id") or "") == message_id
+    part = content.get("part")
+    return isinstance(part, dict) and part.get("call_id") == call_id
+
+
+def _message_holding(rows: list[Message], call_id: str, message_id: str) -> Optional[Message]:
+    for message in reversed(rows):
+        if message_id and message.id != message_id:
+            continue
+        if any(part.call_id == call_id for part in message.parts):
+            return message
+        if message_id:
+            return None
+    return None
+
+
+def read_lane_message(
+    arc: Any, session_id: str, call_id: str, message_id: str = ""
+) -> Optional[Message]:
+    """The newest message holding tool call ``call_id`` (in ``message_id`` when named),
+    read from the lane newest-first: only the chunks up to and around it."""
+
+    store = arc._segments
+    found: list[Segment] = []
+    newer: list[Segment] = []
+    target = ""
+    with store._lock_for(session_id, MESSAGE_PART_SCOPE):
+        base = current_base(store, session_id, MESSAGE_PART_SCOPE)
+        index = _chunk_count(store, session_id, base)
+        while index >= 1:
+            chunk = _read_chunk(store, session_id, chunk_scope(base, index))
+            index -= 1
+            if not target:
+                hit = next(
+                    (s for s in reversed(chunk) if _holds(s.content, call_id, message_id)), None
+                )
+                if hit is None:
+                    newer = chunk + newer
+                    continue
+                target = str(hit.content.get("message_id") or "")
+                found = chunk
+                continue
+            if not any(str(s.content.get("message_id") or "") == target for s in chunk):
+                break
+            found = chunk + found
+    if not target:
+        return None
+    # A message's trailing atoms (its envelope) can sit in a newer chunk.
+    live = sorted((s for s in [*found, *newer] if s.status == "live"), key=lambda s: s.logical_time)
+    contents = [s.content for s in live]
+    retracted = retracted_part_ids(contents)
+    groups = [
+        atoms
+        for atoms in group_atoms_in_order(
+            [c for c in contents if str(c.get("message_id") or "") == target]
+        )
+        if not fully_retracted(atoms, retracted)
+    ]
+    holding = [g for g in groups if any(_holds(atom, call_id, "") for atom in g)]
+    if not holding:
+        return None
+    return Message(**reproduce_message_wire(holding[-1], retracted))
+
+
+def read_tool_message(
+    app: "FastAPI", session_id: str, call_id: str, message_id: str = ""
+) -> Optional[Message]:
+    """The stored message holding tool call ``call_id``: from the resident copy, else
+    the lane (never materializing the conversation). Runs off the event loop."""
+
+    from clio_agent.gact.transcript_file import _canonical_log_arc  # noqa: PLC0415
+    from clio_agent.gact.transcript_projection import canonical_log_arc  # noqa: PLC0415
+
+    get_if_resident = getattr(app.state.messages, "get_if_resident", None)
+    resident = get_if_resident(session_id) if callable(get_if_resident) else None
+    if resident is not None:
+        return _message_holding(list(cast("Iterable[Message]", resident)), call_id, message_id)
+    if isinstance(app.state.messages, dict) or (
+        canonical_log_arc(app) is None and getattr(app.state, "arc", None) is None
+    ):
+        return _message_holding(list(app.state.messages.get(session_id, [])), call_id, message_id)
+    arc = _canonical_log_arc(app, session_id)
+    with typed_transcript_read(session_id):
+        return read_lane_message(arc, session_id, call_id, message_id)
+
+
 __all__ = [
     "PAGE_FULL_READ_REASON",
     "MessagePage",
     "PageCursorNotFound",
     "page_of",
+    "read_lane_message",
     "read_lane_page",
     "read_message_page",
+    "read_tool_message",
 ]

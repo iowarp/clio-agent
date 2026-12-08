@@ -18,9 +18,10 @@ from pydantic import ValidationError
 from clio_agent.arc.task_types import TaskSnapshot
 from clio_agent.gact.evidence import _bounded_tool_call_result
 from clio_agent.gact.mcp_apps import call_tool_result_to_observer
+from clio_agent.gact.protocol.v3.tool_reference import bound_input
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_history import TaskHistory
-from clio_agent.gact.tool_result_presentation import project_presentation
+from clio_agent.gact.tool_result_presentation import media_content, project_presentation
 from clio_agent.tools.result_errors import structured_tool_result_error
 from clio_agent.tools.task_receipt import accepted_result
 from clio_agent.tools.tool_presentation import present_mcp_result
@@ -48,6 +49,10 @@ _STATES = {
     "task_state_uncertain": "unknown",
     "unknown": "unknown",
 }
+
+#: Terminal statuses an owner reports in a tasks/get reply. Any other terminal status
+#: (``interrupted``) is CLIO's own record of lost custody, so no reply exists to decode.
+_REPLY_STATUSES = frozenset({"completed", "failed", "cancelled"})
 
 
 def own_execution_tasks(
@@ -149,6 +154,13 @@ def _with_request(tool: Mapping[str, Any], diagnostic: dict[str, Any]) -> dict[s
     }
 
 
+def _has_reply(task: TaskSnapshot) -> bool:
+    """Whether projecting this execution reads its recorded result."""
+    return (
+        task.terminal_at is not None and task.result is not None and task.status in _REPLY_STATUSES
+    )
+
+
 def project_execution(
     history: TaskHistory, tool: Mapping[str, Any], task: TaskSnapshot
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -175,7 +187,7 @@ def project_execution(
     error: str | None = None
     if task.status == "completed" and (task.terminal_at is None or task.result is None):
         state, error = "unknown", "The completed task has no recorded terminal result."
-    if task.terminal_at is not None and task.result is not None:
+    if task.terminal_at is not None and task.result is not None and task.status in _REPLY_STATUSES:
         try:
             result, presentation = _result_presentation(history, task, tool)
         except (ValueError, TypeError, ValidationError) as problem:
@@ -226,7 +238,12 @@ def project_execution(
     if presentation.get("subject"):
         presentation["subject"] = "task-result-" + presentation["subject"]
     projected_presentation = (
-        project_presentation(presentation, task.owner.session_id, str(tool["id"]))
+        project_presentation(
+            presentation,
+            task.owner.session_id,
+            str(tool["id"]),
+            result_sha256=task.result.sha256,
+        )
         if task.result is not None
         else presentation
     )
@@ -237,23 +254,37 @@ def project_execution(
         **tool,
         "state": state,
         "output": _bounded_tool_call_result(result),
-        "submission": {
-            key: tool[key]
-            for key in ("state", "output", "error", "completed_at", "duration_ms")
-            if key in tool
-        },
-        "execution_task": {
-            "handle": task.handle,
-            "status": task.status,
-            "activity": task.activity,
-            "updated_at": task.updated_at,
-            "accepted_at": task.created_at,
-            "terminal_at": task.terminal_at,
-            "cancellation_requested_at": task.cancellation_requested_at,
-            "result_sha256": task.result.sha256 if task.result is not None else None,
-        },
+        "submission": _submission(tool),
+        "execution_task": _execution_task(task),
         "presentation": projected_presentation,
     }
+    return _with_timing(entity, tool, task, error), presentation
+
+
+def _submission(tool: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        key: tool[key]
+        for key in ("state", "output", "error", "completed_at", "duration_ms")
+        if key in tool
+    }
+
+
+def _execution_task(task: TaskSnapshot) -> dict[str, Any]:
+    return {
+        "handle": task.handle,
+        "status": task.status,
+        "activity": task.activity,
+        "updated_at": task.updated_at,
+        "accepted_at": task.created_at,
+        "terminal_at": task.terminal_at,
+        "cancellation_requested_at": task.cancellation_requested_at,
+        "result_sha256": task.result.sha256 if task.result is not None else None,
+    }
+
+
+def _with_timing(
+    entity: dict[str, Any], tool: Mapping[str, Any], task: TaskSnapshot, error: str | None
+) -> dict[str, Any]:
     entity.pop("error", None)
     entity.pop("completed_at", None)
     entity.pop("duration_ms", None)
@@ -275,19 +306,54 @@ def project_execution(
                 logger.warning(
                     "Execution timing unavailable handle=%s reason=invalid_timestamp", task.handle
                 )
-    return entity, presentation
+    return entity
+
+
+def _execution_summary(tool: Mapping[str, Any], task: TaskSnapshot) -> dict[str, Any]:
+    """A terminal execution's row without reading its result: the state its owner
+    recorded. The result (and a failure only the result declares) is in the body."""
+    original = tool.get("presentation")
+    action = original.get("action") if isinstance(original, Mapping) else None
+    entity = {
+        **{key: value for key, value in tool.items() if key != "output"},
+        "state": _STATES[task.status],
+        "submission": _submission(tool),
+        "execution_task": _execution_task(task),
+        "presentation": {
+            **({"action": action} if action else {}),
+            "status": _STATES[task.status],
+            "summary": "",
+            "blocks": [],
+        },
+    }
+    return _with_timing(entity, tool, task, None)
 
 
 def join_task_executions(
-    app: Any, session_id: str, tools: Sequence[Mapping[str, Any]]
+    app: Any,
+    session_id: str,
+    tools: Sequence[Mapping[str, Any]],
+    *,
+    message_ids: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Rebuild operation views from the same owned task records on every read."""
+    """Rebuild operation views from the same owned task records on every read.
+
+    ``message_ids`` (tool id to its message) is the list page's form: a terminal
+    execution's result is not read; its row names its body by reference instead.
+    """
     joinable = {str(tool["id"]) for tool in tools if tool.get("name") not in _SCRIPT_TOOLS}
     matches = own_execution_tasks(app, session_id, joinable)
     result = []
     for tool in tools:
         tasks = matches.get(str(tool["id"]), ()) if str(tool["id"]) in joinable else ()
-        if len(tasks) == 1:
+        if len(tasks) == 1 and message_ids is not None and _has_reply(tasks[0]):
+            entity = bound_input(_execution_summary(tool, tasks[0]))
+            entity["body"] = {
+                **(tool.get("body") or {}),
+                "message_id": message_ids.get(str(tool["id"]), ""),
+            }
+            result.append(entity)
+        elif len(tasks) == 1:
             entity, _presentation = project_execution(app.state.task_history, tool, tasks[0])
             result.append(entity)
         elif tasks:
@@ -314,6 +380,43 @@ def execution_presentation(
     result_sha256: str | None = None,
 ) -> dict[str, Any] | None:
     """Resolve task-owned presentation pages through the same authorized join."""
+    task = _owned_task(app, session_id, call_id, name, result_sha256)
+    if task is None:
+        return None
+    _entity, presentation = project_execution(
+        app.state.task_history,
+        {"id": call_id, "name": name, "input": arguments, "state": "unknown"},
+        task,
+    )
+    return presentation
+
+
+def execution_media(
+    app: Any,
+    session_id: str,
+    call_id: str,
+    name: str,
+    arguments: Mapping[str, Any] | None,
+    block_id: str,
+    *,
+    result_sha256: str | None = None,
+) -> tuple[str, str] | None:
+    """``(media type, base64)`` of one media block of a task's recorded result."""
+    task = _owned_task(app, session_id, call_id, name, result_sha256)
+    if task is None or not _has_reply(task):
+        return None
+    result, presentation = _result_presentation(
+        app.state.task_history,
+        task,
+        {"id": call_id, "name": name, "input": arguments, "state": "unknown"},
+    )
+    content = result.get("content") if isinstance(result, Mapping) else None
+    return media_content(presentation, content, block_id)
+
+
+def _owned_task(
+    app: Any, session_id: str, call_id: str, name: str, result_sha256: str | None
+) -> TaskSnapshot | None:
     if name in _SCRIPT_TOOLS:
         return None
     matches = own_execution_tasks(app, session_id, {call_id}).get(call_id, ())
@@ -323,12 +426,7 @@ def execution_presentation(
         matches[0].result is None or matches[0].result.sha256 != result_sha256
     ):
         raise ValueError("The task result changed; reload the result before continuing")
-    _entity, presentation = project_execution(
-        app.state.task_history,
-        {"id": call_id, "name": name, "input": arguments, "state": "unknown"},
-        matches[0],
-    )
-    return presentation
+    return matches[0]
 
 
 def completion_execution(

@@ -18,7 +18,11 @@ This engine carries the typed request across:
   block, then the calls, then usage (cache reads and writes included).
 * **Errors.** Transport failures and timeouts raise ``dspy.lm15`` types, so DSPy owns
   retries; a refused sign-in, a rejected model and an exhausted plan raise clio's typed
-  errors (never retried; the loop re-raises them as themselves).
+  errors (never retried; the loop re-raises them as themselves). A CLI that compacts its
+  own session (``compact_boundary``) refuses the call as a ``ContextLengthError`` with
+  the CLI's numbers (audited ``provider.history_dropped``, reset ``provider_truncated``):
+  the loop compacts clio's transcript and sends the step again, never over a history
+  the CLI rewrote.
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ from contextlib import aclosing
 from typing import Any
 
 from dspy.lm15 import (
+    ContextLengthError,
     DocumentPart,
     FunctionTool,
     ImagePart,
@@ -118,6 +123,8 @@ logger = logging.getLogger(__name__)
 _PAST_CALLS_STRIDE = 128
 #: A reply's opening lines that are each blank or one protocol word.
 _PROTOCOL_LINES = re.compile(r"(?:[ \t]*(?:_[a-z][a-z0-9_]*)?[ \t]*\r?\n)+")
+#: A system message's envelope, not the numbers it reports.
+_SYSTEM_MESSAGE_KEYS = frozenset({"type", "subtype", "session_id", "uuid"})
 
 
 class AsyncClaudeCodeEngine:
@@ -282,6 +289,14 @@ class AsyncClaudeCodeEngine:
                     self.model, exc, call_index=call_index, stderr_tail=entry.stderr_ring.tail()
                 )
             ) from exc
+        except ContextLengthError:
+            # Too long for the model, or the CLI compacted its own session: the loop
+            # compacts clio's transcript and sends the step again on a fresh session.
+            if send.kept:
+                reset_conversation(
+                    entry, "provider_truncated" if turn.provider_compacted else "provider_error"
+                )
+            raise
         except BaseException:
             _reset(entry, send)
             raise
@@ -299,8 +314,6 @@ class AsyncClaudeCodeEngine:
             _forget_costs([session_id])  # a one-shot conversation is never continued
         elif turn.protocol_error:
             _reset(entry, send)
-        elif turn.provider_compacted:
-            reset_conversation(entry, "provider_compacted")
         elif turn.overran:
             reset_conversation(entry, "reply_past_calls")
         elif replaced := record_sent(entry, send, session_id, request, system):
@@ -373,7 +386,7 @@ class _Turn:
         self.stop_reason = ""
         self.assistant_error: str | None = None
         # The CLI compacted its own session (``compact_boundary``): its context no longer
-        # matches clio-core's, so the conversation is reset after this call.
+        # matches clio-core's, so the call is refused typed and the conversation reset.
         self.provider_compacted = False
         # The model wrote on past its call block; the CLI's history holds the invented rest.
         self.overran = False
@@ -437,11 +450,36 @@ class _Turn:
                 raise plan_limit
         elif kind == "SystemMessage":
             if getattr(message, "subtype", "") == "compact_boundary":
-                self.provider_compacted = True
-                _audit_message("provider.compacted", self.model, message)
+                raise self._dropped_history(message)
         else:
             _audit_message("provider.message_unhandled", self.model, message)
         return []
+
+    def _dropped_history(self, message: Any) -> ContextLengthError:
+        """The typed refusal for a session the CLI compacted, with every number it gave.
+
+        The CLI replaced clio's history with its own summary to fit the model's window, so
+        a reply from it would not be the step's: the call is refused as a context limit,
+        and the loop compacts clio's transcript and sends the step again.
+        """
+        self.provider_compacted = True
+        data = getattr(message, "data", None)
+        data = data if isinstance(data, dict) else {}
+        meta = data.get("compact_metadata")
+        meta = meta if isinstance(meta, dict) else data
+        numbers = {
+            key: value
+            for key, value in meta.items()
+            if key not in _SYSTEM_MESSAGE_KEYS and isinstance(value, int | str | float | bool)
+        }
+        _audit_message("provider.history_dropped", self.model, message, numbers)
+        said = ", ".join(f"{key}={value}" for key, value in numbers.items())
+        return ContextLengthError(
+            "Claude Code compacted its own session to fit the model's context window "
+            f"(compact_boundary{': ' + said if said else ''}; model={self.model})",
+            provider="claude_code",
+            provider_code="compact_boundary",
+        )
 
     def _on_text(self, text: str, out: list[Any]) -> None:
         """Fold one streamed text delta: held back while undecided, split at the fence."""
@@ -717,7 +755,9 @@ def _forget_costs(session_ids: list[str]) -> None:
             _SESSION_COST.pop(session_id, None)
 
 
-def _audit_message(stage: str, model: str, message: Any) -> None:
+def _audit_message(
+    stage: str, model: str, message: Any, numbers: dict[str, Any] | None = None
+) -> None:
     """Record an SDK message the engine does not turn into output (never a silent drop)."""
     from clio_agent.runtime.stream_audit import stream_audit  # noqa: PLC0415
 
@@ -727,6 +767,7 @@ def _audit_message(stage: str, model: str, message: Any) -> None:
         model=model,
         message_type=type(message).__name__,
         subtype=str(getattr(message, "subtype", "") or ""),
+        **(numbers or {}),
     )
 
 

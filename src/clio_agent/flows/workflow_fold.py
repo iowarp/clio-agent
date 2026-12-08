@@ -14,6 +14,8 @@ from typing import Any
 
 STALL_STEP_TIMEOUT = "step_timeout"
 STALL_TIMEOUT_REQUIRES_TASK = "timeout_requires_task"
+#: The run ran out of work with a step still pending: nothing it waits on can complete.
+STALL_STEP_UNREACHABLE = "step_unreachable"
 
 
 def cancellation_is_deadline(

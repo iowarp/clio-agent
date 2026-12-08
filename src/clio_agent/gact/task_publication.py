@@ -13,6 +13,7 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
     TaskSubscription,
 )
+from clio_agent.gact.assignment_report import assignment_report, reports_work
 from clio_agent.gact.native_work import now
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_history import TaskHistory
@@ -108,6 +109,17 @@ def settle_published_outcomes(history: TaskHistory) -> dict[str, int]:
             trim(history)  # one tree at a time stays resident, not the whole history
     trim(history)
     return {"outcomes": checked, "open_tasks": len(history.index.open_records("t~"))}
+
+
+def kept_refusals(history: TaskHistory, current: TaskSnapshot) -> dict[str, str]:
+    """The ``network_refused`` kept with a task's record: the egress CLIO's sandbox refused
+    for the work (external_task_records.keep_refusals), so the agent deciding whether to
+    retry after a lost runtime still reads it. ``{}`` when none."""
+    if current.kind != "MCP" or current.details is None:
+        return {}
+    details = history.read_content(current.details)
+    text = details.get("network_refused") if isinstance(details, dict) else None
+    return {"network_refused": text} if isinstance(text, str) and text else {}
 
 
 def _publish_task_notice(
@@ -218,8 +230,19 @@ def _publish_task_notice(
                     if episode
                     else "Task settled.",
                     **({"details": current.progress.message} if episode else {}),
+                    **(kept_refusals(history, current) if episode else {}),
                 },
             )
+        # A child's run reaches its parent as its report; the work record stays in the
+        # result the notice names (clio_agent.gact.assignment_report).
+        run = (
+            history.read_content(current.result)
+            if kind == "task_result"
+            and reports_work(current)
+            and current.result is not None
+            and content is current.result
+            else None
+        )
         for recipient, notice_id in recipients.items():
             outcome = (
                 history.read_content(current.result)
@@ -236,12 +259,20 @@ def _publish_task_notice(
             # Publication retries reuse the recipient's confirmed content/reference.
             if history.mail_item(recipient, notice_id) is not None:
                 continue
+            notice = (
+                history.write_content(
+                    current.owner.session_id,
+                    assignment_report(run, current.handle, session_id=recipient),
+                )
+                if isinstance(run, dict)
+                else content
+            )
             history.record_mail(
                 MailItem(
                     id=notice_id,
                     recipient_session=recipient,
                     kind=kind,
-                    content=content,
+                    content=notice,
                     created_at=stamp,
                     handle=current.handle,
                     episode=episode or None,

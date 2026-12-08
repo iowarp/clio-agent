@@ -7,9 +7,11 @@ import hashlib
 from types import SimpleNamespace
 from typing import Any
 
+import mcp_types
 import pytest
 from fastmcp import Client, FastMCP
-from fastmcp_tasks.client_models import ClientGetTaskResult
+from fastmcp_tasks.client_models import ClientCreateTaskResult, ClientGetTaskResult
+from mcp.shared.exceptions import MCPError
 
 from clio_agent.arc.memory import ARCMemory
 from clio_agent.arc.task_types import (
@@ -17,15 +19,23 @@ from clio_agent.arc.task_types import (
     CoordinationGrant,
     QuestionDefinition,
     TaskOwner,
+    TaskProgress,
     TaskSnapshot,
     TaskSubscription,
     argument_digest,
 )
+from clio_agent.gact import external_task_records
 from clio_agent.gact.core_recovery import CoreRecovery
-from clio_agent.gact.external_tasks import ExternalConnection, ExternalTasks
+from clio_agent.gact.external_tasks import (
+    SERVER_DISOWNED_TASK,
+    ExternalConnection,
+    ExternalTasks,
+)
 from clio_agent.gact.questions import QuestionCommands
+from clio_agent.gact.task_changes import watch_changes
 from clio_agent.gact.task_history import TaskHistory
-from clio_agent.tools.task_client import TaskSubmission, restore_native_call
+from clio_agent.tools.mcp_extension_registry import RELAY_JOB_META
+from clio_agent.tools.task_client import AcceptedNativeCall, TaskSubmission, restore_native_call
 
 STAMP = "2026-10-14T00:00:00Z"
 
@@ -429,3 +439,260 @@ async def test_invalid_external_terminal_is_failed_with_raw_evidence_and_one_own
     finally:
         await owner.close()
         await recovery.drain()
+
+
+def _running_task(
+    history: TaskHistory, transport: str
+) -> tuple[ExternalConnection, TaskSubmission]:
+    """One accepted, running external task and the connection that observes it."""
+    backend = BackendReference(
+        owner="external_mcp",
+        server="remote",
+        session="original",
+        task_id="native-task",
+        transport=transport,
+    )
+    submission = TaskSubmission(
+        "task_reattach",
+        "work",
+        history.write_content("owner", {"arguments": {}}),
+        None,
+        None,
+        argument_digest({}),
+    )
+    history.record_snapshot(
+        TaskSnapshot(
+            handle=submission.handle,
+            kind="MCP",
+            tool="work",
+            label="External work",
+            owner=TaskOwner(human_id="human", session_id="owner", assignment_id="assignment"),
+            invocation_id="reattach-call",
+            backend=backend,
+            submission=submission.context,
+            status="running",
+            created_at=STAMP,
+            updated_at=STAMP,
+        ),
+        observation_id="accepted",
+    )
+    return ExternalConnection(backend.model_copy(update={"task_id": ""})), submission
+
+
+def _observed(submission: TaskSubmission, error: BaseException) -> AcceptedNativeCall:
+    """An accepted call whose SDK observation fails with ``error``."""
+
+    async def result() -> None:
+        raise error
+
+    creation = ClientCreateTaskResult.model_validate(
+        {
+            "task_id": "native-task",
+            "status": "working",
+            "created_at": STAMP,
+            "last_updated_at": STAMP,
+            "result_type": "task",
+        }
+    )
+    task = SimpleNamespace(task_id="native-task", result=result)
+    return AcceptedNativeCall(submission, task, creation)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        MCPError(mcp_types.INVALID_PARAMS, "Unknown task id: native-task"),
+        MCPError(mcp_types.METHOD_NOT_FOUND, "Method not found: tasks/get"),
+    ],
+)
+async def test_a_server_that_disowns_its_task_ends_it_cancelled_with_its_answer(
+    arc: ARCMemory, error: MCPError
+) -> None:
+    """SABOTAGE: drop the ``_disowned`` check; the task stays uncertain and retries forever."""
+    history = TaskHistory(arc)
+    recovery = CoreRecovery(history)
+    app = SimpleNamespace(
+        state=SimpleNamespace(task_history=history, task_recovery=recovery, agent=None)
+    )
+    external = ExternalTasks(app)
+    try:
+        host, submission = await history.io.run(_running_task, history, "StdioTransport")
+        call = _observed(submission, error)
+        host.calls["native-task"] = call
+        external._drive(host, call)
+        await host.drivers["native-task"]
+        saved = history.task_snapshot(submission.handle)
+        assert saved is not None and saved.status == "cancelled" and saved.terminal_at
+        assert SERVER_DISOWNED_TASK in saved.progress.message
+        assert error.message in saved.progress.message  # the server's own answer
+        assert saved.result is not None
+        recorded = await history.io.run(history.read_content, saved.result)
+        # Written as the tasks/get reply every external task result is read back as.
+        reply = ClientGetTaskResult.model_validate(recorded)
+        assert reply.status == "cancelled" and reply.task_id == "native-task"
+        assert reply.status_message is not None and error.message in reply.status_message
+        assert "external-reconnect:" + submission.handle not in recovery.pending
+        assert host.calls == {}
+        notices = await history.io.run(history.pending_mail, "owner")
+        assert [item.kind for item in notices] == ["task_result"]
+    finally:
+        await recovery.drain()
+        await external.close()
+        await history.io.close()
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_stdio_connection_reattaches_its_task_instead_of_dropping_it(
+    arc: ARCMemory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SABOTAGE: return early for a superseded host; the task is never asked about again."""
+    history = TaskHistory(arc)
+    recovery = CoreRecovery(history)
+    app = SimpleNamespace(
+        state=SimpleNamespace(task_history=history, task_recovery=recovery, agent=None)
+    )
+    external = ExternalTasks(app)
+    reattached: list[str] = []
+
+    async def reattach(handle: str) -> bool:
+        reattached.append(handle)
+        return True
+
+    monkeypatch.setattr(external, "_reattach", reattach)
+    try:
+        host, submission = await history.io.run(_running_task, history, "StdioTransport")
+        host.superseded, host.stop_reason = True, "external_mcp_connection_fleet_closed"
+        call = _observed(submission, ConnectionError("Connection closed"))
+        host.calls["native-task"] = call
+        external._drive(host, call)
+        await host.drivers["native-task"]
+        await recovery.drain()
+        assert reattached == [submission.handle]
+        assert host.calls == {} and host.drivers == {}  # the stopped connection can close
+        saved = history.task_snapshot(submission.handle)
+        assert saved is not None and saved.status == "task_state_uncertain"
+        assert saved.progress.message.startswith("external_mcp_connection_fleet_closed")
+    finally:
+        await recovery.drain()
+        await external.close()
+        await history.io.close()
+
+
+def _card(phase: str, fdtd: str, revision: int, reason: str | None = None) -> dict[str, Any]:
+    return {
+        RELAY_JOB_META: {
+            "phase": phase,
+            "outcome": None,
+            "revision": revision,
+            "updated_at": f"2026-10-14T00:00:{revision:02d}Z",
+            "components": [
+                {"id": "fdtd", "label": "OpenSEMBA FDTD", "state": fdtd, "reason": reason}
+            ],
+        }
+    }
+
+
+@pytest.mark.asyncio
+async def test_an_observed_job_wakes_its_owner_once_per_change_not_for_routine_progress(
+    arc: ARCMemory,
+) -> None:
+    """SABOTAGE: drop the task_changes hook in record_snapshot; the phase change wakes no one."""
+    history = TaskHistory(arc)
+
+    def exercise() -> None:
+        _connection, submission = _running_task(history, "StdioTransport")
+        handle = submission.handle
+        watch_changes(history, handle)
+        watch_changes(history, handle)
+        (subscription,) = history.subscriptions(handle)
+        assert subscription.recipient_session == "owner" and subscription.enabled
+
+        def observe(second: int, message: str, card: dict[str, Any]) -> None:
+            current = history.task_snapshot(handle)
+            assert current is not None
+            history.record_snapshot(
+                current.model_copy(
+                    update={
+                        "status": "running",
+                        "connection_freshness": "fresh",
+                        "attention_episode": None,
+                        "updated_at": f"2026-10-14T00:01:{second:02d}Z",
+                        "progress": TaskProgress(message=message),
+                        "metadata": card,
+                    }
+                ),
+                observation_id=f"reply-{second}",
+            )
+
+        def wakes() -> list[Any]:
+            return [item for item in history.pending_mail("owner") if item.kind == "task_change"]
+
+        observe(1, "queued", _card("queued", "waiting", 1))
+        observe(2, "queued, starts in 40 s", _card("queued", "waiting", 2))
+        assert wakes() == []
+        observe(3, "running", _card("running", "running", 3, "service ready"))
+        (wake,) = wakes()
+        content: Any = history.read_content(wake.content)
+        assert content["message"] == (
+            "Task changed: phase queued -> running; "
+            "OpenSEMBA FDTD waiting -> running (service ready)."
+        )
+        assert [change["field"] for change in content["changes"]] == ["phase", "component"]
+        observe(4, "running, step 2", _card("running", "running", 4, "service ready"))
+        assert wakes() == [wake]
+        external_task_records.attention(history, handle, "Server temporarily unavailable")
+        observe(5, "running, step 3", _card("running", "running", 5, "service ready"))
+        (_, recovered) = wakes()
+        content = history.read_content(recovered.content)
+        assert content["changes"] == [{"field": "health", "from": "uncertain", "to": "reachable"}]
+
+    try:
+        await history.io.run(exercise)
+    finally:
+        await history.io.close()
+
+
+@pytest.mark.asyncio
+async def test_an_owner_who_turned_change_wakes_off_is_not_resubscribed(arc: ARCMemory) -> None:
+    """SABOTAGE: let watch_changes overwrite a disabled record; the restart re-enables wakes."""
+    history = TaskHistory(arc)
+
+    def exercise() -> None:
+        _connection, submission = _running_task(history, "StdioTransport")
+        handle = submission.handle
+        history.record_subscription(
+            TaskSubscription(
+                handle=handle,
+                recipient_session="owner",
+                recipient_human="human",
+                enabled=False,
+                updated_at=STAMP,
+            )
+        )
+        watch_changes(history, handle)
+        (subscription,) = history.subscriptions(handle)
+        assert not subscription.enabled
+        current = history.task_snapshot(handle)
+        assert current is not None
+        history.record_snapshot(
+            current.model_copy(update={"metadata": _card("queued", "waiting", 1)}),
+            observation_id="reply-1",
+        )
+        current = history.task_snapshot(handle)
+        assert current is not None
+        history.record_snapshot(
+            current.model_copy(
+                update={
+                    "updated_at": "2026-10-14T00:01:02Z",
+                    "metadata": _card("running", "running", 2),
+                }
+            ),
+            observation_id="reply-2",
+        )
+        assert not [item for item in history.pending_mail("owner") if item.kind == "task_change"]
+
+    try:
+        await history.io.run(exercise)
+    finally:
+        await history.io.close()

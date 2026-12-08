@@ -177,6 +177,7 @@ def _append_session_message(
     and the local message store are written here. Explicit, never inferred.
     """
 
+    from clio_agent.gact.a2ui_surface_index import tracking_write
     from clio_agent.gact.restart_interruptions import settle_restart_interruption
     from clio_agent.gact.transcript_projection import canonical_log_arc
     from clio_agent.gact.transcript_recording import project_message, record_message
@@ -185,37 +186,50 @@ def _append_session_message(
     if arc is None:
         raise RuntimeError("Transcript recording requires the canonical Core store")
     settle_restart_interruption(app, session_id)  # never append after a dangling turn
-    recording = "recorded" if atoms_minted else record_message(arc, session_id, message)
-    if recording == "withdrawn":
-        return
-    project_message(app, session_id, message, newly_recorded=recording == "recorded")
+    with tracking_write(app, session_id, message):
+        recording = "recorded" if atoms_minted else record_message(arc, session_id, message)
+        if recording == "withdrawn":
+            return
+        project_message(app, session_id, message, newly_recorded=recording == "recorded")
     from clio_agent.gact.storage.drafts import retain_message_sources
 
     retain_message_sources(app, message)
 
 
-def restart_error_info(session_id: str, turn_id: str) -> "ErrorInfo":
-    """The typed reason a turn the restart interrupted carries (``server_restart_interrupted``)."""
+def restart_error_info(session_id: str, turn_id: str, *, resuming: bool = False) -> "ErrorInfo":
+    """The typed reason a turn the restart interrupted carries (``server_restart_interrupted``).
+
+    ``resuming``: the restart's recovery continues this turn by itself
+    (:mod:`clio_agent.gact.conversation_recovery`), so the row says so and is not
+    offered for retry, which would ask for the same work again (CC-O1).
+    """
 
     from clio_agent.gact.types import ErrorInfo  # noqa: PLC0415
 
+    details: dict[str, object] = {
+        "reason": "server_restart_interrupted",
+        "session_id": session_id,
+        "turn_id": turn_id,
+    }
+    if resuming:
+        details["resuming"] = True
     return ErrorInfo(
         error="server_restart_interrupted",
         message=(
             "The agent service restarted before this response completed. "
-            "Your request was preserved and can be retried."
+            + (
+                "It is continuing from where it stopped."
+                if resuming
+                else "Your request was preserved and can be retried."
+            )
         ),
-        details={
-            "reason": "server_restart_interrupted",
-            "session_id": session_id,
-            "turn_id": turn_id,
-        },
-        recoverable=True,
+        details=details,
+        recoverable=not resuming,
     )
 
 
 def _interrupted_assistant_row(
-    app: "FastAPI", session_id: str, last_user_message: "Message"
+    app: "FastAPI", session_id: str, last_user_message: "Message", *, resuming: bool = False
 ) -> "Message":
     """Build the typed interrupted-turn row a crashed-mid-turn session gets.
 
@@ -249,7 +263,7 @@ def _interrupted_assistant_row(
 
     now = time.time()
     turn_id = last_user_message.turn_id or last_user_message.id
-    error_info = restart_error_info(session_id, turn_id)
+    error_info = restart_error_info(session_id, turn_id, resuming=resuming)
 
     arc = getattr(app.state, "arc", None)
     recorded = arc is not None and getattr(arc, "_segments", None) is not None
@@ -309,6 +323,7 @@ def _replace_session_messages(
     the loop thread; see :func:`_append_session_message`.
     """
 
+    from clio_agent.gact.a2ui_surface_index import surface_index, tracking_write
     from clio_agent.gact.part_atoms import MESSAGE_PART_SCOPE
     from clio_agent.gact.restart_interruptions import settle_restart_interruption
     from clio_agent.gact.transcript_projection import canonical_log_arc, on_ledger_replaced
@@ -317,9 +332,15 @@ def _replace_session_messages(
     if arc is None:
         raise RuntimeError("Transcript mutation requires the canonical Core store")
     settle_restart_interruption(app, session_id)  # no-op inside the settle's own replace
-    with arc._segments._lock_for(session_id, MESSAGE_PART_SCOPE):
+    with (
+        tracking_write(app, session_id),
+        arc._segments._lock_for(session_id, MESSAGE_PART_SCOPE),
+    ):
         if not atoms_minted:
             on_ledger_replaced(app, session_id, list(messages))
+        index = surface_index(app)
+        if index is not None:
+            index.note_replaced(session_id, list(messages))
         app.state.messages[session_id] = list(messages)
         store = getattr(app.state, "message_store", None)
         if store is not None:
@@ -335,7 +356,9 @@ def _delete_session_messages(app: "FastAPI", session_id: str) -> None:
     """Remove one session's message ledger from clio-core, memory and disk.
 
     clio-core goes FIRST (#737 S5: the canonical atom lane and its op lane; ARC memory
-    is untouched, ``gact_visible_transcript_only``). When it cannot finish, the typed
+    is untouched here, ``gact_visible_transcript_only``, as ``/clear`` keeps the
+    session; deleting the session then erases its ARC records too,
+    :mod:`clio_agent.gact.session_erase`). When it cannot finish, the typed
     :class:`~clio_agent.gact.transcript_file.TranscriptEraseError` propagates before
     anything else is removed: the caller keeps the session and a retry finishes the
     erase -- the transcript is never left behind in clio-core silently.
@@ -351,11 +374,19 @@ def _delete_session_messages(app: "FastAPI", session_id: str) -> None:
         TranscriptEraseError: clio-core did not finish erasing the transcript.
     """
 
+    from clio_agent.gact.a2ui_surface_index import (  # noqa: PLC0415 - lazy: keep leaf
+        surface_index,
+        tracking_write,
+    )
     from clio_agent.gact.transcript_projection import (  # noqa: PLC0415 - lazy: keep leaf
         on_ledger_deleted,
     )
 
-    on_ledger_deleted(app, session_id)
+    with tracking_write(app, session_id):
+        on_ledger_deleted(app, session_id)
+        index = surface_index(app)
+        if index is not None:
+            index.note_cleared(session_id)
     messages = app.state.messages
     discard = getattr(messages, "discard", None)
     if callable(discard):
@@ -374,8 +405,9 @@ def _release_session_arc(app: "FastAPI", session_id: str) -> None:
     """Release a closed session's hot footprint from ARC (best-effort).
 
     Persistence is write-through, so this only drops the in-memory cache/index
-    copies; it never deletes durable records. Keeps an idle server from pinning
-    every closed session's objects in the never-evicted hot path.
+    copies; it never deletes durable records (a deleted session's are erased before
+    its record goes, :mod:`clio_agent.gact.session_erase`). Keeps an idle server from
+    pinning every closed session's objects in the never-evicted hot path.
     """
 
     arc = getattr(app.state, "arc", None)

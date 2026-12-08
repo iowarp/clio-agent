@@ -213,6 +213,7 @@ class ARCMemory(SegmentPlane):
         # Reentrancy note: helpers that take ``_lock`` for a counter (``get_invocation``)
         # must be called with ``_lock`` RELEASED (``threading.Lock`` is not reentrant).
         self._lock = threading.Lock()
+        self._erased_sessions: set[str] = set()  # deleted conversations: no event is persisted
 
         # Per-session conversation lock. ``store_conversation`` and
         # ``get_conversation`` do a cache+store PAIR (write: cache.put -> store.put;
@@ -716,16 +717,14 @@ class ARCMemory(SegmentPlane):
         return sink(event)
 
     def _event_skip_reason(self, etype: str, sid: str) -> str:
-        """ONE decision for whether to persist an event to the ``_events`` log.
-
-        Returns the skip reason (``""`` => persist). Collapses every drop into one
-        place so a dropped event is a single explainable line, not a scattered set of
-        silent early-returns:
+        """ONE decision for whether to persist an event to the ``_events`` log: the skip
+        reason (``""`` => persist), so a dropped event is one explainable line:
 
         * ``"no-event-type"`` — malformed event with no type (anomaly).
         * ``"skip-listed"``   — a derived/high-volume highway-only type (lm.token.delta).
-        * ``"no-session-id"`` — an EXPECTED category: some top-level events are
-          session-less (no session to file them under). Not an error.
+        * ``"no-session-id"`` — EXPECTED: a session-less top-level event. Not an error.
+        * ``"session-erased"`` — its conversation was deleted (``arc/session_erase.py``):
+          a late event (``session.deleted``) must not recreate the erased log.
         """
         if not etype:
             return "no-event-type"
@@ -733,7 +732,7 @@ class ARCMemory(SegmentPlane):
             return "skip-listed"
         if not sid:
             return "no-session-id"
-        return ""
+        return "session-erased" if sid in self._erased_sessions else ""
 
     def _record_event_segment(self, event: Any) -> None:
         """Persist one semantic event as a ``semantic_event`` segment (append-only).

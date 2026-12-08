@@ -203,11 +203,23 @@ def test_no_app_session_means_nothing_to_show() -> None:
 
 def test_the_executor_notes_what_it_tells_the_agent(tmp_path: Path) -> None:
     """The real fixes (a path hint here) feed the per-call collector."""
+    from types import SimpleNamespace
+
     from clio_agent.tools.execution import SyncMCPToolExecutor
-    from tests.test_tools.test_execution import NotFoundClient, _reference
+    from tests.test_tools.test_execution import FakeClient, _reference
+
+    class FailedNotFoundClient(FakeClient):
+        """A tool whose transport reports the not-found call failed (``isError``)."""
+
+        async def call_tool(self, name: str, args: dict, *, progress_handler: object = None):
+            return SimpleNamespace(
+                data={"error": {"code": "not_found", "message": "no such file"}}, is_error=True
+            )
 
     _reference(tmp_path)
-    executor = SyncMCPToolExecutor(object(), timeout=1.0, client_factory=lambda _: NotFoundClient())
+    executor = SyncMCPToolExecutor(
+        object(), timeout=1.0, client_factory=lambda _: FailedNotFoundClient()
+    )
     try:
         with injections.collect() as told:
             result = executor.call_tool(

@@ -117,15 +117,18 @@ def test_shell_context_and_timeout_outcome_use_recorded_facts() -> None:
     assert "deadline reached" in str(timed_out)
 
 
-def test_unknown_mcp_with_ok_false_structured_content_surfaces_failed() -> None:
-    """#1333 (de0b7dd7): ``structured_tool_result_error`` widened typed-error
-    qualification to the ``{"ok": false}`` MCP convention (alongside an explicit
-    ``error`` field or a ``status in {error, failed, failure}``) -- an unknown
-    third-party MCP's structured ``ok: false`` result now surfaces as FAILED
-    telemetry with one semantic-error block, never a silently empty/neutral
-    presentation for a result that already signals its own failure."""
+def test_unknown_mcp_failure_is_read_from_is_error_not_ok_false() -> None:
+    """A call fails on its transport's signal only (``result_errors``, owner ruling
+    2026-11): an unknown MCP's ``ok: false`` is its own report, shown as its result,
+    while the same result with ``isError`` surfaces as FAILED with one semantic-error
+    block, never a silently empty presentation."""
 
-    assert present_mcp_result("third_party", {}, {"structuredContent": {"ok": False}}) == {
+    reported = present_mcp_result("third_party", {}, {"structuredContent": {"ok": False}})
+    assert "status" not in reported
+    assert [block["id"] for block in reported["blocks"]] == ["structured-result"]
+
+    failed = {"structuredContent": {"ok": False}, "isError": True}
+    assert present_mcp_result("third_party", {}, failed) == {
         "status": "failed",
         "summary": "",
         "blocks": [
@@ -133,7 +136,7 @@ def test_unknown_mcp_with_ok_false_structured_content_surfaces_failed() -> None:
                 "id": "semantic-error",
                 "type": "text",
                 "media_type": "",
-                "text": "ok=false",
+                "text": "tool_result_is_error",
                 "label": "Request failed",
                 "language": "",
                 "uri": "",
@@ -154,14 +157,11 @@ def test_unknown_mcp_with_ok_false_structured_content_surfaces_failed() -> None:
 
 
 def test_standard_presentation_marks_typed_tool_errors_failed() -> None:
-    view = present_mcp_result(
-        "raise_alert_card",
-        {},
-        {
-            "error": "alert_card_no_parent",
-            "message": "This session has no parent session.",
-        },
-    )
+    reported = {"error": "alert_card_no_parent", "message": "This session has no parent session."}
+    # An ``error`` key is the tool's report; only the transport's isError fails the call.
+    assert "status" not in present_mcp_result("raise_alert_card", {}, reported)
+
+    view = present_mcp_result("raise_alert_card", {}, {**reported, "isError": True})
 
     assert view["status"] == "failed"
     assert view["summary"] == ""
@@ -202,7 +202,8 @@ def test_standard_presentation_marks_content_lane_tool_errors_failed() -> None:
                         '"message":"This session has no parent session."}'
                     ),
                 }
-            ]
+            ],
+            "isError": True,
         },
     )
 

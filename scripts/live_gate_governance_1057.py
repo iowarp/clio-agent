@@ -514,7 +514,7 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - a live gate is an inherentl
                     "writable path in plan mode). The plan's single step should be: reply with the "
                     "word EXECUTED (no file edits are needed to carry it out). After writing the "
                     "plan file, call your plan_exit tool with a one-sentence summary and "
-                    "recommendedMode auto to hand the plan back for approval."
+                    "recommendedMode auto-edits to hand the plan back for approval."
                 )
             },
         )

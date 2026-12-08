@@ -194,11 +194,42 @@ def _heuristic_message_tokens(messages: Any) -> int:
     return max(1, total // 4)
 
 
+def _provider_prompt_tokens(entry: Mapping[str, Any] | None = None) -> int:
+    """A call's prompt by the provider's own count, in the window's units.
+
+    ``entry`` is a turn-ledger call entry (the turn's newest call by default). The
+    provider's count is read against the limit it enforces
+    (:mod:`clio_agent.lm.provider_measure`). A window above that limit gets the count
+    as the same share of it, so a threshold over the window fires when the prompt
+    nears the provider's limit. A window at or below it (a working context the person
+    chose) gets the count itself: shrinking it by window/limit would let the prompt
+    run past the chosen window to the provider's own limit. 0 when the call carries no
+    such reading.
+    """
+    from clio_agent.gact import context as _ctx  # noqa: PLC0415
+    from clio_agent.lm.provider_measure import provider_prompt_reading  # noqa: PLC0415
+    from clio_agent.runtime.turn_lm_ledger import last_call  # noqa: PLC0415
+
+    if entry is None:
+        entry = last_call()
+    reading = provider_prompt_reading(entry.get("response")) if entry else None
+    if reading is None:
+        return 0
+    tokens, limit = reading
+    window = _ctx.active_react_context_window()
+    if not window or window <= limit:
+        return tokens
+    return -(-tokens * window // limit)
+
+
 def _last_prompt_tokens() -> int:
     """The LAST LM call's prompt-token count (0 if it cannot be determined).
 
     Each send is the full prompt, so this single value IS current window fullness
-    (not a running sum). Primary source is the provider-exact ``prompt_tokens`` from
+    (not a running sum). A provider that enforces its limit on its own count of the
+    prompt reports that count (:func:`_provider_prompt_tokens`), and it wins: it is
+    the size the provider acts on. Otherwise the source is the provider-exact
+    ``prompt_tokens`` from
     ``dspy.track_usage()``. Some providers (e.g. the ALCF/Argonne vLLM endpoint)
     report ``prompt_tokens: 0`` — in that case we fall back to a client-side
     ``litellm.token_counter`` over the LAST call's actual messages (the turn's newest
@@ -216,6 +247,11 @@ def _last_prompt_tokens() -> int:
     lm = resolve_active_lm(site="context_tokens._last_prompt_tokens")
     model = str(getattr(lm, "model", "") or "")
 
+    # 0. The provider's own count of the prompt it held, when it reports one: it
+    # enforces its limit on that count, which can run well above the billed tokens.
+    provider_tokens = _provider_prompt_tokens()
+    if provider_tokens > 0:
+        return provider_tokens
     # 1. Provider-exact prompt_tokens from the usage tracker.
     tracker = getattr(dspy.settings, "usage_tracker", None)
     data = getattr(tracker, "usage_data", None) if tracker is not None else None
@@ -311,31 +347,114 @@ def _estimate_text_tokens(text: str) -> int:
     return _heuristic_text_tokens(text)
 
 
+#: Traced (once per provider and error) when the refreshed model list cannot be read
+#: for the prompt budget the provider reported.
+PROVIDER_PROMPT_BUDGET_UNREADABLE = "provider_prompt_budget_unreadable"
+
+
+def _provider_prompt_budget(cfg: Any) -> int | None:
+    """The prompt budget the provider itself reported for the bound model, or None.
+
+    Read from the provider's refreshed model list (the model-catalog overlay), only
+    for a row whose limit came from that same listing (its ``context_source`` is the
+    entry's discovery ``source``), never a catalog guess recorded beside it. A row
+    that reports the total window (``context_window_field`` =
+    ``max_context_window_tokens``) has its reported output limit reserved out of it,
+    as the provider does before it admits a prompt.
+    """
+    from clio_agent.providers.model_discovery.overlay import (  # noqa: PLC0415
+        OverlayMalformedError,
+        overlay_models_wire,
+    )
+
+    provider_id = str(getattr(cfg, "provider_id", "") or "")
+    kind = str(getattr(cfg, "provider", "") or "")
+    model = str(getattr(cfg, "model", "") or "")
+    if not (provider_id or kind) or not model:
+        return None
+    try:
+        wire = overlay_models_wire(provider_id or kind, kind)
+    except OverlayMalformedError as exc:
+        _report_invalid(PROVIDER_PROMPT_BUDGET_UNREADABLE, provider_id or kind, str(exc), None)
+        return None
+    if wire is None:
+        return None
+    bare = model.split("/", 1)[1] if kind and model.startswith(f"{kind}/") else model
+    row = next(
+        (
+            m
+            for m in wire["models"]
+            if isinstance(m, Mapping) and str(m.get("id") or "") in (model, bare)
+        ),
+        None,
+    )
+    if row is None or row.get("context_source") != wire["source"]:
+        return None
+    window = row.get("context_window")
+    if not isinstance(window, int) or window <= 0:
+        return None
+    output = row.get("output_limit")
+    if row.get("context_window_field") == "max_context_window_tokens" and isinstance(output, int):
+        return window - output if 0 < output < window else window
+    return window
+
+
 def _resolve_expert_context_window(cfg: Any) -> int:
     """Resolve the expert model's context window (the auto-compaction denominator).
+
+    The window :func:`_listed_context_window` resolves, bounded by the prompt limit
+    the provider last enforced for this model in this process (a response's own
+    count or a refusal, :func:`clio_agent.lm.provider_measure.enforced_window`): a
+    provider may admit less than its model list reports (GitHub Copilot lists
+    1,050,000 for gpt-6.2-sol and refuses above 272,000).
+    """
+    from clio_agent.lm.provider_measure import enforced_window  # noqa: PLC0415
+
+    kind = str(getattr(cfg, "provider", "") or "")
+    model = str(getattr(cfg, "model", "") or "")
+    keys = (model, f"{kind}/{model}") if kind and not model.startswith(f"{kind}/") else (model,)
+    return enforced_window(_listed_context_window(cfg), *keys)
+
+
+def _listed_context_window(cfg: Any) -> int:
+    """Resolve the expert model's context window from configuration and model lists.
 
     Ladder: (0) the working context a person chose for this provider/model
     (:mod:`clio_agent.gact.providers.working_context`, bounded by the model's
     reported maximum); (1) handshake-discovered ``chosen_context``/``context_window`` on the
-    config; (2) the offline catalog ladder
+    config; (2) the prompt budget the provider reported in its own model list
+    (:func:`_provider_prompt_budget`); (3) the offline catalog ladder
     (:func:`clio_agent.providers.handshake.sources.lookup_native_context`: the
-    fetched LiteLLM cost map's disk cache, then the model-limits DB). Never a
-    copy bundled in a wheel, never a network call on this hot path. Returns 0
-    when unknown (auto-compaction stays off; dspy's reactive truncation remains
-    the backstop).
+    fetched LiteLLM cost map's disk cache, then the model-limits DB). The
+    provider's reported budget also bounds rungs (0) and (1): a window above what
+    the provider admits would let a prompt grow past its limit before compacting.
+    Never a copy bundled in a wheel, never a network call on this hot path.
+    Returns 0 when unknown (auto-compaction stays off; dspy's reactive truncation
+    remains the backstop).
     """
-    from clio_agent.gact.providers.working_context import working_context_for  # noqa: PLC0415
+    from clio_agent.gact.providers.working_context import (  # noqa: PLC0415
+        bounded,
+        working_context_for,
+    )
 
+    reported = _provider_prompt_budget(cfg)
     chosen = working_context_for(cfg)
     if chosen:
-        return chosen
+        return bounded(chosen, reported)
     for attr in ("chosen_context", "context_window"):
         v = getattr(cfg, attr, None)
         if v:
-            return int(v)
+            return bounded(int(v), reported)
+    if reported:
+        return reported
     model = str(getattr(cfg, "model", "") or "")
     if not model:
         return 0
     from clio_agent.providers.handshake.sources import lookup_native_context  # noqa: PLC0415
 
+    if str(getattr(cfg, "provider", "") or "") == "claude_code":
+        from clio_agent.providers.capabilities.dialects import claude_code  # noqa: PLC0415
+
+        bare = model.removesuffix(claude_code.EXTENDED_CONTEXT_SUFFIX)
+        return claude_code.served_context_window(model, lookup_native_context(bare)) or 0
     return lookup_native_context(model) or 0

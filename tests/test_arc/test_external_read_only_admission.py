@@ -120,10 +120,11 @@ async def test_a_read_only_call_is_admitted_with_its_result(
     assert tasks["write"].handle in seen["write"]
     # A read is sent first under the default; with "all" it is write-ahead too.
     assert (reader.handle in seen["read"]) is (mode == "all")
-    # Sent first, its one snapshot is the settled one; write-ahead records running too.
+    # Sent first, its one snapshot is the settled one; write-ahead records accepted, then
+    # running once sent (external_plain_calls.started), then settled.
     # SABOTAGE: write it as ``lazy.then(partial(self._inline_result, ...))`` in ``_call``
-    # and the default records two.
-    assert snapshots.count("read") == (1 if mode == "non_read_only" else 2)
+    # and the default records more than one.
+    assert snapshots.count("read") == (1 if mode == "non_read_only" else 3)
     # Recorded afterwards exactly as a write-ahead call is: submission, then result.
     assert reader.status == "completed" and reader.raw_status == "inline"
     assert reader.submission is not None and reader.result is not None

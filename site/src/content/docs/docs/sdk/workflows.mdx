@@ -23,8 +23,10 @@ The SDK is included from CLIO v0.9.5. These pages describe v0.9.6.1; see [Featur
      "input": "Measure grain size and porosity in data/batch7/micrographs/"},
     {"id": "tests", "target": "fatigue_failure_expert",
      "input": "Fit S-N curves to data/batch7/fatigue.csv"},
-    {"id": "relate", "target": "data_analysis_expert", "after": ["images", "tests"]},
-    {"id": "review", "target": "independent_reviewer", "after": ["survey", "relate"]}
+    {"id": "relate", "target": "data_analysis_expert", "after": ["images", "tests"],
+     "input": "Relate the microstructure in $images to the fatigue fits in $tests"},
+    {"id": "review", "target": "independent_reviewer", "after": ["survey", "relate"],
+     "input": "Review $relate against the literature in $survey"}
   ]
 }
 ```
@@ -49,15 +51,18 @@ A workflow is checked before it starts. Two steps with the same id, a step that 
 
 ## Inputs
 
-In a step's `input`, `$task` is the workflow's task and `$<step>` is the answer of a finished step, anywhere in the text or in the values of an object:
+In a step's `input`, `$task` is the workflow's task and `$<step>` refers to a finished step, anywhere in the text or in the values of an object:
 
-- A value that is only a reference, such as `"$task"`, is replaced by the value itself.
-- A reference inside text, such as `"Review $draft against $task"`, is replaced by the text of the value.
+- A value that is only a reference, such as `"$task"` or `{"path": "$locate"}`, is replaced by the value itself. For a step, that is its final answer, ready for a tool argument.
+- A reference inside text, such as `"Review $draft against $task"`, is replaced by what a reader needs: the step's whole public response, which keeps its earlier findings when its answer is only a late addendum, followed by `workflow_state: <json>` when the step returned typed state.
+- `$<step>.workflow_state` is the step's typed state: an object when it is the whole value, one line of JSON inside text.
 
-A step without an `input` receives an object with the workflow's `task`, its `description` as `instructions`, and the answers of the steps it waits on under `inputs`. A step with no `input`, no `description` and no dependencies receives the task.
+`after` only decides when a step starts. It passes no data. A step receives what its `input` names and nothing else, so a step that reads another step's results or `workflow_state` names it: `"Sum row_count from: $shard_0 $shard_1"`. A step that waits without naming the other step, such as a read of a file the other step wrote, receives nothing from it.
+
+A step without an `input` receives an object with the workflow's `task` and its `description` as `instructions`, or just the task when it has no `description`.
 
 <Aside type="caution" title="Tool steps">
-A step's answer is what `$<step>` and `inputs` pass on. A tool has no answer unless it returns a mapping with an `answer` key, so a later step that refers to a tool step receives empty text. Return `{"answer": ...}` from a tool you use as a step, or have a subagent call the tool.
+A step's answer is what `$<step>` passes on. A tool has no answer unless it returns a mapping with an `answer` key, so a later step that refers to a tool step receives empty text. Return `{"answer": ...}` from a tool you use as a step, or have a subagent call the tool.
 </Aside>
 
 ## Editors
@@ -113,8 +118,8 @@ class Batch7(Flow):
     async def forward(self, task, ctx):
         workflow = Workflow(steps=[
             Step("survey", "evidence_researcher", input="$task"),
-            Step("relate", "data_analysis_expert", after=["survey"]),
-            Step("review", "independent_reviewer", after=["relate"]),
+            Step("relate", "data_analysis_expert", input="Relate $survey to batch 7", after=["survey"]),
+            Step("review", "independent_reviewer", input="Review $relate", after=["relate"]),
         ])
         result = await ctx.call("workflow", {
             "workflow": workflow.to_dict(),

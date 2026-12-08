@@ -101,6 +101,8 @@ class SessionMail:
                     continue
                 if item.handle is not None and item.kind in {
                     "task_result",
+                    "task_progress",
+                    "task_change",
                     "attention",
                     "question_answer",
                 }:
@@ -128,6 +130,8 @@ class SessionMail:
                 task_label = ""
                 if item.handle is not None and item.kind in {
                     "task_result",
+                    "task_progress",
+                    "task_change",
                     "attention",
                     "question_answer",
                 }:
@@ -306,6 +310,8 @@ class SessionMail:
                     validate_delegation_evidence(self.history, item.handle)
                 if item.handle is not None and item.kind in {
                     "task_result",
+                    "task_progress",
+                    "task_change",
                     "attention",
                     "question_answer",
                 }:
@@ -431,6 +437,20 @@ class SessionMail:
                 task is not None
                 and "message" in sender.rights(task)
                 and (task.terminal_at is None or sender.stable_message_right(task))
+            )
+        if item.kind == "task_progress" and item.handle is not None:
+            task = self.history.task_snapshot(item.handle)
+            return task is not None and {"read", "observe"} <= recipient.rights(task)
+        if item.kind == "task_change" and item.handle is not None:
+            task = self.history.task_snapshot(item.handle)
+            return (
+                task is not None
+                and {"read", "observe"} <= recipient.rights(task)
+                and any(
+                    subscription.enabled
+                    and subscription.recipient_session == item.recipient_session
+                    for subscription in self.history.subscriptions(task.handle)
+                )
             )
         if item.kind in {"task_result", "attention", "question_answer"} and item.handle is not None:
             task = self.history.task_snapshot(item.handle)

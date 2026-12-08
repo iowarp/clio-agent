@@ -641,7 +641,7 @@ def test_execution_endpoint_is_provider_independent(
         assert providers["default_provider"] == "native"
         assert providers["providers"][0]["name"] == "native"
 
-        client.delete(f"/v1/sessions/{sid}")
-    # The dispatcher closes after the lifespan and all accepted writes are drained.
+    # The dispatcher closes after the lifespan and all accepted writes are drained. (Deleting
+    # the conversation would erase its journal too, cf20a3b38.)
     time.sleep(0.01)
     assert (trace_dir / f"{sid}.semantic.jsonl").is_file()

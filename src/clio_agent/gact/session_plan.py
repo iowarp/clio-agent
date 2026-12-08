@@ -10,6 +10,9 @@ The plan is the file plan mode writes under CLIO's state folder, its path on
   approved it, so it is not called approved);
 - ``done`` or ``abandoned`` when the agent says so with ``plan_update``.
 
+Where it was written (``plan_mode`` or ``outside_plan_mode``) is kept on
+``session.metadata['plan_origin']``, since a done or abandoned status no longer says it.
+
 ``plan_update`` writes the whole plan or replaces one exact passage, in plan mode and
 outside it, so the agent replans at any step without a mode switch. While a plan is
 ``draft``, ``approved`` or ``active`` it is offered as working state (:func:`plan_injection`) at
@@ -22,7 +25,6 @@ it (the person's edit).
 from __future__ import annotations
 
 import hashlib
-import re
 from pathlib import Path
 from typing import Any
 
@@ -43,11 +45,16 @@ __all__ = [
 ]
 
 PLAN_STATUS_KEY = "plan_status"
+#: Where the current plan was written: ``plan_mode`` or ``outside_plan_mode``. Kept beside the
+#: status because a done or abandoned status no longer says it.
+PLAN_ORIGIN_KEY = "plan_origin"
 #: Digest of the plan text as the agent's last ``plan_update`` call left it (a person's
 #: edit through the Work rail does not set it: the agent has not seen that text).
 WRITTEN_KEY = "plan_written_digest"
 #: The person edited the plan on the Work rail; it is offered to the agent at its next step.
 PERSON_EDIT_KEY = "plan_person_edit"
+#: What an abandoned plan reached and how the work changed course from it.
+ABANDON_REASON_KEY = "plan_abandon_reason"
 #: Injection source of the plan offered as working state, and its reminder.
 PLAN_SOURCE = "plan"
 #: Reminders for the person's edit of the plan and for a plan cut to the window's share.
@@ -107,12 +114,36 @@ def plan_state(session: Any) -> dict[str, Any]:
     return {"path": path, "status": status, "text": text, "exists": bool(path and text)}
 
 
-def rail_plan(session: Any) -> dict[str, Any] | None:
-    """The plan as the Work rail shows it, or ``None`` when the session has none."""
+def rail_plan(session: Any, app: Any = None) -> dict[str, Any] | None:
+    """The plan as the Work rail shows it, or ``None`` when the session has none.
+
+    With ``app``, ``waiting_on`` lists the running tasks the open plan waits on.
+    """
     state = plan_state(session)
     if not state["exists"]:
         return None
-    return {"path": state["path"], "status": state["status"] or "draft", "text": state["text"]}
+    status = state["status"] or "draft"
+    metadata = getattr(session, "metadata", None) or {}
+    origin = str(metadata.get(PLAN_ORIGIN_KEY) or "") or _ORIGIN_BY_STATUS.get(status)
+    plan: dict[str, Any] = {"path": state["path"], "status": status, "text": state["text"]}
+    if origin:
+        plan["origin"] = origin
+    if status == "abandoned" and metadata.get(ABANDON_REASON_KEY):
+        plan["reason"] = str(metadata[ABANDON_REASON_KEY])
+    if app is not None and status in ACTIVE_STATUSES:
+        from clio_agent.gact.plan_reminder import running_waits  # noqa: PLC0415
+
+        if waits := running_waits(app, session):
+            plan["waiting_on"] = waits
+    return plan
+
+
+#: The origin a status implies, for plans written before the origin was recorded.
+_ORIGIN_BY_STATUS = {
+    "draft": "plan_mode",
+    "approved": "plan_mode",
+    "active": "outside_plan_mode",
+}
 
 
 def set_plan_status(app: Any, session_id: str, status: str) -> None:
@@ -207,7 +238,9 @@ def enter_plan(app: Any, session_id: str, reason: str = "") -> str:
     session = _session(app, session_id)
     if str(getattr(session, "mode", "") or "") != "plan":
         app.state.sessions.update(
-            session_id, mode="plan", metadata_patch={PLAN_STATUS_KEY: "draft"}
+            session_id,
+            mode="plan",
+            metadata_patch={PLAN_STATUS_KEY: "draft", PLAN_ORIGIN_KEY: "plan_mode"},
         )
     session = _session(app, session_id)
     _plan_path(app, session_id, session)
@@ -225,21 +258,47 @@ def update_plan(
     old: str | None = None,
     new: str | None = None,
     status: str | None = None,
+    evidence: list[Any] | None = None,
+    waiting_on: Any = None,
+    reason: str | None = None,
 ) -> dict[str, Any]:
-    """Write the plan or one exact passage of it, and/or set its status."""
+    """Write the plan or one exact passage of it, record checklist evidence, set its status.
+
+    ``done`` is refused while an acceptance checklist item has no evidence
+    (:mod:`clio_agent.gact.plan_checklist`). ``waiting_on`` links the open plan to running
+    async tasks (:mod:`clio_agent.gact.plan_reminder`); closing or rewriting it ends the wait.
+    """
+    from clio_agent.gact import plan_checklist as checklist  # noqa: PLC0415
+    from clio_agent.gact import plan_reminder as reminder  # noqa: PLC0415
+
     session = _session(app, session_id)
-    if content is None and old is None and not status:
-        raise PlanError("Give content, an old/new passage, or a status.", "plan_update_empty")
+    if content is None and old is None and not status and evidence is None and waiting_on is None:
+        raise PlanError(
+            "Give content, an old/new passage, evidence, a status, or waiting_on.",
+            "plan_update_empty",
+        )
     if status and status not in _SETTABLE:
         raise PlanError("status may be done or abandoned.", "plan_status_invalid")
+    if status == "abandoned" and not (reason or "").strip():
+        raise PlanError(
+            "Status abandoned needs reason: what was reached, and how the work changed course "
+            "from the plan (findings changed the question, or the person told you to stop or "
+            "set a different goal; a no to one request is not that). The plan stays open.",
+            "plan_abandon_unexplained",
+        )
+    waits = reminder.check_wait(app, session_id, waiting_on) if waiting_on is not None else None
+    if waits and status:
+        raise PlanError(
+            f"A plan set {status} waits on nothing; give waiting_on only while it stays open.",
+            "plan_wait_with_close",
+        )
     path = _plan_path(app, session_id, session)
     before = path.read_text(encoding="utf-8") if path.exists() else ""
-    change = ""
+    change, after = "", before
     if content is not None:
         if not content.strip():
             raise PlanError("content is empty; give the whole plan.", "plan_content_empty")
-        path.write_text(content.rstrip() + "\n", encoding="utf-8")
-        change = "whole"
+        change, after = "whole", content.rstrip() + "\n"
     elif old is not None:
         if new is None:
             raise PlanError("Give new with old.", "plan_passage_incomplete")
@@ -249,57 +308,90 @@ def update_plan(
                 f"old must appear exactly once in the plan; it appears {count} times.",
                 "plan_passage_not_unique" if count else "plan_passage_missing",
             )
-        path.write_text(before.replace(old, new, 1), encoding="utf-8")
-        change = "passage"
+        change, after = "passage", before.replace(old, new, 1)
     metadata = getattr(session, "metadata", None) or {}
     current = str(metadata.get(PLAN_STATUS_KEY) or "")
+    reopened = bool(change) and (current in _SETTABLE or not current)
+    if waits and not (after.strip() and (reopened or current not in _SETTABLE)):
+        raise PlanError(
+            f"The plan is {current or 'not written'}, so there is no open plan to wait for.",
+            "plan_wait_no_open_plan",
+        )
+    items = checklist.checklist_items(after)
+    given = checklist.parse_evidence(evidence, items)
+    if status == "done" and items:
+        held = {} if reopened else checklist.evidence_of(session)
+        rows = checklist.rows_with(items, {**held, **given})
+        if checklist.unanswered_items(rows):
+            if not change:  # nothing else in this call: keep what was given for the retry
+                checklist.record_evidence(app, session_id, session, items, given)
+            raise PlanError(
+                checklist.unanswered_message(rows, current, kept=not change),
+                "plan_checklist_unanswered",
+            )
+    if change:
+        path.write_text(after, encoding="utf-8")
+    if reopened:
+        checklist.clear_evidence(app, session_id)
+        session = _session(app, session_id)
+    if items and (given or change):
+        checklist.record_evidence(app, session_id, session, items, given)
     if status:
         next_status = status
-    elif current in _SETTABLE or not current:
+    elif reopened or not current:
         # Writing a plan after it was closed (or before any) makes it current again.
         next_status = "draft" if str(getattr(session, "mode", "")) == "plan" else "active"
     else:
         next_status = current
-    if next_status != current:
+    if next_status != current and next_status in {"draft", "active"}:
+        app.state.sessions.update(
+            session_id,
+            metadata_patch={
+                PLAN_STATUS_KEY: next_status,
+                PLAN_ORIGIN_KEY: _ORIGIN_BY_STATUS[next_status],
+            },
+        )
+    elif next_status != current:
         set_plan_status(app, session_id, next_status)
+    if status or reopened:
+        reminder.store_wait(app, session_id, [])
+        app.state.sessions.update(
+            session_id,
+            metadata_patch={
+                ABANDON_REASON_KEY: (reason or "").strip() if status == "abandoned" else ""
+            },
+        )
+    if waits is not None and not status:
+        reminder.store_wait(app, session_id, waits)
     _publish_work(app, session_id)
     text = path.read_text(encoding="utf-8") if path.exists() else ""
-    return {
+    result: dict[str, Any] = {
         "plan_file": str(path),
         "status": next_status,
-        "change": change or "status",
+        "change": change
+        or ("status" if status else "evidence" if evidence is not None else "wait"),
         "old": old if change == "passage" else None,
         "new": new if change == "passage" else None,
         "chars": len(text),
-        # A fact for a plan closed as done: threads its own text still marks open or
-        # active (the states core.plan names). On L1P two of seven runs closed a plan
-        # this way, its finished work never recorded. The agent decides what to do.
-        **(_thread_counts(text) if next_status == "done" else _NO_COUNT),
     }
+    if waits is not None and not status:
+        result["waiting_on"] = waits
+    if status == "abandoned":
+        result["reason"] = (reason or "").strip()
+    if items:
+        result["checklist"] = checklist.rows_with(
+            items, checklist.evidence_of(_session(app, session_id))
+        )
+    return result
 
 
-_NO_COUNT = {"unfinished_threads": 0, "marked_threads": 0}
-_STATE = r"(open|active|closed|dropped)"
-#: A list item's state marker, in the forms plans are written in: ``- [open] x`` (the
-#: form ``core.plan`` and the plan structure name), ``- x: open``, ``- x (open)`` and
-#: ``- x (closed: why)``. A colon form needs the state word to end the phrase, so
-#: ``- note: open questions remain`` is not a marker.
-_MARKER = re.compile(
-    rf"(?i)\[{_STATE}\]|\({_STATE}\b[^)\n]*\)|:\s*{_STATE}\s*(?=$|[(\-\u2013\u2014,.;])"
-)
-_ITEM = re.compile(r"(?m)^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
+def _unfinished_todos(app: Any, session_id: str) -> int:
+    """How many of the session's todos (``write_todos``) are not completed."""
+    from clio_agent.gact.todos import recorded_todos  # noqa: PLC0415
 
-
-def _thread_counts(text: str) -> dict[str, int]:
-    """``unfinished_threads`` (marked open or active) and ``marked_threads`` (marked any
-    state) among the plan's list items; the first marker on a line is its state."""
-    states = []
-    for item in _ITEM.findall(text):
-        found = _MARKER.search(item)
-        if found:
-            states.append(next(group for group in found.groups() if group).lower())
-    unfinished = sum(1 for state in states if state in {"open", "active"})
-    return {"unfinished_threads": unfinished, "marked_threads": len(states)}
+    session = app.state.sessions.get(session_id)
+    todos = recorded_todos(session) if session is not None else []
+    return sum(1 for todo in todos if todo.get("status") != "completed")
 
 
 def _publish_work(app: Any, session_id: str) -> None:
@@ -318,7 +410,7 @@ def _active(tool: str) -> tuple[Any, str]:
 
 
 def build_plan_enter_tool() -> Any:
-    """``plan_enter``: start planning in plan mode (read-only except the plan)."""
+    """``plan_enter``: enter plan mode and return the session's plan file path."""
     from clio_agent.gact.agents.tool_instrumentation import native_tool  # noqa: PLC0415
 
     def plan_enter(reason: str = "") -> str:
@@ -334,10 +426,17 @@ def build_plan_enter_tool() -> Any:
         domain="planning",
         title="Enter plan mode",
         desc=(
-            "Enter plan mode when the person should approve a plan before anything changes: "
-            "you investigate with read tools, write the plan with plan_update, and hand it "
-            "back for approval with plan_exit. Nothing else is changed in plan mode. A plan "
-            "you write and then carry out yourself needs no plan mode: write it with plan_update."
+            "Enter plan mode when the person asks to plan something, or before work that is "
+            "costly or hard to undo (jobs, spend, installs, deletions, a wide change), runs "
+            "through several dependent stages whose details must be worked out first, has "
+            "several sound approaches, or depends on what the person wants where their answer "
+            "changes the work. Work already authorized, with one obvious way to do it, needs "
+            "no plan, and its single missing detail is a question for ask_user. When there "
+            "is a plan to make, enter first: the plan's questions are asked in plan mode. "
+            "In plan mode the project and outside systems stay unchanged while you find out "
+            "what the plan needs (reading, the web, scratch run_code, child agents, ask_user) "
+            "and write it with plan_update; plan_exit hands it back for approval. A list of "
+            "steps you carry out yourself is not a plan: keep it with write_todos."
         ),
         args={"reason": {"type": "string", "description": "Why planning first helps here."}},
     )
@@ -356,28 +455,53 @@ def build_plan_update_tool() -> Any:
         old: str | None = None,
         new: str | None = None,
         status: str | None = None,
+        evidence: list[Any] | None = None,
+        waiting_on: list[str] | None = None,
+        reason: str | None = None,
     ) -> str:
-        """Write the whole plan, replace one exact passage, or mark it done or abandoned."""
+        """Write the whole plan, replace one exact passage, give checklist evidence, or close it."""
         app, session_id = _active("plan_update")
-        result = update_plan(app, session_id, content=content, old=old, new=new, status=status)
-        if result["change"] != "status":  # the agent holds this text as this call
+        result = update_plan(
+            app,
+            session_id,
+            content=content,
+            old=old,
+            new=new,
+            status=status,
+            evidence=evidence,
+            waiting_on=waiting_on,
+            reason=reason,
+        )
+        if result["change"] in {"whole", "passage"}:  # the agent holds this text as this call
             text = Path(result["plan_file"]).read_text(encoding="utf-8")
             app.state.sessions.update(session_id, metadata_patch={WRITTEN_KEY: _digest(text)})
         declare_structured_content(result)
-        what = {"whole": "Plan written", "passage": "Plan passage replaced"}.get(
-            result["change"], "Plan status set"
-        )
+        what = {
+            "whole": "Plan written",
+            "passage": "Plan passage replaced",
+            "evidence": "Checklist evidence recorded",
+            "wait": "Plan wait set",
+        }.get(result["change"], "Plan status set")
         reply = f"{what} ({result['status']}, {result['plan_file']})."
-        if result["status"] == "done" and not result["marked_threads"]:
+        rows = result.get("checklist") or []
+        if rows:
+            answered = sum(1 for row in rows if row["evidence"])
             reply += (
-                " No thread in the plan carries a state marker such as [open] or [closed],"
-                " so CLIO cannot tell whether any is still open."
+                f" Acceptance checklist: {len(rows)} item{'s' if len(rows) != 1 else ''}, "
+                f"{answered} with evidence"
             )
-        elif result["unfinished_threads"]:
-            count = result["unfinished_threads"]
+            reply += "." if result["status"] == "done" else "; done takes evidence for each."
+        if result["status"] == "done" and (left := _unfinished_todos(app, session_id)):
+            reply += f" The todos still list {left} item{'s' if left != 1 else ''} not completed."
+        waits = result.get("waiting_on")
+        if waits:
+            named = "; ".join(f"{w['label'] or w['kind']} ({w['handle']})" for w in waits)
             reply += (
-                f" The plan still marks {count} thread{'s' if count != 1 else ''} open or active."
+                f" Waiting on: {named}. Its outcome wakes this conversation; until it ends, "
+                "the turn can end without a plan reminder."
             )
+        elif waits is not None:
+            reply += " The plan waits on nothing."
         return reply
 
     return native_tool(
@@ -388,15 +512,52 @@ def build_plan_update_tool() -> Any:
         domain="planning",
         title="Update plan",
         desc=(
-            "Write the session plan and keep it current, in plan mode or not (outside plan mode "
-            "the work goes on): content writes the whole plan; old and new replace one exact "
-            "passage; status done or abandoned closes it. "
-            "Update it when a finding changes your understanding or direction, not every step."
+            "Write the plan document and keep it current as it grows: content writes the "
+            "whole plan; old and new replace one exact passage. Not for step lists or "
+            "progress: keep those with write_todos. The plan's acceptance checklist is the "
+            "section headed 'Acceptance checklist' (a heading or a bold line); its items are "
+            "that section's top-level list items or table rows, numbered from 1. A plan being "
+            "carried out ends in one of two ways. Status done needs evidence for every item: "
+            'give evidence=[{"item": <number>, "evidence": "what showed it"}], with done or '
+            "before it as you check each item. Status abandoned is for when the work changed "
+            "course from the plan (findings changed the question, or the person told you to "
+            "stop or set a different goal; a no to one request is not that): give reason, what was reached and why the plan no longer holds. It is not "
+            "a way out of unfinished items. While the plan is open, a turn that ends is "
+            "reminded of it, unless it ends on a question to the person or waits on running "
+            "work: waiting_on links the plan to async tasks you started that are still "
+            "running (a background command, a child agent, a relay operation, a flow), by "
+            "their task handles; each one's outcome wakes this conversation. [] ends the wait."
         ),
         args={
             "content": {"type": "string", "description": "The whole plan, as Markdown."},
             "old": {"type": "string", "description": "A passage that appears once in the plan."},
             "new": {"type": "string", "description": "What replaces old."},
             "status": {"type": "string", "enum": ["done", "abandoned"]},
+            "reason": {
+                "type": "string",
+                "description": "With status abandoned: what was reached, and how the work "
+                "changed course from the plan.",
+            },
+            "waiting_on": {
+                "type": "array",
+                "description": "Handles of running async tasks the open plan waits on.",
+                "items": {"type": "string"},
+            },
+            "evidence": {
+                "type": "array",
+                "description": "What showed each acceptance checklist item is met.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "item": {"type": "integer", "description": "The item's number, from 1."},
+                        "evidence": {
+                            "type": "string",
+                            "description": "The result that showed it: a test, a measurement, "
+                            "an inspected output, a job's final state.",
+                        },
+                    },
+                    "required": ["item", "evidence"],
+                },
+            },
         },
     )

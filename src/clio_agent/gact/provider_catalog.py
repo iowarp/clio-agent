@@ -143,6 +143,21 @@ def _codex_to_level() -> dict[str, str]:
 ON_OFF_LEVEL = "high"
 
 
+def offered_reasoning_levels(spec: Any) -> list[str]:
+    """The strengths above "off" a person can choose for a model's ``ThinkingSpec``.
+
+    A toggle has no strengths: one level stands for "on" (every level above off
+    sends the same switch, F017). Budgets without per-model levels keep CLIO's
+    generic ladder. ``none``/``always_on`` offer no level.
+    """
+
+    if spec is None or spec.mechanism in ("none", "always_on"):
+        return []
+    if spec.mechanism == "on_off":
+        return [ON_OFF_LEVEL]
+    return [x for x in spec.levels if x != "off"] or ["low", "medium", "high"]
+
+
 def _reasoning_wire_block(
     effective_thinking: Any, profile: DiscoveredModel, *, dialect: str = ""
 ) -> dict[str, Any]:
@@ -172,14 +187,9 @@ def _reasoning_wire_block(
     if spec.mechanism in ("none", "always_on"):
         levels: list[str] = []
     else:
-        # "off" only where the request builder sends it (dialect_wire.off_sendable).
-        # A toggle has no strengths: one level stands for "on" (every level above
-        # off sends the same switch, F017), so no ladder is shown (DIRECTIVES 15,
-        # F039). Budgets without per-model levels keep CLIO's generic ladder.
-        if spec.mechanism == "on_off":
-            ladder = [ON_OFF_LEVEL]
-        else:
-            ladder = [x for x in spec.levels if x != "off"] or ["low", "medium", "high"]
+        # "off" only where the request builder sends it (dialect_wire.off_sendable);
+        # a toggle shows no ladder (DIRECTIVES 15, F039).
+        ladder = offered_reasoning_levels(spec)
         levels = [*(["off"] if dialect_wire.off_sendable(dialect, spec) else []), *ladder]
 
     default = ""

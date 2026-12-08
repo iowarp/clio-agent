@@ -58,17 +58,57 @@ def _default_allowed_roots() -> tuple[Path, ...]:
     sees the current cwd at the moment it's constructed. The temp root is
     the platform temp dir (a literal ``/tmp`` resolved to ``<drive>:\\tmp``
     on Windows — issue #765), unless ``paths.allow_system_temp`` is off (TD56).
+
+    A tool running for a session works in that session's workspace, which
+    :func:`_with_active_workspace` adds. The process's own cwd is only where the
+    server happened to start (a checkout, an install folder), not a place the
+    session was given, so it stands in for a workspace only when none is bound.
     """
     from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
 
+    if _active_workspace_root() is not None:
+        return tuple(system_temp_roots())
     return (Path.cwd(), *system_temp_roots())
+
+
+def workspace_allowed_roots(workspace_root: str) -> tuple[Path, ...]:
+    """The roots a tool working in ``workspace_root`` has, read from that workspace alone.
+
+    The same roots :meth:`FileAccessPolicy.from_env` gives while that workspace is bound
+    (the workspace, its state and cache folders, its recorded folders, then the configured
+    roots or the temp folders), but from no ambient context: neither the process cwd nor
+    whichever session happens to be bound. One workspace always yields one territory.
+    """
+    from clio_agent import conf, paths  # noqa: PLC0415 - avoid import cycle at module load
+    from clio_agent.runtime.session_scratch import system_temp_roots  # noqa: PLC0415
+
+    workspace = _resolve_root(Path(workspace_root).expanduser())
+    configured: tuple[Path, ...] = conf.resolve(
+        "tools.file_policy.allowed_roots",
+        env="CLIO_ALLOWED_ROOTS",
+        default=(),
+        cast=_parse_roots,
+    )
+    roots: list[Path] = [
+        workspace,
+        paths.workspace_state_dir(workspace).resolve(),
+        paths.workspace_cache_dir(workspace).resolve(),
+    ]
+    for root in (
+        *_granted_roots_for(workspace),
+        *(_resolve_root(root) for root in configured or system_temp_roots()),
+    ):
+        if root not in roots:
+            roots.append(root)
+    return tuple(roots)
 
 
 def _active_workspace_root() -> Path | None:
     """The active session's workspace root, when a tool is executing within one.
 
     A session must ALWAYS be able to read/write/shell inside its OWN workspace,
-    even when ``CLIO_ALLOWED_ROOTS`` (default: process cwd + temp dir) does not
+    even when ``CLIO_ALLOWED_ROOTS`` (default: temp dir, plus the process cwd when
+    no workspace is bound) does not
     name it — otherwise the agent is locked out of the very workspace it was
     launched to work in and is forced to route shell through ``/tmp`` with
     absolute paths. Bound by ``tools.execution.tool_workspace_context`` during
@@ -363,8 +403,27 @@ class FileAccessPolicy:
                 next_action="Provide an existing file inside an allowed root.",
             ) from exc
 
-        if not self.allows_source_read(resolved):
-            self._ensure_allowed(resolved, field=field)
+        # The person's read rules (runtime.read_rules) decide, as the OS fence does for a
+        # shell command, so a tool and a command get one answer. Blocked paths were
+        # refused above; a path no rule allows asks for its folder.
+        from clio_agent.runtime import read_rules  # noqa: PLC0415 - avoid import cycle
+
+        decision = read_rules.read_decision(resolved, (*self.allowed_roots, *self.write_roots))
+        if decision.action == read_rules.ACTION_ASK and not self.allows_source_read(resolved):
+            raise self._error(
+                code="outside_allowed_roots",
+                message=(
+                    f"Path is outside the folders this conversation may read: {resolved}. "
+                    "Reading anywhere is turned off in the read rules."
+                ),
+                field=field,
+                path=str(resolved),
+                next_action="Ask the person for read access to the folder.",
+                details={
+                    "allowed_roots": [str(root) for root in self.allowed_roots],
+                    "access": "read",
+                },
+            )
         return resolved
 
     def allows_source_read(self, path: Path) -> bool:
@@ -451,10 +510,24 @@ class FileAccessPolicy:
         )
 
     def _check_connected_storage(self, path: Path, *, field: str, write: bool = False) -> None:
+        from clio_agent.runtime.read_rules import ReadBlockedError  # noqa: PLC0415
         from clio_agent.runtime.storage_access import check_storage_access  # noqa: PLC0415
 
         try:
             check_storage_access(path, write=write)
+        except ReadBlockedError as exc:
+            raise self._error(
+                code=exc.reason,
+                message=str(exc),
+                field=field,
+                path=str(path),
+                next_action=(
+                    "This path is blocked by the person's read rules (stored sign-in "
+                    "tokens and API keys by default); no folder grant opens it. Work "
+                    "without it, or ask the person for what you need."
+                ),
+                details={"rule": exc.rule.pattern, "rule_reason": exc.rule.reason},
+            ) from exc
         except PermissionError as exc:
             raise self._error(
                 code="connected_storage_access",
@@ -587,6 +660,18 @@ def validate_non_empty_string(value: str, *, field: str) -> None:
     )
 
 
+def relative_base() -> Path | None:
+    """The folder CLIO's own file tools resolve a relative path against, if one is bound.
+
+    An isolated node's relative paths land in its own folder; otherwise in the active
+    session's workspace root.
+    """
+
+    from clio_agent.tools.write_scope import active_tool_write_root  # noqa: PLC0415
+
+    return active_tool_write_root() or _active_workspace_root()
+
+
 def _coerce_path(raw: str, *, field: str) -> Path:
     if not isinstance(raw, str) or not raw.strip():
         raise FilePolicyError(
@@ -603,10 +688,7 @@ def _coerce_path(raw: str, *, field: str) -> Path:
         # process's own cwd. The managed backend process outlives its boot-time
         # cwd and can serve multiple workspaces, so Path.cwd() is only a
         # last-resort fallback for the app-less CLI grounding path.
-        from clio_agent.tools.write_scope import active_tool_write_root  # noqa: PLC0415
-
-        # An isolated node's relative paths land in its own folder.
-        workspace_root = active_tool_write_root() or _active_workspace_root()
+        workspace_root = relative_base()
         if workspace_root is not None:
             base = workspace_root
         else:
@@ -647,17 +729,18 @@ def _resolve_root(root: Path) -> Path:
         return root.absolute()
 
 
+def _parse_roots(value: Any) -> tuple[Path, ...]:
+    """Parse YAML/env allowed-root declarations (possibly none)."""
+    if isinstance(value, (list, tuple)):
+        return tuple(Path(str(item)).expanduser() for item in value if str(item).strip())
+    raw = str(value).strip()
+    sep = os.pathsep if os.pathsep in raw else ","
+    return tuple(Path(item.strip()).expanduser() for item in raw.split(sep) if item.strip())
+
+
 def _coerce_roots(value: Any) -> tuple[Path, ...]:
     """Coerce YAML/env allowed-root declarations to non-empty paths."""
-    if isinstance(value, (list, tuple)):
-        roots = [Path(str(item)).expanduser() for item in value if str(item).strip()]
-    else:
-        raw = str(value).strip()
-        sep = os.pathsep if os.pathsep in raw else ","
-        roots = [Path(item.strip()).expanduser() for item in raw.split(sep) if item.strip()]
-    if not roots:
-        return _default_allowed_roots()
-    return tuple(roots)
+    return _parse_roots(value) or _default_allowed_roots()
 
 
 def _coerce_size_bytes(field: str) -> Callable[[Any], int]:

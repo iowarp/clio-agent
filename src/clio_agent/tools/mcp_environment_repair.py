@@ -13,7 +13,7 @@ prepared or started, :func:`repair_invalid_environments` moves every invalid env
 that no live launcher holds aside and removes it (``mcp_environment_repaired``), so the
 build that follows starts from nothing. Every move happens under the environment's
 cross-process lock (:func:`environment_lock`), the same lock the atomic build in
-:data:`clio_agent.tools.mcp_prepare._KIT_BUILD_SHIM` takes to rename a finished build into
+:data:`clio_agent.tools.mcp_kit_build_shim._KIT_BUILD_SHIM` takes to rename a finished build into
 place, so a repair never removes an environment another process has just completed.
 A removal is a rename first, so an interrupted removal leaves a hidden leftover (cleared
 on a later sweep), never a half-deleted environment under the live name.

@@ -8,7 +8,8 @@ not have, and every connector whose plugin it does not have, on or off, each as
 ``name (id): one-line summary``, capped (``plugins.offer_listed``) with the total, and
 with the person's choice over that list (:mod:`clio_agent.gact.offer_list`). It
 offers one with the native tool ``offer_plugin(plugin, reason)``. The model decides
-whether a request needs one; CLIO never adds a plugin by itself.
+whether a request needs one; CLIO adds a plugin by itself only to a new conversation,
+when the person has set it up (:mod:`clio_agent.gact.plugin_join`).
 
 * A **connector** (or a plugin that follows one) is the connector offer of
   :mod:`clio_agent.gact.connector_offer`: its card also turns the connector on and asks
@@ -18,8 +19,10 @@ whether a request needs one; CLIO never adds a plugin by itself.
   Add puts it in this conversation's delta (the plugin-change ``note`` mode, as the
   plugin picker does); its MCP servers join the running turn's fleet with the spec the
   conversation's server set declares, and its skills load with ``load_skill`` from the
-  agent's next step (:mod:`clio_agent.gact.agents.skill_join`). Its Python tools arrive
-  with the next message (typed ``plugin_tools_next_message``). Not now is the typed
+  agent's next step (:mod:`clio_agent.gact.agents.skill_join`). Its own tools join the
+  running turn as the card's ``apply`` choice says (now, compact or note;
+  :mod:`clio_agent.gact.agents.turn_rebuild`); only when that join cannot run do they
+  arrive with the next message (typed ``plugin_tools_next_message``). Not now is the typed
   refusal ``plugin_offer_declined``; a conversation that cannot take the plugin answers
   the card with its typed resolution reason.
 """
@@ -28,10 +31,12 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
 from clio_agent import conf
+from clio_agent.errors import ClioError
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.runtime import trace
 
@@ -163,7 +168,14 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
     as the session facts list them."""
 
     from clio_agent.connectors import state  # noqa: PLC0415
+    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
 
+    store = plugin_service(app).store
+    # A connector stands for the plugins that follow it, so a search finds it by their words.
+    followers: dict[str, list[Any]] = {}
+    for record in store.records():
+        if record.follows and record.valid:
+            followers.setdefault(record.follows, []).append(record)
     rows: list[dict[str, Any]] = [
         {
             "kind": "connector",
@@ -174,14 +186,17 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
             "kit": bool(found.kit),
             # Discover's group: what offer_plugin searches by category (OL-D11).
             "category": found.group or "",
+            # Searched, never shown: the whole descriptions and the followers' keywords.
+            "about": " ".join(
+                [found.description, *(r.description for r in followers.get(found.id, ()))]
+            ),
+            "keywords": [k for r in followers.get(found.id, ()) for k in r.keywords],
         }
         for found in found_connectors
     ]
     # Grouped by marketplace, the most recently added first: a marketplace the person
     # just added is not hidden behind the cap by an older, larger one (CF-D4).
-    from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
-
-    added = plugin_service(app).store.marketplaces()
+    added = store.marketplaces()
     order = {
         name: rank
         for rank, name in enumerate(
@@ -190,6 +205,8 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
             )
         )
     }
+    from clio_agent.plugins.recorded_instructions import plugin_instructions  # noqa: PLC0415
+
     plugins = [
         {
             "kind": "plugin",
@@ -198,8 +215,11 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
             "name": record.id,
             "marketplace": record.marketplace,
             "summary": summary(record.description),
+            "about": record.description,
             "category": record.category,
             "keywords": list(record.keywords),
+            # What its servers last said they reach: a search finds the plugin by it.
+            "instructions": plugin_instructions(record.id),
         }
         for record in library(app)
         if record.id not in here
@@ -276,13 +296,17 @@ def offerable_facts(
 
 
 def offerable_matching(app: Any, session_id: str, query: str) -> list[dict[str, Any]]:
-    """The plugins and connectors this conversation could add whose id or name a tool
-    search names: a search only reaches this conversation's own tools, so a miss on
-    "paraview" would otherwise read as "there is no ParaView"."""
+    """The plugins and connectors this conversation could add that a tool search names:
+    by id or name, or as ``offer_plugin``'s search finds them (description, keywords, the
+    plugins a connector stands for, its servers' instructions), at most
+    :func:`offer_listed`. A search only reaches this conversation's own tools, so a miss on
+    "prepare spack" or "field notebook" (or on a site a plugin's server says it reaches)
+    would otherwise read as "there is none"."""
 
     if not session_id or getattr(getattr(app, "state", None), "sessions", None) is None:
         return []
     from clio_agent.connectors.state import ConnectorStateError  # noqa: PLC0415
+    from clio_agent.gact.offer_search import matching, words_of  # noqa: PLC0415
     from clio_agent.plugins.store import StoreError  # noqa: PLC0415
 
     try:
@@ -291,7 +315,11 @@ def offerable_matching(app: Any, session_id: str, query: str) -> list[dict[str, 
         trace.event("TOOLS", "plugin_offer_search_unavailable (%s)", type(exc).__name__)
         return []
     asked = query.casefold()
-    return [row for row in rows if row["id"].casefold() in asked or row["name"].casefold() in asked]
+    named = [
+        row for row in rows if row["id"].casefold() in asked or row["name"].casefold() in asked
+    ]
+    found = named + [row for row in matching(rows, words_of(query)) if row not in named]
+    return found[: offer_listed()]
 
 
 def search_note(rows: list[dict[str, Any]]) -> str:
@@ -337,6 +365,11 @@ def _match(app: Any, wanted: str) -> tuple[str, Any]:
                 return "connector", entries[record.follows]
             if record in library(app):
                 return "plugin", record
+            from clio_agent.gact.authored_trust import clio_session  # noqa: PLC0415
+
+            if record.valid and clio_session(plugin_service(app).store, record):
+                # Written by Clio and not trusted yet: offered with its review (B7).
+                return "authored", record
     return "", None
 
 
@@ -400,9 +433,21 @@ async def answer(app: Any, row: dict[str, Any], action: str) -> None:
     )
 
 
-def _joined(app: Any, session_id: str, record: Any, *, already: bool) -> dict[str, Any]:
-    """What the plugin brings to the running turn, and the message that says so."""
+def _joined(
+    app: Any, session_id: str, record: Any, *, already: bool, turn: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """What the plugin brings to the running turn, and the message that says so.
 
+    ``turn`` is the running turn's join (:func:`.agents.turn_rebuild.join_running_turn`):
+    when it ran, the plugin's own tools are in this turn, not the next message.
+    """
+
+    from clio_agent.gact.agents.deferred_tools import (  # noqa: PLC0415
+        FOUND_WITH_SEARCH,
+        placement_sentence,
+        running_placement,
+        with_joined_entry,
+    )
     from clio_agent.gact.agents.resolution import session_resolution  # noqa: PLC0415
     from clio_agent.gact.connector_offer import join_running_turn  # noqa: PLC0415
 
@@ -412,10 +457,13 @@ def _joined(app: Any, session_id: str, record: Any, *, already: bool) -> dict[st
         if row.get("plugin") == record.id
     )
     tools: list[str] = []
+    found: set[str] = set()  # behind search_tools (deferred_tools.place_server)
     reasons: list[str] = []
     for namespace in servers:
         joined, reason = join_running_turn(app, namespace, plugin_server=True)
         tools += joined
+        if running_placement(namespace) == FOUND_WITH_SEARCH:
+            found.update(joined)
         if reason:
             reasons.append(reason)
     skills = [{"id": skill.id, "description": skill.description} for skill in record.skills]
@@ -431,11 +479,13 @@ def _joined(app: Any, session_id: str, record: Any, *, already: bool) -> dict[st
             f"its skills load with load_skill from your next step: "
             f"{', '.join(skill['id'] for skill in skills)}"
         )
-    if tools:
-        parts.append(f"its {len(tools)} tools are in your tool list from your next step")
+    joined_turn = bool(turn and (turn.get("joined") or turn.get("pending")))
+    new = [name for name in tools if name not in set((turn or {}).get("joined") or ())]
+    if new:  # the server tools the turn's own join did not bring, and where they are
+        parts.append(placement_sentence(new, found))
     if reasons:
         parts.append(f"its servers could not join this turn ({', '.join(reasons)})")
-    if later:
+    if later and not joined_turn:
         parts.append(f"its tools {', '.join(later)} arrive with the next message")
     result: dict[str, Any] = {
         "plugin": record.id,
@@ -449,20 +499,177 @@ def _joined(app: Any, session_id: str, record: Any, *, already: bool) -> dict[st
     }
     if reasons:
         result["join_reason"] = reasons[0]
-    if later:
+    if later and not joined_turn:
         result["tools_next_message"] = later
         result.setdefault("join_reason", TOOLS_NEXT_MESSAGE)
+    if turn:
+        from clio_agent.gact.agents.turn_rebuild import joined_message  # noqa: PLC0415
+
+        result["apply"] = turn.get("apply")
+        result["tools"] = sorted({*result["tools"], *(turn.get("joined") or ())})
+        if said := joined_message(turn):
+            result["message"] += " " + said
+        found.update(turn.get("deferred") or ())
+    # The server tools the turn's own join did not bring: their deferred servers
+    # (the turn's own are in joined_message).
+    result["message"] = with_joined_entry(result["message"], [n for n in new if n in found])
+    if found:
+        result["tools_found_with_search"] = sorted(found)
     return result
 
 
-async def _offer_plugin(app: Any, session_id: str, record: Any, reason: str) -> dict[str, Any]:
+def _here_matching(app: Any, session_id: str, search: str) -> list[dict[str, Any]]:
+    """The plugins already in this conversation that ``search`` finds as it finds the
+    person's others (:func:`offer_search.found_by`): by id, description, declared
+    keywords, server name or the instructions its servers last sent. A search for what
+    is already here must not read as "there is none" (the agent would then work around
+    it)."""
+
+    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        SessionAgentUnavailable,
+        session_resolution,
+    )
+    from clio_agent.gact.offer_search import found_by, words_of  # noqa: PLC0415
+    from clio_agent.plugins.recorded_instructions import plugin_instructions  # noqa: PLC0415
+
+    words = words_of(search)
+    if not words:
+        return []
+    try:
+        resolution = session_resolution(app, session_id)
+    except (SessionAgentUnavailable, RuntimeError):
+        return []
+    try:
+        keywords = {record.id: list(record.keywords) for record in library(app)}
+    except (ClioError, OSError, RuntimeError, ValueError):  # a hint here, never a failure
+        keywords = {}
+    out: list[dict[str, Any]] = []
+    for plugin in resolution.plugins:
+        pid = str(plugin.get("id") or "")
+        if not pid or (plugin.get("provenance") or {}).get("source") == "core":
+            continue  # always here, and named in the prompt already
+        servers = sorted(
+            name for name, row in resolution.mcp_servers.items() if row.get("plugin") == pid
+        )
+        row = {
+            "id": pid,
+            "about": " ".join([str(plugin.get("description") or ""), *servers]),
+            "keywords": keywords.get(pid) or list(plugin.get("keywords") or ()),
+            "instructions": plugin_instructions(pid),
+        }
+        if found_by(row, words):
+            out.append(
+                {"id": pid, "servers": servers, **_relevant_skills(app, session_id, pid, words)}
+            )
+    return out
+
+
+def _relevant_skills(app: Any, session_id: str, plugin: str, words: list[str]) -> dict[str, Any]:
+    """A matching plugin's skills, and the one the search points to (``skill``): the one
+    whose id, title or description holds the search, else the plugin's only skill. A
+    plugin found by what it does hands over its how-to, not only its name."""
+
+    from clio_agent.gact.offer_search import found_by  # noqa: PLC0415
+    from clio_agent.gact.skill_commands import plugin_skills  # noqa: PLC0415
+
+    try:
+        refs = plugin_skills(app, session_id, plugin)
+    except (ClioError, OSError, RuntimeError, ValueError):  # a hint here, never a failure
+        return {"skills": []}
+    named = [
+        ref
+        for ref in refs
+        if found_by({"id": ref.id, "name": ref.title, "summary": ref.description}, words)
+    ]
+    chosen = named[0] if named else (refs[0] if len(refs) == 1 else None)
+    out: dict[str, Any] = {
+        "skills": [{"id": ref.id, "description": summary(ref.description)} for ref in refs]
+    }
+    if chosen is not None:
+        out["skill"] = chosen.id
+    return out
+
+
+def _load_here_skill(app: Any, session_id: str, here: list[dict[str, Any]]) -> dict[str, Any]:
+    """Load the skill the first matching plugin here points to, as ``load_skill`` would
+    (``{}`` when none, or when it does not load)."""
+
+    from clio_agent.gact.skill_commands import load_skill_for_agent  # noqa: PLC0415
+
+    for row in here:
+        if skill_id := row.get("skill"):
+            try:
+                content = load_skill_for_agent(app, session_id, str(skill_id))
+            except (ClioError, LookupError, OSError, RuntimeError, ValueError) as exc:
+                # The note still names it to load.
+                trace.event("TOOLS", "plugin_offer_skill_load_failed skill=%s (%s)", skill_id, exc)
+                return {}
+            return {"plugin": row["id"], "id": str(skill_id), "content": content}
+    return {}
+
+
+def _here_note(here: list[dict[str, Any]], loaded_skill: Mapping[str, Any] | None = None) -> str:
+    """What the agent can use of the matching plugins already here, and any that failed."""
+
+    from clio_agent.tools import mount_failures  # noqa: PLC0415
+    from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
+
+    def named(row: dict[str, Any]) -> str:
+        skills = ", ".join(skill["id"] for skill in row.get("skills") or ())
+        return f"{row['id']} (skills: {skills})" if skills else str(row["id"])
+
+    ids = "; ".join(named(row) for row in here)
+    servers = [server for row in here for server in row["servers"]]
+    failed = mount_failures.note(get_active_tool_workspace_root(), servers)
+    loaded = (
+        f" Its skill {loaded_skill['id']} is loaded below (skill_loaded): follow it."
+        if loaded_skill
+        else ""
+    )
+    return (
+        f"Already in this conversation, so not offered: {ids}. Its skills load with "
+        "load_skill and its tools are in your tool list or found with search_tools."
+        + loaded
+        + (f" {failed}" if failed else "")
+    )
+
+
+def here_matching(app: Any, session_id: str, query: str) -> tuple[list[str], str]:
+    """The plugins already in this conversation a search finds, with the note naming their
+    skills (``([], "")`` when none): a tool search that misses still points to them."""
+
+    if not session_id or getattr(getattr(app, "state", None), "sessions", None) is None:
+        return [], ""
+    here = _here_matching(app, session_id, query)
+    return [row["id"] for row in here], (_here_note(here) if here else "")
+
+
+#: What a search that finds nothing at all says: a plugin is found by what it says it
+#: does, so a name only the person uses (a machine, a site, a project) may belong to one
+#: that does not name it yet.
+MISS_HINT = (
+    "A plugin is found by what it says it does: a name only the person uses (a machine, "
+    "a site, a project) may be reached by one that does not name it yet, so search for "
+    "the kind of thing it is or what it does too."
+)
+
+
+async def _offer_plugin(
+    app: Any, session_id: str, record: Any, reason: str, *, required: bool = True
+) -> dict[str, Any]:
+    from clio_agent.gact import offer_detached  # noqa: PLC0415
     from clio_agent.gact.connector_setup import wait_for_card  # noqa: PLC0415
 
     here = await asyncio.to_thread(_here, app, session_id)
     if here is not None and record.id in here:
         return await asyncio.to_thread(_joined, app, session_id, record, already=True)
+    pending = await asyncio.to_thread(offer_detached.pending_offer, app, session_id, record.id)
+    if pending is not None and pending.get("detached"):
+        return offer_detached.shown_result(pending, outcome=offer_detached.OFFER_PENDING)
     row = await asyncio.to_thread(_card_row, app, session_id, record, reason)
     trace.event("TOOLS", "plugin_offered plugin=%s session=%s", _ref(record), session_id)
+    if not required:
+        return await asyncio.to_thread(offer_detached.show, app, row)
     named = {
         "plugin": record.id,
         "plugin_name": record.id,
@@ -482,11 +689,50 @@ async def _offer_plugin(app: Any, session_id: str, record: Any, reason: str) -> 
             **named,
             "message": f"The person chose not to add the plugin {record.id} now. Nothing changed.",
         }
-    result = await asyncio.to_thread(_joined, app, session_id, record, already=False)
+    from clio_agent.gact.agents.turn_rebuild import (  # noqa: PLC0415
+        DEFAULT_APPLY,
+        join_running_turn,
+    )
+
+    turn = await asyncio.to_thread(
+        join_running_turn, app, session_id, str(row.get("apply") or DEFAULT_APPLY)
+    )
+    result = await asyncio.to_thread(_joined, app, session_id, record, already=False, turn=turn)
     return {**result, "reason": reason}
 
 
+async def _offer_authored(app: Any, session_id: str, record: Any, reason: str) -> dict[str, Any]:
+    """A plugin Clio wrote, not trusted yet: one question with its review, then it joins."""
+
+    from clio_agent.gact.authored_trust import permit_plugin  # noqa: PLC0415
+    from clio_agent.gact.connector_follow import ConnectorAddError, add_plugins  # noqa: PLC0415
+
+    permit = await permit_plugin(
+        app,
+        session_id,
+        record,
+        tool=TOOL_NAME,
+        call={"reason": reason},
+        where="this conversation",
+    )
+    if not permit.get("trusted"):
+        return {**permit, "refusal": permit.get("reason"), "plugin": record.id}
+    try:
+        await asyncio.to_thread(add_plugins, app, session_id, [_ref(record)])
+    except ConnectorAddError as exc:
+        return {"error": exc.reason, "plugin": record.id, "message": str(exc)}
+    result = await asyncio.to_thread(_joined, app, session_id, record, already=False)
+    return {**result, "reason": reason, "trusted_now": bool(permit.get("asked"))}
+
+
 # -------------------------------------------------------------------- the tool
+
+
+def _summon_outcome(target: str, result: Mapping[str, Any]) -> dict[str, Any]:
+    """An @-named plugin's outcome for the turn's answer: added, or why not."""
+
+    reason = result.get("error") or result.get("refusal")
+    return {"error": str(reason)} if reason else {"handle": target}
 
 
 async def offer_plugin(
@@ -495,8 +741,11 @@ async def offer_plugin(
     search: str = "",
     category: str = "",
     needs: list[str] | None = None,
+    required: bool = False,
 ) -> dict[str, Any]:
-    """Offer to add a plugin or connector to this conversation; wait for Add or Not now.
+    """Offer to add a plugin or connector to this conversation. With ``required`` the
+    turn waits for Add or Not now; without it the card stays on screen and the turn goes
+    on (:mod:`clio_agent.gact.offer_detached`).
     With ``search`` or ``category`` instead, find what could be added (OL-D11). With
     ``needs`` and a connector already here, ask the person for those optional needs.
 
@@ -520,10 +769,23 @@ async def offer_plugin(
             from clio_agent.gact.connector_needs_offer import offer_needs  # noqa: PLC0415
 
             return await offer_needs(found, reason, needs)
-        if kind == "connector":
-            return await connector_offer.offer_connector(connector=found.id, reason=reason)
-        if kind == "plugin":
-            return await _offer_plugin(app, session_id, found, reason)
+        if kind in {"connector", "plugin"}:
+            from clio_agent.gact import summon  # noqa: PLC0415
+
+            # A plugin the person @-named: this call is what the summons asked for.
+            claimed = summon.claim(summon.PLUGIN, plugin.strip()) or summon.claim(
+                summon.PLUGIN, found.id
+            )
+            if kind == "connector":
+                result = await connector_offer.offer_connector(
+                    connector=found.id, reason=reason, required=required
+                )
+            else:
+                result = await _offer_plugin(app, session_id, found, reason, required=required)
+            summon.started(claimed, _summon_outcome(found.id, result))
+            return result
+        if kind == "authored":
+            return await _offer_authored(app, session_id, found, reason)
     from clio_agent.gact import offer_search  # noqa: PLC0415
     from clio_agent.gact.offer_list import listed, overlay_or_default  # noqa: PLC0415
 
@@ -540,9 +802,18 @@ async def offer_plugin(
             ),
         }
     if search.strip() or category.strip():
-        return offer_search.search_result(
+        found = offer_search.search_result(
             rows, shown, set(chosen.exclude), offer_listed(), search=search, category=category
         )
+        if here := await asyncio.to_thread(_here_matching, app, session_id, search):
+            found["in_this_conversation"] = [row["id"] for row in here]
+            loaded = await asyncio.to_thread(_load_here_skill, app, session_id, here)
+            if loaded:
+                found["skill_loaded"] = loaded
+            found["message"] += f" {_here_note(here, loaded)}"
+        elif search.strip() and not found.get("count"):
+            found["message"] += f" {MISS_HINT}"
+        return found
     from clio_agent.gact.connector_needs_offer import optional_needs  # noqa: PLC0415
 
     return {
@@ -569,9 +840,13 @@ def build_offer_plugin_tool() -> Any:
             "Add or Not now; you never add it yourself. The card is how you ask: the person "
             "cannot add a plugin from your text, so a plugin you would suggest is offered "
             "with this call (alongside what you deliver), not as a sentence in your answer. "
-            "A connector's card also turns it on and asks for what it needs. On Add its "
-            "tools and skills are yours from your next step and you continue the request; "
-            "on Not now you get a refusal and nothing changed. The session facts list some "
+            "A connector's card also turns it on and asks for what it needs. With required "
+            "true (the request cannot go on without it) the turn waits for the answer: on "
+            "Add its tools and skills are yours from your next step and you continue; on "
+            "Not now you get a refusal and nothing changed. Otherwise the card stays on "
+            "screen and you go on with the work that does not need it, never doing its work "
+            "some other way while it waits; if the person adds it later you are "
+            "told, and offering it again brings its tools into the turn. The session facts list some "
             "of them and count the rest by category; search (words) or category reaches "
             "every one, the unlisted too, and asks the person nothing: each row says whether "
             "it is in your plugin list. The person chooses that list in "
@@ -604,6 +879,14 @@ def build_offer_plugin_tool() -> Any:
                     "Required. One sentence for the person, shown on the card: why this "
                     "request needs it and what it would do here. For a search, what you are "
                     "looking for."
+                ),
+            },
+            "required": {
+                "type": "boolean",
+                "description": (
+                    "True when the request cannot go on without this plugin, so the turn "
+                    "waits for the person's answer. False (the default) when you can go on "
+                    "without it, for example with another source: the card stays on screen."
                 ),
             },
             "needs": {

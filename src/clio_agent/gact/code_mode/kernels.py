@@ -3,7 +3,7 @@
 A kernel is started on a script's first call in its scope and kept for the next, so
 variables and imports persist. It runs the execution runtime's Python
 (``CLIO_EXECUTION_PYTHON``, published when the workspace's execution runtime is
-prepared) as ``python -I kernel_main.py <code.max_output_bytes>``, composed by
+prepared) as ``python -I kernel_main.py``, composed by
 :func:`sandbox.wrap_confined` with the shell's profile and write roots and the shell's
 environment scrub (no CLIO tokens or plugin secrets). Without a prepared runtime it runs the server's own Python
 and the trace says so (``code_kernel_server_python``).
@@ -28,7 +28,6 @@ import atexit
 import collections
 import concurrent.futures
 import json
-import os
 import queue
 import subprocess
 import sys
@@ -63,11 +62,13 @@ _SPAWNER = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_pref
 
 
 def _spawn(argv: list[str], **kwargs: Any) -> "subprocess.Popen[bytes]":
-    """``subprocess.Popen(argv, **kwargs)`` started from the long-lived spawner thread."""
-    started: "subprocess.Popen[bytes]" = _SPAWNER.submit(
-        lambda: subprocess.Popen(argv, **kwargs)  # noqa: S603 - the confined kernel argv
+    """``subprocess.Popen(argv, **kwargs)`` started from the long-lived spawner thread.
+
+    The kernel's pipes carry UTF-8 JSON lines its reader decodes: they are binary.
+    """
+    return _SPAWNER.submit(
+        lambda: subprocess.Popen[bytes](argv, text=False, **kwargs)  # noqa: S603 - kernel argv
     ).result()
-    return started
 
 
 def idle_minutes() -> float:
@@ -89,37 +90,23 @@ def start_timeout_s() -> float:
     return value
 
 
-def max_output_bytes() -> int:
-    """Bytes of one script's printed output the kernel returns (``code.max_output_bytes``).
-
-    Resolved here and passed to the kernel as its first argument: the kernel is
-    standard library only and does not read CLIO's configuration.
-
-    Raises:
-        ValueError: The configured size is below 1.
-    """
-    value = conf.resolve(
-        "code.max_output_bytes",
-        env="CLIO_CODE_MAX_OUTPUT_BYTES",
-        default=2_000_000,
-        cast=conf.as_int,
-    )
-    if value < 1:
-        raise ValueError(f"code.max_output_bytes must be at least 1, not {value}")
-    return value
-
-
-def _environment(workspace: Path, session_id: str) -> tuple[str, dict[str, str]]:
+def _environment(
+    workspace: Path, session_id: str, *, read_only: bool = False
+) -> tuple[str, dict[str, str]]:
     from clio_agent.paths import workspace_state_dir  # noqa: PLC0415
     from clio_agent.runtime.execution_environment import shell_environment  # noqa: PLC0415
 
     # The kernel belongs to one session: its TMPDIR is that session's scratch (TD56).
-    prepared = shell_environment(workspace, session_id=session_id)
+    # A plan-mode kernel's fence grants only scratch and temp: its uv cache stays there.
+    prepared = shell_environment(workspace, session_id=session_id, read_only=read_only)
     python = prepared.get("CLIO_EXECUTION_PYTHON") or ""
     if not python:
         python = sys.executable
         trace.event("CODE", "%s python=%s", KERNEL_SERVER_PYTHON, python)
-    env = {**os.environ, **prepared, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
+    from clio_agent.arc.clio_core_indexer import environ_for_model  # noqa: PLC0415
+
+    # CLIO's own clio-core client binding does not steer the model's programs.
+    env = {**environ_for_model(), **prepared, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"}
     for internal in ("CLIO_AUTH_TOKEN", "CLIO_GACT_BEARER_TOKEN"):
         env.pop(internal, None)
     # Host credentials (CLIO's own secrets, and cloud keys a source may use) stay host-side.
@@ -155,7 +142,36 @@ class Kernel:
         self.send_lock = threading.Lock()  # results come back from several call threads
         self.process: subprocess.Popen[bytes] | None = None
         self.tree: Any = None
+        self.spawn: Any = None
         self.python = ""
+        #: Start runs once, outside the registry lock; a script arriving meanwhile waits on
+        #: it rather than taking the starting kernel for a dead one and replacing it.
+        self._start_lock = threading.Lock()
+        self._start_state = "pending"  # "pending", "started" or the KernelError text
+        self._own_processes = 0
+
+    @property
+    def starting(self) -> bool:
+        """Registered, but its first start has not finished yet."""
+        return self._start_state == "pending"
+
+    def ensure_started(self) -> None:
+        """Start the kernel once; a concurrent caller waits for that start and shares its
+        outcome (a failed start raises for every caller, and the next script replaces it)."""
+        with self._start_lock:
+            if self._start_state == "started":
+                return
+            if self._start_state != "pending":
+                raise KernelError(self._start_state)
+            try:
+                self.start()
+            except KernelError as error:
+                self._start_state = str(error) or "the Python kernel did not start"
+                raise
+            except BaseException:
+                self._start_state = "the Python kernel did not start"
+                raise
+            self._start_state = "started"
 
     def start(self) -> None:
         from clio_agent.runtime import sandbox  # noqa: PLC0415
@@ -165,7 +181,7 @@ class Kernel:
             task_spawn_options,
         )
 
-        python, env = _environment(self.workspace, self.key[0])
+        python, env = _environment(self.workspace, self.key[0], read_only=self.read_only)
         self.python = python
         self.write_roots = (
             read_only_write_roots()
@@ -179,7 +195,7 @@ class Kernel:
             # -I ignores PYTHONUTF8, so UTF-8 mode is asked for on the command line:
             # otherwise a Windows kernel prints through cp1252 and a script fails on
             # the first non-ASCII character a tool returns.
-            ["-I", "-X", "utf8", str(_MAIN), str(max_output_bytes())],
+            ["-I", "-X", "utf8", str(_MAIN)],
             write_roots=self.write_roots,
             net_policy=sandbox.NET_ALLOW_RECORD,
             profile=sandbox.PROFILE_SHELL,
@@ -187,6 +203,7 @@ class Kernel:
             cwd=self.workspace,
         )
         self.confinement = confined.result
+        self.spawn = confined
         self.process = _spawn(  # the confined, resolved kernel argv
             [confined.command, *confined.args],
             cwd=str(self.workspace),
@@ -204,6 +221,15 @@ class Kernel:
             self.stop("start_failed")
             raise KernelError(f"the Python kernel did not start: {self.diagnostics()}")
         trace.event("CODE", "kernel started key=%s pid=%s", self.key, ready.get("pid"))
+        self._own_processes = self.tree.processes()  # the kernel (and its fence's launcher)
+
+    def leftover_processes(self) -> int | None:
+        """How many processes earlier scripts started are running now; ``None`` when the
+        tree cannot be counted."""
+        try:
+            return max(0, self.tree.processes() - self._own_processes)
+        except (OSError, AttributeError):
+            return None
 
     def _read(self) -> None:
         assert self.process is not None and self.process.stdout is not None
@@ -296,6 +322,8 @@ class Kernel:
         finally:
             if self.tree is not None:
                 self.tree.close()
+            if self.spawn is not None:
+                self.spawn.release()
         for stream in (process.stdin, process.stdout, process.stderr):
             if stream is not None:
                 stream.close()
@@ -303,6 +331,9 @@ class Kernel:
 
 
 _KERNELS: dict[tuple[str, str], Kernel] = {}
+#: Scopes whose kernel left with a script moved to a background task: the scope's next
+#: kernel says why it is new (``replaced_backgrounded``).
+_DETACHED: dict[tuple[str, str], str] = {}
 _LOCK = threading.Lock()
 _REAPER: threading.Thread | None = None
 
@@ -328,23 +359,34 @@ def kernel_for(session_id: str, scope: str, workspace: Path, *, read_only: bool 
         kernel = _KERNELS.get(key)
         if (
             kernel is not None
-            and kernel.alive()
+            and (kernel.alive() or kernel.starting)
             and kernel.workspace == workspace
             and kernel.read_only == read_only
         ):
             kernel.last_used = time.monotonic()
-            return kernel
-        replaced = ""
-        if kernel is not None:
-            why = _replaced_because(kernel, workspace, read_only)
-            kernel.stop(why)
-            replaced = why.split(" ", 1)[0]
-        kernel = Kernel(key, workspace, read_only=read_only)
-        kernel.replaced = replaced
-        _KERNELS[key] = kernel
-        _start_reaper()
-    kernel.start()
+        else:
+            replaced = _DETACHED.pop(key, "")
+            if kernel is not None:
+                why = _replaced_because(kernel, workspace, read_only)
+                kernel.stop(why)
+                replaced = why.split(" ", 1)[0]
+            kernel = Kernel(key, workspace, read_only=read_only)
+            kernel.replaced = replaced
+            _KERNELS[key] = kernel
+            _start_reaper()
+    kernel.ensure_started()
     return kernel
+
+
+def detach(kernel: Kernel, reason: str) -> None:
+    """Take a running kernel from its scope without stopping it: its script now belongs
+    to a background task, which stops it when the script ends. The scope's next script
+    starts a new kernel whose :attr:`Kernel.replaced` is ``reason``."""
+    with _LOCK:
+        if _KERNELS.get(kernel.key) is kernel:
+            del _KERNELS[kernel.key]
+            _DETACHED[kernel.key] = reason
+    trace.event("CODE", "kernel detached key=%s reason=%s", kernel.key, reason)
 
 
 def discard(kernel: Kernel, reason: str) -> None:

@@ -13,7 +13,10 @@ Each offered tool is a deferred tool of the session named ``app__<server>__<tool
 A call publishes the session event ``mcp_app_tool_call``; the surface forwards it to the
 view as ``tools/call`` and posts the view's answer to
 ``POST .../mcp-apps/{app_id}/app-tool-results/{call_id}``. The call waits for that answer
-with no timeout (rule 6): cancelling the turn releases it. A call when no surface holds
+with no timeout (rule 6): cancelling the turn releases it, and so does the view no longer
+being held (:func:`clio_agent.gact.mcp_app_held.app_view_held`, the answer looks share:
+its app closed or its server stopped, its holder unloaded, its claim lapsed, or no window
+shows the conversation), which returns the not-open text. A call when no surface holds
 the app returns at once, naming the tool that opens it.
 
 The table is runtime state that mirrors what open views offer, like the app registry it
@@ -32,6 +35,7 @@ from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from clio_agent.gact.mcp_app_held import app_open, app_view_held, app_view_mountable
 from clio_agent.runtime import trace
 
 __all__ = [
@@ -192,10 +196,9 @@ class AppToolTable:
         server = str(record.source_namespace or "")
         sid, app_id = record.session_id, record.app_instance_id
         with self._lock:
-            self._listed.add((sid, app_id))
-            self._changed.notify_all()
             current = self._holders.get((sid, app_id), "")
             if not tools and holder and current and current != holder:
+                self._mark_listed(sid, app_id)
                 return [], []
             if tools and holder:
                 self._holders[(sid, app_id)] = holder
@@ -204,10 +207,21 @@ class AppToolTable:
         try:
             accepted, skipped = _validated(server, record, tools)
         except AppToolsRejected:
-            self.set_offered(sid, app_id, [])
+            with self._lock:
+                self.set_offered(sid, app_id, [])
+                self._mark_listed(sid, app_id)
             raise
-        self.set_offered(sid, app_id, accepted)
+        # The view counts as listed only once its tools are on offer: a call waiting for
+        # this list reads the offer as soon as it wakes.
+        with self._lock:
+            self.set_offered(sid, app_id, accepted)
+            self._mark_listed(sid, app_id)
         return [tool.agent_name for tool in accepted], skipped
+
+    def _mark_listed(self, sid: str, app_id: str) -> None:
+        with self._lock:
+            self._listed.add((sid, app_id))
+            self._changed.notify_all()
 
     def set_offered(self, sid: str, app_id: str, tools: list[AppTool]) -> None:
         with self._lock:
@@ -242,13 +256,21 @@ class AppToolTable:
 
     def wait_listed(self, sid: str, app_id: str, cancelled: Any) -> bool:
         """Wait, with no timeout (rule 6), until the view posts its first list or the
-        app closes. ``cancelled()`` true ends the wait; returns whether it was listed."""
-        with self._lock:
-            while (sid, app_id) not in self._listed:
-                if cancelled():
-                    return False
+        app closes. ``cancelled()`` true ends the wait; returns whether it was listed.
+
+        ``cancelled`` runs outside this table's lock: it may read the registry, whose
+        close notice takes this lock while holding its own.
+        """
+        key = (sid, app_id)
+        while True:
+            with self._lock:
+                if key in self._listed:
+                    return True
                 self._changed.wait(0.25)
-            return True
+                if key in self._listed:
+                    return True
+            if cancelled():
+                return False
 
     def holds(self, sid: str, app_id: str) -> bool:
         with self._lock:
@@ -435,9 +457,9 @@ def call_app_tool(agent_name: str, arguments: Mapping[str, Any]) -> str:
         loading = None if still_open else loading_view(app, sid, known.server)
         if loading is not None:
             tool = _after_loading(app, sid, agent_name, loading)
-            if tool is None:  # the new view lacks it, or closed before it listed
+            if tool is None:  # the new view lacks it, closed, or can no longer list
                 known = replace(known, app_instance_id=loading)
-                still_open = _app_open(app, sid, loading)
+                still_open = app_open(app, sid, loading) and table.listed(sid, loading)
     if tool is None:
         assert known is not None
         text = _not_open_text(known, still_open)
@@ -447,14 +469,29 @@ def call_app_tool(agent_name: str, arguments: Mapping[str, Any]) -> str:
         return text
     call = table.begin(tool, sid, arguments)
     publish_call(app, call)
+    held = True
     try:
-        while not call.done.wait(0.25):  # no timeout (rule 6): only a cancel ends the wait
+        # No timeout (rule 6): the view's answer, a cancel, or the view no longer being
+        # held (mcp_app_held: its app closed or its server stopped, its holder unloaded,
+        # its claim lapsed, or no window shows the conversation) ends the wait.
+        while not call.done.wait(0.25):
             if _cancelled(app):
                 from clio_agent.gact.agents.clio_react import _turn_cancelled  # noqa: PLC0415
 
                 raise _turn_cancelled()
+            if not app_view_held(app, sid, tool.app_instance_id):
+                held = False
+                break
     finally:
         table.forget(call)
+    if not held and not call.done.is_set():
+        trace.event(
+            "APPS",
+            "%s tool=%s outcome=not_open reason=view_not_held",
+            APP_TOOL_NOT_OPEN,
+            agent_name,
+        )
+        call.error = APP_TOOL_NOT_OPEN
     if call.error == APP_TOOL_NOT_OPEN:
         text = _not_open_text(tool, False)
         outcome = "not_open"
@@ -497,12 +534,6 @@ def loading_view(app: Any, sid: str, server: str) -> str | None:
     return max(records, key=lambda record: record.created_at).app_instance_id
 
 
-def _app_open(app: Any, sid: str, app_id: str) -> bool:
-    from clio_agent.gact.mcp_apps import _registry  # noqa: PLC0415
-
-    return any(r.app_instance_id == app_id for r in _registry(app).records_for_session(sid))
-
-
 def loading_servers(app: Any, sid: str) -> list[str]:
     """Servers with an open view that has not listed its tools yet."""
     from clio_agent.gact.mcp_apps import _registry  # noqa: PLC0415
@@ -535,10 +566,31 @@ def loading_note(app: Any, sid: str, servers: Sequence[str] | None = None) -> st
 
 
 def _after_loading(app: Any, sid: str, agent_name: str, app_id: str) -> AppTool | None:
-    """Wait for the loading view's first list; its tool of this name, if it has one."""
+    """Wait for the loading view's first list; its tool of this name, if it has one.
+
+    No timeout (rule 6): the list, a cancel, or the view no longer able to list
+    (:func:`clio_agent.gact.mcp_app_held.app_view_mountable`) ends the wait.
+    """
     table = app_tool_table(app)
     trace.event("APPS", "%s tool=%s app=%s", APP_TOOL_WAITING_FOR_VIEW, agent_name, app_id)
-    if not table.wait_listed(sid, app_id, lambda: _cancelled(app)):
+    unmountable = False
+
+    def stop() -> bool:
+        nonlocal unmountable
+        if _cancelled(app):
+            return True
+        unmountable = not app_view_mountable(app, sid, app_id)
+        return unmountable
+
+    if not table.wait_listed(sid, app_id, stop):
+        if unmountable:
+            trace.event(
+                "APPS",
+                "%s tool=%s outcome=not_open reason=view_not_mounted",
+                APP_TOOL_NOT_OPEN,
+                agent_name,
+            )
+            return None
         from clio_agent.gact.agents.clio_react import _turn_cancelled  # noqa: PLC0415
 
         raise _turn_cancelled()

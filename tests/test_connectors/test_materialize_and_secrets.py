@@ -22,7 +22,7 @@ def test_a_secret_stays_a_placeholder_until_the_server_starts(fixture_catalog: P
     assert spec.usable and spec.connector == "fixture-secret"
     assert spec.env["FIXTURE_TOKEN"] == "tok-${odd}-value"
     assert "tok-" not in repr(spec)
-    store = paths.user_config_dir() / "mcp_oauth_tokens.json"
+    store = paths.secret_store_dir() / "mcp_oauth_tokens.json"
     assert (store.stat().st_mode & 0o777) == 0o600
     assert "tok-${odd}-value" in json.dumps(json.loads(store.read_text()))
     secrets.save("fixture-secret", {"token": None})

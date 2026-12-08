@@ -1,11 +1,21 @@
 """Explicit ownership of FastMCP's kept-alive transports."""
 
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 logger = logging.getLogger(__name__)
+
+#: The bound on closing one server's client. Above the SDK's own shielded stop of a stdio
+#: server (close stdin, wait 2 s, kill its tree, reap 2 s), so the bound never cuts that
+#: stop part-way and leaves the tree running.
+SERVER_CLOSE_S = 8.0
+#: The bound on closing the executor's own client after its namespaces.
+CLIENT_CLOSE_S = 5.0
+#: The bound on a whole executor close: its namespaces close together, then its client.
+#: A caller that waits on the close from outside waits this long, never less: stopping
+#: the executor's loop before then kills the shielded stops still running on it.
+EXECUTOR_CLOSE_S = SERVER_CLOSE_S + CLIENT_CLOSE_S + 1.0
 
 
 async def disconnect_owned_transport(transport: Any) -> None:
@@ -22,21 +32,6 @@ async def close_mcp_context(context: Any, *, owns_transport: bool = False) -> No
     finally:
         if owns_transport:
             await disconnect_owned_transport(getattr(context, "transport", None))
-
-
-def owned_transport_lifespan(
-    transport: Any,
-) -> Callable[[Any], AbstractAsyncContextManager[None]]:
-    """Bind a proxy's shared backend transport to that proxy's server lifetime."""
-
-    @asynccontextmanager
-    async def lifespan(_server: Any) -> AsyncIterator[None]:
-        try:
-            yield
-        finally:
-            await disconnect_owned_transport(transport)
-
-    return lifespan
 
 
 def log_close_failure(what: str, exc: BaseException) -> None:

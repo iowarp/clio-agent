@@ -54,15 +54,12 @@ class LMCallTrace(BaseCallback):
         with self._lock:
             instance, inputs, clock = self._open.pop(call_id, (None, {}, None))
         try:
-            record = call_record(
-                str(getattr(instance, "model", "") or ""),
-                inputs,
-                outputs,
-                exception,
-                response=_adapter_response(outputs),
-            )
+            model = str(getattr(instance, "model", "") or "")
+            response = _adapter_response(outputs)
+            record = call_record(model, inputs, outputs, exception, response=response)
             if clock is not None:
                 record.update(call_timing.finish(clock))
+            _note_provider_count(record, inputs, exception or response or outputs)
             _emit(record)
         except Exception as exc:  # noqa: BLE001 - recording must never fail a call
             from clio_agent.runtime import trace  # noqa: PLC0415
@@ -72,6 +69,32 @@ class LMCallTrace(BaseCallback):
 
 #: The one recorder every clio LM carries.
 LM_CALL_TRACE = LMCallTrace()
+
+
+def _note_provider_count(record: dict[str, Any], inputs: Mapping[str, Any], source: Any) -> None:
+    """Record the provider's own count of the prompt and the limit it enforces (from
+    the response, or from the refusal) on the ``lm.call`` and in the log, and keep it
+    for sizing later requests (:func:`clio_agent.lm.provider_measure.observe_call`)."""
+    from clio_agent.lm.provider_measure import (  # noqa: PLC0415
+        CONTEXT_LIMIT_KEY,
+        CONTEXT_TOKENS_KEY,
+        observe_call,
+    )
+    from clio_agent.runtime import trace  # noqa: PLC0415
+
+    reading = observe_call(record["model"], _typed_request(inputs), source)
+    if reading is None:
+        return
+    tokens, limit = reading
+    record["provider_count"] = {CONTEXT_TOKENS_KEY: tokens, CONTEXT_LIMIT_KEY: limit}
+    trace.event(
+        "LM-CALL",
+        "provider_count model=%s tokens=%d limit=%d status=%s",
+        record["model"],
+        tokens,
+        limit,
+        "refused" if "error" in record else "completed",
+    )
 
 
 def call_record(

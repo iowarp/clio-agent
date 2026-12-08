@@ -20,6 +20,7 @@ from clio_agent.tools.mcp_config import (
     transport_for,
     transport_from_spec,
 )
+from clio_agent.tools.workspace_mcp_trust import trust_workspace_mcp
 
 
 def test_expand_env_default_and_required():
@@ -123,23 +124,51 @@ def test_load_precedence_frontmatter_user_workspace(tmp_path):
     (home / ".config" / "clio-agent").mkdir(parents=True)
     (cwd / ".clio").mkdir(parents=True)
 
-    plugin_servers = {"earthscope": {"ndp": "pack-ndp", "geo": "pack-geo"}}
+    plugin_servers = {"earthscope": {"ndp": "pack-ndp", "geo": "pack-geo", "map": "pack-map"}}
     (home / ".config" / "clio-agent" / "mcp.yaml").write_text(
-        yaml.safe_dump({"mcp_servers": {"ndp": "user-ndp", "weather": "user-weather"}})
+        yaml.safe_dump(
+            {
+                "mcp_servers": {
+                    "ndp": "user-ndp",
+                    "weather": "user-weather",
+                    "files": "user-files",
+                }
+            }
+        )
     )
     (cwd / ".clio" / "mcp.yaml").write_text(
-        yaml.safe_dump({"mcp_servers": {"ndp": "workspace-ndp"}})
+        yaml.safe_dump(
+            {
+                "mcp_servers": {
+                    "geo": {"command": "workspace-geo", "replaces_plugin_server": True},
+                    "files": "workspace-files",
+                }
+            }
+        )
     )
 
     # Point the user-config resolver at the XDG layout this test writes into, so the
     # fixture is deterministic across OSes (on Windows the resolver otherwise uses
     # %LOCALAPPDATA%/clio-agent, not home/.config/clio-agent).
     env = {"XDG_CONFIG_HOME": str(home / ".config")}
-    servers = load_mcp_servers(home=home, cwd=cwd, plugin_servers=plugin_servers, env=env)
-    assert servers["ndp"].command == "workspace-ndp"  # workspace wins
-    assert servers["ndp"].source == "workspace"
-    assert servers["geo"].command == "pack-geo"  # only declared by a plugin
+    trust_workspace_mcp(cwd / ".clio" / "mcp.yaml", home=home, env=env)
+    taken: list[dict[str, str]] = []
+    servers = load_mcp_servers(
+        home=home, cwd=cwd, plugin_servers=plugin_servers, env=env, taken=taken
+    )
+    # A plugin keeps its server against a person's same-named entry, which is reported.
+    assert servers["ndp"].command == "pack-ndp"
+    assert servers["ndp"].source == "plugin:earthscope"
+    assert [(row["server"], row["plugin"], row["source"]) for row in taken] == [
+        ("ndp", "earthscope", "user")
+    ]
+    assert all(row["reason"] == "mcp_server_name_taken_by_plugin" for row in taken)
+    # An entry that says it replaces the plugin's server does.
+    assert servers["geo"].command == "workspace-geo"
+    assert servers["geo"].source == "workspace"
+    assert servers["map"].command == "pack-map"  # only declared by a plugin
     assert servers["weather"].command == "user-weather"
+    assert servers["files"].command == "workspace-files"  # workspace wins over user
 
 
 # --------------------------------------------------------------------------- #
@@ -187,6 +216,7 @@ def test_load_mcp_servers_malformed_yaml_warns_loud_and_never_crashes_boot(tmp_p
     )
     plugin_servers = {"earthscope": {"geo": "pack-geo"}}
     env = {"XDG_CONFIG_HOME": str(home / ".config")}
+    trust_workspace_mcp(cwd / ".clio" / "mcp.yaml", home=home, env=env)
 
     with caplog.at_level(logging.WARNING, logger="clio_agent.tools.mcp_config"):
         servers = load_mcp_servers(home=home, cwd=cwd, plugin_servers=plugin_servers, env=env)
@@ -268,12 +298,22 @@ def test_transport_for_resolves_relative_launcher_to_absolute(tmp_path):
     assert stdio.cwd == str(work)  # still spawns in the workspace
 
 
-def test_transport_for_missing_cwd_fails_loud():
-    """A nonexistent working directory raises a precise MCPSpawnError, never os error 2."""
+def test_transport_for_missing_cwd_fails_loud(tmp_path):
+    """A working directory that cannot be created raises a precise MCPSpawnError, never
+    os error 2."""
     from clio_agent.tools.mcp_config import MCPSpawnError
 
+    blocker = tmp_path / "a-file"
+    blocker.write_text("x")
     with pytest.raises(MCPSpawnError, match="working directory"):
-        transport_for(spec_from_declaration("geo", "sh -c true"), cwd="/no/such/dir/xyz123")
+        transport_for(spec_from_declaration("geo", "sh -c true"), cwd=str(blocker / "root"))
+
+
+def test_transport_for_recreates_a_deleted_workspace_root(tmp_path):
+    """The workspace root went between runs: the server's transport creates it again."""
+    root = tmp_path / "gone"
+    stdio = transport_for(spec_from_declaration("geo", f"{sys.executable} -c pass"), cwd=str(root))
+    assert root.is_dir() and stdio.cwd == str(root)
 
 
 def test_transport_for_unresolved_command_fails_loud():
@@ -572,12 +612,14 @@ def test_transport_from_spec_uses_bundled_desktop_launcher(
     monkeypatch.setattr(
         "clio_agent.tools.desktop_mcp_runtime.bundled_module_launcher",
         lambda command, args: (
-            r"D:\CLIO\python\python.exe",
-            ["-c", "from web_mcp.server import main; main()", *args],
-            {"CLIO_KIT_CACHE_DIR": r"D:\CLIO\data\cache"},
-        )
-        if command == "clio-web-search-mcp"
-        else None,
+            (
+                r"D:\CLIO\python\python.exe",
+                ["-c", "from web_mcp.server import main; main()", *args],
+                {"CLIO_KIT_CACHE_DIR": r"D:\CLIO\data\cache"},
+            )
+            if command == "clio-web-search-mcp"
+            else None
+        ),
     )
     transport = transport_from_spec(
         {

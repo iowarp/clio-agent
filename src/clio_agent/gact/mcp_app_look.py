@@ -13,9 +13,10 @@ The pixels come from the surface that holds the view, as an app tool's answer do
 sandbox document for a snapshot of the view
 (:mod:`clio_agent.gact.mcp_app_snapshot_script`) and posts it to
 ``POST .../mcp-apps/{app_id}/looks/{call_id}``. The call waits with no timeout (rule 6);
-cancelling the turn releases it. A surface says it holds a view through
-``PUT .../mcp-apps/{app_id}/shown``; a view no surface holds is answered at once, naming
-how to show it.
+cancelling the turn releases it, and so does the view no longer being held
+(:func:`clio_agent.gact.mcp_app_held.view_held`, the one answer view tools share). A
+surface says it holds a view through ``PUT .../mcp-apps/{app_id}/shown``; a view no
+surface holds is answered at once, naming how to show it.
 
 The image reaches the model as the call's native image part: the result is a
 ``view_image`` descriptor (:mod:`clio_agent.gact.view_image_tool`) whose ``model_text`` is
@@ -39,10 +40,12 @@ import secrets
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
+from clio_agent.gact.mcp_app_held import view_held, watched
 from clio_agent.runtime import trace
+from clio_agent.tools.result_errors import ToolFailure
 
 __all__ = [
     "HOLDER_LEASE_SECONDS",
@@ -123,6 +126,8 @@ class ViewLooks:
         # Every mount that holds the view now, with when it last said so (a card and a tab
         # can overlap while a frame moves); the view is shown while any claim is current.
         self._holders: dict[tuple[str, str], dict[str, float]] = {}
+        #: Views a mount has claimed at least once: their claims say whether they are held.
+        self._claimed: set[tuple[str, str]] = set()
         self._looks: dict[str, PendingLook] = {}
 
     def set_shown(self, sid: str, app_id: str, holder: str, shown: bool) -> bool:
@@ -137,6 +142,7 @@ class ViewLooks:
             holders.pop(holder, None)
             if shown:
                 holders[holder] = self._clock()
+                self._claimed.add(key)
             elif not holder:
                 holders.clear()
             return self._current(key)
@@ -144,6 +150,11 @@ class ViewLooks:
     def shown(self, sid: str, app_id: str) -> bool:
         with self._lock:
             return self._current((sid, app_id))
+
+    def claimed(self, sid: str, app_id: str) -> bool:
+        """Whether a mount ever claimed this view (its claims, current or not, then count)."""
+        with self._lock:
+            return (sid, app_id) in self._claimed
 
     def _current(self, key: tuple[str, str]) -> bool:
         """Drop the claims that lapsed; whether one is left."""
@@ -189,6 +200,7 @@ class ViewLooks:
         """The app closed: no surface holds it, and every waiting look learns so."""
         with self._lock:
             self._holders.pop((sid, app_id), None)
+            self._claimed.discard((sid, app_id))
             looks = self.pending_for_app(sid, app_id)
             for look in looks:
                 self._looks.pop(look.call_id, None)
@@ -334,6 +346,9 @@ class ViewIdentity:
     #: A file view: the kind of view ("3D model") and the file's workspace.
     renderer: str = ""
     workspace_id: str = ""
+    #: The text values the view was opened with (its saved call's arguments, such as
+    #: a scene name), so the agent can name the view as it named it when opening it.
+    names: tuple[str, ...] = ()
 
     def describe(self) -> str:
         where = "on screen" if self.shown else "not on screen"
@@ -356,6 +371,12 @@ def _views(app: Any, sid: str) -> list[ViewIdentity]:
     views = []
     for record in sorted(_registry(app).records_for_session(sid), key=lambda r: r.created_at):
         saved = saved_call(app, sid, record.app_instance_id) or {}
+        arguments = saved.get("arguments")
+        names = tuple(
+            value.strip()
+            for value in (arguments.values() if isinstance(arguments, Mapping) else ())
+            if isinstance(value, str) and value.strip()
+        )
         tool = str(record.tool_name or "")
         views.append(
             ViewIdentity(
@@ -365,6 +386,7 @@ def _views(app: Any, sid: str) -> list[ViewIdentity]:
                 title=str(saved.get("label") or tool.replace("_", " ").strip() or "view"),
                 resource_uri=str(record.resource_uri or ""),
                 shown=table.shown(sid, record.app_instance_id),
+                names=names,
             )
         )
     return views + _file_views(app, sid)
@@ -406,6 +428,13 @@ def _choose(views: Sequence[ViewIdentity], name: str) -> tuple[ViewIdentity | No
     exact = [view for view in views if view.app_instance_id.lower() == wanted]
     if exact:
         return exact[0], ""
+    # The name the view was opened with (a scene, say) means that view.
+    named = [view for view in views if wanted in (name.lower() for name in view.names)]
+    if len(named) == 1:
+        return named[0], ""
+    if named:
+        shown = [view for view in named if view.shown]
+        return (shown[0], "") if len(shown) == 1 else (None, VIEW_AMBIGUOUS)
     matches = [
         view
         for view in views
@@ -441,22 +470,15 @@ def _identity_fields(view: ViewIdentity) -> dict[str, Any]:
     }
 
 
-def _refusal(reason: str, text: str, **extra: Any) -> dict[str, Any]:
+def _refusal(reason: str, text: str, **extra: Any) -> ToolFailure:
     from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
         declare_structured_content,
     )
 
     trace.event("APPS", "%s %s", reason, " ".join(f"{k}={v}" for k, v in extra.items()))
-    row = {"ok": False, "reason": reason, "text": text, **extra}
+    row = ToolFailure({"ok": False, "reason": reason, "text": text, **extra})
     declare_structured_content(row)
     return row
-
-
-def _watched(app: Any, sid: str) -> bool:
-    """Whether a window shows this conversation now (one is subscribed to its events)."""
-    bus = getattr(app.state, "bus", None)
-    count = getattr(bus, "subscriber_count", None)
-    return bool(count(sid)) if callable(count) else True
 
 
 def _not_shown_text(view: ViewIdentity) -> str:
@@ -611,34 +633,33 @@ def look_at_view(view: str = "") -> dict[str, Any]:
         )
         return _refusal(reason, text, views=[_identity_fields(item) for item in views])
     table, publish = _look_route(app, chosen)
-    if not chosen.shown or not _watched(app, sid):
+    if not chosen.shown or not watched(app, sid):
         return _refusal(VIEW_NOT_SHOWN, _not_shown_text(chosen), view=_identity_fields(chosen))
     look = table.begin(sid, chosen.app_instance_id)
     publish(app, look)
     unwatched = False
     try:
         # No timeout (rule 6): the look ends when the surface answers, the app closes, the
-        # turn is cancelled, no window shows the conversation any more, or no mount still
-        # holds the view (a browser closed without unloading its frames cannot answer, and
-        # its claim lapses after HOLDER_LEASE_SECONDS).
+        # turn is cancelled, or the view is no longer held (mcp_app_held.view_held: no
+        # window shows the conversation, or no mount's claim on the view is current).
         while not look.done.wait(0.25):
             if _cancelled(app):
                 from clio_agent.gact.agents.clio_react import _turn_cancelled  # noqa: PLC0415
 
                 raise _turn_cancelled()
-            # No window shows the conversation, or no mount still holds the view (its
-            # window went away without unloading, and its claim lapsed).
-            if not _watched(app, sid) or not table.shown(sid, chosen.app_instance_id):
+            if not view_held(app, sid, chosen.app_instance_id, table):
                 unwatched = True
                 break
     finally:
         table.forget(look)
     identity = _identity_fields(chosen)
-    if unwatched:
-        table.set_shown(sid, chosen.app_instance_id, "", False)
-        return _refusal(VIEW_NOT_SHOWN, _not_shown_text(chosen), view=identity)
-    if look.closed:
-        return _refusal(VIEW_CLOSED, _not_shown_text(chosen), view=identity)
+    if unwatched or look.closed:
+        # Described as it is now: the view stopped being on screen while the look waited.
+        gone = replace(chosen, shown=False)
+        if unwatched:
+            table.set_shown(sid, chosen.app_instance_id, "", False)
+            return _refusal(VIEW_NOT_SHOWN, _not_shown_text(gone), view=identity)
+        return _refusal(VIEW_CLOSED, _not_shown_text(gone), view=identity)
     answer = look.answer or {}
     error = answer.get("error")
     if isinstance(error, Mapping) or not answer.get("image"):

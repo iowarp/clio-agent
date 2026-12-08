@@ -222,7 +222,11 @@ def test_a_read_only_shell_writes_only_its_scratch_and_temp(tmp_path: Path) -> N
     assert roots == sandbox_roots.read_only_write_roots()
     assert all(Path(workspace) not in (root, *root.parents) for root in roots)
     full = sandbox_roots.effective_write_roots(
-        sandbox_roots.PROFILE_SHELL, workspace_root=workspace
+        sandbox_roots.PROFILE_SHELL,
+        # An allowed root apart from the process cwd, which can hold tmp_path (CI keeps
+        # test state in the checkout) and so cover the workspace as a sub-folder.
+        env={"CLIO_ALLOWED_ROOTS": str(tmp_path / "allowed")},
+        workspace_root=workspace,
     )
     assert Path(workspace) in full
 

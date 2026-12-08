@@ -189,6 +189,27 @@ is `POST /v1/sessions/{sid}/async-tasks/cancel`, and explicit result readback is
 retain the conversation to-do contract. Dismissed task records remain readable
 through shared controls and result readback, while UI listings hide their cards.
 
+## Change delivery for observed external jobs
+
+An external job, such as a relay run that lasts hours, used to wake its owner
+only when it ended. CLIO now subscribes the owning conversation when it starts
+observing the job, and again when it reattaches the job after a restart; an
+existing record, including one the agent disabled with `notify=False`, is kept.
+
+Each observation is compared with the previous one on typed fields only: the
+relay job card's `phase`, `outcome` and each component's `state`
+(`_meta["io.iowarp.clio-relay/job"]`), and contact with the server recovering
+after the task became uncertain. A change records one `task_change` notice per
+enabled subscriber with read and observe rights, named by the observation, so
+one change wakes once. It goes through the same mailbox as task results: a busy
+conversation receives the notices together at its next model step, and an idle
+one starts one turn. The status line, counters, timestamps and the card's
+revision are recorded but wake nobody. Ends, questions and lost contact keep
+their own `task_result`, `question_answer` and `attention` notices.
+
+The relay has no typed checkpoint or health field yet, so a written checkpoint
+does not wake the owner. See `gact/task_changes.py`.
+
 ## Compatibility
 
 Newly generated default tool catalogs expose shared task controls rather than

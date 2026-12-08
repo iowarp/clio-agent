@@ -24,6 +24,12 @@ class MessageBehavior(BaseModel):
     reasoning_effort: Optional[
         Literal["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
     ] = None
+    #: The level for this turn when the session is in plan mode, in place of
+    #: ``reasoning_effort`` (``gact.plan_reasoning``). ``None`` uses the configured
+    #: ``lm.plan_thinking_level``, else the model's highest level.
+    plan_reasoning_effort: Optional[
+        Literal["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+    ] = None
     execution_mode: Literal["execute", "plan", "deep_research"] = "execute"
     confirmation_policy: Literal["ask", "auto-edits", "bypass", "ai-review", "spotter-ai"] = "ask"
 

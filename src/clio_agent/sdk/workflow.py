@@ -6,13 +6,16 @@ dependencies are met starts as a task, as soon as its own inputs finish::
 
     workflow = Workflow(steps=[
         Step("survey", "literature-search", input="$task"),
-        Step("design", "setup-tosca", after=["survey"]),
-        Step("review", "process-reviewer", after=["design"]),
+        Step("design", "setup-tosca", input="Design from $survey", after=["survey"]),
+        Step("review", "process-reviewer", input="Review $design", after=["design"]),
     ])
 
-Inputs are data: ``"$task"`` is the workflow's task and ``"$<step>"`` a finished
-step's result, anywhere inside a string-free mapping or list. A step with no
-input receives the task and its dependencies' answers.
+Inputs are data: ``"$task"`` is the workflow's task. A value that is only
+``"$<step>"`` is that finished step's final answer; inside text ``$<step>`` is its
+whole public response and its ``workflow_state``; ``"$<step>.workflow_state"`` is
+the typed state. References work in text or inside a mapping or list. ``after``
+only orders execution and passes no data: a step receives what its input names. A
+step with no input receives the task and its description.
 """
 
 from __future__ import annotations

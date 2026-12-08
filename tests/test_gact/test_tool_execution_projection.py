@@ -132,9 +132,36 @@ def _task(
 
 
 def _read(client: TestClient, sid: str) -> dict[str, Any]:
+    """The invocation as the person reads it: its list row, with a referenced body read."""
     response = client.get(f"/v1/sessions/{sid}/messages", headers=HEADERS)
     assert response.status_code == 200, response.text
-    return next(tool for tool in response.json()["tools"] if tool["id"] == CALL)
+    row = next(tool for tool in response.json()["tools"] if tool["id"] == CALL)
+    if "body" not in row:
+        return row
+    response = client.get(
+        f"/v1/sessions/{sid}/tools",
+        params={"ids": CALL, "message_id": row["body"]["message_id"]},
+        headers=HEADERS,
+    )
+    assert response.status_code == 200, response.text
+    (tool,) = response.json()["tools"]
+    return tool
+
+
+def test_list_names_a_terminal_result_by_reference_without_reading_it(
+    world: tuple[Any, TestClient, str],
+) -> None:
+    """The list row carries the recorded state; the result is read only for its body."""
+    app, client, sid = world
+    _transcript(app, sid)
+    _task(app, sid, "completed", body="Inspected source document.")
+    response = client.get(f"/v1/sessions/{sid}/messages", headers=HEADERS)
+    row = next(tool for tool in response.json()["tools"] if tool["id"] == CALL)
+    assert row["state"] == "succeeded"
+    assert "output" not in row and row["presentation"]["blocks"] == []
+    assert row["body"]["message_id"] == "msg_accepted" and row["body"]["revision"]
+    missing = client.get(f"/v1/sessions/{sid}/tools", params={"ids": "call_absent"}).json()
+    assert missing == {"tools": [], "missing": ["call_absent"]}
 
 
 def test_failed_terminal_result_updates_original_invocation_without_rewriting_receipt(

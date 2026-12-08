@@ -3,8 +3,13 @@
 A conversation is deletable once no turn runs and no accepted work in its task tree is
 active. Before checking, an admission check in flight is settled and the assignment Stop
 held for it is cancelled (:mod:`clio_agent.gact.session_delete_settle`): neither is
-running work. Deleting then removes the conversation's record and everything the
-service holds for it.
+running work. Deleting is the person's decision to discard the conversation, so work
+that still runs is stopped (:func:`stop_for_delete`, as Stop with ``children: "stop"``)
+and no new turn is admitted for it, not even a wake on an obligation or an arriving
+task outcome. Only work that does not settle within ``sessions.delete_settle_s`` keeps
+the 409. Deleting then removes the conversation's record and everything the service
+holds for it, and the workspace's MCP servers stop once no conversation is left to use
+them (:func:`close_workspace_fleet`).
 
 Removing a workspace deletes its conversations the same way. It checks every one first
 and deletes nothing while any of them still has running work, so the person never ends
@@ -13,6 +18,7 @@ up with a removed workspace whose conversations survive without one.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
@@ -23,6 +29,7 @@ from clio_agent.gact.goal import stop_session_goal
 from clio_agent.gact.mcp_apps import cleanup_session_mcp_apps
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.session_delete_settle import settle_held_assignments
+from clio_agent.gact.session_erase import erase_session_stores
 from clio_agent.gact.session_processes import close_session_processes
 from clio_agent.gact.session_records import PageQuery
 from clio_agent.gact.session_tool_output import delete_session_tool_output
@@ -32,6 +39,12 @@ from clio_agent.lm.session_clients import close_session_model_clients
 
 if TYPE_CHECKING:
     from clio_agent.gact.routes.deps import GactDeps
+
+logger = logging.getLogger(__name__)
+
+#: Typed reasons the workspace fleet closes for (logged with the outcome).
+REASON_FLEET_SESSION_DELETED = "session_deleted"
+REASON_FLEET_WORKSPACE_DELETED = "workspace_deleted"
 
 
 def _refusal(status_code: int, code: str, message: str, details: dict[str, Any]) -> HTTPException:
@@ -55,6 +68,59 @@ async def active_work(app: Any, sid: str) -> tuple[bool, list[str]]:
     return bool(active) or app.state.turn_runner.busy(sid), active
 
 
+def delete_settle_s() -> float:
+    """How long deleting waits for the work it stopped to settle before refusing (409)."""
+    from clio_agent import conf  # noqa: PLC0415
+
+    return conf.resolve(
+        "sessions.delete_settle_s",
+        env="CLIO_SESSION_DELETE_SETTLE_S",
+        default=60.0,
+        cast=conf.as_float,
+    )
+
+
+async def stop_for_delete(app: Any, deps: "GactDeps", sid: str) -> tuple[bool, list[str]]:
+    """Stop everything the conversation runs so it can be deleted; what still blocks it.
+
+    Deleting is the person's decision to discard the conversation, so it stops the turn
+    and every task the conversation started, as Stop with ``children: "stop"`` does
+    (recorded ``conversation_stop``), and admits no new turn for it meanwhile: a wake
+    or a task outcome arriving now does not bring it back. It then waits for that work
+    to settle. Work that has not settled by :func:`delete_settle_s` keeps the 409, and
+    the conversation's admission reopens so it is usable again.
+    """
+    import asyncio  # noqa: PLC0415
+
+    from clio_agent.gact.routes.session_cancellation import (  # noqa: PLC0415
+        cancel_session_state_async,
+    )
+    from clio_agent.gact.task_access import TaskCaller  # noqa: PLC0415
+
+    runner = app.state.turn_runner
+    runner.retire_admission(sid)
+    logger.info("session_delete_stopping_work session=%s", sid)
+    await cancel_session_state_async(app, deps, sid, "stop")
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + delete_settle_s()
+    while True:
+        blocked, active = await active_work(app, sid)
+        remaining = deadline - loop.time()
+        if not blocked or remaining <= 0:
+            break
+        if active:
+            caller = TaskCaller("", app.state.human_principal, human_action=True)
+            await app.state.task_operations.wait(
+                caller, active, "all", timeout_s=min(remaining, 5.0)
+            )
+        else:
+            await asyncio.sleep(min(remaining, 0.2))  # the stopped turn retires
+    if blocked:
+        runner.reopen_admission(sid)
+        logger.warning("session_delete_work_unsettled session=%s handles=%s", sid, ",".join(active))
+    return blocked, active
+
+
 def session_has_active_work(sid: str, handles: list[str]) -> HTTPException:
     """The 409 for a conversation whose work still runs."""
     return _refusal(
@@ -63,6 +129,34 @@ def session_has_active_work(sid: str, handles: list[str]) -> HTTPException:
         "Cancel and settle active work before deleting this session.",
         {"session_id": sid, "handles": handles},
     )
+
+
+async def close_workspace_fleet(app: Any, workspace_id: str, reason: str) -> str:
+    """Stop the workspace's MCP servers once no conversation is left to use them.
+
+    Its fenced servers otherwise ran on until the idle reaper's TTL, holding the
+    workspace's folder (a connector's lock, a port). A conversation still in the
+    workspace keeps the shared fleet. Busy servers close at the reaper's next safe
+    boundary, never mid-call. Returns the restart outcome, or "" when nothing applied.
+    """
+    agent = getattr(app.state, "agent", None)
+    restart = getattr(agent, "request_fleet_restart", None)
+    workspace = app.state.workspaces.get(workspace_id) if workspace_id else None
+    root = str(getattr(workspace, "root_path", "") or "")
+    if not callable(restart) or not root:
+        return ""
+    if reason == REASON_FLEET_SESSION_DELETED:
+        query = PageQuery(workspace_id=workspace_id, archived=None)
+        if await run_off_loop(app.state.sessions.ids, query):
+            return ""
+    outcome = str(await run_off_loop(restart, root))
+    logger.info(
+        "workspace_fleet_close_requested workspace=%s reason=%s outcome=%s",
+        workspace_id,
+        reason,
+        outcome,
+    )
+    return outcome
 
 
 async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str) -> bool:
@@ -83,6 +177,10 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
             {"session_id": sid, "reason": str(exc)},
         ) from exc
     await run_off_loop(deps.delete_session_messages, app, sid)  # clio-core first: 503 keeps it
+    session = await run_off_loop(app.state.sessions.get, sid)  # its plan file, read first
+    # Every store keyed by the conversation, before its record: a store that refuses
+    # raises the typed 503 and the conversation is kept, so a retry finishes the erase.
+    await run_off_loop(erase_session_stores, app, sid, session, workspace_id)
     existed = await run_off_loop(app.state.sessions.delete, sid)  # trusted: off-loop only
     if not existed:
         return False
@@ -99,6 +197,37 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
     return True
 
 
+async def delete_conversation(app: Any, deps: "GactDeps", sid: str, workspace_id: str) -> bool:
+    """Delete a conversation with the agent and side sessions it owns (children first).
+
+    Its subagents' sessions are the conversation's own: they leave with it, or their
+    transcripts, traces and plans would stay findable. Every one is checked (and its
+    work stopped) before any is deleted; one that still holds work keeps the 409 for all.
+    Returns whether the conversation's own record existed.
+    """
+    from clio_agent.gact.session_move import owned_sessions  # noqa: PLC0415
+
+    owned = [child.id for child in await run_off_loop(owned_sessions, app, sid)]
+    stopped: list[str] = []
+    for child in owned:
+        blocked, handles = await active_work(app, child)
+        if blocked:
+            stopped.append(child)
+            blocked, handles = await stop_for_delete(app, deps, child)
+        if blocked:
+            for held in (sid, *stopped):
+                app.state.turn_runner.reopen_admission(held)
+            raise session_has_active_work(child, handles)
+    try:
+        for child in reversed(owned):  # the newest first: a child before its own parent
+            await delete_session(app, deps, child, workspace_id)
+        return await delete_session(app, deps, sid, workspace_id)
+    except BaseException:
+        for held in (sid, *owned):
+            app.state.turn_runner.reopen_admission(held)  # what is left stays usable
+        raise
+
+
 async def delete_workspace_sessions(app: Any, deps: "GactDeps", wid: str) -> list[str]:
     """Delete every conversation in the workspace, or none while any still has work.
 
@@ -108,11 +237,17 @@ async def delete_workspace_sessions(app: Any, deps: "GactDeps", wid: str) -> lis
     query = PageQuery(workspace_id=wid, archived=None)
     sids = await run_off_loop(app.state.sessions.ids, query)
     busy = {}
+    stopped = []
     for sid in sids:
         blocked, handles = await active_work(app, sid)
         if blocked:
+            stopped.append(sid)
+            blocked, handles = await stop_for_delete(app, deps, sid)
+        if blocked:
             busy[sid] = handles
     if busy:
+        for sid in stopped:  # nothing is deleted: every conversation stays usable
+            app.state.turn_runner.reopen_admission(sid)
         raise _refusal(
             409,
             "workspace_has_active_work",
@@ -123,12 +258,18 @@ async def delete_workspace_sessions(app: Any, deps: "GactDeps", wid: str) -> lis
     for sid in sids:
         if await delete_session(app, deps, sid, wid):
             deleted.append(sid)
+    await close_workspace_fleet(app, wid, REASON_FLEET_WORKSPACE_DELETED)
     return deleted
 
 
 __all__ = [
+    "REASON_FLEET_SESSION_DELETED",
+    "REASON_FLEET_WORKSPACE_DELETED",
     "active_work",
+    "close_workspace_fleet",
+    "delete_conversation",
     "delete_session",
     "delete_workspace_sessions",
     "session_has_active_work",
+    "stop_for_delete",
 ]

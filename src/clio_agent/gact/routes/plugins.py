@@ -32,6 +32,8 @@ from clio_agent.gact.agents.resolution import (
     plugin_service,
     session_delta,
     session_is_delegated,
+    session_model_id,
+    session_provider_id,
     session_resolution,
     session_withheld_tools,
 )
@@ -270,6 +272,24 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
 
         return {"marketplaces": await _call(rows)}
 
+    @app.post("/v1/plugins/marketplaces/default/retry")
+    async def retry_default_marketplace() -> dict[str, Any]:
+        """Install the default marketplace again after the boot install failed.
+
+        The retry the ``default_marketplace`` health row offers. ``ready`` is whether the
+        default agents are now installed; ``default_marketplace_error`` is the failure
+        (``reason``, ``source``, ``message``) when they are still not, else ``None``.
+        """
+        service = plugin_service(app)
+        failed = service.ready_error is not None
+        await _call(service.retry_ready)
+        if failed and service.ready_error is None:
+            installed_changed()
+        return {
+            "ready": service.ready_error is None,
+            "default_marketplace_error": service.ready_error,
+        }
+
     @app.post("/v1/plugins/marketplaces", status_code=201)
     async def install_marketplace(request: Request) -> dict[str, Any]:
         body = await json_body(request, route="POST /v1/plugins/marketplaces")
@@ -297,12 +317,13 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.get("/v1/plugins/{name}/review")
     async def review_plugin(name: str) -> dict[str, Any]:
-        """What a person reads before trusting ``name``: read from its installed files."""
+        """What a person reads before trusting ``name`` (a marketplace, or a plugin of the
+        private marketplace): read from its installed files."""
 
-        entry = plugin_service(app).store.marketplaces().get(name)
-        if entry is None:
-            raise _error(404, "plugin_not_installed", f"{name!r} is not installed")
-        return await _call(plugin_authoring.installed_review, app, name)
+        try:
+            return await _call(plugin_authoring.installed_review, app, name)
+        except LookupError as exc:
+            raise _error(404, "plugin_not_installed", f"{name!r} is not installed") from exc
 
     @app.post("/v1/plugins/marketplaces/{name}/update")
     async def update_marketplace(name: str) -> dict[str, Any]:
@@ -424,7 +445,12 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
         view["tool_names"] = [name for name in view["tool_names"] if name not in withheld]
         delegated = session_is_delegated(app, sid)
         text = final_prompt_text(
-            view["prompt"]["text"], resolution.prompt, view["tool_names"], delegated=delegated
+            view["prompt"]["text"],
+            resolution.prompt,
+            view["tool_names"],
+            delegated=delegated,
+            provider=session_provider_id(app, sid),
+            model=session_model_id(app, sid),
         )
         view["prompt"] = {**view["prompt"], "text": text}
         view["session_scope"] = "delegated" if delegated else "root"
@@ -479,6 +505,10 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
             compaction = await _compact_for_change(app, sid)
         # The new agent may bring plugin servers: prepare them before its next turn.
         session_warmup.start_session_warmup(app, sid, trigger="agent_changed")
+        # An open plugin tab watches its server as mounted now (a re-add is a new process).
+        from clio_agent.gact.plugin_tabs import session_agent_changed  # noqa: PLC0415
+
+        session_agent_changed(app, sid)
         sess = app.state.sessions.get(sid)
         metadata = sess.metadata if sess is not None and isinstance(sess.metadata, Mapping) else {}
         return {

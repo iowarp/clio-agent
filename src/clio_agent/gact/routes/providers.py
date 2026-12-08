@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException
 
-from clio_agent.gact import shared_result
+from clio_agent.gact import shared_result, tool_host
 from clio_agent.gact.agent_initialization import mark_agent_ready
 from clio_agent.gact.claude_code_auth_reprobe import (
     claude_code_overlay_verified,
@@ -631,7 +631,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             # task hasn't completed).
             import copy as _copy  # noqa: PLC0415
 
-            existing = app.state.agent
+            existing = app.state.agent or tool_host.take(app)  # a page's model-less host
             if existing is not None:
                 # Publish atomically (design §5): build the fully-populated agent OFF
                 # TO THE SIDE — a shallow copy that SHARES the expensive, LM-independent

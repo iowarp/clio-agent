@@ -99,6 +99,17 @@ STATEFUL_RESET_REASONS: dict[str, dict[str, Any]] = {
             "and the next call is a full send on a fresh session."
         ),
     },
+    "provider_truncated": {
+        "category": "stateful_reset",
+        "description": (
+            "The provider cut its own server-side history to fit the model's prompt "
+            "budget (a Copilot ``session.truncation``, a Claude Code ``compact_boundary``), "
+            "so the conversation no longer "
+            "holds what clio sent. The call is refused as a context limit carrying the "
+            "provider's numbers; clio compacts its own transcript and the step is "
+            "sent again as a full send of that compacted transcript on a fresh session."
+        ),
+    },
     "reply_past_calls": {
         "category": "stateful_reset",
         "description": (
@@ -106,6 +117,31 @@ STATEFUL_RESET_REASONS: dict[str, dict[str, Any]] = {
             "sequence): results and prose it invented before any result existed. Only "
             "the block ran, but the CLI's own history keeps the whole reply, so the "
             "next call is a full send of what clio recorded, without the invented part."
+        ),
+    },
+    "tool_calls_unanswered": {
+        "category": "stateful_reset",
+        "description": (
+            "The provider's turn is held open on native tool calls, but the next call "
+            "does not answer exactly those calls (the loop moved on without running "
+            "them). The open turn cannot be continued, so the next call is a full "
+            "send on a fresh session."
+        ),
+    },
+    "tool_calls_lost": {
+        "category": "stateful_reset",
+        "description": (
+            "The provider no longer held a native tool call clio answered (its pending "
+            "request was gone or refused). The answers could not reach the open turn, "
+            "so the call is retried once as a full send on a fresh session."
+        ),
+    },
+    "tools_not_replaced": {
+        "category": "stateful_reset",
+        "description": (
+            "The tool set changed between calls (a deferred tool was loaded) and the "
+            "provider refused to replace the live session's tools. The call is retried "
+            "once as a full send on a fresh session that carries the new tools."
         ),
     },
 }

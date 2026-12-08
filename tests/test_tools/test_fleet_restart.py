@@ -56,7 +56,7 @@ class ProbeExplodingExecutor:
 def _reaper(registry, *, leases=None, closer=None, ttl=10_000.0, cap=100):
     closed_roots: list[str] = []
 
-    def _default_closer(root: str) -> int:
+    def _default_closer(root: str, _executor: object) -> int:
         closed_roots.append(root)
         return 1
 
@@ -181,7 +181,7 @@ def test_idle_reap_closes_net_channels() -> None:
 
 
 def test_channel_closer_error_never_aborts_teardown() -> None:
-    def _boom(root: str) -> int:
+    def _boom(root: str, _executor: object) -> int:
         raise RuntimeError("channel close blew up")
 
     stale = FakeExecutor(idle_s=500)
@@ -230,7 +230,7 @@ def test_agent_request_fleet_restart_evicts_then_rebuilds(monkeypatch) -> None:
     agent = _bare_agent()
     lock, executors, leases = agent._workspace_state()
     agent._workspace_reaper = WorkspaceExecutorReaper(
-        executors, lock, leases=leases, tick_s=3600, channel_closer=lambda root: 0
+        executors, lock, leases=leases, tick_s=3600, channel_closer=lambda _key, _executor: 0
     )
 
     built: list[str] = []
@@ -351,3 +351,144 @@ def test_residency_hold_still_prevents_reaping() -> None:
 
     reaper.reap_once()
     assert not executor.closed and "/ws/r" in registry
+
+
+def test_defer_restart_if_active_closes_inline_under_residency_only() -> None:
+    executor = FakeExecutor(busy=False)
+    leases = {"/ws/r": 1}
+    reaper = _reaper({"/ws/r": executor}, leases=leases)
+    reaper.residency["/ws/r"] = 1
+
+    assert reaper.defer_restart_if_active("/ws/r", executor, leases) is False
+    assert "/ws/r" not in reaper._pending_restarts
+
+
+def test_defer_restart_if_active_defers_a_turn_lease_beside_residency() -> None:
+    executor = FakeExecutor(busy=False)
+    leases = {"/ws/r": 2}
+    reaper = _reaper({"/ws/r": executor}, leases=leases)
+    reaper.residency["/ws/r"] = 1
+
+    assert reaper.defer_restart_if_active("/ws/r", executor, leases) is True
+    assert "/ws/r" in reaper._pending_restarts
+
+
+def test_deferred_restart_drains_while_only_residency_holds() -> None:
+    executor = FakeExecutor(idle_s=5)
+    registry = {"/ws/r": executor}
+    leases = {"/ws/r": 2}
+    reaper = _reaper(registry, leases=leases)
+    reaper.residency["/ws/r"] = 1
+    assert reaper.defer_restart_if_active("/ws/r", executor, leases) is True
+
+    leases["/ws/r"] = 1  # the turn ended; the conversation is still on screen
+    assert reaper.reap_once() == ["/ws/r"]
+    assert executor.closed and "/ws/r" not in registry
+
+
+# --------------------------------------------------------------------------- #
+# accepted tasks carry across a restart; a call waiting on its reply does not
+# --------------------------------------------------------------------------- #
+
+
+class HeldExecutor(FakeExecutor):
+    """A fleet whose one proxy a holder reports as held (tasks or calls)."""
+
+    def __init__(self, idle_s: float = 5.0) -> None:
+        super().__init__(idle_s=idle_s)
+        self._namespace_servers = {"relay": object()}
+
+
+def _held_by(kind: str):
+    from clio_agent.tools import fleet_close_listeners
+
+    return fleet_close_listeners.hold(lambda _proxies: kind)
+
+
+def test_request_restart_restarts_a_fleet_held_only_by_accepted_tasks() -> None:
+    executor = HeldExecutor()
+    registry = {"/ws/job": executor}
+    reaper = _reaper(registry)
+    release = _held_by("tasks")
+    try:
+        assert reaper.request_restart("/ws/job") == RESTART_RESTARTED_LIVE
+    finally:
+        release()
+    assert executor.closed and "/ws/job" not in registry
+
+
+def test_request_restart_defers_a_call_waiting_on_its_reply() -> None:
+    executor = HeldExecutor()
+    registry = {"/ws/call": executor}
+    reaper = _reaper(registry)
+    release = _held_by("calls")
+    try:
+        assert reaper.request_restart("/ws/call") == RESTART_DEFERRED_BUSY
+    finally:
+        release()
+    assert not executor.closed and "/ws/call" in reaper._pending_restarts
+
+
+def test_deferred_restart_drains_while_only_accepted_tasks_hold() -> None:
+    executor = HeldExecutor()
+    executor.busy = True
+    registry = {"/ws/serve": executor}
+    reaper = _reaper(registry)
+    release = _held_by("tasks")
+    try:
+        assert reaper.request_restart("/ws/serve") == RESTART_DEFERRED_BUSY
+        executor.busy = False  # the turn ended; the relay serve task still runs
+        assert reaper.reap_once() == ["/ws/serve"]
+    finally:
+        release()
+    assert executor.closed and "/ws/serve" not in reaper._pending_restarts
+
+
+def test_accepted_tasks_still_keep_a_fleet_from_the_idle_reap() -> None:
+    executor = HeldExecutor(idle_s=10_000)
+    registry = {"/ws/keep": executor}
+    reaper = _reaper(registry, ttl=10.0)
+    release = _held_by("tasks")
+    try:
+        assert reaper.reap_once() == []
+    finally:
+        release()
+    assert not executor.closed and "/ws/keep" in registry
+
+
+def test_an_open_live_view_holds_its_fleet_against_reap_and_restart() -> None:
+    """FX-D12: a view's live service does not carry across a close, so it waits."""
+    from clio_agent.tools import fleet_close_listeners
+
+    executor = HeldExecutor(idle_s=10_000)
+    registry = {"/ws/view": executor}
+    reaper = _reaper(registry, ttl=10.0)
+    views = ["paraview view a1 (conversation sess_a)"]
+    release = fleet_close_listeners.hold_views(lambda fleet: views if fleet is executor else [])
+    try:
+        assert reaper.reap_once() == []
+        assert reaper.request_restart("/ws/view") == RESTART_DEFERRED_BUSY
+        assert reaper.reap_once() == [] and not executor.closed
+        views.clear()  # the person closed the view
+        assert reaper.reap_once() == ["/ws/view"]
+    finally:
+        release()
+    assert executor.closed and "/ws/view" not in reaper._pending_restarts
+
+
+def test_a_failing_view_probe_keeps_the_fleet() -> None:
+    from clio_agent.tools import fleet_close_listeners
+
+    def probe(_fleet: object) -> list[str]:
+        raise TimeoutError("mcp_app_registry_busy")
+
+    executor = HeldExecutor(idle_s=10_000)
+    registry = {"/ws/busy": executor}
+    reaper = _reaper(registry, ttl=10.0)
+    release = fleet_close_listeners.hold_views(probe)
+    try:
+        assert reaper.reap_once() == []
+        assert reaper.request_restart("/ws/busy") == RESTART_DEFERRED_BUSY
+    finally:
+        release()
+    assert not executor.closed

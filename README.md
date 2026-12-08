@@ -52,6 +52,10 @@ docker compose up clio-web
 # Open http://localhost:8080
 ```
 
+The UI is published on this computer only. To open it from other machines, set
+`CLIO_WEB_BIND=0.0.0.0` and `CLIO_GACT_BEARER_TOKEN=<secret>`, then connect by
+address with that token.
+
 For a local service with Web, run the install script **without** `--desktop`
 (`-Desktop` on Windows), then run `clio` or `clio web`. Use `clio start` for a
 headless service, and `clio status`, `clio stop` and `clio logs` to manage it.
@@ -69,11 +73,11 @@ to select a branch, tag or commit. On Windows use `-Source`, `-Dev` and `-Ref`.
 Source mode needs Git and installs the service without building a frontend. See
 [contributor setup](docs/CONTRIBUTOR_QUICKSTART.md) for Web/Desktop development.
 
-CLIO 0.9.7.1 uses standard Python 3.14 with the GIL enabled. For a persistent
+CLIO 0.9.7.2 uses standard Python 3.14 with the GIL enabled. For a persistent
 backend-only installation with the verified SDK roots:
 
 ```sh
-uv tool install --python 3.14 --with dspy==3.4.0 --with fastmcp==4.1.2 --with fastmcp-tasks==4.1.2 --with mcp==2.2.0 clio-agent==0.9.7.1
+uv tool install --python 3.14 --with dspy==3.4.0 --with fastmcp==4.2.4 --with fastmcp-tasks==4.2.4 --with mcp==2.3.0 clio-agent==0.9.7.2
 clio-agent serve
 ```
 

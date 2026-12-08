@@ -49,6 +49,7 @@ template (pieces built from conditions are one template each):
 | --- | --- | --- |
 | `session_facts` | `gact/working_state.py` | when the session's facts change, and after a compaction |
 | `plan`, `todos`, `plan_mode` | `gact/session_plan.py`, `gact/todos.py`, `gact/plan_mode.py` | turn start when changed; after a compaction |
+| `open_tasks` | `gact/task_progress.py` | turn start when the session's unfinished tasks or their status lines changed; after a compaction |
 | `plan_stale` | `gact/working_state.py` | after the reminder's `steps` setting (`x_param_steps`, 25) of tool-calling steps without a plan or todo write, outside plan mode |
 | `explore_nudge` | `gact/explore_nudge.py` | after `x_param_after` read-only calls without delegating, once per turn |
 | `replan` | `gact/replanning.py` | the turn after the stall monitor flags little progress in an approved playbook |
@@ -56,6 +57,7 @@ template (pieces built from conditions are one template each):
 | `task_result` | task notifications | when a child or background task finishes |
 | `plugin_change` | `gact/agents/prompt_basis.py` | when the agent's plugins or a deferred server's tools change |
 | `summarization`, `compaction_failed`, `compaction_skipped` | `gact/summarization_record.py` | around a compaction |
+| `compaction_failed_agent` | `gact/compaction_fallback.py` | an auto compaction failed (also in smaller parts) and the turn carries on whole |
 | `memory` | `gact/memory/snapshot.py` | turn start, when memory applies |
 | `answer_hook`, `hook_defer` | `gact/hooks/` | when a hook returns text or defers |
 | `variant_advice`, `variant_drafting` | `gact/agents/variant_*.py` | best-of-N and refine |
@@ -75,7 +77,7 @@ defaults' rendered text is pinned by `tests/test_gact/test_reminders*.py`; 35 ar
 
 - **Switchable** (a person may turn them off): `explore_nudge`, `plan_stale`,
   `session_facts*`, `plan*`, `todos`, the optional `plan_mode_*` bullets,
-  `compaction_failed`, `compaction_skipped`, the `context_recovery_*` notes, `memory*`,
+  `compaction_failed`, `compaction_failed_agent`, `compaction_skipped`, the `context_recovery_*` notes, `memory*`,
   `plugin_change_deferred_tools`, `plugin_change_footer`, `circuit_breaker_warning` (a fact;
   nothing is blocked), `child_report`, `replan`,
   `path_hint`, `variant_drafting`.

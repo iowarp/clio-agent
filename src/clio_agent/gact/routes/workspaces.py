@@ -30,6 +30,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from clio_agent.gact.composer_runtime import delete_workspace_resources
+from clio_agent.gact.inline_safety import inline_safe
 from clio_agent.gact.off_loop import run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, workspace_to_v3
 from clio_agent.gact.routes._body import json_body
@@ -60,6 +61,7 @@ from clio_agent.gact.types import (
     Workspace,
 )
 from clio_agent.gact.workspace_roots import WorkspaceRootConflict
+from clio_agent.gact.workspace_warmup import start_workspace_warmup
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
@@ -314,6 +316,8 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
             await run_off_loop(
                 lambda: _emit_boundary_root(app, ws.id, ws.root_path, grantor=_GRANTOR_USER)
             )
+            # Its default-agent servers start now, off this request (and are reaped idle).
+            start_workspace_warmup(app, ws.root_path)
         return project_for_request(
             request,
             v3=lambda: JSONResponse(content=workspace_to_v3(ws), status_code=201),
@@ -745,11 +749,16 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
         # Starlette's FileResponse streams from a worker thread and implements
         # RFC range requests. PDF.js can therefore render page one of a remote
         # document without CLIO reading the entire file into the event loop.
-        return FileResponse(
-            path=target,
-            media_type=media_type,
-            filename=target.name,
-            content_disposition_type="inline",
+        # Inline-safety headers: an HTML/SVG/XML file opened directly in a browser
+        # must not run as a document of CLIO's origin (gact/inline_safety.py).
+        return inline_safe(
+            FileResponse(
+                path=target,
+                media_type=media_type,
+                filename=target.name,
+                content_disposition_type="inline",
+            ),
+            media_type,
         )
 
     register_workspace_h5grove_routes(app)

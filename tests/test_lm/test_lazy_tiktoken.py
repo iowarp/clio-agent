@@ -17,6 +17,22 @@ from clio_agent.lm import lazy_tiktoken
 
 
 @pytest.fixture(autouse=True)
+def _vendored_ranks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Load cl100k_base from litellm's bundled rank file, never the network.
+
+    litellm 1.110 no longer points ``TIKTOKEN_CACHE_DIR`` at its bundle when it is
+    imported (it counts with its own tokenizer), so these direct tiktoken loads name it.
+    """
+    from clio_agent.lm import tiktoken_vendored
+
+    directory = tiktoken_vendored.litellm_vendored_dir()
+    if directory is None:
+        pytest.fail("litellm is a core dependency; its tokenizer bundle must be present")
+    tiktoken_vendored.repair_vendored_rank_files(directory)
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(directory))
+
+
+@pytest.fixture(autouse=True)
 def _restore_tiktoken():
     """Snapshot/restore the tiktoken entry points and the install latch so each
     test starts from the real (un-patched) tiktoken."""

@@ -10,7 +10,9 @@ the view's HTML are never saved: they stay on the in-memory registry record.
 Reopening replays the saved call through the same gated executor path a view's
 own ``tools/call`` uses (:func:`clio_agent.gact.mcp_apps._run_bound`), so the
 session's tool permission rules apply and the server is reached exactly as for
-any call. The replayed result is admitted by the ordinary MCP App observer; a
+any call. A person's allow of the view it reopens holds, though, also when its
+service is now reached on another port (:mod:`.mcp_app_view_grants`). The
+replayed result is admitted by the ordinary MCP App observer; a
 replay asks the observer, through :data:`_REPLAY`, to hand the new record back
 instead of appending a second card to the transcript, because the card that
 asked for the reopen mounts the result itself.
@@ -35,6 +37,8 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 
 from clio_agent.errors import CancellationError
+from clio_agent.gact import mcp_app_served_address as served_address
+from clio_agent.gact import view_pending
 from clio_agent.gact.mcp_app_label import view_label
 from clio_agent.gact.mcp_apps import (
     DISPLAY_MODES,
@@ -72,6 +76,8 @@ REOPEN_REASONS: dict[str, str] = {
     "call_cancelled": "The call was cancelled before the service answered.",
     "tool_error": "The service returned an error.",
     "view_not_opened": "The call succeeded but its result did not open a view.",
+    "served_address_unavailable": "The service this view was opened on cannot say where "
+    "it is reachable now.",
 }
 
 #: The detail of a call whose connection ended before the service answered.
@@ -96,6 +102,12 @@ class _ReplayCapture:
 
 
 _REPLAY: ContextVar[_ReplayCapture | None] = ContextVar("mcp_app_replay", default=None)
+
+
+def replaying() -> bool:
+    """Whether this call is a person's reopen from a card (MA19)."""
+
+    return _REPLAY.get() is not None
 
 
 class ReopenFailure(Exception):
@@ -201,12 +213,17 @@ def record_opening_call(app: FastAPI, sid: str, record: MCPAppRecord, tool: Any)
         "arguments": arguments,
         "display_mode": capture.display_mode if capture else "inline",
         "resource_uri": record.resource_uri,
-        "label": view_label(record.source_namespace, tool, record.tool_input) or _label(tool, bare),
+        "label": view_label(
+            record.source_namespace, tool, record.tool_input, tool_name=record.tool_name
+        )
+        or _label(tool, bare),
         "saved_at": _now(),
     }
     if unsaved:
         entry["unsaved_reason"] = unsaved
         _audit("mcp_app_call_not_saved", sid, record.app_instance_id, unsaved, entry)
+    elif served := served_address.provenance(app, arguments):
+        entry["served_addresses"] = served  # asked for afresh on reopen
     if declared is not None:
         entry["arguments_from"] = "server_reopen_declaration"
     elif record.reopen_reason:
@@ -309,7 +326,9 @@ def _part(record: MCPAppRecord, display_mode: str) -> dict[str, Any]:
         data_ref=record.data_ref,
         mime_type=MCP_APP_MIME_TYPE,
         display_mode=display_mode,
-        title=view_label(record.source_namespace, None, record.tool_input),
+        title=view_label(
+            record.source_namespace, None, record.tool_input, tool_name=record.tool_name
+        ),
         metadata={"stream_source": "reopen", "protocol": MCP_APPS_PROTOCOL_REVISION},
     ).to_wire()
 
@@ -418,11 +437,27 @@ async def replay_call(
         if not entry.get("label"):  # a given call names no title: the tool's, as a card's
             definition = definitions.get(full_name)
             entry["label"] = view_label(
-                str(entry["server"]), definition, entry.get("arguments") or {}
+                str(entry["server"]),
+                definition,
+                entry.get("arguments") or {},
+                tool_name=str(entry["tool"]),
             ) or _label(definition, str(entry["tool"]))
+        try:
+            # A call given directly (an A2UI surface's) has no saved provenance: the ledger's.
+            served = entry.get("served_addresses") or served_address.provenance(app, arguments)
+            called = served_address.resolve(
+                app,
+                executor,
+                served,
+                arguments,
+                to_wire=call_tool_result_to_wire,
+                audit={"session_id": sid, "app_instance_id": reopened_from},
+            )
+        except served_address.ServedAddressUnavailable as exc:
+            raise ReopenFailure("served_address_unavailable", exc.detail) from exc
         token = _REPLAY.set(capture)
         try:
-            return executor.call_tool_result(full_name, arguments)
+            return executor.call_tool_result(full_name, called)
         finally:
             _REPLAY.reset(token)
 
@@ -497,7 +532,7 @@ def register_mcp_app_reopen_routes(app: FastAPI) -> None:
         return {"live": app_is_live(app, sid, app_id, data_ref)}
 
     @app.post("/v1/sessions/{sid}/mcp-apps/reopen")
-    async def reopen_mcp_app(sid: str, request: Request) -> dict[str, Any]:
+    async def reopen_mcp_app(sid: str, request: Request) -> Any:
         if app.state.sessions.get(sid) is None:
             raise _session_not_found()
         body = await json_body(request, route="POST MCP App reopen")
@@ -510,11 +545,25 @@ def register_mcp_app_reopen_routes(app: FastAPI) -> None:
                 entry = call_entry(call)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-            return await replay_call(app, sid, entry, reopened_from="", save=save, request=request)
+            return await view_pending.respond(
+                app,
+                request,
+                sid,
+                "reopen",
+                lambda cancel: replay_call(
+                    app, sid, entry, reopened_from="", save=save, request=cancel
+                ),
+            )
         app_instance_id = str(body.get("app_instance_id") or "").strip()
         if not app_instance_id:
             raise HTTPException(status_code=422, detail="app_instance_id or call is required")
-        return await reopen_saved_call(app, sid, app_instance_id, request=request)
+        return await view_pending.respond(
+            app,
+            request,
+            sid,
+            "reopen",
+            lambda cancel: reopen_saved_call(app, sid, app_instance_id, request=cancel),
+        )
 
 
 __all__ = [

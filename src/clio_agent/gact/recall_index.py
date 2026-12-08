@@ -260,6 +260,7 @@ class RecallIndex:
         self._due: dict[str, float] = {}  # rebuilds, by monotonic deadline
         self._retire: dict[str, float] = {}  # marker retirements, by monotonic deadline
         self._building = 0  # maintenance batches the thread took and has not finished
+        self._forgotten: set[str] = set()  # deleted conversations: never built again
         self._closed = False
         self._wait_until = _NEVER  # the deadline the maintenance thread sleeps until
         # Striped: a marker put and a marker delete of one session never interleave.
@@ -282,6 +283,8 @@ class RecallIndex:
 
     def _begin(self, session_id: str) -> None:
         with self._lock:
+            if session_id in self._forgotten:
+                return  # a deleted conversation: a late write leaves no marker
             self._epoch[session_id] = self._epoch.get(session_id, 0) + 1
             self._inflight[session_id] = self._inflight.get(session_id, 0) + 1
             self._dirty.add(session_id)
@@ -298,6 +301,8 @@ class RecallIndex:
 
     def _end(self, session_id: str) -> None:
         with self._lock:
+            if session_id in self._forgotten:
+                return
             left = self._inflight.get(session_id, 1) - 1
             if left:
                 self._inflight[session_id] = left
@@ -331,7 +336,7 @@ class RecallIndex:
             self.rebuild_many([session_id])
             return
         with self._cond:
-            if self._closed:
+            if self._closed or session_id in self._forgotten:
                 return  # stopping: the session stays dirty (and marked) for the next process
             deadline = time.monotonic() + self._delay_s
             self._due[session_id] = deadline
@@ -396,7 +401,7 @@ class RecallIndex:
     def rebuild(self, session_id: str) -> bool:
         """Store ``session_id``'s digest from its transcript; whether it is clean now."""
 
-        return self.rebuild_many([session_id])[session_id]
+        return self.rebuild_many([session_id]).get(session_id, True)  # absent: deleted
 
     def rebuild_many(self, session_ids: Sequence[str]) -> dict[str, bool]:
         """Rebuild these sessions' digests, one write per bucket; which ones are clean.
@@ -410,7 +415,9 @@ class RecallIndex:
         epochs: dict[str, int] = {}
         with self._lock:
             for sid in session_ids:
-                if self._inflight.get(sid):
+                if sid in self._forgotten:
+                    result[sid] = True  # deleted: nothing to build
+                elif self._inflight.get(sid):
                     result[sid] = False  # a write is landing: build after it
                 else:
                     epochs[sid] = self._epoch.get(sid, 0)
@@ -428,6 +435,8 @@ class RecallIndex:
             try:
                 with self._bucket_locks[bucket]:
                     held = self._read_bucket(bucket, rewriting=True)
+                    with self._lock:  # a conversation deleted during its build stays out
+                        entries = {s: d for s, d in entries.items() if s not in self._forgotten}
                     held.update(entries)
                     self._store.put_many(KIND, [PutRecord(bucket, _BUCKET_ENCODER.encode(held))])
             except _STORE_ERRORS as exc:

@@ -131,9 +131,9 @@ class Stepper(Flow):
 WORKFLOW = {
     "steps": [
         {"id": "survey", "target": "self", "input": "$task"},
-        {"id": "left", "target": "self", "after": ["survey"], "description": "left branch"},
-        {"id": "right", "target": "self", "after": ["survey"], "description": "right branch"},
-        {"id": "merge", "target": "self", "after": ["left", "right"]},
+        {"id": "left", "target": "self", "after": ["survey"], "input": "left branch of $survey"},
+        {"id": "right", "target": "self", "after": ["survey"], "input": "right branch of $survey"},
+        {"id": "merge", "target": "self", "after": ["left", "right"], "input": "merge $left + $right"},
     ]
 }
 

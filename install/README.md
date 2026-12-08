@@ -48,7 +48,7 @@ Upgraded another way? Stop CLIO (`clio stop`, or quit CLIO Desktop) and run
   CLIO uses your own `git` when one is on PATH and this one otherwise, to install
   marketplace agents (including the default `clio/standard`)
 - Web frontend — the matching release bundle, unpacked to `$CLIO_PREFIX/clio-agent/web`
-- `clio-kit` MCP launcher — provisioned via `uv tool install clio-kit==2.12.7`
+- `clio-kit` MCP launcher — provisioned via `uv tool install clio-kit==2.14.0`
   using the backend's selected Python (idempotent) when `uv` is present. Scientific
   servers use the released Kit's locked component environments. Marketplace packs
   launch their MCP servers through the installed `clio-kit mcp-server
@@ -56,7 +56,7 @@ Upgraded another way? Stop CLIO (`clio stop`, or quit CLIO Desktop) and run
   concurrent cold-cache ephemeral-env race and `uv cache prune` deleting
   envs under running servers ([astral-sh/uv#11694](https://github.com/astral-sh/uv/issues/11694)).
   Without `uv`, this step is skipped with a warning — install `uv`, then
-  run `uv tool install clio-kit==2.12.7` and ensure the directory from
+  run `uv tool install clio-kit==2.14.0` and ensure the directory from
   `uv tool dir --bin` is on PATH. `clio doctor` flags a missing launcher.
   An installation with its own `CLIO_PREFIX`, `CLIO_AGENT_HOME`, `CLIO_AGENT_DATA_DIR`
   or `CLIO_USER_DIR` puts clio-kit in `$CLIO_PREFIX/uv-tools` instead (unless the
@@ -106,14 +106,14 @@ and bundled installations.
 ### Persistent backend-only install with uv
 
 CLIO pins verified DSPy, FastMCP and FastMCP Tasks releases and
-`litellm==1.102.2` as its tested stable provider boundary. Registry-backed uv tool
+`litellm==1.110.2` as its tested stable provider boundary. Registry-backed uv tool
 resolution uses the same exact SDK roots as the official installers.
 
 If you only need the long-running `clio-agent` backend, install it as a persistent uv
 tool rather than using the ephemeral `uvx` / `uv tool run` environment:
 
 ```sh
-uv tool install --python 3.14 --with dspy==3.4.0 --with fastmcp==4.1.2 --with fastmcp-tasks==4.1.2 --with mcp==2.2.0 clio-agent==0.9.7.1
+uv tool install --python 3.14 --with dspy==3.4.0 --with fastmcp==4.2.4 --with fastmcp-tasks==4.2.4 --with mcp==2.3.0 clio-agent==0.9.7.2
 clio-agent serve
 ```
 
@@ -177,7 +177,7 @@ $u = 'https://clio.iowarp.ai/install.ps1'
 **Pins** (deployments and CI): `--version <pypi version>` for a release,
 `--ref <branch, tag or commit>` for source. The older spellings still work:
 `CLIO_VERSION=<v>` is `--version <v>`, `CLIO_REF=<ref>` is `--source --ref <ref>`.
-For this release, `CLIO_VERSION=0.9.7.1 bash install/install.sh` selects the stable
+For this release, `CLIO_VERSION=0.9.7.2 bash install/install.sh` selects the stable
 0.9.7 frontend and backend.
 `GACT_REF` and `GACT_VERSION` no longer select a frontend: the TUI is frozen.
 `CLIO_INSTALLER_REF` selects a different launcher-script ref.

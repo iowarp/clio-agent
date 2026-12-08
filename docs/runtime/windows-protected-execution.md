@@ -59,6 +59,16 @@ remains accessible directly; observability therefore identifies this boundary as
 recorded. Remaining descendants terminate when the foreground process exits, so
 servers must remain owned by their running foreground tool process.
 
+Inside the container every proxy variable names the child's CLIO channel,
+including the tool-specific spellings MXC sets (`PIP_PROXY`, `NPM_CONFIG_PROXY`,
+`BUNDLE_*`, `DOCKER_*`, `YARN_*`, `WS(S)_PROXY`, `FTP_PROXY`), and only loopback
+bypasses it. A LAN host therefore reaches CLIO's chokepoint, which asks for it or
+applies the person's rule. MXC requires `allow_local_binding`, which lifts Codex's
+own private-network checks and makes its proxy dial non-public addresses itself.
+CLIO's profile therefore denies non-public IPv4, IPv4-mapped and IPv6 literals
+there, so a tool that ignores the environment and reaches Codex's proxy directly
+is refused instead of reaching the LAN unrecorded.
+
 Older Desktop releases that omit the helpers or use native drive anchors in
 permission profiles need an updated runtime containing this correction before
 the setup action can recover their fence. Signing in to GitHub or another model

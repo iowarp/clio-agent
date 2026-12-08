@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import inspect
 import io
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -36,8 +35,18 @@ from clio_agent.gact.agents.resolution import session_agent_def
 from clio_agent.tools.execution import tool_workspace_context
 from tests.test_gact.test_a2ui_producer import _advertise_workspace_catalog, _session
 
-#: The capture's default timeout, the longest a request can wait to be claimed.
-CAPTURE_TIMEOUT: float = inspect.signature(A2UIVisualFeedback.capture).parameters["timeout"].default
+#: How long the test waits for a pool thread to post its request (a loaded runner starts
+#: threads late); the capture itself has no time limit.
+CLAIM_WAIT_S = 15.0
+
+
+@pytest.fixture(autouse=True)
+def _lease_outlasts_a_stalled_runner(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A viewer's lease is wall-clock: a loaded runner that stalls past it between a test's
+    report and its capture drops the viewer, so the capture says nothing is mounted. Only
+    the tests about a lapsing lease need the real one; they set their own short TTL.
+    """
+    monkeypatch.setattr("clio_agent.gact.a2ui_visual.VIEWER_TTL", 60.0)
 
 
 def png() -> str:
@@ -67,9 +76,9 @@ def claim(bridge: A2UIVisualFeedback, report: ViewerReport, sid: str = "sid") ->
     """Wait for a real request to be assigned by the bridge, with a bounded budget.
 
     The capture runs on a pool thread, which a loaded runner can start seconds late, so the
-    budget is the capture's own default timeout: a request it has not posted by then is gone.
+    test waits CLAIM_WAIT_S for the request to appear.
     """
-    deadline = time.monotonic() + CAPTURE_TIMEOUT
+    deadline = time.monotonic() + CLAIM_WAIT_S
     while time.monotonic() < deadline:
         requests = bridge.report(sid, report)
         if requests:
@@ -129,15 +138,178 @@ def test_human_or_producer_changes_during_capture_refuse(change: dict[str, Any])
             future.result(timeout=2)
 
 
+def test_unavailable_says_whether_the_surface_is_unmounted_hidden_or_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The refusal names the case and what would make the surface capturable."""
+    bridge = A2UIVisualFeedback()
+    with pytest.raises(VisualFeedbackError) as unmounted:
+        bridge.capture("sid", "surface", 1)
+    assert unmounted.value.reason == "a2ui_viewer_unavailable"
+    assert "need not be on screen" in str(unmounted.value)
+    assert "no longer visible" not in str(unmounted.value)
+    bridge.report("sid", viewer(visible=False))
+    with pytest.raises(VisualFeedbackError, match="open but hidden.*foreground"):
+        bridge.capture("sid", "surface", 1)
+    # A lease that lapses before its viewer claims the capture: it closed, said as such.
+    monkeypatch.setattr("clio_agent.gact.a2ui_visual.VIEWER_TTL", 0.3)
+    bridge.report("sid", viewer(view_revision=1))
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(bridge.capture, "sid", "surface", 1)
+        with pytest.raises(VisualFeedbackError, match="closed during the capture"):
+            future.result(timeout=3)
+
+
+def test_a_closed_conversation_says_so_and_an_open_one_waits_for_its_viewer() -> None:
+    """Live: a capture right after a surface was created, with no CLIO window open.
+
+    The agent was told no viewer was mounted, which read like a broken surface. With no
+    window following the conversation, the refusal says so and names a route that needs
+    none; with one open, the capture waits for the new surface's viewer to mount.
+    """
+    bridge = A2UIVisualFeedback()
+    with pytest.raises(VisualFeedbackError, match="No CLIO window has this conversation open"):
+        bridge.capture("sid", "surface", 1, conversation_open=False)
+    report = viewer()
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(bridge.capture, "sid", "surface", 1, conversation_open=True)
+        time.sleep(0.3)
+        job = claim(bridge, report)
+        bridge.complete("sid", reply(job, report))
+        data, _ = future.result(timeout=2)
+    assert data == base64.b64decode(png())
+
+
+def test_concurrent_captures_survive_a_page_too_busy_to_renew(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Live: three parallel captures, one of a suspended surface, on one page.
+
+    Capturing one view held the page's main thread for seconds, so no viewer on it
+    renewed its lease, and every capture failed as if its viewer had closed. A viewer
+    working on a claimed capture keeps its lease until the capture's deadline.
+    """
+    monkeypatch.setattr("clio_agent.gact.a2ui_visual.VIEWER_TTL", 0.2)
+    bridge = A2UIVisualFeedback()
+    reports = {
+        surface: viewer(f"viewer-{surface}", surface_id=surface)
+        for surface in ("section-a", "section-b", "glider")
+    }
+    reports["glider"] = viewer(
+        "viewer-glider",
+        surface_id="glider",
+        view_revision=4,
+        state={"suspended": True, "readiness": {"ready": True, "detail": ""}},
+    )
+    for report in reports.values():
+        bridge.report("sid", report)
+    with ThreadPoolExecutor(3) as pool:
+        futures = {surface: pool.submit(bridge.capture, "sid", surface, 1) for surface in reports}
+        # Each viewer renews and claims its own request, as the page's viewers do.
+        jobs: dict[str, dict[str, Any]] = {}
+        deadline = time.monotonic() + CLAIM_WAIT_S
+        while len(jobs) < len(reports) and time.monotonic() < deadline:
+            for surface, report in reports.items():
+                for job in bridge.report("sid", report):
+                    jobs[surface] = job
+            time.sleep(0.005)
+        assert set(jobs) == set(reports)
+        time.sleep(0.6)  # The page is busy: no viewer renews for three TTLs.
+        for surface, report in reports.items():
+            bridge.complete("sid", reply(jobs[surface], report))
+        for surface, future in futures.items():
+            _, evidence = future.result(timeout=3)
+            assert evidence["viewer"]["surface_id"] == surface
+
+
+def test_capture_goes_to_the_viewer_still_reporting_not_a_lapsing_lease() -> None:
+    """A renderer that just unmounted keeps its lease for a moment; it must not win."""
+    bridge = A2UIVisualFeedback()
+    lapsing, current = viewer("viewer-a"), viewer("viewer-b")
+    bridge.report("sid", lapsing)
+    time.sleep(0.01)
+    bridge.report("sid", current)
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(bridge.capture, "sid", "surface", 1)
+        job = claim(bridge, current)
+        assert bridge.report("sid", lapsing) == []
+        bridge.complete("sid", reply(job, current))
+        _, evidence = future.result(timeout=2)
+    assert evidence["viewer"]["viewer_id"] == "viewer-b"
+
+
+def test_a_push_viewer_is_told_of_its_request_and_a_silent_one_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The viewer is told of a request on its session's events instead of polling for it.
+
+    A push viewer keeps a long lease and reports only on change; a request it does not
+    take within the claim wait refuses typed and ends its lease, and a closing report
+    ends the lease at once.
+    """
+    monkeypatch.setattr("clio_agent.gact.a2ui_visual.VIEWER_TTL", 0.2)
+    announced: list[tuple[str, dict[str, Any]]] = []
+    bridge = A2UIVisualFeedback(notify=lambda sid, payload: announced.append((sid, payload)))
+    report = viewer(push=True)
+    bridge.report("sid", report)
+    time.sleep(0.3)  # past a polling lease; the push lease still holds
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(bridge.capture, "sid", "surface", 1)
+        job = claim(bridge, report)
+        assert announced == [
+            (
+                "sid",
+                {
+                    "request_id": job["request_id"],
+                    "viewer_id": "viewer-a",
+                    "surface_id": "surface",
+                    "artifact_id": "",
+                },
+            )
+        ]
+        bridge.complete("sid", reply(job, report))
+        future.result(timeout=2)
+    monkeypatch.setattr("clio_agent.gact.a2ui_visual.CLAIM_WAIT", 0.2)
+    with pytest.raises(VisualFeedbackError, match="did not take the request") as silent:
+        bridge.capture("sid", "surface", 1)
+    assert silent.value.reason == "a2ui_viewer_unavailable"
+    assert bridge.viewers("sid", "surface") == []
+    bridge.report("sid", report)
+    bridge.report("sid", viewer(push=True, closed=True))
+    assert bridge.viewers("sid", "surface") == []
+
+
+def test_suspended_surface_viewer_continues_the_lease_and_takes_the_capture() -> None:
+    """A transcript surface scrolled away reports suspended under the same viewer.
+
+    Its renderer unmounts, but the same viewer id reports a new epoch saying it is
+    suspended and ready: a capture is dispatched to it and its pixels are accepted.
+    """
+    bridge = A2UIVisualFeedback()
+    bridge.report("sid", viewer(view_revision=3))
+    suspended = viewer(
+        view_revision=4,
+        state={"suspended": True, "readiness": {"ready": True, "detail": ""}},
+    )
+    bridge.report("sid", suspended)
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(bridge.capture, "sid", "surface", 1, component_id="view-2")
+        job = claim(bridge, suspended)
+        assert (job["view_revision"], job["component_id"]) == (4, "view-2")
+        bridge.complete("sid", reply(job, suspended))
+        _, evidence = future.result(timeout=2)
+    assert evidence["viewer"]["state"]["suspended"] is True
+
+
 def test_unavailable_stale_timeout_failure_and_malformed_pixels() -> None:
     bridge = A2UIVisualFeedback()
-    with pytest.raises(VisualFeedbackError, match="Open the requested"):
+    with pytest.raises(VisualFeedbackError, match="No CLIO window has this surface mounted"):
         bridge.capture("sid", "surface", 1)
     bridge.report("sid", viewer())
     with pytest.raises(VisualFeedbackError, match="expected definition"):
         bridge.capture("sid", "surface", 2, view_revision=0)
-    with pytest.raises(VisualFeedbackError, match="capture budget"):
-        bridge.capture("sid", "surface", 1, timeout=0.02)
+    with pytest.raises(VisualFeedbackError, match="was stopped"):
+        bridge.capture("sid", "surface", 1, stopped=lambda: True)
     for changes, reason in [
         ({"error": "Map tiles failed."}, "tiles failed"),
         ({"png_base64": "AA=="}, "cannot identify"),
@@ -183,7 +355,7 @@ def test_changed_state_requires_new_epoch_and_updated_renderer_can_catch_up() ->
     with pytest.raises(VisualFeedbackError, match="new view epoch"):
         bridge.report("sid", viewer(state={"camera": {"zoom": 8}}))
     with ThreadPoolExecutor(1) as pool:
-        future = pool.submit(bridge.capture, "sid", "surface", 2, timeout=2)
+        future = pool.submit(bridge.capture, "sid", "surface", 2)
         updated = viewer(revision=2, view_revision=1)
         job = claim(bridge, updated)
         bridge.complete("sid", reply(job, updated))
@@ -210,10 +382,75 @@ def test_capture_is_only_auto_attached_for_a_vision_capable_model(
 
 
 def test_unready_view_never_returns_previous_pixels() -> None:
+    """An unready view is waited for (no time limit), never answered with old pixels; the
+    wait ends when the call is stopped."""
     bridge = A2UIVisualFeedback()
     bridge.report("sid", viewer(ready=False))
-    with pytest.raises(VisualFeedbackError, match="did not become ready"):
-        bridge.capture("sid", "surface", 1, timeout=0.02)
+    with pytest.raises(VisualFeedbackError, match="was stopped") as stopped:
+        bridge.capture("sid", "surface", 1, stopped=lambda: True)
+    assert stopped.value.reason == "a2ui_capture_stopped"
+
+
+def test_a_failed_view_ends_the_wait_with_the_apps_own_failure_text() -> None:
+    """A loading view is waited for; once it reports ``failed`` the capture ends at once,
+    typed, carrying the app's text verbatim (it never waits for a Stop)."""
+    bridge = A2UIVisualFeedback()
+    loading = {"readiness": {"ready": False, "state": "loading", "detail": "Mounting."}}
+    bridge.report("sid", viewer(ready=False, state=loading))
+    text = "Chart failed: field 'temperature' is not in the data. " + "x" * 400
+    failed = {"readiness": {"ready": False, "state": "failed", "detail": text}}
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(bridge.capture, "sid", "surface", 1)
+        time.sleep(0.3)
+        assert not future.done()
+        bridge.report("sid", viewer(ready=False, view_revision=1, state=failed))
+        with pytest.raises(VisualFeedbackError) as ended:
+            future.result(timeout=CLAIM_WAIT_S)
+    assert ended.value.reason == "a2ui_render_failed"
+    assert str(ended.value).endswith(text)
+
+
+def test_a_slow_view_is_captured_however_long_it_takes() -> None:
+    """Found live (KQ18): app views in a workbench took longer than the old 15 s budget, the
+    capture failed and the view's late reply was refused (409). The capture now waits."""
+    bridge = A2UIVisualFeedback()
+    report = viewer(ready=False)
+    bridge.report("sid", report)
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(bridge.capture, "sid", "surface", 1)
+        time.sleep(0.6)  # still loading: the capture waits, it does not give up
+        assert not future.done()
+        ready = viewer()
+        request = claim(bridge, ready)
+        bridge.complete(
+            "sid",
+            CaptureReply.model_validate(
+                {
+                    "request_id": request["request_id"],
+                    "viewer_id": ready.viewer_id,
+                    "revision": 1,
+                    "view_revision": 0,
+                    "png_base64": png(),
+                }
+            ),
+        )
+        data, _ = future.result(timeout=5)
+    assert data.startswith(b"\x89PNG")
+
+
+def test_unready_view_says_why_when_the_viewer_knows() -> None:
+    """A chart still loading its data names why, whole, not only that it is unready."""
+    bridge = A2UIVisualFeedback()
+    reason = "Chart unavailable: the artifact is not a CSV or Parquet table. " + "x" * 400
+    bridge.report(
+        "sid",
+        viewer(ready=False, state={"readiness": {"ready": False, "detail": reason}}),
+    )
+    # A pinned view epoch does not wait for readiness (an unpinned capture waits, unbounded).
+    with pytest.raises(VisualFeedbackError, match="not a CSV or Parquet table") as unready:
+        bridge.capture("sid", "surface", 1, view_revision=0)
+    assert unready.value.reason == "a2ui_render_not_ready"
+    assert str(unready.value).endswith(reason)
 
 
 def test_saved_view_control_requires_its_owner_and_advancing_epoch() -> None:

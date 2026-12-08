@@ -292,6 +292,8 @@ def test_listing_unknown_and_already_here(
 def test_join_running_turn_mounts_the_namespace_and_the_next_step_lists_it(
     fixture_catalog: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import dspy
+
     from clio_agent.gact import connector_rebind
     from clio_agent.gact.agents import clio_react
     from clio_agent.gact.agents.live_tool_refresh import LiveToolRefresher
@@ -304,12 +306,13 @@ def test_join_running_turn_mounts_the_namespace_and_the_next_step_lists_it(
             self.table: dict[str, Any] = {}
 
         def to_dspy_tools(self) -> list[Any]:
-            return [SimpleNamespace(name=name) for name in self.table]
+            return [dspy.Tool(lambda: "", name=name) for name in self.table]
 
     executor = Executor()
     refresher = AppToolRefresher(None)
     program = SimpleNamespace(_clio_tool_refresh=refresher)
-    monkeypatch.setattr(clio_react, "active_loop", lambda: SimpleNamespace(agent=program))
+    loop = SimpleNamespace(agent=program, _listed_tools=dict)
+    monkeypatch.setattr(clio_react, "active_loop", lambda: loop)
     monkeypatch.setattr(service, "saved_connection", lambda cid: {"command": "x"})
     monkeypatch.setattr(
         "clio_agent.gact.agents.builders._active_base_agent_tool_executor", lambda _a: executor

@@ -293,7 +293,7 @@ def test_explicit_question_correlation_refuses_a_foreign_surface(
 
 
 # --------------------------------------------------------------------------- #
-# Permission destination                                                     #
+# A surface never answers a permission (clio-schemas#60)                     #
 # --------------------------------------------------------------------------- #
 
 
@@ -306,58 +306,15 @@ def _permission_action(surface_id: str, permission_id: str, decision: str) -> di
     )
 
 
-def test_permission_destination_resolves_in_scope_permission_only(tmp_path: Path) -> None:
-    client, sid, _ = _session_client(tmp_path)
-    app = cast(FastAPI, client.app)
-    client.post(
-        f"/v1/sessions/{sid}/a2ui/messages", headers=HEADERS, json={"messages": [_create_message()]}
-    )
-    now = datetime.now(timezone.utc).isoformat()
-    app.state.permissions["perm_in_scope"] = {
-        "id": "perm_in_scope",
-        "session_id": sid,
-        "status": "pending",
-        "summary": "Allow write",
-        "created_at": now,
-        "tool_call": {"tool_name": "fs_write_file", "input": {"path": "x"}},
-    }
-    app.state.permissions["perm_out_of_scope"] = {
-        "id": "perm_out_of_scope",
-        "session_id": "sess_unrelated",
-        "status": "pending",
-        "summary": "Allow write elsewhere",
-        "created_at": now,
-        "tool_call": {"tool_name": "fs_write_file", "input": {"path": "y"}},
-    }
-
-    out_of_scope = client.post(
-        f"/v1/sessions/{sid}/a2ui/actions",
-        headers=HEADERS,
-        json={"message": _permission_action("surface_1", "perm_out_of_scope", "allow")},
-    )
-    in_scope = client.post(
-        f"/v1/sessions/{sid}/a2ui/actions",
-        headers=HEADERS,
-        json={"message": _permission_action("surface_1", "perm_in_scope", "allow")},
-    )
-
-    assert out_of_scope.status_code == 404
-    assert app.state.permissions["perm_out_of_scope"]["status"] == "pending"
-    assert in_scope.status_code == 200, in_scope.text
-    body = in_scope.json()
-    assert body["delivery"] == "permission"
-    assert body["state"] == "delivered"
-    assert app.state.permissions["perm_in_scope"]["status"] == "resolved"
-
-
-def test_permission_destination_unknown_permission_id_returns_typed_404(
-    tmp_path: Path,
+def test_approval_respond_with_a_permission_id_reaches_the_agent_not_the_permission(
+    tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
-    """A ``permission_id`` that IS present but names no pending permission
+    """The workspace sidecar routes ``approval.respond`` to the agent (clio-schemas#60).
 
-    (unknown or already resolved/expired) must still reach
-    ``_deliver_permission`` and get its existing typed refusal -- never a
-    silent reroute to the agent lane (issue #1549 #28, design rule 2).
+    A surface is model-written, so a control that carries a ``permission_id``
+    and an ``allow`` decision is an ordinary action: it reaches the agent with
+    its context, and the pending permission stays pending until the person
+    answers CLIO's own permission card.
     """
 
     client, sid, _ = _session_client(tmp_path)
@@ -365,20 +322,33 @@ def test_permission_destination_unknown_permission_id_returns_typed_404(
     client.post(
         f"/v1/sessions/{sid}/a2ui/messages", headers=HEADERS, json={"messages": [_create_message()]}
     )
+    _capture_inputs(app, monkeypatch)
+    app.state.permissions["perm_in_scope"] = {
+        "id": "perm_in_scope",
+        "session_id": sid,
+        "status": "pending",
+        "summary": "Allow write",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "tool_call": {"tool_name": "fs_write_file", "input": {"path": "x"}},
+    }
 
     response = client.post(
         f"/v1/sessions/{sid}/a2ui/actions",
         headers=HEADERS,
-        json={"message": _permission_action("surface_1", "perm_does_not_exist", "allow")},
+        json={"message": _permission_action("surface_1", "perm_in_scope", "allow")},
     )
 
-    assert response.status_code == 404, response.text
-    assert response.json()["error"]["error"] == "not_found"
-    surface = app.state.a2ui_store.get(sid, "surface_1")
-    assert surface is not None
-    [record] = surface.actions
-    assert record["state"] == "failed"
-    assert record["reason"] == "not_found"
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["destination"] == "agent"
+    assert body["delivery"] == "steer"
+    assert body["state"] == "delivered"
+    assert app.state.permissions["perm_in_scope"]["status"] == "pending"
+    message = next(m for m in reversed(app.state.messages[sid]) if m.role == "user")
+    assert message.metadata["a2ui_action_context"] == {
+        "permission_id": "perm_in_scope",
+        "action": "allow",
+    }
 
 
 def test_standalone_approval_without_permission_id_delivers_to_agent(
@@ -386,11 +356,9 @@ def test_standalone_approval_without_permission_id_delivers_to_agent(
 ) -> None:
     """A ``clio.approval.v1`` card not bound to a real pending permission.
 
-    The sidecar names ``approval.respond``'s target lane as "permission",
-    but a standalone card (the agent's own yes/no question, never wired to a
-    tool-call permission) carries no ``permission_id`` at all -- that is
-    structurally NOT a permission response, so it must deliver as an
-    ordinary agent action instead of 422ing in ``_deliver_permission``
+    The sidecar routes ``approval.respond`` to the agent (clio-schemas#60), so
+    a standalone card (the agent's own yes/no question, never wired to a
+    tool-call permission) delivers as an ordinary agent action
     (issue #1549 #28; was gact-tui#514's merge-gate finding).
     """
 

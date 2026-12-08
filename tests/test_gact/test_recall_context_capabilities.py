@@ -42,7 +42,9 @@ def test_recall_schema_and_summary_match_the_actual_context_capability(
     monkeypatch.setattr(recall, "_plane", lambda: (arc, "session", None))
     tool: Any = recall.build_recall_context_tool()
     assert set(tool.args) == ({"ids", "query", "limit"} if search_enabled else {"ids"})
-    assert tool(ids=["step1"]).endswith("--- step1 (result, compacted)\nretained original evidence")
+    assert tool(ids=["step1"]).endswith(
+        "--- step1 (result, compacted; time not recorded)\nretained original evidence"
+    )
     footer = recall_line("cmp_example", search_enabled=search_enabled)
     assert 'recall_context(ids=["cmp_example"])' in footer
     if search_enabled:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any, Literal
+from urllib.parse import quote, urlencode
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -22,13 +23,11 @@ def recorded_presentation(
         legacy_inspection_presentation,
     )
     from clio_agent.gact.agents.skill_presentation import legacy_skill_presentation
-    from clio_agent.gact.ssh_recorded_presentation import legacy_ssh_presentation
     from clio_agent.gact.storage.ndp_recorded_presentation import legacy_ndp_presentation
     from clio_agent.tools.tool_presentation import legacy_standard_mcp_presentation
 
     return (
-        legacy_ssh_presentation(part, args)
-        or legacy_ndp_presentation(part, args)
+        legacy_ndp_presentation(part, args)
         or legacy_skill_presentation(part, args)
         or legacy_inspection_presentation(part, args)
         or legacy_standard_mcp_presentation(part)
@@ -74,6 +73,9 @@ class PresentationBlock(BaseModel):
     path: str = ""
     sha256: str = ""
     pages: list[int] = Field(default_factory=list)
+    # "media" only: the index of the tool result's own content block that holds
+    # the bytes, so they are kept once rather than copied into the view.
+    content_index: int | None = None
     target: (
         Literal[
             "artifact",
@@ -125,8 +127,14 @@ def project_presentation(
     *,
     running: bool = False,
     tool_name: str = "",
+    message_id: str = "",
+    result_sha256: str = "",
 ) -> dict[str, Any] | None:
-    """Bound each block's transport body while retaining its durable identity."""
+    """Bound each block's transport body while retaining its durable identity.
+
+    A media block never carries its bytes: it names them by ``uri`` (the tool media
+    route), which serves them from the result's own content block.
+    """
 
     if value is None:
         return None
@@ -143,6 +151,17 @@ def project_presentation(
                 projected["subject"] = adapter.subject
     for source in value.get("blocks", []):
         block = dict(source)
+        if block["type"] == "media":
+            block.pop("text", None)
+            block["uri"] = tool_media_path(
+                session_id,
+                call_id,
+                block["id"],
+                message_id=message_id,
+                result_sha256=result_sha256,
+            )
+            projected["blocks"].append(block)
+            continue
         body = block.get("text", "")
         if block["type"] == "terminal":
             block["stream_offset"] = len(body)
@@ -159,6 +178,47 @@ def project_presentation(
                 block["text"] = body[-PAGE_CHARS:]
         projected["blocks"].append(block)
     return projected
+
+
+def tool_media_path(
+    session_id: str,
+    call_id: str,
+    block_id: str,
+    *,
+    message_id: str = "",
+    result_sha256: str = "",
+) -> str:
+    """The route that serves one media block's bytes."""
+
+    path = "/v1/sessions/{}/tools/{}/media/{}".format(
+        *(quote(value, safe="") for value in (session_id, call_id, block_id))
+    )
+    query = {
+        key: value
+        for key, value in (("message_id", message_id), ("result_sha256", result_sha256))
+        if value
+    }
+    return f"{path}?{urlencode(query)}" if query else path
+
+
+def media_content(
+    presentation: Mapping[str, Any] | None, content: Any, block_id: str
+) -> tuple[str, str] | None:
+    """``(media type, base64)`` of one media block: from the result content block it
+    names, or the base64 an older recorded block carried itself."""
+
+    for block in (presentation or {}).get("blocks") or []:
+        if block.get("id") != block_id or block.get("type") != "media":
+            continue
+        index = block.get("content_index")
+        if isinstance(index, int) and isinstance(content, list) and 0 <= index < len(content):
+            item = content[index]
+            if isinstance(item, Mapping) and item.get("data"):
+                media_type = block.get("media_type") or item.get("mimeType") or ""
+                return str(media_type), str(item["data"])
+        if block.get("text"):
+            return str(block.get("media_type") or ""), str(block["text"])
+    return None
 
 
 def presentation_page(block: dict[str, Any], cursor: int) -> dict[str, Any]:

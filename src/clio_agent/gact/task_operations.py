@@ -18,6 +18,7 @@ from clio_agent.gact.assignment_input import (
     awaiting_input_outcome,
     waiting_for_input,
 )
+from clio_agent.gact.assignment_report import assignment_report, reports_work
 from clio_agent.gact.native_work import now
 from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_cursors import decode_cursor as _decode
@@ -25,7 +26,11 @@ from clio_agent.gact.task_cursors import encode_cursor as _cursor
 from clio_agent.gact.task_forks import family_members
 from clio_agent.gact.task_history import TaskHistory
 from clio_agent.gact.task_observations import pattern_text, read_observations
-from clio_agent.gact.task_publication import publish_task_notice, task_owner_recipient
+from clio_agent.gact.task_publication import (
+    kept_refusals,
+    publish_task_notice,
+    task_owner_recipient,
+)
 from clio_agent.gact.task_queries import query_tasks
 from clio_agent.gact.task_result_content import committed_evidence, read_cursor, result_page
 from clio_agent.gact.task_result_spill import save_task_result
@@ -64,14 +69,41 @@ def _timeout(value: float | None) -> float | None:
     return value
 
 
+def unfinished_state(task: TaskSnapshot) -> dict[str, Any]:
+    """An unfinished member as its own record observes it: running, queued or submitting.
+
+    Observe-level fields only, so any waiter allowed to wait on the task may see them.
+    """
+    state: dict[str, Any] = {"handle": task.handle, "status": task.status}
+    if task.activity:
+        state["activity"] = task.activity
+    return state
+
+
 def _wait_value(
-    outcomes: list[dict[str, Any]], pending: list[str], *, timed_out: bool, interrupted: str = ""
+    outcomes: list[dict[str, Any]],
+    unfinished: list[dict[str, Any]],
+    *,
+    timed_out: bool,
+    interrupted: str = "",
+    awaiting: list[str] | None = None,
 ) -> CollectedTaskResult:
-    """Carry each disclosed wait outcome's permission to recipient-input commitment."""
+    """Carry each disclosed wait outcome's permission to recipient-input commitment.
+
+    ``awaiting`` names the unfinished tasks that asked a question and wait for its answer
+    (MCP ``input_required``), so a returned wait does not report them as plain running.
+    """
     rows = [row for row in outcomes if row.get("handle") and not row.get("error")]
     reads = {row["handle"] for row in rows if row.get("pending") is False}
-    observations = {row["handle"] for row in rows} | set(pending)
-    value: dict[str, Any] = {"outcomes": outcomes, "pending": pending, "timed_out": timed_out}
+    unfinished_handles = {row["handle"] for row in unfinished}
+    observations = {row["handle"] for row in rows} | unfinished_handles
+    value: dict[str, Any] = {
+        "outcomes": outcomes,
+        "unfinished": unfinished,
+        "timed_out": timed_out,
+    }
+    if waiting := [handle for handle in awaiting or () if handle in unfinished_handles]:
+        value["awaiting_input"] = waiting
     if interrupted:
         value["interrupted"] = interrupted
     return CollectedTaskResult(
@@ -140,9 +172,16 @@ class TaskOperations:
         handle: str,
         cursor: str | None = None,
         select: list[str] | None = None,
+        *,
+        report: bool = False,
     ) -> dict[str, Any]:
-        """Read immutable result content outside the writer lock, then recheck disclosure."""
-        value = self._read_result(caller, handle, cursor, select)
+        """Read immutable result content outside the writer lock, then recheck disclosure.
+
+        ``report`` reads a finished child agent's result as its report, without its work
+        record (:mod:`clio_agent.gact.assignment_report`); a selection or cursor reads
+        the record itself.
+        """
+        value = self._read_result(caller, handle, cursor, select, report)
         if value.get("result_kind") == "shared_evidence":
             pin = committed_evidence(self.history, caller, value["handle"])
             if value.get("result_reference") != pin.result.model_dump(mode="json"):
@@ -152,7 +191,12 @@ class TaskOperations:
         return value
 
     def _read_result(
-        self, caller: TaskCaller, handle: str, cursor: str | None, select: list[str] | None
+        self,
+        caller: TaskCaller,
+        handle: str,
+        cursor: str | None,
+        select: list[str] | None,
+        report: bool = False,
     ) -> dict[str, Any]:
         """Capture a retained reference and read its bounded page without serializing writers."""
         canonical = self.history.resolve_handle(handle) or handle
@@ -195,6 +239,9 @@ class TaskOperations:
         }
         if current.status in {"failed", "task_state_uncertain"}:
             result["reason"] = current.progress.message
+        if current.terminal_at is None or current.result is None:
+            # No result content carries the refusals yet (a settled reply embeds them).
+            result.update(kept_refusals(self.history, current))
         if current.terminal_at is None:
             if current.backend_observation is not None and current.raw_status in {
                 "completed",
@@ -233,6 +280,13 @@ class TaskOperations:
                 position,
                 select,
                 self._saver(caller, current.handle),
+                (
+                    lambda value: assignment_report(
+                        value, current.handle, session_id=caller.session_id
+                    )
+                )
+                if report and reports_work(current)
+                else None,
             )
         )
         return result
@@ -257,14 +311,19 @@ class TaskOperations:
         *,
         settle_awaiting_input: bool = False,
         interrupt_on_mail: bool = False,
+        report: bool = False,
     ) -> dict[str, Any]:
         """Await mixed owner observations; timeout/cancellation never cancels a member.
 
         ``settle_awaiting_input`` (a flow's wait) settles a child that yielded, or whose
         turn stopped, with nothing left to wake it as ``awaiting_input`` or ``stopped``
         instead of waiting on it forever (:mod:`clio_agent.gact.assignment_input`).
-        ``interrupt_on_mail`` returns a truthful pending snapshot when authorized
+        ``interrupt_on_mail`` returns a truthful snapshot when authorized
         coordination/input needs the caller. It never settles or consumes a task.
+        ``report`` (an agent's wait) returns a finished child agent's report without its
+        work record (:mod:`clio_agent.gact.assignment_report`).
+        A member that has not finished is listed in ``unfinished`` with its own
+        recorded ``status`` and ``activity``.
         """
         with track(timeout_s != 0, session_id=caller.session_id):
             if return_when not in {"all", "any"}:
@@ -293,9 +352,10 @@ class TaskOperations:
             try:
                 while True:
                     changed.clear()
-                    outcomes, pending = await self.history.io.run(
-                        self._outcomes, caller, handles, settle_awaiting_input, wake
+                    outcomes, unfinished, awaiting = await self.history.io.run(
+                        self._outcomes, caller, handles, settle_awaiting_input, wake, report
                     )
+                    pending = [row["handle"] for row in unfinished]
                     for handle in pending:
                         # A cancellation can end unconfirmed with no further history change.
                         if (job := self._cancellation_job(handle)) is not None:
@@ -304,29 +364,37 @@ class TaskOperations:
                             )
                     if own is not None and await self.history.io.run(self._stopping, own.handle):
                         return _wait_value(
-                            outcomes, pending, timed_out=False, interrupted="stopped"
+                            outcomes,
+                            unfinished,
+                            timed_out=False,
+                            interrupted="stopped",
+                            awaiting=awaiting,
                         )
                     uncertain = any(
                         item.get("status") == "task_state_uncertain" for item in outcomes
                     )
                     if not pending or uncertain or (return_when == "any" and outcomes):
-                        return _wait_value(outcomes, pending, timed_out=False)
+                        return _wait_value(outcomes, unfinished, timed_out=False, awaiting=awaiting)
                     remaining = None if deadline is None else max(0.0, deadline - loop.time())
                     if remaining == 0:
-                        return _wait_value(outcomes, pending, timed_out=True)
+                        return _wait_value(outcomes, unfinished, timed_out=True, awaiting=awaiting)
                     if interrupt_on_mail and await self.history.io.run(
                         self._has_interrupting_input, caller
                     ):
                         return _wait_value(
-                            outcomes, pending, timed_out=False, interrupted="mail_received"
+                            outcomes,
+                            unfinished,
+                            timed_out=False,
+                            interrupted="mail_received",
+                            awaiting=awaiting,
                         )
                     try:
                         await asyncio.wait_for(changed.wait(), remaining)
                     except TimeoutError:
-                        outcomes, pending = await self.history.io.run(
-                            self._outcomes, caller, handles, settle_awaiting_input
+                        outcomes, unfinished, awaiting = await self.history.io.run(
+                            self._outcomes, caller, handles, settle_awaiting_input, None, report
                         )
-                        return _wait_value(outcomes, pending, timed_out=True)
+                        return _wait_value(outcomes, unfinished, timed_out=True, awaiting=awaiting)
             finally:
                 remove()
 
@@ -334,6 +402,10 @@ class TaskOperations:
         """Use the sole mailbox's authorization and delivery policy for addressed input."""
         owner = getattr(getattr(self.app, "state", None), "conversations", None)
         return bool(owner is not None and owner.mail.interrupting_input(caller))
+
+    def assignment_stopped(self, handle: str) -> bool:
+        """Whether assignment ``handle`` was stopped or has ended (a held call returns)."""
+        return self._stopping(handle)
 
     def _stopping(self, handle: str) -> bool:
         """Whether the calling assignment was stopped (not cancelled) or has ended.
@@ -383,9 +455,12 @@ class TaskOperations:
         handles: tuple[str, ...],
         settle_awaiting_input: bool = False,
         wake: Callable[[int], None] | None = None,
-    ) -> tuple[list[dict[str, Any]], list[str]]:
+        report: bool = False,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
         outcomes: list[dict[str, Any]] = []
         pending: list[str] = []
+        awaiting: list[str] = []
+        observed: dict[str, TaskSnapshot] = {}
         checks: dict[int, tuple[str, CoordinationRight]] = {}
         # Waiting on a handle waits on its forks too (task_forks): read again on every
         # pass, since a fork may be created while the wait is open.
@@ -393,18 +468,22 @@ class TaskOperations:
             access = TaskAccess(self.history, caller)
             try:
                 current = access.require(handle, "observe")
-                if (
+                own_active = (
                     not caller.human_action
                     and current.kind in {"Session", "Subagent"}
                     and current.owner.session_id == caller.session_id
                     and current.terminal_at is None
-                ):
+                )
+                waiting = (
+                    waiting_for_input(self.app, current)
+                    if settle_awaiting_input and current.terminal_at is None and not own_active
+                    else ""
+                )
+                if own_active:
                     outcomes.append(
                         {"handle": current.handle, "error": "cannot_wait_for_own_active_assignment"}
                     )
-                elif current.terminal_at is None and (
-                    waiting := waiting_for_input(self.app, current) if settle_awaiting_input else ""
-                ) in {AWAITING_INPUT, STOPPED}:
+                elif waiting in {AWAITING_INPUT, STOPPED}:
                     outcomes.append(awaiting_input_outcome(self.app, current, waiting))
                 elif current.terminal_at is None:
                     if waiting == "retiring" and wake is not None:
@@ -412,6 +491,12 @@ class TaskOperations:
                         sid = current.owner.session_id
                         self.app.state.conversations.runner.run_when_released(sid, lambda: wake(0))
                     pending.append(handle)
+                    observed[handle] = current
+                    if (
+                        current.status == "input_required"
+                        or current.activity == "waiting_for_input"
+                    ):
+                        awaiting.append(handle)
                     if (
                         current.status == "task_state_uncertain"
                         or current.attention_episode is not None
@@ -419,7 +504,7 @@ class TaskOperations:
                         checks[len(outcomes)] = (handle, "observe")
                         outcomes.append({"handle": handle, "status": "task_state_uncertain"})
                 elif "read" in access.rights(current):
-                    value = self.result(caller, handle)
+                    value = self.result(caller, handle, report=report)
                     checks[len(outcomes)] = (handle, "read")
                     outcomes.append(value)
                 else:
@@ -449,7 +534,11 @@ class TaskOperations:
                 member = self.history.task_snapshot(str(row.get("handle") or ""))
                 if member is not None and member.fork_of and member.handle not in handles:
                     row["fork_of"] = member.fork_of
-        return outcomes, pending
+        return (
+            outcomes,
+            [unfinished_state(observed[handle]) for handle in pending],
+            [handle for handle in awaiting if handle in pending],
+        )
 
     async def observe(
         self,
@@ -460,6 +549,7 @@ class TaskOperations:
         timeout_s: float | None = None,
         notify: bool | None = None,
         *,
+        progress_every_s: float | None = None,
         row_limit: int | None = None,
         include_state: bool = False,
         view: str = "progress",
@@ -468,6 +558,8 @@ class TaskOperations:
         artifact_id: str | None = None,
     ) -> dict[str, Any]:
         """Read available changes immediately, or explicitly await output/settlement."""
+        if progress_every_s is not None and (notify is not True or progress_every_s <= 0):
+            raise ValueError("progress_every_s needs notify=true and a positive number of seconds")
         if view != "progress":
             if self.app is None or pattern is not None or notify is not None:
                 raise ValueError(
@@ -526,7 +618,7 @@ class TaskOperations:
                 subscription_errors = []
                 if notify is not None:
                     subscription_errors = await self.history.io.run(
-                        self._subscribe, caller, handles, notify
+                        self._subscribe, caller, handles, notify, progress_every_s
                     )
                 while True:
                     if initial is not None:
@@ -609,9 +701,14 @@ class TaskOperations:
         )
 
     def _subscribe(
-        self, caller: TaskCaller, handles: tuple[str, ...], enabled: bool
+        self,
+        caller: TaskCaller,
+        handles: tuple[str, ...],
+        enabled: bool,
+        progress_every_s: float | None = None,
     ) -> list[dict[str, str]]:
         errors: list[dict[str, str]] = []
+        every = progress_every_s if enabled else None
         access = TaskAccess(self.history, caller)
         with self.history.serialized():
             for handle in handles:
@@ -636,6 +733,7 @@ class TaskOperations:
                     previous is not None
                     and previous.enabled == enabled
                     and previous.recipient_human == caller.human_id
+                    and previous.progress_every_s == every
                 ):
                     continue
                 generation = previous.generation if previous is not None else 1
@@ -649,17 +747,19 @@ class TaskOperations:
                         enabled=enabled,
                         updated_at=now(),
                         generation=generation,
+                        progress_every_s=every,
                     )
                 )
                 if enabled:
                     publish_task_notice(self.history, current)
-                elif task_owner_recipient(self.history, current) != caller.session_id:
+                else:
+                    owner = task_owner_recipient(self.history, current)
                     for item in self.history.pending_mail(caller.session_id):
-                        if item.handle == current.handle and item.kind in {
-                            "task_result",
-                            "attention",
-                            "question_answer",
-                        }:
+                        if item.handle == current.handle and (
+                            item.kind in {"task_progress", "task_change"}
+                            or owner != caller.session_id
+                            and item.kind in {"task_result", "attention", "question_answer"}
+                        ):
                             self.history.withdraw_mail(caller.session_id, item.id)
         return errors
 

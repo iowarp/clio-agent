@@ -32,6 +32,9 @@ class _FakeClient:
     async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         return None
 
+    def is_connected(self) -> bool:
+        return True  # no stdio transport: a kept connection is never an exited server
+
 
 def _spec(*, shared: bool = True) -> MCPServerSpec:
     env = {} if shared else {"UV_CACHE_DIR": "/custom/cache"}

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import json
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -73,6 +74,9 @@ class CodeLaunch:
     session_id: str
     workspace: Path
     read_only: bool
+    #: A foreground script already running, which the task takes over as it is
+    #: (:class:`clio_agent.gact.code_mode.foreground.ForegroundRun`); None starts it.
+    adopted: Any = None
 
 
 _LAUNCHES: dict[str, CodeLaunch] = {}
@@ -153,7 +157,9 @@ def status_summary(row: dict[str, Any]) -> str:
         parts.append(f"{done} of {total}" if total is not None else f"{done} done")
     text = ", ".join(parts)
     message = str(row.get("message") or "").strip()
-    return f"{text}: {message}" if message else text
+    text = f"{text}: {message}" if message else text
+    notice = str(row.get("call_notice") or "").strip()
+    return f"{text}. {notice}" if notice else text
 
 
 def status(live: dict[str, Any], started: float) -> dict[str, Any]:
@@ -175,8 +181,37 @@ def status(live: dict[str, Any], started: float) -> dict[str, Any]:
         "output_bytes": os.path.getsize(path) if path and os.path.exists(path) else 0,
         **(live.get("last_progress") or {}),
     }
+    notices = dict(live.get("call_notices") or {})
+    if notices:  # a nested call's own notice (no reply for 30s, say)
+        row["call_notice"] = "; ".join(notices.values())
     row["summary"] = status_summary(row)
     return row
+
+
+def _call_notice(live: dict[str, Any]) -> Any:
+    """The task row's ``CallGrouper.notice``: show a nested call's message at once."""
+    lock = threading.Lock()
+
+    def notice(tool: str, message: str | None) -> None:
+        from clio_agent.gact.external_call_stall import STOP_HINT, TASK_STOP_HINT  # noqa: PLC0415
+
+        with lock:
+            notices = live.setdefault("call_notices", {})
+            if message is None:
+                notices.pop(tool, None)
+                return
+            message = message.replace(STOP_HINT, TASK_STOP_HINT)  # a task outlives the turn
+            if notices.get(tool) == message:
+                return
+            notices[tool] = message
+        loop, progress = live.get("loop"), live.get("progress")
+        if loop is None or progress is None:
+            return
+        row = status(live, float(live["started"]))
+        report = progress.report_progress(float(row["elapsed_s"]), None, json.dumps(row))
+        asyncio.run_coroutine_threadsafe(report, loop)  # never waits: may run on that loop
+
+    return notice
 
 
 def _run(
@@ -191,6 +226,8 @@ def _run(
     from clio_agent.gact.code_mode import kernels  # noqa: PLC0415
     from clio_agent.gact.code_mode.tool import execute_script  # noqa: PLC0415
 
+    if launch.adopted is not None:
+        return _adopt(launch, handle, stop, live)
     kernel = kernels.kernel_for(
         launch.session_id, "task:" + handle, launch.workspace, read_only=launch.read_only
     )
@@ -199,7 +236,7 @@ def _run(
     from clio_agent.tools.tool_observation import OBSERVATION_GROUP  # noqa: PLC0415
 
     task = BackgroundTask(handle, stop)
-    grouper = CallGrouper(asked=lambda: task.questions[0])
+    grouper = CallGrouper(asked=lambda: task.questions[0], notice=_call_notice(live))
     launch.prepared.context.run(_BACKGROUND_TASK.set, task)
     launch.prepared.context.run(OBSERVATION_GROUP.set, grouper)
     app = launch.prepared.context.run(gact_context.active_app)
@@ -220,6 +257,31 @@ def _run(
     finally:
         grouper.flush()  # what was held is recorded when the script ends
         kernels.discard(kernel, "task_settled")
+        _script_ended(app, launch.session_id, handle)
+
+
+def _adopt(
+    launch: CodeLaunch, handle: str, stop: threading.Event, live: dict[str, Any]
+) -> dict[str, Any]:
+    """Take over a foreground script still running: its kernel and dispatcher become this
+    task's, its cancel this task's ``stop``, and the kernel stops when the script ends."""
+    from clio_agent.gact import context as gact_context  # noqa: PLC0415
+    from clio_agent.gact import session_processes  # noqa: PLC0415
+    from clio_agent.gact.code_mode import kernels  # noqa: PLC0415
+
+    run = launch.adopted
+    live.update(
+        kernel=run.live.get("kernel"),
+        dispatcher=run.live.get("dispatcher"),
+        output_path=run.live.get("output_path") or "",  # where it has printed all along
+    )
+    app = launch.prepared.context.run(gact_context.active_app)
+    session_processes.script_started(launch.session_id, handle)
+    try:
+        return run.adopt(stop)
+    finally:
+        if live.get("kernel") is not None:
+            kernels.discard(live["kernel"], "task_settled")
         _script_ended(app, launch.session_id, handle)
 
 

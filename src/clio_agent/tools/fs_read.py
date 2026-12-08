@@ -22,6 +22,7 @@ from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 
 from clio_agent import conf
+from clio_agent.platform_paths import win_extended_path
 from clio_agent.tools.file_policy import validate_non_empty_string, validate_read_path
 from clio_agent.tools.result_room import ResultRoom, result_room
 
@@ -85,12 +86,13 @@ def read_text_range(target: str, offset: int = 1, limit: int = 0) -> ToolResult:
 
     validate_non_empty_string(target, field="path")
     path = Path(validate_read_path(target))
-    if not path.is_file():
+    opened = Path(win_extended_path(path))  # a file under a deep home passes MAX_PATH
+    if not opened.is_file():
         raise ToolError(f"fs_read_not_a_file: {path} is not a file.")
-    with path.open("rb") as handle:
+    with opened.open("rb") as handle:
         if b"\x00" in handle.read(_SNIFF_BYTES):
             raise _binary_error(path)
-    size = path.stat().st_size
+    size = opened.stat().st_size
     offset, limit = max(1, int(offset)), max(1, int(limit or read_lines()))
     line_chars, count_limit = read_line_chars(), count_bytes()
     room = result_room()
@@ -98,7 +100,7 @@ def read_text_range(target: str, offset: int = 1, limit: int = 0) -> ToolResult:
     lines: list[str] = []
     used, end, total, full = 0, offset - 1, 0, False
     counted_all = True
-    with path.open("r", encoding="utf-8", errors="replace", newline="") as handle:
+    with opened.open("r", encoding="utf-8", errors="replace", newline="") as handle:
         for number, line in enumerate(handle, start=1):
             total = number
             if number < offset:

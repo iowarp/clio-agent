@@ -29,6 +29,7 @@ from clio_agent.gact import (
     conversation_assignments,
     conversation_controls,
     conversation_recovery,
+    conversation_stop_hold,
 )
 from clio_agent.gact.agent_task_limits import max_inference_concurrency
 from clio_agent.gact.conversation_assignments import ConversationOutcome, ConversationSegment
@@ -153,6 +154,8 @@ class Conversations:
         session = self.sessions.get(sid)
         if session is None or self.model_paused(sid):
             return False
+        if conversation_stop_hold.holds(self.sessions, self.history, sid, item):
+            return False  # stopped by the person: waits for their next message
         if item.kind == "delegation" and item.handle:
             delegated = self.history.task_snapshot(item.handle)
             if delegated is None or delegated.terminal_at is not None:
@@ -201,7 +204,15 @@ class Conversations:
                 # Retain owner-local notices without turning cancellation into a successor.
                 return False
             if (
-                item.kind in {"task_result", "attention", "question_answer", "approval"}
+                item.kind
+                in {
+                    "task_result",
+                    "task_progress",
+                    "task_change",
+                    "attention",
+                    "question_answer",
+                    "approval",
+                }
                 and item.handle
             ):
                 source = self.history.task_snapshot(item.handle)
@@ -260,6 +271,8 @@ class Conversations:
                     or self.sessions.startup_retirement_error(sid) is not None
                 ):
                     return None
+                if self.sessions.get(sid) is None:
+                    return None  # deleted: what it left (mail, an obligation) wakes nothing
                 caller = self.caller(sid)
                 # Trusted retry withdrawal precedes releasing the stopped trigger.
                 staged = self.mail.stage(caller)
@@ -282,7 +295,7 @@ class Conversations:
                             )
                 staged = self.mail.stage(caller)
                 latest = self.history.latest_assignment(sid)
-                trigger = admission_trigger(sid, staged.items, latest)
+                trigger = admission_trigger(sid, staged.items, latest, self.history.read_content)
                 if trigger is None:
                     return None
                 value = self.history.read_content(trigger.content)

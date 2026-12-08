@@ -19,6 +19,7 @@ Codex-specific detection / provisioning / ladder-gate coverage lives in
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -301,7 +302,7 @@ def test_wrap_confined_active_fence_redirects_child_cache_env(
     monkeypatch.setattr(
         sandbox_net,
         "open_child_egress",
-        lambda state, roots: ("child_x", 4321, {"HTTP_PROXY": "http://127.0.0.1:4321"}),
+        lambda state, roots, **kwargs: ("child_x", 4321, {"HTTP_PROXY": "http://127.0.0.1:4321"}),
     )
     composed: list[tuple[list[str], str, Path | str | None]] = []
 
@@ -314,6 +315,7 @@ def test_wrap_confined_active_fence_redirects_child_cache_env(
         cwd: Path | str | None = None,
         version: str = "",
         windows_sandbox: str = "",
+        read_spec: Any = None,
     ) -> tuple[str, list[str]]:
         composed.append((roots, binary, cwd))
         return cmd, list(args)
@@ -336,7 +338,10 @@ def test_wrap_confined_active_fence_redirects_child_cache_env(
     assert cache_dir.is_dir()
     assert not (ws / sandbox.CHILD_CACHE_DIRNAME).exists()
     for key in sandbox.CHILD_CACHE_DIR_ENV_KEYS:
-        assert confined.env_overlay[key] == str(cache_dir)
+        assert Path(confined.env_overlay[key]).resolve() == cache_dir.resolve()
+    # Unix sockets under TEMP/TMP must fit: a deep cache dir is reached by a short alias.
+    if os.name == "posix":
+        assert all(len(confined.env_overlay[key]) <= 64 for key in ("TEMP", "TMP"))
     assert confined.env_overlay["FASTMCP_CHECK_FOR_UPDATES"] == "off"
     # The redirect is ADDITIVE — the per-child net proxy overlay still lands.
     assert confined.env_overlay["HTTP_PROXY"] == "http://127.0.0.1:4321"
@@ -374,7 +379,7 @@ def test_landlock_abi_one_fleet_keeps_native_uv_cache_paths(
     monkeypatch.setattr(
         sandbox_net,
         "open_child_egress",
-        lambda state, roots: ("child_x", 4321, {}),
+        lambda state, roots, **kwargs: ("child_x", 4321, {}),
     )
     state = sandbox.SandboxResult(
         mechanism=sandbox.MECHANISM_LANDLOCK,
@@ -540,6 +545,32 @@ def test_the_shell_cannot_write_clio_runtime(
         sandbox.PROFILE_FLEET, policy=policy, workspace_root=str(workspace)
     )
     assert any(_covers(root, _mcp_uv_cache_dir()) for root in fleet)
+
+
+@pytest.mark.parametrize("narrowed", [False, True])
+def test_a_writable_shell_may_write_the_shared_uv_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, narrowed: bool
+) -> None:
+    """Every workspace's shells share one uv cache: the fence grants that folder exactly
+    (uv stages and renames inside one grant, Landlock ABI 1), never CLIO's cache root."""
+    from clio_agent import paths
+    from clio_agent.tools import write_scope
+
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    policy = SimpleNamespace(
+        allowed_roots=[workspace], write_roots=[workspace / "node"] if narrowed else []
+    )
+    shell = sandbox.effective_write_roots(
+        sandbox.PROFILE_SHELL, policy=policy, workspace_root=str(workspace)
+    )
+    assert paths.shared_uv_cache_dir() in shell
+    assert paths.user_cache_dir() not in shell
+    monkeypatch.setattr(write_scope, "active_tool_read_only", lambda: True)
+    read_only = sandbox.effective_write_roots(
+        sandbox.PROFILE_SHELL, policy=policy, workspace_root=str(workspace)
+    )
+    assert not any(_covers(root, paths.shared_uv_cache_dir()) for root in read_only)
 
 
 # --------------------------------------------------------------------------- #

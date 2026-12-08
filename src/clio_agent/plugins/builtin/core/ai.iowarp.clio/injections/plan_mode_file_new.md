@@ -7,4 +7,4 @@ x_active: true
 x_trigger: plan_mode, in the full contract, when the plan file does not exist yet
 x_variables: path
 ---
-No plan file exists yet. Write your plan with plan_update(content=...); it is saved at {{path}}, the only writable path in plan mode.
+No plan file exists yet. Write your plan with plan_update(content=...) as soon as you have something to record, even just the objective and what you are checking; it is saved at {{path}}, the only writable path in plan mode.

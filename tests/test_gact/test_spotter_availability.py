@@ -246,6 +246,43 @@ def test_attention_handoff_is_explicit_and_local(
     )
 
 
+def test_handoff_writers_take_turns_and_skip_an_unchanged_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Concurrent availability checks rewrote one file at once: WinError 5 on Windows."""
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from clio_agent.gact.provenance import handoff as handoff_module
+
+    target = tmp_path / "cache" / "handoff.yaml"
+    monkeypatch.setattr(handoff_module, "handoff_path", lambda _root: target)
+    monkeypatch.setenv("CLIO_PROVENANCE_PROVIDERS", "jsonl")
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            semantic_trace_backend=SimpleNamespace(replay_paths=(tmp_path / "traces",)),
+        )
+    )
+
+    def write(_: int) -> Path:
+        path, _handoff = handoff_module.write_provenance_handoff(app, workspace_root=tmp_path)
+        return path
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert set(pool.map(write, range(32))) == {target}
+    first = target.stat()
+    agentic = yaml.safe_load(target.read_text(encoding="utf-8"))["provenance"]["agentic"]
+    assert agentic["jsonl"] == {"path": str(tmp_path / "traces")}
+    assert [p.name for p in target.parent.iterdir()] == [target.name]
+
+    write(0)
+    assert (target.stat().st_ino, target.stat().st_mtime_ns) == (first.st_ino, first.st_mtime_ns)
+
+    monkeypatch.setenv("CLIO_PROVENANCE_QUERY_DEFAULT", "flowcept")
+    write(0)
+    assert "flowcept" in target.read_text(encoding="utf-8")
+
+
 def test_unset_variable_refusal_names_the_variable_as_the_remedy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

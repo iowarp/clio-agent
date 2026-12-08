@@ -168,22 +168,40 @@ def _child(source: str) -> list[str]:
     return [__import__("sys").executable, "-c", source]
 
 
-def test_a_slow_but_working_child_is_waited_for_past_the_window() -> None:
-    """A slow interpreter start on a slow machine: the child works (CPU) for longer than
-    the no-progress window and still finishes; never cut off at a fixed bound.
+def test_a_slow_but_working_child_is_waited_for_past_the_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A slow interpreter start on a slow machine: the child works for longer than the
+    no-progress window and still finishes; never cut off at a fixed bound.
+
+    The child's measured tree work is credited a fixed amount per sample on top of the
+    real reading, so "working" does not depend on the CI scheduler giving a burning
+    child CPU in every 0.3 s window (a starved window read as no progress and failed
+    the test on a loaded runner). The real sampler is covered in ``test_daemon_progress``.
 
     **Sabotage:** ``subprocess.run(..., timeout=no_progress_s)`` -> killed at 0.3 s.
     """
-    burn = (
-        "import time\n"
-        "end = time.monotonic() + 1.5\n"
-        "while time.monotonic() < end:\n"
-        "    pass\n"
-        "print('CLIO_NATIVE_PREFLIGHT_RETURNED', flush=True)\n"
-    )
-    code, output = preflight._run_child(_child(burn), dict(os.environ), 0.3)
+    import time  # noqa: PLC0415
+
+    from clio_agent.runtime import progress  # noqa: PLC0415
+
+    samples: list[float | None] = []
+
+    class _Working(progress.ProcessTreeWork):
+        def sample(self) -> float | None:
+            real = super().sample()
+            samples.append(real)
+            return None if real is None else real + len(samples)
+
+    monkeypatch.setattr(progress, "ProcessTreeWork", _Working)
+    slow = "import time\ntime.sleep(1.5)\nprint('CLIO_NATIVE_PREFLIGHT_RETURNED', flush=True)\n"
+    started = time.monotonic()
+    code, output = preflight._run_child(_child(slow), dict(os.environ), 0.3)
     assert code == 0
     assert "CLIO_NATIVE_PREFLIGHT_RETURNED" in output
+    # Waited through several whole windows (the baseline plus one sample per window).
+    assert time.monotonic() - started >= 1.5
+    assert len(samples) >= 4
 
 
 def test_a_wedged_child_is_ended_at_the_window_and_reported() -> None:

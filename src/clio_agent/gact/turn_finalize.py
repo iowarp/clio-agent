@@ -49,6 +49,7 @@ from clio_agent.gact.tool_result_reconcile import reconcile_tool_result_text
 from clio_agent.gact.transcript_projection import final_message_embed
 from clio_agent.gact.turn_settle_status import publish_turn_settled_status
 from clio_agent.gact.turn_stream import assemble_stream_metadata, settle_turn_transcript
+from clio_agent.gact.turn_unfinished import unfinished_turn_error
 from clio_agent.gact.turn_usage import context_usage_metadata_patch, model_usage_after_turn
 from clio_agent.gact.types import (
     ErrorInfo,
@@ -132,25 +133,8 @@ def finalize_turn(
     has_operation_output = any(
         part.type in {"tool_call", "tool_result", "expert_handoff"} for part in live_assistant_parts
     )
-    if (
-        state.error_info is None
-        and not state.answer_text
-        and not state.thinking_text
-        and not state.nanoagents
-        and not has_operation_output
-        and getattr(pred, "assignment_disposition", None) != "yield"
-    ):
-        state.error_info = ErrorInfo(
-            error="empty_response",
-            message="Agent completed without user-visible output.",
-            details={
-                "session_id": state.sid,
-                "routing_mode": getattr(state.sess, "routing_mode", "auto"),
-                "selected_agent": state.selected_agent,
-                "termination_reason": str(getattr(pred, "termination_reason", "") or ""),
-            },
-            recoverable=True,
-        )
+    if state.error_info is None:
+        state.error_info = unfinished_turn_error(state, pred, has_operation_output)
     reconcile_tool_result_text(live_assistant_parts, state.tools_called)
 
     # Take the canonical-answer channel FIRST: its exactly-once identity seeds
@@ -498,14 +482,6 @@ def publish_finalized_turn(
         ),
         retry=False,
     )
-    publication_step(
-        steps,
-        "completion_event",
-        lambda: state.bus.publish(
-            Event(type="message.completed", session_id=state.sid, payload=completed_payload)
-        ),
-        retry=False,
-    )
     cancellation_status: dict[str, Any] = {}
     if state.cancelled_turn and state.error_info is not None:
         cancellation_status = {
@@ -540,30 +516,22 @@ def publish_finalized_turn(
             ),
             retry=False,
         )
-    from clio_agent.gact.conversation_assignments import ConversationOutcome
-    from clio_agent.gact.hooks.stop_loop import dispatch_stop_at_finalize
+    from clio_agent.gact.hooks.stop_loop import dispatch_stop_for_turn
 
+    decision: list[Any] = []
     publication_step(
         steps,
         "stop_hook",
-        lambda: dispatch_stop_at_finalize(
-            state.app,
-            session_id=state.sid,
-            turn_id=state.turn_id,
-            trace_id=state.trace_id,
-            cwd=str(getattr(state.sess, "workspace_root", "") or ""),
-            assistant_msg_id=assistant_msg.id,
-            assistant_payload=assistant_msg.model_dump(exclude_none=True),
-            agent_ref=str(state.dynamic_agent_used.metadata.get("agent_ref") or "")
-            if state.dynamic_agent_used is not None
-            else "",
-            completion=ConversationOutcome(
-                outputs=turn_outputs(state),
-                context=getattr(state.pred, "clio_context_boundary", None),
-                error=state.error_info.model_dump(mode="json")
-                if state.error_info is not None
-                else None,
-            ),
+        lambda: decision.append(dispatch_stop_for_turn(state, assistant_msg, turn_outputs(state))),
+        retry=False,
+    )
+    if decision and getattr(decision[0], "redrive", False):  # the client follows the queued turn
+        completed_payload = {**completed_payload, "stop_hook_redrive": True}
+    publication_step(
+        steps,
+        "completion_event",
+        lambda: state.bus.publish(
+            Event(type="message.completed", session_id=state.sid, payload=completed_payload)
         ),
         retry=False,
     )

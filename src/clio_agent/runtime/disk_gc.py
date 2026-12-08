@@ -14,8 +14,9 @@ When it may run (no live peers) it reclaims, each with a typed row in the report
    :func:`clio_agent.tools.mcp_cache.prune_uv_cache`);
 2. clio-kit's ``mcp-environments`` keeping the NEWEST environment per server (parsed
    defensively — an unrecognized layout is SKIPPED with a typed reason, never wrong-deleted);
-3. ``uv cache prune`` on the ambient uv cache, clio-kit's private cache, and the MCP uv
-   cache (subprocess; tolerates uv absent / a missing dir);
+3. ``uv cache prune`` on the ambient uv cache, clio-kit's private cache, the MCP uv
+   cache and the uv cache every workspace's shells share (subprocess; tolerates uv
+   absent / a missing dir);
 4. stale pytest basetemp trees under the configured temp roots older than N days;
 5. marketplace snapshots nothing refers to any more (:mod:`clio_agent.plugins.snapshot_gc`).
 
@@ -30,7 +31,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import time
 import warnings
@@ -42,6 +42,7 @@ from typing import Any
 from clio_agent import conf
 from clio_agent import paths as agent_paths
 from clio_agent.runtime import trace
+from clio_agent.runtime.fenced_removal import remove_tree
 from clio_agent.tools import mcp_cache
 
 __all__ = [
@@ -65,6 +66,7 @@ _CLIO_MARKERS = (
     "clio-agent serve",  # front-door serve verb (console script form)
     "clio_agent.ui.cli serve",  # front-door serve verb (module form)
     "clio_run",  # clio-core daemon
+    "clio-run",  # clio-core daemon (iowarp-core 2.5+)
     "clio-kit",  # clio-kit MCP fleet launcher/children
     "clio_kit",
 )
@@ -389,7 +391,7 @@ def _prune_clio_kit_environments(kit_cache: Path | None, *, dry_run: bool) -> GC
             freed += size
             removed += 1
             if not dry_run:
-                shutil.rmtree(victim, ignore_errors=True)
+                remove_tree(victim, why="disk_gc_clio_kit_env")
             trace.event(
                 "DISK-GC",
                 "%sclio_kit_env_evicted path=%s freed=%d",
@@ -434,6 +436,13 @@ def _parse_uv_freed(text: str) -> int | None:
     return int(magnitude * _UV_UNIT.get(match.group(2), 1))
 
 
+def _uv_launcher() -> str | None:
+    """CLIO's own ``uv`` when its environment ships one, else the one on PATH."""
+    from clio_agent.runtime.managed_launchers import resolve_launcher  # noqa: PLC0415
+
+    return resolve_launcher("uv")
+
+
 def _uv_cache_prune(
     label: str, cache_dir: Path, *, env: Mapping[str, str], dry_run: bool
 ) -> GCLocationResult:
@@ -446,13 +455,14 @@ def _uv_cache_prune(
             bytes_freed=None,
             detail="cache directory does not exist; skipped.",
         )
-    if shutil.which("uv") is None:
+    uv = _uv_launcher()
+    if uv is None:
         return GCLocationResult(
             location=f"uv cache prune ({label})",
             path=str(cache_dir),
             reason="uv_not_on_path",
             bytes_freed=None,
-            detail="uv is not on PATH; skipped.",
+            detail="uv is not available; skipped.",
         )
     if dry_run:
         return GCLocationResult(
@@ -465,7 +475,7 @@ def _uv_cache_prune(
     run_env = {**os.environ, **dict(env.items()), "UV_CACHE_DIR": str(cache_dir)}
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            ["uv", "cache", "prune"],
+            [uv, "cache", "prune"],
             env=run_env,
             capture_output=True,
             text=True,
@@ -558,7 +568,7 @@ def _prune_stale_temp(env: Mapping[str, str], *, now: float, dry_run: bool) -> G
                 freed += size
                 removed += 1
                 if not dry_run:
-                    shutil.rmtree(victim, ignore_errors=True)
+                    remove_tree(victim, why="disk_gc_stale_temp")
                 trace.event(
                     "DISK-GC",
                     "%sstale_temp_evicted path=%s freed=%d age_days=%.1f",
@@ -654,12 +664,17 @@ def run_gc(
     kit_cache = _clio_kit_cache_dir(env)
     report.locations.append(_prune_clio_kit_environments(kit_cache, dry_run=dry_run))
 
-    # 3. uv cache prune (ambient + clio-kit private + mcp-uv-cache).
+    # 3. uv cache prune (ambient + clio-kit private + mcp-uv-cache + shells' shared cache).
     ambient = _ambient_uv_cache_dir()
     if ambient is not None:
         report.locations.append(_uv_cache_prune("ambient", ambient, env=env, dry_run=dry_run))
     report.locations.append(
         _uv_cache_prune("mcp-uv-cache", Path(prune.cache_dir), env=env, dry_run=dry_run)
+    )
+    report.locations.append(
+        _uv_cache_prune(
+            "shared-uv-cache", agent_paths.shared_uv_cache_dir(), env=env, dry_run=dry_run
+        )
     )
     if kit_cache is not None:
         for sub in ("uv-cache", "cache", "uv"):
@@ -716,11 +731,12 @@ def _collect_marketplace_snapshots(*, now: float, dry_run: bool) -> GCLocationRe
 
 def _ambient_uv_cache_dir() -> Path | None:
     """Resolve the ambient uv cache dir (``uv cache dir``), tolerating uv absent."""
-    if shutil.which("uv") is None:
+    uv = _uv_launcher()
+    if uv is None:
         return None
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
-            ["uv", "cache", "dir"],
+            [uv, "cache", "dir"],
             capture_output=True,
             text=True,
             timeout=30,

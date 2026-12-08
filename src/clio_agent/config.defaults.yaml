@@ -94,6 +94,12 @@ runtime.environment: "dev"
 # trusted local dev where sandbox setup gets in the way.
 sandbox.enabled: true
 
+# CLIO_SANDBOX_FORWARD_TCP  (list)  <- src/clio_agent/runtime/fence_forward.py
+# Raw TCP host:port endpoints (a Slurm controller) that Linux-fenced
+# children reach through CLIO's proxy, which records them and asks the
+# person; empty forwards nothing.
+# sandbox.forward_tcp:  # default unset; resolved in code
+
 # CLIO_RELEASE_MANIFEST_URL  (str)  <- src/clio_agent/gact/routes/latest_release.py
 # Release manifest the server reads to report the latest CLIO release to
 # clients; point at a mirror or a fork's releases feed.
@@ -104,6 +110,12 @@ system.release_manifest_url: "https://github.com/iowarp/clio-agent/releases/late
 # ==========================================================================
 # LM sampling/provider selection and the per-provider transport knobs
 # (Claude Code, Codex).
+
+# CLIO_LM_ACCEPTS_IMAGES  (bool)  <- src/clio_agent/lm/factory.py
+# Set false for a text-only model (ALCF's beam answers HTTP 400 'not a
+# multimodal model'): each image in a request becomes a one-line note
+# instead.
+lm.accepts_images: true
 
 # CLIO_LM_API_BASE  (str)  <- src/clio_agent/config.py
 # Overrides the LM provider's default API base URL; set to point at a non-
@@ -150,6 +162,12 @@ lm.guided_output: false
 # use; disable only if it itself causes a load failure.
 lm.lmstudio_flash_attention: true
 
+# CLIO_LM_MAX_REQUEST_IMAGES  (int)  <- src/clio_agent/lm/factory.py
+# Caps the images sent in one request to the newest N (older ones become a
+# one-line note), for a server that limits images per prompt (vLLM --limit-
+# mm-per-prompt; ALCF's nemotron takes 1); 0 sends them all.
+lm.max_request_images: 0
+
 # CLIO_LM_MAX_TOKENS  (int)  <- src/clio_agent/config.py
 # Overrides the per-reply output token cap (on claude_code, the CLI's
 # CLAUDE_CODE_MAX_OUTPUT_TOKENS); set it to bound a runaway reply, else the
@@ -165,6 +183,11 @@ lm.lmstudio_flash_attention: true
 # Pins the exact model identifier to use; set when the provider default
 # model isn't the one you want.
 # lm.model:  # default unset; resolved in code
+
+# CLIO_LM_PLAN_THINKING_LEVEL  (str)  <- src/clio_agent/gact/plan_reasoning.py
+# Reasoning level for turns in plan mode when the message names none; unset
+# uses the highest level the turn's model offers.
+# lm.plan_thinking_level:  # default unset; resolved in code
 
 # CLIO_LM_PRESENCE_PENALTY  (float)  <- src/clio_agent/config.py
 # Sets the OpenAI-standard presence-penalty sampling parameter; tune for
@@ -301,8 +324,9 @@ limits.context_inline_bytes: 32768
 limits.lm_call_s: 1800.0
 
 # CLIO_LM_INTER_TOKEN_IDLE_S  (float)  <- src/clio_agent/runtime/lm_activity.py
-# When streaming, seconds a call may go without a new token before it's
-# stalled; raise to tolerate slower generation, lower to catch it faster.
+# When streaming, seconds without a new token before an LM call stops
+# counting as turn progress for the no-progress watchdog; it fails no call
+# (a silent stream is waited on: limits.lm_stall_wait_s).
 limits.lm_inter_token_idle_s: 120.0
 
 # CLIO_LM_MAX_CONCURRENT_REQUESTS  (int)  <- src/clio_agent/lm/admission.py
@@ -317,11 +341,20 @@ limits.lm_max_concurrent_requests: 8
 # request.
 limits.lm_request_queue_s: 120.0
 
-# CLIO_LM_STALL_WAIT_S  (float)  <- src/clio_agent/providers/claude_code_expiry.py
-# Seconds a Claude Code reply may go silent before it counts as a stall
-# (each later wait doubles); the person sees the stall and can stop the
-# turn, nothing fails on silence.
+# CLIO_LM_STALL_WAIT_S  (float)  <- src/clio_agent/providers/stream_stall.py
+# Seconds a Claude Code or GitHub Copilot reply may go silent before it
+# counts as a stall (each later wait doubles, up to 5 min); the person sees
+# the stall and can stop the turn. A Copilot runtime that does not answer a
+# ping then fails typed, and a Copilot model silent past
+# limits.lm_stream_silence_s fails as a retryable timeout.
 limits.lm_stall_wait_s: 30.0
+
+# CLIO_LM_STREAM_SILENCE_S  (float)  <- src/clio_agent/providers/stream_stall.py
+# Seconds a GitHub Copilot model may send no output, though its runtime
+# still answers, before the call fails as a retryable provider timeout. Only
+# silence counts: a call that keeps streaming output is never cut off. Keep
+# it below limits.turn_timeout_s so the call fails before the whole turn.
+limits.lm_stream_silence_s: 300.0
 
 # CLIO_LM_TRANSIENT_RETRIES  (float)  <- src/clio_agent/lm/policy.py
 # Bounded retry count for a transient (non-parse) provider failure before
@@ -375,17 +408,20 @@ limits.shell_max_timeout_s: 0.0
 # the model is shown (tools.result_share).
 limits.tool_result_chars: 12000
 
-# CLIO_TOOL_RESULT_RECORD_BYTES  (int)  <- src/clio_agent/tools/recorded_results.py
-# Largest tool result, in JSON bytes, a call's record keeps inline (at least
-# 1024); past it the record keeps the result's head and the whole result in
-# a file.
-limits.tool_result_record_bytes: 524288
-
 # CLIO_TOOL_STRUCTURED_BYTES  (int)  <- src/clio_agent/gact/structured_wire_bound.py
-# Byte bound on a tool result's structured content in the transcript and
-# trace (a script still receives the whole value); larger payloads are
-# recorded as an envelope with reason structured_content_over_wire_cap.
+# Byte bound on the preview of a tool result's structured content on the
+# wire and in the transcript row (a script still receives the whole value);
+# larger payloads show an envelope with reason
+# structured_content_over_wire_cap. The call's tool.call.completed event in
+# clio-core keeps the whole value.
 limits.tool_structured_bytes: 262144
+
+# CLIO_TRANSCRIPT_PAGE_CHARS  (int)  <- src/clio_agent/gact/protocol/v3/tool_reference.py
+# Size bound (characters of projected rows) on one paged GACT 0.3 transcript
+# read (limit=N): whole messages join it newest first until it is spent, at
+# least one always does, and older ones page in by cursor. Larger tool
+# bodies and media are read on demand; nothing is cut.
+limits.transcript_page_chars: 1048576
 
 # CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS  (list)  <- src/clio_agent/agent.py
 # Comma-separated backoff delays (seconds) between retries of a transient
@@ -517,6 +553,12 @@ fleet.usage_poll_seconds: 300
 # mirror or an offline copy.
 # plugins.default_marketplace:  # default unset; resolved in code
 
+# CLIO_PLUGINS_JOIN_SET_UP  (bool)  <- src/clio_agent/gact/plugin_join.py
+# Whether a plugin the person has set up (its manifest setup.files hold a
+# value) joins new conversations by default, unless the person left it out
+# of the plugin list in Settings or the request removes it.
+plugins.join_set_up: true
+
 # CLIO_PLUGINS_OFFER_LISTED  (int)  <- src/clio_agent/gact/plugin_offer.py
 # How many plugins and connectors not in a conversation the session facts
 # name, so the agent can offer one; the total is always given and
@@ -621,6 +663,12 @@ compaction.keep.user_chars: 80000
 # carries the working state.
 compaction.keep.working_state: true
 
+# CLIO_COMPACTION_SUMMARY_THINKING_LEVEL  (str)  <- src/clio_agent/gact/compaction_effort.py
+# Reasoning effort a compaction summary runs at (default "low"; "inherit"
+# keeps the loop's). Only ever lowers the loop's effort, and only to a level
+# the model offers: a summary at max effort blocked the turn for minutes.
+compaction.summary_thinking_level: "low"
+
 # CLIO_GACT_ALLOWED_HOSTS  (str)  <- src/clio_agent/gact/cors.py
 # Comma-separated host names (no ports) a request without a bearer token may
 # address, besides localhost/127.0.0.1/[::1]; set for a LAN or container
@@ -631,6 +679,12 @@ compaction.keep.working_state: true
 # Optional bearer token required on non-loopback GACT API requests; set to
 # protect a server exposed beyond localhost.
 # gact.auth.bearer_token:  # default unset; resolved in code
+
+# CLIO_GACT_LOOPBACK_REQUIRES_TOKEN  (str)  <- src/clio_agent/gact/auth.py
+# Require the bearer token from loopback peers too (only when a token is
+# set); default off. Set when a same-host reverse proxy forwards network
+# requests, as the clio-web image does.
+gact.auth.loopback_requires_token: "false"
 
 # CLIO_CONTEXT_REFERENCE_BROWSE_LIMIT  (int)  <- src/clio_agent/gact/context_reference_search.py
 # Rows returned per reference kind when the picker opens with no query
@@ -802,6 +856,12 @@ gact.port: 17800
 # instead.
 gact.recall_index.rebuild_delay_s: 2.0
 
+# CLIO_RESIDENT_LEDGERS_ACTIVE_ARC_BYTES  (int)  <- src/clio_agent/gact/resident_ledgers.py
+# Bytes of context a conversation in use keeps in memory; context it has not
+# read recently is dropped above this and re-read from clio-core when
+# needed.
+gact.resident_ledgers.active_session_arc_bytes: 67108864
+
 # CLIO_RESIDENT_LEDGERS_TTL_S  (float)  <- src/clio_agent/gact/resident_ledgers.py
 # Seconds a session nobody views and nothing runs in keeps its transcript
 # and context in memory before release (re-read from clio-core on next use);
@@ -925,6 +985,12 @@ permissions.ai_review_timeout_s: "45.0"
 # clio-core when the list pages to them.
 sessions.cache_records: 1024
 
+# CLIO_SESSION_DELETE_SETTLE_S  (float)  <- src/clio_agent/gact/routes/session_delete.py
+# Seconds deleting a conversation waits for the turn and tasks it stopped to
+# settle before refusing with 409; raise for servers that take long to
+# cancel.
+sessions.delete_settle_s: 60.0
+
 # CLIO_TRANSCRIPT_FILE  (bool)  <- src/clio_agent/gact/transcript_file.py
 # Keep the per-session messages/<sid>.json copy of every transcript next to
 # clio-core's atoms; set false to make clio-core the only transcript store
@@ -941,6 +1007,13 @@ transcript.file: true
 # Max entries in ARC's in-process LRU cache; raise to cut store re-reads on
 # a low-RAM host, lower to shrink resident memory.
 arc.cache_capacity: 1000
+
+# CLIO_ARC_CLIO_CORE_BLOB_CALLS  (str)  <- src/clio_agent/arc/clio_core_sync_calls.py
+# async (default) or sync: sync uses iowarp-core 2.5's synchronous
+# PutBlob/GetBlob/GetBlobSize for one-blob ops (the only calls that use a
+# shm cache); they carry no stall bound, so a stuck daemon holds the caller.
+# Applies on restart.
+arc.clio_core.blob_calls: "async"
 
 # CLIO_ARC_CLIO_CORE_DAEMON_RECYCLE  (bool)  <- src/clio_agent/arc/clio_core_daemon.py
 # Opt-in: auto-stops the shared clio-core daemon when RSS-critical with zero
@@ -1005,8 +1078,8 @@ arc.core_threads: 8
 
 # CLIO_ARC_CTE_AUTO_EXPAND  (bool)  <- src/clio_agent/arc/clio_core_growth.py
 # Allow bounded live capacity additions when CLIO's generated file store is
-# full; disable to retain a fixed capacity. Explicit file_capacity settings
-# disable growth.
+# full; disable to retain a fixed capacity. An explicit file_capacity is the
+# seed size, not a ceiling: that store grows too.
 arc.cte.auto_expand: true
 
 # CLIO_ARC_CTE_DIR  (str)  <- src/clio_agent/arc/clio_core_config.py
@@ -1021,8 +1094,10 @@ arc.cte.disk_warn_fraction: 0.5
 
 # CLIO_ARC_CTE_FILE_CAPACITY  (str)  <- src/clio_agent/arc/clio_core_config.py
 # Capacity (e.g. "20GB") of clio-core's disk file tier; unset, a fresh
-# install sizes it to 10% of the disk's free space (2-50 GB). Windows
-# allocates it up front.
+# install sizes it to 10% of the disk's free space (2-50 GB). The file grows
+# in 1 GiB chunks up to that limit on every OS. A full tier grows unless
+# arc.cte.auto_expand is off; a store CLIO cannot grow that is under 2 GB is
+# warned at boot with the fix.
 # arc.cte.file_capacity:  # default unset; resolved in code
 
 # CLIO_ARC_CTE_HOME_RAM_CAPACITY  (str)  <- src/clio_agent/arc/home_runtime.py
@@ -1046,6 +1121,13 @@ arc.cte.metadata_disk_reserve: "256MB"
 # Hard byte ceiling (e.g. "1GB") for clio-core's RAM working arena; raise
 # for more headroom -- a deliberate desktop cap on DRAM growth.
 arc.cte.ram_capacity: "1GB"
+
+# CLIO_ARC_CTE_SHM_CACHE  (str)  <- src/clio_agent/arc/clio_core_shm_cache.py
+# off (default) or md_only: composes iowarp-core 2.5's shared-memory cache
+# in metadata-only mode between the indexer and the core in CLIO's seed
+# (puts are still acknowledged by the persistent core). Used only with
+# arc.clio_core.blob_calls=sync; applies from the daemon's next start.
+arc.cte.shm_cache: "off"
 
 # CLIO_ARC_EVENTS_CHUNK_SEGMENTS  (int)  <- src/clio_agent/arc/memory.py
 # Semantic-event segments held per on-disk chunk of a session's event log
@@ -1461,6 +1543,12 @@ code.background_status_s: "5.0"
 # read tool calls it makes; in other modes each such call asks.
 code.covering_postures: ["auto-edits", "ai-review", "spotter-ai", "spotter-watcher"]
 
+# CLIO_CODE_FOREGROUND_BACKGROUND_AFTER_S  (float)  <- src/clio_agent/gact/code_mode/foreground.py
+# Seconds a foreground run_code script runs before it moves to a background
+# task and the call returns; the script keeps running. 0 never moves it.
+# Default 180.
+code.foreground_background_after_s: 180.0
+
 # CLIO_CODE_IDLE_MINUTES  (str)  <- src/clio_agent/gact/code_mode/kernels.py
 # Minutes a run_code kernel keeps its variables without a script before it
 # is stopped.
@@ -1470,11 +1558,6 @@ code.idle_minutes: "30.0"
 # Longest line of the tools index in run_code's description; a server with
 # more tools is listed in part with a count of the rest.
 code.index_line_chars: 320
-
-# CLIO_CODE_MAX_OUTPUT_BYTES  (int)  <- src/clio_agent/gact/code_mode/kernels.py
-# Bytes of one run_code script's printed output the kernel returns; the rest
-# is cut with a note. Read when a kernel starts.
-code.max_output_bytes: 2000000
 
 # CLIO_CODE_MAX_SCRIPT_CHARS  (int)  <- src/clio_agent/gact/code_mode/grants.py
 # Characters of a run_code script that a permission question shows the
@@ -1538,8 +1621,9 @@ hdf5.summary_attributes: 20
 hdf5.summary_text_chars: 200
 
 # CLIO_TOOLS_CALL_WORKERS  (int)  <- src/clio_agent/gact/agents/tool_concurrency.py
-# Threads one step's tool calls, or one run_code script's calls, run on;
-# tools.per_server_concurrency still bounds the calls to each server.
+# Threads one step's tool calls, or one run_code script's calls, run on.
+# CLIO does not bound or order the calls to one server; each server orders
+# its own work.
 tools.call_workers: 32
 
 # CLIO_TOOLS_CALLERS  (mapping)  <- src/clio_agent/tools/tool_settings.py
@@ -1580,8 +1664,9 @@ tools.file_policy.allow_symlinks: false
 
 # CLIO_ALLOWED_ROOTS  (str)  <- src/clio_agent/tools/file_policy.py
 # Root directories every tool file read/write must resolve inside (default:
-# cwd + system temp dir); add a root to grant access.
-# tools.file_policy.allowed_roots:  # computed at runtime: _default_allowed_roots()
+# system temp dir, plus the session's workspace, or cwd when no workspace is
+# bound); add a root to grant access.
+# tools.file_policy.allowed_roots:  # default unset; resolved in code
 
 # CLIO_MAX_FILE_SIZE_BYTES  (str)  <- src/clio_agent/tools/file_policy.py
 # Byte-size cap (accepts K/M/G/T suffixes) on a file a tool loads whole into
@@ -1596,11 +1681,18 @@ tools.file_policy.max_file_size_bytes: "1073741824"
 tools.full_result: ["load_skill"]
 
 # CLIO_TOOLS_INSTRUCTIONS_CHARS  (int)  <- src/clio_agent/tools/mcp_server_instructions.py
-# Characters of an MCP server's own instructions used to describe a deferred
-# server in the prompt's listing, when its plugin gives no description; a
-# shortened entry says so, and search_tools returns the whole instructions
-# with the server's tools.
-tools.instructions_chars: 300
+# Characters of each MCP server's own instructions that the prompt carries,
+# for a listed or a deferred server; a shortened excerpt says so, and
+# search_tools returns the whole instructions with a deferred server's
+# tools.
+tools.instructions_chars: 1000
+
+# CLIO_TOOLS_INSTRUCTIONS_REFRESH_S  (float)  <- src/clio_agent/tools/mcp_server_instructions.py
+# Seconds a turn waits, before its prompt is built, for each kept-alive MCP
+# server to say again what it says about itself (server/discover on its open
+# connection), so a server whose instructions change while it runs is
+# described as it is now; 0 turns the refresh off.
+tools.instructions_refresh_s: 2.0
 
 # CLIO_MCP_CALL_TIMEOUT_S  (float)  <- src/clio_agent/tools/execution.py
 # Runaway backstop seconds for one synchronous MCP tool call before it's
@@ -1623,12 +1715,13 @@ tools.mcp.discovery_concurrency: 8
 tools.mcp.discovery_heal_interval_s: 20.0
 
 # CLIO_MCP_ELICITATION_AGENT_AUDIENCE_DEFAULT_UNHINTED  (bool)  <- src/clio_agent/gact/agent_elicitation_policy.py
-# Whether an UNHINTED form-mode elicitation defaults to the agent. fastmcp
-# drops the nested _meta on the InputRequiredResult round-trip, so an
-# explicit x-clio-agent/audience tag cannot survive MRTR; on = route by the
-# negotiated agent-driven-elicitation extension contract, off = strict
-# explicit-tag routing (unhinted questions go to the human).
-tools.mcp.elicitation.agent_audience.default_unhinted: true
+# Whether an UNHINTED form-mode elicitation goes to the agent. Off: only an
+# explicit x-clio-agent/audience=agent tag routes to the agent, and an
+# untagged question (a spend approval, a review) reaches the person while
+# the turn waits. fastmcp drops the nested _meta on the InputRequiredResult
+# round-trip, so turn on only when your servers need agent answers over
+# MRTR.
+tools.mcp.elicitation.agent_audience.default_unhinted: false
 
 # CLIO_MCP_ELICITATION_AGENT_AUDIENCE_DENIED_SERVERS  (list)  <- src/clio_agent/gact/agent_elicitation_policy.py
 # CSV of declared MCP server names whose agent-audience elicitations always
@@ -1665,6 +1758,13 @@ tools.mcp.hold_while_waiting_s: 1800.0
 # call; raise for tools needing many follow-up inputs.
 # tools.mcp.input_required_max_rounds:  # computed at runtime: DEFAULT_INPUT_REQUIRED_MAX_ROUNDS
 
+# CLIO_MCP_INSTALL_PREBUILD  (bool)  <- src/clio_agent/gact/plugin_prebuild.py
+# Build a trusted page plugin's MCP server environments (byte-compiled) in
+# the background when its marketplace is installed, updated or trusted and
+# when the app first lists its pages, so opening the page does not wait; set
+# false to build them only when a server first starts.
+tools.mcp.install_prebuild: true
+
 # CLIO_MCP_LISTING_TTL_H  (float)  <- src/clio_agent/tools/listing_cache.py
 # Hours a cached MCP tool listing stays valid before a live relist is
 # forced; lower to pick up upstream tool changes sooner.
@@ -1687,6 +1787,13 @@ tools.mcp.mount_retry_delays_s: ["0.5", "1.5"]
 # waited for up to tools.mcp.max_wait_s.
 tools.mcp.no_progress_s: 30.0
 
+# CLIO_MCP_PAGE_PRESTART_S  (float)  <- src/clio_agent/gact/plugin_prebuild.py
+# Seconds a page plugin that built cleanly keeps its servers after CLIO
+# starts them in the background (at install and when the app first lists its
+# pages), so the first open of the page finds its server running; 0 turns
+# prestarting off.
+tools.mcp.page_prestart_s: 1800.0
+
 # CLIO_MCP_PROBE_TIMEOUT_RETRIES  (int)  <- src/clio_agent/tools/mcp_probe_hardening.py
 # Retries of the era-negotiation probe after a client-side timeout before
 # giving up; raise for a slow-starting server.
@@ -1697,6 +1804,12 @@ tools.mcp.probe_timeout_retries: 3
 # starts (uv sync, clio-kit --prepare); a build that stops making progress
 # fails sooner, typed.
 tools.mcp.provision_max_wait_s: 900.0
+
+# CLIO_MCP_PROVISIONED_DIRECT  (bool)  <- src/clio_agent/tools/uv_provisioned_launch.py
+# Start a provisioned uv run --project MCP server from its built environment
+# instead of through uv at every spawn; set false to keep the declared uv
+# run.
+tools.mcp.provisioned_direct: true
 
 # CLIO_MCP_RESPONSE_CACHE_ENABLED  (bool)  <- src/clio_agent/tools/mcp_runtime.py
 # Opts execution-path MCP clients into SEP-2549 server-hinted response
@@ -1754,12 +1867,7 @@ tools.mcp_cache.temp_max_age_days: 3.0
 # CLIO_TOOLS_NEVER_DEFER  (list)  <- src/clio_agent/gact/agents/deferred_tools.py
 # Tools never deferred behind search_tools whatever a plugin declares (the
 # core loop); an entry ending in * names a prefix, such as fs_*.
-tools.never_defer: ["search_tools", "ask_user", "load_skill", "submit", "run_code", "wait_tasks", "spawn_agent_task", "spawn_agents_parallel", "write_todos", "plan_enter", "plan_update", "plan_exit", "fs_*", "shell_*", "memory_search", "memory_read"]
-
-# CLIO_TOOLS_PER_SERVER_CONCURRENCY  (int)  <- src/clio_agent/gact/agents/tool_concurrency.py
-# Tool calls to one server that run at once, for a step's calls and a
-# run_code script's calls alike; the others wait their turn.
-tools.per_server_concurrency: 8
+tools.never_defer: ["search_tools", "ask_user", "load_skill", "submit", "run_code", "wait_tasks", "spawn_agent_task", "spawn_agents_parallel", "write_todos", "plan_enter", "plan_update", "plan_exit", "fs_*", "shell_*", "memory_search", "memory_read", "workflow_add_step", "workflow_cancel_step"]
 
 # CLIO_TOOLS_PERMISSIONS  (mapping)  <- src/clio_agent/tools/tool_settings.py
 # The deployment's default permission per tool name: allow, ask or deny.
@@ -1776,10 +1884,11 @@ tools.recall_result_chars: 16000
 
 # CLIO_TOOL_RESULT_SHARE  (float)  <- src/clio_agent/tools/result_room.py
 # Share of the model's context window (0-1] one tool result may use before
-# it is saved to a file and the model gets its head; never more than the
-# room left before compaction. 0.125 is 25,000 tokens on a 200k window; also
-# sizes file reads, searches, shell output, task pages, mail per step and
-# the offered plan.
+# it is saved to a file and the model gets its head. A result past the room
+# left before compaction is still shown whole: the context before it is
+# compacted first. 0.125 is 25,000 tokens on a 200k window; also sizes file
+# reads, searches, shell output, task pages, mail per step and the offered
+# plan.
 tools.result_share: 0.125
 
 # CLIO_TOOLS_SCRIPT_MEDIA_MAX  (int)  <- src/clio_agent/gact/model_media.py
@@ -1813,6 +1922,12 @@ tools.shell.windows_backend: "powershell"
 # change nothing are recorded at most every 5 s, so a shorter ceiling does
 # not add writes.
 tools.shell_poll_interval_ms: 200
+
+# CLIO_TOOLS_SPILLED_SAMPLE_CHARS  (int)  <- src/clio_agent/tools/mcp_result_projection.py
+# Characters of a tool result shown as a sample when the result is saved to
+# a file instead of shown; the note says how large it is, where it is, and
+# (for JSON) its structure, so the agent explores the file for the rest.
+tools.spilled_sample_chars: 2000
 
 # CLIO_UNKNOWN_WINDOW_RESULT_TOKENS  (int)  <- src/clio_agent/tools/result_room.py
 # Tokens of one tool result the model is shown when its context window is
@@ -1894,6 +2009,12 @@ browser.max_pages: 12
 # Seconds after your input in the live view in which a navigation counts as
 # yours (granted for the conversation) rather than the page's own.
 browser.person_window_s: 2.0
+
+# CLIO_BROWSER_PREPARE_AT_START  (bool)  <- src/clio_agent/gact/browser/settings.py
+# Download CLIO's Chromium when the server starts without it, so the first
+# browser open does not wait; turn off to fetch it only at install or at
+# first use.
+browser.prepare_at_start: true
 
 # CLIO_BROWSER_PROFILE  (str)  <- src/clio_agent/gact/browser/settings.py
 # Name of the browser profile; one profile is one Chromium whose sign-ins

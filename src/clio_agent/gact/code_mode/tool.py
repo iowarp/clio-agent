@@ -10,9 +10,9 @@ tool calls it made.
 Running a script is one non-read call, approved before it runs with the code shown
 (``run_code`` asks the permission gate itself, as native tools that act do). Its nested
 calls are decided by the gate under the script's grant (:mod:`.grants`). In plan mode
-it runs only where the sandbox enforces the write fence, in a kernel that may write only
-the session's scratch folder and temp (its nested calls still meet the plan ACL), else
-it refuses with ``code_plan_mode_unconfined``.
+and Deep research mode it runs only where the sandbox enforces the write fence, in a kernel
+that may write only the session's scratch folder and temp (its nested calls still meet the
+mode's ACL), else it refuses with ``code_plan_mode_unconfined``.
 
 Nothing bounds a script's time or its number of calls: it ends when it finishes or when
 the agent or the person cancels it (taskable run_code CT3; CLIO is a human-observed
@@ -23,6 +23,7 @@ and the next script starts a fresh one.
 from __future__ import annotations
 
 import contextvars
+import functools
 import queue
 import time
 from collections.abc import Callable, Mapping
@@ -31,7 +32,8 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent import conf
-from clio_agent.runtime import trace
+from clio_agent.runtime import net_refusals, trace
+from clio_agent.runtime.commitment_activity import note_progress
 from clio_agent.tools.tool_observation import RefusedCallError
 
 __all__ = [
@@ -45,8 +47,10 @@ __all__ = [
     "run_script",
 ]
 
-#: Typed refusal: plan mode, and the sandbox does not enforce the write fence.
+#: Typed refusal: plan or Deep research mode, and the sandbox does not enforce the write fence.
 CODE_PLAN_MODE_UNCONFINED = "code_plan_mode_unconfined"
+#: The session modes whose scripts run read-only (``architect`` is the person's Deep research).
+_READ_ONLY_SCRIPT_MODES = {"plan": "Plan", "architect": "Deep research"}
 #: Typed refusal: the gate denied the script with its own reason (a deny policy, the plan
 #: ACL, a read-only session), which the model is given.
 CODE_SCRIPT_DENIED = "code_script_denied"
@@ -90,7 +94,8 @@ class CodeError(RuntimeError):
         self.reason = reason
 
 
-def _approve(app: Any, code: str) -> None:
+def _approve(app: Any, code: str) -> str:
+    """Ask for the script; return the person's comment on their Allow (``""`` without one)."""
     from clio_agent.gact.permission_gate import _invoke_permission_gate  # noqa: PLC0415
 
     gate = getattr(app.state, "pending_permission_gate", None) or app.state.make_permission_gate()
@@ -100,7 +105,7 @@ def _approve(app: Any, code: str) -> None:
     context = {"kind": "native", "summary": summary}
     decision = _invoke_permission_gate(gate, "run_code", {"code": code}, context)
     if decision == "allow":
-        return
+        return str(getattr(decision, "note", "") or "")
     if getattr(decision, "outcome", "") == "cancelled":
         # Stopped while the approval waited: nobody refused the script.
         from clio_agent.tools.foreground_cancellation import (  # noqa: PLC0415
@@ -128,29 +133,34 @@ def _approve(app: Any, code: str) -> None:
 
 def run_code_unavailable(app: Any, session_id: str) -> str:
     """Why ``run_code`` cannot run a script in this session now (``""`` when it can):
-    :data:`CODE_PLAN_MODE_UNCONFINED` in plan mode on a host whose sandbox does not
-    enforce the write fence. The tool settings then offer ``code`` tools directly."""
+    :data:`CODE_PLAN_MODE_UNCONFINED` in plan or Deep research mode on a host whose sandbox
+    does not enforce the write fence. The tool settings then offer ``code`` tools directly."""
     from clio_agent.runtime import sandbox  # noqa: PLC0415
 
     sessions = getattr(getattr(app, "state", None), "sessions", None)
     session = sessions.get(session_id) if sessions is not None and session_id else None
-    if str(getattr(session, "mode", "") or "") != "plan" or sandbox.fence_enforced():
+    if _session_mode(session) not in _READ_ONLY_SCRIPT_MODES or sandbox.fence_enforced():
         return ""
     return CODE_PLAN_MODE_UNCONFINED
 
 
+def _session_mode(session: Any) -> str:
+    return str(getattr(session, "mode", "") or "")
+
+
 def _plan_mode_refusal(app: Any, session_id: str) -> bool:
-    """Whether the session is in plan mode (the script then runs read-only); refuses when
-    plan mode has no enforced fence."""
+    """Whether the session is in a read-only mode (the script then runs read-only); refuses
+    when that mode has no enforced fence."""
+    session = app.state.sessions.get(session_id)
     if run_code_unavailable(app, session_id):
         raise CodeError(
-            "run_code is not available in Plan mode here: this host's sandbox does not "
-            "enforce the write fence, so nothing would keep a script read-only. Call the "
-            "read tools directly; tools offered only to scripts can be called directly too.",
+            f"run_code is not available in {_READ_ONLY_SCRIPT_MODES[_session_mode(session)]} "
+            "mode here: this host's sandbox does not enforce the write fence, so nothing would "
+            "keep a script read-only. Call the read tools directly; tools offered only to "
+            "scripts can be called directly too.",
             CODE_PLAN_MODE_UNCONFINED,
         )
-    session = app.state.sessions.get(session_id)
-    return str(getattr(session, "mode", "") or "") == "plan"
+    return _session_mode(session) in _READ_ONLY_SCRIPT_MODES
 
 
 def _workspace() -> Path:
@@ -198,6 +208,13 @@ class PreparedScript:
     code_only: frozenset[str]
 
 
+def _script_session(prepared: Any) -> str:
+    """The session whose turn runs ``prepared`` ("" off-turn)."""
+    from clio_agent.gact.context import active_session_id  # noqa: PLC0415
+
+    return str(prepared.context.run(active_session_id) or "")
+
+
 def _session_approval_mode() -> str:
     """The approval mode of the session approving the script now ("" without one)."""
     from clio_agent.gact import context as gact_context  # noqa: PLC0415
@@ -207,18 +224,26 @@ def _session_approval_mode() -> str:
     return str(getattr(session, "approval_mode", "") or "")
 
 
-def prepare_script(agent: Any, code: str) -> PreparedScript:
-    """Capture the calling ``run_code`` call's grant and context for ``code``'s nested calls."""
+def new_grant(code: str) -> Any:
+    """The calling ``run_code`` call's grant for ``code``, before it is approved."""
     from clio_agent.gact.artifacts.observer_bridge import current_call_id  # noqa: PLC0415
+    from clio_agent.gact.code_mode.grants import ScriptGrant  # noqa: PLC0415
+
+    return ScriptGrant(current_call_id(), code, approval_mode=_session_approval_mode())
+
+
+def prepare_script(agent: Any, code: str, grant: Any = None) -> PreparedScript:
+    """Capture the calling ``run_code`` call's grant (``grant``, the one its approval
+    answered, else a new one) and context for ``code``'s nested calls."""
     from clio_agent.gact.code_mode.grants import (  # noqa: PLC0415
-        ScriptGrant,
         bind_grant,
+        binding_tools,
         reset_grant,
     )
     from clio_agent.gact.model_media import CALL_MEDIA, DETACHED, SCRIPT_MEDIA  # noqa: PLC0415
     from clio_agent.gact.tool_call_nesting import PARENT_CALL_ID  # noqa: PLC0415
 
-    grant = ScriptGrant(current_call_id(), code, approval_mode=_session_approval_mode())
+    grant = grant if grant is not None else new_grant(code)
     grant_token, parent_token = bind_grant(grant), PARENT_CALL_ID.set(grant.call_id)
     # The script's views ride the calling run_code call's result (model_media).
     call_media = CALL_MEDIA.get()
@@ -231,6 +256,10 @@ def prepare_script(agent: Any, code: str) -> PreparedScript:
         reset_grant(grant_token)
     direct_only, code_only = _callers(agent)
     servers = tuple(getattr(agent, "_clio_tool_servers", ()) or ())
+    grant.servers = servers
+    grant.bound_tools = binding_tools(
+        code, getattr(agent, "_clio_kernel_bindings", None) or {}, getattr(agent, "tools", {}) or {}
+    )
     return PreparedScript(agent, code, context, servers, direct_only, code_only)
 
 
@@ -249,6 +278,7 @@ def execute_script(
     from clio_agent.gact.agents.tool_settings import call_refusal  # noqa: PLC0415
     from clio_agent.gact.code_mode import kernels  # noqa: PLC0415
     from clio_agent.gact.code_mode.dispatch import Dispatcher  # noqa: PLC0415
+    from clio_agent.gact.code_mode.grants import grant_in, uses_binding  # noqa: PLC0415
     from clio_agent.gact.code_mode.stubs import stub_table  # noqa: PLC0415
 
     agent, code = prepared.agent, prepared.code
@@ -257,7 +287,6 @@ def execute_script(
     host_calls = {**dict(getattr(agent, "_clio_host_calls", None) or {}), **(reserved or {})}
     dispatcher = Dispatcher(
         callable_tools,
-        prepared.servers,
         prepared.context,
         _search(callable_tools),
         host_calls,
@@ -267,11 +296,26 @@ def execute_script(
     if live is not None:
         live["dispatcher"] = dispatcher  # a background task's status reads its call count
     outcome: dict[str, Any] = {"status": "failed", "output": "", "value": None, "error": ""}
+    threads: int | None = None  # the threads earlier scripts left, as the kernel counts them
+    processes: int | None = None
+    session = _script_session(prepared)
     finished = False
     started = time.monotonic()
     poll = poll_s()
+    all_bindings = {**dict(getattr(agent, "_clio_kernel_bindings", None) or {}), **(bindings or {})}
     try:
-        with kernel.lock:
+        # The kernel is this script's alone while it holds the lock, unless an earlier
+        # script left a thread or process running in it: what the chokepoint refused on
+        # its channel then is this script's egress only when nothing was left.
+        with (
+            kernel.lock,
+            net_refusals.own_channel(
+                net_refusals.channel_of(getattr(kernel, "confinement", None)),
+                label="the Python kernel",
+            ) as egress,
+        ):
+            leftover = getattr(kernel, "leftover_processes", None)
+            processes = leftover() if leftover is not None else None
             kernel.bind(
                 stub_table(
                     agent.tools,
@@ -279,7 +323,7 @@ def execute_script(
                     direct_only=prepared.direct_only,
                     code_only=prepared.code_only,
                 ),
-                {**dict(getattr(agent, "_clio_kernel_bindings", None) or {}), **(bindings or {})},
+                all_bindings,
             )
             kernel.send(
                 {"type": "exec", "id": 1, "code": code}
@@ -299,7 +343,12 @@ def execute_script(
                     outcome.update(error=f"The Python kernel exited: {kernel.diagnostics()}")
                     break
                 if message.get("type") == "call":
+                    note_progress(session)  # a working script is not a silent turn
+                    if binding := str(message.get("binding") or ""):
+                        uses_binding(grant_in(prepared.context), binding, all_bindings, agent.tools)
                     dispatcher.submit(message, kernel.send)
+                elif message.get("type") == "started":
+                    threads = int(message.get("threads") or 0)
                 elif message.get("type") == "done":
                     finished = True
                     outcome.update(
@@ -323,6 +372,10 @@ def execute_script(
     )
     if outcome["status"] == "failed" and (boundary := _boundary(kernel, outcome)):
         outcome["boundary"] = boundary  # the fence refused a write: which folder, and how
+    # The egress refused on the kernel's channel while this script ran, which its output
+    # shows only as a reset or a 403 (a background script's result is recorded after its
+    # call returned, so it names them itself).
+    outcome |= egress(_alongside(threads, processes))
     if kernel.replaced:  # the scope's earlier kernel, and its variables, are gone
         outcome["new_kernel"], kernel.replaced = kernel.replaced, ""
     if kernel.read_only:  # plan mode: a write elsewhere is refused by the fence
@@ -336,6 +389,23 @@ def execute_script(
         outcome["duration_ms"],
     )
     return outcome
+
+
+def _alongside(threads: int | None, processes: int | None) -> str:
+    """What an earlier script left running in the kernel when this one started, as the
+    agent reads it (``""`` when nothing was: the kernel's egress was this script's)."""
+
+    if threads is None or processes is None:
+        return "CLIO could not tell whether an earlier script was still running in it"
+    left = [
+        f"{count} {noun}{'s' if count != 1 else ''}"
+        for count, noun in ((threads, "thread"), (processes, "process"))
+        if count
+    ]
+    if not left:
+        return ""
+    were = "were" if threads + processes != 1 else "was"
+    return f"{' and '.join(left)} that earlier scripts started {were} still running in it"
 
 
 def _boundary(kernel: Any, outcome: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -354,17 +424,51 @@ def _boundary(kernel: Any, outcome: Mapping[str, Any]) -> dict[str, Any] | None:
     )
 
 
-def run_script(
-    agent: Any, code: str, *, session_id: str, scope: str, read_only: bool = False
-) -> dict[str, Any]:
-    """Run ``code`` in the scope's kernel (a read-only one in plan mode); the outcome."""
-    from clio_agent.agent import cancellation_requested  # noqa: PLC0415
-    from clio_agent.gact.code_mode import kernels  # noqa: PLC0415
+def _first_line(code: str) -> str:
+    return next((ln.strip() for ln in code.splitlines() if ln.strip()), "")[:80]
 
-    prepared = prepare_script(agent, code)
+
+def run_script(
+    agent: Any,
+    code: str,
+    *,
+    session_id: str,
+    scope: str,
+    read_only: bool = False,
+    grant: Any = None,
+    app: Any = None,
+    label: str = "",
+) -> dict[str, Any]:
+    """Run ``code`` in the scope's kernel (a read-only one in plan mode); the outcome.
+
+    The script runs on its own thread; past ``code.foreground_background_after_s``, or
+    when the person asks, it moves, still running, to a background task and the outcome
+    is that task's receipt (:mod:`clio_agent.gact.code_mode.foreground`)."""
+    from clio_agent.agent import cancellation_requested  # noqa: PLC0415
+    from clio_agent.gact.code_mode import (
+        foreground,  # noqa: PLC0415
+        kernels,  # noqa: PLC0415
+    )
+
+    prepared = prepare_script(agent, code, grant)
     kernel = kernels.kernel_for(session_id, scope, _workspace(), read_only=read_only)
-    outcome = execute_script(prepared, kernel, cancellation_requested)
-    if outcome["status"] == "cancelled":
+    run = foreground.ForegroundRun(session_id, label or _first_line(code))
+    run.live["kernel"] = kernel  # a task that takes the script over stops it at the end
+    log = foreground.output_log(session_id)  # what it prints, readable if it moves
+    run.live["output_path"] = str(log or "")
+    run.start(functools.partial(execute_script, output_path=str(log or "")), prepared, kernel)
+    state = run.wait(cancellation_requested, poll_s(), foreground.background_after_s())
+    if state == "move":
+        kernels.detach(kernel, "replaced_backgrounded")
+        receipt = launch_background(
+            app, agent, code, label, session_id=session_id, read_only=read_only,
+            prepared=prepared, adopted=run,
+        )  # fmt: skip
+        return foreground.moved_outcome(run, receipt, code)
+    outcome = run.outcome()
+    if log is not None:
+        log.unlink(missing_ok=True)  # it ended here: its output is in the outcome
+    if state == "cancelled" or outcome["status"] == "cancelled":
         from clio_agent.gact.agents.clio_react import _turn_cancelled  # noqa: PLC0415
 
         raise _turn_cancelled()
@@ -372,19 +476,31 @@ def run_script(
 
 
 def launch_background(
-    app: Any, agent: Any, code: str, label: str, *, session_id: str, read_only: bool
+    app: Any,
+    agent: Any,
+    code: str,
+    label: str,
+    *,
+    session_id: str,
+    read_only: bool,
+    grant: Any = None,
+    prepared: Any = None,
+    adopted: Any = None,
 ) -> dict[str, Any]:
-    """Hand an approved script to the code root; the task's acceptance receipt (CT2)."""
+    """Hand an approved script to the code root; the task's acceptance receipt (CT2).
+
+    ``adopted`` is a running foreground script (:class:`.foreground.ForegroundRun`) that
+    the task takes over as it is, with ``prepared`` its prepared script."""
     import asyncio  # noqa: PLC0415
 
     from clio_agent.gact.model_media import DETACHED, SCRIPT_MEDIA  # noqa: PLC0415
     from clio_agent.gact.native_code import CodeLaunch, stage_launch, take_launch  # noqa: PLC0415
 
-    prepared = prepare_script(agent, code)
+    prepared = prepared or prepare_script(agent, code, grant)
     # It outlives this model step: an image it views has no result to ride (model_media).
     prepared.context.run(SCRIPT_MEDIA.set, DETACHED)
-    key = stage_launch(CodeLaunch(prepared, session_id, _workspace(), read_only))
-    name = label.strip() or next((ln.strip() for ln in code.splitlines() if ln.strip()), "")
+    key = stage_launch(CodeLaunch(prepared, session_id, _workspace(), read_only, adopted))
+    name = label.strip() or _first_line(code)
     arguments = {
         "code": code,
         "launch": key,
@@ -417,6 +533,7 @@ _NEW_KERNEL_WORDS = {
     "replaced_dead": "the previous one had stopped",
     "replaced_mode_changed": "Plan mode began or ended",
     "replaced_workspace_changed": "the workspace changed",
+    "replaced_backgrounded": "the previous one went with a script moved to the background",
 }
 
 
@@ -437,6 +554,8 @@ def model_text(outcome: Mapping[str, Any]) -> str:
         parts.append(f"Error:\n{str(outcome['error']).rstrip()}")
     if isinstance(boundary := outcome.get("boundary"), Mapping) and boundary.get("message"):
         parts.append(str(boundary["message"]))  # why the sandbox refused, and the next step
+    if outcome.get("network_refused"):
+        parts.append(str(outcome["network_refused"]))  # the egress CLIO refused, and why
     if outcome.get("value") is not None:
         parts.append(f"Value: {outcome['value']}")
     calls, failed = int(outcome.get("calls") or 0), int(outcome.get("failed_calls") or 0)
@@ -474,6 +593,7 @@ def build_run_code_tool() -> Any:
         declare_structured_content,
         native_tool,
     )
+    from clio_agent.gact.code_mode.grants import approving  # noqa: PLC0415
     from clio_agent.gact.code_mode.presentation import present, starting  # noqa: PLC0415
     from clio_agent.gact.model_media import CALL_MEDIA  # noqa: PLC0415
     from clio_agent.tools.tool_settings import self_gated  # noqa: PLC0415
@@ -487,21 +607,43 @@ def build_run_code_tool() -> Any:
         if not str(code or "").strip():
             raise CodeError("code is empty.", "code_empty")
         read_only = _plan_mode_refusal(app, session_id)
-        _approve(app, code)
+        grant = new_grant(code)
+        with approving(grant):  # its question offers "Allow for the rest of this script"
+            note = _approve(app, code)
+
+        def said(text: str) -> str:  # the person's comment on their Allow comes first
+            return f"{note}\n\n{text}" if note else text
+
         if background:
             receipt = launch_background(
-                app, loop.agent, code, label, session_id=session_id, read_only=read_only
+                app,
+                loop.agent,
+                code,
+                label,
+                session_id=session_id,
+                read_only=read_only,
+                grant=grant,
             )
             declare_structured_content(receipt)
-            return background_text(receipt, label)
+            return said(background_text(receipt, label))
         scope = _ctx.run_keyed_scope(_ctx.active_react_scope() or "")
         outcome = run_script(
-            loop.agent, code, session_id=session_id, scope=scope, read_only=read_only
+            loop.agent,
+            code,
+            session_id=session_id,
+            scope=scope,
+            read_only=read_only,
+            grant=grant,
+            app=app,
+            label=label,
         )
+        if outcome["status"] == "backgrounded":
+            declare_structured_content(outcome)
+            return said(outcome["text"])
         if viewed := CALL_MEDIA.get():
             outcome["attached_media"] = [_attached_row(item) for item in viewed]
         declare_structured_content(outcome)
-        return model_text(outcome)
+        return said(model_text(outcome))
 
     return self_gated(
         native_tool(

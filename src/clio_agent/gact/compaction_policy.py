@@ -19,8 +19,10 @@ code via the ``compaction.keep.*`` config keys (:func:`keep_policy`).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from typing import Any
 
 from clio_agent import conf
@@ -31,6 +33,8 @@ __all__ = [
     "ReadContent",
     "kept_verbatim",
     "keep_policy",
+    "newest_step",
+    "overflow_keep_policy",
     "post_compaction_context",
     "transcript_rows",
 ]
@@ -79,8 +83,37 @@ class PostCompactionContext:
     keep: tuple[str, ...]
 
 
+#: Set while a compaction recovers from a request that outgrew the window
+#: (:func:`overflow_keep_policy`): the newest step is that request's delta and is kept
+#: whole; every other step is summarized.
+_HOLD_DELTA: ContextVar[bool] = ContextVar("compaction_hold_delta", default=False)
+
+
+@contextmanager
+def overflow_keep_policy() -> Iterator[None]:
+    """Within this block :func:`keep_policy` keeps exactly the newest step verbatim."""
+    token = _HOLD_DELTA.set(True)
+    try:
+        yield
+    finally:
+        _HOLD_DELTA.reset(token)
+
+
 def keep_policy() -> KeepPolicy:
-    """The configured :class:`KeepPolicy` (file -> env -> default)."""
+    """The configured :class:`KeepPolicy` (file -> env -> default).
+
+    Inside :func:`overflow_keep_policy` the context the model last accepted (x) is
+    summarized and only the newest step is kept: between two model calls one step is
+    added (the reply and its tool results), so that step is the delta (y - x) that made
+    the request too long. It is held whole and sent after the summary of x.
+    """
+    policy = _configured_keep_policy()
+    if _HOLD_DELTA.get():
+        return replace(policy, keep_last_steps=1, keep_last_turns=0)
+    return policy
+
+
+def _configured_keep_policy() -> KeepPolicy:
     return KeepPolicy(
         keep_head=conf.resolve(
             "compaction.keep.head",
@@ -190,8 +223,7 @@ def post_compaction_context(
             i for i, u in enumerate(units) if u.kind != "summary" and u.turn_id in keep_turns
         )
     if policy.keep_last_steps > 0:
-        latest = open_turn_id or (turns[-1] if turns else "")
-        steps = [i for i, u in enumerate(units) if u.kind == "step" and u.turn_id == latest]
+        steps = _latest_steps(units, turns, open_turn_id)
         kept.update(steps[-policy.keep_last_steps :])
     typed = [i for i, u in enumerate(units) if u.typed]
     budget = policy.keep_user_chars
@@ -204,6 +236,19 @@ def post_compaction_context(
     summarize = [sid for i, u in enumerate(units) if i not in kept for sid in u.ids]
     keep = [sid for i, u in enumerate(units) if i in kept for sid in u.ids]
     return PostCompactionContext(summarize=tuple(summarize), keep=tuple(keep))
+
+
+def _latest_steps(units: Sequence[_Unit], turns: Sequence[str], open_turn_id: str) -> list[int]:
+    """The step units of the latest turn (the open one mid-turn), in live order."""
+    latest = open_turn_id or (turns[-1] if turns else "")
+    return [i for i, u in enumerate(units) if u.kind == "step" and u.turn_id == latest]
+
+
+def newest_step(live: Sequence[Any], *, open_turn_id: str) -> tuple[str, ...]:
+    """The segment ids of the latest turn's newest step (``()``: it has none yet)."""
+    units = _units(live)
+    steps = _latest_steps(units, _turn_order(units, open_turn_id), open_turn_id)
+    return tuple(units[steps[-1]].ids) if steps else ()
 
 
 def _units(live: Sequence[Any]) -> list[_Unit]:

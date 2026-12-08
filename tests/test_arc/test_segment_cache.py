@@ -29,7 +29,7 @@ class _Residency:
     def scope_dropped(self, session_id: str, scope: str) -> None:
         self.events.append(("dropped", session_id, scope))
 
-    def scope_touched(self, session_id: str) -> None:
+    def scope_touched(self, session_id: str, scope: str) -> None:
         self.touched.append(session_id)
 
 

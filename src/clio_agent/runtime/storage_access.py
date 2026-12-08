@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
-import sys
 import threading
 from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
@@ -129,19 +127,15 @@ def storage_access_roots() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
 
 
 def _storage_access_roots() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+    from clio_agent.runtime.read_rules import blocked_roots  # noqa: PLC0415 - import cycle
+
     try:
-        private = paths.user_config_dir() / "storage-auth"
         data = paths.user_data_dir() / "connected-sources"
     except paths.HomeDirectoryUnavailable:
         return (), ()
-    denied = [private.resolve()] if private.exists() else []
-    headless = (
-        Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obsidian-headless"
-        if sys.platform == "linux"
-        else Path.home() / ".obsidian-headless"
-    )
-    if headless.exists():
-        denied.append(headless.resolve())
+    # What the person's Block read rules name (stored secrets by default), then each
+    # connected vault's own exclusions.
+    denied = list(blocked_roots())
     database = data / "sources.sqlite3"
     if not database.exists():
         return (), tuple(denied)
@@ -172,13 +166,18 @@ def _storage_access_roots() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
 
 
 def check_storage_access(path: Path, *, write: bool = False) -> None:
-    """Keep source writes on the explicit review path and credentials out of tools."""
+    """Keep source writes on the explicit review path and blocked reads out of tools.
+
+    A path a Block read rule names (stored secrets by default) raises the typed
+    :class:`~clio_agent.runtime.read_rules.ReadBlockedError`, for reads and writes alike.
+    """
+    from clio_agent.runtime.read_rules import check_read  # noqa: PLC0415 - import cycle
+
     read_only, denied = storage_access_roots()
     resolved = path.resolve(strict=False)
+    check_read(resolved)
     if any(path_is_within(resolved, root) for root in denied):
-        raise PermissionError(
-            "Storage sign-in credentials are private to the trusted setup process"
-        )
+        raise PermissionError("This path is excluded from tools by a connected source")
     if write and any(
         path_is_within(resolved, root) or path_is_within(root, resolved) for root in read_only
     ):

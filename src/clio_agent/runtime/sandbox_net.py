@@ -14,9 +14,9 @@ name the child (no timing heuristic).
 from __future__ import annotations
 
 import logging
-import threading
+import sys
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
@@ -27,104 +27,6 @@ logger = logging.getLogger(__name__)
 
 #: The loopback host every confined child reaches the chokepoint on (clio-private).
 _LOOPBACK_HOST = "127.0.0.1"
-
-
-# --------------------------------------------------------------------------- #
-# Fleet namespace → serving child map (B5 #979.7 — the deferred B4 WRITER).
-# --------------------------------------------------------------------------- #
-#
-# A confined MCP-fleet proxy is ONE persistent child per (workspace, namespace): its
-# ``net_child_id`` is minted at ``transport_for`` (proxy build) and is stable for the child's
-# life. The gact tool-observer mints the ``call_id`` on a DIFFERENT thread and only knows the
-# tool NAME (``<namespace>_<tool>``), so this runtime-layer registry bridges the two: the
-# spawn seam registers ``(workspace_root, namespace) -> net_child_id`` here, and the observer
-# resolves it to call ``register_serving_child(app, call_id, net_child_id)`` — completing the
-# ``egress -> child -> call-window -> transform`` join (#978 pt 5). Keyed by workspace_root +
-# namespace (NOT process-global by namespace alone), so two workspaces' identically-named
-# namespaces never cross-attribute; the fleet child is workspace-shared, so a workspace key is
-# the child's real scope (a session key would be too narrow — sessions share the child). A
-# rebuilt gateway overwrites the entry with the fresh child; the floor leaves it empty
-# (net_child_id="" → the observer no-ops → the mint abstains: precision preserved).
-_NAMESPACE_CHILD: dict[tuple[str, str], str] = {}
-_NAMESPACE_CHILD_LOCK = threading.Lock()
-
-
-def _ns_key(workspace_root: Optional[str], namespace: str) -> tuple[str, str]:
-    root = ""
-    if workspace_root:
-        try:
-            root = str(Path(workspace_root).expanduser().resolve(strict=False))
-        except OSError:
-            root = str(Path(workspace_root).expanduser())
-    return root, (namespace or "").strip()
-
-
-def register_namespace_child(
-    workspace_root: Optional[str], namespace: str, net_child_id: str
-) -> None:
-    """Associate a fleet namespace's persistent confined child with its ``net_child_id`` (B5).
-
-    No-op for an empty ``net_child_id`` (the floor / unfenced case) or empty ``namespace``.
-    """
-    child = (net_child_id or "").strip()
-    ns = (namespace or "").strip()
-    if not child or not ns:
-        return
-    with _NAMESPACE_CHILD_LOCK:
-        _NAMESPACE_CHILD[_ns_key(workspace_root, ns)] = child
-
-
-def resolve_namespace_child(workspace_root: Optional[str], namespace: str) -> str:
-    """Return the confined ``net_child_id`` serving ``namespace`` in ``workspace_root``, or ``""``."""
-    ns = (namespace or "").strip()
-    if not ns:
-        return ""
-    with _NAMESPACE_CHILD_LOCK:
-        return _NAMESPACE_CHILD.get(_ns_key(workspace_root, ns), "")
-
-
-def clear_namespace_children() -> None:
-    """Drop all namespace→child associations (test isolation seam)."""
-    with _NAMESPACE_CHILD_LOCK:
-        _NAMESPACE_CHILD.clear()
-
-
-def close_namespace_children(workspace_root: Optional[str]) -> int:
-    """Close + drop every per-child net channel serving ``workspace_root`` (#1033).
-
-    The stop half of a drain-aware fleet restart: when a workspace's resident fleet is
-    torn down (reaped for idle/LRU, or restarted to pick up a widened write territory), its
-    per-child chokepoint listeners must go with it — otherwise they leak toward the bounded
-    ``_MAX_CHILD_CHANNELS`` cap (the previously-UNWIRED :func:`close_child_channel` seam). Pops
-    each ``(root, namespace) -> net_child_id`` entry for the root and closes that specific
-    channel by id (compare-and-close is unnecessary here because the pop removes exactly the
-    ids we then close; a subsequent lazy respawn registers fresh ids). Returns the count of
-    channels closed. Guarded per channel with a typed reason — a close error never leaves a
-    half-popped registry.
-    """
-    root = _ns_key(workspace_root, "")[0]
-    if not root:
-        return 0
-    with _NAMESPACE_CHILD_LOCK:
-        keys = [key for key in _NAMESPACE_CHILD if key[0] == root]
-        children = [_NAMESPACE_CHILD.pop(key) for key in keys]
-    if not children:
-        return 0
-    from clio_agent.runtime.net_chokepoint import close_child_channel  # noqa: PLC0415
-
-    closed = 0
-    for child in children:
-        try:
-            close_child_channel(child)
-        except Exception as exc:  # noqa: BLE001 — a channel-close error is typed, never silent
-            logger.warning(
-                "net child channel close skipped reason=net_child_close_failed child=%s error=%r",
-                child,
-                exc,
-            )
-            continue
-        closed += 1
-    return closed
 
 
 def net_mechanism_label(state: "SandboxResult") -> str:
@@ -151,21 +53,30 @@ def net_mechanism_label(state: "SandboxResult") -> str:
 
 
 def open_child_egress(
-    state: "SandboxResult", write_roots: Sequence[Path] | Sequence[str]
+    state: "SandboxResult",
+    write_roots: Sequence[Path] | Sequence[str],
+    *,
+    workspace_root: Path | str | None = None,
 ) -> tuple[str, Optional[int], dict[str, str]]:
     """Open a per-child chokepoint channel for a confined child (B4). Guarded, typed.
 
     Returns ``(child_id, port, env_overlay)``. ``port`` is ``None`` when no channel could be
     opened — the fence still composes; egress falls back to the shared unattributed listener
-    (a typed reason, never a silent hole), and ``env_overlay`` is empty. Otherwise the overlay
+    (a typed reason, never a silent hole), and ``env_overlay`` is empty, except on an enforcing
+    Linux fence, where it names a closed upstream so the child stays offline. Otherwise the overlay
     points ``HTTP(S)_PROXY``/``ALL_PROXY`` at the per-child channel (the child's route to the
     chokepoint on the floor/Landlock tier; srt overrides it inside the sandbox but the port
     identity is the per-child one). The channel carries the tier's honest net mechanism and
-    the child's primary write territory so the ``used web:domain@time`` join can scope by
-    workspace without a timing heuristic.
+    the child's workspace (``workspace_root``, else its first write root) so deny mode, approvals
+    and the ``used web:domain@time`` join scope by workspace without a timing heuristic. The
+    first write root is often a session scratch folder, which belongs to no workspace.
     """
     child_id = f"child_{uuid.uuid4().hex[:12]}"
-    workspace_root = str(write_roots[0]) if write_roots else ""
+    if workspace_root:
+        workspace_root = str(workspace_root)
+    else:
+        workspace_root = str(write_roots[0]) if write_roots else ""
+    port: Optional[int] = None
     try:
         from clio_agent.runtime.net_chokepoint import open_child_channel  # noqa: PLC0415
 
@@ -178,22 +89,139 @@ def open_child_egress(
             child_id,
             exc,
         )
-        return "", None, {}
     if not port:
-        return "", None, {}
-    proxy_url = f"http://{_LOOPBACK_HOST}:{port}"
+        return "", None, _closed_upstream(state)
+    from clio_agent.runtime import egress_origin  # noqa: PLC0415
+    from clio_agent.tools.caller_scope import active_caller  # noqa: PLC0415
+
+    # The conversation whose turn launches the child hears its network questions.
+    egress_origin.opened(child_id, *active_caller())
+    overlay = _proxy_overlay(f"http://{_LOOPBACK_HOST}:{port}")
+    from clio_agent.runtime import net_udp_client  # noqa: PLC0415
+
+    # UDP leaves through the same proxy, in a tunnel the chokepoint answers (see net_udp).
+    overlay[net_udp_client.UDP_VARIABLE] = net_udp_client.UDP_AUTHORITY
+    overlay[net_udp_client.HELPER_VARIABLE] = str(Path(net_udp_client.__file__).resolve())
+    if _linux_proxy_fence(state):
+        # Codex's proxy passes only public hosts on; the SSH helper reaches the rest through
+        # the relay tunnel CLIO's chokepoint answers itself (see net_connect).
+        from clio_agent.runtime.fence_service import FENCE_CHILD_VARIABLE  # noqa: PLC0415
+        from clio_agent.runtime.net_connect import RELAY_AUTHORITY, RELAY_VARIABLE  # noqa: PLC0415
+
+        overlay[RELAY_VARIABLE] = RELAY_AUTHORITY
+        # The child's own network namespace is found by this mark, to reach a port it declares.
+        overlay[FENCE_CHILD_VARIABLE] = child_id
+    return child_id, port, overlay
+
+
+def wrap_udp_proxy(
+    command: str, args: Sequence[str], net_env: Mapping[str, str], skip: bool = False
+) -> tuple[str, list[str]]:
+    """Start a fenced child behind its own in-fence SOCKS5 UDP endpoint (``UDP_PROXY``).
+
+    When the child's proxy carries UDP (``net_env`` names the tunnel), the argv to fence
+    becomes ``python -I net_udp_client.py socks5 -- command args``: inside the fence, on an
+    ephemeral ``127.0.0.1`` port in the child's own network (the Linux namespace, the Windows
+    container), it serves SOCKS5 and runs the program with ``UDP_PROXY`` and
+    ``CLIO_UDP_SOCKS5`` naming it. One endpoint per child, ending with it. Each ``UDP
+    ASSOCIATE`` opens a tunnel through this child's own proxy, so the chokepoint gates and
+    records it as this child, with the same caps as any tunnel. ``ALL_PROXY`` is untouched.
+    ``skip`` leaves the argv unchanged (macOS LibreOffice, whose profile allows no TCP bind).
+    """
+    from clio_agent.runtime import net_udp_client  # noqa: PLC0415
+
+    helper = net_env.get(net_udp_client.HELPER_VARIABLE)
+    if skip or not helper or not net_env.get(net_udp_client.UDP_VARIABLE):
+        return command, list(args)
+    return sys.executable, ["-I", helper, "socks5", "--", command, *args]
+
+
+def _linux_proxy_fence(state: "SandboxResult") -> bool:
+    """Whether ``state`` is the Linux fence whose network leaves only through the proxy."""
+    from clio_agent.runtime.sandbox import NET_ENFORCEMENT_PROXY  # noqa: PLC0415
+
+    details = state.details if isinstance(state.details, dict) else {}
+    return details.get("net_enforcement") == NET_ENFORCEMENT_PROXY and str(
+        details.get("platform", "")
+    ).startswith("linux")
+
+
+def _closed_upstream(state: "SandboxResult") -> dict[str, str]:
+    """Without a channel, keep an enforcing Linux fence closed instead of letting Codex dial out.
+
+    Codex's managed proxy connects directly when it has no upstream, which would turn a
+    chokepoint failure into unrecorded egress. Pointing it at a port nobody listens on makes
+    every tunnel fail instead. Other tiers keep the old behavior (no overlay).
+    """
+    if not _linux_proxy_fence(state):
+        return {}
+    logger.warning("egress channel unavailable: the Linux fence keeps the child offline")
+    return _proxy_overlay(f"http://{_LOOPBACK_HOST}:{_CLOSED_PORT}")
+
+
+#: The TCP discard port: nothing listens on it, so every proxied connection is refused.
+_CLOSED_PORT = 9
+#: Inside the Windows MXC container only loopback is reached directly.
+_LOOPBACK_NO_PROXY = "localhost,127.0.0.1,::1"
+#: Tool-specific spellings MXC points at Codex's own proxy (bundler, docker, npm, pip, yarn,
+#: websocket and FTP clients). Each names the chokepoint too, so no tool reaches Codex's.
+_TOOL_PROXY_KEYS = (
+    "BUNDLE_HTTP_PROXY",
+    "BUNDLE_HTTPS_PROXY",
+    "DOCKER_HTTP_PROXY",
+    "DOCKER_HTTPS_PROXY",
+    "FTP_PROXY",
+    "NPM_CONFIG_HTTP_PROXY",
+    "NPM_CONFIG_HTTPS_PROXY",
+    "NPM_CONFIG_PROXY",
+    "PIP_PROXY",
+    "WS_PROXY",
+    "WSS_PROXY",
+    "YARN_HTTP_PROXY",
+    "YARN_HTTPS_PROXY",
+)
+#: Their bypass lists, which MXC fills with the private ranges.
+_TOOL_NO_PROXY_KEYS = ("BUNDLE_NO_PROXY", "NPM_CONFIG_NOPROXY")
+
+
+def container_proxy_env(net_env: Mapping[str, str]) -> dict[str, str]:
+    """The proxy environment a Windows MXC child runs with, inside its container.
+
+    MXC replaces the child's ``HTTP(S)_PROXY``/``ALL_PROXY`` with Codex's managed proxy and
+    sets a ``NO_PROXY`` naming every private range, so a client that honours it (relay's ssh
+    dialer, pip, curl) dials a LAN host directly, which the container's network fence refuses.
+    Inside the container the child names its own chokepoint channel instead (the container
+    reaches host loopback), with only loopback direct. A private host then reaches the
+    chokepoint, which asks for it or passes it on a rule, as on the other platforms. The
+    tool-specific spellings MXC also sets (``PIP_PROXY``, ``NPM_CONFIG_PROXY``…) name the
+    channel too. A tool that still reaches Codex's proxy is refused any non-public address
+    there (``sandbox_codex_profile``). Empty without a channel, so the managed proxy's
+    settings stay.
+    """
+
+    proxy = net_env.get("HTTPS_PROXY", "")
+    if not proxy:
+        return {}
+    environment = _proxy_overlay(proxy)
+    environment["NO_PROXY"] = environment["no_proxy"] = _LOOPBACK_NO_PROXY
+    for key in _TOOL_PROXY_KEYS:
+        environment[key] = proxy
+    for key in _TOOL_NO_PROXY_KEYS:
+        environment[key] = _LOOPBACK_NO_PROXY
+    return environment
+
+
+def _proxy_overlay(proxy_url: str) -> dict[str, str]:
     overlay: dict[str, str] = {}
     for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
         overlay[key] = proxy_url
         overlay[key.lower()] = proxy_url
-    return child_id, port, overlay
+    return overlay
 
 
 __all__ = [
-    "clear_namespace_children",
-    "close_namespace_children",
+    "container_proxy_env",
     "net_mechanism_label",
     "open_child_egress",
-    "register_namespace_child",
-    "resolve_namespace_child",
+    "wrap_udp_proxy",
 ]

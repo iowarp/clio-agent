@@ -2,12 +2,31 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import os
+import stat
 from pathlib import Path
 from typing import Any
 
 from clio_agent.platform_paths import win_extended_path
-from clio_agent.tools.file_policy import validate_non_empty_string, validate_write_path
+from clio_agent.tools.file_policy import (
+    FileAccessPolicy,
+    FilePolicyError,
+    validate_non_empty_string,
+)
+
+#: Opens that refuse to follow a symlink relative to a directory descriptor. Windows
+#: has neither, and keeps the path-based write.
+_DESCRIPTOR_WRITES = hasattr(os, "O_NOFOLLOW") and os.open in os.supports_dir_fd
+#: ``O_PATH`` walks a directory the account may search but not list; elsewhere a
+#: directory is opened for reading.
+_WALK_FLAGS = (
+    (getattr(os, "O_PATH", 0) or os.O_RDONLY)
+    | getattr(os, "O_DIRECTORY", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_CLOEXEC", 0)
+)
 
 
 def write_text_with_policy(path: str, new_content: str) -> dict[str, Any]:
@@ -22,7 +41,7 @@ def write_text_with_policy(path: str, new_content: str) -> dict[str, Any]:
     ``newline=None`` rewrites every ``\\n`` to ``os.linesep`` — i.e. to ``\\r\\n``
     on Windows. That translation is silent corruption for any consumer that is
     not Windows: observed live (p5run2) when a compute expert authored a POSIX
-    shell script here, the relay staged the file's bytes to a Linux cluster, and
+    shell script here, the file's bytes were staged to a Linux cluster, and
     the job died on ``hostname\\r: not found`` while the following ``echo`` line
     still printed, because a trailing CR is invisible. A caller that genuinely
     wants CRLF puts CRLF in ``new_content`` and now gets exactly that.
@@ -36,15 +55,22 @@ def write_text_with_policy(path: str, new_content: str) -> dict[str, Any]:
     """
 
     validate_non_empty_string(path, field="path")
-    target = Path(validate_write_path(path, field="path"))
+    policy = FileAccessPolicy.from_env()
+    target = policy.validate_write(path, field="path")
+    if policy.allow_symlinks and target.is_symlink():
+        # The policy checked the link's folder, not where the link points.
+        target = policy.validate_write(str(target.resolve()), field="path")
     body = new_content if isinstance(new_content, str) else str(new_content)
-    # A validated parent directory can still be short enough to pass policy
-    # while the full target path (parent + filename) exceeds Windows' 260-char
-    # ``MAX_PATH`` -- win_extended_path is a no-op off win32.
-    with open(win_extended_path(target), "w", encoding="utf-8", newline="") as handle:
-        handle.write(body)
-    with open(win_extended_path(target), "rb") as handle:
-        on_disk = handle.read()
+    if _DESCRIPTOR_WRITES:
+        on_disk = _write_no_follow(target, body.encode("utf-8"))
+    else:
+        # A validated parent directory can still be short enough to pass policy
+        # while the full target path (parent + filename) exceeds Windows' 260-char
+        # ``MAX_PATH`` -- win_extended_path is a no-op off win32.
+        with open(win_extended_path(target), "w", encoding="utf-8", newline="") as handle:
+            handle.write(body)
+        with open(win_extended_path(target), "rb") as handle:
+            on_disk = handle.read()
     return {
         "path": str(target),
         # #1247: the same value under the RECOGNIZED result-designation key.
@@ -57,3 +83,60 @@ def write_text_with_policy(path: str, new_content: str) -> dict[str, Any]:
         "sha256": hashlib.sha256(on_disk).hexdigest(),
         "ok": True,
     }
+
+
+def _write_no_follow(target: Path, data: bytes) -> bytes:
+    """Write ``data`` to the checked ``target`` and return the bytes read back.
+
+    The policy checked ``target`` by path, and this process is not inside the OS
+    fence that confines the agent's commands. A command running alongside can
+    swap a checked name, or one of its folders, for a symlink between the check
+    and the write; a write by path then follows it out of the allowed roots.
+
+    So the write walks ``target`` one component at a time from the filesystem
+    root, each step relative to the folder already open and none following a
+    symlink, and writes and reads back through the one descriptor that walk ends
+    on. ``target`` is resolved, so the walk meets a symlink only when the path
+    changed after the check, and then it refuses.
+    """
+
+    parent_fd = os.open(target.anchor, _WALK_FLAGS & ~getattr(os, "O_NOFOLLOW", 0))
+    try:
+        for part in target.parent.parts[1:]:
+            next_fd = _open_step(part, _WALK_FLAGS, parent_fd, target)
+            os.close(parent_fd)
+            parent_fd = next_fd
+        flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        fd = _open_step(target.name, flags, parent_fd, target, mode=0o666)
+    finally:
+        os.close(parent_fd)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise _changed(target, "is not a regular file")
+    with os.fdopen(fd, "w+b") as handle:
+        handle.truncate(0)
+        handle.write(data)
+        handle.flush()
+        handle.seek(0)
+        return handle.read()
+
+
+def _open_step(name: str, flags: int, dir_fd: int, target: Path, *, mode: int = 0o777) -> int:
+    try:
+        return os.open(name, flags, mode, dir_fd=dir_fd)
+    except OSError as exc:
+        # A symlink met without following it: ELOOP for the file, ENOTDIR for a
+        # folder (O_DIRECTORY), EMLINK on FreeBSD.
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR, errno.EMLINK):
+            raise _changed(target, "became a symlink or stopped being a folder") from exc
+        raise
+
+
+def _changed(target: Path, what: str) -> FilePolicyError:
+    return FilePolicyError(
+        code="symlink_denied",
+        message=f"The path changed after the file policy checked it; a part of it {what}: {target}",
+        field="path",
+        path=str(target),
+        next_action="Write to a real file inside an allowed root.",
+    )

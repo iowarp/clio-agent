@@ -116,10 +116,11 @@ async def test_delayed_spawn_commit_is_found_and_cancelled_after_fence_timeout(
         agent: str,
         scope: dict[str, Any] | None,
         model: str = "",
+        plugins: dict[str, list[str]] | None = None,
     ) -> CreatePreparedChild:
         prepare_entered.set()
         assert release_prepare.wait(10)
-        return original_prepare(parent, agent, scope, model)
+        return original_prepare(parent, agent, scope, model, plugins)
 
     def observed_submit(operation: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         if getattr(operation, "__name__", "") == "create":
@@ -356,6 +357,7 @@ async def create_environment(
         agent: str,
         scope: dict[str, Any] | None,
         model: str = "",
+        plugins: dict[str, list[str]] | None = None,
     ) -> CreatePreparedChild:
         del model
         # Pinned like a defined subagent, so no later first use re-pins the child to
@@ -666,17 +668,14 @@ async def test_restart_does_not_launch_when_terminal_parent_descendant_settlemen
     async def refuse_cancellation(task: TaskSnapshot) -> dict[str, str]:
         assert task.handle == external.handle
 
+        # Still reachable, so its record does not end (85becb569: an ENDED member is
+        # settled whatever its settlement says; only open work holds the restart).
         def record_uncertainty() -> None:
             current = history.task_snapshot(task.handle)
             assert current is not None
             history.record_snapshot(
                 current.model_copy(
-                    update={
-                        "status": "task_state_uncertain",
-                        "raw_status": "failed",
-                        "settlement": "unknown",
-                        "terminal_at": now(),
-                    }
+                    update={"status": "task_state_uncertain", "settlement": "unknown"}
                 ),
                 observation_id="external-settlement-unknown",
             )

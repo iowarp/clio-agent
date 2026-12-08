@@ -30,6 +30,13 @@ logger = logging.getLogger(__name__)
 
 
 _A2UI_CATALOG_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
+    "a2ui_server_surface_refused": {
+        "severity": "warning",
+        "detail": (
+            "an MCP server's tool result or resource carried A2UI that CLIO refused; "
+            "the row's refusal field holds the typed HS1 reason"
+        ),
+    },
     "a2ui_catalog_unknown": {
         "severity": "warning",
         "detail": (
@@ -51,6 +58,13 @@ _A2UI_CATALOG_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
     "a2ui_sidecar_invalid": {
         "severity": "warning",
         "detail": "a pack's catalog.clio.json does not validate as CatalogSidecar",
+    },
+    "a2ui_plugin_route_reserved": {
+        "severity": "warning",
+        "detail": (
+            "a plugin catalog's sidecar claims builtin trust or routes an event to the "
+            "permission, run or client lane, which only CLIO's builtin catalogs may use"
+        ),
     },
     "a2ui_component_unimplemented": {
         "severity": "warning",

@@ -117,8 +117,10 @@ def test_shell_presentation_reads_the_reply_inside_a_task_envelope() -> None:
 
 def test_recorded_failure_shows_output_and_exit_code_not_status_failed() -> None:
     result = observed(FAILED)
-    error = structured_tool_result_error(result)
-    assert error == "status=failed"  # the envelope's verdict, which the view must not echo
+    # The envelope's ``status: failed`` is the tool's report, not a transport verdict
+    # (f5b42c3f4); the settled task still reaches the view as the failure it records.
+    assert structured_tool_result_error(result) is None
+    error = "status=failed"  # the envelope's verdict, which the view must not echo
     _result, view = completed_presentation(
         "shell_bash", {"command": COMMAND}, result, result["structuredContent"], "", error=error
     )
@@ -135,13 +137,31 @@ def test_recorded_failure_shows_output_and_exit_code_not_status_failed() -> None
     assert terminal(view)["text"] == SUCCEEDED["stdout"]
 
 
+def test_a_timed_out_shell_says_so_with_its_limit_not_just_failed() -> None:
+    """The settled envelope says only ``failed``; the row carries the reply's ``timed_out``
+    and ``timeout_s`` (live: a 15 s search read as "status=failed")."""
+    row = shell_row(exit_code=0) | {"exit_code": None, "timed_out": True, "timeout_s": 15.0}
+    result = observed(row)
+    result["structuredContent"]["status"] = "failed"
+    error = structured_tool_result_error(result)
+    _result, view = completed_presentation(
+        "shell_bash", {"command": "sleep 60"}, result, result["structuredContent"], "", error=error
+    )
+    assert view["status"] == "failed"
+    assert view["summary"] == "Timed out at its 15 s limit"
+    assert terminal(view)["timed_out"] is True
+
+
 def test_a_settled_reply_with_its_own_error_still_says_so() -> None:
     """Only a failure the presenter explained from the reply's facts drops the block."""
     result = observed(FAILED)
     reply = result["structuredContent"]["result"]["result"]
     reply["structuredContent"] = {"error": {"code": "bad", "message": "Readable reason"}}
+    # The reply's own failure is its transport's isError, not its words (f5b42c3f4).
+    reply["isError"] = True
+    assert structured_tool_result_error(reply) is not None
     _result, view = completed_presentation(
-        "shell_bash", {}, result, None, "", error=structured_tool_result_error(result)
+        "shell_bash", {}, result, None, "", error="status=failed"
     )
     assert view["blocks"][-1]["id"] == "execution-error"
 

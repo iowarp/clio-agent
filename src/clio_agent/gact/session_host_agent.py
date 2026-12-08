@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["ensure_host_agent"]
+__all__ = ["ensure_host_agent", "ensure_session_host"]
 
 
 def selected_ref(app: "FastAPI", sid: str, req: "PostMessageRequest") -> "ModelRef | None":
@@ -126,9 +126,16 @@ async def ensure_host_agent(app: "FastAPI", sid: str, req: "PostMessageRequest")
         try:
             cfg = _host_config(ref)
             from clio_agent.agent import ClioAgent  # noqa: PLC0415
+            from clio_agent.gact import tool_host  # noqa: PLC0415
 
-            arc = await process_arc_off_loop(app)
-            agent = await asyncio.to_thread(ClioAgent, verbose=False, arc=arc, provider_config=cfg)
+            agent = tool_host.take(app)  # a page's model-less host: bind the model onto it
+            if agent is not None:
+                await asyncio.to_thread(agent.rebind_lms, cfg)
+            else:
+                arc = await process_arc_off_loop(app)
+                agent = await asyncio.to_thread(
+                    ClioAgent, verbose=False, arc=arc, provider_config=cfg
+                )
         except Exception as exc:  # noqa: BLE001 - surfaced as the typed agent_init_error
             logger.warning(
                 "session host agent build failed reason=session_host_agent_failed "
@@ -148,3 +155,23 @@ async def ensure_host_agent(app: "FastAPI", sid: str, req: "PostMessageRequest")
             ref.provider_id,
             ref.model_id,
         )
+
+
+async def ensure_session_host(app: "FastAPI", sid: str) -> None:
+    """Build the host a call made outside any turn runs on.
+
+    After a restart only a posted message built the host, so a plugin tab or an
+    MCP App used before the session's first turn found no agent at all. The
+    session's model is the same complete choice here. With none, the page still
+    needs its servers, not a model: the model-less host is built instead
+    (:mod:`.tool_host`), and turns keep asking for a model.
+    """
+
+    state = getattr(app, "state", None)
+    if getattr(state, "agent", None) is not None or getattr(state, "sessions", None) is None:
+        return
+    from clio_agent.gact import tool_host  # noqa: PLC0415
+    from clio_agent.gact.types import PostMessageRequest  # noqa: PLC0415
+
+    await ensure_host_agent(app, sid, PostMessageRequest(text=""))
+    await tool_host.ensure_tool_host(app)

@@ -22,6 +22,7 @@ from clio_agent.gact.task_history import TaskHistory
 from clio_agent.gact.turn_watchdog import await_turn_work
 from clio_agent.runtime.commitment_activity import commitment_wait_in_flight
 from tests.test_arc.test_native_owner_contracts import configure_roots, owning_assignment
+from tests.test_gact.test_turn_watchdog import TimeoutRunner
 
 
 @pytest.mark.asyncio
@@ -56,12 +57,15 @@ async def test_silent_foreground_wait_survives_watchdog_and_retires_cleanup(
         return await native.work["shell"].run(_clio_submission, "quiet", {}, body)
 
     def watchdog(sid: str) -> SimpleNamespace:
+        token = threading.Event()
         return SimpleNamespace(
-            app=SimpleNamespace(state=SimpleNamespace(bus=EventBus())),
+            app=SimpleNamespace(
+                state=SimpleNamespace(bus=EventBus(), turn_runner=TimeoutRunner(token))
+            ),
             sid=sid,
             turn_progress_timeout_s=0.02,
             _watchdog_poll_s=0.005,
-            turn_cancel_event=threading.Event(),
+            turn_cancel_event=token,
         )
 
     async with native:

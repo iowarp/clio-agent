@@ -82,6 +82,15 @@ def _iter_source_files() -> list[Path]:
     return sorted(SRC_ROOT.rglob("*.py"))
 
 
+#: Exact calls that match a signal but are not MCP: the Copilot runtime's own JSON-RPC
+#: ``ping`` (the Copilot SDK's client, not an MCP session), which a silent stream uses to
+#: ask whether the runtime still answers. Only these exact texts are skipped; any other
+#: signal in the same file still breaks the ratchet.
+_NOT_MCP: dict[Path, tuple[str, ...]] = {
+    SRC_ROOT / "providers" / "copilot" / "sessions.py": ('client.ping("clio-stream-stall")',),
+}
+
+
 def test_era_gated_removals_never_appear_in_clio_agent_source() -> None:
     files = _iter_source_files()
     assert files, "expected src/clio_agent to contain Python source files"
@@ -89,6 +98,9 @@ def test_era_gated_removals_never_appear_in_clio_agent_source() -> None:
     offenders: list[str] = []
     for path in files:
         text = path.read_text(encoding="utf-8")
+        for exempt in _NOT_MCP.get(path, ()):
+            assert exempt in text, f"{path}: the exempted {exempt!r} is gone; drop it"
+            text = text.replace(exempt, "")
         for reason, signals in _FORBIDDEN_SIGNALS.items():
             for signal in signals:
                 if signal in text:

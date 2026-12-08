@@ -33,6 +33,7 @@ person chose and the tools that joined, or the typed refusal.
 from __future__ import annotations
 
 import asyncio
+import threading
 import uuid
 from collections.abc import Mapping
 from datetime import datetime, timezone
@@ -46,6 +47,8 @@ TOOL_NAME = "offer_plugin"
 OFFER_DECLINED = "connector_offer_declined"
 #: Typed outcome: the turn was stopped while the card waited.
 OFFER_CANCELLED = "connector_offer_cancelled"
+#: Serializes joins into the running turn's tool refresher (parallel offers).
+_JOIN_LOCK = threading.Lock()
 
 
 # ------------------------------------------------------------- what is offerable
@@ -314,10 +317,12 @@ def join_running_turn(
     """Give the running turn the connector's tools; ``(tool names, typed reason)``.
 
     The tools are callable from the agent's next step: the namespace is mounted in the
-    turn's fleet and the turn's per-step tool refresh takes it whole. With
-    ``plugin_server`` the namespace is an MCP server a plain plugin added to this
-    conversation declares (:mod:`.plugin_offer`): it has no saved connection, and joins
-    with the spec the conversation's server set declares.
+    turn's fleet and the turn's per-step tool refresh takes it whole. Where they are is
+    the prompt build's rule (:func:`.agents.deferred_tools.place_server`): listed, or
+    behind ``search_tools`` when the server declares ``defer`` or its schemas are too
+    large to list. With ``plugin_server`` the namespace is an MCP server a plain plugin
+    added to this conversation declares (:mod:`.plugin_offer`): it has no saved
+    connection, and joins with the spec the conversation's server set declares.
     """
 
     from clio_agent.gact import connectors_service as service  # noqa: PLC0415
@@ -368,14 +373,50 @@ def join_running_turn(
     except ConnectorJoinError as exc:
         trace.event("TOOLS", "%s connector=%s", exc.reason, connector_id)
         return [], exc.reason
-    if inner is None:
-        inner = LiveToolRefresher(executor, set())
-        refresher.inner = inner
-    if own is not None and own is not inner.executor:
-        inner.move(connector_id, own)
-    else:
-        inner.take(connector_id)
+    with _JOIN_LOCK:
+        # Offers made in parallel in one step each join here. The turn's refresher is
+        # read again now: the first join of a turn that took no namespace whole makes
+        # it, and the others take their namespace in that same one (a refresher made
+        # per call would keep only the last join's tools).
+        inner = refresher.inner
+        if inner is None:
+            inner = LiveToolRefresher(executor, set())
+            refresher.inner = inner
+        if own is not None and own is not inner.executor:
+            inner.move(connector_id, own)
+        else:
+            inner.take(connector_id)
+        _place(app, sid, program, connector_id, own or inner.executor)
     return sorted(tools), ""
+
+
+def _place(app: Any, sid: str, program: Any, namespace: str, executor: Any) -> str:
+    """Where the joined namespace's tools go: the prompt build's rule, measured on the
+    tools as the agent will take them (:func:`.agents.deferred_tools.place_server`)."""
+    from clio_agent.gact.agents.clio_react import active_loop  # noqa: PLC0415
+    from clio_agent.gact.agents.deferred_tools import (  # noqa: PLC0415
+        place_server,
+        plugin_descriptions,
+    )
+    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        SessionAgentUnavailable,
+        session_resolution,
+    )
+
+    try:
+        resolution = session_resolution(app, sid)
+    except (SessionAgentUnavailable, RuntimeError):
+        resolution = None
+    row = (getattr(resolution, "mcp_servers", None) or {}).get(namespace) or {}
+    plugin_text = plugin_descriptions(resolution)
+    prefix = f"{namespace}_"
+    every: list[Any] = list(getattr(executor, "to_dspy_tools", list)())
+    tools = {str(t.name): t for t in every if str(t.name).startswith(prefix)}
+    placement = place_server(program, namespace, tools, row, plugin_text)
+    loop = active_loop()
+    if loop is not None and loop.agent is program:
+        loop.tools = loop._listed_tools()
+    return placement
 
 
 # -------------------------------------------------------------------- the tool
@@ -392,9 +433,16 @@ def _turned_on(
 ) -> dict[str, Any]:
     from clio_agent.connectors import state  # noqa: PLC0415
     from clio_agent.gact import connectors_service as service  # noqa: PLC0415
+    from clio_agent.gact.agents.deferred_tools import (  # noqa: PLC0415
+        FOUND_WITH_SEARCH,
+        placement_sentence,
+        running_placement,
+        with_joined_entry,
+    )
     from clio_agent.tools.mcp_server_instructions import instructions_for  # noqa: PLC0415
 
     tools, reason = join_running_turn(app, found.id)
+    placement = running_placement(found.id)
     row = service.row(app, found, state.choice(found.id))
     status = row["state"]
     words = {
@@ -409,7 +457,7 @@ def _turned_on(
     else:
         said = f"The person added {found.name} to this conversation"
     if tools:
-        said += f"; its {len(tools)} tools are in your tool list from your next step"
+        said += "; " + placement_sentence(tools, tools if placement == FOUND_WITH_SEARCH else ())
     elif reason:
         said += f"; its tools could not join this turn ({reason}) and arrive with the next message"
     result: dict[str, Any] = {
@@ -421,6 +469,7 @@ def _turned_on(
         "state": status,
         "tool_count": row.get("tool_count"),
         "tools": tools,
+        "tools_placement": placement,
         "plugins": plugins,
         "message": f"{said}. The connector is {words}.",
     }
@@ -438,6 +487,8 @@ def _turned_on(
         )
     if text := instructions_for(found.id):
         result["instructions"] = text
+    if placement == FOUND_WITH_SEARCH:
+        result["message"] = with_joined_entry(result["message"], tools)
     return result
 
 
@@ -464,8 +515,39 @@ def _plugin_skills(app: Any, plugins: list[str]) -> list[dict[str, str]]:
     ]
 
 
-async def offer_connector(connector: str = "", reason: str = "") -> dict[str, Any]:
-    """Offer to add a connector to this conversation; wait for Add or Not now.
+def _stopped(found: Any, reason: str, when: str) -> dict[str, Any]:
+    """The offer's result when the person stopped the turn (``when`` names the moment)."""
+
+    return {
+        "error": OFFER_CANCELLED,
+        "outcome": "cancelled",
+        "connector": found.id,
+        "connector_name": found.name,
+        "reason": reason,
+        "message": f"The turn was stopped {when.format(name=found.name)}.",
+    }
+
+
+async def _turned_on_unless_stopped(
+    app: Any, found: Any, reason: str, **kwargs: Any
+) -> dict[str, Any]:
+    """:func:`_turned_on`, or the cancelled result when Stop ended its join's wait."""
+
+    from clio_agent.errors import CancellationError  # noqa: PLC0415
+
+    try:
+        return await asyncio.to_thread(_turned_on, app, found, **kwargs)
+    except CancellationError:
+        trace.event("TOOLS", "connector_join_stopped connector=%s", found.id)
+        return _stopped(found, reason, "while {name}'s tools were joining it")
+
+
+async def offer_connector(
+    connector: str = "", reason: str = "", *, required: bool = True
+) -> dict[str, Any]:
+    """Offer to add a connector to this conversation; wait for Add or Not now, or, when
+    the request does not need it (``required`` false), show the card and return
+    (:mod:`clio_agent.gact.offer_detached`).
 
     ``offer_plugin``'s connector case (:mod:`clio_agent.gact.plugin_offer`).
     """
@@ -500,20 +582,20 @@ async def offer_connector(connector: str = "", reason: str = "") -> dict[str, An
     here = await asyncio.to_thread(conversation_connectors, app, session_id)
     present = (here or {}).get(found.id) or []
     if present and state.choice(found.id).enabled:
-        return await asyncio.to_thread(
-            _turned_on, app, found, enabled_now=False, already=True, plugins=present
+        return await _turned_on_unless_stopped(
+            app, found, reason, enabled_now=False, already=True, plugins=present
         )
+    from clio_agent.gact import offer_detached  # noqa: PLC0415
+
+    pending = await asyncio.to_thread(offer_detached.pending_offer, app, session_id, found.id)
+    if pending is not None and pending.get("detached"):
+        return offer_detached.shown_result(pending, outcome=offer_detached.OFFER_PENDING)
     row = await asyncio.to_thread(_card_row, app, session_id, found, reason)
     trace.event("TOOLS", "connector_offered connector=%s session=%s", found.id, session_id)
+    if not required:
+        return await asyncio.to_thread(offer_detached.show, app, row)
     if await asyncio.to_thread(wait_for_card, app, row):
-        return {
-            "error": OFFER_CANCELLED,
-            "outcome": "cancelled",
-            "connector": found.id,
-            "connector_name": found.name,
-            "reason": reason,
-            "message": f"The turn was stopped while the offer of {found.name} waited.",
-        }
+        return _stopped(found, reason, "while the offer of {name} waited")
     if row["status"] != "submitted":
         # The offer was made and answered: "Not now" is the person's refusal, not the
         # tool failing, so it is a typed ``refusal`` the row shows as declined.
@@ -525,14 +607,30 @@ async def offer_connector(connector: str = "", reason: str = "") -> dict[str, An
             "message": f"The person chose not to add {found.name} ({found.id}) now. "
             "Nothing changed.",
         }
-    result = await asyncio.to_thread(
-        _turned_on,
+    result = await _turned_on_unless_stopped(
         app,
         found,
+        reason,
         enabled_now=bool(row.get("enabled_now")),
         already=False,
         plugins=list(row.get("plugins") or ()),
     )
+    if result.get("error") == OFFER_CANCELLED:
+        return result
+    if row.get("plugins"):  # its plugin's own tools join this turn (turn_rebuild)
+        from clio_agent.gact.agents.turn_rebuild import (  # noqa: PLC0415
+            DEFAULT_APPLY,
+            join_running_turn,
+            joined_message,
+        )
+
+        turn = await asyncio.to_thread(
+            join_running_turn, app, session_id, str(row.get("apply") or DEFAULT_APPLY)
+        )
+        result["apply"] = turn.get("apply")
+        result["tools"] = sorted({*(result.get("tools") or ()), *(turn.get("joined") or ())})
+        if said := joined_message(turn):
+            result["message"] += " " + said
     return {**result, "reason": reason}
 
 

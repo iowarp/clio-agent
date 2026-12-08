@@ -155,7 +155,7 @@ def test_real_record_path_trace_equals_events_projection(tmp_path: Path) -> None
     """The production flow: ``record_semantic_event`` persists ``_events`` AND (via the
     sink) writes the trace JSONL. Each JSONL line equals the projection of its matching
     ``_events`` segment — the trace is a derivation of the log, proven end to end."""
-    from clio_agent.gact.semantic_trace_file import FileSemanticTraceBackend
+    from clio_agent.gact.semantic_trace_file import JOURNAL_SEQ, FileSemanticTraceBackend
 
     trace_dir = tmp_path / "traces"
     backend = FileSemanticTraceBackend(trace_dir)
@@ -171,6 +171,8 @@ def test_real_record_path_trace_equals_events_projection(tmp_path: Path) -> None
     assert len(contents) == len(lines) == len(events)
 
     for seg_content, actual_line in zip(contents, lines, strict=True):
+        # The writer's own stamp (its write order across journals), not an event field.
+        assert isinstance(actual_line.pop(JOURNAL_SEQ), int)
         # Recover session_id/turn_id from the segment envelope via the trace line's own
         # (they are equal; the fold takes them as envelope inputs).
         derived = trace_line_from_events_content(

@@ -24,6 +24,31 @@ _TASKS = {
 }
 _STRING = {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None}
 _TIMEOUT = {"anyOf": [{"type": "number", "minimum": 0}, {"type": "null"}], "default": None}
+_QUESTION_OPTION = {
+    "type": "object",
+    "properties": {
+        "label": {"type": "string", "description": "The option's own words, without markers."},
+        "value": {"type": "string", "description": "Answer value; defaults to the label."},
+        "description": {"type": "string", "description": "What choosing it means."},
+        "recommended": {
+            "type": "boolean",
+            "default": False,
+            "description": "The option you recommend. At most one per single choice.",
+        },
+    },
+    "required": ["label"],
+}
+_BUNDLE_QUESTION = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "string", "description": "Stable id: letters, digits, _ or -."},
+        "question": {"type": "string"},
+        "kind": {"type": "string", "enum": ["freeform", "choice", "confirmation"]},
+        "options": {"type": "array", "items": _QUESTION_OPTION},
+        "allowFreeform": {"type": "boolean", "default": False},
+    },
+    "required": ["id", "question"],
+}
 TASK_TOOL_NAMES = frozenset(
     {
         "query_tasks",
@@ -138,6 +163,7 @@ def build_task_tools() -> list[Any]:
         pattern: str | None = None,
         timeout_s: float | None = None,
         notify: bool | None = None,
+        progress_every_s: float | None = None,
         view: str = "progress",
         history: str = "assignment",
         limit: int = 50,
@@ -152,6 +178,7 @@ def build_task_tools() -> list[Any]:
             pattern,
             timeout_s,
             notify,
+            progress_every_s=progress_every_s,
             view=view,
             history=history,
             limit=limit,
@@ -168,7 +195,12 @@ def build_task_tools() -> list[Any]:
         app, caller = _runtime()
         with report_room():
             value = await app.state.task_operations.wait(
-                caller, tasks, return_when, timeout_s, interrupt_on_mail=interrupt_on_mail
+                caller,
+                tasks,
+                return_when,
+                timeout_s,
+                interrupt_on_mail=interrupt_on_mail,
+                report=True,
             )
             return await app.state.task_history.io.run(_collected, app, caller, value)
 
@@ -242,6 +274,10 @@ def build_task_tools() -> list[Any]:
                 "pattern": _STRING,
                 "timeout_s": _TIMEOUT,
                 "notify": {"anyOf": [{"type": "boolean"}, {"type": "null"}], "default": None},
+                "progress_every_s": {
+                    "anyOf": [{"type": "number", "exclusiveMinimum": 0}, {"type": "null"}],
+                    "default": None,
+                },
                 "view": {
                     "type": "string",
                     "enum": ["progress", "transcript", "summary", "artifacts"],
@@ -255,7 +291,7 @@ def build_task_tools() -> list[Any]:
                 },
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
             },
-            "Peek without consuming completion: view progress (default), transcript, recorded summary, or linked artifacts. Transcript preserves typed source rows, IDs and resumable JSON fragments for large rows. history=session requires stable session read rights; assignment stays on the selected run. Content views return immediately; patterns/subscriptions use progress. Follow cursor while has_more. timeout_s ends only a progress wait; tasks continue.",
+            "Peek without consuming completion: view progress (default), transcript, recorded summary, or linked artifacts. Transcript preserves typed source rows, IDs and resumable JSON fragments for large rows. history=session requires stable session read rights; assignment stays on the selected run. Content views return immediately; patterns/subscriptions use progress. With notify=true, progress_every_s also wakes you with the task's own status line when it changes, at most once per that many seconds; a running task's line changes on almost every reading, so each window is a full turn. Leave it out for outcomes only; a task you started already wakes you when it ends, fails or asks. Follow cursor while has_more. timeout_s ends only a progress wait; tasks continue.",
             read=True,
         ),
         _tool(
@@ -267,7 +303,7 @@ def build_task_tools() -> list[Any]:
                 "timeout_s": _TIMEOUT,
                 "interrupt_on_mail": {"type": "boolean", "default": True},
             },
-            "Collect independent task outcomes. With return_when='any', a member error is an available outcome; other handles remain explicitly pending and continue running. task_state_uncertain requires inspection, not repeated waits for the same receipt. Default wait is unbounded; zero snapshots; positive expiry or Stop ends only this waiter. By default, authorized messages or answers return interrupted=mail_received with pending tasks so you can coordinate before waiting again. Set interrupt_on_mail=false to wait only for task outcomes; task-result notices alone do not interrupt all.",
+            "Collect independent task outcomes. Tasks that have not finished are listed in unfinished with their own recorded status, such as running or queued, and activity; they continue. With return_when='any', a member error is an available outcome; other handles stay in unfinished. task_state_uncertain requires inspection, not repeated waits for the same receipt. Default wait is unbounded; zero snapshots; positive expiry or Stop ends only this waiter. By default, authorized messages or answers return interrupted=mail_received with the unfinished tasks so you can coordinate before waiting again. Set interrupt_on_mail=false to wait only for task outcomes; task-result notices alone do not interrupt all.",
             read=True,
         ),
         _tool(
@@ -441,7 +477,7 @@ def build_ask_user_tool(agent_def: Any = None) -> Any:
         {
             "question": {"type": "string"},
             "questions": {
-                "anyOf": [{"type": "array", "items": {"type": "object"}}, {"type": "null"}],
+                "anyOf": [{"type": "array", "items": _BUNDLE_QUESTION}, {"type": "null"}],
                 "default": None,
                 "description": "Optional bundle of questions with stable ids; all answers submit together.",
             },
@@ -451,7 +487,7 @@ def build_ask_user_tool(agent_def: Any = None) -> Any:
                 "default": "freeform",
             },
             "options": {
-                "anyOf": [{"type": "array", "items": {"type": "object"}}, {"type": "null"}],
+                "anyOf": [{"type": "array", "items": _QUESTION_OPTION}, {"type": "null"}],
                 "default": None,
             },
             "allow_freeform": {"type": "boolean", "default": True},
@@ -478,7 +514,7 @@ def build_ask_user_tool(agent_def: Any = None) -> Any:
                 "description": "Released alias for allow_freeform; retained for one compatibility cycle.",
             },
         },
-        "Post a durable Question and return its handle immediately. Continue independent work; wait_tasks(handle) explicitly waits for the answer. Stop leaves it open; cancel_tasks dismisses it. For visual context, create a surface first and pass surface_id. Only answer_action submits its answer; other controls remain ordinary feedback.",
+        "Post a durable Question and return its handle immediately. Continue independent work; wait_tasks(handle) explicitly waits for the answer. Stop leaves it open; cancel_tasks dismisses it. Ask what you need now in one call, several questions as `questions`. A question whose answers you can foresee is a choice: its options, the one you recommend set recommended=true (the card marks it), and allowFreeform true so the person can still write their own; freeform alone is for answers you cannot foresee. Never write Recommended or a similar marker into a label or description. For visual context, create a surface first and pass surface_id. Only answer_action submits its answer; other controls remain ordinary feedback.",
     )
 
 

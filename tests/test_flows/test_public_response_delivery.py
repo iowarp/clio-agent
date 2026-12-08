@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Any
 
 import dspy
@@ -63,7 +62,12 @@ def test_workflow_receives_the_packet_after_a_late_result_and_addendum(
                                         "target": "self",
                                         "input": "Produce evidence",
                                     },
-                                    {"id": "review", "target": "self", "after": ["research"]},
+                                    {
+                                        "id": "review",
+                                        "target": "self",
+                                        "after": ["research"],
+                                        "input": "Review $research",
+                                    },
                                 ]
                             },
                         },
@@ -85,7 +89,7 @@ def test_workflow_receives_the_packet_after_a_late_result_and_addendum(
             finally:
                 for token in (kind, session, scope):
                     context.reset(token)
-        if '"inputs"' in question:
+        if question.startswith("Review "):
             reviewed.append(question)
             return dspy.Prediction(answer="Review completed")
         return default_program(question=question, **kwargs)
@@ -95,14 +99,16 @@ def test_workflow_receives_the_packet_after_a_late_result_and_addendum(
     post(flow_app, sid, "Investigate the source")
     wait_until(lambda: reviewed, timeout=90)
     assert delivered
-    assert json.dumps(packet)[1:-1] in reviewed[0]
+    assert packet in reviewed[0]
     assert addendum in reviewed[0]
     assert "private reasoning" not in reviewed[0]
     history = flow_app.app.state.task_history
     task = wait_until(
-        lambda: history.task_snapshot(started["handle"])
-        if history.task_snapshot(started["handle"]).status == "completed"
-        else None,
+        lambda: (
+            history.task_snapshot(started["handle"])
+            if history.task_snapshot(started["handle"]).status == "completed"
+            else None
+        ),
         timeout=90,
     )
     result = history.read_content(task.result)

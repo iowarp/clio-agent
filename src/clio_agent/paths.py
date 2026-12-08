@@ -173,6 +173,38 @@ def user_config_dir_for(home: Path, env: Mapping[str, str]) -> Path:
     return _root("config", home=home, env=env)
 
 
+def secret_store_dir() -> Path:
+    """Return the folder every stored sign-in token and API key lives in (``storage-auth``).
+
+    One folder, so one read rule (``read-stored-secrets``) keeps every secret from tools.
+    """
+    return user_config_dir() / "storage-auth"
+
+
+def secret_file(name: str) -> Path:
+    """Return the secret file ``name`` in :func:`secret_store_dir`, moving it there in place
+    from the config root, where releases before the read rules kept it."""
+    target = secret_store_dir() / name
+    legacy = user_config_dir() / name
+    if not target.exists() and legacy.is_file():
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if os.name != "nt":
+                target.parent.chmod(0o700)
+            os.replace(legacy, target)
+        except OSError as exc:
+            # Another process moved it first, or the folder is unwritable. Keep using the
+            # legacy file rather than reading a missing one, and say why.
+            if not target.exists() and legacy.is_file():
+                import logging  # noqa: PLC0415
+
+                logging.getLogger(__name__).warning(
+                    "reason=secret_file_not_moved name=%s error=%s", name, type(exc).__name__
+                )
+                return legacy
+    return target
+
+
 def user_data_dir(env: Mapping[str, str] | None = None) -> Path:
     """Return the durable Agent data root."""
     return _root("data", env=env)
@@ -211,6 +243,9 @@ _WINDOWS_MCP_BUILD_DIR = "clio-m"
 #: marketplace sits about 140 characters below the store root (snapshot + digest + repo).
 WINDOWS_PLUGIN_STORE_ROOT_MAX = 80
 _WINDOWS_PLUGIN_STORE_DIR = "clio-p"
+_WINDOWS_UV_CACHE_DIR = "clio-u"
+#: The ``%LOCALAPPDATA%`` folders holding short roots, each ``<tag>\\<hash>\\owner.txt``.
+WINDOWS_SHORT_ROOT_TAGS = ("clio-m", "clio-p", "clio-s", "clio-u")
 
 
 def _windows_short_path(long_root: Path, tag: str, env: Mapping[str, str] | None) -> Path:
@@ -325,6 +360,22 @@ def workspace_state_dir(root: str | Path) -> Path:
 def workspace_cache_dir(root: str | Path) -> Path:
     """Return the workspace's disposable sandbox cache."""
     return user_cache_dir() / "sandbox" / workspace_key(root)
+
+
+def shared_uv_cache_dir() -> Path:
+    """Return the one uv cache every workspace's shells share.
+
+    A sibling of the per-workspace ``sandbox`` caches, never the cache root itself: a
+    shell's write fence grants this folder alone, so CLIO's own caches stay out of reach.
+    On Windows a ``<cache>\\uv-shared`` deeper than :data:`WINDOWS_MCP_BUILD_ROOT_MAX` is
+    ``%LOCALAPPDATA%\\clio-u\\<hash>`` instead: its packages' DLLs load by real path, so a
+    link cannot shorten it. ``owner.txt`` there names the home's folder, and the home's
+    cleanup (``runtime.short_root_sweep``) removes it once that home is gone.
+    """
+    shared = user_cache_dir() / "uv-shared"
+    if _platform() != "windows" or len(str(shared)) <= WINDOWS_MCP_BUILD_ROOT_MAX:
+        return shared
+    return _windows_short_root(shared, _WINDOWS_UV_CACHE_DIR) or shared
 
 
 def workspace_shared_dir(root: str | Path) -> Path:

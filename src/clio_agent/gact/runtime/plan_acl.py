@@ -51,6 +51,7 @@ _TASK_CONTROLS: tuple[str, ...] = (
     "observe_tasks",
     "send_agent_message",
     "spawn_agent_task",
+    "spawn_agents_parallel",
     "spawn_skill_task",
     "pause_agent",
     "resume_agent",
@@ -80,10 +81,14 @@ PLAN_ACL_PLAN_TOOLS: tuple[str, ...] = (
 #: The registered-publication tool Architect mode ALLOWS despite the @40 deny-everything default.
 #: ``create_artifact`` remains subject to workspace containment, overwrite, custody, and registry
 #: checks; this does not grant direct file/edit/shell tools. An explicit user deny still wins.
+#: ``run_code`` runs here as in plan mode: only behind an enforced fence, read-only but for its
+#: scratch, its nested calls meeting this ACL one by one (Deep research's researchers batch
+#: their searches in scripts; live 2026-11-17 every researcher's script was denied).
 PLAN_ACL_ARCHITECT_TOOLS: tuple[str, ...] = (
     "create_artifact",
     "ask_user",
     *_EXTERNAL_CONTEXT,
+    "run_code",
     *_TASK_CONTROLS,
 )
 
@@ -316,9 +321,11 @@ def plan_mode_deny_message(mode: str, tool_name: str = "") -> str:
         )
     if mode == "plan":
         return (
-            "You are in Plan Mode: read-only, except the plan, which plan_update writes. "
-            f"This tool{tool_ref} would modify the system, so it is blocked. "
-            "Write the plan with plan_update, or hand it back with plan_exit to execute."
+            "You are in Plan Mode: until the plan is approved, the project, the deliverables "
+            f"and outside systems stay unchanged, so this tool{tool_ref} is blocked. Reading, "
+            "the web and literature, run_code in its scratch folder, child agents and ask_user "
+            "stay open to settle what the plan needs; plan_update writes the plan, and "
+            "plan_exit hands it back for approval."
         )
     # ``architect`` is how the person's "Deep research" choice runs; the model and the
     # person read that name, never the internal mode value.

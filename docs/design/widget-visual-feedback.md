@@ -88,6 +88,34 @@ missing data, failed rendering, unavailable pixels or timeout. Do not return a
 previous frame as success. Recheck the view after capture: a human change
 during the operation makes it stale. Hidden or unmounted content is unavailable
 unless a separately declared headless viewer uses the same renderer and data.
+
+## Viewer delivery
+
+A mounted viewer holds a lease by posting its report to
+`POST /v1/sessions/{sid}/a2ui/visual-feedback`. Each report renews the lease and
+claims the viewer's pending capture and control requests in its reply. The reply
+also carries `push`: `{"event": "a2ui_visual_request", "lease_s": 30,
+"keepalive_s": 10}`.
+
+A viewer whose window follows the session's event stream reports with
+`push: true`. It reports when it mounts, when anything in its report changes
+(revision, view epoch, visibility, readiness or state), when the window
+reconnects to the stream, and every `keepalive_s`. When the agent creates a
+request, CLIO publishes a transient `a2ui_visual_request` event on the session
+stream, with `request_id`, `viewer_id`, `surface_id` and `artifact_id`. The
+named viewer reports at once and claims the request in the reply. Its lease
+lasts `lease_s` from its last report. A report with `closed: true` ends the
+lease at once, when the viewer unmounts.
+
+A viewer without `push` polls as before, and its lease lasts 4 s. Older
+servers have no `push` in the reply, and their viewers keep polling.
+
+A request that its viewer has not claimed within 4 s refuses with
+`a2ui_viewer_unavailable`. It says that the viewer did not take the request,
+and it ends that viewer's lease, so a retry goes to a viewer that is still
+reporting. A claimed request keeps its viewer's lease until it is answered, as
+before. A missed event does not lose a request. A viewer that reconnects
+reports, and that report claims anything still waiting for it.
 No headless viewer is implemented in this patch; the intended view must be open.
 
 A successful result retains an immutable image artifact and native model

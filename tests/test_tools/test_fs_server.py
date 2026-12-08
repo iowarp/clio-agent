@@ -153,6 +153,9 @@ def test_edit_file_refusals_are_typed_and_change_nothing(
 
     result = edit_file(str(target), old, "replacement")
 
+    # The refusal reaches the caller as a failed MCP result, its payload the typed error.
+    assert result.is_error is True
+    result = result.structured_content
     assert result["ok"] is False
     assert result["error"]["code"] == code
     if setup is None:

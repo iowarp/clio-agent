@@ -26,6 +26,7 @@ from tests._compaction_summary import (
     auto_guard,
     keep_open_request_only,
     summary_lm,
+    summary_window_unknown,
 )
 
 from .test_post_messages import _create_session
@@ -472,6 +473,8 @@ def test_compaction_summarizes_the_scopes_own_steps(
         monkeypatch.setattr(clio_react_record, "arc_scope", lambda: (arc, sid, _SCOPE))
         monkeypatch.setattr(gact_context, "active_react_context_window", lambda: 1000)
         monkeypatch.setattr(context_tokens, "_last_prompt_tokens", lambda: 950)
+        # The window is the threshold's denominator; the summary goes whole.
+        summary_window_unknown(monkeypatch)
 
         token = _ctx.set_app(app)
         try:

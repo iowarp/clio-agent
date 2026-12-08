@@ -28,7 +28,8 @@ Per step:
    its typed outputs; ``ask_user`` / ``plan_exit``: yield to the user;
    ``draft_alternatives``: the selected draft is the answer, or the turn yields the
    drafts to the user; ``max_iters`` (``<= 0`` unlimited) or ``context_window_exceeded``:
-   stop. Nothing calls the model after the loop (``react-loop-completion-2026-09.md``).
+   stop; a too-long request is first compacted and sent once more (``compaction_overflow``).
+   Nothing calls the model after the loop (``react-loop-completion-2026-09.md``).
 
 Human-judged module variants collect their own common Core Question results.
 Ordinary agent Questions remain inputs to the current conversation.
@@ -45,6 +46,7 @@ import logging
 import threading
 import traceback
 import uuid
+import weakref
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -72,7 +74,7 @@ from clio_agent.gact.agents import clio_react_stream as stream
 from clio_agent.gact.agents.clio_react_inputs import MEDIA_INPUTS as _MEDIA_INPUTS
 from clio_agent.gact.agents.clio_react_inputs import SYSTEM_INPUT as _SYSTEM_INPUT
 from clio_agent.gact.agents.clio_react_inputs import bind_task_inputs
-from clio_agent.gact.agents.clio_react_media import _media_part, _place_tool_media
+from clio_agent.gact.agents.clio_react_media import _media_part, request_messages
 from clio_agent.gact.agents.clio_react_recovery import recover_stream
 from clio_agent.gact.agents.clio_react_stream_call import call_lm as _call_lm
 from clio_agent.gact.agents.clio_react_submit import active_react_scope_safe, record_submit_audit
@@ -87,6 +89,7 @@ from clio_agent.gact.agents.tool_concurrency import run_bounded
 from clio_agent.gact.context import active_app
 from clio_agent.gact.highway_writer import flush_session
 from clio_agent.gact.injection_parts import emit_injection
+from clio_agent.gact.plan_reasoning import PlanEffortSwitch
 from clio_agent.lm.engines.text_tools import CALLABLE_TOOL_DEFS, CALLABLE_TOOLS, INVALID_TOOL_CALL
 from clio_agent.lm.request_builder import sendable_lm_kwargs
 from clio_agent.lm.request_config import config_from_lm_kwargs
@@ -116,6 +119,18 @@ _CONTINUING: contextvars.ContextVar[bool] = contextvars.ContextVar(
 def active_loop() -> "_Loop | None":
     """The :class:`ClioReAct` loop running in this context, if any."""
     return _ACTIVE_LOOP.get()
+
+
+#: Every loop running now, in any context: a conversation tree's connector values
+#: moving reaches the turns of all its sessions (``connector_values.move_tree_turns``).
+_RUNNING: "weakref.WeakSet[_Loop]" = weakref.WeakSet()
+_RUNNING_LOCK = threading.Lock()
+
+
+def running_loops() -> "list[_Loop]":
+    """The loops running now, over every session."""
+    with _RUNNING_LOCK:
+        return list(_RUNNING)
 
 
 @contextlib.contextmanager
@@ -290,12 +305,17 @@ class _Loop:
         self.bare = bool(getattr(agent, "_clio_bare", False))
         self.system = "" if self.bare else _system(agent.signature, self.inputs, agent.tools)
         self.head = _head(agent.signature, self.inputs)
+        # The loaded tools this loop lists (a backend that calls only the tools it is sent).
+        self._loaded: frozenset[str] = self._session_loaded()
         self.tools = self._listed_tools()
         self.config = _with_cache_key(config_from_lm_kwargs(sendable_lm_kwargs(self.lm)), self.lm)
         self.tool_media = str(getattr(self.lm, "_clio_tool_result_media", "native"))
         self.arc, self.session, self.scope = record.arc_scope()
         if self.arc is None:
             raise NoContextStoreError()
+        self.plan_effort = PlanEffortSwitch(  # plan_enter mid-turn
+            self.session, str(getattr(agent, "_clio_plan_effort", "") or "")
+        )
         from clio_agent.gact.compaction import note_system_prompt  # noqa: PLC0415
 
         note_system_prompt(self.session, self.scope, self.system)
@@ -315,7 +335,7 @@ class _Loop:
 
         # The checkpoint continues this loop's own request, so it reuses the cached prefix.
         self.autocompact = AutoCompactionGuard(
-            summarize=loop_summarizer(lambda: self.lm, self._next_request)
+            summarize=loop_summarizer(lambda: self.lm, self._next_request), loop=self
         )
 
     def run(self) -> dspy.Prediction:
@@ -348,6 +368,8 @@ class _Loop:
             self.recorder.user_message(self.head)
         parent_token = _ctx.set_parent_span(expert_span)
         loop_token = _ACTIVE_LOOP.set(self)
+        with _RUNNING_LOCK:
+            _RUNNING.add(self)
         try:
             # A call whose result was never recorded gets the truth (outcome unknown)
             # before the first fold, which would otherwise refuse this scope every turn.
@@ -377,6 +399,9 @@ class _Loop:
             self.recorder.failed(exc, self.step, self.span)
             raise
         finally:
+            self.plan_effort.close()
+            with _RUNNING_LOCK:
+                _RUNNING.discard(self)
             _ACTIVE_LOOP.reset(loop_token)
             _ctx.reset(parent_token)
             if continue_token is not None:
@@ -385,27 +410,50 @@ class _Loop:
     def _listed_tools(self) -> tuple[FunctionTool, ...]:
         from clio_agent.gact.agents.tool_settings import unlisted_tools  # noqa: PLC0415
 
-        unlisted = unlisted_tools(self.agent)
+        unlisted = unlisted_tools(self.agent) - getattr(self, "_loaded", frozenset())
         return tuple(_function_tool(t) for t in self.agent.tools.values() if t.name not in unlisted)
 
-    def _refresh_tools(self) -> None:
-        """Offer the tools a connected MCP server added or removed (``tools/list_changed``).
+    def _reads_unlisted_calls(self) -> bool:
+        """Whether the engine reads a call to a tool it was not sent (a text call block).
 
-        :mod:`clio_agent.gact.agents.live_tool_refresh` owns the refresh; a call this
-        step that unlocked tools makes them callable at the next step.
+        A native function-calling engine (codex, LiteLLM) calls only the tools in its
+        request, so a tool ``search_tools`` loaded must be listed there to be called.
         """
-        refresh = getattr(self.agent, "_clio_tool_refresh", None)
-        if refresh is not None and refresh(self.agent.tools):
-            from clio_agent.gact.agents.deferred_tools import sync_deferred_catalog  # noqa: PLC0415
-            from clio_agent.gact.agents.prompt_basis import (
-                note_deferred_added_in_turn,  # noqa: PLC0415
-            )
-            from clio_agent.gact.agents.tool_settings import reapply_tool_settings  # noqa: PLC0415
+        return getattr(self.lm, "tool_protocol", "") == "text_block"
 
-            reapply_tool_settings(self.agent)
-            if added := sync_deferred_catalog(self.agent):  # named by the next note (TD11)
-                note_deferred_added_in_turn(self.session, added)
-            self.tools = self._listed_tools()
+    def _session_loaded(self) -> frozenset[str]:
+        """The session's loaded tools this loop lists from its first step."""
+        if self._reads_unlisted_calls():
+            return frozenset()
+        from clio_agent.gact import context as _ctx  # noqa: PLC0415
+        from clio_agent.gact.search_tools import loaded_tools  # noqa: PLC0415
+
+        app, session_id = _ctx.active_app(), _ctx.active_session_id() or ""
+        if app is None or not session_id:
+            return frozenset()
+        return loaded_tools(app, session_id) & frozenset(self.agent.tools)
+
+    def list_loaded(self, names: Iterable[str]) -> None:
+        """``search_tools`` loaded ``names``: list them from the next step, for an engine
+        that calls only the tools it is sent (a text call-block engine calls them unlisted
+        and keeps its cached tool list)."""
+        if self._reads_unlisted_calls():
+            return
+        new = (frozenset(names) & frozenset(self.agent.tools)) - self._loaded
+        if not new:
+            return
+        self._loaded |= new
+        self.tools = self._listed_tools()
+        from clio_agent.runtime import trace  # noqa: PLC0415
+
+        trace.event("TOOLS", "tools_loaded_listed names=%s", ",".join(sorted(new)))
+
+    def _refresh_tools(self) -> None:
+        """A plugin joining with ``compact``, then MCP ``tools/list_changed`` (owner:
+        :func:`clio_agent.gact.agents.turn_rebuild.refresh_running_tools`)."""
+        from clio_agent.gact.agents.turn_rebuild import refresh_running_tools  # noqa: PLC0415
+
+        refresh_running_tools(self)
 
     def _arrivals(self, *, human_only: bool = False) -> bool:
         """Inspect Core-pending arrivals; only the next input commit delivers them."""
@@ -422,6 +470,10 @@ class _Loop:
     def _one_step(self) -> dspy.Prediction | None:
         from clio_agent.gact import context as _ctx  # noqa: PLC0415
         from clio_agent.gact.compaction import maybe_autocompact  # noqa: PLC0415
+        from clio_agent.gact.compaction_overflow import (  # noqa: PLC0415
+            carry_refusal,
+            compact_after_overflow,
+        )
 
         _raise_if_cancelled()
         from clio_agent.gact.run_limits import check_before_step  # noqa: PLC0415
@@ -430,6 +482,9 @@ class _Loop:
         clock = _StepClock()  # CLIO's own time around the model call (stream audit)
         self._arrivals()
         self._refresh_tools()
+        if (lm := self.plan_effort.switch(self.lm)) is not self.lm:
+            self.lm = lm
+            self.config = _with_cache_key(config_from_lm_kwargs(sendable_lm_kwargs(lm)), lm)
         compacted = self.autocompact.compaction_id
         maybe_autocompact(self.autocompact)
         from clio_agent.gact import working_state  # noqa: PLC0415
@@ -455,9 +510,16 @@ class _Loop:
         callable_token = CALLABLE_TOOLS.set(frozenset(self.agent.tools))
         defs_token = CALLABLE_TOOL_DEFS.set(self.agent.tools)
         try:
-            response = recover_stream(self.lm, request, _call_lm, _raise_if_cancelled)
-        except (ContextWindowExceededError, ContextLengthError):
-            return self._stop("context_window_exceeded")
+            try:
+                response = recover_stream(self.lm, request, _call_lm, _raise_if_cancelled)
+            except (ContextWindowExceededError, ContextLengthError):
+                # Too long for the model: compact and send the step once more.
+                if not compact_after_overflow(self.autocompact, self.lm):
+                    raise
+                working_state.reinject_after_compaction(self.recorder)
+                response = recover_stream(self.lm, request, _call_lm, _raise_if_cancelled)
+        except (ContextWindowExceededError, ContextLengthError) as exc:
+            return carry_refusal(self._stop("context_window_exceeded"), exc)
         finally:
             CALLABLE_TOOLS.reset(callable_token)
             CALLABLE_TOOL_DEFS.reset(defs_token)
@@ -490,7 +552,10 @@ class _Loop:
         record_collapsed(active_app(), self.recorder.session, calls, repeats)
         thought_token = _ctx.set_step_thought(text, "".join(t.text for t in thinking))
         try:
-            self.recorder.step_open(self.step, self.span, text, calls)
+            from clio_agent.tools.stall_watch import watch  # noqa: PLC0415
+
+            with watch("react_step_open", ",".join(c.name for c in calls)):
+                self.recorder.step_open(self.step, self.span, text, calls)
             _raise_if_cancelled()
             outcomes = with_repeat_notes(calls, self._execute(calls), repeats)
         finally:
@@ -533,19 +598,16 @@ class _Loop:
         return Request(
             model=self.lm.model,
             system=self.system or None,  # a bare agent sends no system message
-            messages=tuple(_place_tool_media(self._context(), self.tool_media)),
+            messages=tuple(request_messages(self._context(), self.lm, self.tool_media)),
             tools=self.tools,
             config=self.config,
         )
 
     def _execute(self, calls: list[ToolCallPart]) -> list[_CallOutcome]:
-        """Run the step's calls concurrently within the per-server bound; in call order."""
+        """Run the step's calls concurrently on the bounded pool; in call order."""
         if len(calls) == 1:
             return [self._call(calls[0])]
-        servers = getattr(self.agent, "_clio_tool_servers", ()) or ()
-        return run_bounded(
-            calls, self._call, lambda c: c.name, servers, thread_name_prefix="clio-tool"
-        )
+        return run_bounded(calls, self._call, thread_name_prefix="clio-tool")
 
     def _call(self, call: ToolCallPart) -> _CallOutcome:
         if call.name == INVALID_TOOL_CALL:
@@ -570,7 +632,7 @@ class _Loop:
             collected_observation,
         )
         from clio_agent.injections.tool_guidance import after_tool_result  # noqa: PLC0415
-        from clio_agent.tools.tool_observation import call_identity_scope  # noqa: PLC0415
+        from clio_agent.tools import tool_observation as calls  # noqa: PLC0415
 
         slot: dict[str, str] = {"model_call_id": str(call.id or "")}  # links started work
         carried: list[Any] = []
@@ -581,11 +643,11 @@ class _Loop:
         script_token = SCRIPT_MEDIA.set(None)  # this call is direct, whatever ran it
         try:
             with (
-                call_identity_scope(),
+                calls.call_identity_scope(),
                 injections.collect() as told,
                 native_gate(tool, call.name, call.input) as no,
             ):
-                outcome = _CallOutcome(no, True) if no else self._run_tool(call, tool)
+                outcome = _CallOutcome(no, True) if no else calls.noted(self._run_tool(call, tool))
         finally:
             SCRIPT_MEDIA.reset(script_token)
             CALL_MEDIA.reset(media_token)
@@ -608,14 +670,23 @@ class _Loop:
     def _run_tool(self, call: ToolCallPart, tool: dspy.Tool) -> _CallOutcome:
         from clio_agent.gact.agents.dspy_native_tool import ToolArgumentError  # noqa: PLC0415
         from clio_agent.gact.runtime.globals import _TurnCancelled  # noqa: PLC0415
+        from clio_agent.gact.session_plan import PlanError  # noqa: PLC0415
         from clio_agent.tools.file_policy import FilePolicyError  # noqa: PLC0415
         from clio_agent.tools.mcp_errors import typed_mcp_protocol_error  # noqa: PLC0415
+        from clio_agent.tools.result_errors import (  # noqa: PLC0415
+            declared_failure,
+            observed_value,
+        )
 
         try:
             if inspect.iscoroutinefunction(getattr(tool, "func", None)):
                 # The worker thread has no running loop; the task copies this context.
-                return _CallOutcome(run_in_new_loop(tool.acall(**call.input)), False)
-            return _CallOutcome(tool(**call.input), False)
+                value = run_in_new_loop(tool.acall(**call.input))
+            else:
+                value = tool(**call.input)
+            # The call's own verdict: a native ToolFailure or an MCP isError, never its words.
+            # The verdict lives on the outcome; the recorded value is plain.
+            return _CallOutcome(observed_value(value), declared_failure(value))
         except Exception as err:  # noqa: BLE001 - a tool error is the model's observation
             refusal = err if isinstance(err, MCPProtocolError) else typed_mcp_protocol_error(err)
             escalate = (
@@ -623,7 +694,7 @@ class _Loop:
                 if refusal is not None
                 else (err if isinstance(err, _TurnCancelled) else None)
             )
-            if isinstance(err, (FilePolicyError, ToolArgumentError)):
+            if isinstance(err, (FilePolicyError, ToolArgumentError, PlanError)):
                 # An expected, typed refusal: the model needs the reason, not our stack.
                 detail = f"{type(err).__name__}: {err}"
             else:
@@ -682,11 +753,15 @@ class _Loop:
             media=media,
         )
         from clio_agent.gact.explore_nudge import note_reading_run  # noqa: PLC0415
+        from clio_agent.gact.finish_reminder import note_finish_check  # noqa: PLC0415
+        from clio_agent.gact.view_nudge import note_call_run  # noqa: PLC0415
         from clio_agent.gact.working_state import note_stale_plan  # noqa: PLC0415
 
         names = [call.name for call in calls]
         note_stale_plan(self, names)
         note_reading_run(self, names)
+        note_call_run(self, names)
+        note_finish_check(self, names)
 
     def _stop(self, reason: str) -> dspy.Prediction:
         steps = self.max_iters if reason == "max_iters" and self.max_iters > 0 else self.step + 1

@@ -16,6 +16,8 @@ Severity = Literal["error", "warning"]
 FRAGMENT_SECTIONS = ("guidelines", "rendering", "capabilities", "domain")
 #: A fragment's ``when.session``: empty (every session), ``root`` or ``delegated``.
 FRAGMENT_SESSIONS = frozenset({"", "root", "delegated"})
+#: The conditions a prompt fragment's ``when`` may hold.
+FRAGMENT_WHEN_KEYS = frozenset({"tools", "plugins", "session", "providers", "models"})
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,10 @@ class FragmentRecord:
     generate: str = ""
     #: ``root`` or ``delegated``: the sessions it reaches; empty means both.
     when_session: str = ""
+    #: Provider ids (``claude_code``, ``anthropic``) whose turns it reaches; empty means all.
+    when_providers: tuple[str, ...] = ()
+    #: Model id patterns (``claude-opus-*``) whose turns it reaches; empty means all.
+    when_models: tuple[str, ...] = ()
 
     @property
     def tokens(self) -> int:
@@ -202,8 +208,9 @@ class PluginRecord:
     executable_digest: str = ""
     text_digest: str = ""
     keywords: tuple[str, ...] = ()
-    #: The category its marketplace entry declares (a Claude Code marketplace's
-    #: ``category``), else empty: what ``offer_plugin`` searches by category (OL-D11).
+    #: The category its manifest or marketplace entry declares (``plugin.json``
+    #: ``category``, or a Claude Code marketplace's), else empty: what ``offer_plugin``
+    #: searches by category (OL-D11).
     category: str = ""
     #: Python parts present but not imported, because the plugin is not trusted yet.
     python_pending: bool = False
@@ -214,6 +221,9 @@ class PluginRecord:
     #: joins and leaves the person's additions with that connector and is not offered
     #: in plugin pickers.
     follows: str = ""
+    #: Host semantics from the ``ai.iowarp.clio`` extension, normalized: ``tabs``
+    #: (each naming its server), ``accounts`` and ``elicitation``. Empty when none.
+    host: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # A plugin whose one server is a known clio-kit server follows that server's
@@ -258,6 +268,8 @@ class PluginRecord:
                     "plugins",
                     "when_tools",
                     "when_plugins",
+                    "when_providers",
+                    "when_models",
                     "requires",
                     "aliases",
                     "inputs",
@@ -302,4 +314,5 @@ class PluginRecord:
             python_pending=bool(data.get("python_pending")),
             disclosure=dict(data.get("disclosure") or {}),
             follows=str(data.get("follows") or ""),
+            host=dict(data.get("host") or {}),
         )

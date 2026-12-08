@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, Any
 from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact import context as gact_context
-from clio_agent.gact import mcp_app_fleet, view_call_cancel, view_call_transcript
-from clio_agent.gact.mcp_app_cleanup import publish_closed
+from clio_agent.gact import mcp_app_fleet, tool_host, view_call_cancel, view_call_transcript
+from clio_agent.gact.mcp_app_cleanup import app_closed
 from clio_agent.gact.mcp_app_fleet import MCP_APP_SERVER_STOPPED, server_stopped
 from clio_agent.gact.mcp_app_label import view_label
 from clio_agent.gact.mcp_app_observer_reasons import (
@@ -33,6 +33,7 @@ from clio_agent.gact.mcp_app_observer_reasons import (
     recorded_mcp_app_observer_skips as recorded_mcp_app_observer_skips,
 )
 from clio_agent.gact.mcp_app_reopen_declaration import split_reopen_declaration
+from clio_agent.gact.mcp_app_same_view import adopt, publish_shown, same_view
 from clio_agent.gact.mcp_app_sandbox import (
     _SANDBOX_DOCUMENT,
     _csp_header,
@@ -272,6 +273,8 @@ class MCPAppRecord:
     surface_pinned: bool = False
     #: Weak reference to the fleet whose server opened the view (``mcp_app_fleet``).
     fleet: Any = None
+    #: That fleet's start of the namespace's server when the view opened (MI1).
+    instance_generation: int = 0
 
     @property
     def pinned(self) -> bool:
@@ -298,8 +301,9 @@ class MCPAppRegistry:
         self._cleanup_records: OrderedDict[str, MCPAppRecord] = OrderedDict()
         self._closing_records: dict[str, MCPAppRecord] = {}
         self._lock = threading.RLock()
-        #: Told of every record that leaves (``mcp_app_cleanup.publish_closed``): the UI
-        #: then shows the app ended instead of keeping a dead frame.
+        #: Told of every record that leaves (``mcp_app_cleanup.app_closed``): its view's
+        #: tools are withdrawn and what waits on it is answered, then the UI shows the app
+        #: ended instead of keeping a dead frame.
         self.on_closed: Callable[[MCPAppRecord, str], None] | None = None
 
     def _closed(self, record: MCPAppRecord | None, reason: str) -> None:
@@ -308,6 +312,8 @@ class MCPAppRegistry:
                 self.on_closed(record, reason)
             except Exception:  # noqa: BLE001 - typed; a notice never blocks a close
                 logger.exception("mcp_app_close_notice_failed reason=%s", reason)
+        if record is not None:
+            mcp_app_fleet.views_left()  # a superseded server it drew may retire now
 
     def register(
         self,
@@ -319,8 +325,13 @@ class MCPAppRegistry:
         tool_input: Mapping[str, Any],
         tool_result: Mapping[str, Any],
         display_mode: str = "inline",
+        on_same_view: Callable[[MCPAppRecord], None] | None = None,
     ) -> MCPAppRecord:
-        """Store one private result after enforcing size and count bounds."""
+        """Store one private result after enforcing size and count bounds.
+
+        With ``on_same_view``, a result of a view already open in a live app is that
+        app (:mod:`.mcp_app_same_view`): it is refreshed, returned and passed to it.
+        """
 
         namespace = source_namespace.strip() if isinstance(source_namespace, str) else ""
         tool_result, service = split_service_declaration(tool_result)
@@ -343,6 +354,12 @@ class MCPAppRegistry:
         )
         with self._lock:
             self._expire_locked()
+            same = same_view(self._records.values(), record) if on_same_view else None
+            if same is not None and on_same_view is not None:
+                adopt(same, record)
+                self._records.move_to_end(same.app_instance_id)
+                on_same_view(same)
+                return same
             rejection: str | None = None
             if not namespace:
                 rejection = "MCP App result has no exact originating server namespace"
@@ -434,7 +451,9 @@ class MCPAppRegistry:
         """Forget a successfully cleaned capability."""
 
         with self._lock:
-            self._closing_records.pop(app_instance_id, None)
+            finished = self._closing_records.pop(app_instance_id, None)
+        if finished is not None:
+            mcp_app_fleet.views_left()
 
     def restore_close(self, record: MCPAppRecord) -> None:
         """Make a failed cleanup retriable without losing its ownership identity."""
@@ -505,6 +524,11 @@ class MCPAppRegistry:
         ):
             self._closed(self._records.pop(key, None), reason)
 
+    def sweep(self) -> None:
+        """Close now what is no longer live (expired, or its server stopped)."""
+        with self._lock:
+            self._expire_locked()
+
 
 def _not_found() -> HTTPException:
     """Return a non-oracular capability lookup error."""
@@ -527,7 +551,8 @@ def _registry(app: FastAPI) -> MCPAppRegistry:
         registry = MCPAppRegistry()
         app.state.mcp_app_registry = registry
     if registry.on_closed is None:
-        registry.on_closed = lambda record, reason: publish_closed(app, record, reason)
+        registry.on_closed = lambda record, reason: app_closed(app, record, reason)
+        mcp_app_fleet.watch_views(registry)
     return registry
 
 
@@ -541,6 +566,10 @@ def _make_mcp_app_observer(app: FastAPI):
         raw_result: Any,
         source_namespace: str | None,
     ) -> None:
+        from clio_agent.gact import mcp_app_served_address, result_views  # noqa: PLC0415
+
+        result_views.show(app, name, call_tool_result_to_wire(raw_result).get("structuredContent"))
+        mcp_app_served_address.note(app, source_namespace, call_tool_result_to_wire(raw_result))
         uri = _resource_uri(tool)
         if not uri:
             _record_observer_skip(
@@ -568,20 +597,38 @@ def _make_mcp_app_observer(app: FastAPI):
                 source_namespace=source_namespace or "",
             )
             return
+        from clio_agent.gact.mcp_app_calls import (  # noqa: PLC0415
+            record_opening_call,
+            replaying,
+        )
+        from clio_agent.tools.task_call_context import server_arguments  # noqa: PLC0415
+
+        shown: list[MCPAppRecord] = []
         try:
             record = _registry(app).register(
                 session_id=sid,
                 source_namespace=source_namespace,
                 tool_name=name,
                 resource_uri=uri,
-                tool_input=args,
+                # The view gets, and a reopen replays, what the server took.
+                tool_input=server_arguments(args),
                 tool_result=result_wire,
+                on_same_view=None if replaying() else shown.append,
             )
         except MCPAppAdmissionError as exc:
             _schedule_rejected_cleanup(app, exc.record)
             raise
+        from clio_agent.gact import mcp_app_view_grants  # noqa: PLC0415
+
+        # A person's allow of this call holds for replaying the view it opened.
+        replays = [record.tool_input]
+        if record.reopen_arguments is not None:
+            replays.append(record.reopen_arguments)
+        mcp_app_view_grants.record(app, sid, name, replays)
+        if shown:
+            publish_shown(app, record)  # the view is open already: no second card or tab
+            return
         mcp_app_fleet.admitted(app, record)  # which fleet's server draws it
-        from clio_agent.gact.mcp_app_calls import record_opening_call  # noqa: PLC0415
 
         if record_opening_call(app, sid, record, tool):
             return  # a person's reopen mounts its own part (MA19)
@@ -608,7 +655,9 @@ def _make_mcp_app_observer(app: FastAPI):
                 data_ref=record.data_ref,
                 mime_type=MCP_APP_MIME_TYPE,
                 display_mode=record.display_mode,
-                title=view_label(record.source_namespace, tool, record.tool_input),
+                title=view_label(
+                    record.source_namespace, tool, record.tool_input, tool_name=record.tool_name
+                ),
                 metadata={"stream_source": "live", "protocol": MCP_APPS_PROTOCOL_REVISION},
             ),
         )
@@ -623,12 +672,16 @@ def install_mcp_app_runtime(app: FastAPI) -> None:
     app.state.pending_mcp_app_observer = _make_mcp_app_observer(app)
 
 
-def _bound_executor(app: FastAPI, sid: str) -> Any:
-    agent = getattr(app.state, "agent", None)
+def _bound_executor(app: FastAPI, sid: str, record: Any = None) -> Any:
+    agent = tool_host.fleet_host(app)  # the agent, or the host built before any model
     if agent is None:
-        raise RuntimeError("agent is not available")
-    resolver = getattr(agent, "_active_tool_executor", None)
-    executor = resolver() if callable(resolver) else getattr(agent, "tool_executor", None)
+        raise RuntimeError("the tool service has not started yet")
+    # A view's own call goes to the fleet whose server drew it, even after its
+    # conversation moved to another fleet (a connector value change, take 1s gap 15).
+    executor = mcp_app_fleet.drawing_fleet(record) if record is not None else None
+    if executor is None:
+        resolver = getattr(agent, "_active_tool_executor", None)
+        executor = resolver() if callable(resolver) else getattr(agent, "tool_executor", None)
     if executor is None:
         raise RuntimeError("agent tool executor is not available")
     # #1201: surface any recorded era downgrade for this executor's servers
@@ -641,14 +694,26 @@ def _bound_executor(app: FastAPI, sid: str) -> Any:
     return executor
 
 
-async def _run_bound(app: FastAPI, sid: str, operation: Any, *, request: Any = None) -> Any:
+async def _run_bound(
+    app: FastAPI, sid: str, operation: Any, *, request: Any = None, record: Any = None
+) -> Any:
     """Run a blocking executor operation in the exact session context.
 
+    With ``record`` (a view's own call) the operation runs on the fleet whose
+    server drew that view while it lives (:func:`mcp_app_fleet.drawing_fleet`).
     A view's call arrives outside any turn, so the session is bound as the turn
     session too: an external server's call is then owned by the session's latest
-    assignment, as the call that opened the view was. With no turn there is no
+    assignment, as the call that opened the view was. A session that never ran a
+    turn has none, so the call records a settled one first
+    (:mod:`.assignment_anchor`). With no turn there is no
     Cancel, so the call is bound to ``request`` instead (:mod:`.view_call_cancel`).
+    Before the session's first turn after a restart, the host is built from the
+    session's own model first, as that turn would build it.
     """
+
+    from clio_agent.gact.session_host_agent import ensure_session_host  # noqa: PLC0415
+
+    await ensure_session_host(app, sid)
 
     def invoke() -> Any:
         token = gact_context.set_session_id(sid)
@@ -659,7 +724,7 @@ async def _run_bound(app: FastAPI, sid: str, operation: Any, *, request: Any = N
                 view_call_transcript.collecting(app, sid),  # never inside an open turn
                 call_origin.scope("view"),  # the server sees the view's call (FP-D7)
             ):
-                return operation(_bound_executor(app, sid))
+                return operation(_bound_executor(app, sid, record))
         finally:
             gact_context.reset(token)
 
@@ -690,7 +755,9 @@ def register_mcp_app_routes(app: FastAPI, deps: GactDeps) -> None:
     from clio_agent.gact.mcp_app_routes import (  # noqa: PLC0415
         register_mcp_app_routes as register_routes,
     )
+    from clio_agent.gact.view_pending import register_view_pending_routes  # noqa: PLC0415
 
+    register_view_pending_routes(app)  # first: ``pending/{pid}`` before ``{app_id}/…``
     register_routes(app, deps)
     from clio_agent.gact.mcp_app_calls import register_mcp_app_reopen_routes  # noqa: PLC0415
 

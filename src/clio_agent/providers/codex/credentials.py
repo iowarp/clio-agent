@@ -47,7 +47,7 @@ _ENTRY_KEY = "default"
 
 
 def _default_path() -> Path:
-    return paths.user_config_dir() / _FILE_BASENAME
+    return paths.secret_file(_FILE_BASENAME)
 
 
 class CodexCredentialStore:

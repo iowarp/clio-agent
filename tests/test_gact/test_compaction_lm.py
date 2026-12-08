@@ -19,6 +19,8 @@ def _app(model: ModelRef | None) -> Any:
             sessions={"sess_1": SimpleNamespace(model=model)},
             lm_config=dict(_ACTIVE),
             agent=SimpleNamespace(_provider_config=None),
+            # No live context: the summary replaces no message of the person's.
+            arc=SimpleNamespace(render_working_set=lambda sid, scope: ()),
         )
     )
 

@@ -275,6 +275,8 @@ def test_full_fold_recurs_once_for_a_late_arriving_causally_earlier_part(
     assert app.state.a2ui_store.get(sid, "s1") is not None
     assert len(full_folds) == 1
 
+    from clio_agent.gact.session_store import _append_session_message
+
     middle_stamp = app.state.messages[sid][0].parts[0].metadata["recorded_at"]
     middle_part = Part(
         id="a2ui_injected_middle",
@@ -295,7 +297,9 @@ def test_full_fold_recurs_once_for_a_late_arriving_causally_earlier_part(
         # and BEFORE the "later" update, i.e. causally in the MIDDLE.
         metadata={"recorded_at": middle_stamp},
     )
-    app.state.messages[sid].append(
+    _append_session_message(
+        app,
+        sid,
         Message(
             id="msg_injected_middle",
             session_id=sid,
@@ -303,7 +307,7 @@ def test_full_fold_recurs_once_for_a_late_arriving_causally_earlier_part(
             created_at=middle_stamp,
             updated_at=middle_stamp,
             parts=[middle_part],
-        )
+        ),
     )
 
     surface = app.state.a2ui_store.get(sid, "s1")

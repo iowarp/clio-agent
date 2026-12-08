@@ -79,6 +79,22 @@ def auto_guard() -> AutoCompactionGuard:
     return AutoCompactionGuard(summarize=summarize)
 
 
+def summary_window_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Size every summary request as on a model of unknown window: sent whole.
+
+    For tests that script a small context window (``WINDOW = 1000``) only as the
+    auto-compaction threshold's denominator, while the requests carry the real system
+    prompt, tool schemas and compaction prompt (thousands of characters). Sized against
+    that window, every summary would be folded in parts with no room left for one
+    (``compaction_stages.fold_to_fit``). Fold sizing has its own tests
+    (``test_compaction_overflow.py``).
+    """
+    from clio_agent.gact import compaction_summarizer  # noqa: PLC0415
+    from clio_agent.gact.compaction_stages import CHARS_PER_TOKEN  # noqa: PLC0415
+
+    monkeypatch.setattr(compaction_summarizer, "_sizing", lambda lm: (0, CHARS_PER_TOKEN))
+
+
 def keep_open_request_only(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep only the open turn's request verbatim (no typed-message budget, no step).
 

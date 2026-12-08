@@ -16,9 +16,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact import permission_timeout
+from clio_agent.gact.code_task_context import question_cancel_token
+from clio_agent.gact.permission_comment import AllowDecision, person_comment
 from clio_agent.gact.permission_delivery import publish_permission_event, publish_waiting_call
 from clio_agent.gact.permission_evidence import permission_identity
 from clio_agent.gact.runtime.retention import enforce_dict_bound
+from clio_agent.runtime import read_rules
 from clio_agent.runtime.check_scope import checked
 from clio_agent.tools.file_policy import FileAccessPolicy, FilePolicyError
 from clio_agent.tools.tool_observation import call_identity_claimed, peek_call_identity
@@ -54,9 +57,21 @@ def bind_folder_gate(app: FastAPI, gate: Callable[..., str]) -> Callable[..., st
 
 @checked
 def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
-    """Return denied folders for declared built-in path arguments, without reading files."""
+    """Return denied folders for declared path arguments, without reading files.
+
+    Built-in file tools and the shell name theirs here; any other tool's are the
+    arguments its server declares as ``local`` paths (``ai.iowarp.clio/paths``), as they
+    apply to this call: a path whose ``remote_when_set`` argument the call sets is on
+    another machine and asks for no folder here.
+    """
     paths: list[tuple[str, bool]] = []
-    if name in {"fs_read_file", "fs_write_file", "fs_edit_file"}:
+    declared_reads: set[str] = set()
+    if name == "fs_read_file":
+        value = args.get("path")
+        if isinstance(value, str) and value:
+            paths.append((value, False))
+            declared_reads.add(value)
+    elif name in {"fs_write_file", "fs_edit_file"}:
         value = args.get("path")
         if isinstance(value, str) and value:
             paths.append((value, False))
@@ -64,16 +79,33 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
         value = args.get("path") or "."
         if isinstance(value, str) and value:
             paths.append((value, Path(value).expanduser().is_dir()))
+            declared_reads.add(value)
     elif name == "shell_bash":
         cwd = args.get("cwd")
         if isinstance(cwd, str) and cwd:
+            # Starting a command somewhere reads there; it grants no write (the fence
+            # keeps the workspace's territory for a cwd outside the permitted folders).
             paths.append((cwd, True))
+            declared_reads.add(cwd)
         declared = args.get("access_paths") or []
         if not isinstance(declared, list) or not all(isinstance(p, str) and p for p in declared):
             raise ValueError("access_paths must contain non-empty file or folder paths")
         paths.extend((p, Path(p).expanduser().is_dir()) for p in declared)
     else:
-        return []
+        from clio_agent.tools.tool_path_contract import (  # noqa: PLC0415
+            ACCESS_READ,
+            MACHINE_LOCAL,
+            call_paths,
+        )
+
+        for _arg, spec, value in call_paths(name, args):
+            if spec.machine == MACHINE_LOCAL and isinstance(value, str) and value:
+                if "://" not in value:  # a URL is not a file on this computer
+                    paths.append((value, Path(value).expanduser().is_dir()))
+                    if spec.access == ACCESS_READ:
+                        declared_reads.add(value)
+        if not paths:
+            return []
     policy = FileAccessPolicy.from_env()
     folders: list[str] = []
     for raw, directory in paths:
@@ -83,26 +115,38 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
             from clio_agent.tools.execution import get_active_tool_workspace_root
 
             path = Path(get_active_tool_workspace_root() or Path.cwd()) / path
-        # Shell path declarations describe access, not write intent. The child
-        # fence enforces writes; never turn an approved source read into a root
-        # grant (which would incorrectly request read/write access).
-        reads_source = name in {
-            "fs_read_file",
-            "fs_list_directory",
-            "fs_search_text",
-            "fs_glob",
-            "shell_bash",
-        }
-        policy._check_connected_storage(path, field="path", write=not reads_source)
+        # Reads follow the person's read rules (one rule with the shell's fence): a
+        # blocked path is refused typed and never offered; a path no rule allows asks
+        # for its folder. Writes ask for theirs, and a shell command's declared paths are
+        # what it writes, moves or deletes.
+        reads = raw in declared_reads
+        shell_declared = name == "shell_bash" and not reads
+        try:
+            policy._check_connected_storage(
+                path, field="path", write=not reads and not shell_declared
+            )
+        except FilePolicyError as exc:
+            if exc.code == read_rules.REASON_READ_BLOCKED:
+                continue  # never a folder to offer: the tool or the fence refuses it, typed
+            raise
         from clio_agent.tools.file_policy import _has_symlink
 
         if not policy.allow_symlinks and _has_symlink(path):
             raise PermissionError("Use a real path; folder approval cannot override symlink policy")
         path = path.resolve(strict=False)
-        if reads_source and policy.allows_source_read(path):
+        if reads:
+            permitted = (*policy.allowed_roots, *policy.write_roots)
+            decision = read_rules.read_decision(path, permitted)
+            if decision.action != read_rules.ACTION_ASK or policy.allows_source_read(path):
+                continue
+            folder = path if directory or path.is_dir() else path.parent
+            if str(folder) not in folders:
+                folders.append(str(folder))
             continue
-        # Unapproved protected paths still cannot acquire a writable root grant.
-        if name == "shell_bash":
+        if shell_declared:
+            if policy.allows_source_read(path):
+                continue  # a downloaded source the command only reads
+            # Unapproved protected paths still cannot acquire a writable root grant.
             policy._check_connected_storage(path, field="path", write=True)
         folder = path if directory else path.parent
         try:
@@ -115,6 +159,19 @@ def requested_folders(name: str, args: Mapping[str, Any]) -> list[str]:
     return folders
 
 
+def _folder_reason(name: str, args: Mapping[str, Any]) -> str:
+    """CLIO's reason on the card: a read the read rules don't allow, or a write."""
+    if name in {"fs_read_file", "fs_list_directory", "fs_search_text", "fs_glob"} or (
+        name == "shell_bash" and not args.get("access_paths")
+    ):
+        if not read_rules.reads_anywhere():
+            return (
+                "Reading anywhere is turned off in your read rules, and this operation "
+                "reads outside the workspace's permitted folders."
+            )
+    return "This operation needs a path outside the workspace's permitted folders."
+
+
 def request_folder_access(
     app: FastAPI, sid: str, session: Any, name: str, args: Mapping[str, Any], folders: list[str]
 ) -> str:
@@ -125,7 +182,7 @@ def request_folder_access(
     wid = str(getattr(session, "workspace_id", "") or "")
     if not sid or not wid or app.state.workspaces.get(wid) is None:
         return DenyDecision("Folder access needs an active workspace and user approval")
-    cancelled = app.state.cancel_events.get(sid)
+    cancelled = question_cancel_token(app, sid)
     for folder in folders:
         if (
             resolve(
@@ -172,10 +229,7 @@ def request_folder_access(
             if "path" in args
             else list(args.get("access_paths") or []),
             "cwd": str(args.get("cwd") or getattr(session, "workspace_root", "") or ""),
-            "reason": str(
-                args.get("access_reason")
-                or "This operation needs a path outside the workspace's permitted folders."
-            ),
+            "reason": str(args.get("access_reason") or _folder_reason(name, args)),
             "access": "read_write",
             "scope": "workspace",
         },
@@ -195,16 +249,22 @@ def request_folder_access(
         app, pid, row, event, tool_name=name, cancelled=cancelled
     ):
         return decision
+    comment = person_comment(row.get("comment"))
     if row.get("action") == "allow_workspace":
         # Recheck immediately before dispatch; a concurrent revoke is not an approval.
         if not requested_folders(name, args):
             if running and call_id:  # a call already running reads as running again
                 publish_waiting_call(app, row, resumed=True)
-            return "allow"
+            return (
+                AllowDecision(f"The person allowed the folder access and commented: {comment}")
+                if comment
+                else "allow"
+            )
         return DenyDecision("Folder access was revoked before the operation could start")
+    said = f" They said: {comment}" if comment else ""
     return DenyDecision(
         "The user declined folder access. Do not retry that path without a new user request; "
-        "continue with permitted files or explain the alternative."
+        f"continue with permitted files or explain the alternative.{said}"
     )
 
 
@@ -223,11 +283,13 @@ def apply_folder_permission(app: FastAPI, row: dict[str, Any], action: str, gran
 
     if app.state.workspaces.get(row["workspace_id"]) is None:
         raise HTTPException(status_code=409, detail="This workspace no longer exists")
+    if _reissue_if_moved(app, row):
+        raise HTTPException(
+            status_code=409,
+            detail="This folder resolves to a different place now. The request shows the "
+            "folder it reaches; review it and answer again.",
+        )
     for folder in row["access"]["folders"]:
-        if Path(folder).resolve() != Path(folder):
-            raise HTTPException(
-                status_code=409, detail="The folder target changed. Request access again."
-            )
         if (
             resolve(
                 "fs_root",
@@ -254,3 +316,27 @@ def apply_folder_permission(app: FastAPI, row: dict[str, Any], action: str, gran
             )
         )
     row["access_results"] = results
+
+
+def _reissue_if_moved(app: FastAPI, row: dict[str, Any]) -> bool:
+    """Re-ask the same request for the folders its paths reach now; whether it moved.
+
+    A grant applies to the canonical folder, so a shown path that resolves elsewhere
+    (a symlink, or a target swapped since the ask) is never granted on the old answer.
+    The card stays open and answerable: it is published again under its own id with the
+    folders it would grant, and a held call keeps waiting on the same request.
+    """
+    shown = list(row["access"]["folders"])
+    reached = list(dict.fromkeys(str(Path(folder).resolve()) for folder in shown))
+    if reached == shown:
+        return False
+    row["access"]["folders"] = reached
+    row["access"]["requested_folders"] = shown
+    row["summary"] = (
+        "Allow access to another folder?" if len(reached) == 1 else "Allow access to these folders?"
+    )
+    row["reissued_at"] = datetime.now(timezone.utc).isoformat()
+    publish_permission_event(
+        app, "permission.requested", owner_session_id=str(row["session_id"]), payload=row
+    )
+    return True

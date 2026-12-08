@@ -69,6 +69,7 @@ from tests._compaction_summary import (
     keep_open_request_only,
     request_text,
     summary_lm,
+    summary_window_unknown,
 )
 from tests._harness import install_scripted_module
 from tests._scripted_engine import Reply, ScriptedEngine, calls, scripted_lm, summarize
@@ -86,6 +87,13 @@ def _fixed_result_room(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests._result_room import pin_result_room
 
     pin_result_room(monkeypatch, 100_000)
+
+
+@pytest.fixture(autouse=True)
+def _summary_sized_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``WINDOW`` is the auto-compaction threshold's denominator, not what the scripted
+    model holds: the summary request is sized as on a window it does not know."""
+    summary_window_unknown(monkeypatch)
 
 
 class SummarizerAgent:
@@ -180,7 +188,17 @@ def _turn(client: TestClient, sid: str, text: str) -> None:
 
 
 def _compaction_events(events: list[Any]) -> list[Any]:
-    return [e for e in events if e.event_type.startswith("compaction.")]
+    """The compaction's highway events; its trace-only ``compaction.progress`` steps
+    between them are read by :func:`_progress_events`."""
+    return [
+        e
+        for e in events
+        if e.event_type.startswith("compaction.") and e.event_type != "compaction.progress"
+    ]
+
+
+def _progress_events(events: list[Any]) -> list[Any]:
+    return [e for e in events if e.event_type == "compaction.progress"]
 
 
 # A recorded tool result ends with its ``[call:<session>/<call_id>]`` reference (the
@@ -360,7 +378,7 @@ def _live(app: Any, sid: str) -> list[Any]:
     return list(app.state.arc.render_working_set(sid, SCOPE))
 
 
-def test_a_record_that_cannot_be_written_fails_typed_and_folds_nothing(
+def test_a_record_that_cannot_be_written_fails_typed_folds_nothing_and_the_turn_carries_on(
     app_env: tuple[Any, TestClient, SummarizerAgent, list[Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from clio_agent.gact import part_atom_minter
@@ -382,9 +400,11 @@ def test_a_record_that_cannot_be_written_fails_typed_and_folds_nothing(
     _patch_tokens(monkeypatch, high_on={2})
     status = post_turn_and_wait(client, sid, {"parts": [{"type": "text", "text": "near LA?"}]})
 
-    assert status == "error"  # the turn fails typed (auto_compaction_failed)
+    # The prompt still fit the window: the turn goes on whole (it ends idle, not in
+    # error), the agent told why.
+    assert status == "idle"
     seq = _compaction_events(events)
-    assert [e.event_type for e in seq] == ["compaction.started", "compaction.failed"]
+    assert [e.event_type for e in seq][:2] == ["compaction.started", "compaction.failed"]
     failed = seq[1].payload
     assert failed["compaction_id"] == seq[0].payload["compaction_id"]
     assert failed["trigger"] == "auto"
@@ -484,13 +504,20 @@ def test_a_failed_fold_retracts_the_record_and_records_a_notice_the_model_never_
 
 
 def _recalled_steps(text: str) -> dict[str, dict[str, Any]]:
-    """recall_context's text by step id: ``--- <id> (<label>[, compacted])`` then the text."""
+    """recall_context's text by step id: ``--- <id> (<label>[, compacted]; <when>)`` then
+    the text."""
     steps: dict[str, dict[str, Any]] = {}
     for block in text.split("\n--- ")[1:]:
         header, _, body = block.partition("\n")
         step_id, _, rest = header.partition(" (")
-        label, _, flag = rest.rstrip(")").partition(", ")
-        steps[step_id] = {"label": label, "compacted": flag == "compacted", "text": body}
+        kind, _, when = rest.removesuffix(")").partition("; ")
+        label, _, flag = kind.partition(", ")
+        steps[step_id] = {
+            "label": label,
+            "compacted": flag == "compacted",
+            "when": when,
+            "text": body,
+        }
     return steps
 
 
@@ -526,6 +553,8 @@ def test_recall_context_returns_a_compacted_step_byte_exact(
     replaced = [history[i] for i in recalled]
     assert replaced and all(s.status == "tombstoned" for s in replaced)
     assert all(recalled[s.id]["compacted"] for s in replaced)
+    # Each step says when it was sent or recorded (none is "time not recorded").
+    assert all(recalled[s.id]["when"].startswith(("sent ", "recorded ")) for s in replaced)
     for seg in replaced:  # exact: each step's text as clio-core holds it
         assert recalled[seg.id]["text"] == recall_readable(seg)
     obs = [row for row in recalled.values() if row["label"] == "result"][0]
@@ -569,6 +598,13 @@ def test_panel_compaction_with_scope_gives_the_same_events_and_record(
     assert started == {k: completed[k] for k in started}
     assert (started["trigger"], started["scope"], started["turn_id"]) == ("manual", SCOPE, "")
     assert {k: v for k, v in done.items() if k != "summary"} == completed
+    # Between them, trace-only, the summary's progress: its request sent, then answered.
+    progress = _progress_events(events)
+    assert [e.payload["stage"] for e in progress][-2:] == ["request.sent", "request.completed"]
+    assert {e.payload["compaction_id"] for e in progress} == {completed["compaction_id"]}
+    order = [id(e) for e in events]
+    assert order.index(id(seq[0])) < order.index(id(progress[0]))
+    assert order.index(id(progress[-1])) < order.index(id(seq[1]))
 
     # Between turns the record is its own row: one assistant message, one injection.
     live_wire = _transcript(client, sid)

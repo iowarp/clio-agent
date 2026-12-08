@@ -26,8 +26,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 from clio_agent.sdk.model import Prefers, Requires
 from clio_agent.sdk.versions import PluginRef, VersionRangeError
@@ -35,6 +36,10 @@ from clio_agent.sdk.versions import PluginRef, VersionRangeError
 CORE_PLUGIN = "core"
 #: Long-term memory and session recall: carried by every agent, removable by a delta.
 MEMORY_PLUGIN = "memory"
+#: CLIO's own documentation for the installed version: carried by every agent, removable.
+GUIDE_PLUGIN = "guide"
+#: /capture and /optimize: sessions into the person's plugins; requires guide, removable.
+BUILDER_PLUGIN = "builder"
 
 
 class AgentDefinitionError(ValueError):
@@ -122,13 +127,14 @@ class AgentSpec:
 
 
 def _flow_selection(value: Any) -> dict[str, Any]:
-    # A Flow is a dspy.Module: imported here so reading specs never loads the engine.
-    from clio_agent.sdk.flow import Flow  # noqa: PLC0415
-
-    if isinstance(value, Flow):
-        return value.reference()
-    if isinstance(value, type) and issubclass(value, Flow):
-        return {"id": value.id, "options": {}}
+    # A Flow is a dspy.Module. A Flow value exists only once its module is loaded,
+    # so a flow named by id is read without ever loading the engine.
+    flow_class = getattr(sys.modules.get("clio_agent.sdk.flow"), "Flow", None)
+    if flow_class is not None:
+        if isinstance(value, flow_class):
+            return value.reference()
+        if isinstance(value, type) and issubclass(value, flow_class):
+            return {"id": cast(Any, value).id, "options": {}}
     text = str(value or "").strip()
     if not text:
         raise AgentDefinitionError("agent flow must name a flow id")
@@ -136,7 +142,7 @@ def _flow_selection(value: Any) -> dict[str, Any]:
 
 
 class Agent:
-    """Base class for shipped agents. The base carries ``core`` and ``memory``."""
+    """Base class for shipped agents: ``core``, ``memory``, ``guide`` and ``builder``."""
 
     id: ClassVar[str] = ""
     version: ClassVar[str] = "0.0.0"
@@ -144,7 +150,7 @@ class Agent:
     role: ClassVar[str] = ""
     description: ClassVar[str] = ""
     flow: ClassVar[Any] = "react"
-    plugins: ClassVar[list[str]] = [CORE_PLUGIN, MEMORY_PLUGIN]
+    plugins: ClassVar[list[str]] = [CORE_PLUGIN, MEMORY_PLUGIN, GUIDE_PLUGIN, BUILDER_PLUGIN]
     requires: ClassVar[Requires] = Requires()
     prefers: ClassVar[Prefers] = Prefers()
     #: A bare agent's model sees only the conversation: no system prompt, no tools or
