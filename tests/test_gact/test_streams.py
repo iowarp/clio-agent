@@ -449,15 +449,15 @@ def test_a_script_writes_and_reads_through_the_binding_with_no_call_per_write(
     turn = context.set_turn_id_token("turn_streams_2")
     outcome = tool_module.run_script(
         agent,
-        "import asyncio\n"
         "s = await stream.open('kiln', window=5)\n"
         "for n in range(18):\n"
         "    await s.write(n=n, temp=900 + n)\n"
         "await s.write('lid closed')\n"
-        f"s.write({PNG!r}, media_type='image/png')\n"  # a forgotten await still sends
-        "await asyncio.sleep(0.2)\n"
         "back = await stream.read('kiln', limit=3)\n"
-        "print(back['writes'], back['latest']['media_type'], s.view_uri)",
+        "print(back['writes'], back['latest']['media_type'], s.view_uri)\n"
+        # A forgotten await still sends: the script ends only after it is done. It is
+        # the last line because nothing orders an unawaited write before a later read.
+        f"s.write({PNG!r}, media_type='image/png')\n",
         session_id="streams",
         scope="main",
     )
@@ -467,7 +467,7 @@ def test_a_script_writes_and_reads_through_the_binding_with_no_call_per_write(
     assert [e["name"] for e in drain_turn_artifacts(app, sid, "turn_streams_2")] == ["kiln"]
     assert calls == ["open_stream", "read_stream"]  # the twenty writes were host calls
     writes, latest_type, uri = outcome["output"].split()
-    assert writes == "20" and latest_type == "image/png" and uri.endswith("/kiln@latest")
+    assert writes == "19" and latest_type == "text/plain" and uri.endswith("/kiln@latest")
     store = stream_store(app)
     kiln = store.by_name(workspace_id, "kiln")
     assert store.entry(kiln, 20) == ("image/png", PNG)
