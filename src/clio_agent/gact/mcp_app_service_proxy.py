@@ -50,9 +50,9 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from clio_agent.gact.mcp_app_link import publish_service_closed
 from clio_agent.gact.mcp_app_service import (
-    SERVICE_DOWN_MESSAGE,
     record_service_reason,
     service_connections,
+    service_down_message,
     service_error_page,
     service_refusal,
 )
@@ -273,7 +273,7 @@ def register_mcp_app_service_routes(
             record_service_reason(
                 "service_unreachable", app_instance_id=app_id, error=type(exc).__name__
             )
-            return _envelope(502, "service_unreachable", SERVICE_DOWN_MESSAGE, request)
+            return _envelope(502, "service_unreachable", service_down_message(record), request)
 
         connections = service_connections(app)
 

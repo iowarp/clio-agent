@@ -182,7 +182,7 @@ def declared_tabs(app: Any, session_id: str) -> list[dict[str, Any]]:
     return tabs
 
 
-def _tab_wire(declared: Mapping[str, Any], *, reason: str = "") -> dict[str, Any]:
+def _tab_wire(declared: Mapping[str, Any], reason: str = "", detail: str = "") -> dict[str, Any]:
     keys = ("id", "plugin", "icon", "server", "resource")
     row = {key: declared[key] for key in keys}
     row["title"] = request_locale.localized(declared.get("titles"), str(declared["title"]))
@@ -191,6 +191,8 @@ def _tab_wire(declared: Mapping[str, Any], *, reason: str = "") -> dict[str, Any
         row["plugin_title"] = declared["plugin_title"]
     row["available"] = reason not in (SERVER_UNAVAILABLE, RESOURCE_FAILED)
     row["reason"] = reason
+    if detail:
+        row["detail"] = detail
     return row
 
 
@@ -222,10 +224,7 @@ class PluginTabs:
         with self._lock:
             failures = dict(self._failures)
         return [
-            _tab_wire(
-                tab,
-                reason=failures.get((session_id, tab["plugin"], tab["tab"]), ("", ""))[0],
-            )
+            _tab_wire(tab, *failures.get((session_id, tab["plugin"], tab["tab"]), ("", "")))
             for tab in declared_tabs(self._app, session_id)
             if tab.get("placement", "tab") == "tab"
         ]
@@ -323,7 +322,7 @@ class PluginTabs:
     ) -> tuple[Surfaces, str, str]:
         """The tab's surfaces from one ``resources/read``, or ``({}, reason, detail)``."""
 
-        from clio_agent.gact.a2ui_catalogs.activation import session_catalog_resolver  # noqa: PLC0415
+        from clio_agent.gact.a2ui_catalogs import activation  # noqa: PLC0415
 
         surfaces: Surfaces = {}
         uri = str(state.declared["resource"])
@@ -344,7 +343,7 @@ class PluginTabs:
                     surfaces,
                     state.session_id,
                     messages,
-                    catalogs=session_catalog_resolver(self._app, state.session_id),
+                    catalogs=activation.session_catalog_resolver(self._app, state.session_id),
                     producible=state.scope.producible,
                     owner=state.scope.owner,
                     part_id=lifecycle,
@@ -429,7 +428,7 @@ class PluginTabs:
             detail = f"server {declared['server']!r} is not mounted in this session"
             self._unavailable(key, SERVER_UNAVAILABLE, detail)
             return {
-                "tab": _tab_wire(declared, reason=SERVER_UNAVAILABLE),
+                "tab": _tab_wire(declared, reason=SERVER_UNAVAILABLE, detail=detail),
                 "surfaces": [],
                 "revision": 0,
             }
@@ -447,7 +446,7 @@ class PluginTabs:
                 # The records stay, so the tab's next read keeps their revisions rising.
                 state.reason, state.detail = exc.reason, str(exc)
             return {
-                "tab": _tab_wire(declared, reason=exc.reason),
+                "tab": _tab_wire(declared, reason=exc.reason, detail=str(exc)),
                 "surfaces": [],
                 "revision": state.revision,
             }
@@ -468,7 +467,7 @@ class PluginTabs:
             # per URI, so a client shared by several sessions watches it once.
             state.subscribed = await self._subscribe(state, subscribed=True)
         return {
-            "tab": _tab_wire(declared, reason=reason),
+            "tab": _tab_wire(declared, reason=reason, detail=detail),
             "surfaces": [record.to_wire() for record in state.live()],
             "revision": state.revision,
         }
@@ -664,7 +663,7 @@ class PluginTabs:
     def _apply_result(self, key: TabKey, raw_result: Any) -> builtins.list[PayloadOutcome] | None:
         """Apply a server result's A2UI to the tab (HS2 for tab surfaces)."""
 
-        from clio_agent.gact.a2ui_catalogs.activation import session_catalog_resolver  # noqa: PLC0415
+        from clio_agent.gact.a2ui_catalogs import activation  # noqa: PLC0415
 
         resources = a2ui_resources(result_blocks(raw_result))
         if not resources:
@@ -685,7 +684,7 @@ class PluginTabs:
                         before,
                         state.session_id,
                         messages,
-                        catalogs=session_catalog_resolver(self._app, state.session_id),
+                        catalogs=activation.session_catalog_resolver(self._app, state.session_id),
                         producible=state.scope.producible,
                         owner=state.scope.owner,
                         part_id=lifecycle,
@@ -720,7 +719,7 @@ class PluginTabs:
             compute_idempotency_key,
             new_record_id,
         )
-        from clio_agent.gact.a2ui_catalogs.activation import session_catalog_resolver  # noqa: PLC0415
+        from clio_agent.gact.a2ui_catalogs import activation  # noqa: PLC0415
 
         key: TabKey = (session_id, plugin, tab)
         if set(body) - {"message", "correlation", "metadata"}:
@@ -752,7 +751,7 @@ class PluginTabs:
             action = validate_client_action(
                 message,
                 surface_id=surface_id,
-                catalog_entry=session_catalog_resolver(self._app, session_id).get(
+                catalog_entry=activation.session_catalog_resolver(self._app, session_id).get(
                     surface.catalog_id
                 ),
             )
