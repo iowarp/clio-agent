@@ -107,7 +107,7 @@ codes and sites beyond these as untested.
   `primaryColor` are refused with a typed validation error. The chart guard runs
   on every door (#2398) in place of the schema's recursive chart rules. New
   components: `clio.choice-table.v1`, `clio.dialog.v1` and `clio.picker.v1`.
-- Desktop and Web include gact-tui v0.15.0 (aa9057f, iowarp/gact-tui#1384).
+- Desktop and Web include gact-tui v0.15.0 (a06084b, iowarp/gact-tui#1384).
 - The default marketplace is CLIO Marketplace v0.10.0 (018f3b3,
   iowarp/clio-agent-marketplace#159): the `clio-relay` plugin and Compute page,
   `spack`, `cad` and `teardown`; the `ssh` plugin is retired.
