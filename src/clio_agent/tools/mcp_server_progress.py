@@ -302,6 +302,10 @@ async def wait_while_server_works(
                     on_work(waited)
                 continue
             if not await run_preparation_step(tree.alive):
+                # The answer can land during the samples above (a queued connect takes
+                # the lock and finishes, clearing its queue mark): it is not a dead server.
+                if task.done():
+                    return task.result()
                 raise NoProgressTimeout(op_name, NO_PROGRESS, waited, window)
             logger.warning(
                 "%s op=%s reason=no_answer_no_measured_work waited_s=%.0f roots=%s "
