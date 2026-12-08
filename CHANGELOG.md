@@ -6,6 +6,17 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+## [0.9.7.2] - 2026-12-08
+
+Ships iowarp/gact-tui v0.15.0, CLIO Marketplace 0.10.0 (with clio-relay 2.0.0)
+and clio-schemas 0.9.0. The agent can now run work on HPC sites through
+clio-relay, reach many more tools and data sources through connectors, look at
+the views it produces, and be driven from Python. Its generality is not yet
+proven: one recorded end-to-end case is complete (a wing designed in CAD, then its
+airflow simulated on the Ares cluster), and a second in another field (copper and
+CO2, relaxed with Quantum ESPRESSO on Ares) is still running. Treat datasets,
+codes and sites beyond these as untested.
+
 ### Added
 
 - A plugin's page and tabs can name their title in other languages: an optional
@@ -88,9 +99,22 @@ TUI/HTTP surface aren't tracked here.
   wheels exist), so its ADIOS2 tools report `Adios2Unavailable` there and the
   first ADIOS prepare on a new Windows install takes seconds, not minutes.
   `install.sh` keeps its own pin.
+- Pin clio-schemas 0.9.0 (36fc6ce, iowarp/clio-schemas#64). A surface's
+  `approval.respond` now goes to the agent, never the permission lane, so a surface
+  control can no longer answer a pending tool-call permission. A2UI messages that
+  use the `regex` function or `TextField.validationRegexp`, an `href` in a chart
+  spec, a nested GeoJSON `GeometryCollection`, or a `theme` key other than
+  `primaryColor` are refused with a typed validation error. The chart guard runs
+  on every door (#2398) in place of the schema's recursive chart rules. New
+  components: `clio.choice-table.v1`, `clio.dialog.v1` and `clio.picker.v1`.
+- Desktop and Web include gact-tui v0.15.0 (aa9057f, iowarp/gact-tui#1384).
+- The default marketplace is CLIO Marketplace v0.10.0 (018f3b3,
+  iowarp/clio-agent-marketplace#159): the `clio-relay` plugin and Compute page,
+  `spack`, `cad` and `teardown`; the `ssh` plugin is retired.
 
 ### Removed
 
+- The `ssh_execute` built-in. Remote work goes through the `clio-relay` plugin.
 - `routing_mode` in the Python client, and the `"main"` default of a session
   request's `agent.id`.
 

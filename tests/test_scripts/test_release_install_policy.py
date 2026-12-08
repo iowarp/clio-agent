@@ -22,10 +22,10 @@ import yaml
 # A cold node start under a fully loaded xdist worker has taken over 10 s on CI runners.
 NODE_TIMEOUT_S = 60
 ROOT = Path(__file__).resolve().parents[2]
-EXPECTED_VERSION = "0.9.7.1"
+EXPECTED_VERSION = "0.9.7.2"
 #: The release the install docs name: the latest stable one. A beta changes the
 #: package version only; users opt into it explicitly.
-DOCUMENTED_VERSION = "0.9.7.1"
+DOCUMENTED_VERSION = "0.9.7.2"
 #: This tree's exact SDK roots (pyproject.toml), which the release workflow smokes
 #: against the wheel it builds from this tree.
 EXPECTED_DSPY = "dspy==3.4.0"
@@ -38,10 +38,10 @@ EXPECTED_LITELLM = "litellm==1.110.2"
 #: name that release's own pins: a newer tree's roots cannot resolve against it. The
 #: release that publishes this tree moves these to the EXPECTED_* roots.
 DOCUMENTED_DSPY = "dspy==3.4.0"
-DOCUMENTED_FASTMCP = "fastmcp==4.1.2"
-DOCUMENTED_FASTMCP_SLIM = "fastmcp-slim==4.1.2"
-DOCUMENTED_FASTMCP_TASKS = "fastmcp-tasks==4.1.2"
-DOCUMENTED_MCP = "mcp==2.2.0"
+DOCUMENTED_FASTMCP = "fastmcp==4.2.4"
+DOCUMENTED_FASTMCP_SLIM = "fastmcp-slim==4.2.4"
+DOCUMENTED_FASTMCP_TASKS = "fastmcp-tasks==4.2.4"
+DOCUMENTED_MCP = "mcp==2.3.0"
 
 
 def _text(relative_path: str) -> str:
