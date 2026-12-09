@@ -25,15 +25,18 @@ packages (types, stdlib, FastAPI) and never loads :mod:`clio_agent.gact.app`.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Optional
+from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
 
+from clio_agent.gact import conversation_stop_hold
 from clio_agent.gact.cron_tools import cancel_schedule
 from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.scheduler import CronError, default_timezone_name
+from clio_agent.gact.session_input import accept_session_input
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.gact.work_state import retained_work_history, work_snapshot
 
@@ -52,6 +55,171 @@ def _work_rows(app: FastAPI, sid: str) -> tuple[list[Any], list[Mapping[str, Any
         else []
     )
     return rows, schedules
+
+
+def _all_schedules_with_sessions(
+    app: FastAPI, session_id: Optional[str] = None
+) -> list[dict[str, Any]]:
+    """Read schedules across sessions and attach lightweight session metadata off-loop."""
+    schedule_store = getattr(app.state, "schedules", None)
+    if schedule_store is None:
+        return []
+    rows = schedule_store.list(session_id=session_id)
+    session_cache: dict[str, Any] = {}
+    enriched: list[dict[str, Any]] = []
+    for sch in rows:
+        if sch.session_id not in session_cache:
+            session_cache[sch.session_id] = app.state.sessions.get(sch.session_id)
+        sess = session_cache[sch.session_id]
+        wire = sch.to_wire()
+        wire["session_title"] = str(getattr(sess, "title", "") or "") if sess is not None else ""
+        wire["workspace_id"] = (
+            str(getattr(sess, "workspace_id", "") or "") if sess is not None else ""
+        )
+        wire["session_archived"] = (
+            bool(getattr(sess, "archived", False)) if sess is not None else False
+        )
+        enriched.append(wire)
+    return enriched
+
+
+def _message_text_summary(message: Any, limit: int = 200) -> str:
+    parts = getattr(message, "parts", None) or []
+    chunks: list[str] = []
+    for part in parts:
+        part_type = getattr(part, "type", None) or (
+            part.get("type") if isinstance(part, Mapping) else None
+        )
+        if part_type != "text":
+            continue
+        text = getattr(part, "text", None) or (
+            part.get("text") if isinstance(part, Mapping) else None
+        )
+        if isinstance(text, str) and text.strip():
+            chunks.append(text.strip())
+    if not chunks:
+        return ""
+    combined = " ".join(" ".join(chunks).split())
+    if len(combined) <= limit:
+        return combined
+    return combined[: limit - 1].rstrip() + "…"
+
+
+def _schedule_runs(app: FastAPI, schedule_id: str, session_id: str) -> list[dict[str, Any]]:
+    """Project past and in-flight fires of one schedule from the session ledger."""
+    messages_store = getattr(app.state, "messages", {})
+    rows = list(messages_store.get(session_id, [])) if hasattr(messages_store, "get") else []
+    ordered = sorted(rows, key=lambda row: str(getattr(row, "created_at", "") or ""))
+    turn_runner = getattr(app.state, "turn_runner", None)
+    session_busy = bool(turn_runner.busy(session_id)) if turn_runner is not None else False
+
+    assistant_by_turn: dict[str, list[Any]] = {}
+    for msg in ordered:
+        if getattr(msg, "role", "") == "assistant":
+            tid = str(getattr(msg, "turn_id", "") or "")
+            if tid:
+                assistant_by_turn.setdefault(tid, []).append(msg)
+
+    runs: list[dict[str, Any]] = []
+    seen_turn_ids: set[str] = set()
+    for idx, msg in enumerate(ordered):
+        if getattr(msg, "role", "") != "user":
+            continue
+        meta = getattr(msg, "metadata", None)
+        if not isinstance(meta, Mapping) or meta.get("schedule_id") != schedule_id:
+            continue
+        msg_id = str(getattr(msg, "id", "") or "")
+        turn_id = str(getattr(msg, "turn_id", "") or msg_id)
+        if turn_id:
+            seen_turn_ids.add(turn_id)
+        replies = list(assistant_by_turn.get(turn_id, []))
+        if not replies:
+            for follow in ordered[idx + 1 :]:
+                role = getattr(follow, "role", "")
+                if role == "user":
+                    break
+                if role == "assistant":
+                    replies.append(follow)
+        reply = replies[-1] if replies else None
+        error_text = ""
+        completed_at = ""
+        reply_id = ""
+        summary = ""
+        if reply is not None:
+            reply_id = str(getattr(reply, "id", "") or "")
+            completed_at = str(
+                getattr(reply, "updated_at", "") or getattr(reply, "created_at", "") or ""
+            )
+            summary = _message_text_summary(reply)
+            error_info = getattr(reply, "error_info", None)
+            stop_reason = str(getattr(reply, "stop_reason", "") or "").lower()
+            if error_info is not None:
+                outcome = "failed"
+                error_text = str(getattr(error_info, "message", "") or "")
+            elif stop_reason in {"cancelled", "canceled", "stopped", "interrupted"}:
+                outcome = "stopped"
+            else:
+                outcome = "completed"
+        elif session_busy and idx == len(ordered) - 1:
+            outcome = "running"
+        else:
+            outcome = "running" if session_busy else "queued"
+        runs.append(
+            {
+                "id": turn_id or msg_id,
+                "schedule_id": schedule_id,
+                "session_id": session_id,
+                "turn_id": turn_id,
+                "message_id": msg_id,
+                "reply_message_id": reply_id,
+                "fired_at": str(getattr(msg, "created_at", "") or ""),
+                "completed_at": completed_at,
+                "outcome": outcome,
+                "manual": bool(meta.get("manual_run")),
+                "summary": summary,
+                "error": error_text,
+            }
+        )
+
+    # Also surface any queued schedule mail that has not yet been committed as a user message.
+    history = getattr(app.state, "task_history", None)
+    if history is not None:
+        try:
+            pending = history.pending_mail(session_id)
+        except Exception:  # noqa: BLE001 - best-effort pending projection
+            pending = ()
+        for item in pending:
+            if getattr(item, "kind", "") != "schedule":
+                continue
+            try:
+                value = history.read_content(item.content)
+            except Exception:  # noqa: BLE001
+                continue
+            meta = value.get("metadata") if isinstance(value, Mapping) else None
+            if not isinstance(meta, Mapping) or meta.get("schedule_id") != schedule_id:
+                continue
+            admission = getattr(item, "admission", None)
+            admitted_turn = str(getattr(admission, "turn_id", "") or "")
+            if admitted_turn and admitted_turn in seen_turn_ids:
+                continue
+            runs.append(
+                {
+                    "id": str(getattr(item, "id", "") or ""),
+                    "schedule_id": schedule_id,
+                    "session_id": session_id,
+                    "turn_id": admitted_turn,
+                    "message_id": "",
+                    "reply_message_id": "",
+                    "fired_at": str(getattr(item, "created_at", "") or ""),
+                    "completed_at": "",
+                    "outcome": "running" if session_busy and admitted_turn else "queued",
+                    "manual": bool(meta.get("manual_run")),
+                    "summary": "",
+                    "error": "",
+                }
+            )
+
+    return sorted(runs, key=lambda row: str(row.get("fired_at") or ""), reverse=True)
 
 
 def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
@@ -234,6 +402,83 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
                 ).model_dump(exclude_none=True),
             )
         return Response(status_code=204)
+
+    @app.get("/v1/schedules")
+    async def list_all_schedules(session_id: Optional[str] = Query(default=None)) -> dict[str, Any]:
+        """List scheduled turns across all conversations (or filtered by session_id)."""
+        rows = await run_off_loop(_all_schedules_with_sessions, app, session_id)
+        return {"schedules": rows, "cron_timezone": default_timezone_name()}
+
+    @app.get("/v1/schedules/{schedule_id}/runs")
+    async def list_schedule_runs(schedule_id: str) -> dict[str, Any]:
+        """List past and in-flight runs for a schedule, newest first."""
+        sch = app.state.schedules.get(schedule_id)
+        if sch is None:
+            raise HTTPException(
+                status_code=404,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="not_found",
+                        message=f"schedule not found: {schedule_id}",
+                        recoverable=False,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        runs = await run_off_loop(_schedule_runs, app, schedule_id, sch.session_id)
+        return {"schedule_id": schedule_id, "session_id": sch.session_id, "runs": runs}
+
+    @app.post("/v1/schedules/{schedule_id}/run")
+    async def run_schedule_now(schedule_id: str) -> dict[str, Any]:
+        """Fire a schedule immediately as a manual turn in its owning conversation."""
+        from clio_agent.gact.session_host_agent import ensure_host_agent
+        from clio_agent.gact.types import PostMessageRequest
+
+        sch = app.state.schedules.get(schedule_id)
+        if sch is None:
+            raise HTTPException(
+                status_code=404,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="not_found",
+                        message=f"schedule not found: {schedule_id}",
+                        recoverable=False,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        if app.state.sessions.get(sch.session_id) is None:
+            raise HTTPException(
+                status_code=404,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="not_found",
+                        message=f"session not found: {sch.session_id}",
+                        recoverable=False,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        conversation_stop_hold.resume(app.state.sessions, sch.session_id)
+        await ensure_host_agent(app, sch.session_id, PostMessageRequest(text=sch.question))
+        input_id = accept_session_input(
+            app,
+            sch.session_id,
+            sch.question,
+            metadata={
+                "scheduled": True,
+                "schedule_id": sch.id,
+                "schedule_one_shot": not sch.recurring,
+                "manual_run": True,
+            },
+            steer_message_id=f"schedule:{sch.id}:manual:{uuid4().hex[:8]}",
+        )
+        updated = app.state.schedules.record_manual_fire(sch.id) or sch
+        conversations = getattr(app.state, "conversations", None)
+        if conversations is not None:
+            conversations.signal_pending()
+        return {
+            "schedule": updated.to_wire(),
+            "input_id": input_id,
+            "session_id": sch.session_id,
+        }
 
     @app.delete("/v1/schedules/{schedule_id}")
     async def delete_schedule(schedule_id: str) -> Response:
