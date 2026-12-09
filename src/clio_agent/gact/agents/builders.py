@@ -174,6 +174,7 @@ def _python_tools(resolution: "Resolution", sources: dict[str, str]) -> list[Any
                 name=row["name"],
                 desc=row["description"] or None,
                 read_only=bool(row.get("read_only")),
+                title=str(row.get("title") or getattr(spec, "title", "") or ""),
             )
         )
         toolset_inventory.register_tool_source(sources, row["name"], f"plugin:{row['plugin']}")

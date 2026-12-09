@@ -849,6 +849,7 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                             module=relative,
                             attr=attr,
                             description=value.description,
+                            title=value.title,
                             read_only=value.read_only,
                             defer=value.defer,
                             callers=value.callers,
@@ -860,6 +861,7 @@ def _python_parts(root: Path, plugin: str, texts: dict[str, str]) -> _PythonPart
                         ToolRecord(
                             name=value.name,
                             kind="native",
+                            title=value.title,
                             defer=value.defer,
                             callers=value.callers,
                             permission=value.permission,

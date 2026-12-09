@@ -246,7 +246,10 @@ def _remember_facts(tools: Mapping[str, Any]) -> None:
     """What the tools page needs about CLIO's built-ins and plugins' Python tools, from
     the tools as built: read-only, whether it asks the gate itself, its own ``callers``."""
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
-    from clio_agent.gact.agents.tool_instrumentation import READ_ONLY_ATTR  # noqa: PLC0415
+    from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
+        READ_ONLY_ATTR,
+        callable_title,
+    )
     from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
     from clio_agent.tools.tool_settings import SELF_GATED_ATTR  # noqa: PLC0415
 
@@ -263,4 +266,5 @@ def _remember_facts(tools: Mapping[str, Any]) -> None:
             "self_gated": bool(getattr(func, SELF_GATED_ATTR, False)),
             "callers": str(getattr(func, CALLERS_ATTR, "") or ""),
             "description": str(getattr(tool, "desc", "") or ""),
+            "title": callable_title(tool),
         }
