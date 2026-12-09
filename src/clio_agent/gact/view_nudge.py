@@ -52,11 +52,25 @@ def _applies(loop: Any) -> bool:
     return applies
 
 
+def _has_shared_browser() -> bool:
+    """Whether the active session currently has an open page in the shared Browser."""
+    from clio_agent.gact import context as _ctx  # noqa: PLC0415
+    from clio_agent.gact.browser import service as _browser_service  # noqa: PLC0415
+
+    session_id = _ctx.active_session_id() or ""
+    current = _browser_service._SERVICE
+    if current is None or not session_id:
+        return False
+    return any(
+        not page.closed and page.session_id == session_id for page in list(current.pages.values())
+    )
+
+
 def note_call_run(loop: Any, call_names: list[str]) -> None:
     """Count a step's calls; past the threshold with no view, note it once per turn."""
     if getattr(loop, "_clio_view_noted", False) or not call_names:
         return
-    if VIEW_TOOLS & set(call_names):
+    if VIEW_TOOLS & set(call_names) or _has_shared_browser():
         loop._clio_view_calls = 0
         return
     count = getattr(loop, "_clio_view_calls", 0) + len(call_names)
