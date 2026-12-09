@@ -43,6 +43,8 @@ def _normalize_tool_call_row(call: Mapping[str, Any]) -> dict[str, Any]:
         "run_duration_ms",
         "wait_duration_ms",
         "approval_waits",
+        "startup_duration_ms",
+        "startups",
         "cached",
         "error",
         "telemetry_source",

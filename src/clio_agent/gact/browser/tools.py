@@ -118,9 +118,11 @@ def browser_open(url: str | None = None, label: str = "", show: bool = False) ->
     app, session_id = _session()
     session = app.state.sessions.get(session_id) if app is not None else None
     name = label or str(getattr(session, "title", "") or "")
+    from clio_agent.gact.approval_wait_timing import active_call_ids  # noqa: PLC0415
+
     svc = service()
     same = [page_info(r) for r in svc.session_pages(session_id) if url and _same_url(r, url)]
-    record = svc.wait(svc.open(session_id, name))
+    record = svc.wait(svc.open(session_id, name, call_ids=active_call_ids()))
     if url:
         svc.run(
             record, f"open {url}", lambda r: r.page.goto(url, wait_until="load"), navigates=True
