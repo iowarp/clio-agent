@@ -525,6 +525,7 @@ def marketplace_row_dict(name: str, entry: Mapping[str, Any]) -> dict[str, Any]:
         "source": entry.get("source", ""),
         "ref": entry.get("ref", ""),
         "commit": entry.get("commit", ""),
+        "floor_commit": entry.get("floor_commit", ""),
         "pinned": bool(entry.get("pinned")),
         "min_clio_version": entry.get("min_clio_version", ""),
         "format": entry.get("format", ""),
