@@ -660,6 +660,13 @@ class TaskHistory:
         with self._view_lock:
             return tuple(state._pending.get(session_id, {}).values())
 
+    def session_mail(self, session_id: str) -> tuple[MailItem, ...]:
+        """Read all retained mailbox headers for one session (pending and admitted)."""
+        assert_store_write_off_loop("task.mail.read")
+        state = self._session_state(session_id)
+        with self._view_lock:
+            return tuple(state._mail.get(session_id, {}).values())
+
     @contextmanager
     def read_view(self) -> Iterator[None]:
         """Read last-confirmed indexes without waiting for an in-flight Core RPC."""

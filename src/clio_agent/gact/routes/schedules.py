@@ -181,14 +181,18 @@ def _schedule_runs(app: FastAPI, schedule_id: str, session_id: str) -> list[dict
             }
         )
 
-    # Also surface any queued schedule mail that has not yet been committed as a user message.
+    # Also read schedule mail items (pending, active, and completed) from task history.
     history = getattr(app.state, "task_history", None)
     if history is not None:
         try:
-            pending = history.pending_mail(session_id)
-        except Exception:  # noqa: BLE001 - best-effort pending projection
-            pending = ()
-        for item in pending:
+            mail_items = (
+                history.session_mail(session_id)
+                if hasattr(history, "session_mail")
+                else history.pending_mail(session_id)
+            )
+        except Exception:  # noqa: BLE001 - best-effort mail projection
+            mail_items = ()
+        for item in mail_items:
             if getattr(item, "kind", "") != "schedule":
                 continue
             try:
@@ -202,20 +206,57 @@ def _schedule_runs(app: FastAPI, schedule_id: str, session_id: str) -> list[dict
             admitted_turn = str(getattr(admission, "turn_id", "") or "")
             if admitted_turn and admitted_turn in seen_turn_ids:
                 continue
+            if admitted_turn:
+                seen_turn_ids.add(admitted_turn)
+            replies = list(assistant_by_turn.get(admitted_turn, [])) if admitted_turn else []
+            reply = replies[-1] if replies else None
+            reply_id = ""
+            completed_at = ""
+            summary = ""
+            error_text = ""
+            if reply is not None:
+                reply_id = str(getattr(reply, "id", "") or "")
+                reply_meta = getattr(reply, "metadata", None)
+                is_live = isinstance(reply_meta, Mapping) and (
+                    bool(reply_meta.get("live")) or reply_meta.get("status") == "running"
+                )
+                error_info = getattr(reply, "error_info", None)
+                stop_reason = str(getattr(reply, "stop_reason", "") or "").lower()
+                if is_live:
+                    outcome = "running"
+                elif error_info is not None:
+                    outcome = "failed"
+                    error_text = str(getattr(error_info, "message", "") or "")
+                    completed_at = str(
+                        getattr(reply, "updated_at", "") or getattr(reply, "created_at", "") or ""
+                    )
+                elif stop_reason in {"cancelled", "canceled", "stopped", "interrupted"}:
+                    outcome = "stopped"
+                    completed_at = str(
+                        getattr(reply, "updated_at", "") or getattr(reply, "created_at", "") or ""
+                    )
+                else:
+                    outcome = "completed"
+                    summary = _message_text_summary(reply)
+                    completed_at = str(
+                        getattr(reply, "updated_at", "") or getattr(reply, "created_at", "") or ""
+                    )
+            else:
+                outcome = "running" if session_busy and admitted_turn else "queued"
             runs.append(
                 {
-                    "id": str(getattr(item, "id", "") or ""),
+                    "id": admitted_turn or str(getattr(item, "id", "") or ""),
                     "schedule_id": schedule_id,
                     "session_id": session_id,
                     "turn_id": admitted_turn,
                     "message_id": "",
-                    "reply_message_id": "",
+                    "reply_message_id": reply_id,
                     "fired_at": str(getattr(item, "created_at", "") or ""),
-                    "completed_at": "",
-                    "outcome": "running" if session_busy and admitted_turn else "queued",
+                    "completed_at": completed_at,
+                    "outcome": outcome,
                     "manual": bool(meta.get("manual_run")),
-                    "summary": "",
-                    "error": "",
+                    "summary": summary,
+                    "error": error_text,
                 }
             )
 
@@ -456,21 +497,26 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
-        conversation_stop_hold.resume(app.state.sessions, sch.session_id)
         await ensure_host_agent(app, sch.session_id, PostMessageRequest(text=sch.question))
-        input_id = accept_session_input(
-            app,
-            sch.session_id,
-            sch.question,
-            metadata={
-                "scheduled": True,
-                "schedule_id": sch.id,
-                "schedule_one_shot": not sch.recurring,
-                "manual_run": True,
-            },
-            steer_message_id=f"schedule:{sch.id}:manual:{uuid4().hex[:8]}",
-        )
-        updated = app.state.schedules.record_manual_fire(sch.id) or sch
+
+        def _fire_manual() -> tuple[str, Any]:
+            conversation_stop_hold.resume(app.state.sessions, sch.session_id)
+            accepted_id = accept_session_input(
+                app,
+                sch.session_id,
+                sch.question,
+                metadata={
+                    "scheduled": True,
+                    "schedule_id": sch.id,
+                    "schedule_one_shot": not sch.recurring,
+                    "manual_run": True,
+                },
+                steer_message_id=f"schedule:{sch.id}:manual:{uuid4().hex[:8]}",
+            )
+            updated_sch = app.state.schedules.record_manual_fire(sch.id) or sch
+            return accepted_id, updated_sch
+
+        input_id, updated = await run_off_loop(_fire_manual)
         conversations = getattr(app.state, "conversations", None)
         if conversations is not None:
             conversations.signal_pending()
