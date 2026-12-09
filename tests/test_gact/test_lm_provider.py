@@ -2535,3 +2535,27 @@ def test_install_job_reports_a_typed_failure_to_later_readers(
     assert job["state"] == "failed"
     assert job["error"]["code"] == "argonne_install_failed"
     assert "no network" in job["error"]["diagnostic"]
+
+
+def test_get_lm_provider_reports_configuring_while_startup_build_runs(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """A client that reads the provider before ``agent_construct`` ends must wait, not fail."""
+    monkeypatch.setenv("CLIO_MODEL_CATALOG", str(tmp_path / "overlay.json"))
+    app = build_app(sessions_path=tmp_path / "s.json")
+    with TestClient(app) as client:
+        building = SimpleNamespace(done=lambda: False)
+        app.state.agent = None
+        app.state.want_agent = True
+        app.state.agent_construction_task = building
+        body = client.get("/v1/providers/lm").json()
+        assert body["configured"] is False
+        assert body["state"] == "configuring"
+
+        app.state.agent_construction_task = SimpleNamespace(done=lambda: True)
+        body = client.get("/v1/providers/lm").json()
+        assert body["state"] == "idle"
+
+        app.state.want_agent = False
+        app.state.agent_construction_task = building
+        assert client.get("/v1/providers/lm").json()["state"] == "idle"
