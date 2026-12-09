@@ -58,9 +58,11 @@ show. They render in the conversation from the installed docs, offline.
 
 - **A how-to with more than three actions in the app:** numbered steps, one action
   each, with the screenshot of each screen under its step when the page has one. In
-  a client that renders interactive views, a `clio.steps.v1` view followed by the
-  captures as `Image` components (`url` is the same `plugin-asset://` reference) can
-  replace the list; load the `a2ui-catalog-clio-workspace` skill for its fields.
+  a client that renders interactive views, a `clio.steps.v1` view can replace the
+  list: give each step its capture as its `visual` (`kind: "image"`, `uri` is the
+  same `plugin-asset://` reference, with a mark on the control to click), so the
+  person sees where to act at that step; load the `a2ui-catalog-clio-workspace`
+  skill for its fields.
 - **Where something is in the app:** the page's screenshot of that screen.
 - **How parts fit together** (a plugin's parts, a flow's shape, what calls what): a
   Mermaid diagram (a `mermaid` code block, or `clio.mermaid.v1`).
