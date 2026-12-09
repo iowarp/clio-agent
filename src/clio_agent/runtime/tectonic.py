@@ -161,7 +161,7 @@ def ensure_tectonic(*, cache_root: Path | None = None) -> Path:
     with _LOCK:
         if installed_tectonic(cache_root=cache_root) is not None:
             return executable
-        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        root.mkdir(parents=True, exist_ok=True, mode=0o777 if sys.platform == "win32" else 0o700)
         name = f"tectonic-{VERSION}-{suffix}"
         url = (
             "https://github.com/tectonic-typesetting/tectonic/releases/download/"

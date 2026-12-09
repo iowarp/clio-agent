@@ -26,6 +26,7 @@ exists for it. No new store.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from functools import lru_cache
 from types import SimpleNamespace
 from typing import Any, get_args
 
@@ -75,14 +76,19 @@ def approval_modes() -> tuple[str, ...]:
 
 
 def _plugin(app: Any, ref: str) -> Any:
+    from clio_agent.connectors.follow import carriers  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.plugins.store import StoreError  # noqa: PLC0415
 
     service = plugin_service(app)
     service.ready()
-    for record in service.store.records():
+    records = list(service.store.records())
+    for record in records:
         if f"{record.marketplace}/{record.id}" == ref:
             return record
+    for carrier in carriers(records):
+        if f"{carrier.marketplace}/{carrier.id}" == ref:
+            return carrier
     raise StoreError("plugin_not_found", f"Plugin {ref!r} is not installed")
 
 
@@ -117,6 +123,62 @@ def _flags(annotations: Mapping[str, Any] | None) -> tuple[bool, bool]:
     return annotations_are_read_only(annotations), destructive
 
 
+@lru_cache(maxsize=1)
+def _native_tool_facts() -> dict[str, dict[str, Any]]:
+    """Declared flags, callers and description for every CLIO native tool, before any agent runs."""
+    from clio_agent.gact.agents.native_tool_registry import (  # noqa: PLC0415
+        NATIVE_TOOL_NAMES,
+        build_native_tools,
+    )
+    from clio_agent.gact.agents.skill_runtime import (  # noqa: PLC0415
+        build_load_skill_tool,
+        build_spawn_skill_task_tool,
+    )
+    from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
+        READ_ONLY_ATTR,
+        callable_title,
+    )
+    from clio_agent.gact.agents.variant_drafts import build_draft_alternatives_tool  # noqa: PLC0415
+    from clio_agent.gact.spawn_tools import build_spawn_runtime_tools  # noqa: PLC0415
+    from clio_agent.tools.tool_settings import CALLERS_ATTR, SELF_GATED_ATTR  # noqa: PLC0415
+
+    dummy = SimpleNamespace(id="clio", mcp_servers=(), tools=(), skills=(), plugins=())
+    dummy_skill_runtime = SimpleNamespace(resolved={})
+    available, _, _ = build_native_tools(
+        dummy,
+        NATIVE_TOOL_NAMES,
+        {},
+        supports_vision=True,
+        supports_pdf=True,
+        a2ui_catalogs=True,
+        describe_all=True,
+    )
+    runtime_tools = [
+        build_load_skill_tool(dummy, dummy_skill_runtime),
+        build_spawn_skill_task_tool(dummy, dummy_skill_runtime),
+        build_draft_alternatives_tool(),
+        *build_spawn_runtime_tools(None, dummy),
+    ]
+    for tool in runtime_tools:
+        name = getattr(tool, "name", "")
+        if name and name not in available:
+            available[name] = tool
+
+    facts: dict[str, dict[str, Any]] = {}
+    for name, tool in available.items():
+        func = getattr(tool, "func", None)
+        if func is None or not hasattr(func, READ_ONLY_ATTR):
+            continue
+        facts[name] = {
+            "title": callable_title(tool),
+            "read_only": bool(getattr(func, READ_ONLY_ATTR, False)),
+            "self_gated": bool(getattr(func, SELF_GATED_ATTR, False)),
+            "callers": str(getattr(func, CALLERS_ATTR, "") or ""),
+            "description": str(getattr(tool, "desc", "") or ""),
+        }
+    return facts
+
+
 def _tool_rows(
     app: Any,
     record: Any,
@@ -136,12 +198,20 @@ def _tool_rows(
     )
 
     facts = per_app_dict("tool_facts", app=app)
+    native_facts = _native_tool_facts()
     rows: list[dict[str, Any]] = []
     for tool in record.tools:
+        fact = facts.get(tool.name) or native_facts.get(tool.name)
+        native_fact = native_facts.get(tool.name)
         row = {
             "name": tool.name,
-            "title": sanitize_tool_title(tool.title)
-            or str(BUILTIN_TOOL_TITLES.get(tool.name) or ""),
+            "title": str(
+                sanitize_tool_title(tool.title)
+                or BUILTIN_TOOL_TITLES.get(tool.name)
+                or (fact.get("title") if fact else "")
+                or (native_fact.get("title") if native_fact else "")
+                or ""
+            ),
             "kind": tool.kind,
             "server": "",
             "description": tool.description,
@@ -149,10 +219,14 @@ def _tool_rows(
         if tool.name in _BUILTIN_ANNOTATIONS:
             read_only, destructive = _flags(_BUILTIN_ANNOTATIONS[tool.name])
             row.update(read_only=read_only, destructive=destructive, flags_known=True)
+            if fact:
+                if fact["callers"]:
+                    row["own_callers"] = fact["callers"]
+                if not row["description"] and fact["description"]:
+                    row["description"] = fact["description"]
         elif tool.kind == "python":
             row.update(read_only=tool.read_only, destructive=False, flags_known=True)
-        elif tool.name in facts:
-            fact = facts[tool.name]
+        elif fact is not None:
             row.update(
                 read_only=fact["read_only"],
                 destructive=False,
@@ -161,8 +235,6 @@ def _tool_rows(
                 own_callers=fact["callers"],
                 description=fact["description"],
             )
-            if not row["title"] and fact.get("title"):
-                row["title"] = str(fact["title"])
         else:
             row.update(read_only=False, destructive=False, flags_known=False)
         rows.append(row)
@@ -302,13 +374,14 @@ async def _discover_missing_servers(
     record: Any,
     *,
     refresh: bool = False,
-) -> tuple[dict[str, Any], dict[str, str]]:
+    probe_cold: bool = True,
+) -> tuple[dict[str, Any], dict[str, str], dict[str, dict[str, str]]]:
     import asyncio  # noqa: PLC0415
 
     from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
     from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
         builtin_gateway_definitions,
-        discover_server_tools,
+        discover_server_tools_detailed,
     )
 
     gateway_defs = builtin_gateway_definitions()
@@ -329,23 +402,40 @@ async def _discover_missing_servers(
         to_probe.append(server)
 
     if not to_probe:
-        return {}, {}
+        return {}, {}, {}
 
     results = await asyncio.gather(
-        *(discover_server_tools(app, s, record=record, refresh=refresh) for s in to_probe),
+        *(
+            discover_server_tools_detailed(
+                app, s, record=record, refresh=refresh, probe_cold=probe_cold
+            )
+            for s in to_probe
+        ),
         return_exceptions=True,
     )
     extra: dict[str, Any] = {}
     errors: dict[str, str] = {}
+    error_details: dict[str, dict[str, str]] = {}
     for server, outcome in zip(to_probe, results, strict=True):
         if isinstance(outcome, BaseException):
-            errors[server] = str(outcome) or "Could not load tools from this server."
+            msg = str(outcome) or "Could not load tools from this server."
+            errors[server] = msg
+            error_details[server] = {
+                "message": msg,
+                "code": type(outcome).__name__,
+                "detail": msg,
+            }
             continue
-        found_defs, err = outcome
+        found_defs, err, err_detail = outcome
         extra.update(found_defs)
         if err:
             errors[server] = err
-    return extra, errors
+            error_details[server] = (
+                dict(err_detail)
+                if isinstance(err_detail, Mapping)
+                else {"message": err, "code": "", "detail": err}
+            )
+    return extra, errors, error_details
 
 
 async def tools_view_async(app: Any, ref: str, *, refresh: bool = False) -> dict[str, Any]:
@@ -353,9 +443,18 @@ async def tools_view_async(app: Any, ref: str, *, refresh: bool = False) -> dict
     import asyncio  # noqa: PLC0415
 
     record = await asyncio.to_thread(_plugin, app, ref)
-    extra, errors = await _discover_missing_servers(app, record, refresh=refresh)
+    probe_cold = refresh or getattr(record, "marketplace", None) == "clio-connectors"
+    extra, errors, error_details = await _discover_missing_servers(
+        app, record, refresh=refresh, probe_cold=probe_cold
+    )
     return await asyncio.to_thread(
-        _view, app, ref, record, extra_definitions=extra, server_errors=errors
+        _view,
+        app,
+        ref,
+        record,
+        extra_definitions=extra,
+        server_errors=errors,
+        server_error_details=error_details,
     )
 
 
@@ -368,9 +467,15 @@ async def server_tools_view_async(
     if not server.strip():
         raise ValueError("server must name an MCP server")
     record = SimpleNamespace(tools=(), mcp_servers=(server,), disclosure={})
-    extra, errors = await _discover_missing_servers(app, record, refresh=refresh)
+    extra, errors, error_details = await _discover_missing_servers(app, record, refresh=refresh)
     return await asyncio.to_thread(
-        _view, app, server, record, extra_definitions=extra, server_errors=errors
+        _view,
+        app,
+        server,
+        record,
+        extra_definitions=extra,
+        server_errors=errors,
+        server_error_details=error_details,
     )
 
 
@@ -381,11 +486,13 @@ def _view(
     *,
     extra_definitions: Mapping[str, Any] | None = None,
     server_errors: Mapping[str, str] | None = None,
+    server_error_details: Mapping[str, Mapping[str, str]] | None = None,
 ) -> dict[str, Any]:
     disclosure = record.disclosure.get("servers") or {}
     deployment_permissions = configured_permissions()
     deployment_callers = configured_callers()
     errors = dict(server_errors or {})
+    error_details = {k: dict(v) for k, v in (server_error_details or {}).items()}
     tools = []
     pending = []
     for row in _tool_rows(app, record, extra_definitions=extra_definitions):
@@ -447,6 +554,7 @@ def _view(
         "tools": tools,
         "servers_not_loaded": pending,
         "server_errors": errors,
+        "server_error_details": error_details,
     }
 
 

@@ -252,7 +252,6 @@ def _interrupted_assistant_row(
     """
 
     from clio_agent.gact.interrupted_tool_calls import (  # noqa: PLC0415 - lazy: keep leaf
-        unrecorded_tool_calls,
         with_unrecorded_calls,
     )
     from clio_agent.gact.runtime.globals import _iso_from_epoch, _new_message_id  # noqa: PLC0415
@@ -286,7 +285,7 @@ def _interrupted_assistant_row(
 
     from clio_agent.gact.types import Message  # noqa: PLC0415
 
-    return Message(
+    row = Message(
         id=_new_message_id("asst"),
         turn_id=turn_id,
         session_id=session_id,
@@ -295,8 +294,9 @@ def _interrupted_assistant_row(
         updated_at=_iso_from_epoch(now),
         stop_reason="error",
         error_info=error_info,
-        parts=unrecorded_tool_calls(arc, session_id, turn_id, ()) if recorded else [],
+        parts=[],
     )
+    return with_unrecorded_calls(arc, session_id, turn_id, row) if recorded else row
 
 
 def _extend_session_messages(

@@ -262,9 +262,9 @@ def _remember_facts(tools: Mapping[str, Any]) -> None:
         if func is None or not hasattr(func, READ_ONLY_ATTR):
             continue  # MCP and gateway tools: their annotations are read where they live
         facts[name] = {
+            "title": callable_title(tool),
             "read_only": bool(getattr(func, READ_ONLY_ATTR, False)),
             "self_gated": bool(getattr(func, SELF_GATED_ATTR, False)),
             "callers": str(getattr(func, CALLERS_ATTR, "") or ""),
             "description": str(getattr(tool, "desc", "") or ""),
-            "title": callable_title(tool),
         }

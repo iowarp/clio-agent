@@ -125,10 +125,61 @@ _FETCHING_LAUNCHERS = frozenset({"uvx", "uv", "npx", "pnpx", "bunx", "pipx"})
 _FIRST_START_PROBE_RETRIES = 12
 
 
+def _find_prepare_error(exc: BaseException) -> Any | None:
+    """Locate a ``PrepareError`` anywhere in an exception chain or group."""
+    from clio_agent.tools.mcp_prepare import PrepareError  # noqa: PLC0415
+
+    pending: list[BaseException] = [exc]
+    seen: set[int] = set()
+    while pending and len(seen) < 32:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, PrepareError):
+            return current
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+        if current.__cause__ is not None:
+            pending.append(current.__cause__)
+        elif current.__context__ is not None:
+            pending.append(current.__context__)
+    return None
+
+
+def _structured_probe_error(
+    exc: BaseException,
+    detail: str,
+    private: Mapping[str, Any],
+) -> dict[str, str]:
+    """Return structured ``{message, code, detail}`` for a failed MCP probe."""
+    prep = _find_prepare_error(exc)
+    if prep is not None:
+        return {
+            "message": redact_mcp_text(str(prep.detail), private),
+            "code": str(prep.reason),
+            "detail": detail,
+        }
+    plain = redact_mcp_text(str(exc), private).strip() or detail
+    return {
+        "message": plain,
+        "code": type(exc).__name__,
+        "detail": detail,
+    }
+
+
 async def _probe_user_mcp_server(
     spec: Mapping[str, Any], *, details: bool = False
 ) -> tuple[list[Any], str | None]:
     """Return live tools and a degraded detail for one saved spec."""
+    tools, error, _structured = await _probe_user_mcp_server_result(spec, details=details)
+    return tools, error
+
+
+async def _probe_user_mcp_server_result(
+    spec: Mapping[str, Any], *, details: bool = False
+) -> tuple[list[Any], str | None, dict[str, str] | None]:
+    """Return live tools, a degraded detail string, and structured error info."""
 
     transport_spec = dict(spec)
     said: tuple[Path, int, bool] | None = None
@@ -203,9 +254,12 @@ async def _probe_user_mcp_server(
                         ) as response:
                             status = response.status_code
                     if status == 401:
+                        msg = "Sign in or configure the server's required request headers."
+                        raw = f"mcp_auth_required: {msg}"
                         return (
                             [],
-                            "mcp_auth_required: Sign in or configure the server's required request headers.",
+                            raw,
+                            {"message": msg, "code": "mcp_auth_required", "detail": raw},
                         )
             except httpx.HTTPError:
                 pass  # The original handshake error is the actionable failure below.
@@ -217,7 +271,13 @@ async def _probe_user_mcp_server(
                 continue
             seen.add(id(error))
             if getattr(getattr(error, "response", None), "status_code", None) == 401:
-                return [], "mcp_auth_required: Sign in to use this connection."
+                msg = "Sign in to use this connection."
+                raw = f"mcp_auth_required: {msg}"
+                return (
+                    [],
+                    raw,
+                    {"message": msg, "code": "mcp_auth_required", "detail": raw},
+                )
             if isinstance(error, BaseExceptionGroup):
                 pending.extend(error.exceptions)
             if error.__cause__ is not None:
@@ -239,7 +299,7 @@ async def _probe_user_mcp_server(
             detail += f"; its server wrote: {redact_mcp_text(output, private)}"
         if fetching and "timed out" in str(exc):
             detail += f" ({launcher} may still be preparing the server on its first start; retry)"
-        return [], detail
+        return [], detail, _structured_probe_error(exc, detail, private)
     finally:
         # A kept-alive stdio transport outlives its client; the probe's server is its own.
         if callable(getattr(transport, "close", None)):
@@ -249,7 +309,7 @@ async def _probe_user_mcp_server(
             with contextlib.suppress(OSError):
                 said[0].unlink()
 
-    return tool_names, None
+    return tool_names, None, None
 
 
 #: How much of a failed server's own error output its failure carries.

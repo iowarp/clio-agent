@@ -90,13 +90,15 @@ def builtin_gateway_definitions() -> dict[str, Any]:
         return {}
 
 
-def _plugin_server_spec(app: Any, record: Any, server: str) -> tuple[dict[str, Any] | None, str | None]:
+def _plugin_server_spec(
+    app: Any, record: Any, server: str
+) -> tuple[dict[str, Any] | None, str | None, dict[str, str] | None]:
     mcp_servers = getattr(record, "mcp_servers", None)
     if not isinstance(mcp_servers, Mapping):
-        return None, None
+        return None, None, None
     raw_spec = mcp_servers.get(server)
     if not isinstance(raw_spec, Mapping):
-        return None, None
+        return None, None, None
     from clio_agent.gact.agents.resolution import supplied_server_values  # noqa: PLC0415
     from clio_agent.gact.mcp_user_configuration import list_user_mcp_servers  # noqa: PLC0415
     from clio_agent.plugins.server_rows import server_row  # noqa: PLC0415
@@ -111,35 +113,77 @@ def _plugin_server_spec(app: Any, record: Any, server: str) -> tuple[dict[str, A
         supplied = supplied_server_values(app, rows, workspace_root=None)
         grouped = server_declarations(rows, supplied, connections=list_user_mcp_servers())
     except ConnectionUnavailable as exc:
-        return None, f"Connect {exc} in Settings > Extensions to load this server's tools."
+        from clio_agent.connectors import entries as connector_entries  # noqa: PLC0415
+        from clio_agent.connectors import state as connector_state  # noqa: PLC0415
+
+        connection = exc.name
+        entry = connector_entries.load_catalog().entries.get(connection)
+        if entry is not None and not connector_state.choice(connection).enabled:
+            host = getattr(record, "host", None)
+            plugin_title = (
+                str(host.get("title") or "").strip() if isinstance(host, Mapping) else ""
+            )
+            display_name = plugin_title or (entry.name or "").strip() or connection
+            msg = f"Enable {display_name} in Extensions to use its tools."
+            return (
+                None,
+                msg,
+                {
+                    "message": msg,
+                    "code": "connector_disabled",
+                    "connection": connection,
+                    "display_name": display_name,
+                    "detail": str(exc),
+                },
+            )
+        msg = f"Add the '{connection}' connection in Extensions to use this plugin's tools."
+        return (
+            None,
+            msg,
+            {
+                "message": msg,
+                "code": "connection_required",
+                "connection": connection,
+                "detail": str(exc),
+            },
+        )
     except Exception as exc:  # noqa: BLE001
-        return None, str(exc) or "Could not resolve plugin server declaration."
+        msg = str(exc) or "Could not resolve plugin server declaration."
+        return (
+            None,
+            msg,
+            {
+                "message": msg,
+                "code": "declaration_error",
+                "detail": f"{type(exc).__name__}: {msg}",
+            },
+        )
     for servers in grouped.values():
         if server in servers:
-            return dict(servers[server]), None
-    return None, None
+            return dict(servers[server]), None, None
+    return None, None, None
 
 
 def _resolve_server_spec(
     app: Any, server: str, record: Any | None = None
-) -> tuple[dict[str, Any] | None, str | None]:
+) -> tuple[dict[str, Any] | None, str | None, dict[str, str] | None]:
     """Find the executable MCP declaration spec for ``server`` across all sources."""
     if record is not None and server in getattr(record, "mcp_servers", {}):
-        spec, err = _plugin_server_spec(app, record, server)
+        spec, err, err_detail = _plugin_server_spec(app, record, server)
         if spec is not None or err is not None:
-            return spec, err
+            return spec, err, err_detail
 
     from clio_agent.gact.mcp_user_configuration import get_user_mcp_server  # noqa: PLC0415
 
     saved = get_user_mcp_server(server)
     if isinstance(saved, Mapping):
-        return dict(saved), None
+        return dict(saved), None, None
 
     external = getattr(app.state, "external_mcp_servers", None)
     if isinstance(external, Mapping):
         info = external.get(server)
         if isinstance(info, Mapping) and isinstance(info.get("spec"), Mapping):
-            return dict(info["spec"]), None
+            return dict(info["spec"]), None, None
 
     try:
         from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
@@ -148,12 +192,12 @@ def _resolve_server_spec(
         service.ready()
         for candidate in service.store.records():
             if server in candidate.mcp_servers:
-                spec, err = _plugin_server_spec(app, candidate, server)
+                spec, err, err_detail = _plugin_server_spec(app, candidate, server)
                 if spec is not None or err is not None:
-                    return spec, err
+                    return spec, err, err_detail
     except Exception:  # noqa: BLE001
         logger.debug("Plugin store lookup for server %s failed", server, exc_info=True)
-    return None, None
+    return None, None, None
 
 
 def _prefix_tools(server: str, raw_tools: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -172,7 +216,10 @@ def _prefix_tools(server: str, raw_tools: list[dict[str, Any]]) -> dict[str, dic
     return out
 
 
-def _inflight_map(app: Any) -> dict[str, asyncio.Task[tuple[dict[str, dict[str, Any]], str | None]]]:
+_ProbeOutcome = tuple[dict[str, dict[str, Any]], str | None, dict[str, str] | None]
+
+
+def _inflight_map(app: Any) -> dict[str, asyncio.Task[_ProbeOutcome]]:
     inflight = getattr(app.state, "_tool_settings_probe_inflight", None)
     if inflight is None:
         inflight = {}
@@ -182,10 +229,12 @@ def _inflight_map(app: Any) -> dict[str, asyncio.Task[tuple[dict[str, dict[str, 
 
 async def _probe_and_cache(
     server: str, spec: Mapping[str, Any], fingerprint: str
-) -> tuple[dict[str, dict[str, Any]], str | None]:
-    from clio_agent.gact.routes.mcp_configuration import _probe_user_mcp_server  # noqa: PLC0415
+) -> _ProbeOutcome:
+    from clio_agent.gact.routes.mcp_configuration import (  # noqa: PLC0415
+        _probe_user_mcp_server_result,
+    )
 
-    tools, error = await _probe_user_mcp_server(spec, details=True)
+    tools, error, error_detail = await _probe_user_mcp_server_result(spec, details=True)
     if error:
         _write_cache_entry(
             server,
@@ -193,10 +242,11 @@ async def _probe_and_cache(
                 "fingerprint": fingerprint,
                 "tools": [],
                 "error": error,
+                "error_detail": error_detail,
                 "updated_at": time.time(),
             },
         )
-        return {}, error
+        return {}, error, error_detail
     raw_list = [dict(t) for t in tools if isinstance(t, Mapping)]
     _write_cache_entry(
         server,
@@ -204,30 +254,80 @@ async def _probe_and_cache(
             "fingerprint": fingerprint,
             "tools": raw_list,
             "error": None,
+            "error_detail": None,
             "updated_at": time.time(),
         },
     )
-    return _prefix_tools(server, raw_list), None
+    return _prefix_tools(server, raw_list), None, None
 
 
 def _start_single_flight_probe(
     app: Any, server: str, spec: Mapping[str, Any], fingerprint: str
-) -> asyncio.Task[tuple[dict[str, dict[str, Any]], str | None]]:
+) -> asyncio.Task[_ProbeOutcome]:
     inflight = _inflight_map(app)
     existing = inflight.get(server)
     if existing is not None and not existing.done():
         return existing
 
-    async def _run() -> tuple[dict[str, dict[str, Any]], str | None]:
+    async def _run() -> _ProbeOutcome:
         try:
             return await _probe_and_cache(server, spec, fingerprint)
         finally:
             if inflight.get(server) is task:
                 inflight.pop(server, None)
 
-    task: asyncio.Task[tuple[dict[str, dict[str, Any]], str | None]] = asyncio.create_task(_run())
+    task: asyncio.Task[_ProbeOutcome] = asyncio.create_task(_run())
     inflight[server] = task
     return task
+
+
+async def discover_server_tools_detailed(
+    app: Any,
+    server: str,
+    *,
+    record: Any | None = None,
+    refresh: bool = False,
+    probe_cold: bool = True,
+) -> _ProbeOutcome:
+    """Return ``(definitions_by_tool_name, error_message, error_detail)`` for one MCP server."""
+    spec, spec_error, spec_error_detail = await asyncio.to_thread(
+        _resolve_server_spec, app, server, record
+    )
+    if spec_error:
+        return (
+            {},
+            spec_error,
+            spec_error_detail
+            or {"message": spec_error, "code": "declaration_error", "detail": spec_error},
+        )
+    if spec is None:
+        return {}, None, None
+
+    fp = _fingerprint(spec)
+    if not refresh:
+        cached = await asyncio.to_thread(lambda: _read_cache().get(server))
+        if cached and cached.get("fingerprint") == fp:
+            cached_tools = cached.get("tools")
+            cached_error = cached.get("error")
+            cached_error_detail = cached.get("error_detail")
+            updated_at = float(cached.get("updated_at") or 0.0)
+            if isinstance(cached_tools, list) and cached_tools:
+                if time.time() - updated_at >= CACHE_REFRESH_AFTER_S:
+                    _start_single_flight_probe(app, server, spec, fp)
+                return _prefix_tools(server, cached_tools), None, None
+            if isinstance(cached_error, str) and cached_error:
+                if time.time() - updated_at < CACHE_REFRESH_AFTER_S:
+                    detail_obj = (
+                        dict(cached_error_detail)
+                        if isinstance(cached_error_detail, Mapping)
+                        else {"message": cached_error, "code": "", "detail": cached_error}
+                    )
+                    return {}, cached_error, detail_obj
+        if not probe_cold:
+            return {}, None, None
+
+    task = _start_single_flight_probe(app, server, spec, fp)
+    return await task
 
 
 async def discover_server_tools(
@@ -237,32 +337,8 @@ async def discover_server_tools(
     record: Any | None = None,
     refresh: bool = False,
 ) -> tuple[dict[str, dict[str, Any]], str | None]:
-    """Return ``(definitions_by_tool_name, error_message)`` for one MCP server.
-
-    Uses the persistent disk cache for instant opens (triggering a single-flight
-    background refresh when stale), or probes once via MCP ``tools/list`` on a
-    cold cache or explicit ``refresh=True``.
-    """
-    spec, spec_error = await asyncio.to_thread(_resolve_server_spec, app, server, record)
-    if spec_error:
-        return {}, spec_error
-    if spec is None:
-        return {}, None
-
-    fp = _fingerprint(spec)
-    if not refresh:
-        cached = await asyncio.to_thread(lambda: _read_cache().get(server))
-        if cached and cached.get("fingerprint") == fp:
-            cached_tools = cached.get("tools")
-            cached_error = cached.get("error")
-            updated_at = float(cached.get("updated_at") or 0.0)
-            if isinstance(cached_tools, list) and cached_tools:
-                if time.time() - updated_at >= CACHE_REFRESH_AFTER_S:
-                    _start_single_flight_probe(app, server, spec, fp)
-                return _prefix_tools(server, cached_tools), None
-            if isinstance(cached_error, str) and cached_error:
-                if time.time() - updated_at < CACHE_REFRESH_AFTER_S:
-                    return {}, cached_error
-
-    task = _start_single_flight_probe(app, server, spec, fp)
-    return await task
+    """Return ``(definitions_by_tool_name, error_message)`` for one MCP server."""
+    defs, err, _detail = await discover_server_tools_detailed(
+        app, server, record=record, refresh=refresh
+    )
+    return defs, err
