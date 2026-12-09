@@ -12,24 +12,37 @@ from filelock import FileLock
 NPM_ARCHIVE = "npm.tar"
 
 
-def managed_npm(node_root: Path) -> Path:
+def managed_npm(node_root: Path, *, target_root: Path | None = None) -> Path:
     """The managed Node.js package's ``npm-cli.js``, laid out from its archive on first use.
 
     A Windows runtime pack carries npm's ~1,400 files as one ``lib/node_modules/npm.tar``
     (``install/prune_documents.py``): only the pnpm fallback and the Obsidian client's
     install run npm, so an installation does not write them and Defender does not scan
     them. A package without the archive (another OS, a wheel install) is returned as is.
+
+    When unpacking ``npm.tar``, lay it out into a short ``target_root`` outside
+    ``site-packages/nodejs_wheel/lib/node_modules`` so deeply nested npm dependencies
+    stay well under Windows's 260-character path limit without requiring LongPathsEnabled.
     """
     modules = node_root / "lib" / "node_modules"
-    npm = modules / "npm" / "bin" / "npm-cli.js"
+    bundled_npm = modules / "npm" / "bin" / "npm-cli.js"
     archive = modules / NPM_ARCHIVE
-    if npm.is_file() or not archive.is_file():
+    if bundled_npm.is_file() or not archive.is_file():
+        return bundled_npm
+    if target_root is None:
+        from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+
+        target = paths.user_cache_dir() / "dr" / "n"
+    else:
+        target = target_root
+    npm = target / "bin" / "npm-cli.js"
+    if npm.is_file():
         return npm
-    with FileLock(str(modules / "npm.lock"), timeout=600):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(target.parent / "n.lock"), timeout=600):
         if npm.is_file():
             return npm
-        target = modules / "npm"
-        with tempfile.TemporaryDirectory(prefix=".npm-", dir=modules) as temporary:
+        with tempfile.TemporaryDirectory(prefix="t", dir=target.parent) as temporary:
             staging = Path(temporary)
             with tarfile.open(archive) as source:
                 source.extractall(staging, filter="data")
@@ -44,7 +57,7 @@ def unpack_package(archive: Path, target: Path) -> None:
     from clio_agent.runtime.document_runtime import DocumentRuntimeError  # noqa: PLC0415 - cycle
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".unpack-", dir=target.parent) as temporary:
+    with tempfile.TemporaryDirectory(prefix="u", dir=target.parent) as temporary:
         staging = Path(temporary)
         with tarfile.open(archive, "r:gz") as source:
             source.extractall(staging, filter="data")

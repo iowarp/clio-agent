@@ -56,8 +56,10 @@ def flow_run(
                 "kind": row.get("kind", ""),
                 "target": row.get("target", ""),
                 **({"label": row["label"]} if row.get("label") else {}),
+                **({"title": row["title"]} if row.get("title") else {}),
                 "handle": row.get("handle", ""),
                 "status": row.get("status", ""),
+                **({"outcome": row["outcome"]} if row.get("outcome") else {}),
                 **({"recovered": True} if row.get("recovered") else {}),
                 **({"returned_after_stop": True} if row.get("returned_after_stop") else {}),
                 # Calls started together (one ``gather``) share the first one's invocation.
@@ -65,6 +67,16 @@ def flow_run(
                 **({"gather_limit": row["gather_limit"]} if row.get("gather_limit") else {}),
             }
             for invocation, row in calls.items()
+        ],
+        "steps": [
+            {
+                "invocation": invocation,
+                "name": row.get("name", ""),
+                **({"started_at": row["started_at"]} if row.get("started_at") else {}),
+                **({"completed_at": row["completed_at"]} if row.get("completed_at") else {}),
+                **({"usage": row["usage"]} if row.get("usage") else {}),
+            }
+            for invocation, row in (content.get("steps") or {}).items()
         ],
         "questions": [
             {"handle": row.get("handle", ""), "question": row.get("target", "")}

@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent.flows.budget import FlowBudget
-from clio_agent.flows.call_metadata import child_model
+from clio_agent.flows.call_metadata import FlowCall, child_model
 from clio_agent.flows.journal import FlowJournal, digest
 from clio_agent.flows.outcomes import (
     STATUS_OUTCOMES,
@@ -52,66 +52,6 @@ from clio_agent.flows.values import CallResult, FlowWorkspace, _as_prediction, _
 from clio_agent.sdk.flow import Flow
 
 _FLOWS_PACKAGE = str(Path(__file__).resolve().parent)
-
-
-class FlowCall:
-    """One ``ctx.call``: awaitable, runs at most once, identity fixed at creation."""
-
-    def __init__(
-        self,
-        ctx: FlowContext,
-        target: Any,
-        kind: str,
-        name: str,
-        payload: Any,
-        invocation: str,
-        evidence: list[str] | None,
-        model: str = "",
-        label: str = "",
-    ) -> None:
-        self.ctx = ctx
-        self.model = model  #: The model the child runs on; empty lets the child decide.
-        self.label = label.strip()  #: The child's human-facing name, separate from its target.
-        self.target = target
-        self.kind = kind
-        self.name = name
-        self.input = payload
-        self.invocation = invocation
-        self.evidence = list(evidence or [])
-        self.index = -1
-        self.together = ""  #: The first invocation of the gather this call ran in.
-        #: That gather's ``limit``: how many of its calls may run at once; 0 for none.
-        self.gather_limit = 0
-        #: Set by the workflow flow for an editor's call: the child gets the editor tools.
-        self.editor: dict[str, Any] | None = None
-        #: Set by the workflow flow for a step's call (run, step): a fork of the step
-        #: counts against the run's growth bounds and approval.
-        self.workflow_step: dict[str, Any] | None = None
-        #: A step deadline. Set after the call is built, so it stays out of the
-        #: invocation hash. The first acceptance stores it on the child.
-        self.execution_deadline: str | None = None
-        self._task: asyncio.Future[CallResult] | None = None
-
-    def _future(self) -> asyncio.Future[CallResult]:
-        if self._task is None:
-            self._task = asyncio.ensure_future(self.ctx._execute(self))
-        return self._task
-
-    def __await__(self) -> Any:
-        return self._future().__await__()
-
-    def __repr__(self) -> str:
-        return f"FlowCall({self.kind}:{self.name}, {self.invocation})"
-
-    def group(self) -> dict[str, Any]:
-        """The gather this call ran in, as its journal row records it; empty alone."""
-
-        if not self.together:
-            return {}
-        return {
-            "together": self.together,
-            **({"gather_limit": self.gather_limit} if self.gather_limit else {}),
-        }
 
 
 class FlowContext:
@@ -293,6 +233,8 @@ class FlowContext:
         key: str = "",
         model: str = "",
         label: str = "",
+        title: str = "",
+        report_outcome: bool = False,
     ) -> FlowCall:
         """Run a subagent, agent, flow or tool and return its result (awaitable).
 
@@ -324,6 +266,8 @@ class FlowContext:
             evidence,
             model or self.default_model,
             label,
+            title=title,
+            report_outcome=report_outcome,
         )
         if kind == "flow":
             call.target = spec
@@ -338,10 +282,21 @@ class FlowContext:
         key: str = "",
         model: str = "",
         label: str = "",
+        title: str = "",
+        report_outcome: bool = False,
     ) -> str:
         """Like :meth:`call`, but return the task handle once it is accepted."""
 
-        call = self.call(target, input, evidence=evidence, key=key, model=model, label=label)
+        call = self.call(
+            target,
+            input,
+            evidence=evidence,
+            key=key,
+            model=model,
+            label=label,
+            title=title,
+            report_outcome=report_outcome,
+        )
         if call.kind == "tool":
             raise CallRefused(
                 "ctx.start needs a subagent, agent or flow, not a tool", target=call.name
@@ -534,6 +489,8 @@ class FlowContext:
     async def step(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """Run a side effect once and record its result; a replay returns the record."""
 
+        from clio_agent.flows.call_metadata import run_tracked_step  # noqa: PLC0415
+
         await self._ensure_open()
         name = str(getattr(fn, "__qualname__", None) or getattr(fn, "__name__", repr(fn)))
         invocation = self._invocation(
@@ -543,12 +500,16 @@ class FlowContext:
         if row is not None:
             return row.get("result")
         await raise_if_stopped(self.app, self.root_handle, name)
-        if inspect.iscoroutinefunction(fn):
-            result = await fn(*args, **kwargs)
-        else:
-            context = contextvars.copy_context()
-            result = await asyncio.to_thread(context.run, fn, *args, **kwargs)
-        await self.journal.record_step(invocation, {"name": name, "result": _plain(result)})
+        result, started_at, completed_at, usage = await run_tracked_step(fn, args, kwargs)
+        step_row: dict[str, Any] = {
+            "name": name,
+            "result": _plain(result),
+            "started_at": started_at,
+            "completed_at": completed_at,
+        }
+        if usage:
+            step_row["usage"] = usage
+        await self.journal.record_step(invocation, step_row)
         return result
 
     async def stop_requested(self) -> bool:
@@ -687,7 +648,11 @@ class FlowContext:
                 f"{kind} {name!r}: {outcome['error']}", handle=handle, error=outcome["error"]
             )
         if status != "completed":
-            await self._settle(invocation, status or "unknown")
+            await self._settle(
+                invocation,
+                status or "unknown",
+                outcome="failed" if status == "failed" else "",
+            )
             exception = STATUS_OUTCOMES.get(status, CallFailed)
             raise exception(
                 f"{kind} {name!r} ended {status or 'without a status'}"
@@ -696,10 +661,16 @@ class FlowContext:
                 status=status,
                 result=outcome.get("result"),
             )
-        await self._settle(invocation, "completed")
         value = outcome.get("result")
         if outcome.get("next_cursor") or outcome.get("result_file"):
             value = await self.app.state.task_history.io.run(self._full_result, handle)
+        member_outcome = (
+            str(value.get("outcome") or "").strip()
+            if isinstance(value, Mapping)
+            and str(value.get("outcome") or "").strip() in {"done", "blocked", "partial", "failed"}
+            else ""
+        )
+        await self._settle(invocation, "completed", outcome=member_outcome)
         model = await self.app.state.task_history.io.run(child_model, self.app, handle)
         forks = [row for row in (waited.get("outcomes") or [])[1:] if row.get("fork_of")]
         return CallResult(value, handle=handle, target=name, kind=kind, model=model, forks=forks)
@@ -712,10 +683,15 @@ class FlowContext:
             task = history.task_snapshot(handle)
             return history.read_content(task.result) if task is not None and task.result else None
 
-    async def _settle(self, invocation: str, status: str) -> None:
+    async def _settle(self, invocation: str, status: str, *, outcome: str = "") -> None:
         row = self.journal.call(invocation)
-        if row is not None and row.get("status") != status:
-            await self.journal.record_call(invocation, {**row, "status": status})
+        if row is not None and (
+            row.get("status") != status or (outcome and row.get("outcome") != outcome)
+        ):
+            updated = {**row, "status": status}
+            if outcome:
+                updated["outcome"] = outcome
+            await self.journal.record_call(invocation, updated)
 
     async def _run_tool(self, call: FlowCall) -> CallResult:
         recorded = self.journal.step(call.invocation)

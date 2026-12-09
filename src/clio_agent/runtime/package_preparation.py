@@ -31,9 +31,14 @@ REASON_FAILED = "managed_packages_install_failed"
 REASON_INTERRUPTED = "managed_packages_preparation_interrupted"
 
 
+def document_runtime_cache_root(cache_root: Path | None = None) -> Path:
+    """Short cache root for the managed document runtime (keeps Windows paths well under 260)."""
+    return cache_root or paths.user_cache_dir() / "dr"
+
+
 def state_path(cache_root: Path | None = None) -> Path:
     """The preparation record beside the document-runtime install receipts."""
-    return (cache_root or paths.user_cache_dir() / "document-runtime") / STATE_FILE
+    return document_runtime_cache_root(cache_root) / STATE_FILE
 
 
 def _write(path: Path, payload: dict[str, Any]) -> None:
@@ -120,6 +125,61 @@ def preparing_result(cache_root: Path | None = None) -> dict[str, Any] | None:
     }
 
 
+REPAIR_ACTION = (
+    "Restart CLIO, re-run the installer, or run 'python -m clio_agent.runtime.document_install' "
+    "to repair the document runtime. Other CLIO features continue to work without it."
+)
+
+
+def _error_summary(record: dict[str, Any], *, limit: int = 240) -> str:
+    raw = str(record.get("error") or "").strip()
+    if not raw:
+        return ""
+    first_line = " ".join(raw.splitlines()[0].split())
+    if len(first_line) <= limit:
+        return first_line
+    return first_line[: limit - 1].rstrip() + "…"
+
+
+def broken_runtime_notice(cache_root: Path | None = None) -> dict[str, Any] | None:
+    """Plain-words notice when the last document-runtime setup failed or was interrupted."""
+    record = current(cache_root)
+    if record is None or record.get("state") in {"ready", "preparing"}:
+        return None
+    state = str(record.get("state") or "failed")
+    error = _error_summary(record)
+    if state == "failed":
+        summary = (
+            f"Document runtime setup failed: {error}"
+            if error
+            else "Document runtime setup failed before finishing."
+        )
+    elif state == "interrupted":
+        summary = "Document runtime setup was interrupted before finishing."
+    else:
+        summary = "Document runtime status could not be read."
+    return {
+        "status": "failed",
+        "state": state,
+        "reason": str(record.get("reason") or REASON_FAILED),
+        "error": str(record.get("error") or ""),
+        "issue": summary,
+        "repair": REPAIR_ACTION,
+    }
+
+
+def record_javascript_failure(inventory: dict[str, Any], error: str) -> None:
+    """Annotate a partial document-runtime inventory with a plain-words JS failure notice."""
+    inventory["javascript"] = {"status": "failed", "error": error}
+    inventory["status"] = "partial"
+    inventory["issue"] = (
+        f"Document runtime Node.js/npm setup is broken ({error}). "
+        "Python document tools are still available, but JavaScript-based document "
+        "tools (Word/PowerPoint/image helpers) cannot run until repaired."
+    )
+    inventory["repair"] = REPAIR_ACTION
+
+
 def probe_managed_packages() -> Any:
     """The ``managed_packages`` doctor row (not required: the agent runs without it)."""
     from clio_agent.runtime.status import IntegrationState, IntegrationStatus  # noqa: PLC0415
@@ -137,8 +197,12 @@ def probe_managed_packages() -> Any:
         state, summary = IntegrationState.DEGRADED, "Document tools and Office are being installed."
         next_action = "Wait for the installation to finish; other work is unaffected."
     elif record is not None:
-        state, summary = IntegrationState.DEGRADED, "The last package installation did not finish."
-        next_action = "Restart CLIO to retry, or run 'clio-agent doctor' for details."
+        notice = broken_runtime_notice()
+        state = IntegrationState.DEGRADED
+        summary = (
+            notice["issue"] if notice is not None else "Document runtime setup did not finish."
+        )
+        next_action = REPAIR_ACTION
     return IntegrationStatus(
         name="managed_packages",
         state=state,

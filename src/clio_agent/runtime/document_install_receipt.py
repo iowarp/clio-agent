@@ -19,9 +19,13 @@ from typing import Any
 
 from filelock import FileLock
 
-from clio_agent import paths
 from clio_agent.platform_paths import win_extended_path
-from clio_agent.runtime.document_runtime import STACK_ROOT, _fingerprint, office_runtime_root
+from clio_agent.runtime.document_runtime import (
+    STACK_ROOT,
+    _fingerprint,
+    document_runtime_cache_root,
+    office_runtime_root,
+)
 from clio_agent.runtime.document_stack.process import office_profile_template, scratch_root
 
 logger = logging.getLogger(__name__)
@@ -52,9 +56,7 @@ def _path_identity(path: Path) -> str:
 
 def _receipt_path(cache_root: Path | None, runtime_id: str | None = None) -> Path:
     return (
-        (cache_root or paths.user_cache_dir() / "document-runtime")
-        / (runtime_id or _fingerprint())
-        / "installed.json"
+        document_runtime_cache_root(cache_root) / (runtime_id or _fingerprint()) / "installed.json"
     )
 
 

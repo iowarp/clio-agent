@@ -184,6 +184,9 @@ def _prediction_summary(pred: Any) -> dict[str, Any]:
     reasoning = getattr(pred, "reasoning", None)
     if reasoning:
         summary["reasoning"] = str(reasoning)
+    outcome = getattr(pred, "outcome", None)
+    if isinstance(outcome, str) and outcome:
+        summary["outcome"] = outcome
     return summary
 
 
