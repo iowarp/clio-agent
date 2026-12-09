@@ -41,9 +41,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_MARKETPLACE = "clio"
 DEFAULT_AGENT = "clio/standard"
 DEFAULT_MARKETPLACE_URL = "https://github.com/iowarp/clio-agent-marketplace.git"
-# The commit an installed product fetches: the checkout's submodule pin, never the
-# repository's default branch. tests/test_plugins/test_default_marketplace_pin.py keeps
-# it equal to the pin.
+DEFAULT_MARKETPLACE_BRANCH = "main"
+# Shipped starting point and offline floor: installed when nothing is installed or the
+# installed commit is older than this pin. Users follow DEFAULT_MARKETPLACE_BRANCH from here.
 DEFAULT_MARKETPLACE_COMMIT = "933f8d5154c3eb2ea6418e5f209c1e8b108a11c1"
 _SUBMODULE = Path(__file__).resolve().parents[3] / "external" / "clio-agent-marketplace"
 
@@ -273,18 +273,54 @@ class PluginService:
         )
 
     def ensure_default_marketplace(self) -> dict[str, Any] | None:
-        """Install or refresh the shipped default marketplace. Returns the summary if it ran."""
+        """Install or advance the default marketplace to the shipped floor if needed.
+
+        The shipped pin is a starting point and offline floor, never a downgrade lock:
+        if the user already updated past the pin on their followed branch, startup
+        keeps their installed commit.
+        """
+        from clio_agent.plugins.marketplace_updates import (  # noqa: PLC0415
+            record_floor_seen,
+            should_install_default_floor,
+        )
 
         source = default_marketplace_source()
         installed = self.store.marketplaces().get(DEFAULT_MARKETPLACE)
-        if installed and installed.get("source") == source:
-            if Path(source).is_dir():
+        if Path(source).is_dir():
+            if installed and installed.get("source") == source:
                 if self._local_source_unchanged(Path(source), installed):
                     return None
-            elif installed.get("commit") == DEFAULT_MARKETPLACE_COMMIT:
-                return None
-        if Path(source).is_dir() or source != DEFAULT_MARKETPLACE_URL:
             return self.store.install(source, name=DEFAULT_MARKETPLACE, default=True)
+        if source != DEFAULT_MARKETPLACE_URL:
+            if installed and installed.get("source") == source:
+                return None
+            return self.store.install(source, name=DEFAULT_MARKETPLACE, default=True)
+
+        should_install, reason = should_install_default_floor(
+            installed,
+            source=source,
+            pin_commit=DEFAULT_MARKETPLACE_COMMIT,
+            default_branch=DEFAULT_MARKETPLACE_BRANCH,
+            cache=self.store.root / "sources",
+        )
+        if not should_install:
+            if reason == "ahead_of_new_floor":
+                record_floor_seen(
+                    self.store,
+                    DEFAULT_MARKETPLACE,
+                    DEFAULT_MARKETPLACE_COMMIT,
+                    default_branch=DEFAULT_MARKETPLACE_BRANCH,
+                )
+            elif installed and not installed.get("ref") and installed.get("pinned"):
+                record_floor_seen(
+                    self.store,
+                    DEFAULT_MARKETPLACE,
+                    DEFAULT_MARKETPLACE_COMMIT,
+                    default_branch=DEFAULT_MARKETPLACE_BRANCH,
+                )
+            return None
+
+        target_ref = str((installed or {}).get("ref") or "").strip() or DEFAULT_MARKETPLACE_BRANCH
         # A bundled runtime ships this pin installed (plugins/prebuilt.py): adopt it.
         adopted = adopt_prebuilt(
             self.store,
@@ -293,9 +329,21 @@ class PluginService:
             commit=DEFAULT_MARKETPLACE_COMMIT,
         )
         if adopted is not None:
+            record_floor_seen(
+                self.store,
+                DEFAULT_MARKETPLACE,
+                DEFAULT_MARKETPLACE_COMMIT,
+                default_branch=target_ref,
+            )
             return adopted
         return self.store.install(
-            source, commit=DEFAULT_MARKETPLACE_COMMIT, name=DEFAULT_MARKETPLACE, default=True
+            source,
+            ref=target_ref,
+            commit=DEFAULT_MARKETPLACE_COMMIT,
+            name=DEFAULT_MARKETPLACE,
+            default=True,
+            pinned=False,
+            floor_commit=DEFAULT_MARKETPLACE_COMMIT,
         )
 
     def _local_source_unchanged(self, source: Path, installed: Mapping[str, Any]) -> bool:
