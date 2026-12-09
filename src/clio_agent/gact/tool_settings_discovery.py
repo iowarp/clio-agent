@@ -113,7 +113,29 @@ def _plugin_server_spec(
         supplied = supplied_server_values(app, rows, workspace_root=None)
         grouped = server_declarations(rows, supplied, connections=list_user_mcp_servers())
     except ConnectionUnavailable as exc:
+        from clio_agent.connectors import entries as connector_entries  # noqa: PLC0415
+        from clio_agent.connectors import state as connector_state  # noqa: PLC0415
+
         connection = exc.name
+        entry = connector_entries.load_catalog().entries.get(connection)
+        if entry is not None and not connector_state.choice(connection).enabled:
+            display_name = (
+                (entry.name or "").strip()
+                or (getattr(record, "display_name", "") or "").strip()
+                or connection
+            )
+            msg = f"Enable {display_name} in Extensions to use its tools."
+            return (
+                None,
+                msg,
+                {
+                    "message": msg,
+                    "code": "connector_disabled",
+                    "connection": connection,
+                    "display_name": display_name,
+                    "detail": str(exc),
+                },
+            )
         msg = f"Add the '{connection}' connection in Extensions to use this plugin's tools."
         return (
             None,
