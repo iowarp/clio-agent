@@ -75,14 +75,19 @@ def approval_modes() -> tuple[str, ...]:
 
 
 def _plugin(app: Any, ref: str) -> Any:
+    from clio_agent.connectors.follow import carriers  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.plugins.store import StoreError  # noqa: PLC0415
 
     service = plugin_service(app)
     service.ready()
-    for record in service.store.records():
+    records = list(service.store.records())
+    for record in records:
         if f"{record.marketplace}/{record.id}" == ref:
             return record
+    for carrier in carriers(records):
+        if f"{carrier.marketplace}/{carrier.id}" == ref:
+            return carrier
     raise StoreError("plugin_not_found", f"Plugin {ref!r} is not installed")
 
 
