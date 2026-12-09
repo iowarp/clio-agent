@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -817,6 +817,7 @@ dependencies = [
     { name = "playwright" },
     { name = "prompt-toolkit" },
     { name = "psutil" },
+    { name = "publicsuffixlist" },
     { name = "pyarrow" },
     { name = "pydantic" },
     { name = "pydocket" },
@@ -956,6 +957,7 @@ requires-dist = [
     { name = "playwright", specifier = "==1.65.2" },
     { name = "prompt-toolkit", specifier = ">=3.0.0" },
     { name = "psutil", specifier = ">=5.9.0" },
+    { name = "publicsuffixlist", specifier = ">=1.0.0" },
     { name = "pyarrow", specifier = ">=14.0.0" },
     { name = "pydantic", specifier = ">=2.12,<2.15" },
     { name = "pydocket", specifier = "==0.31.0" },
@@ -4397,6 +4399,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/04/78/0acd37ca84ce3ddffaa92ef0f571e073faa6d8ff1f0559ab1272188ea2be/psutil-7.2.2-cp36-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:b58fabe35e80b264a4e3bb23e6b96f9e45a3df7fb7eed419ac0e5947c61e47cc", size = 148266, upload-time = "2026-01-28T18:15:31.597Z" },
     { url = "https://files.pythonhosted.org/packages/b4/90/e2159492b5426be0c1fef7acba807a03511f97c5f86b3caeda6ad92351a7/psutil-7.2.2-cp37-abi3-win_amd64.whl", hash = "sha256:eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988", size = 137737, upload-time = "2026-01-28T18:15:33.849Z" },
     { url = "https://files.pythonhosted.org/packages/8c/c7/7bb2e321574b10df20cbde462a94e2b71d05f9bbda251ef27d104668306a/psutil-7.2.2-cp37-abi3-win_arm64.whl", hash = "sha256:8c233660f575a5a89e6d4cb65d9f938126312bca76d8fe087b947b3a1aaac9ee", size = 134617, upload-time = "2026-01-28T18:15:36.514Z" },
+]
+
+[[package]]
+name = "publicsuffixlist"
+version = "1.1.2.20261208"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/b4/9f/f2fdeb71b2b1b073da40877c2de2d0b97df7897fee216063ea9bfbed5253/publicsuffixlist-1.1.2.20261208.tar.gz", hash = "sha256:d0a3b58fd304c32ab05d2741ffa2b282f278c646fe04ca77ab72435db499a3a8", size = 110109, upload-time = "2026-12-08T14:12:42.854Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/93/b7/b2f579aeb2316b80587884825db39e622fbd2a3627afcbb8677481b80811/publicsuffixlist-1.1.2.20261208-py3-none-any.whl", hash = "sha256:304390cceca6bdcc0ce50540703deadf1f6e3b309d7bff4102500b88f23be860", size = 112963, upload-time = "2026-12-08T14:12:41.554Z" },
 ]
 
 [[package]]
