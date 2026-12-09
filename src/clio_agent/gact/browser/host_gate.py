@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import asyncio
 import fnmatch
-import ipaddress
 import threading
 import time
 import uuid
@@ -41,6 +40,10 @@ from urllib.parse import urlsplit
 from clio_agent.gact.browser import egress, settings
 from clio_agent.gact.browser.settings import BrowserError
 from clio_agent.gact.code_task_context import question_cancel_token
+from clio_agent.gact.runtime.permission_actions import (
+    is_over_wide_browser_host_pattern,
+    site_domain_for_host,
+)
 from clio_agent.runtime import net_refusals, trace
 from clio_agent.tools.caller_scope import active_caller
 
@@ -66,73 +69,6 @@ REASON_HOST_GRANTED = "browser_host_granted"
 REASON_HOST_GATE_DEFERRED = "browser_host_gate_deferred"
 _BROWSER_NAV_TOOLS = frozenset({"browser_open", "browser_navigate"})
 _BROWSER_PAGE_TOOLS = frozenset({"browser_act", "browser_evaluate", "browser_close"})
-
-#: Multi-label public / shared hosting suffixes where the registrable site is 3 labels
-#: (so approving ``foo.github.io`` never approves ``bar.github.io``).
-_MULTIPART_SUFFIXES = frozenset(
-    {
-        "co.uk",
-        "org.uk",
-        "ac.uk",
-        "gov.uk",
-        "com.au",
-        "org.au",
-        "edu.au",
-        "co.jp",
-        "ne.jp",
-        "or.jp",
-        "co.nz",
-        "com.br",
-        "com.cn",
-        "co.kr",
-        "co.in",
-        "github.io",
-        "gitlab.io",
-        "pages.dev",
-        "vercel.app",
-        "netlify.app",
-        "herokuapp.com",
-        "appspot.com",
-        "cloudfront.net",
-        "amazonaws.com",
-        "azurewebsites.net",
-        "readthedocs.io",
-        "readthedocs.org",
-        "pythonanywhere.com",
-        "web.app",
-        "firebaseapp.com",
-        "workers.dev",
-        "fly.dev",
-        "onrender.com",
-        "r2.dev",
-        "s3.amazonaws.com",
-    }
-)
-
-
-def site_domain_for_host(host: str) -> str:
-    """Registrable site domain for ``host`` so sibling subdomains share one approval.
-
-    ``www.blender.org`` and ``download.blender.org`` both map to ``blender.org``.
-    IP addresses, ``localhost``, single-label hosts and multi-tenant hosting suffixes
-    (``foo.github.io``) stay bounded to their own tenant.
-    """
-    clean = host.strip().lower().rstrip(".")
-    if not clean or clean == "localhost" or "." not in clean:
-        return clean
-    try:
-        ipaddress.ip_address(clean.strip("[]"))
-        return clean
-    except ValueError:
-        pass
-    labels = [part for part in clean.split(".") if part]
-    if len(labels) <= 2:
-        return clean
-    if len(labels) >= 4 and ".".join(labels[-3:]) in _MULTIPART_SUFFIXES:
-        return ".".join(labels[-4:])
-    if ".".join(labels[-2:]) in _MULTIPART_SUFFIXES:
-        return ".".join(labels[-3:])
-    return ".".join(labels[-2:])
 
 
 #: How a host the person opened in the shared tab is recorded.
@@ -296,6 +232,15 @@ def grant(app: Any, session_id: str, host: str, *, grantor: str) -> None:
     )
 
     site = site_domain_for_host(host)
+    if is_over_wide_browser_host_pattern(site):
+        trace.event(
+            "BROWSER",
+            "host grant skipped reason=browser_grant_public_suffix_skipped host=%s site=%s session=%s",
+            host,
+            site,
+            session_id,
+        )
+        return
     _appended(
         app,
         {

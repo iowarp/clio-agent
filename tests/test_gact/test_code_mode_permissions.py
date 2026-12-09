@@ -382,8 +382,16 @@ def test_site_domain_grant_covers_sibling_subdomains_without_widening_shared_hos
 
     assert host_gate.site_domain_for_host("www.blender.org") == "blender.org"
     assert host_gate.site_domain_for_host("download.blender.org") == "blender.org"
+    assert host_gate.site_domain_for_host("a.b.blender.org") == "blender.org"
+    assert host_gate.site_domain_for_host("www.example.com.mx") == "example.com.mx"
+    assert host_gate.site_domain_for_host("shop.example.co.za") == "example.co.za"
     assert host_gate.site_domain_for_host("foo.github.io") == "foo.github.io"
+    assert host_gate.site_domain_for_host("bar.foo.github.io") == "foo.github.io"
+    assert host_gate.site_domain_for_host("myblog.blogspot.com") == "myblog.blogspot.com"
+    assert host_gate.site_domain_for_host("app.azurestaticapps.net") == "app.azurestaticapps.net"
+    assert host_gate.site_domain_for_host("sub.corp.local") == "sub.corp.local"
     assert host_gate.site_domain_for_host("127.0.0.1") == "127.0.0.1"
+    assert host_gate.site_domain_for_host("::1") == "::1"
     assert host_gate.site_domain_for_host("localhost") == "localhost"
 
     app = build_app(sessions_path=tmp_path / "s.json")
@@ -410,6 +418,80 @@ def test_site_domain_grant_covers_sibling_subdomains_without_widening_shared_hos
             }
         )
         assert host_gate.decision_for(app, sid, "admin.blender.org") == "deny"
+
+
+def test_over_wide_saved_browser_host_grants_are_dropped_on_load_and_ignored(
+    tmp_path: Path,
+) -> None:
+    """Finding #11 security: persisted browser_host allow rows whose host_pattern is a
+    public or private suffix (e.g. com.mx, blogspot.com, github.io) must be dropped on load
+    and never honored as wide grants at match time."""
+    import json
+
+    from clio_agent.gact.runtime.grant_resolver import KIND_BROWSER_HOST, resolve
+    from clio_agent.gact.runtime.permission_policies import _load_permission_policies
+
+    policies_file = tmp_path / "policies.json"
+    policies_file.write_text(
+        json.dumps(
+            {
+                "policies": [
+                    {
+                        "kind": KIND_BROWSER_HOST,
+                        "scope": "workspace",
+                        "scope_id": "ws1",
+                        "host_pattern": "com.mx",
+                        "action": "allow",
+                    },
+                    {
+                        "kind": KIND_BROWSER_HOST,
+                        "scope": "workspace",
+                        "scope_id": "ws1",
+                        "host_pattern": "*.blogspot.com",
+                        "action": "allow",
+                    },
+                    {
+                        "kind": KIND_BROWSER_HOST,
+                        "scope": "session",
+                        "scope_id": "s1",
+                        "host_pattern": "github.io",
+                        "action": "allow_session",
+                    },
+                    {
+                        "kind": KIND_BROWSER_HOST,
+                        "scope": "workspace",
+                        "scope_id": "ws1",
+                        "host_pattern": "example.com.mx",
+                        "action": "allow",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = _load_permission_policies(policies_file)
+    assert [row["host_pattern"] for row in loaded] == ["example.com.mx"]
+
+    # Belt-and-suspenders: even an unvalidated in-memory row never widens a public suffix.
+    raw_wide = [
+        {
+            "kind": KIND_BROWSER_HOST,
+            "scope": "workspace",
+            "scope_id": "ws1",
+            "host_pattern": "com.mx",
+            "action": "allow",
+        }
+    ]
+    assert (
+        resolve(KIND_BROWSER_HOST, "www.example.com.mx", policies=raw_wide, workspace_id="ws1")
+        == ""
+    )
+    assert (
+        resolve(KIND_BROWSER_HOST, "www.example.com.mx", policies=loaded, workspace_id="ws1")
+        == "allow"
+    )
+    assert resolve(KIND_BROWSER_HOST, "other.com.mx", policies=loaded, workspace_id="ws1") == ""
 
 
 def test_browser_tools_under_ask_defer_to_host_gate_and_honor_host_grants(

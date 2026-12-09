@@ -152,6 +152,8 @@ dependencies = [
     "fsspec>=2025.9.0",
     "paramiko>=3.5.0",
     "globus-sdk>=4.6.0",
+    # Offline Public Suffix List (ICANN + private section) for browser host site-domain scoping.
+    "publicsuffixlist>=1.0.0",
     # Scheduler local-timezone / DST correctness (#1081, P4.3). ``tzdata`` ships the
     # IANA zone database (zoneinfo has no system db on Windows); ``tzlocal`` resolves
     # the system's local IANA zone name so "0 9 * * *" fires at 9am LOCAL, DST-correct
