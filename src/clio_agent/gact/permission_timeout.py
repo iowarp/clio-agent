@@ -53,10 +53,11 @@ def wait_for_permission(
     approval wait, not an accepted background task. A cancellation resolves only a
     still-pending request; it cannot rewrite a human decision or grant access.
     """
+    from clio_agent.gact.approval_wait_timing import track_approval_wait  # noqa: PLC0415
     from clio_agent.runtime.commitment_activity import track  # noqa: PLC0415
 
     session_id = str(row.get("session_id") or "") or None
-    with track(True, session_id=session_id):
+    with track(True, session_id=session_id), track_approval_wait(row):
         return _wait(app, pid, row, event, tool_name=tool_name, cancelled=cancelled,
                      timeout_s=timeout_s)  # fmt: skip
 

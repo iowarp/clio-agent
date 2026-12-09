@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Optional, cast
 
+from clio_agent.gact import approval_wait_timing as _wait_timing
 from clio_agent.gact import context as _ctx
 from clio_agent.gact import view_call_transcript
 from clio_agent.gact.artifacts.ingest_edges import join_call_to_serving_child
@@ -555,9 +556,8 @@ def _make_tool_observer(app: "FastAPI"):
         elif phase == "completed":
             call_id = _OBSERVER_CALL_IDS.get() or ""
             terminal_output = progress_registry.completed(call_id)
-            t0 = _OBSERVER_CALL_T0.get()
-            completed_epoch = time.time()
-            duration_ms = (completed_epoch - t0) * 1000 if t0 else 0.0
+            t0, completed_epoch = _OBSERVER_CALL_T0.get(), time.time()
+            call_timing_fields = _wait_timing.finalize_timing_fields(call_id, t0, completed_epoch)
             _OBSERVER_CALL_T0.set(None)  # The tool returned, even if recording fails.
             completed_after_cancel = call_cancel_requested(app, sid)
             completion_error = error
@@ -613,7 +613,7 @@ def _make_tool_observer(app: "FastAPI"):
                 "ok": ok,
                 **({"outcome": outcome} if outcome else {}),
                 "presentation": presentation,
-                "duration_ms": duration_ms,
+                **call_timing_fields,
                 "cached": False,
                 "telemetry_source": "live_observer",
                 **representation_fields,
@@ -634,7 +634,7 @@ def _make_tool_observer(app: "FastAPI"):
                         "call_id": call_id,
                         "args": dict(args),
                         "ok": ok,
-                        "duration_ms": duration_ms,
+                        **call_timing_fields,
                         "cached": False,
                         "telemetry_source": "live_observer",
                         **representation_fields,
@@ -682,7 +682,7 @@ def _make_tool_observer(app: "FastAPI"):
                             call_id=call_id,
                             tool_name=name,
                             is_error=not ok,
-                            duration_ms=duration_ms,
+                            **call_timing_fields,
                             cached=False,
                             # #1190: the structured copy is a TOP-LEVEL part field (the UI
                             # render ladder's contract) — ONE home, never mirrored into
