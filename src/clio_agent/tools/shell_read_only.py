@@ -26,7 +26,8 @@ import shutil
 from collections.abc import Mapping
 from typing import Any
 
-from clio_agent.tools.shell_read_only_ps import ps_segment_is_read_only
+from clio_agent.tools.shell_read_only_posix import posix_command_is_read_only
+from clio_agent.tools.shell_read_only_ps import ps_command_is_read_only
 
 __all__ = [
     "SHELL_TOOL_NAMES",
@@ -92,6 +93,7 @@ _POWERSHELL_READS = frozenset(
         "fl",
         "format-wide",
         "fw",
+        "format-custom",
         "format-hex",
         "out-string",
         "out-null",
@@ -99,10 +101,15 @@ _POWERSHELL_READS = frozenset(
         "echo",
         "write",
         "write-host",
+        "write-warning",
+        "write-information",
+        "write-verbose",
         "convertto-json",
         "convertfrom-json",
         "convertfrom-csv",
         "convertto-csv",
+        "tree",
+        "tree.com",
         "select-xml",
         "compare-object",
         "compare",
@@ -237,6 +244,25 @@ _POSIX_READS = frozenset(
         "uname",
         "id",
         "ps",
+        "cut",
+        "tr",
+        "nl",
+        "rev",
+        "fold",
+        "column",
+        "paste",
+        "comm",
+        "diff",
+        "cmp",
+        "strings",
+        "od",
+        "hexdump",
+        "xxd",
+        "date",
+        "true",
+        "false",
+        "test",
+        "[",
     }
 )
 
@@ -423,32 +449,36 @@ def _ps_inner_is_read_only(inner: str, depth: int) -> bool:
     return _command_is_read_only_depth(inner, "powershell", depth)
 
 
-def _powershell_segment_is_read_only(segment: str, depth: int) -> bool:
-    return ps_segment_is_read_only(
-        segment,
-        depth,
-        reads=_POWERSHELL_READS,
-        subcommand_ok=_subcommand_is_read_only,
-        check_inner=_ps_inner_is_read_only,
-    )
-
-
 def _command_is_read_only_depth(command: str, dialect: str, depth: int) -> bool:
     reads = _READS.get(dialect)
     if reads is None or not isinstance(command, str):
         return False
     if not command.strip() or len(command) > _MAX_COMMAND_CHARS:
         return False
+    if dialect == "powershell":
+        return ps_command_is_read_only(
+            command,
+            depth,
+            reads=_POWERSHELL_READS,
+            subcommand_ok=_subcommand_is_read_only,
+            fallback_segments=lambda cmd: _segments(_HARMLESS_REDIRECT.sub(" ", cmd), "powershell"),
+            check_inner=_ps_inner_is_read_only,
+        )
+    if dialect == "posix":
+        return posix_command_is_read_only(
+            command,
+            depth,
+            reads=_POSIX_READS,
+            subcommand_ok=_subcommand_is_read_only,
+        )
     segments = _segments(_HARMLESS_REDIRECT.sub(" ", command), dialect)
     if not segments:
         return False
-    if dialect == "powershell":
-        return all(_powershell_segment_is_read_only(seg, depth) for seg in segments)
     for segment in segments:
         parts = segment.split(None, 1)
         if not parts:
             return False
-        name = parts[0] if dialect == "posix" else parts[0].lower()
+        name = parts[0].lower()
         rest = parts[1] if len(parts) > 1 else ""
         if name in reads:
             continue
