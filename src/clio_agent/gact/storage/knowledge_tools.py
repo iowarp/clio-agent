@@ -86,31 +86,41 @@ def knowledge_edit(source_id: str, path: str, content: str, revision: str) -> di
     return service.edit(wid, source_id, path, content, revision)
 
 
-def build_knowledge_tools() -> list[Any]:
+def build_knowledge_tools(*, describe_all: bool = False) -> list[Any]:
     """Build only tools supported by the current workspace's approved knowledge sources."""
-    app = context.active_app()
-    sid = context.active_session_id()
-    session = app.state.sessions.get(sid) if app is not None and sid else None
-    if app is None or session is None or not hasattr(app.state, "knowledge"):
-        return []
-    sources = [
-        row
-        for row in app.state.connected_storage.sources(session.workspace_id)
-        if row.connected
-        and row.source.source_kind == "knowledge"
-        and row.source.capabilities.note_read
-    ]
-    if not sources:
-        return []
-    functions: list[Callable[..., dict[str, Any]]] = [knowledge_open]
-    if any(row.source.capabilities.note_search for row in sources):
-        functions.append(knowledge_search)
-    if any(row.source.capabilities.note_relations for row in sources):
-        functions.append(knowledge_related)
-    if any(
-        row.linked_access != "read_only" and row.source.capabilities.note_write for row in sources
-    ):
-        functions.extend([knowledge_create, knowledge_edit])
+    if describe_all:
+        functions: list[Callable[..., dict[str, Any]]] = [
+            knowledge_open,
+            knowledge_search,
+            knowledge_related,
+            knowledge_create,
+            knowledge_edit,
+        ]
+    else:
+        app = context.active_app()
+        sid = context.active_session_id()
+        session = app.state.sessions.get(sid) if app is not None and sid else None
+        if app is None or session is None or not hasattr(app.state, "knowledge"):
+            return []
+        sources = [
+            row
+            for row in app.state.connected_storage.sources(session.workspace_id)
+            if row.connected
+            and row.source.source_kind == "knowledge"
+            and row.source.capabilities.note_read
+        ]
+        if not sources:
+            return []
+        functions = [knowledge_open]
+        if any(row.source.capabilities.note_search for row in sources):
+            functions.append(knowledge_search)
+        if any(row.source.capabilities.note_relations for row in sources):
+            functions.append(knowledge_related)
+        if any(
+            row.linked_access != "read_only" and row.source.capabilities.note_write
+            for row in sources
+        ):
+            functions.extend([knowledge_create, knowledge_edit])
     declarations = {
         "source_id": {
             "type": "string",
