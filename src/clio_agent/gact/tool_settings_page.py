@@ -134,7 +134,10 @@ def _native_tool_facts() -> dict[str, dict[str, Any]]:
         build_load_skill_tool,
         build_spawn_skill_task_tool,
     )
-    from clio_agent.gact.agents.tool_instrumentation import READ_ONLY_ATTR  # noqa: PLC0415
+    from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
+        READ_ONLY_ATTR,
+        callable_title,
+    )
     from clio_agent.gact.agents.variant_drafts import build_draft_alternatives_tool  # noqa: PLC0415
     from clio_agent.gact.spawn_tools import build_spawn_runtime_tools  # noqa: PLC0415
     from clio_agent.tools.tool_settings import CALLERS_ATTR, SELF_GATED_ATTR  # noqa: PLC0415
@@ -167,6 +170,7 @@ def _native_tool_facts() -> dict[str, dict[str, Any]]:
         if func is None or not hasattr(func, READ_ONLY_ATTR):
             continue
         facts[name] = {
+            "title": callable_title(tool),
             "read_only": bool(getattr(func, READ_ONLY_ATTR, False)),
             "self_gated": bool(getattr(func, SELF_GATED_ATTR, False)),
             "callers": str(getattr(func, CALLERS_ATTR, "") or ""),
@@ -196,14 +200,18 @@ def _tool_rows(
     native_facts = _native_tool_facts()
     rows: list[dict[str, Any]] = []
     for tool in record.tools:
+        fact = facts.get(tool.name) or native_facts.get(tool.name)
         row = {
             "name": tool.name,
-            "title": str(BUILTIN_TOOL_TITLES.get(tool.name) or ""),
+            "title": str(
+                BUILTIN_TOOL_TITLES.get(tool.name)
+                or (fact.get("title") if fact else "")
+                or ""
+            ),
             "kind": tool.kind,
             "server": "",
             "description": tool.description,
         }
-        fact = facts.get(tool.name) or native_facts.get(tool.name)
         if tool.name in _BUILTIN_ANNOTATIONS:
             read_only, destructive = _flags(_BUILTIN_ANNOTATIONS[tool.name])
             row.update(read_only=read_only, destructive=destructive, flags_known=True)
@@ -362,13 +370,14 @@ async def _discover_missing_servers(
     record: Any,
     *,
     refresh: bool = False,
-) -> tuple[dict[str, Any], dict[str, str]]:
+    probe_cold: bool = True,
+) -> tuple[dict[str, Any], dict[str, str], dict[str, dict[str, str]]]:
     import asyncio  # noqa: PLC0415
 
     from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
     from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
         builtin_gateway_definitions,
-        discover_server_tools,
+        discover_server_tools_detailed,
     )
 
     gateway_defs = builtin_gateway_definitions()
@@ -389,23 +398,40 @@ async def _discover_missing_servers(
         to_probe.append(server)
 
     if not to_probe:
-        return {}, {}
+        return {}, {}, {}
 
     results = await asyncio.gather(
-        *(discover_server_tools(app, s, record=record, refresh=refresh) for s in to_probe),
+        *(
+            discover_server_tools_detailed(
+                app, s, record=record, refresh=refresh, probe_cold=probe_cold
+            )
+            for s in to_probe
+        ),
         return_exceptions=True,
     )
     extra: dict[str, Any] = {}
     errors: dict[str, str] = {}
+    error_details: dict[str, dict[str, str]] = {}
     for server, outcome in zip(to_probe, results, strict=True):
         if isinstance(outcome, BaseException):
-            errors[server] = str(outcome) or "Could not load tools from this server."
+            msg = str(outcome) or "Could not load tools from this server."
+            errors[server] = msg
+            error_details[server] = {
+                "message": msg,
+                "code": type(outcome).__name__,
+                "detail": msg,
+            }
             continue
-        found_defs, err = outcome
+        found_defs, err, err_detail = outcome
         extra.update(found_defs)
         if err:
             errors[server] = err
-    return extra, errors
+            error_details[server] = (
+                dict(err_detail)
+                if isinstance(err_detail, Mapping)
+                else {"message": err, "code": "", "detail": err}
+            )
+    return extra, errors, error_details
 
 
 async def tools_view_async(app: Any, ref: str, *, refresh: bool = False) -> dict[str, Any]:
@@ -413,9 +439,18 @@ async def tools_view_async(app: Any, ref: str, *, refresh: bool = False) -> dict
     import asyncio  # noqa: PLC0415
 
     record = await asyncio.to_thread(_plugin, app, ref)
-    extra, errors = await _discover_missing_servers(app, record, refresh=refresh)
+    probe_cold = refresh or getattr(record, "marketplace", None) == "clio-connectors"
+    extra, errors, error_details = await _discover_missing_servers(
+        app, record, refresh=refresh, probe_cold=probe_cold
+    )
     return await asyncio.to_thread(
-        _view, app, ref, record, extra_definitions=extra, server_errors=errors
+        _view,
+        app,
+        ref,
+        record,
+        extra_definitions=extra,
+        server_errors=errors,
+        server_error_details=error_details,
     )
 
 
@@ -428,9 +463,15 @@ async def server_tools_view_async(
     if not server.strip():
         raise ValueError("server must name an MCP server")
     record = SimpleNamespace(tools=(), mcp_servers=(server,), disclosure={})
-    extra, errors = await _discover_missing_servers(app, record, refresh=refresh)
+    extra, errors, error_details = await _discover_missing_servers(app, record, refresh=refresh)
     return await asyncio.to_thread(
-        _view, app, server, record, extra_definitions=extra, server_errors=errors
+        _view,
+        app,
+        server,
+        record,
+        extra_definitions=extra,
+        server_errors=errors,
+        server_error_details=error_details,
     )
 
 
@@ -441,11 +482,13 @@ def _view(
     *,
     extra_definitions: Mapping[str, Any] | None = None,
     server_errors: Mapping[str, str] | None = None,
+    server_error_details: Mapping[str, Mapping[str, str]] | None = None,
 ) -> dict[str, Any]:
     disclosure = record.disclosure.get("servers") or {}
     deployment_permissions = configured_permissions()
     deployment_callers = configured_callers()
     errors = dict(server_errors or {})
+    error_details = {k: dict(v) for k, v in (server_error_details or {}).items()}
     tools = []
     pending = []
     for row in _tool_rows(app, record, extra_definitions=extra_definitions):
@@ -507,6 +550,7 @@ def _view(
         "tools": tools,
         "servers_not_loaded": pending,
         "server_errors": errors,
+        "server_error_details": error_details,
     }
 
 

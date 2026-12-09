@@ -172,7 +172,10 @@ def _prefix_tools(server: str, raw_tools: list[dict[str, Any]]) -> dict[str, dic
     return out
 
 
-def _inflight_map(app: Any) -> dict[str, asyncio.Task[tuple[dict[str, dict[str, Any]], str | None]]]:
+_ProbeOutcome = tuple[dict[str, dict[str, Any]], str | None, dict[str, str] | None]
+
+
+def _inflight_map(app: Any) -> dict[str, asyncio.Task[_ProbeOutcome]]:
     inflight = getattr(app.state, "_tool_settings_probe_inflight", None)
     if inflight is None:
         inflight = {}
@@ -182,10 +185,12 @@ def _inflight_map(app: Any) -> dict[str, asyncio.Task[tuple[dict[str, dict[str, 
 
 async def _probe_and_cache(
     server: str, spec: Mapping[str, Any], fingerprint: str
-) -> tuple[dict[str, dict[str, Any]], str | None]:
-    from clio_agent.gact.routes.mcp_configuration import _probe_user_mcp_server  # noqa: PLC0415
+) -> _ProbeOutcome:
+    from clio_agent.gact.routes.mcp_configuration import (  # noqa: PLC0415
+        _probe_user_mcp_server_result,
+    )
 
-    tools, error = await _probe_user_mcp_server(spec, details=True)
+    tools, error, error_detail = await _probe_user_mcp_server_result(spec, details=True)
     if error:
         _write_cache_entry(
             server,
@@ -193,10 +198,11 @@ async def _probe_and_cache(
                 "fingerprint": fingerprint,
                 "tools": [],
                 "error": error,
+                "error_detail": error_detail,
                 "updated_at": time.time(),
             },
         )
-        return {}, error
+        return {}, error, error_detail
     raw_list = [dict(t) for t in tools if isinstance(t, Mapping)]
     _write_cache_entry(
         server,
@@ -204,30 +210,73 @@ async def _probe_and_cache(
             "fingerprint": fingerprint,
             "tools": raw_list,
             "error": None,
+            "error_detail": None,
             "updated_at": time.time(),
         },
     )
-    return _prefix_tools(server, raw_list), None
+    return _prefix_tools(server, raw_list), None, None
 
 
 def _start_single_flight_probe(
     app: Any, server: str, spec: Mapping[str, Any], fingerprint: str
-) -> asyncio.Task[tuple[dict[str, dict[str, Any]], str | None]]:
+) -> asyncio.Task[_ProbeOutcome]:
     inflight = _inflight_map(app)
     existing = inflight.get(server)
     if existing is not None and not existing.done():
         return existing
 
-    async def _run() -> tuple[dict[str, dict[str, Any]], str | None]:
+    async def _run() -> _ProbeOutcome:
         try:
             return await _probe_and_cache(server, spec, fingerprint)
         finally:
             if inflight.get(server) is task:
                 inflight.pop(server, None)
 
-    task: asyncio.Task[tuple[dict[str, dict[str, Any]], str | None]] = asyncio.create_task(_run())
+    task: asyncio.Task[_ProbeOutcome] = asyncio.create_task(_run())
     inflight[server] = task
     return task
+
+
+async def discover_server_tools_detailed(
+    app: Any,
+    server: str,
+    *,
+    record: Any | None = None,
+    refresh: bool = False,
+    probe_cold: bool = True,
+) -> _ProbeOutcome:
+    """Return ``(definitions_by_tool_name, error_message, error_detail)`` for one MCP server."""
+    spec, spec_error = await asyncio.to_thread(_resolve_server_spec, app, server, record)
+    if spec_error:
+        return {}, spec_error, {"message": spec_error, "code": "connection_unavailable", "detail": spec_error}
+    if spec is None:
+        return {}, None, None
+
+    fp = _fingerprint(spec)
+    if not refresh:
+        cached = await asyncio.to_thread(lambda: _read_cache().get(server))
+        if cached and cached.get("fingerprint") == fp:
+            cached_tools = cached.get("tools")
+            cached_error = cached.get("error")
+            cached_error_detail = cached.get("error_detail")
+            updated_at = float(cached.get("updated_at") or 0.0)
+            if isinstance(cached_tools, list) and cached_tools:
+                if time.time() - updated_at >= CACHE_REFRESH_AFTER_S:
+                    _start_single_flight_probe(app, server, spec, fp)
+                return _prefix_tools(server, cached_tools), None, None
+            if isinstance(cached_error, str) and cached_error:
+                if time.time() - updated_at < CACHE_REFRESH_AFTER_S:
+                    detail_obj = (
+                        dict(cached_error_detail)
+                        if isinstance(cached_error_detail, Mapping)
+                        else {"message": cached_error, "code": "", "detail": cached_error}
+                    )
+                    return {}, cached_error, detail_obj
+        if not probe_cold:
+            return {}, None, None
+
+    task = _start_single_flight_probe(app, server, spec, fp)
+    return await task
 
 
 async def discover_server_tools(
@@ -237,32 +286,8 @@ async def discover_server_tools(
     record: Any | None = None,
     refresh: bool = False,
 ) -> tuple[dict[str, dict[str, Any]], str | None]:
-    """Return ``(definitions_by_tool_name, error_message)`` for one MCP server.
-
-    Uses the persistent disk cache for instant opens (triggering a single-flight
-    background refresh when stale), or probes once via MCP ``tools/list`` on a
-    cold cache or explicit ``refresh=True``.
-    """
-    spec, spec_error = await asyncio.to_thread(_resolve_server_spec, app, server, record)
-    if spec_error:
-        return {}, spec_error
-    if spec is None:
-        return {}, None
-
-    fp = _fingerprint(spec)
-    if not refresh:
-        cached = await asyncio.to_thread(lambda: _read_cache().get(server))
-        if cached and cached.get("fingerprint") == fp:
-            cached_tools = cached.get("tools")
-            cached_error = cached.get("error")
-            updated_at = float(cached.get("updated_at") or 0.0)
-            if isinstance(cached_tools, list) and cached_tools:
-                if time.time() - updated_at >= CACHE_REFRESH_AFTER_S:
-                    _start_single_flight_probe(app, server, spec, fp)
-                return _prefix_tools(server, cached_tools), None
-            if isinstance(cached_error, str) and cached_error:
-                if time.time() - updated_at < CACHE_REFRESH_AFTER_S:
-                    return {}, cached_error
-
-    task = _start_single_flight_probe(app, server, spec, fp)
-    return await task
+    """Return ``(definitions_by_tool_name, error_message)`` for one MCP server."""
+    defs, err, _detail = await discover_server_tools_detailed(
+        app, server, record=record, refresh=refresh
+    )
+    return defs, err
