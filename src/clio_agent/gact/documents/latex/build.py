@@ -268,12 +268,16 @@ def build_project(
             texts=staged.texts(),
         )
         if code and not any(item.kind in {"error", "missing_file"} for item in diagnostics):
-            diagnostics.append(
-                Diagnostic(
-                    "error",
-                    f"Tectonic exited {code} without a located error; see the build output.",
-                )
-            )
+            raw_output = output.strip()
+            if raw_output:
+                first_line = next((line.strip() for line in raw_output.splitlines() if line.strip()), "")
+                summary = first_line[:240] + ("…" if len(first_line) > 240 else "")
+                message = f"Tectonic exited {code}: {summary}"
+                log_entry = raw_output[-4000:]
+            else:
+                message = f"Tectonic exited {code} without a located error; see the build output."
+                log_entry = ""
+            diagnostics.append(Diagnostic("error", message, log_entry=log_entry))
         read = read_dependencies(_read(rules), staged, out_dir=out) if rules.is_file() else {}
         result = BuildResult(
             entry=staged.entry,

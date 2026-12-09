@@ -589,6 +589,7 @@ def _compose_fence_prefix(
                 cwd=cwd,
                 windows_sandbox=str(state.details.get("codex", {}).get("implementation", "")),
                 read_spec=reads,
+                requested_command=str(requested[0]) if requested else "",
             )
         if mechanism == MECHANISM_LANDLOCK:
             from clio_agent.runtime import landlock_exec, sandbox_landlock  # noqa: PLC0415

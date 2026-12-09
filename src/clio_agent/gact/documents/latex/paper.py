@@ -48,6 +48,17 @@ def build_row(
         cause = exc.__cause__
         result = cause.result if isinstance(cause, LatexRenditionError) else None
         diagnostics = [item.as_dict() for item in result.diagnostics] if result else []
+        error_text = str(exc).strip()
+        if not diagnostics and error_text:
+            diagnostics = [
+                {
+                    "kind": "error",
+                    "message": error_text,
+                    "file": "",
+                    "line": 0,
+                    "log_entry": error_text,
+                }
+            ]
         return {
             "status": "failed",
             "entry": entry,
@@ -57,7 +68,7 @@ def build_row(
             "diagnostics": diagnostics,
             "counts": counts(diagnostics),
             "network": result.network if result else "",
-            "error": str(exc),
+            "error": error_text,
         }
     producer = rendition.version.producer
     diagnostics = list(producer.get("diagnostics") or [])
