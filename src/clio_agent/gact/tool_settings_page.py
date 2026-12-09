@@ -185,6 +185,7 @@ def _tool_rows(
     extra_definitions: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """``name``, ``kind``, ``server``, flags and description for the plugin's tools."""
+    from clio_agent.gact.agents.tool_instrumentation import sanitize_tool_title  # noqa: PLC0415
     from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
     from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
     from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
@@ -205,7 +206,8 @@ def _tool_rows(
         row = {
             "name": tool.name,
             "title": str(
-                BUILTIN_TOOL_TITLES.get(tool.name)
+                sanitize_tool_title(tool.title)
+                or BUILTIN_TOOL_TITLES.get(tool.name)
                 or (fact.get("title") if fact else "")
                 or (native_fact.get("title") if native_fact else "")
                 or ""

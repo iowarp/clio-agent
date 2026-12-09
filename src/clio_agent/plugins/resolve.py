@@ -450,6 +450,7 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                     "attr": tool.attr,
                     "root": record.root,
                     "description": tool.description,
+                    "title": tool.title,
                     "read_only": tool.read_only,
                     "defer": tool.defer
                     if tool.defer is not None
