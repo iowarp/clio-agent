@@ -137,6 +137,92 @@ def unrecorded_tool_calls(
     return parts
 
 
+def _restored_result_part(
+    call_id: str,
+    tool_name: str,
+    agent_id: str | None,
+    content: dict[str, Any],
+    *,
+    session_id: str,
+    turn_id: str,
+) -> Part:
+    """Rebuild one ``tool_result`` part from its recorded ``tool.call.completed``/``failed`` event."""
+    from clio_agent.gact.tool_observer_parts import (  # noqa: PLC0415
+        completed_tool_metadata,
+        completed_tool_text,
+    )
+
+    payload = content.get("payload") or {}
+    ok = bool(payload.get("ok", content.get("event_type") == "tool.call.completed"))
+    error = payload.get("error")
+    result = payload.get("result")
+    presentation = payload.get("presentation")
+    logger.warning(
+        "Turn recovery reason=%s session=%s turn=%s call=%s tool=%s",
+        TOOL_RESULT_RESTORED,
+        session_id,
+        turn_id,
+        call_id,
+        tool_name,
+    )
+    return Part(
+        id=f"live_{call_id}_result",
+        type="tool_result",
+        agent_id=agent_id,
+        call_id=call_id,
+        tool_name=tool_name,
+        is_error=not ok,
+        duration_ms=float(payload.get("duration_ms") or 0.0),
+        presentation=presentation if isinstance(presentation, dict) else None,
+        content=[
+            Part(
+                id=f"live_{call_id}_result_text",
+                type="text",
+                agent_id=agent_id,
+                text=completed_tool_text(result, str(error) if error else None),
+            )
+        ],
+        metadata={
+            **completed_tool_metadata(
+                result,
+                completed_at=str(payload.get("completed_at") or content.get("occurred_at")),
+                cancellation={},
+                provenance={},
+            ),
+            "outcome": {"reason": TOOL_RESULT_RESTORED, "recorded": "completed"},
+        },
+    )
+
+
+def _call_part_from_start(
+    call_id: str,
+    content: dict[str, Any],
+    *,
+    recorded: str,
+    reason: str,
+) -> Part:
+    payload = content.get("payload") or {}
+    tool = str(payload.get("tool") or (content.get("actor") or {}).get("tool") or "")
+    args = payload.get("args")
+    return Part(
+        id=f"live_{call_id}_call",
+        type="tool_call",
+        call_id=call_id,
+        tool_name=tool,
+        tool_title=str(payload.get("tool_title") or ""),
+        input=args if isinstance(args, dict) else {},
+        metadata={
+            "started_at": str(payload.get("started_at") or content.get("occurred_at")),
+            "outcome": {"reason": reason, "recorded": recorded},
+            **(
+                {"parent_call_id": str(payload["parent_call_id"])}
+                if payload.get("parent_call_id")
+                else {}
+            ),
+        },
+    )
+
+
 def restored_tool_results(arc: Any, session_id: str, turn_id: str, row: Message) -> list[Part]:
     """Result parts for ``row``'s sealed calls whose completion was recorded (module docstring).
 
@@ -144,11 +230,6 @@ def restored_tool_results(arc: Any, session_id: str, turn_id: str, row: Message)
         One ``tool_result`` part per ``tool_call`` part in ``row`` that has no result
         part and a recorded ``tool.call.completed`` / ``tool.call.failed`` event.
     """
-    from clio_agent.gact.tool_observer_parts import (  # noqa: PLC0415
-        completed_tool_metadata,
-        completed_tool_text,
-    )
-
     answered = {part.call_id for part in row.parts if part.type == "tool_result"}
     waiting = [
         part
@@ -163,46 +244,14 @@ def restored_tool_results(arc: Any, session_id: str, turn_id: str, row: Message)
         content = ended.get(call.call_id)
         if content is None:
             continue
-        payload = content.get("payload") or {}
-        ok = bool(payload.get("ok", content.get("event_type") == "tool.call.completed"))
-        error = payload.get("error")
-        result = payload.get("result")
-        presentation = payload.get("presentation")
-        logger.warning(
-            "Turn recovery reason=%s session=%s turn=%s call=%s tool=%s",
-            TOOL_RESULT_RESTORED,
-            session_id,
-            turn_id,
-            call.call_id,
-            call.tool_name,
-        )
         parts.append(
-            Part(
-                id=f"live_{call.call_id}_result",
-                type="tool_result",
-                agent_id=call.agent_id,
-                call_id=call.call_id,
-                tool_name=call.tool_name,
-                is_error=not ok,
-                duration_ms=float(payload.get("duration_ms") or 0.0),
-                presentation=presentation if isinstance(presentation, dict) else None,
-                content=[
-                    Part(
-                        id=f"live_{call.call_id}_result_text",
-                        type="text",
-                        agent_id=call.agent_id,
-                        text=completed_tool_text(result, str(error) if error else None),
-                    )
-                ],
-                metadata={
-                    **completed_tool_metadata(
-                        result,
-                        completed_at=str(payload.get("completed_at") or content.get("occurred_at")),
-                        cancellation={},
-                        provenance={},
-                    ),
-                    "outcome": {"reason": TOOL_RESULT_RESTORED, "recorded": "completed"},
-                },
+            _restored_result_part(
+                call.call_id,
+                call.tool_name,
+                call.agent_id,
+                content,
+                session_id=session_id,
+                turn_id=turn_id,
             )
         )
     return parts
@@ -212,7 +261,9 @@ def with_unrecorded_calls(arc: Any, session_id: str, turn_id: str, row: Message)
     """``row`` (the interrupted turn's closing row) with its recorded outcomes completed.
 
     Each sealed call keeps its recorded result (:func:`restored_tool_results`, placed
-    after its call), and each call that started without a part is appended as unknown.
+    after its call); any unsealed call whose completion was recorded in ``_events``
+    is restored as a call+result pair so completions are not lost across restart;
+    and each call that started without a completion is appended as unknown.
     """
     restored = {part.call_id: part for part in restored_tool_results(arc, session_id, turn_id, row)}
     parts: list[Part] = []
@@ -220,8 +271,30 @@ def with_unrecorded_calls(arc: Any, session_id: str, turn_id: str, row: Message)
         parts.append(part)
         if part.type == "tool_call" and part.call_id in restored:
             parts.append(restored.pop(part.call_id))
-    present = [part.call_id for part in parts if part.call_id]
+    present = {part.call_id for part in parts if part.call_id}
+    started, ended = _turn_calls(arc, session_id, turn_id)
+    appended: list[Part] = []
+    for call_id, content in started.items():
+        if call_id in present:
+            continue
+        end_event = ended.get(call_id)
+        if end_event is not None:
+            call_part = _call_part_from_start(
+                call_id, content, recorded="completed", reason=TOOL_RESULT_RESTORED
+            )
+            appended.append(call_part)
+            appended.append(
+                _restored_result_part(
+                    call_id,
+                    call_part.tool_name,
+                    call_part.agent_id,
+                    end_event,
+                    session_id=session_id,
+                    turn_id=turn_id,
+                )
+            )
+            present.add(call_id)
     calls = unrecorded_tool_calls(arc, session_id, turn_id, present)
-    if not calls and len(parts) == len(row.parts):
+    if not appended and not calls and len(parts) == len(row.parts):
         return row
-    return row.model_copy(update={"parts": [*parts, *calls]})
+    return row.model_copy(update={"parts": [*parts, *appended, *calls]})

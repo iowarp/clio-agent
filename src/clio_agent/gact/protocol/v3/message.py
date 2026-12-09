@@ -499,6 +499,15 @@ def _project_tool(context: _TranscriptProjection, part: Mapping[str, Any], part_
     failed = bool(part.get("is_error"))
     part_type = str(part.get("type") or "")
     state = tool_execution_state(context.wire, part, context.active_message_ids)
+    # Never downgrade an already-recorded terminal result back to unknown/running
+    # if a duplicate or late tool_call part for the same call_id is projected.
+    if part_type == "tool_call" and current.get("state") in {
+        "succeeded",
+        "failed",
+        "cancelled",
+        "denied",
+    }:
+        state = str(current["state"])
     output = current.get("output")
     if part_type == "tool_result":
         for key in ("structured_content", "content_blocks", "content", "text"):

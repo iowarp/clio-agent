@@ -4,13 +4,23 @@ from __future__ import annotations
 
 import os
 import shutil
+from dataclasses import dataclass
 from typing import Any
 
 from clio_agent import conf
 
 
-def shell_tool_title() -> str:
-    """Return the human title for the shell tool matching what it actually runs on this OS."""
+@dataclass(frozen=True)
+class ResolvedShell:
+    """The concrete shell backend resolved for this host: kind, executable path, and human title."""
+
+    kind: str  # "bash" | "powershell" | "cmd" | "sh"
+    executable: str
+    title: str
+
+
+def resolve_shell_backend() -> ResolvedShell:
+    """Resolve the shell executable and its matching human title in one place."""
 
     if os.name == "nt":
         backend = conf.resolve(
@@ -21,12 +31,30 @@ def shell_tool_title() -> str:
         ).strip().lower()
         if backend not in {"powershell", "bash", "cmd"}:
             backend = "powershell"
-        if backend == "bash" and (shutil.which("bash.exe") or shutil.which("bash")):
-            return "Run Bash"
-        if backend != "cmd" and (shutil.which("pwsh.exe") or shutil.which("powershell.exe")):
-            return "Run PowerShell"
-        return "Run Command Prompt"
-    return "Run Bash" if shutil.which("bash") else "Run Shell"
+        if backend == "bash":
+            bash = shutil.which("bash.exe") or shutil.which("bash")
+            if bash:
+                return ResolvedShell(kind="bash", executable=bash, title="Run Bash")
+        powershell = shutil.which("pwsh.exe") or shutil.which("powershell.exe")
+        if powershell and backend != "cmd":
+            return ResolvedShell(kind="powershell", executable=powershell, title="Run PowerShell")
+        return ResolvedShell(kind="cmd", executable="cmd.exe", title="Run Command Prompt")
+    bash = shutil.which("bash")
+    if bash:
+        return ResolvedShell(kind="bash", executable=bash, title="Run Bash")
+    sh = shutil.which("sh")
+    if sh:
+        return ResolvedShell(kind="sh", executable=sh, title="Run Shell")
+    raise RuntimeError("no POSIX shell found on PATH")
+
+
+def shell_tool_title() -> str:
+    """Return the human title for the shell tool matching what it actually runs on this OS."""
+
+    try:
+        return resolve_shell_backend().title
+    except RuntimeError:
+        return "Run Shell"
 
 _READ_FILE_ANNOTATIONS: dict[str, Any] = {"readOnlyHint": True, "openWorldHint": False}
 #: fs_write_file / fs_edit_file change the file on disk: a bounded, closed-world
