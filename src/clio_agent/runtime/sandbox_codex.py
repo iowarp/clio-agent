@@ -355,6 +355,103 @@ def codex_prefix(
     ]
 
 
+def _windows_dacl_protected(path: Path) -> bool:
+    """Whether ``path``'s Windows DACL blocks inheritance from its parent (``False`` elsewhere)."""
+    if sys.platform != "win32":
+        return False
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    api = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
+    get_security = api.GetFileSecurityW
+    get_security.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    get_security.restype = wintypes.BOOL
+    get_control = api.GetSecurityDescriptorControl
+    get_control.argtypes = [
+        wintypes.LPVOID,
+        ctypes.POINTER(wintypes.WORD),
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    get_control.restype = wintypes.BOOL
+    needed = wintypes.DWORD()
+    get_security(str(path), 4, None, 0, ctypes.byref(needed))
+    if not needed.value:
+        return False
+    descriptor = ctypes.create_string_buffer(needed.value)
+    if not get_security(str(path), 4, descriptor, needed.value, ctypes.byref(needed)):
+        return False
+    control, revision = wintypes.WORD(), wintypes.DWORD()
+    if not get_control(descriptor, ctypes.byref(control), ctypes.byref(revision)):
+        return False
+    return bool(control.value & 0x1000)  # SE_DACL_PROTECTED
+
+
+def _is_windows_system_path(path: Path) -> bool:
+    """Whether ``path`` lives under Windows' own system/program directories."""
+    import os  # noqa: PLC0415
+
+    resolved = path.resolve(strict=False)
+    for var in ("SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
+        raw = os.environ.get(var, "").strip()
+        if raw and resolved.is_relative_to(Path(raw).resolve(strict=False)):
+            return True
+    return False
+
+
+def ensure_windows_executable_readable(executables: Sequence[str | Path]) -> None:
+    """Restore parent ACL inheritance on protected user-owned tool folders/binaries on Windows.
+
+    Python 3.13+ turns ``mkdir(mode=0o700)`` on Windows into a protected, owner-only DACL
+    (``SE_DACL_PROTECTED``), which strips the ``CodexSandboxUsers`` / ``BUILTIN\\Users``
+    read-execute grants inherited from the parent folder and causes Windows elevated
+    confinement (``codexsandboxoffline``) to fail with ``[WinError 5] Access is denied``
+    (exit 127). Re-enabling inheritance restores the parent's existing grants without
+    widening permissions beyond the parent.
+    """
+    if sys.platform != "win32":
+        return
+    import subprocess  # noqa: PLC0415
+
+    seen: set[Path] = set()
+    for raw in executables:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        candidate = Path(text)
+        if not candidate.is_file():
+            found = shutil.which(text)
+            if not found:
+                continue
+            candidate = Path(found)
+        for target in (candidate.parent, candidate):
+            resolved = target.resolve(strict=False)
+            if resolved in seen or not resolved.exists() or _is_windows_system_path(resolved):
+                continue
+            seen.add(resolved)
+            if not _windows_dacl_protected(resolved):
+                continue
+            try:
+                subprocess.run(  # noqa: S603
+                    ["icacls", str(resolved), "/inheritancelevel:e", "/Q"],  # noqa: S607
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                logger.warning(
+                    "codex elevated executable inheritance repair failed path=%s error=%r",
+                    resolved,
+                    exc,
+                )
+
+
 def compose_codex_spawn(
     write_roots: Sequence[Path] | Sequence[str],
     command: str,
@@ -367,6 +464,7 @@ def compose_codex_spawn(
     cwd: Path | str | None = None,
     windows_sandbox: str = "",
     read_spec: Optional[FenceReadSpec] = None,
+    requested_command: str = "",
 ) -> tuple[str, list[str]]:
     """Compose the Codex ``sandbox`` argv wrapping ``(command, args)`` (the ladder's spawn hook).
 
@@ -403,6 +501,8 @@ def compose_codex_spawn(
             raise CodexSpawnError("MXC qualification changed; run protected execution setup again")
         if windows_sandbox == "elevated":
             mxc = False
+        if not mxc:
+            ensure_windows_executable_readable((command, requested_command))
     profile = synthesize_codex_profile(roots, platform=platform, mxc=mxc, read_spec=read_spec)
     layer = write_codex_layer(
         "clio",

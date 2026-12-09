@@ -133,7 +133,7 @@ def ensure_github_cli(*, cache_root: Path | None = None) -> Path:
     with _LOCK:
         if installed_github_cli(cache_root=cache_root) is not None:
             return executable
-        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        root.mkdir(parents=True, exist_ok=True, mode=0o777 if sys.platform == "win32" else 0o700)
         name = f"gh_{VERSION}_{suffix}"
         url = f"https://github.com/cli/cli/releases/download/v{VERSION}/{name}"
         with httpx.Client(follow_redirects=True, timeout=120) as client:

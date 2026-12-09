@@ -154,7 +154,7 @@ def ensure_ripgrep(*, cache_root: Path | None = None) -> Path:
     with _LOCK:
         if installed_ripgrep(cache_root=cache_root) is not None:
             return executable
-        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        root.mkdir(parents=True, exist_ok=True, mode=0o777 if sys.platform == "win32" else 0o700)
         name = f"ripgrep-{VERSION}-{suffix}"
         url = f"https://github.com/BurntSushi/ripgrep/releases/download/{VERSION}/{name}"
         chunks, limit = bytearray(), max_bytes()
