@@ -90,6 +90,12 @@ WEB_TOOL_ANNOTATIONS: dict[str, dict[str, Any]] = {
     "literature_lookup": _WEB_ANNOTATIONS,
 }
 
+#: Media inspection built-ins (view_image, view_pdf) only read workspace files.
+MEDIA_TOOL_ANNOTATIONS: dict[str, dict[str, Any]] = {
+    "view_image": _READ_FILE_ANNOTATIONS,
+    "view_pdf": _READ_FILE_ANNOTATIONS,
+}
+
 #: Namespaced tool name → the action a person reads for a call to a built-in tool: the
 #: title of its permission card ("Run command", not "shell command call: shell_bash").
 BUILTIN_TOOL_TITLES: dict[str, str] = {
@@ -105,4 +111,6 @@ BUILTIN_TOOL_TITLES: dict[str, str] = {
     "web_fetch": "Fetch a web page",
     "literature_search": "Search the literature",
     "literature_lookup": "Look up a paper",
+    "view_image": "View image",
+    "view_pdf": "View PDF",
 }

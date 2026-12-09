@@ -177,14 +177,18 @@ def _tool_rows(
             found = True
             annotations = normalize_mcp_annotations(definition)
             read_only, destructive = _flags(annotations)
+            hints_declared = bool(
+                annotations
+                and ("readOnlyHint" in annotations or "destructiveHint" in annotations)
+            )
             schema = runtime_tool_value(definition, "input_schema", "inputSchema")
             rows.append(
                 {
                     "name": name,
                     "title": str(
-                        runtime_tool_value(definition, "title")
+                        BUILTIN_TOOL_TITLES.get(name)
+                        or runtime_tool_value(definition, "title")
                         or (annotations.get("title") if isinstance(annotations, Mapping) else "")
-                        or BUILTIN_TOOL_TITLES.get(name)
                         or ""
                     ),
                     "kind": "mcp",
@@ -193,7 +197,7 @@ def _tool_rows(
                     "input_schema": dict(schema) if isinstance(schema, Mapping) else {},
                     "read_only": read_only,
                     "destructive": destructive,
-                    "flags_known": True,
+                    "flags_known": hints_declared,
                     "_annotations": annotations,
                 }
             )
@@ -248,7 +252,13 @@ def _outcome(row: Mapping[str, Any], rule: str, default: str, mode: str, script:
         return {"deny": BLOCKED, "allow": RUNS, "ask": ASKS}[layered.action]
     if row.get("read_only"):
         return RUNS
-    if row["kind"] in ("native", "python") and not row.get("self_gated"):
+    from clio_agent.tools.catalog import _BUILTIN_ANNOTATIONS  # noqa: PLC0415
+
+    if (
+        row["kind"] in ("native", "python")
+        and not row.get("self_gated")
+        and row["name"] not in _BUILTIN_ANNOTATIONS
+    ):
         return RUNS  # CLIO's own and plugins' Python tools act without the mode's question
     from clio_agent.gact.permission_gate import default_decision  # noqa: PLC0415
 

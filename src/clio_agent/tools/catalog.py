@@ -15,6 +15,7 @@ from typing import Any, Iterable
 
 from clio_agent.tools.builtin_annotations import (
     FS_TOOL_ANNOTATIONS,
+    MEDIA_TOOL_ANNOTATIONS,
     SHELL_TOOL_ANNOTATIONS,
     WEB_TOOL_ANNOTATIONS,
 )
@@ -168,6 +169,7 @@ def _entry(
 # of truth and no hand-authored read/write tag competes (#1061).
 _BUILTIN_ANNOTATIONS: dict[str, dict[str, Any]] = {
     **FS_TOOL_ANNOTATIONS,
+    **MEDIA_TOOL_ANNOTATIONS,
     **SHELL_TOOL_ANNOTATIONS,
     **WEB_TOOL_ANNOTATIONS,
 }
