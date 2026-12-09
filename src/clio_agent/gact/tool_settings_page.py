@@ -128,6 +128,7 @@ def _tool_rows(
     from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
         builtin_gateway_definitions,
     )
+    from clio_agent.tools.builtin_annotations import BUILTIN_TOOL_TITLES  # noqa: PLC0415
     from clio_agent.tools.catalog import (  # noqa: PLC0415
         _BUILTIN_ANNOTATIONS,
         normalize_mcp_annotations,
@@ -136,7 +137,13 @@ def _tool_rows(
     facts = per_app_dict("tool_facts", app=app)
     rows: list[dict[str, Any]] = []
     for tool in record.tools:
-        row = {"name": tool.name, "kind": tool.kind, "server": "", "description": tool.description}
+        row = {
+            "name": tool.name,
+            "title": str(BUILTIN_TOOL_TITLES.get(tool.name) or ""),
+            "kind": tool.kind,
+            "server": "",
+            "description": tool.description,
+        }
         if tool.name in _BUILTIN_ANNOTATIONS:
             read_only, destructive = _flags(_BUILTIN_ANNOTATIONS[tool.name])
             row.update(read_only=read_only, destructive=destructive, flags_known=True)
@@ -168,11 +175,18 @@ def _tool_rows(
             if not name.startswith(f"{server}_"):
                 continue
             found = True
-            read_only, destructive = _flags(normalize_mcp_annotations(definition))
+            annotations = normalize_mcp_annotations(definition)
+            read_only, destructive = _flags(annotations)
             schema = runtime_tool_value(definition, "input_schema", "inputSchema")
             rows.append(
                 {
                     "name": name,
+                    "title": str(
+                        runtime_tool_value(definition, "title")
+                        or (annotations.get("title") if isinstance(annotations, Mapping) else "")
+                        or BUILTIN_TOOL_TITLES.get(name)
+                        or ""
+                    ),
                     "kind": "mcp",
                     "server": server,
                     "description": str(runtime_tool_value(definition, "description") or ""),
@@ -180,7 +194,7 @@ def _tool_rows(
                     "read_only": read_only,
                     "destructive": destructive,
                     "flags_known": True,
-                    "_annotations": normalize_mcp_annotations(definition),
+                    "_annotations": annotations,
                 }
             )
         if not found:

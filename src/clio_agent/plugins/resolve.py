@@ -591,6 +591,7 @@ def _finish(
         plugins=[
             {
                 "id": entry.record.id,
+                "title": str(entry.record.host.get("title") or ""),
                 "version": entry.record.version,
                 "kind": entry.record.kind,
                 "format": entry.record.format,

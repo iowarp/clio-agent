@@ -73,11 +73,11 @@ _BASH_ANNOTATIONS: dict[str, Any] = {
 #: mapping the decorator declares.
 SHELL_TOOL_ANNOTATIONS: dict[str, dict[str, Any]] = {"shell_bash": _BASH_ANNOTATIONS}
 
-#: web_* / literature_* change nothing on this computer but send queries and URLs to
-#: hosted services (open world), so they are actions the permission gate and a playbook
-#: may narrow, not fast-allowed reads; plan mode allows them as plan-safe (plan_acl).
+#: web_* / literature_* only read hosted pages and scholarly indexes (change nothing on
+#: this computer), so they are read-only open-world tools; plan mode allows them as
+#: plan-safe (plan_acl) and a user rule or playbook may still narrow them.
 _WEB_ANNOTATIONS: dict[str, Any] = {
-    "readOnlyHint": False,
+    "readOnlyHint": True,
     "destructiveHint": False,
     "openWorldHint": True,
 }

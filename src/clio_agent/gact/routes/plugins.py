@@ -115,6 +115,7 @@ def plugin_row(record: PluginRecord, *, trusted: bool, pending: bool = False) ->
 
     return {
         "id": record.id,
+        "title": str(record.host.get("title") or ""),
         "ref": f"{record.marketplace}/{record.id}",
         "version": record.version,
         "description": record.description,
