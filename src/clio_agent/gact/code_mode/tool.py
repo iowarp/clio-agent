@@ -607,9 +607,29 @@ def build_run_code_tool() -> Any:
         if not str(code or "").strip():
             raise CodeError("code is empty.", "code_empty")
         read_only = _plan_mode_refusal(app, session_id)
+        scope = _ctx.run_keyed_scope(_ctx.active_react_scope() or "")
+        prewarmed = None
+        if not background:
+            from clio_agent.gact.approval_wait_timing import active_call_ids  # noqa: PLC0415
+            from clio_agent.gact.code_mode import kernels  # noqa: PLC0415
+
+            prewarmed = kernels.prewarm_kernel(
+                session_id,
+                scope,
+                _workspace(),
+                read_only=read_only,
+                call_ids=active_call_ids(),
+            )
         grant = new_grant(code)
-        with approving(grant):  # its question offers "Allow for the rest of this script"
-            note = _approve(app, code)
+        try:
+            with approving(grant):  # its question offers "Allow for the rest of this script"
+                note = _approve(app, code)
+        except BaseException:
+            if prewarmed is not None:
+                from clio_agent.gact.code_mode import kernels as _kernels  # noqa: PLC0415
+
+                _kernels.cancel_prewarm(prewarmed)
+            raise
 
         def said(text: str) -> str:  # the person's comment on their Allow comes first
             return f"{note}\n\n{text}" if note else text
@@ -626,7 +646,6 @@ def build_run_code_tool() -> Any:
             )
             declare_structured_content(receipt)
             return said(background_text(receipt, label))
-        scope = _ctx.run_keyed_scope(_ctx.active_react_scope() or "")
         outcome = run_script(
             loop.agent,
             code,

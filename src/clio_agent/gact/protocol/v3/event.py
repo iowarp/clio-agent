@@ -316,6 +316,12 @@ def _tool_completed(event: Event, payload: dict[str, Any], session: Any) -> _Pro
             else {}
         ),
         **({"approval_waits": payload["approval_waits"]} if payload.get("approval_waits") else {}),
+        **(
+            {"startup_duration_ms": payload["startup_duration_ms"]}
+            if payload.get("startup_duration_ms") is not None
+            else {}
+        ),
+        **({"startups": payload["startups"]} if payload.get("startups") else {}),
         **({"error": str(payload["error"])} if payload.get("error") else {}),
         **(
             {"parent_call_id": str(payload["parent_call_id"])}

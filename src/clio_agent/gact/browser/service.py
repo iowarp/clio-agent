@@ -38,6 +38,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from clio_agent import paths
+from clio_agent.gact.approval_wait_timing import track_startup
 from clio_agent.gact.browser import certificates, failures, favicon, install, picker, settings
 from clio_agent.gact.browser.driver_loop import driver_loop
 from clio_agent.gact.browser.settings import BrowserError, errors, page_errors
@@ -262,18 +263,18 @@ class BrowserService:
             self._playwright = await async_playwright().start()
         return self._playwright
 
-    async def profile(self, session_id: str) -> Profile:
+    async def profile(self, session_id: str, *, call_ids: tuple[str, ...] = ()) -> Profile:
         name = settings.profile()
-        found = self.profiles.get(name)
-        if found is not None:
+        if (found := self.profiles.get(name)) is not None:
             found.last_used = time.monotonic()
             return found
-        pw = await self._pw()
-        if settings.backend() == "cdp":
-            found = await self._connect(pw, name)
-        else:
-            found = await self._launch(pw, name, session_id)
-            await picker.install(found.context)  # comments on pages (comments plan, FB17)
+        with track_startup("browser", label="Browser", call_ids=call_ids):
+            pw = await self._pw()
+            if settings.backend() == "cdp":
+                found = await self._connect(pw, name)
+            else:
+                found = await self._launch(pw, name, session_id)
+                await picker.install(found.context)  # comments on pages (comments plan, FB17)
         found.context.on("page", lambda page: asyncio.ensure_future(self._adopt(page)))
         self.profiles[name] = found
         return found
@@ -404,7 +405,7 @@ class BrowserService:
         page.on("load", lambda _page: self._loaded(record))
         await host_gate.attach(self, record)
 
-    async def open(self, session_id: str, label: str) -> PageRecord:
+    async def open(self, session_id: str, label: str, call_ids: tuple[str, ...] = ()) -> PageRecord:
         open_pages = [p for p in self.pages.values() if not p.closed]
         if len(open_pages) >= settings.max_pages():
             mine = sum(1 for p in open_pages if p.session_id == session_id)
@@ -422,9 +423,8 @@ class BrowserService:
                 mine=mine,
                 others=len(open_pages) - mine,
             )
-        profile = await self.profile(session_id)
-        page = await profile.context.new_page()
-        return await self._register(session_id, label, page, profile)
+        profile = await self.profile(session_id, call_ids=call_ids)
+        return await self._register(session_id, label, await profile.context.new_page(), profile)
 
     async def _adopt(self, page: Any) -> None:
         """A page the page itself opened (a popup) belongs to its opener's session."""

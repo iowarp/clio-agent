@@ -38,16 +38,20 @@ _MAX_TRACKED_CALLS = 4096
 _PARENT_BY_CALL: dict[str, str] = {}
 # call_id -> list of (opened_epoch, answered_epoch, wait_record)
 _WAITS_BY_CALL: dict[str, list[tuple[float, float, dict[str, Any]]]] = {}
+# call_id -> list of (started_epoch, completed_epoch, startup_record)
+_STARTUPS_BY_CALL: dict[str, list[tuple[float, float, dict[str, Any]]]] = {}
 
 
 @dataclass(frozen=True)
 class CallTiming:
-    """Separated execution and approval-wait timing for one completed tool call."""
+    """Separated execution, startup, and approval-wait timing for one completed tool call."""
 
     duration_ms: float
     run_duration_ms: float
     wait_duration_ms: float
     approval_waits: list[dict[str, Any]]
+    startup_duration_ms: float = 0.0
+    startups: list[dict[str, Any]] = ()  # type: ignore[assignment]
 
 
 def _iso_from_epoch(epoch: float) -> str:
@@ -172,6 +176,66 @@ def track_approval_wait(
                 _prune_oldest(_WAITS_BY_CALL)
 
 
+def active_call_ids(extra_call_ids: Iterable[str] = ()) -> tuple[str, ...]:
+    """Capture the active tool call id(s) and every enclosing ancestor on this thread."""
+    return tuple(_active_call_ids({}, extra_call_ids))
+
+
+def record_startup(
+    component: str,
+    *,
+    label: str = "",
+    started_epoch: float,
+    completed_epoch: float,
+    call_ids: Iterable[str] = (),
+) -> None:
+    """Record one cold-start phase against the active call(s) and their ancestors."""
+    comp = str(component or "").strip()
+    if not comp:
+        return
+    targets = _active_call_ids({}, call_ids)
+    if not targets:
+        return
+    start_s = min(started_epoch, completed_epoch)
+    end_s = max(started_epoch, completed_epoch)
+    record: dict[str, Any] = {
+        "component": comp,
+        "label": str(label or comp).strip() or comp,
+        "started_at": _iso_from_epoch(start_s),
+        "completed_at": _iso_from_epoch(end_s),
+        "duration_ms": round(max(0.0, (end_s - start_s) * 1000.0), 3),
+    }
+    entry = (start_s, end_s, record)
+    with _LOCK:
+        for cid in targets:
+            _STARTUPS_BY_CALL.setdefault(cid, []).append(entry)
+        _prune_oldest(_STARTUPS_BY_CALL)
+
+
+@contextmanager
+def track_startup(
+    component: str,
+    *,
+    label: str = "",
+    call_ids: Iterable[str] = (),
+) -> Iterator[None]:
+    """Measure one cold-start phase and attribute it to the call and its ancestors."""
+    captured = active_call_ids(call_ids)
+    started_epoch = time.time()
+    try:
+        yield
+    finally:
+        completed_epoch = time.time()
+        all_targets = list(dict.fromkeys([*captured, *active_call_ids(call_ids)]))
+        record_startup(
+            component,
+            label=label,
+            started_epoch=started_epoch,
+            completed_epoch=completed_epoch,
+            call_ids=all_targets,
+        )
+
+
 def _merge_intervals(intervals: list[tuple[float, float]]) -> list[tuple[float, float]]:
     if not intervals:
         return []
@@ -186,42 +250,83 @@ def _merge_intervals(intervals: list[tuple[float, float]]) -> list[tuple[float, 
     return merged
 
 
+def _subtract_intervals(
+    intervals: list[tuple[float, float]],
+    excluded: list[tuple[float, float]],
+) -> list[tuple[float, float]]:
+    """Return portions of merged ``intervals`` not covered by merged ``excluded``."""
+    if not intervals or not excluded:
+        return list(intervals)
+    remaining: list[tuple[float, float]] = []
+    for start, end in intervals:
+        cur = start
+        for ex_start, ex_end in excluded:
+            if ex_end <= cur:
+                continue
+            if ex_start >= end:
+                break
+            if ex_start > cur:
+                remaining.append((cur, ex_start))
+            cur = max(cur, ex_end)
+            if cur >= end:
+                break
+        if cur < end:
+            remaining.append((cur, end))
+    return remaining
+
+
+def _intersect_window(
+    intervals: list[tuple[float, float]],
+    window_start: float | None,
+    window_end: float,
+) -> list[tuple[float, float]]:
+    if window_start is None or window_end <= window_start:
+        return []
+    clipped: list[tuple[float, float]] = []
+    for start, end in intervals:
+        lo = max(start, window_start)
+        hi = min(end, window_end)
+        if hi > lo:
+            clipped.append((lo, hi))
+    return clipped
+
+
 def finalize_call_timing(
     call_id: str,
     *,
     started_epoch: float | None,
     completed_epoch: float,
 ) -> CallTiming:
-    """Consume recorded waits for ``call_id`` and compute separated run/wait timing."""
+    """Consume recorded waits and startups for ``call_id`` and compute separated timing."""
     duration_ms = max(0.0, (completed_epoch - started_epoch) * 1000.0) if started_epoch else 0.0
     cid = str(call_id or "").strip()
     with _LOCK:
         entries = _WAITS_BY_CALL.pop(cid, []) if cid else []
+        startup_entries = _STARTUPS_BY_CALL.pop(cid, []) if cid else []
         if cid:
             _PARENT_BY_CALL.pop(cid, None)
-    if not entries:
-        return CallTiming(
-            duration_ms=duration_ms,
-            run_duration_ms=duration_ms,
-            wait_duration_ms=0.0,
-            approval_waits=[],
-        )
-    merged = _merge_intervals([(s, e) for s, e, _ in entries])
-    wait_duration_ms = sum((end - start) * 1000.0 for start, end in merged)
-    in_run_wait_ms = 0.0
-    if started_epoch is not None and completed_epoch > started_epoch:
-        for start, end in merged:
-            overlap_start = max(start, started_epoch)
-            overlap_end = min(end, completed_epoch)
-            if overlap_end > overlap_start:
-                in_run_wait_ms += (overlap_end - overlap_start) * 1000.0
+    merged_waits = _merge_intervals([(s, e) for s, e, _ in entries])
+    wait_duration_ms = sum((end - start) * 1000.0 for start, end in merged_waits)
+    in_run_waits = _intersect_window(merged_waits, started_epoch, completed_epoch)
+    in_run_wait_ms = sum((end - start) * 1000.0 for start, end in in_run_waits)
     run_duration_ms = max(0.0, duration_ms - in_run_wait_ms)
     waits = [dict(rec) for _, _, rec in sorted(entries, key=lambda item: item[0])]
+
+    merged_startups = _merge_intervals([(s, e) for s, e, _ in startup_entries])
+    in_run_startups = _intersect_window(merged_startups, started_epoch, completed_epoch)
+    non_wait_startups = _subtract_intervals(in_run_startups, in_run_waits)
+    startup_duration_ms = round(
+        min(run_duration_ms, sum((end - start) * 1000.0 for start, end in non_wait_startups)),
+        3,
+    )
+    startups = [dict(rec) for _, _, rec in sorted(startup_entries, key=lambda item: item[0])]
     return CallTiming(
         duration_ms=duration_ms,
         run_duration_ms=run_duration_ms,
         wait_duration_ms=wait_duration_ms,
         approval_waits=waits,
+        startup_duration_ms=startup_duration_ms,
+        startups=startups,
     )
 
 
@@ -245,6 +350,9 @@ def timing_fields(timing: CallTiming) -> dict[str, Any]:
     }
     if timing.approval_waits:
         fields["approval_waits"] = timing.approval_waits
+    if timing.startups:
+        fields["startup_duration_ms"] = timing.startup_duration_ms
+        fields["startups"] = list(timing.startups)
     return fields
 
 
@@ -252,7 +360,7 @@ def projected_timing_fields(
     part: Mapping[str, Any],
     current: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Project ``duration_ms``, ``run_duration_ms``, ``wait_duration_ms``, and ``approval_waits``."""
+    """Project timing fields including waits and cold-start phases."""
     out: dict[str, Any] = {
         "duration_ms": (
             part["duration_ms"]
@@ -260,22 +368,26 @@ def projected_timing_fields(
             else current.get("duration_ms")
         )
     }
-    for key in ("run_duration_ms", "wait_duration_ms"):
+    for key in ("run_duration_ms", "wait_duration_ms", "startup_duration_ms"):
         value = part.get(key) if part.get(key) is not None else current.get(key)
         if value is not None:
             out[key] = value
-    waits = part.get("approval_waits") or current.get("approval_waits")
-    if waits:
-        out["approval_waits"] = waits
+    for key in ("approval_waits", "startups"):
+        value = part.get(key) or current.get(key)
+        if value:
+            out[key] = value
     return out
 
 
 __all__ = [
     "CallTiming",
+    "active_call_ids",
     "finalize_call_timing",
     "finalize_timing_fields",
     "projected_timing_fields",
+    "record_startup",
     "register_call_parent",
     "timing_fields",
     "track_approval_wait",
+    "track_startup",
 ]
