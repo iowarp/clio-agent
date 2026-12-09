@@ -201,11 +201,13 @@ def _tool_rows(
     rows: list[dict[str, Any]] = []
     for tool in record.tools:
         fact = facts.get(tool.name) or native_facts.get(tool.name)
+        native_fact = native_facts.get(tool.name)
         row = {
             "name": tool.name,
             "title": str(
                 BUILTIN_TOOL_TITLES.get(tool.name)
                 or (fact.get("title") if fact else "")
+                or (native_fact.get("title") if native_fact else "")
                 or ""
             ),
             "kind": tool.kind,

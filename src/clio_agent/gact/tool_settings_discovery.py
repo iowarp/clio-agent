@@ -119,11 +119,11 @@ def _plugin_server_spec(
         connection = exc.name
         entry = connector_entries.load_catalog().entries.get(connection)
         if entry is not None and not connector_state.choice(connection).enabled:
-            display_name = (
-                (entry.name or "").strip()
-                or (getattr(record, "display_name", "") or "").strip()
-                or connection
+            host = getattr(record, "host", None)
+            plugin_title = (
+                str(host.get("title") or "").strip() if isinstance(host, Mapping) else ""
             )
+            display_name = plugin_title or (entry.name or "").strip() or connection
             msg = f"Enable {display_name} in Extensions to use its tools."
             return (
                 None,
