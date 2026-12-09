@@ -392,64 +392,92 @@ def _windows_dacl_protected(path: Path) -> bool:
     return bool(control.value & 0x1000)  # SE_DACL_PROTECTED
 
 
-def _is_windows_system_path(path: Path) -> bool:
-    """Whether ``path`` lives under Windows' own system/program directories."""
-    import os  # noqa: PLC0415
-
-    resolved = path.resolve(strict=False)
-    for var in ("SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
-        raw = os.environ.get(var, "").strip()
-        if raw and resolved.is_relative_to(Path(raw).resolve(strict=False)):
-            return True
-    return False
+#: CLIO-owned tool cache subdirectories under ``paths.user_cache_dir()`` whose older Windows
+#: installs created directories with ``mkdir(mode=0o700)`` (``SE_DACL_PROTECTED``).
+_CLIO_MANAGED_TOOL_CACHES: tuple[str, ...] = ("tectonic", "ripgrep", "github-cli")
+_WINDOWS_TOOL_CACHE_ACL_MARKER = ".windows-tool-cache-acl-migrated-v1"
+_MIGRATED_TOOL_CACHE_ROOTS: set[Path] = set()
 
 
-def ensure_windows_executable_readable(executables: Sequence[str | Path]) -> None:
-    """Restore parent ACL inheritance on protected user-owned tool folders/binaries on Windows.
+def migrate_windows_tool_cache_acls(cache_root: Path | None = None) -> bool:
+    """One-time migration restoring parent ACL inheritance on CLIO's own Windows tool cache.
 
-    Python 3.13+ turns ``mkdir(mode=0o700)`` on Windows into a protected, owner-only DACL
-    (``SE_DACL_PROTECTED``), which strips the ``CodexSandboxUsers`` / ``BUILTIN\\Users``
-    read-execute grants inherited from the parent folder and causes Windows elevated
-    confinement (``codexsandboxoffline``) to fail with ``[WinError 5] Access is denied``
-    (exit 127). Re-enabling inheritance restores the parent's existing grants without
-    widening permissions beyond the parent.
+    Older CLIO versions on Python 3.13+ created ``cache/{tectonic,ripgrep,github-cli}/...``
+    with ``mkdir(mode=0o700)``, which Windows turns into a protected, owner-only DACL
+    (``SE_DACL_PROTECTED``). That stripped inherited ``CodexSandboxUsers`` / ``BUILTIN\\Users``
+    read-execute grants and caused Windows elevated confinement to fail with
+    ``[WinError 5] Access is denied`` (exit 127).
+
+    This migration touches ONLY those CLIO-owned tool cache folders and records a marker so it
+    runs once per cache root. Paths outside CLIO's own tool cache are never modified.
     """
     if sys.platform != "win32":
-        return
+        return False
+    import os  # noqa: PLC0415
     import subprocess  # noqa: PLC0415
 
-    seen: set[Path] = set()
-    for raw in executables:
-        text = str(raw or "").strip()
-        if not text:
-            continue
-        candidate = Path(text)
-        if not candidate.is_file():
-            found = shutil.which(text)
-            if not found:
-                continue
-            candidate = Path(found)
-        for target in (candidate.parent, candidate):
-            resolved = target.resolve(strict=False)
-            if resolved in seen or not resolved.exists() or _is_windows_system_path(resolved):
-                continue
-            seen.add(resolved)
-            if not _windows_dacl_protected(resolved):
-                continue
+    from clio_agent import paths  # noqa: PLC0415
+
+    root = (cache_root if cache_root is not None else paths.user_cache_dir()).resolve(strict=False)
+    if root in _MIGRATED_TOOL_CACHE_ROOTS:
+        return False
+    marker = root / _WINDOWS_TOOL_CACHE_ACL_MARKER
+    if marker.is_file():
+        _MIGRATED_TOOL_CACHE_ROOTS.add(root)
+        return False
+    tool_dirs = [root / name for name in _CLIO_MANAGED_TOOL_CACHES if (root / name).is_dir()]
+    if not tool_dirs:
+        if root.is_dir():
             try:
-                subprocess.run(  # noqa: S603
-                    ["icacls", str(resolved), "/inheritancelevel:e", "/Q"],  # noqa: S607
-                    capture_output=True,
-                    check=False,
-                    timeout=30,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                )
-            except (OSError, subprocess.SubprocessError) as exc:
-                logger.warning(
-                    "codex elevated executable inheritance repair failed path=%s error=%r",
-                    resolved,
-                    exc,
-                )
+                marker.write_text("migrated\n", encoding="utf-8")
+            except OSError:
+                pass
+            _MIGRATED_TOOL_CACHE_ROOTS.add(root)
+        return False
+
+    repaired = False
+    had_error = False
+    for tool_dir in tool_dirs:
+        if tool_dir.is_symlink():
+            continue
+        for dirpath, dirnames, filenames in os.walk(tool_dir, topdown=True, followlinks=False):
+            current = Path(dirpath)
+            dirnames[:] = [d for d in dirnames if not (current / d).is_symlink()]
+            entries = [current, *(current / f for f in filenames if not (current / f).is_symlink())]
+            for entry in entries:
+                if not _windows_dacl_protected(entry):
+                    continue
+                try:
+                    completed = subprocess.run(  # noqa: S603
+                        ["icacls", str(entry), "/inheritancelevel:e", "/Q"],  # noqa: S607
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                    if completed.returncode == 0:
+                        repaired = True
+                    else:
+                        had_error = True
+                        logger.warning(
+                            "windows tool cache ACL migration failed path=%s rc=%s",
+                            entry,
+                            completed.returncode,
+                        )
+                except (OSError, subprocess.SubprocessError) as exc:
+                    had_error = True
+                    logger.warning(
+                        "windows tool cache ACL migration failed path=%s error=%r",
+                        entry,
+                        exc,
+                    )
+    if not had_error:
+        try:
+            marker.write_text("migrated\n", encoding="utf-8")
+        except OSError:
+            pass
+        _MIGRATED_TOOL_CACHE_ROOTS.add(root)
+    return repaired
 
 
 def compose_codex_spawn(
@@ -464,7 +492,6 @@ def compose_codex_spawn(
     cwd: Path | str | None = None,
     windows_sandbox: str = "",
     read_spec: Optional[FenceReadSpec] = None,
-    requested_command: str = "",
 ) -> tuple[str, list[str]]:
     """Compose the Codex ``sandbox`` argv wrapping ``(command, args)`` (the ladder's spawn hook).
 
@@ -501,8 +528,6 @@ def compose_codex_spawn(
             raise CodexSpawnError("MXC qualification changed; run protected execution setup again")
         if windows_sandbox == "elevated":
             mxc = False
-        if not mxc:
-            ensure_windows_executable_readable((command, requested_command))
     profile = synthesize_codex_profile(roots, platform=platform, mxc=mxc, read_spec=read_spec)
     layer = write_codex_layer(
         "clio",
