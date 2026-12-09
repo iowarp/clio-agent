@@ -100,10 +100,167 @@ class Diagnostic:
     line: int = 0
     page: int = 0
     detail: str = ""
+    log_entry: str = ""
 
     def as_dict(self) -> dict[str, object]:
         """The diagnostic as plain data for tool results and the UI."""
         return {key: value for key, value in asdict(self).items() if value not in ("", 0)}
+
+
+_LOG_LINE_REF = re.compile(r"^l\.(\d+)\b")
+_LOG_STANZA_END = (
+    "No pages of output.",
+    "Output written on ",
+    "Transcript written on ",
+    "Here is how much of TeX's memory",
+)
+_LOG_CONTINUATION_PREFIXES = (
+    "See the LaTeX manual",
+    "Type  ",
+    " ...",
+    "Your command was ignored",
+    "Try typing",
+    "<",
+    "I suspect ",
+    "The control sequence ",
+    "I've ",
+    "A ",
+    "To ",
+    "If ",
+)
+_MAX_LOG_ENTRY_LINES = 25
+_MAX_LOG_ENTRY_CHARS = 2000
+
+
+def _is_log_stanza_continuation(line: str) -> bool:
+    """Whether ``line`` continues a TeX ``! `` error stanza after a blank separator."""
+    if _LOG_LINE_REF.match(line):
+        return True
+    if line.startswith((" ", "\t")) and line.strip():
+        return True
+    return line.startswith(_LOG_CONTINUATION_PREFIXES)
+
+
+def _extract_error_stanzas(log: str) -> list[tuple[str, int, str]]:
+    """Extract ``(header, line_number, full_stanza)`` entries for each ``! `` error in a ``.log``."""
+    if not log:
+        return []
+    lines = log.splitlines()
+    stanzas: list[tuple[str, int, str]] = []
+    i = 0
+    total = len(lines)
+    while i < total:
+        raw = lines[i].rstrip()
+        if not raw.startswith("! "):
+            i += 1
+            continue
+        header = raw.removeprefix("! ").strip().rstrip(".")
+        collected: list[str] = [raw]
+        line_num = 0
+        i += 1
+        while i < total and len(collected) < _MAX_LOG_ENTRY_LINES:
+            curr = lines[i].rstrip()
+            if curr.startswith("! ") or curr.startswith(_LOG_STANZA_END):
+                break
+            if curr.startswith(("LaTeX Warning:", "LaTeX Font Warning:", "Overfull \\")):
+                break
+            if not curr.strip():
+                # Look ahead past blank lines to see if TeX's l.<N> or help text follows.
+                j = i + 1
+                while j < total and not lines[j].strip():
+                    j += 1
+                if j < total and _is_log_stanza_continuation(lines[j].rstrip()):
+                    if collected[-1] != "":
+                        collected.append("")
+                    i = j
+                    continue
+                break
+            if not line_num:
+                m = _LOG_LINE_REF.match(curr)
+                if m:
+                    line_num = int(m.group(1))
+            collected.append(curr)
+            i += 1
+        while collected and not collected[-1].strip():
+            collected.pop()
+        text = "\n".join(collected)
+        if len(text) > _MAX_LOG_ENTRY_CHARS:
+            text = text[:_MAX_LOG_ENTRY_CHARS].rstrip() + "\n…"
+        stanzas.append((header, line_num, text))
+    return stanzas
+
+
+def _collect_warning_stanza(lines: list[str], start: int) -> str:
+    """Collect a ``LaTeX Warning:`` / ``Overfull`` stanza and its wrapped continuation lines."""
+    collected = [lines[start].rstrip()]
+    i = start + 1
+    total = len(lines)
+    while i < total and len(collected) < 8:
+        curr = lines[i].rstrip()
+        if not curr.strip():
+            break
+        if curr.startswith(("! ", "LaTeX ", "Package ", "Overfull \\", "Underfull \\", "(", "[")):
+            break
+        if curr.startswith(_LOG_STANZA_END):
+            break
+        if curr.startswith((" ", "\t")) or len(lines[i - 1].rstrip()) >= 75:
+            collected.append(curr)
+            i += 1
+            continue
+        break
+    return "\n".join(collected)
+
+
+def _match_error_stanza(
+    stanzas: list[tuple[str, int, str]],
+    used: set[int],
+    *,
+    message: str,
+    line: int,
+) -> str:
+    """Match a located or plain error to its verbatim TeX ``.log`` stanza, if present."""
+    if not stanzas:
+        return ""
+    msg_norm = message.strip().rstrip(".").lower()
+    # 1. Exact line + message overlap.
+    if line > 0:
+        for idx, (header, s_line, text) in enumerate(stanzas):
+            if idx in used:
+                continue
+            hdr = header.lower()
+            if s_line == line and (hdr in msg_norm or msg_norm in hdr):
+                used.add(idx)
+                return text
+        # 2. Exact line match alone.
+        for idx, (_header, s_line, text) in enumerate(stanzas):
+            if idx in used:
+                continue
+            if s_line == line:
+                used.add(idx)
+                return text
+    # 3. Message overlap alone (for unlocated errors or shifted line numbers).
+    for idx, (header, _s_line, text) in enumerate(stanzas):
+        if idx in used:
+            continue
+        hdr = header.lower()
+        if hdr and msg_norm and (hdr in msg_norm or msg_norm in hdr):
+            used.add(idx)
+            return text
+    return ""
+
+
+def _with_log_entry(item: Diagnostic, log_entry: str) -> Diagnostic:
+    if not log_entry or item.log_entry:
+        return item
+    return Diagnostic(
+        kind=item.kind,
+        message=item.message,
+        file=item.file,
+        line=item.line,
+        page=item.page,
+        detail=item.detail,
+        log_entry=log_entry,
+    )
 
 
 def _source_file(name: str, sources: Iterable[str]) -> str:
@@ -204,6 +361,9 @@ def parse_diagnostics(
     # Tectonic says when the bundle's hosts were unreachable; a missing package then means
     # network is needed, not that the bundle lacks it (ledger L5c).
     offline = offline or _BUNDLE_UNREACHABLE in output or bool(_FETCH_FAILED.search(output))
+    error_stanzas = _extract_error_stanzas(log)
+    used_stanzas: set[int] = set()
+    log_lines = log.splitlines() if log else []
     found: list[Diagnostic] = []
     seen: set[tuple[object, ...]] = set()
 
@@ -213,7 +373,9 @@ def parse_diagnostics(
             for index, existing in enumerate(found):
                 if existing.kind == item.kind and existing.detail == item.detail:
                     if item.file and not existing.file:
-                        found[index] = item
+                        found[index] = _with_log_entry(item, existing.log_entry)
+                    elif item.log_entry and not existing.log_entry:
+                        found[index] = _with_log_entry(existing, item.log_entry)
                     return
         key = (item.kind, item.file, item.line, item.detail or item.message)
         if key not in seen:
@@ -254,6 +416,11 @@ def parse_diagnostics(
             file = _source_file(located.group("file"), sources)
             number = int(located.group("line"))
             message = message.removeprefix("! ").strip()
+            log_entry = (
+                _match_error_stanza(error_stanzas, used_stanzas, message=message, line=number)
+                if severity == "error"
+                else ""
+            )
             if "-shell-escape" in message or "shell escape" in message.lower():
                 package = next((p for p in SHELL_ESCAPE_PACKAGES if p in message), "")
                 # The package's check fires at \begin{document}; the cause is its \usepackage.
@@ -268,39 +435,68 @@ def parse_diagnostics(
                         file,
                         number,
                         detail=package,
+                        log_entry=log_entry,
                     )
                 )
                 continue
             if missing := _FILE_NOT_FOUND.search(message) or _PICTURE.search(message):
                 add(
-                    _missing(
-                        missing.group("name"),
-                        file=file,
-                        line=number,
-                        offline=offline,
-                        severity=severity,
-                        texts=sources,
+                    _with_log_entry(
+                        _missing(
+                            missing.group("name"),
+                            file=file,
+                            line=number,
+                            offline=offline,
+                            severity=severity,
+                            texts=sources,
+                        ),
+                        log_entry,
                     )
                 )
                 continue
             if overfull := _OVERFULL.search(message):
+                ov_log = ""
+                for idx, log_line in enumerate(log_lines):
+                    if message in log_line:
+                        ov_log = _collect_warning_stanza(log_lines, idx)
+                        break
                 add(
                     Diagnostic(
-                        "overfull_box", message, file, number, detail=overfull.group("amount")
+                        "overfull_box",
+                        message,
+                        file,
+                        number,
+                        detail=overfull.group("amount"),
+                        log_entry=ov_log,
                     )
                 )
                 continue
             if font := _FONT.search(message):
-                add(Diagnostic("font_warning", font.group("message"), file, number))
+                font_log = ""
+                for idx, log_line in enumerate(log_lines):
+                    if font.group("message") in log_line:
+                        font_log = _collect_warning_stanza(log_lines, idx)
+                        break
+                add(
+                    Diagnostic(
+                        "font_warning",
+                        font.group("message"),
+                        file,
+                        number,
+                        log_entry=font_log,
+                    )
+                )
                 continue
             if severity == "error":
-                add(Diagnostic("error", message, file, number))
+                add(Diagnostic("error", message, file, number, log_entry=log_entry))
             continue
         plain = _PLAIN_ERROR.match(line)
         if plain and not plain.group("message").startswith("No such file or directory"):
-            add(Diagnostic("error", plain.group("message").strip()))
+            plain_msg = plain.group("message").strip()
+            plain_log = _match_error_stanza(error_stanzas, used_stanzas, message=plain_msg, line=0)
+            add(Diagnostic("error", plain_msg, log_entry=plain_log))
 
-    for raw in log.splitlines():
+    for idx, raw in enumerate(log_lines):
         if undefined := _UNDEFINED.search(raw):
             key, what = undefined.group("key"), undefined.group("what")
             command = (
@@ -317,13 +513,25 @@ def parse_diagnostics(
                     number,
                     page=int(undefined.group("page")),
                     detail=key,
+                    log_entry=_collect_warning_stanza(log_lines, idx),
                 )
             )
         elif font := _FONT.search(raw):
-            add(Diagnostic("font_warning", font.group("message").strip()))
+            add(
+                Diagnostic(
+                    "font_warning",
+                    font.group("message").strip(),
+                    log_entry=_collect_warning_stanza(log_lines, idx),
+                )
+            )
     for raw in blg.splitlines():
         if style := _BST.search(raw):
-            add(_missing(style.group("name"), file="", line=0, offline=offline, texts=sources))
+            add(
+                _with_log_entry(
+                    _missing(style.group("name"), file="", line=0, offline=offline, texts=sources),
+                    raw.rstrip(),
+                )
+            )
     return found
 
 
