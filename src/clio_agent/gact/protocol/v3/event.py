@@ -305,6 +305,17 @@ def _tool_completed(event: Event, payload: dict[str, Any], session: Any) -> _Pro
             else {}
         ),
         "duration_ms": payload.get("duration_ms"),
+        **(
+            {"run_duration_ms": payload["run_duration_ms"]}
+            if payload.get("run_duration_ms") is not None
+            else {}
+        ),
+        **(
+            {"wait_duration_ms": payload["wait_duration_ms"]}
+            if payload.get("wait_duration_ms") is not None
+            else {}
+        ),
+        **({"approval_waits": payload["approval_waits"]} if payload.get("approval_waits") else {}),
         **({"error": str(payload["error"])} if payload.get("error") else {}),
         **(
             {"parent_call_id": str(payload["parent_call_id"])}

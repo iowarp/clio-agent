@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from clio_agent.gact.a2ui import project_a2ui_parts
+from clio_agent.gact.approval_wait_timing import projected_timing_fields
 from clio_agent.gact.command_presentation import legacy_goal_receipt
 from clio_agent.gact.evidence import _bounded_tool_call_result
 from clio_agent.gact.memory.presentation import memory_used_projection
@@ -535,11 +536,7 @@ def _project_tool(context: _TranscriptProjection, part: Mapping[str, Any], part_
         # The list's reference form bounds or defers the output (tool_reference).
         "output": _bounded_tool_call_result(output) if context.bodies else output,
         **({"presentation": presentation} if presentation is not None else {}),
-        "duration_ms": (
-            part["duration_ms"]
-            if part.get("duration_ms") is not None
-            else current.get("duration_ms")
-        ),
+        **projected_timing_fields(part, current),
         **carried,
         **(
             {"error": str(part.get("text") or _ERROR_FALLBACK.get(state, "Tool failed"))}

@@ -238,6 +238,9 @@ class Part(DocumentPartFields):
     is_error: bool = False
     cached: bool = False
     duration_ms: float = 0.0
+    run_duration_ms: float = 0.0
+    wait_duration_ms: float = 0.0
+    approval_waits: list[dict[str, Any]] = Field(default_factory=list)
     # tool_result (#1190): the MCP result's ``structuredContent`` payload, served
     # at the part TOP LEVEL — the exact path the UI render ladder reads
     # (gact-tui ``extractStructuredContent`` → ``part['structured_content']``).
@@ -362,6 +365,10 @@ class Part(DocumentPartFields):
         # must still omit the default rather than invent a zero-duration call.
         if self.type == "tool_result" and "duration_ms" in self.model_fields_set:
             wire["duration_ms"] = self.duration_ms
+            if "run_duration_ms" in self.model_fields_set:
+                wire["run_duration_ms"] = self.run_duration_ms
+            if "wait_duration_ms" in self.model_fields_set:
+                wire["wait_duration_ms"] = self.wait_duration_ms
         if self.content:
             wire["content"] = [child.to_wire() for child in self.content]
         return wire
