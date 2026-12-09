@@ -109,7 +109,11 @@ def normalize_mcp_annotations(tool: Any) -> dict[str, Any] | None:
     normalization logic is not duplicated.
     """
 
-    raw = getattr(tool, "annotations", None)
+    raw = (
+        tool.get("annotations")
+        if isinstance(tool, Mapping)
+        else getattr(tool, "annotations", None)
+    )
     if raw is None:
         return None
     if isinstance(raw, Mapping):
