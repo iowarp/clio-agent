@@ -490,6 +490,13 @@ class MCPAppRegistry:
                 if record.session_id == session_id
             ]
 
+    def all_records(self) -> list[MCPAppRecord]:
+        """Return every live App record currently open across all sessions."""
+
+        with self._lock:
+            self._expire_locked()
+            return list(self._records.values())
+
     def session_ids(self) -> list[str]:
         """Return every session with an active or cleanup-only App record."""
 
