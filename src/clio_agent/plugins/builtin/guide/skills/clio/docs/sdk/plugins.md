@@ -66,7 +66,7 @@ The manifest accepts only the format's ten fields: `$schema`, `name`, `version`,
 | `workflow_state` | The typed `workflow_state` vocabulary the plugin's agents and subagents return. At most one resolved plugin may declare one. |
 | `defer` | `true` or `false`: the default for every tool and server of the plugin that does not say otherwise. `true` lists them by name only until the agent loads them with `search_tools`. See [Tools loaded when needed](docs/scripts.md#tools-loaded-when-needed). |
 | `servers` | Settings for the plugin's MCP servers, by server name. See [Server settings](#server-settings). |
-| `kernel_bindings` | Python bound into `run_code` scripts under a name. See [Script bindings](#script-bindings). |
+| `kernel_bindings` | Python bound into `run_python` scripts under a name. See [Script bindings](#script-bindings). |
 
 ## plugin.py
 
@@ -118,7 +118,7 @@ shell_bash = native_tool("shell_bash")
 Both forms take three settings, the plugin's defaults for the tool:
 
 - `defer=True` lists the tool by name only until the agent loads it with `search_tools`; `defer=False` keeps it listed.
-- `callers`: `"direct"` (the agent calls it; scripts cannot), `"code"` (only `run_code` scripts call it, and its description stays out of the prompt) or `"both"`.
+- `callers`: `"direct"` (the agent calls it; scripts cannot), `"code"` (only `run_python` scripts call it, and its description stays out of the prompt) or `"both"`.
 - `permission`: `"allow"`, `"ask"` or `"deny"`. The person's rules override it, and it overrides the confirmation policy. `"deny"` hides the tool from the agent.
 
 ```python
@@ -305,7 +305,7 @@ A subagent arrives and leaves with its plugin. It runs as its own conversation, 
 
 ## Script bindings
 
-A plugin can bind plain Python into every `run_code` script under a name, so a script
+A plugin can bind plain Python into every `run_python` script under a name, so a script
 writes `await stream.open("printer")` instead of raw tool calls. CLIO's built-in
 `streaming` plugin declares its `stream` binding this way:
 

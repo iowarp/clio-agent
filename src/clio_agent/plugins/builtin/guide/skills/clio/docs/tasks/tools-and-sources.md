@@ -22,7 +22,7 @@ original tool or service remains responsible for executing and cancelling the wo
 | **Download** | An approved connected-source transfer returns a handle with available byte progress. |
 | **Indexing** | Connecting or refreshing a source starts persisted indexing with enumeration progress. |
 | **Shell** | An explicitly backgrounded command returns a handle and incremental output. Foreground execution remains the default. |
-| **Script** | A `run_code` script started in the background returns a handle at once. Its row shows elapsed time, tool calls, memory and its last progress. An ordinary script runs within the response. |
+| **Script** | A `run_python` script started in the background returns a handle at once. Its row shows elapsed time, tool calls, memory and its last progress. An ordinary script runs within the response. |
 | **Subagent** | Asynchronous spawning returns the child's assignment handle. |
 | **Session** | Human-started work has an assignment handle before inference. The session remains its stable address across assignments. |
 | **Question** | Asking posts a question and returns a handle immediately. Waiting for its answer is a separate action. |

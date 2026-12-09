@@ -193,8 +193,8 @@ def attach(program: Any, resolution: Any) -> None:
     for row in getattr(resolution, "kernel_bindings", None) or ():
         name = str(row.get("name") or "")
         missing = [t for t in row.get("requires") or () if t not in callable_names]
-        if "run_code" not in tools:
-            missing.append("run_code")
+        if "run_python" not in tools and "run_code" not in tools:
+            missing.append("run_python")
         if missing:
             trace.event("CODE", "kernel_binding_unbound name=%s missing=%s", name, missing)
             continue

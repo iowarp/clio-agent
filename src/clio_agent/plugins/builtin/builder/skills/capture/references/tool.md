@@ -1,6 +1,6 @@
 # Tool
 
-The same computation the agent wrote in `run_code` more than once. A tool makes it one
+The same computation the agent wrote in `run_python` more than once. A tool makes it one
 call with typed inputs, the same every time. Write a Python `@tool`; never an MCP
 server for something a function does.
 
@@ -20,7 +20,7 @@ server for something a function does.
 - Keep it to the computation. Reading files, the network or running commands is
   allowed but shown to the person when they trust the plugin.
 
-When scripts call it (inside `run_code`), a **script binding** may fit better: plain
+When scripts call it (inside `run_python`), a **script binding** may fit better: plain
 Python bound into every script under a name (`kernel_bindings` in `plugin.json`, see
 the Plugin reference). Use a binding when the computation is a step inside larger
 scripts; a tool when the agent calls it on its own.

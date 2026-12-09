@@ -1,6 +1,32 @@
 """Shared builtin tool metadata without importing or constructing MCP servers."""
 
+from __future__ import annotations
+
+import os
+import shutil
 from typing import Any
+
+from clio_agent import conf
+
+
+def shell_tool_title() -> str:
+    """Return the human title for the shell tool matching what it actually runs on this OS."""
+
+    if os.name == "nt":
+        backend = conf.resolve(
+            "tools.shell.windows_backend",
+            env="CLIO_WINDOWS_SHELL_BACKEND",
+            default="powershell",
+            cast=conf.as_str,
+        ).strip().lower()
+        if backend not in {"powershell", "bash", "cmd"}:
+            backend = "powershell"
+        if backend == "bash" and (shutil.which("bash.exe") or shutil.which("bash")):
+            return "Run Bash"
+        if backend != "cmd" and (shutil.which("pwsh.exe") or shutil.which("powershell.exe")):
+            return "Run PowerShell"
+        return "Run Command Prompt"
+    return "Run Bash" if shutil.which("bash") else "Run Shell"
 
 _READ_FILE_ANNOTATIONS: dict[str, Any] = {"readOnlyHint": True, "openWorldHint": False}
 #: fs_write_file / fs_edit_file change the file on disk: a bounded, closed-world
@@ -74,7 +100,7 @@ BUILTIN_TOOL_TITLES: dict[str, str] = {
     "fs_write_file": "Write file",
     "fs_edit_file": "Edit file",
     "fs_git_commit": "Commit changes",
-    "shell_bash": "Run command",
+    "shell_bash": shell_tool_title(),
     "web_search": "Search the web",
     "web_fetch": "Fetch a web page",
     "literature_search": "Search the literature",

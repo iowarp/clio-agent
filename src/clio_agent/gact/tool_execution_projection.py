@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 #: script call's invocation id (so they nest under it), which makes them claim that
 #: invocation too; none of them is the script call's execution, so these calls are never
 #: joined to a task. A background script's own task is reached through its receipt.
-_SCRIPT_TOOLS = frozenset({"run_code"})
+_SCRIPT_TOOLS = frozenset({"run_python", "run_code"})
 
 _STATES = {
     "accepted": "pending",

@@ -430,9 +430,13 @@ for _name, _action in (("fs_write_file", "Write"), ("fs_edit_file", "Edit")):
             _diff, _capture_write, start=_file_start, action=_action, subject="file-link"
         ),
     )
+from clio_agent.tools.builtin_annotations import shell_tool_title
+
 register_presentation_adapter(
     "shell_bash",
-    PresentationAdapter(_terminal, start=lambda args: _terminal(args, {}, None), action="Run"),
+    PresentationAdapter(
+        _terminal, start=lambda args: _terminal(args, {}, None), action=shell_tool_title()
+    ),
 )
 
 # The file-inspection presenters (read, search, glob, list) live in their own module;

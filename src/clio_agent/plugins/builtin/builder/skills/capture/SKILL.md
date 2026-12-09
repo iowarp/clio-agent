@@ -19,10 +19,10 @@ is this same procedure with a different starting point.
 Call `session_record` (no arguments for this conversation; the ids of sessions the
 person named with `@`). It writes each session's full record, children and flows
 included, to a file and returns the paths with a summary. Read the files in
-`run_code`, never into the conversation: load the JSON and pull out
+`run_python`, never into the conversation: load the JSON and pull out
 
 - which tools ran and in what order (`tool_records`), and what each produced;
-- `run_code` written more than once for the same computation;
+- `run_python` written more than once for the same computation;
 - the corrections and refusals the person gave, and the questions you asked them;
 - the subagents and flows that ran (`children`), the connections and sources used;
 - what was produced (files, figures, answers).
@@ -58,7 +58,7 @@ that kind of part, and below it the kinds you chose not to use and why. Use a
 | A procedure the person walked the agent through | Skill | `references/skill.md` |
 | Something the agent could not infer and needed every time (a data layout, a naming rule) | Prompt fragment within ~150 tokens; a skill reference when longer | `references/fragment.md` |
 | A correction that must never be violated ("never write to raw/") | Hook that denies with a reason | `references/hook.md` |
-| The same computation rewritten in `run_code` | Tool (`@tool`), or a script binding when scripts call it | `references/tool.md` |
+| The same computation rewritten in `run_python` | Tool (`@tool`), or a script binding when scripts call it | `references/tool.md` |
 | A fixed sequence with fan-out, checks or loops | Flow, or a workflow when the steps can be listed as data | `references/flow.md` |
 | Work handed to a specialist with its own instructions | Subagent | `references/subagent.md` |
 | An external service reached through a saved connection | Named connection | `references/connection.md` |
