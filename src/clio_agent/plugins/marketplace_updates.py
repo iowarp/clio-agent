@@ -1,0 +1,796 @@
+"""Detached marketplace updates: floor checks, branch tracking, compatibility, and lookback."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import ssl
+import urllib.error
+import urllib.request
+from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from clio_agent.plugins.marketplace import CLAUDE_INDEX, NATIVE_INDEX
+from clio_agent.plugins.sources import (
+    _GITHUB_HTTPS,
+    _PROTOCOLS,
+    GitMissingError,
+    SourceError,
+    _check_revision,
+    _git,
+    cache_key,
+    fetch_cache_names,
+    is_local,
+    normalize_git_url,
+)
+
+if TYPE_CHECKING:
+    from clio_agent.plugins.store import PluginStore
+
+logger = logging.getLogger(__name__)
+
+#: Maximum number of first-parent commits to inspect when the branch tip requires a newer CLIO.
+MAX_COMPAT_LOOKBACK = 20
+
+_VERSION_RE = re.compile(
+    r"^\s*v?(\d+(?:\.\d+){0,3})(?:[-.]?(a|alpha|b|beta|rc|dev)\.?(\d*))?(?:\+.*)?\s*$",
+    re.IGNORECASE,
+)
+_PRE_RANK = {"dev": -1, "a": 0, "alpha": 0, "b": 1, "beta": 1, "rc": 2}
+_HEX_SHA = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+
+
+@dataclass(frozen=True)
+class UpdateCandidate:
+    """Result of checking a branch's remote tip and compatibility lookback."""
+
+    status: str  # "update_available" | "incompatible" | "up_to_date"
+    candidate_commit: str = ""
+    remote_commit: str = ""
+    min_clio_version: str = ""
+    required_clio_version: str = ""
+    reason: str = ""
+    lookback_checked: int = 0
+
+
+def current_clio_version() -> str:
+    """The running CLIO version string (e.g. ``0.9.7.3``)."""
+
+    from clio_agent import __version__  # noqa: PLC0415
+
+    return str(__version__ or "0.0.0")
+
+
+def parse_clio_version(value: str) -> tuple[tuple[int, int, int, int], int, int]:
+    """Parse a 1- to 4-part dotted CLIO version (with optional prerelease) into a comparable tuple."""
+    text = str(value or "").strip()
+    match = _VERSION_RE.match(text)
+    if match is None:
+        raise ValueError(f"invalid CLIO version: {value!r}")
+    nums = [int(part) for part in match.group(1).split(".")]
+    while len(nums) < 4:
+        nums.append(0)
+    pre_kind = (match.group(2) or "").lower()
+    pre_rank = _PRE_RANK[pre_kind] if pre_kind else 3
+    pre_num = int(match.group(3) or 0) if pre_kind else 0
+    return (nums[0], nums[1], nums[2], nums[3]), pre_rank, pre_num
+
+
+def clio_version_compatible(min_version: str, running_version: str | None = None) -> bool:
+    """Return whether ``running_version`` satisfies ``min_version``."""
+
+    required = str(min_version or "").strip()
+    if not required:
+        return True
+    running = running_version if running_version is not None else current_clio_version()
+    try:
+        return parse_clio_version(running) >= parse_clio_version(required)
+    except ValueError as exc:
+        logger.warning(
+            "marketplace min_clio_version unreadable reason=min_clio_version_invalid "
+            "min_clio_version=%r running=%r error=%s",
+            required,
+            running,
+            exc,
+        )
+        return True
+
+
+def extract_min_clio_version(data: Mapping[str, Any]) -> str:
+    """Extract ``min_clio_version`` from a parsed marketplace manifest."""
+
+    raw = data.get("min_clio_version")
+    if not raw and isinstance(data.get("metadata"), Mapping):
+        raw = data["metadata"].get("min_clio_version")
+    return str(raw or "").strip()
+
+
+def read_manifest_min_clio_version(root: Path) -> str:
+    """Read ``min_clio_version`` from an on-disk marketplace snapshot or checkout."""
+
+    for rel in (NATIVE_INDEX, CLAUDE_INDEX):
+        path = root / rel
+        if path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                return ""
+            if isinstance(data, Mapping):
+                return extract_min_clio_version(data)
+    return ""
+
+
+def _git_is_ancestor(repo: Path, ancestor: str, descendant: str) -> bool | None:
+    """Return True/False if git knows ancestry in ``repo``, else None."""
+
+    if not (repo / ".git").exists():
+        return None
+    from clio_agent.runtime.git_executable import GitUnavailableError, run_git  # noqa: PLC0415
+
+    try:
+        proc = run_git(
+            ["merge-base", "--is-ancestor", ancestor, descendant],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (GitUnavailableError, OSError):
+        return None
+    if proc.returncode == 0:
+        return True
+    if proc.returncode == 1:
+        return False
+    return None
+
+
+def should_install_default_floor(
+    installed: Mapping[str, Any] | None,
+    *,
+    source: str,
+    pin_commit: str,
+    default_branch: str,
+    cache: Path,
+) -> tuple[bool, str]:
+    """Return ``(should_install, reason)`` for the shipped default pin; never downgrades."""
+    if not installed:
+        return True, "not_installed"
+    norm_source = normalize_git_url(source)
+    if (
+        str(installed.get("source") or "") != source
+        and str(installed.get("url") or "") != norm_source
+    ):
+        return True, "source_changed"
+    installed_commit = str(installed.get("commit") or "")
+    if installed_commit == pin_commit:
+        return False, "at_floor"
+    if not installed_commit:
+        return True, "missing_commit"
+
+    seen = {str(c) for c in (installed.get("seen_commits") or []) if c}
+    floor = str(installed.get("floor_commit") or "")
+    if pin_commit in seen or floor == pin_commit:
+        return False, "past_floor_recorded"
+    if floor and installed_commit == floor:
+        return True, "older_than_new_floor"
+
+    candidate_repos = [cache / name for name in fetch_cache_names(dict(installed))]
+    candidate_repos.append(
+        cache / f".check-{cache_key(norm_source, str(installed.get('ref') or default_branch))}"
+    )
+    for repo in candidate_repos:
+        if not repo.is_dir():
+            continue
+        if _git_is_ancestor(repo, pin_commit, installed_commit) is True:
+            return False, "ahead_of_new_floor"
+        if _git_is_ancestor(repo, installed_commit, pin_commit) is True:
+            return True, "older_than_new_floor"
+
+    return False, "ancestry_unknown_keep_installed"
+
+
+def _https_get_json(url: str, *, timeout: int = 15) -> dict[str, Any]:
+    import truststore  # noqa: PLC0415
+
+    context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    request = urllib.request.Request(
+        url,
+        headers={"User-Agent": "clio-agent", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(request, timeout=timeout, context=context) as response:  # noqa: S310
+        data = json.loads(response.read().decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("unexpected JSON response")
+    return data
+
+
+def _github_owner_repo(url: str) -> tuple[str, str] | None:
+    match = _GITHUB_HTTPS.fullmatch(url)
+    if match is None:
+        return None
+    return match.group(1), match.group(2)
+
+
+def ls_remote_head(url: str, ref: str = "", *, timeout: int = 15) -> tuple[str, str, str]:
+    """Resolve the remote head commit of ``ref`` (or ``HEAD``) without cloning.
+
+    Returns ``(commit_sha, error_code, error_message)``.
+    """
+
+    norm = normalize_git_url(url)
+    target_ref = f"refs/heads/{ref}" if ref else "HEAD"
+    try:
+        output = _git([*_PROTOCOLS, "ls-remote", "--", norm, target_ref], timeout=timeout)
+    except GitMissingError:
+        gh = _github_owner_repo(norm)
+        if gh is None:
+            return "", "git_unavailable", "git is not installed on this host"
+        owner, repo = gh
+        api_ref = ref or "HEAD"
+        try:
+            data = _https_get_json(
+                f"https://api.github.com/repos/{owner}/{repo}/commits/{api_ref}",
+                timeout=timeout,
+            )
+            sha = str(data.get("sha") or "").strip()
+            if _HEX_SHA.fullmatch(sha):
+                return sha, "", ""
+            return "", "ref_not_found", f"Branch {ref or 'HEAD'!r} did not resolve to a commit"
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            return "", "remote_unreachable", str(exc)
+    except SourceError as exc:
+        return "", "remote_unreachable", str(exc)
+
+    for line in output.splitlines():
+        parts = line.split()
+        if parts and _HEX_SHA.fullmatch(parts[0]):
+            return parts[0], "", ""
+    if ref:
+        try:
+            output = _git([*_PROTOCOLS, "ls-remote", "--", norm, ref], timeout=timeout)
+        except SourceError as exc:
+            return "", "remote_unreachable", str(exc)
+        for line in output.splitlines():
+            parts = line.split()
+            if parts and _HEX_SHA.fullmatch(parts[0]):
+                return parts[0], "", ""
+    return "", "ref_not_found", f"Ref {ref or 'HEAD'!r} not found on remote"
+
+
+def _fetch_github_manifest_min_version(url: str, commit: str) -> str | None:
+    """Fast-path read of ``min_clio_version`` from raw.githubusercontent.com; None on fallback."""
+    gh = _github_owner_repo(url)
+    if gh is None:
+        return None
+    owner, repo = gh
+    for rel in (NATIVE_INDEX.as_posix(), CLAUDE_INDEX.as_posix()):
+        raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{commit}/{rel}"
+        try:
+            return extract_min_clio_version(_https_get_json(raw_url, timeout=10))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                continue
+            return None
+        except (urllib.error.URLError, OSError, ValueError):
+            return None
+    return ""
+
+
+def _ensure_check_repo(cache: Path, url: str, ref: str, *, depth: int) -> Path:
+    """Maintain a lightweight shallow git repo in ``cache`` for manifest/lookback reads."""
+    repo = cache / f".check-{cache_key(url, ref or 'HEAD')}"
+    repo.mkdir(parents=True, exist_ok=True)
+    if not (repo / ".git").exists():
+        _git(["init", "-q"], cwd=repo, timeout=30)
+        _git(["remote", "add", "--", "origin", url], cwd=repo, timeout=15)
+    else:
+        _git(["remote", "set-url", "--", "origin", url], cwd=repo, timeout=15)
+    _git(
+        [*_PROTOCOLS, "fetch", "-q", "--depth", str(depth), "--", "origin", ref or "HEAD"],
+        cwd=repo,
+        timeout=60,
+    )
+    return repo
+
+
+def _git_show_min_clio_version(repo: Path, commit: str) -> str:
+    """Read ``min_clio_version`` at ``commit`` from ``repo`` without checking out files."""
+    for rel in (NATIVE_INDEX.as_posix(), CLAUDE_INDEX.as_posix()):
+        try:
+            data = json.loads(_git(["show", f"{commit}:{rel}"], cwd=repo, timeout=15))
+        except (SourceError, ValueError):
+            continue
+        if isinstance(data, Mapping):
+            return extract_min_clio_version(data)
+    return ""
+
+
+def resolve_compatible_commit(
+    *,
+    url: str,
+    ref: str,
+    installed_commit: str,
+    remote_commit: str,
+    cache: Path,
+    running_version: str | None = None,
+    max_lookback: int = MAX_COMPAT_LOOKBACK,
+) -> UpdateCandidate:
+    """Determine whether ``remote_commit`` (or a recent ancestor) is compatible with CLIO.
+
+    Walks back at most ``max_lookback`` first-parent commits when the branch tip
+    declares a ``min_clio_version`` newer than ``running_version``.
+    """
+
+    running = running_version if running_version is not None else current_clio_version()
+    if remote_commit == installed_commit:
+        return UpdateCandidate(
+            status="up_to_date",
+            candidate_commit=installed_commit,
+            remote_commit=remote_commit,
+        )
+
+    tip_min = _fetch_github_manifest_min_version(url, remote_commit)
+    repo: Path | None = None
+    if tip_min is None:
+        try:
+            repo = _ensure_check_repo(cache, url, ref, depth=1)
+            tip_min = _git_show_min_clio_version(repo, "FETCH_HEAD")
+        except (SourceError, GitMissingError):
+            tip_min = ""
+
+    if clio_version_compatible(tip_min, running):
+        return UpdateCandidate(
+            status="update_available",
+            candidate_commit=remote_commit,
+            remote_commit=remote_commit,
+            min_clio_version=tip_min,
+            lookback_checked=1,
+        )
+
+    # Tip requires a newer CLIO: look back up to max_lookback first-parent commits.
+    checked = 1
+    try:
+        repo = _ensure_check_repo(cache, url, ref, depth=max_lookback)
+        rev_out = _git(
+            ["rev-list", "--first-parent", "-n", str(max_lookback), "FETCH_HEAD"],
+            cwd=repo,
+            timeout=15,
+        )
+        commits = [line.strip() for line in rev_out.splitlines() if line.strip()]
+    except (SourceError, GitMissingError) as exc:
+        logger.info(
+            "marketplace compatibility lookback unavailable url=%s ref=%s error=%s",
+            url,
+            ref,
+            exc,
+        )
+        commits = []
+
+    for sha in commits[1:]:
+        if sha == installed_commit:
+            break
+        checked += 1
+        min_ver = _git_show_min_clio_version(repo, sha) if repo is not None else ""
+        if clio_version_compatible(min_ver, running):
+            return UpdateCandidate(
+                status="update_available",
+                candidate_commit=sha,
+                remote_commit=remote_commit,
+                min_clio_version=min_ver,
+                required_clio_version=tip_min,
+                reason="tip_requires_newer_clio",
+                lookback_checked=checked,
+            )
+
+    return UpdateCandidate(
+        status="incompatible",
+        candidate_commit="",
+        remote_commit=remote_commit,
+        min_clio_version="",
+        required_clio_version=tip_min,
+        reason="clio_version_too_old",
+        lookback_checked=checked,
+    )
+
+
+def check_marketplace_update(
+    name: str,
+    entry: Mapping[str, Any],
+    *,
+    cache: Path,
+    running_version: str | None = None,
+) -> dict[str, Any]:
+    """Check one installed marketplace for remote updates without modifying state."""
+
+    source = str(entry.get("url") or entry.get("source") or "")
+    ref = str(entry.get("ref") or "")
+    installed_commit = str(entry.get("commit") or "")
+    pinned = bool(entry.get("pinned"))
+    installed_min = str(entry.get("min_clio_version") or "")
+
+    base: dict[str, Any] = {
+        "name": name,
+        "ref": ref,
+        "pinned": pinned,
+        "installed_commit": installed_commit,
+        "remote_commit": "",
+        "candidate_commit": "",
+        "min_clio_version": installed_min,
+        "required_clio_version": "",
+        "update_available": False,
+        "reason": "",
+        "error": "",
+        "message": "",
+    }
+
+    if name == "private-local" or not source or is_local(source):
+        return {**base, "status": "local"}
+    if pinned:
+        return {**base, "status": "pinned", "remote_commit": installed_commit}
+
+    remote_commit, err_code, err_msg = ls_remote_head(source, ref)
+    if err_code:
+        return {
+            **base,
+            "status": "error",
+            "reason": err_code,
+            "error": err_msg,
+            "message": err_msg,
+        }
+    if remote_commit == installed_commit:
+        return {**base, "status": "up_to_date", "remote_commit": remote_commit}
+
+    candidate = resolve_compatible_commit(
+        url=normalize_git_url(source),
+        ref=ref,
+        installed_commit=installed_commit,
+        remote_commit=remote_commit,
+        cache=cache,
+        running_version=running_version,
+    )
+    msg = ""
+    if candidate.status == "incompatible" and candidate.required_clio_version:
+        msg = f"Requires CLIO {candidate.required_clio_version}"
+    return {
+        **base,
+        "status": candidate.status,
+        "update_available": candidate.status == "update_available",
+        "remote_commit": candidate.remote_commit,
+        "candidate_commit": candidate.candidate_commit,
+        "min_clio_version": candidate.min_clio_version
+        or candidate.required_clio_version
+        or installed_min,
+        "required_clio_version": candidate.required_clio_version,
+        "reason": candidate.reason,
+        "message": msg,
+    }
+
+
+def check_all_updates(
+    store: "PluginStore",
+    *,
+    name: str = "",
+    running_version: str | None = None,
+) -> dict[str, Any]:
+    """Check all (or one) installed marketplaces in parallel."""
+
+    running = running_version if running_version is not None else current_clio_version()
+    markets = store.marketplaces()
+    if name:
+        if name not in markets:
+            from clio_agent.plugins.store import StoreError  # noqa: PLC0415
+
+            raise StoreError("marketplace_not_installed", f"marketplace {name!r} is not installed")
+        targets = [(name, markets[name])]
+    else:
+        targets = sorted(markets.items())
+
+    cache = store.root / "sources"
+    results: list[dict[str, Any]] = []
+    if targets:
+        workers = min(6, len(targets))
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="clio-mkt-check") as pool:
+            futures = [
+                pool.submit(
+                    check_marketplace_update,
+                    mkt_name,
+                    entry,
+                    cache=cache,
+                    running_version=running,
+                )
+                for mkt_name, entry in targets
+            ]
+            results = [future.result() for future in futures]
+
+    updates_available = sum(1 for row in results if row.get("status") == "update_available")
+    return {
+        "clio_version": running,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "updates_available": updates_available,
+        "marketplaces": results,
+    }
+
+
+def marketplace_row_dict(name: str, entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Serialize one marketplace entry for ``GET/PATCH /v1/plugins/marketplaces``."""
+
+    return {
+        "name": name,
+        "source": entry.get("source", ""),
+        "ref": entry.get("ref", ""),
+        "commit": entry.get("commit", ""),
+        "pinned": bool(entry.get("pinned")),
+        "min_clio_version": entry.get("min_clio_version", ""),
+        "format": entry.get("format", ""),
+        "trusted": bool(entry.get("trusted")),
+        "trust_reason": entry.get("trust_reason", ""),
+        "default": bool(entry.get("default")),
+        "parent": entry.get("parent", ""),
+        "installed_at": entry.get("installed_at", ""),
+        "diagnostics": entry.get("diagnostics") or [],
+    }
+
+
+def build_marketplace_entry(
+    fetched: Any,
+    probe: Any,
+    previous: Mapping[str, Any],
+    *,
+    market: str,
+    source: str,
+    ref: str,
+    commit: str,
+    tracking: tuple[bool | None, str],
+    snapshot: Path,
+    source_stamp: str,
+    default: bool,
+    parent: str,
+    cache_name: str,
+) -> dict[str, Any]:
+    """Build the persisted marketplace metadata row for ``PluginStore``."""
+
+    pinned, floor_commit = tracking
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    seen = list(
+        dict.fromkeys(
+            [
+                *(previous.get("seen_commits") or []),
+                *[c for c in (previous.get("commit"), fetched.commit, floor_commit) if c],
+            ]
+        )
+    )
+    return {
+        "id": market,
+        "source": fetched.url if fetched.local else source,
+        "url": fetched.url,
+        "ref": ref,
+        "commit": fetched.commit,
+        "commit_reason": fetched.commit_reason,
+        "pinned": bool(commit) if pinned is None else pinned,
+        "floor_commit": floor_commit or previous.get("floor_commit", ""),
+        "seen_commits": seen,
+        "min_clio_version": probe.min_clio_version,
+        "snapshot": str(snapshot),
+        "source_stamp": source_stamp,
+        "format": probe.format,
+        "description": probe.description,
+        "default": default or bool(previous.get("default")),
+        "parent": parent or previous.get("parent", ""),
+        "trusted": default or bool(previous.get("trusted")),
+        "trust_reason": "default_marketplace" if default else previous.get("trust_reason", ""),
+        "trusted_digests": dict(previous.get("trusted_digests") or {}),
+        "installed_at": previous.get("installed_at") or now,
+        "updated_at": now,
+        "diagnostics": [],
+        "federated": [],
+        "fetch_cache": [cache_name] if cache_name else [],
+    }
+
+
+def record_floor_seen(
+    store: "PluginStore",
+    market: str,
+    floor_commit: str,
+    *,
+    default_branch: str = "",
+) -> None:
+    """Record ``floor_commit`` in ``seen_commits`` and backfill default branch tracking."""
+
+    with store.lock:
+        state = store.read_state()
+        entry = state["marketplaces"].get(market)
+        if entry is None:
+            return
+        changed = False
+        seen = list(entry.get("seen_commits") or [])
+        if floor_commit and floor_commit not in seen:
+            seen.append(floor_commit)
+            entry["seen_commits"] = seen
+            changed = True
+        if floor_commit and entry.get("floor_commit") != floor_commit:
+            entry["floor_commit"] = floor_commit
+            changed = True
+        # Migrate legacy default installs that were marked pinned=True with no ref.
+        if default_branch and entry.get("default") and not entry.get("ref") and entry.get("pinned"):
+            entry["ref"] = default_branch
+            entry["pinned"] = False
+            changed = True
+        if changed:
+            store._write_state(state)
+
+
+def configure_marketplace(
+    store: "PluginStore",
+    market: str,
+    *,
+    ref: str | None = None,
+    pinned: bool | None = None,
+) -> dict[str, Any]:
+    """Update a marketplace's followed branch (``ref``) and/or ``pinned`` flag."""
+
+    from clio_agent.plugins.store import StoreError  # noqa: PLC0415
+
+    with store.lock:
+        state = store.read_state()
+        entry = state["marketplaces"].get(market)
+        if entry is None:
+            raise StoreError(
+                "marketplace_not_installed", f"marketplace {market!r} is not installed"
+            )
+        source = str(entry.get("url") or entry.get("source") or "")
+        if ref is not None:
+            clean_ref = ref.strip()
+            if clean_ref:
+                try:
+                    _check_revision(source or market, clean_ref, "")
+                except SourceError as exc:
+                    raise StoreError("invalid_ref", str(exc)) from exc
+            entry["ref"] = clean_ref
+            if pinned is None:
+                entry["pinned"] = False
+        if pinned is not None:
+            entry["pinned"] = bool(pinned)
+        store._write_state(state)
+        return marketplace_row_dict(market, entry)
+
+
+def update_marketplace_checked(
+    store: "PluginStore",
+    market: str,
+    *,
+    running_version: str | None = None,
+) -> dict[str, Any]:
+    """Update ``market`` while respecting ``pinned``, branch tracking, and ``min_clio_version``."""
+
+    from clio_agent.plugins.store import StoreError  # noqa: PLC0415
+
+    entry = store.marketplaces().get(market)
+    if entry is None:
+        raise StoreError("marketplace_not_installed", f"marketplace {market!r} is not installed")
+
+    source = str(entry.get("url") or entry.get("source") or "")
+    ref = str(entry.get("ref") or "")
+    installed_commit = str(entry.get("commit") or "")
+    pinned = bool(entry.get("pinned"))
+
+    if pinned or is_local(source):
+        commit = installed_commit if pinned else ""
+        summary = store.install(
+            source,
+            ref=ref,
+            commit=commit,
+            name=market,
+            parent=str(entry.get("parent") or ""),
+            pinned=pinned,
+        )
+        summary["updated"] = True
+        summary["commit"] = str(store.marketplaces().get(market, {}).get("commit") or "")
+        return summary
+
+    running = running_version if running_version is not None else current_clio_version()
+    remote_commit, err_code, err_msg = ls_remote_head(source, ref)
+    if err_code:
+        raise StoreError("source_unavailable", err_msg)
+
+    if remote_commit == installed_commit:
+        return _unchanged_summary(
+            store,
+            market,
+            entry,
+            commit=installed_commit,
+            remote_commit=remote_commit,
+            updated=False,
+            up_to_date=True,
+        )
+
+    candidate = resolve_compatible_commit(
+        url=normalize_git_url(source),
+        ref=ref,
+        installed_commit=installed_commit,
+        remote_commit=remote_commit,
+        cache=store.root / "sources",
+        running_version=running,
+    )
+
+    if candidate.status == "incompatible":
+        return _unchanged_summary(
+            store,
+            market,
+            entry,
+            commit=installed_commit,
+            remote_commit=remote_commit,
+            updated=False,
+            up_to_date=False,
+            held_reason="clio_version_too_old",
+            required_clio_version=candidate.required_clio_version,
+            clio_version=running,
+            message=(
+                f"Update to {remote_commit[:12]} requires CLIO "
+                f"{candidate.required_clio_version} (running {running}); "
+                f"keeping {installed_commit[:12]}."
+            ),
+        )
+
+    summary = store.install(
+        source,
+        ref=ref,
+        commit=candidate.candidate_commit,
+        name=market,
+        parent=str(entry.get("parent") or ""),
+        pinned=False,
+    )
+    summary["updated"] = True
+    summary["commit"] = candidate.candidate_commit
+    summary["remote_commit"] = remote_commit
+    if candidate.required_clio_version:
+        summary["held_reason"] = candidate.reason
+        summary["required_clio_version"] = candidate.required_clio_version
+        summary["clio_version"] = running
+    return summary
+
+
+def _unchanged_summary(
+    store: "PluginStore",
+    market: str,
+    entry: Mapping[str, Any],
+    *,
+    commit: str,
+    remote_commit: str,
+    updated: bool,
+    up_to_date: bool,
+    held_reason: str = "",
+    required_clio_version: str = "",
+    clio_version: str = "",
+    message: str = "",
+) -> dict[str, Any]:
+    state = store.read_state()
+    prefix = f"{market}/"
+    result: dict[str, Any] = {
+        "marketplace": market,
+        "format": str(entry.get("format") or ""),
+        "trusted": bool(entry.get("trusted")),
+        "plugins": [k.split("/", 1)[1] for k in state["plugins"] if k.startswith(prefix)],
+        "pending_trust": [k.split("/", 1)[1] for k in state["pending"] if k.startswith(prefix)],
+        "agents": [k.split("/", 1)[1] for k in state["agents"] if k.startswith(prefix)],
+        "diagnostics": list(entry.get("diagnostics") or []),
+        "updated": updated,
+        "up_to_date": up_to_date,
+        "commit": commit,
+        "remote_commit": remote_commit,
+    }
+    if held_reason:
+        result.update(
+            {
+                "held_reason": held_reason,
+                "required_clio_version": required_clio_version,
+                "clio_version": clio_version,
+                "message": message,
+            }
+        )
+    return result
