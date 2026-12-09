@@ -26,6 +26,7 @@ from clio_agent.runtime.document_install_receipt import (
 from clio_agent.runtime.document_runtime import (
     DocumentRuntimeError,
     _document_uv,
+    document_runtime_cache_root,
     prepare_document_runtime,
     prepare_office_runtime,
 )
@@ -210,7 +211,7 @@ def install_document_runtime(
         scratch = scratch_root(workspace, create=False)
         for name in ("output", "javascript"):
             policy.validate_write(str(scratch / name / "manifest.json"), create_parent=True)
-        cache = (cache_root or paths.user_cache_dir() / "document-runtime") / result["runtime_id"]
+        cache = document_runtime_cache_root(cache_root) / result["runtime_id"]
         publish_environment(workspace, result, cache)
         if progress is not None and reused:
             progress(
