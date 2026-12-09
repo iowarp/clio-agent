@@ -22,9 +22,11 @@ diagnosis:
 
 A denial with no path at all gives a hedged ``possible`` diagnosis. An exit code of 740
 or "requires elevation" gives ``elevation_required``, which no folder grant can fix. On
-Windows, ``ERROR_CANT_ACCESS_FILE`` (1920) as a program starts gives ``launch_blocked``: a
-packaged app the fence cannot start at all. On
-the honest floor (mechanism ``none``) nothing is diagnosed: no fence can have caused it.
+Windows, ``ERROR_CANT_ACCESS_FILE`` (1920) for a packaged app, or an older MSYS2/Cygwin
+runtime failing ``NtCreateDirectoryObject`` in ``\\BaseNamedObjects`` with ``0xC0000022``
+under AppContainer (MXC), gives ``launch_blocked``: a program the fence cannot start at
+all. On the honest floor (mechanism ``none``) nothing is diagnosed: no fence can have
+caused it.
 
 The diagnosis only adds a field; it never changes the exit code, stdout or stderr, never
 reruns anything and never raises a permission prompt by itself.
@@ -54,8 +56,10 @@ KIND_ELEVATION_REQUIRED = "elevation_required"
 KIND_PRIVILEGE_DENIED = "privilege_denied"
 KIND_OFFICE_IN_SHELL = "office_in_shell"
 #: The fence refused to start the program itself, before it ran: on Windows a packaged
-#: (MSIX or Store) app, such as winget, starts only outside the sandbox, so no folder
-#: grant helps; the command may run outside the sandbox with the person's allow.
+#: (MSIX or Store) app such as winget, or an MSYS2/Cygwin runtime (such as Git Bash before
+#: AppContainer support) that hits ``\BaseNamedObjects`` with ``0xC0000022``, cannot start
+#: inside the sandbox and no folder grant helps; the command may run outside the sandbox
+#: with the person's allow.
 KIND_LAUNCH_BLOCKED = "launch_blocked"
 CONFIRMED = "confirmed"
 POSSIBLE = "possible"
@@ -101,6 +105,14 @@ _ELEVATION_TEXT = re.compile(
 #: forms match in any UI language.
 _LAUNCH_BLOCKED_TEXT = re.compile(
     r"\[WinError 1920\]|0x80070780|\bThe file cannot be accessed by the system",
+    re.IGNORECASE,
+)
+#: MSYS2/Cygwin runtimes (Git Bash, MSYS2, Cygwin) without AppContainer support
+#: (git-for-windows/msys2-runtime#148) call ``NtCreateDirectoryObject`` on the
+#: session-global ``\BaseNamedObjects`` directory, which Windows AppContainer (MXC)
+#: denies with ``STATUS_ACCESS_DENIED`` (``0xC0000022``) during DLL initialization.
+_MSYS_APPCONTAINER_TEXT = re.compile(
+    r"NtCreateDirectoryObject\(\\(?:BaseNamedObjects|Sessions\\[^\r\n)]+)\\[^)\r\n]+\):\s*0xC0000022\b",
     re.IGNORECASE,
 )
 #: Quoted text in a denial line (straight and typographic quotes, as GNU tools print).
@@ -243,15 +255,27 @@ def diagnose_boundary(
             message=_office_message(),
             signature="SIGABRT",
         )
-    if platform.startswith("win") and _LAUNCH_BLOCKED_TEXT.search(text):
-        return BoundaryDiagnosis(
-            kind=KIND_LAUNCH_BLOCKED,
-            confidence=CONFIRMED,
-            mechanism=mechanism,
-            message=_launch_blocked_message(seam),
-            signature="ERROR_CANT_ACCESS_FILE",
-        )
-    signature, lines = _denial_lines(unwrapped(text) if platform.startswith("win") else text)
+    if platform.startswith("win"):
+        win_text = unwrapped(text)
+        if _LAUNCH_BLOCKED_TEXT.search(win_text):
+            return BoundaryDiagnosis(
+                kind=KIND_LAUNCH_BLOCKED,
+                confidence=CONFIRMED,
+                mechanism=mechanism,
+                message=_launch_blocked_message(seam),
+                signature="ERROR_CANT_ACCESS_FILE",
+            )
+        if _MSYS_APPCONTAINER_TEXT.search(win_text):
+            return BoundaryDiagnosis(
+                kind=KIND_LAUNCH_BLOCKED,
+                confidence=CONFIRMED,
+                mechanism=mechanism,
+                message=_msys_launch_blocked_message(seam),
+                signature="MSYS_APPCONTAINER_BLOCKED",
+            )
+        signature, lines = _denial_lines(win_text)
+    else:
+        signature, lines = _denial_lines(text)
     if not signature:
         return None
     flavor = _flavor(platform)
@@ -686,6 +710,25 @@ def _launch_blocked_message(seam: Seam) -> str:
         "shows the person the exact command and runs it outside the sandbox only if they "
         "allow. Don't work around it another way; if they decline, give them the exact "
         "command to run themselves."
+    )
+
+
+def _msys_launch_blocked_message(seam: Seam) -> str:
+    retry = (
+        "call shell_bash again with outside_sandbox=true and an access_reason"
+        if seam == "shell"
+        else "run it with a shell_bash call that sets outside_sandbox=true and an access_reason"
+    )
+    return (
+        "CLIO's Windows sandbox (AppContainer) blocked this MSYS2/Cygwin program (such as "
+        "Git Bash) from starting: its runtime tried to create an IPC object in "
+        r"\BaseNamedObjects (0xC0000022), which Windows AppContainer denies regardless of "
+        "folder grants. Prefer native PowerShell or Windows commands inside the sandbox "
+        "when possible. To run bash inside the sandbox, the person can upgrade Git for "
+        "Windows to a version with AppContainer support (2.98.0-rc0.windows.1 or later). "
+        f"If this step specifically requires the installed bash right now, {retry}: CLIO "
+        "shows the person the exact command and runs it outside the sandbox only if they "
+        "allow."
     )
 
 
