@@ -1114,7 +1114,6 @@ RATCHET_BASELINE: dict[str, int] = {
     # (arc/clio_core_config.py entry retired: the shared-memory folder moved to
     # arc/clio_core_memfd.py, bringing it to 774 lines.)
     "src/clio_agent/arc/storage.py": 801,
-    "src/clio_agent/flows/context.py": 809,
     "src/clio_agent/gact/agents/builders.py": 804,
     "src/clio_agent/gact/agents/clio_react.py": 866,
     "src/clio_agent/gact/connectors_service.py": 803,

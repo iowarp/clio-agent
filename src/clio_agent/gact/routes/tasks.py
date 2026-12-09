@@ -315,6 +315,21 @@ def register_task_routes(app: FastAPI) -> None:
                             "updated_at": snapshot.updated_at,
                             "terminal_at": snapshot.terminal_at,
                         }
+                step_usage: dict[str, Any] = {}
+                for step in run.get("steps") or []:
+                    inv = str(step.get("invocation") or "")
+                    if not inv:
+                        continue
+                    if step.get("started_at"):
+                        run["timings"][inv] = {
+                            "created_at": step["started_at"],
+                            "updated_at": step.get("completed_at") or step["started_at"],
+                            "terminal_at": step.get("completed_at"),
+                        }
+                    if step.get("usage"):
+                        step_usage[inv] = step["usage"]
+                if step_usage:
+                    run["usage"]["steps"] = step_usage
             return task.owner.session_id, run
 
         try:
