@@ -166,8 +166,9 @@ def build_update_a2ui_components_tool() -> Any:
                 "items": {"type": "object"},
                 "description": (
                     "Component definitions to upsert on this surface. Exactly "
-                    "one of components or components_path is required. A "
-                    "dataUri/url/uri value may be a plain path inside this "
+                    "one of components or components_path is required. A file "
+                    "or media field (dataUri, url, uri, a compare's before/after) "
+                    "may be a plain path inside this "
                     "session's workspace; it is exported to artifact:// "
                     "automatically before validation."
                 ),

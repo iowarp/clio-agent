@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -288,6 +288,58 @@ def validate_event_context(
 #: ``study:`` names a live study source a view reads (Addendum B).
 A2UI_URL_SCHEMES = frozenset({"https", "artifact", "resource", "plugin-asset", "study"})
 
+#: Schemes a viewer's media field loads: gact-tui's ``A2UI_ALLOWED_URL_SCHEMES``
+#: (``packages/core/src/v3/a2ui/client-metadata.ts``), which every media
+#: component checks before it draws. A bare ``artifact_``/``res_`` id is also
+#: accepted; ``http:``, ``data:`` and ``study:`` are not.
+A2UI_MEDIA_URL_SCHEMES = frozenset({"https", "artifact", "resource", "plugin-asset"})
+
+#: The media fields of each component, as paths inside the component (``*`` is
+#: any list index): the fields the renderer checks with ``useA2uiUrlGuard``. A
+#: field listed here is a URL field whatever its property name, so
+#: ``clio.compare.v1``'s ``before``/``after`` are checked and exported like ``url``.
+A2UI_MEDIA_URL_FIELDS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "Image": (("url",),),
+    "Video": (("url",),),
+    "AudioPlayer": (("url",),),
+    "clio.artifact.v1": (("uri",),),
+    "clio.compare.v1": (("before",), ("after",)),
+    "clio.steps.v1": (("steps", "*", "visual", "uri"),),
+}
+
+_MEDIA_ACCEPTED = (
+    "an https: URL, an artifact:, resource: or plugin-asset: reference, or a bare artifact_/res_ id"
+)
+
+
+def media_url_field(component: str, field: Sequence[str | int]) -> bool:
+    """Whether ``field`` (a path inside a ``component``) is one of its media fields."""
+
+    for pattern in A2UI_MEDIA_URL_FIELDS.get(component, ()):
+        if len(pattern) == len(field) and all(
+            token == "*" or token == str(part) for token, part in zip(pattern, field, strict=True)
+        ):
+            return True
+    return False
+
+
+def is_url_field(component: str, field: Sequence[str | int]) -> bool:
+    """Whether a literal at ``field`` inside ``component`` is a URL a viewer loads."""
+
+    if not field:
+        return False
+    return str(field[-1]).lower() in A2UI_URL_KEYS or media_url_field(component, field)
+
+
+def field_label(component: str, component_id: str, field: Sequence[str | int]) -> str:
+    """Name a field for a refusal: its component and JSON Pointer inside it."""
+
+    pointer = "/" + "/".join(str(part) for part in field)
+    if component:
+        return f"{component} {component_id!r} field {pointer}"
+    return f"field {pointer}"
+
+
 #: The catalog function that opens a link for the person. Its ``url`` alone may
 #: also be a plain ``http:`` page on this machine (:func:`is_loopback_link`), such
 #: as a local server's sign-in page; nothing fetches it until the person opens it.
@@ -310,23 +362,37 @@ def is_loopback_link(value: str) -> bool:
     return port is not None and (parts.hostname or "").lower() in _LOOPBACK_LINK_HOSTS
 
 
-def is_allowed_a2ui_url(value: str) -> bool:
-    """Whether ``value`` is an allowed A2UI URL: an allowed scheme or a bare CLIO id."""
+def is_allowed_a2ui_url(value: str, *, media: bool = False) -> bool:
+    """Whether ``value`` is an allowed A2UI URL: an allowed scheme or a bare CLIO id.
+
+    ``media`` applies the narrower set a viewer's media field loads
+    (:data:`A2UI_MEDIA_URL_SCHEMES`).
+    """
 
     from clio_agent.gact.artifacts.references import is_bare_reference_id  # noqa: PLC0415
 
-    return is_bare_reference_id(value) or urlsplit(value).scheme.lower() in A2UI_URL_SCHEMES
+    schemes = A2UI_MEDIA_URL_SCHEMES if media else A2UI_URL_SCHEMES
+    return is_bare_reference_id(value) or urlsplit(value).scheme.lower() in schemes
 
 
-def _validate_url(value: str, *, link: bool = False) -> None:
+def _validate_url(value: str, *, where: str, link: bool = False, media: bool = False) -> None:
     if link and is_loopback_link(value):
         return
-    if not is_allowed_a2ui_url(value):
-        raise A2UIValidationError(
-            "A2UI URLs must use an allowed non-executable scheme (https:, artifact:, "
-            "resource:, plugin-asset:, study:, or a bare artifact_/res_ id; an openUrl link may "
-            f"also be http on 127.0.0.1, [::1] or localhost); got {value[:120]!r}"
+    if is_allowed_a2ui_url(value, media=media):
+        return
+    if media:
+        accepted = _MEDIA_ACCEPTED
+    else:
+        accepted = (
+            "an https:, artifact:, resource:, plugin-asset: or study: URL, or a bare "
+            "artifact_/res_ id; an openUrl link may also be http on 127.0.0.1, [::1] "
+            "or localhost"
         )
+    raise A2UIValidationError(
+        f"{where} is {value[:120]!r}, which does not use an allowed non-executable "
+        f"scheme. It accepts {accepted}. A file inside this session's workspace may be "
+        "given by its path: the surface tools export it as an artifact."
+    )
 
 
 def _validate_function_call(value: Mapping[str, Any], *, entry: "CatalogEntry | None") -> None:
@@ -412,6 +478,8 @@ def validate_value(
     max_depth: int,
     max_string: int,
     link: bool = False,
+    component: tuple[str, str] | None = None,
+    field: tuple[str | int, ...] = (),
 ) -> None:
     """Walk one A2UI value, enforcing CLIO's catalog-aware safety policy.
 
@@ -434,6 +502,10 @@ def validate_value(
         max_string: Per-string character bound (caller resolves config once).
         link: ``value`` is an ``openUrl`` call's ``args`` or their ``url``, which
             may also be a loopback ``http:`` page.
+        component: ``(name, id)`` of the component ``value`` sits in, if any.
+        field: Path of ``value`` inside that component (or inside the walked
+            payload), named in a refusal and matched against
+            :data:`A2UI_MEDIA_URL_FIELDS`.
 
     Raises:
         A2UIValidationError: On any safety-policy violation.
@@ -444,11 +516,18 @@ def validate_value(
     if isinstance(value, str):
         if len(value) > max_string:
             raise A2UIValidationError("A2UI string exceeds the size limit")
-        if key.lower() in A2UI_URL_KEYS:
-            _validate_url(value, link=link and key == "url")
+        name, component_id = component or ("", "")
+        media = media_url_field(name, field)
+        if media or key.lower() in A2UI_URL_KEYS:
+            _validate_url(
+                value,
+                where=field_label(name, component_id, field),
+                link=link and key == "url" and not media,
+                media=media,
+            )
         return
     if isinstance(value, list):
-        for item in value:
+        for index, item in enumerate(value):
             validate_value(
                 item,
                 entry=entry,
@@ -456,6 +535,8 @@ def validate_value(
                 depth=depth + 1,
                 max_depth=max_depth,
                 max_string=max_string,
+                component=component,
+                field=(*field, index),
             )
         return
     if not isinstance(value, Mapping):
@@ -479,6 +560,10 @@ def validate_value(
         and value.get("component") == MCP_APP_COMPONENT
     )
     open_url = value.get("call") == OPEN_URL_FUNCTION
+    # A component of an updateComponents message starts its own field path.
+    if depth == _COMPONENT_DEPTH and key == "components" and "component" in value:
+        component = (str(value.get("component") or ""), str(value.get("id") or ""))
+        field = ()
     for child_key, child_value in value.items():
         if not isinstance(child_key, str):
             raise A2UIValidationError("A2UI object keys must be strings")
@@ -507,6 +592,8 @@ def validate_value(
             max_depth=max_depth,
             max_string=max_string,
             link=(open_url and child_key == "args") or (link and child_key == "url"),
+            component=component,
+            field=(*field, child_key),
         )
     if str(value.get("component") or "") == "clio.mermaid.v1":
         source = value.get("source")
@@ -520,6 +607,8 @@ def validate_value(
 
 
 __all__ = [
+    "A2UI_MEDIA_URL_FIELDS",
+    "A2UI_MEDIA_URL_SCHEMES",
     "A2UI_URL_KEYS",
     "A2UI_URL_SCHEMES",
     "A2UIFunctionNotInCatalogError",
@@ -528,8 +617,11 @@ __all__ = [
     "MAX_MCP_APP_ARGUMENT_BYTES",
     "MCP_APP_COMPONENT",
     "OPEN_URL_FUNCTION",
+    "field_label",
     "is_allowed_a2ui_url",
     "is_loopback_link",
+    "is_url_field",
+    "media_url_field",
     "validate_components",
     "validate_value",
 ]

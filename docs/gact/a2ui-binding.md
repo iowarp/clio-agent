@@ -462,9 +462,14 @@ as unchanged.
 ## Content references: media and artifacts on a remote viewer (A2)
 
 A surface is drawn by a viewer that may run on another machine than the
-service -- a desktop or web client connected to a remote CLIO. So a URL-keyed
-component property (`url` / `uri` / `dataUri`) is one of three things, and
-each has exactly one path:
+service -- a desktop or web client connected to a remote CLIO. So a URL-valued
+component field (`url` / `uri` / `dataUri`, or a media field listed in
+`A2UI_MEDIA_URL_FIELDS` such as `clio.compare.v1`'s `before`/`after` and
+`clio.steps.v1`'s `steps[].visual.uri`) is one of three things, and
+each has exactly one path. A media field accepts only what the viewer's media
+components load (`https:`, `artifact:`, `resource:`, `plugin-asset:` or a bare
+id; not `http:`, `data:` or `study:`), and a refusal names the component, its
+id and the field's JSON Pointer:
 
 - **A CLIO reference** -- `artifact://artifact_<id>`, `artifact:artifact_<id>`,
   `artifact://<wid>/<name>@<ref>`, `resource://<wid>/res_<id>`,
