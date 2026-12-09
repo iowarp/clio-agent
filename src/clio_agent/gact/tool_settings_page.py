@@ -350,9 +350,53 @@ def _outcome(row: Mapping[str, Any], rule: str, default: str, mode: str, script:
     return REVIEWED if mode == "ai-review" else ASKS
 
 
+def _server_defs_slice(defs: Mapping[str, Any], server: str) -> dict[str, Any]:
+    from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
+
+    prefix = f"{server}_"
+    out: dict[str, Any] = {}
+    for key, definition in defs.items():
+        name = str(runtime_tool_value(definition, "name") or key)
+        if name.startswith(prefix):
+            out[name] = definition
+    return out
+
+
 def tools_view(app: Any, ref: str) -> dict[str, Any]:
     """The tools page for the installed plugin ``ref`` (``marketplace/plugin``)."""
-    return _view(app, ref, _plugin(app, ref))
+    from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
+        builtin_gateway_definitions,
+        describe_manifest_diff,
+        load_plugin_tools_manifest,
+    )
+
+    record = _plugin(app, ref)
+    live_defs = _mcp_definitions(app)
+    gateway_defs = builtin_gateway_definitions()
+    extra: dict[str, Any] = {}
+    manifest_diffs: dict[str, str] = {}
+    for server in sorted(record.mcp_servers):
+        manifest_defs, plugin_version = load_plugin_tools_manifest(record, server)
+        if not manifest_defs:
+            continue
+        server_live = _server_defs_slice(live_defs, server) or _server_defs_slice(
+            gateway_defs, server
+        )
+        if server_live:
+            diff = describe_manifest_diff(
+                server, manifest_defs, server_live, plugin_version=plugin_version
+            )
+            if diff:
+                manifest_diffs[server] = diff
+        else:
+            extra.update(manifest_defs)
+    return _view(
+        app,
+        ref,
+        record,
+        extra_definitions=extra or None,
+        server_manifest_diffs=manifest_diffs or None,
+    )
 
 
 def server_tools_view(app: Any, server: str) -> dict[str, Any]:
@@ -375,34 +419,52 @@ async def _discover_missing_servers(
     *,
     refresh: bool = False,
     probe_cold: bool = True,
-) -> tuple[dict[str, Any], dict[str, str], dict[str, dict[str, str]]]:
+) -> tuple[dict[str, Any], dict[str, str], dict[str, dict[str, str]], dict[str, str]]:
     import asyncio  # noqa: PLC0415
 
-    from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
     from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
         builtin_gateway_definitions,
+        describe_manifest_diff,
         discover_server_tools_detailed,
+        load_plugin_tools_manifest,
     )
 
     gateway_defs = builtin_gateway_definitions()
     live_defs = _mcp_definitions(app)
 
-    def _has_server(defs: Mapping[str, Any], name: str) -> bool:
-        prefix = f"{name}_"
-        return any(
-            str(runtime_tool_value(d, "name") or k).startswith(prefix) for k, d in defs.items()
-        )
-
+    manifests: dict[str, tuple[dict[str, dict[str, Any]], str]] = {}
     to_probe: list[str] = []
+    manifest_diffs: dict[str, str] = {}
+
     for server in sorted(record.mcp_servers):
-        if _has_server(gateway_defs, server):
+        manifest_defs, plugin_version = await asyncio.to_thread(
+            load_plugin_tools_manifest, record, server
+        )
+        if manifest_defs:
+            manifests[server] = (manifest_defs, plugin_version)
+
+        gw_slice = _server_defs_slice(gateway_defs, server)
+        if gw_slice:
+            if manifest_defs:
+                diff = describe_manifest_diff(
+                    server, manifest_defs, gw_slice, plugin_version=plugin_version
+                )
+                if diff:
+                    manifest_diffs[server] = diff
             continue
-        if not refresh and _has_server(live_defs, server):
+        live_slice = _server_defs_slice(live_defs, server)
+        if not refresh and live_slice:
+            if manifest_defs:
+                diff = describe_manifest_diff(
+                    server, manifest_defs, live_slice, plugin_version=plugin_version
+                )
+                if diff:
+                    manifest_diffs[server] = diff
             continue
         to_probe.append(server)
 
     if not to_probe:
-        return {}, {}, {}
+        return {}, {}, {}, manifest_diffs
 
     results = await asyncio.gather(
         *(
@@ -427,15 +489,26 @@ async def _discover_missing_servers(
             }
             continue
         found_defs, err, err_detail = outcome
-        extra.update(found_defs)
-        if err:
+        manifest_entry = manifests.get(server)
+        if found_defs:
+            extra.update(found_defs)
+            if manifest_entry:
+                diff = describe_manifest_diff(
+                    server, manifest_entry[0], found_defs, plugin_version=manifest_entry[1]
+                )
+                if diff:
+                    manifest_diffs[server] = diff
+        elif err:
             errors[server] = err
             error_details[server] = (
                 dict(err_detail)
                 if isinstance(err_detail, Mapping)
                 else {"message": err, "code": "", "detail": err}
             )
-    return extra, errors, error_details
+        elif manifest_entry:
+            # Server has not started yet and has no error: show the plugin's shipped tools.json.
+            extra.update(manifest_entry[0])
+    return extra, errors, error_details, manifest_diffs
 
 
 async def tools_view_async(app: Any, ref: str, *, refresh: bool = False) -> dict[str, Any]:
@@ -444,7 +517,7 @@ async def tools_view_async(app: Any, ref: str, *, refresh: bool = False) -> dict
 
     record = await asyncio.to_thread(_plugin, app, ref)
     probe_cold = refresh or getattr(record, "marketplace", None) == "clio-connectors"
-    extra, errors, error_details = await _discover_missing_servers(
+    extra, errors, error_details, manifest_diffs = await _discover_missing_servers(
         app, record, refresh=refresh, probe_cold=probe_cold
     )
     return await asyncio.to_thread(
@@ -455,6 +528,7 @@ async def tools_view_async(app: Any, ref: str, *, refresh: bool = False) -> dict
         extra_definitions=extra,
         server_errors=errors,
         server_error_details=error_details,
+        server_manifest_diffs=manifest_diffs,
     )
 
 
@@ -467,7 +541,9 @@ async def server_tools_view_async(
     if not server.strip():
         raise ValueError("server must name an MCP server")
     record = SimpleNamespace(tools=(), mcp_servers=(server,), disclosure={})
-    extra, errors, error_details = await _discover_missing_servers(app, record, refresh=refresh)
+    extra, errors, error_details, manifest_diffs = await _discover_missing_servers(
+        app, record, refresh=refresh, probe_cold=refresh
+    )
     return await asyncio.to_thread(
         _view,
         app,
@@ -476,6 +552,7 @@ async def server_tools_view_async(
         extra_definitions=extra,
         server_errors=errors,
         server_error_details=error_details,
+        server_manifest_diffs=manifest_diffs,
     )
 
 
@@ -487,6 +564,7 @@ def _view(
     extra_definitions: Mapping[str, Any] | None = None,
     server_errors: Mapping[str, str] | None = None,
     server_error_details: Mapping[str, Mapping[str, str]] | None = None,
+    server_manifest_diffs: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     disclosure = record.disclosure.get("servers") or {}
     deployment_permissions = configured_permissions()
@@ -555,6 +633,7 @@ def _view(
         "servers_not_loaded": pending,
         "server_errors": errors,
         "server_error_details": error_details,
+        "server_manifest_diffs": dict(server_manifest_diffs or {}),
     }
 
 

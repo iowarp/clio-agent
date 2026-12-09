@@ -184,6 +184,17 @@ def _resolve_server_spec(
         info = external.get(server)
         if isinstance(info, Mapping) and isinstance(info.get("spec"), Mapping):
             return dict(info["spec"]), None, None
+        fallback_spec: dict[str, Any] | None = None
+        for entry in external.values():
+            if not isinstance(entry, Mapping):
+                continue
+            if entry.get("name") == server and isinstance(entry.get("spec"), Mapping):
+                if entry.get("status") == "ready":
+                    return dict(entry["spec"]), None, None
+                if fallback_spec is None:
+                    fallback_spec = dict(entry["spec"])
+        if fallback_spec is not None:
+            return fallback_spec, None, None
 
     try:
         from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
@@ -214,6 +225,112 @@ def _prefix_tools(server: str, raw_tools: list[dict[str, Any]]) -> dict[str, dic
         item["name"] = full
         out[full] = item
     return out
+
+
+def _manifest_candidates(record: Any) -> list[Path]:
+    root_str = str(getattr(record, "root", "") or "").strip()
+    if not root_str:
+        return []
+    root = Path(root_str)
+    candidates = [root / "tools.json"]
+    if getattr(record, "format", "") == "claude-code":
+        candidates.append(root / ".claude-plugin" / "tools.json")
+    return candidates
+
+
+def load_plugin_tools_manifest(
+    record: Any, server: str
+) -> tuple[dict[str, dict[str, Any]], str]:
+    """Read an installed plugin's ``tools.json`` (beside ``plugin.json``) for ``server``.
+
+    Returns ``(prefixed_definitions, plugin_version)``. Missing or malformed files
+    return ``({}, "")`` so callers fall back to live discovery.
+    """
+    for path in _manifest_candidates(record):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            logger.debug("Could not read plugin tools manifest %s", path, exc_info=True)
+            return {}, ""
+        if not isinstance(data, Mapping):
+            return {}, ""
+        plugin_version = str(data.get("plugin_version") or "").strip()
+        servers_map = data.get("servers")
+        if isinstance(servers_map, Mapping) and isinstance(servers_map.get(server), list):
+            raw_tools = [t for t in servers_map[server] if isinstance(t, Mapping)]
+            return _prefix_tools(server, raw_tools), plugin_version
+        raw_list = data.get("tools")
+        if not isinstance(raw_list, list):
+            return {}, plugin_version
+        mcp_servers = getattr(record, "mcp_servers", None)
+        server_count = len(mcp_servers) if isinstance(mcp_servers, Mapping) else len(mcp_servers or ())
+        prefix = f"{server}_"
+        matched: list[dict[str, Any]] = []
+        for entry in raw_list:
+            if not isinstance(entry, Mapping):
+                continue
+            if server_count <= 1:
+                matched.append(dict(entry))
+                continue
+            entry_server = str(entry.get("server") or "").strip()
+            entry_name = str(entry.get("name") or "").strip()
+            if entry_server == server or entry_name.startswith(prefix):
+                matched.append(dict(entry))
+        return _prefix_tools(server, matched), plugin_version
+    return {}, ""
+
+
+def describe_manifest_diff(
+    server: str,
+    manifest_defs: Mapping[str, Any],
+    live_defs: Mapping[str, Any],
+    *,
+    plugin_version: str = "",
+) -> str | None:
+    """Return a plain-text diff when ``live_defs`` differs from ``tools.json``."""
+    if not manifest_defs or not live_defs:
+        return None
+    from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
+    from clio_agent.tools.catalog import normalize_mcp_annotations  # noqa: PLC0415
+
+    manifest_names = set(manifest_defs)
+    live_names = set(live_defs)
+    added = sorted(live_names - manifest_names)
+    removed = sorted(manifest_names - live_names)
+    changed: list[str] = []
+    for name in sorted(manifest_names & live_names):
+        m_def = manifest_defs[name]
+        l_def = live_defs[name]
+        m_ann = normalize_mcp_annotations(m_def) or {}
+        l_ann = normalize_mcp_annotations(l_def) or {}
+        m_title = str(runtime_tool_value(m_def, "title") or m_ann.get("title") or "")
+        l_title = str(runtime_tool_value(l_def, "title") or l_ann.get("title") or "")
+        m_ro = m_ann.get("readOnlyHint")
+        l_ro = l_ann.get("readOnlyHint")
+        m_des = m_ann.get("destructiveHint")
+        l_des = l_ann.get("destructiveHint")
+        diffs: list[str] = []
+        if m_title != l_title:
+            diffs.append(f"title: {m_title!r} -> {l_title!r}")
+        if m_ro != l_ro:
+            diffs.append(f"readOnlyHint: {m_ro} -> {l_ro}")
+        if m_des != l_des:
+            diffs.append(f"destructiveHint: {m_des} -> {l_des}")
+        if diffs:
+            changed.append(f"{name} ({', '.join(diffs)})")
+    if not added and not removed and not changed:
+        return None
+    version_note = f" (plugin_version {plugin_version})" if plugin_version else ""
+    lines = [f"Live tool list for {server} differs from tools.json{version_note}:"]
+    if added:
+        lines.append(f"Added: {', '.join(added)}")
+    if removed:
+        lines.append(f"Removed: {', '.join(removed)}")
+    if changed:
+        lines.append(f"Changed: {'; '.join(changed)}")
+    return "\n".join(lines)
 
 
 _ProbeOutcome = tuple[dict[str, dict[str, Any]], str | None, dict[str, str] | None]
