@@ -90,13 +90,15 @@ def builtin_gateway_definitions() -> dict[str, Any]:
         return {}
 
 
-def _plugin_server_spec(app: Any, record: Any, server: str) -> tuple[dict[str, Any] | None, str | None]:
+def _plugin_server_spec(
+    app: Any, record: Any, server: str
+) -> tuple[dict[str, Any] | None, str | None, dict[str, str] | None]:
     mcp_servers = getattr(record, "mcp_servers", None)
     if not isinstance(mcp_servers, Mapping):
-        return None, None
+        return None, None, None
     raw_spec = mcp_servers.get(server)
     if not isinstance(raw_spec, Mapping):
-        return None, None
+        return None, None, None
     from clio_agent.gact.agents.resolution import supplied_server_values  # noqa: PLC0415
     from clio_agent.gact.mcp_user_configuration import list_user_mcp_servers  # noqa: PLC0415
     from clio_agent.plugins.server_rows import server_row  # noqa: PLC0415
@@ -111,35 +113,55 @@ def _plugin_server_spec(app: Any, record: Any, server: str) -> tuple[dict[str, A
         supplied = supplied_server_values(app, rows, workspace_root=None)
         grouped = server_declarations(rows, supplied, connections=list_user_mcp_servers())
     except ConnectionUnavailable as exc:
-        return None, f"Connect {exc} in Settings > Extensions to load this server's tools."
+        connection = exc.name
+        msg = f"Add the '{connection}' connection in Extensions to use this plugin's tools."
+        return (
+            None,
+            msg,
+            {
+                "message": msg,
+                "code": "connection_required",
+                "connection": connection,
+                "detail": str(exc),
+            },
+        )
     except Exception as exc:  # noqa: BLE001
-        return None, str(exc) or "Could not resolve plugin server declaration."
+        msg = str(exc) or "Could not resolve plugin server declaration."
+        return (
+            None,
+            msg,
+            {
+                "message": msg,
+                "code": "declaration_error",
+                "detail": f"{type(exc).__name__}: {msg}",
+            },
+        )
     for servers in grouped.values():
         if server in servers:
-            return dict(servers[server]), None
-    return None, None
+            return dict(servers[server]), None, None
+    return None, None, None
 
 
 def _resolve_server_spec(
     app: Any, server: str, record: Any | None = None
-) -> tuple[dict[str, Any] | None, str | None]:
+) -> tuple[dict[str, Any] | None, str | None, dict[str, str] | None]:
     """Find the executable MCP declaration spec for ``server`` across all sources."""
     if record is not None and server in getattr(record, "mcp_servers", {}):
-        spec, err = _plugin_server_spec(app, record, server)
+        spec, err, err_detail = _plugin_server_spec(app, record, server)
         if spec is not None or err is not None:
-            return spec, err
+            return spec, err, err_detail
 
     from clio_agent.gact.mcp_user_configuration import get_user_mcp_server  # noqa: PLC0415
 
     saved = get_user_mcp_server(server)
     if isinstance(saved, Mapping):
-        return dict(saved), None
+        return dict(saved), None, None
 
     external = getattr(app.state, "external_mcp_servers", None)
     if isinstance(external, Mapping):
         info = external.get(server)
         if isinstance(info, Mapping) and isinstance(info.get("spec"), Mapping):
-            return dict(info["spec"]), None
+            return dict(info["spec"]), None, None
 
     try:
         from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
@@ -148,12 +170,12 @@ def _resolve_server_spec(
         service.ready()
         for candidate in service.store.records():
             if server in candidate.mcp_servers:
-                spec, err = _plugin_server_spec(app, candidate, server)
+                spec, err, err_detail = _plugin_server_spec(app, candidate, server)
                 if spec is not None or err is not None:
-                    return spec, err
+                    return spec, err, err_detail
     except Exception:  # noqa: BLE001
         logger.debug("Plugin store lookup for server %s failed", server, exc_info=True)
-    return None, None
+    return None, None, None
 
 
 def _prefix_tools(server: str, raw_tools: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -246,9 +268,16 @@ async def discover_server_tools_detailed(
     probe_cold: bool = True,
 ) -> _ProbeOutcome:
     """Return ``(definitions_by_tool_name, error_message, error_detail)`` for one MCP server."""
-    spec, spec_error = await asyncio.to_thread(_resolve_server_spec, app, server, record)
+    spec, spec_error, spec_error_detail = await asyncio.to_thread(
+        _resolve_server_spec, app, server, record
+    )
     if spec_error:
-        return {}, spec_error, {"message": spec_error, "code": "connection_unavailable", "detail": spec_error}
+        return (
+            {},
+            spec_error,
+            spec_error_detail
+            or {"message": spec_error, "code": "declaration_error", "detail": spec_error},
+        )
     if spec is None:
         return {}, None, None
 
