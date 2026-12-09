@@ -20,7 +20,12 @@ class Synthesis(dspy.Signature):
 
     question: str = dspy.InputField()
     views: list[str] = dspy.InputField(desc="Each member's answer, labelled with its perspective")
-    answer: str = dspy.OutputField()
+    verdict: str = dspy.OutputField(
+        desc="One or two plain sentences directly answering the question (no tables, lists, or headings)"
+    )
+    answer: str = dspy.OutputField(
+        desc="Full synthesized answer reconciling the views, agreements, disagreements, and material uncertainty"
+    )
 
 
 class Council(Flow):
@@ -67,7 +72,11 @@ council = sequence(choice(terminal("member 1"), terminal("member 2"), terminal("
         self.synthesize = dspy.ChainOfThought(Synthesis)
 
     def _synthesis(self, question: str, views: list[str]) -> dict[str, Any]:
-        return {"answer": str(self.synthesize(question=question, views=views).answer)}
+        prediction = self.synthesize(question=question, views=views)
+        return {
+            "verdict": str(getattr(prediction, "verdict", "") or "").strip(),
+            "answer": str(prediction.answer),
+        }
 
     async def forward(self, question: Any, ctx: Any) -> Any:
         text = question if isinstance(question, str) else json.dumps(question, sort_keys=True)
@@ -116,7 +125,9 @@ council = sequence(choice(terminal("member 1"), terminal("member 2"), terminal("
             )
             final = await synthesis_call
             who.append(_on("synthesis", final.model))
+            verdict = str(final.get("verdict") or "").strip()
             return {
+                **({"verdict": verdict} if verdict else {}),
                 "answer": f"{final.response_text}\n\nMembers:\n" + "\n".join(who),
                 "members": handles,
                 "synthesizer": final.handle,
@@ -124,7 +135,9 @@ council = sequence(choice(terminal("member 1"), terminal("member 2"), terminal("
             }
         synthesis = await ctx.step(self._synthesis, text, labelled)
         who.append(_on("synthesis", ""))
+        verdict = str(synthesis.get("verdict") or "").strip()
         return {
+            **({"verdict": verdict} if verdict else {}),
             "answer": f"{synthesis['answer']}\n\nMembers:\n" + "\n".join(who),
             "members": handles,
             **asked,

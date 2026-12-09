@@ -389,8 +389,8 @@ class TaskAwareClient(Client):
         self,
         name: str,
         result: mcp_types.CallToolResult,
-        raise_on_error: bool = False,
-        pinned_version: str | None = None,
+        *args: Any,
+        **kwargs: Any,
     ) -> CallToolResult:
         if isinstance(result, AcceptedTaskResult):
             return AcceptedCallResult(
@@ -400,9 +400,7 @@ class TaskAwareClient(Client):
                 is_error=result.is_error,
                 meta=result.meta,
             )
-        return await super()._parse_call_tool_result(
-            name, result, raise_on_error, pinned_version=pinned_version
-        )
+        return await super()._parse_call_tool_result(name, result, *args, **kwargs)
 
     async def close(self) -> None:
         """Retain custody until recording settles, without a hidden cutoff.
