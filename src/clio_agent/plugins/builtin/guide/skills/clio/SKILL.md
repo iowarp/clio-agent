@@ -26,8 +26,8 @@ my lab's analysis?", "what is the best way to automate this?") goes to the
 `clio-guide` subagent with the person's question in their words. It reads what it
 needs in its own context and returns the answer, the pages it used, and the steps
 and screenshots that belong in the reply. Present its answer the way "Show instead
-of tell" below describes: its steps with the screenshots it named, as Markdown
-images under their steps, and its diagram as a diagram. Do not read the same pages again.
+of tell" below describes, with the steps and screenshots it named and its diagram as
+a diagram. Do not read the same pages again.
 
 ## The person's words and the page that answers
 
@@ -56,13 +56,15 @@ Markdown images (`![alt](plugin-asset://guide/captures/<name>.webp)`); put the o
 that help into your answer exactly as the page writes them, next to the step they
 show. They render in the conversation from the installed docs, offline.
 
-- **A how-to with more than three actions in the app:** numbered steps, one action
-  each, with the screenshot of each screen under its step when the page has one. In
-  a client that renders interactive views, a `clio.steps.v1` view can replace the
-  list: give each step its capture as its `visual` (`kind: "image"`, `uri` is the
-  same `plugin-asset://` reference, with a mark on the control to click), so the
-  person sees where to act at that step; load the `a2ui-catalog-clio-workspace`
-  skill for its fields.
+- **A how-to with more than three actions in the app:** one action per step, each
+  with the screenshot of its screen when the page has one. The person does these
+  steps in the app while reading, so when you can create views, give them a
+  `clio.steps.v1` guide: it keeps their place, lets them tick off each step, and
+  puts the capture beside the action, with a mark on the control to click (each
+  step's `visual` is `kind: "image"` with the same `plugin-asset://` reference;
+  the `a2ui-catalog-clio-workspace` skill has its fields). The reply then says what
+  the guide covers instead of listing the steps again. Where views cannot be
+  created, write the numbered steps with each screenshot under its step.
 - **Where something is in the app:** the page's screenshot of that screen.
 - **How parts fit together** (a plugin's parts, a flow's shape, what calls what): a
   Mermaid diagram (a `mermaid` code block, or `clio.mermaid.v1`).
