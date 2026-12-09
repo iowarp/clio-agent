@@ -3,7 +3,18 @@
   "name": "guide",
   "version": "1.0.0",
   "description": "CLIO knows itself: answers how to use CLIO and what it can do from the documentation of the installed version, showing steps, screenshots and diagrams when a picture helps.",
-  "author": {"name": "IoWarp Team"},
+  "author": {
+    "name": "IoWarp Team"
+  },
   "license": "BSD-3-Clause",
-  "keywords": ["help", "documentation", "how-to"]
+  "keywords": [
+    "help",
+    "documentation",
+    "how-to"
+  ],
+  "extensions": {
+    "ai.iowarp.clio": {
+      "title": "CLIO Guide"
+    }
+  }
 }
