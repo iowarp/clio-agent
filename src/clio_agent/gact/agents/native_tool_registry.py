@@ -473,7 +473,7 @@ def build_native_tools(
     if wanted & set(_KNOWLEDGE):
         from clio_agent.gact.storage.knowledge_tools import build_knowledge_tools  # noqa: PLC0415
 
-        available.update(_pick(build_knowledge_tools(), wanted))
+        available.update(_pick(build_knowledge_tools(describe_all=describe_all), wanted))
         for name in wanted & set(_KNOWLEDGE):
             if name not in available:
                 withheld[name] = "knowledge_source_not_connected"

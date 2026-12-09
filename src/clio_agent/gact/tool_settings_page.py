@@ -26,6 +26,7 @@ exists for it. No new store.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from functools import lru_cache
 from types import SimpleNamespace
 from typing import Any, get_args
 
@@ -122,6 +123,58 @@ def _flags(annotations: Mapping[str, Any] | None) -> tuple[bool, bool]:
     return annotations_are_read_only(annotations), destructive
 
 
+@lru_cache(maxsize=1)
+def _native_tool_facts() -> dict[str, dict[str, Any]]:
+    """Declared flags, callers and description for every CLIO native tool, before any agent runs."""
+    from clio_agent.gact.agents.native_tool_registry import (  # noqa: PLC0415
+        NATIVE_TOOL_NAMES,
+        build_native_tools,
+    )
+    from clio_agent.gact.agents.skill_runtime import (  # noqa: PLC0415
+        build_load_skill_tool,
+        build_spawn_skill_task_tool,
+    )
+    from clio_agent.gact.agents.tool_instrumentation import READ_ONLY_ATTR  # noqa: PLC0415
+    from clio_agent.gact.agents.variant_drafts import build_draft_alternatives_tool  # noqa: PLC0415
+    from clio_agent.gact.spawn_tools import build_spawn_runtime_tools  # noqa: PLC0415
+    from clio_agent.tools.tool_settings import CALLERS_ATTR, SELF_GATED_ATTR  # noqa: PLC0415
+
+    dummy = SimpleNamespace(id="clio", mcp_servers=(), tools=(), skills=(), plugins=())
+    dummy_skill_runtime = SimpleNamespace(resolved={})
+    available, _, _ = build_native_tools(
+        dummy,
+        NATIVE_TOOL_NAMES,
+        {},
+        supports_vision=True,
+        supports_pdf=True,
+        a2ui_catalogs=True,
+        describe_all=True,
+    )
+    runtime_tools = [
+        build_load_skill_tool(dummy, dummy_skill_runtime),
+        build_spawn_skill_task_tool(dummy, dummy_skill_runtime),
+        build_draft_alternatives_tool(),
+        *build_spawn_runtime_tools(None, dummy),
+    ]
+    for tool in runtime_tools:
+        name = getattr(tool, "name", "")
+        if name and name not in available:
+            available[name] = tool
+
+    facts: dict[str, dict[str, Any]] = {}
+    for name, tool in available.items():
+        func = getattr(tool, "func", None)
+        if func is None or not hasattr(func, READ_ONLY_ATTR):
+            continue
+        facts[name] = {
+            "read_only": bool(getattr(func, READ_ONLY_ATTR, False)),
+            "self_gated": bool(getattr(func, SELF_GATED_ATTR, False)),
+            "callers": str(getattr(func, CALLERS_ATTR, "") or ""),
+            "description": str(getattr(tool, "desc", "") or ""),
+        }
+    return facts
+
+
 def _tool_rows(
     app: Any,
     record: Any,
@@ -140,6 +193,7 @@ def _tool_rows(
     )
 
     facts = per_app_dict("tool_facts", app=app)
+    native_facts = _native_tool_facts()
     rows: list[dict[str, Any]] = []
     for tool in record.tools:
         row = {
@@ -149,13 +203,18 @@ def _tool_rows(
             "server": "",
             "description": tool.description,
         }
+        fact = facts.get(tool.name) or native_facts.get(tool.name)
         if tool.name in _BUILTIN_ANNOTATIONS:
             read_only, destructive = _flags(_BUILTIN_ANNOTATIONS[tool.name])
             row.update(read_only=read_only, destructive=destructive, flags_known=True)
+            if fact:
+                if fact["callers"]:
+                    row["own_callers"] = fact["callers"]
+                if not row["description"] and fact["description"]:
+                    row["description"] = fact["description"]
         elif tool.kind == "python":
             row.update(read_only=tool.read_only, destructive=False, flags_known=True)
-        elif tool.name in facts:
-            fact = facts[tool.name]
+        elif fact is not None:
             row.update(
                 read_only=fact["read_only"],
                 destructive=False,
