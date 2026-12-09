@@ -53,7 +53,9 @@ __all__ = [
     "remove_rule",
     "save_tool_settings",
     "server_tools_view",
+    "server_tools_view_async",
     "tools_view",
+    "tools_view_async",
 ]
 
 #: Outcome words the page shows (with the mode's name beside them).
@@ -115,10 +117,17 @@ def _flags(annotations: Mapping[str, Any] | None) -> tuple[bool, bool]:
     return annotations_are_read_only(annotations), destructive
 
 
-def _tool_rows(app: Any, record: Any) -> list[dict[str, Any]]:
+def _tool_rows(
+    app: Any,
+    record: Any,
+    extra_definitions: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """``name``, ``kind``, ``server``, flags and description for the plugin's tools."""
     from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
     from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
+    from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
+        builtin_gateway_definitions,
+    )
     from clio_agent.tools.catalog import (  # noqa: PLC0415
         _BUILTIN_ANNOTATIONS,
         normalize_mcp_annotations,
@@ -147,6 +156,11 @@ def _tool_rows(app: Any, record: Any) -> list[dict[str, Any]]:
             row.update(read_only=False, destructive=False, flags_known=False)
         rows.append(row)
     definitions = _mcp_definitions(app)
+    for key, definition in builtin_gateway_definitions().items():
+        definitions.setdefault(key, definition)
+    if extra_definitions:
+        for key, definition in extra_definitions.items():
+            definitions.setdefault(key, definition)
     for server in sorted(record.mcp_servers):
         found = False
         for key, definition in sorted(definitions.items()):
@@ -255,15 +269,101 @@ def server_tools_view(app: Any, server: str) -> dict[str, Any]:
     return _view(app, server, record)
 
 
-def _view(app: Any, label: str, record: Any) -> dict[str, Any]:
+async def _discover_missing_servers(
+    app: Any,
+    record: Any,
+    *,
+    refresh: bool = False,
+) -> tuple[dict[str, Any], dict[str, str]]:
+    import asyncio  # noqa: PLC0415
+
+    from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
+    from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
+        builtin_gateway_definitions,
+        discover_server_tools,
+    )
+
+    gateway_defs = builtin_gateway_definitions()
+    live_defs = _mcp_definitions(app)
+
+    def _has_server(defs: Mapping[str, Any], name: str) -> bool:
+        prefix = f"{name}_"
+        return any(
+            str(runtime_tool_value(d, "name") or k).startswith(prefix) for k, d in defs.items()
+        )
+
+    to_probe: list[str] = []
+    for server in sorted(record.mcp_servers):
+        if _has_server(gateway_defs, server):
+            continue
+        if not refresh and _has_server(live_defs, server):
+            continue
+        to_probe.append(server)
+
+    if not to_probe:
+        return {}, {}
+
+    results = await asyncio.gather(
+        *(discover_server_tools(app, s, record=record, refresh=refresh) for s in to_probe),
+        return_exceptions=True,
+    )
+    extra: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    for server, outcome in zip(to_probe, results, strict=True):
+        if isinstance(outcome, BaseException):
+            errors[server] = str(outcome) or "Could not load tools from this server."
+            continue
+        found_defs, err = outcome
+        extra.update(found_defs)
+        if err:
+            errors[server] = err
+    return extra, errors
+
+
+async def tools_view_async(app: Any, ref: str, *, refresh: bool = False) -> dict[str, Any]:
+    """Async tools page for installed plugin ``ref``, probing/caching its MCP servers."""
+    import asyncio  # noqa: PLC0415
+
+    record = await asyncio.to_thread(_plugin, app, ref)
+    extra, errors = await _discover_missing_servers(app, record, refresh=refresh)
+    return await asyncio.to_thread(
+        _view, app, ref, record, extra_definitions=extra, server_errors=errors
+    )
+
+
+async def server_tools_view_async(
+    app: Any, server: str, *, refresh: bool = False
+) -> dict[str, Any]:
+    """Async tools page for one MCP server, probing/caching its MCP tools/list."""
+    import asyncio  # noqa: PLC0415
+
+    if not server.strip():
+        raise ValueError("server must name an MCP server")
+    record = SimpleNamespace(tools=(), mcp_servers=(server,), disclosure={})
+    extra, errors = await _discover_missing_servers(app, record, refresh=refresh)
+    return await asyncio.to_thread(
+        _view, app, server, record, extra_definitions=extra, server_errors=errors
+    )
+
+
+def _view(
+    app: Any,
+    label: str,
+    record: Any,
+    *,
+    extra_definitions: Mapping[str, Any] | None = None,
+    server_errors: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     disclosure = record.disclosure.get("servers") or {}
     deployment_permissions = configured_permissions()
     deployment_callers = configured_callers()
+    errors = dict(server_errors or {})
     tools = []
     pending = []
-    for row in _tool_rows(app, record):
+    for row in _tool_rows(app, record, extra_definitions=extra_definitions):
         if row["kind"] == "mcp_pending":
-            pending.append(row["server"])
+            if row["server"] not in errors:
+                pending.append(row["server"])
             continue
         name = row["name"]
         declared_row = next((t for t in record.tools if t.name == name), None)
@@ -318,6 +418,7 @@ def _view(app: Any, label: str, record: Any) -> dict[str, Any]:
         "covering_modes": sorted(covering_postures() & set(approval_modes())),
         "tools": tools,
         "servers_not_loaded": pending,
+        "server_errors": errors,
     }
 
 
