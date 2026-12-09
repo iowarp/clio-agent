@@ -103,6 +103,15 @@ def _save_pdf(body: bytes, url: str) -> str:
     return str(target)
 
 
+def _network_error_text(exc: httpx.HTTPError) -> str:
+    """Real transport error type and text (DNS, TLS, timeout, etc.), verbatim."""
+
+    text = str(exc).strip()
+    if not text and exc.__cause__ is not None:
+        text = str(exc.__cause__).strip()
+    return (f"{type(exc).__name__}: {text}" if text else type(exc).__name__)[:300]
+
+
 async def _download(url: str, timeout: float) -> tuple[httpx.Response | None, bytes, str]:
     try:
         async with http.client().stream("GET", url, timeout=timeout) as response:
@@ -111,11 +120,16 @@ async def _download(url: str, timeout: float) -> tuple[httpx.Response | None, by
             async for chunk in response.aiter_bytes():
                 size += len(chunk)
                 if size > MAX_BYTES:
-                    return response, b"".join(chunks), "page larger than the download limit"
+                    limit_mb = MAX_BYTES // (1024 * 1024)
+                    return (
+                        response,
+                        b"".join(chunks),
+                        f"page larger than the download limit ({limit_mb} MB)",
+                    )
                 chunks.append(chunk)
             return response, b"".join(chunks), ""
     except httpx.HTTPError as exc:
-        return None, b"", f"{type(exc).__name__}: {exc}"[:300]
+        return None, b"", _network_error_text(exc)
 
 
 def _http_status_reason(response: httpx.Response) -> str:
@@ -152,6 +166,8 @@ async def web_fetch(url: str, max_chars: int = MAX_CHARS) -> dict[str, Any]:
         why = problem
     elif response is not None and status in READER_STATUSES:
         why = _http_status_reason(response)
+    elif problem:
+        why = problem
     elif 200 <= status < 300:
         is_pdf = ctype == "application/pdf" or body[:5] == b"%PDF-"
         if is_pdf:
