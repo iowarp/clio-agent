@@ -27,7 +27,7 @@ from clio_agent.tools.servers.search_questions import answered_run, person_round
 web_server = FastMCP("web", request_state_security=person_round_security())
 
 
-@web_server.tool(annotations=_WEB_ANNOTATIONS)
+@web_server.tool(annotations={**_WEB_ANNOTATIONS, "title": "Search the web"})
 async def search(
     ctx: Context,
     query: Annotated[str, Field(min_length=1, max_length=500)],
@@ -63,7 +63,7 @@ async def search(
     return await answered_run(ctx, lambda: _web_search(query_))
 
 
-@web_server.tool(annotations=_WEB_ANNOTATIONS)
+@web_server.tool(annotations={**_WEB_ANNOTATIONS, "title": "Fetch a web page"})
 async def fetch(
     ctx: Context,
     url: Annotated[str, Field(min_length=8, max_length=4000)],

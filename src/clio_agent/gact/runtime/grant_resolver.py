@@ -325,6 +325,23 @@ def _scope_matches(
     return False
 
 
+#: Legacy tool-name aliases so saved permission rules keep working across renames.
+_LEGACY_TOOL_ALIASES: dict[str, tuple[str, ...]] = {
+    "run_python": ("run_code",),
+    "run_code": ("run_python",),
+}
+
+
+def _tool_pattern_matches(pattern: str, tool_pattern: str) -> bool:
+    """Return whether a tool name (or its legacy alias) matches ``tool_pattern``."""
+
+    if fnmatch.fnmatchcase(pattern, tool_pattern):
+        return True
+    return any(
+        fnmatch.fnmatchcase(alias, tool_pattern) for alias in _LEGACY_TOOL_ALIASES.get(pattern, ())
+    )
+
+
 def _path_pattern_matches(path_pattern: str, path: str) -> bool:
     """Return whether ``path`` matches ``path_pattern`` (raw + resolved candidate)."""
 
@@ -373,7 +390,7 @@ def _subject_matches(
         return _path_pattern_matches(path_pattern, pattern)
     # kind == tool: tool glob (default "*") + optional path-glob refinement.
     tool_pattern = str(policy.get("tool_name_pattern") or "*")
-    if not fnmatch.fnmatchcase(pattern, tool_pattern):
+    if not _tool_pattern_matches(pattern, tool_pattern):
         return False
     path_pattern = str(policy.get("path_pattern") or "")
     if path_pattern and not _path_pattern_matches(path_pattern, path):

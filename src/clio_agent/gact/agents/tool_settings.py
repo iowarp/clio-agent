@@ -66,7 +66,7 @@ logger = logging.getLogger(__name__)
 TOOL_CALLERS_CODE_UNAVAILABLE = "tool_callers_code_unavailable"
 #: Typed reason: a tool is blocked by its default permission or a person's rule.
 TOOL_PERMISSION_DENY = "tool_permission_deny"
-_RUN_CODE = "run_code"
+_RUN_CODE = "run_python"
 
 
 @dataclass(frozen=True)

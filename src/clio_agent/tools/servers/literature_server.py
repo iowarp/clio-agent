@@ -27,7 +27,7 @@ Field_ = Literal[
 ]
 
 
-@literature_server.tool(annotations=_WEB_ANNOTATIONS)
+@literature_server.tool(annotations={**_WEB_ANNOTATIONS, "title": "Search the literature"})
 async def search(
     ctx: Context,
     query: Annotated[
@@ -62,7 +62,7 @@ async def search(
     )
 
 
-@literature_server.tool(annotations=_WEB_ANNOTATIONS)
+@literature_server.tool(annotations={**_WEB_ANNOTATIONS, "title": "Look up a paper"})
 async def lookup(
     ctx: Context,
     id: Annotated[  # noqa: A002 - the work's identifier, as the model writes it

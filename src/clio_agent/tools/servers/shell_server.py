@@ -29,6 +29,7 @@ from clio_agent.paths import workspace_state_dir
 from clio_agent.runtime import trace
 from clio_agent.tools.builtin_annotations import (
     _BASH_ANNOTATIONS,
+    shell_tool_title,
 )
 from clio_agent.tools.builtin_annotations import (
     SHELL_TOOL_ANNOTATIONS as SHELL_TOOL_ANNOTATIONS,
@@ -443,7 +444,10 @@ def _log_shell_phase(
     return finished
 
 
-@shell_server.tool(description=_SHELL_TOOL_DESCRIPTION, annotations=_BASH_ANNOTATIONS)
+@shell_server.tool(
+    description=_SHELL_TOOL_DESCRIPTION,
+    annotations={**_BASH_ANNOTATIONS, "title": shell_tool_title()},
+)
 async def bash(
     ctx: Context,
     command: str,

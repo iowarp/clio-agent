@@ -55,7 +55,7 @@ fs_server = FastMCP("fs")
 #     the auto-edits approval mode keys on.
 
 
-@fs_server.tool(annotations=_READ_FILE_ANNOTATIONS)
+@fs_server.tool(annotations={**_READ_FILE_ANNOTATIONS, "title": "List folder"})
 @checked
 def list_directory(path: str, limit: Annotated[int, Field(ge=1, le=1_000)] = 200) -> dict[str, Any]:
     """List immediate entries in an absolute approved directory; does not follow links.
@@ -66,7 +66,7 @@ def list_directory(path: str, limit: Annotated[int, Field(ge=1, le=1_000)] = 200
     return _list_directory(path, limit)
 
 
-@fs_server.tool(annotations=_READ_FILE_ANNOTATIONS)
+@fs_server.tool(annotations={**_READ_FILE_ANNOTATIONS, "title": "Search text"})
 @checked
 def search_text(
     path: str,
@@ -110,7 +110,7 @@ def search_text(
     )
 
 
-@fs_server.tool(annotations=_READ_FILE_ANNOTATIONS)
+@fs_server.tool(annotations={**_READ_FILE_ANNOTATIONS, "title": "Find files"})
 @checked
 def glob(
     pattern: Annotated[
@@ -130,7 +130,7 @@ def glob(
 _READ_LINES = read_lines()
 
 
-@fs_server.tool(annotations=_READ_FILE_ANNOTATIONS)
+@fs_server.tool(annotations={**_READ_FILE_ANNOTATIONS, "title": "Read file"})
 @checked
 def read_file(
     path: str,
@@ -157,7 +157,7 @@ def read_file(
     return read_text_range(path, offset, limit)
 
 
-@fs_server.tool(annotations=_FILE_WRITE_ANNOTATIONS)
+@fs_server.tool(annotations={**_FILE_WRITE_ANNOTATIONS, "title": "Write file"})
 @checked
 def write_file(
     path: str,
@@ -178,7 +178,7 @@ def write_file(
     return mcp_tool_result(fs_edit.write_file(path, content))
 
 
-@fs_server.tool(annotations=_FILE_WRITE_ANNOTATIONS)
+@fs_server.tool(annotations={**_FILE_WRITE_ANNOTATIONS, "title": "Edit file"})
 @checked
 def edit_file(
     path: str,
@@ -201,7 +201,7 @@ def edit_file(
     return mcp_tool_result(fs_edit.edit_file(path, old_string, new_string, replace_all))
 
 
-@fs_server.tool(annotations=_GIT_COMMIT_ANNOTATIONS)
+@fs_server.tool(annotations={**_GIT_COMMIT_ANNOTATIONS, "title": "Commit changes"})
 @checked
 def git_commit(
     path: Annotated[

@@ -706,7 +706,7 @@ def _make_permission_gate(app: "FastAPI"):
             return request_folder_access(app, sid, current, name, args, folders)
         if layered.action == "allow":
             by_rule = layered.source == "rule"
-            if by_rule and name == "run_code":
+            if by_rule and name in {"run_python", "run_code"}:
                 script_grants.answered({"action": "allow", "grantor": GRANTOR_USER}, name, args)
             _record_resolved_permission(
                 app,

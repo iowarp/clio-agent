@@ -103,7 +103,7 @@ def _approve(app: Any, code: str) -> str:
     count = len(code.splitlines())
     summary = f"Run a Python script ({count} line{'' if count == 1 else 's'}): {first}"[:500]
     context = {"kind": "native", "summary": summary}
-    decision = _invoke_permission_gate(gate, "run_code", {"code": code}, context)
+    decision = _invoke_permission_gate(gate, "run_python", {"code": code}, context)
     if decision == "allow":
         return str(getattr(decision, "note", "") or "")
     if getattr(decision, "outcome", "") == "cancelled":
@@ -113,7 +113,7 @@ def _approve(app: Any, code: str) -> str:
         )
 
         raise _tool_cancellation_error(
-            "run_code",
+            "run_python",
             "permission_wait",
             before_approval="the script did not run",
         )
@@ -121,13 +121,13 @@ def _approve(app: Any, code: str) -> str:
     # session's ACL), as the execution boundary gives it for any other tool.
     deny_message = str(getattr(decision, "deny_message", "") or "")
     reason = CODE_SCRIPT_DENIED if deny_message else CODE_SCRIPT_NOT_ALLOWED
-    trace.event("CODE", "run_code refused reason=%s", reason)
+    trace.event("CODE", "run_python refused reason=%s", reason)
     # Refused, not failed: recorded as denied like any tool the gate refuses.
     raise RefusedCallError(
         f"{deny_message} The script did not run ({reason})."
         if deny_message
         else "The script did not run: it was not approved, or a permission rule denies "
-        f"run_code ({reason})."
+        f"run_python ({reason})."
     )
 
 
@@ -508,7 +508,7 @@ def launch_background(
         "_clio_task_description": f"Background script: {name}"[:200],
     }
     boundary = app.state.builtin_boundary
-    coroutine = boundary.native_call("run_code", arguments, contextvars.copy_context())
+    coroutine = boundary.native_call("run_python", arguments, contextvars.copy_context())
     try:
         receipt = asyncio.run_coroutine_threadsafe(coroutine, boundary._loop).result()
     except BaseException:
@@ -598,12 +598,12 @@ def build_run_code_tool() -> Any:
     from clio_agent.gact.model_media import CALL_MEDIA  # noqa: PLC0415
     from clio_agent.tools.tool_settings import self_gated  # noqa: PLC0415
 
-    def run_code(code: str, background: bool = False, label: str = "") -> str:
+    def run_python(code: str, background: bool = False, label: str = "") -> str:
         """Run a Python script that can call this agent's tools."""
         app, session_id = _ctx.active_app(), _ctx.active_session_id() or ""
         loop = active_loop()
         if app is None or loop is None or not session_id:
-            raise CodeError("run_code runs inside an agent step.", "code_no_agent")
+            raise CodeError("run_python runs inside an agent step.", "code_no_agent")
         if not str(code or "").strip():
             raise CodeError("code is empty.", "code_empty")
         read_only = _plan_mode_refusal(app, session_id)
@@ -647,13 +647,13 @@ def build_run_code_tool() -> Any:
 
     return self_gated(
         native_tool(
-            run_code,
-            name="run_code",
+            run_python,
+            name="run_python",
             callers="direct",
             presentation=present,
             presentation_start=starting,
             domain="workflows",
-            title="Run code",
+            title="Run Python",
             desc=_DESCRIPTION,
             args={
                 "code": {"type": "string", "description": "Python source; top-level await works."},
@@ -680,7 +680,7 @@ def finalize_run_code(program: Any, servers: frozenset[str]) -> None:
     from clio_agent.gact.code_mode.stubs import index_text, stub_table  # noqa: PLC0415
 
     tools: Mapping[str, Any] = getattr(program, "tools", {}) or {}
-    tool = tools.get("run_code")
+    tool = tools.get("run_python") or tools.get("run_code")
     if tool is None:
         return
     object.__setattr__(program, "_clio_tool_servers", servers)
