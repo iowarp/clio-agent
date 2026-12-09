@@ -51,8 +51,9 @@ def build_capture_a2ui_surface_tool() -> Any:
         Use expected_view_revision=null while loading; zero is a real epoch.
         component_id captures a displayed component, otherwise the whole view.
         It needs the conversation open in a CLIO window. A hidden tab or a closed
-        conversation fails explicitly, saying which; to check a page or file with no
-        window, open it in your browser and screenshot it. A stale view must be re-inspected.
+        conversation fails explicitly, saying which and what you can still check; a
+        surface reaches the person whether or not a window is open now. A stale view
+        must be re-inspected.
         The result attaches the matching PNG to your next model step and retains an artifact.
         Use it to review framing, labels and visible patterns, then refine declared controls.
         This operation does not answer an ask_user question.
