@@ -204,6 +204,45 @@ def unreachable_reason(found: Entry, declared: Mapping[str, Any], detail: str) -
     return f"{found.name} could not be started or reached: {detail}"
 
 
+def unreachable_error(
+    found: Entry,
+    declared: Mapping[str, Any],
+    detail: str,
+    structured: Mapping[str, Any] | None = None,
+) -> dict[str, str]:
+    """Structured ``{message, code, detail}`` for an unreachable connector."""
+
+    where = str(declared.get("url") or declared.get("command") or found.name)
+    if declared.get("url"):
+        parts = urlsplit(where)
+        where = f"{parts.scheme}://{parts.netloc}{parts.path}"
+    code = str((structured or {}).get("code") or "")
+    raw_detail = str((structured or {}).get("detail") or detail)
+    if _REFUSED.search(detail):
+        return {
+            "message": f"Nothing answered at {where}: the connection was refused.",
+            "code": code or "connection_refused",
+            "detail": raw_detail,
+        }
+    if "name or service not known" in detail.lower() or "nodename" in detail.lower():
+        return {
+            "message": f"The address {where} could not be found.",
+            "code": code or "dns_not_found",
+            "detail": raw_detail,
+        }
+    if structured and str(structured.get("message") or "").strip():
+        return {
+            "message": str(structured["message"]).strip(),
+            "code": code,
+            "detail": raw_detail,
+        }
+    return {
+        "message": unreachable_reason(found, declared, detail),
+        "code": code,
+        "detail": raw_detail,
+    }
+
+
 def _fleet_tools(owners: list[tuple[Any, Any]], namespace: str) -> list[Any] | None:
     """``namespace``'s tools read over a fleet's own connection to the server it runs
     now (``None`` when no fleet runs one). A server without tasks has no kept-alive task
@@ -353,7 +392,7 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
     from mcp.shared.exceptions import MCPError  # noqa: PLC0415
 
     from clio_agent.gact.routes.mcp_configuration import (  # noqa: PLC0415
-        _probe_user_mcp_server,
+        _probe_user_mcp_server_result,
     )
     from clio_agent.tools.mcp_server_progress import (  # noqa: PLC0415
         NoProgressTimeout,
@@ -361,7 +400,7 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
     )
 
     declared = materialize.resolved(found, choice.values)
-    live, error = None, None
+    live, error, structured_error = None, None, None
     for attempt in range(2):
         try:
             live = await _live_tools(app, found, declared)
@@ -371,11 +410,17 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
             # proxy route) is no answer at all: it reads once more, over the fleet's
             # route to that server (``_fleet_tools``), or starts one when none runs.
             live, error = None, f"{type(exc).__name__}: {exc}"
+            structured_error = {
+                "message": str(exc) or error,
+                "code": type(exc).__name__,
+                "detail": error,
+            }
             if attempt == 0:
                 trace.event("TOOLS", "connector_probe_live_retry connector=%s", found.id)
                 continue
         else:
             error = None
+            structured_error = None
         break
     if live is not None:
         tools: list[Any] = live
@@ -396,15 +441,26 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
                 publish_changed(app, found.id, [])
 
         try:
-            tools, error = await wait_while_server_works(
-                _probe_user_mcp_server(declared, details=True),
+            tools, error, structured_error = await wait_while_server_works(
+                _probe_user_mcp_server_result(declared, details=True),
                 op_name="connector check",
                 on_stall=stalled,
                 on_work=working,
             )
         except NoProgressTimeout as exc:  # no process of it is alive: it never started
             tools, error = [], str(exc)
-    result: dict[str, Any] = {"key": key, "tool_count": None, "status": "ready", "reason": None}
+            structured_error = {
+                "message": str(exc),
+                "code": "mcp_no_progress_timeout",
+                "detail": str(exc),
+            }
+    result: dict[str, Any] = {
+        "key": key,
+        "tool_count": None,
+        "status": "ready",
+        "reason": None,
+        "error": None,
+    }
     if error is None:
         result["tool_count"] = len(listing.offered(found.id, list(tools)))
         listing.remember(found.id, [tool for tool in tools if isinstance(tool, dict)])
@@ -413,6 +469,7 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
     else:
         result["status"] = "unreachable"
         result["reason"] = unreachable_reason(found, declared, error)
+        result["error"] = unreachable_error(found, declared, error, structured_error)
         trace.event("TOOLS", "connector_unreachable connector=%s", found.id)
     _probes(app)[found.id] = result
     publish_changed(app, found.id, [])  # a list read while it ran showed ``starting``
@@ -450,7 +507,7 @@ def row(app: Any, found: Entry, choice: state.Choice | None = None) -> dict[str,
     if cached and cached["key"] != key:
         cached = None  # checked under another configuration (a sign-in since, a new value)
     pending = _pending(app, found, key) if choice.enabled else None
-    status, needs, reason = "ready", [need.key for need in absent], None
+    status, needs, reason, error_info = "ready", [need.key for need in absent], None, None
     extra: dict[str, Any] = {}
     if absent and not any(need.kind == "sign-in" for need in absent):
         status = "needs"
@@ -458,7 +515,7 @@ def row(app: Any, found: Entry, choice: state.Choice | None = None) -> dict[str,
         status, reason = pending.pop("status"), pending.pop("reason")
         extra, cached = pending, None
     elif cached and cached["status"] == "unreachable":
-        status, reason = "unreachable", cached["reason"]
+        status, reason, error_info = "unreachable", cached["reason"], cached.get("error")
     elif absent:
         status = "needs"
     elif cached and cached["status"] == "needs_sign_in":
@@ -467,6 +524,11 @@ def row(app: Any, found: Entry, choice: state.Choice | None = None) -> dict[str,
             status, needs = "needs", sign_in
         else:
             status, reason = "unreachable", "The server asks for a sign-in."
+            error_info = {
+                "message": reason,
+                "code": "mcp_auth_required",
+                "detail": reason,
+            }
     from clio_agent.connectors.follow import plugin_refs  # noqa: PLC0415
 
     records = _records(app)
@@ -493,6 +555,7 @@ def row(app: Any, found: Entry, choice: state.Choice | None = None) -> dict[str,
             "status": status,
             "needs": needs if status == "needs" else [],
             "reason": reason,
+            "error": error_info,
             **extra,
         },
         "needs": [need_row(found, choice, need) for need in found.needs],

@@ -59,6 +59,7 @@ def connector_brief(app: Any, connector_id: str) -> dict[str, Any] | None:
         "status": str(status.get("status") or "unknown"),
         "needs": list(status.get("needs") or ()),
         "reason": status.get("reason"),
+        "error": status.get("error"),
         "tool_count": row.get("tool_count"),
         **pending,
     }
