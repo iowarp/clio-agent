@@ -1,6 +1,6 @@
 [project]
 name = "clio-agent"
-version = "0.9.7.3"
+version = "0.9.7.4"
 description = "CLIO Agent — Autonomous AI agent framework for scientific data management. Part of the IOWarp platform."
 authors = [
     { name = "Jaime Cernuda", email = "jcernudagarcia@illinoistech.edu" },
@@ -77,7 +77,7 @@ dependencies = [
     "pydocket==0.31.0",  # fastmcp-tasks 4.2.3+ requires >=0.29.1; native execution owner
     # Develop builds clio-schemas from git (the tool.uv.sources entry below); a
     # release pins the published PyPI version instead (release-clio).
-    "clio-schemas==0.9.1",
+    "clio-schemas==0.9.6",
     "pydantic>=2.12,<2.15",
     # A2UI catalog validation: official catalog.json files are validated at runtime
     # with Draft 2020-12 (docs/design/a2ui-compat-campaign-2026-09.md, S2).

@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -777,7 +777,7 @@ wheels = [
 
 [[package]]
 name = "clio-agent"
-version = "0.9.7.3"
+version = "0.9.7.4"
 source = { editable = "." }
 dependencies = [
     { name = "clio-kit" },
@@ -913,7 +913,7 @@ requires-dist = [
     { name = "claude-agent-sdk", marker = "extra == 'claude-code'", specifier = ">=0.2.190" },
     { name = "clio-agent", extras = ["optimizers", "adios", "argonne", "claude-code", "copilot", "desktop", "flowcept", "dev"], marker = "extra == 'all'" },
     { name = "clio-kit", specifier = "==2.14.0" },
-    { name = "clio-schemas", specifier = "==0.9.1" },
+    { name = "clio-schemas", specifier = "==0.9.6" },
     { name = "distlib", marker = "sys_platform == 'win32'", specifier = ">=0.4,<1" },
     { name = "dspy", specifier = "==3.4.0" },
     { name = "fastapi", specifier = ">=0.140" },
@@ -1019,7 +1019,7 @@ wheels = [
 
 [[package]]
 name = "clio-schemas"
-version = "0.9.1"
+version = "0.9.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
@@ -1027,9 +1027,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "referencing" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/31/d3/6e99eab700ebbb7f324fb52e7be76524b8a092ad55a3eb9af1d314b5153b/clio_schemas-0.9.1.tar.gz", hash = "sha256:a308736884865472d8f1a68aec1dfbe61c74b0f62c711f9e454c9bbca13bc1b1", size = 340533, upload-time = "2026-12-08T10:12:03.982Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/65/28/8f7b722c40aa83dd52e3f72f743d4ad67e479b93c5721aecdeceee890a4f/clio_schemas-0.9.6.tar.gz", hash = "sha256:9a8a9df3e32dd9ba9a04e2cd616b803eeef125ebf173db1bd1b52d0836f7b8f1", size = 346400, upload-time = "2026-12-10T11:10:31.042Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7a/80/eb960cb1d71444f14c9fa45435d73e48e92d9ff61194df90f9b514a446a3/clio_schemas-0.9.1-py3-none-any.whl", hash = "sha256:914370075866646ab527784e827a1d86767891c60d84bfe27c74ba7d958bff4c", size = 272697, upload-time = "2026-12-08T10:12:02.83Z" },
+    { url = "https://files.pythonhosted.org/packages/65/d3/7960aeed173f7d00d520967c880d2175ff4b94422f5461d2119c6fe21eea/clio_schemas-0.9.6-py3-none-any.whl", hash = "sha256:7ca5cf10d536aaa20a5aa491412752107aa29595c13e3b0775603e7c0817f890", size = 278542, upload-time = "2026-12-10T11:10:29.881Z" },
 ]
 
 [[package]]

@@ -6,15 +6,32 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+## [0.9.7.4] - 2026-12-10
+
+### Added
+
+- `GET /v1/schedules` lists every scheduled run, `GET /v1/schedules/{schedule_id}/runs`
+  returns its run history, and `POST /v1/schedules/{schedule_id}/run` runs it now.
+- Marketplace updates run in the background. A pinned marketplace commit is the
+  floor a marketplace can update from, a marketplace can follow a branch, and a
+  marketplace that declares `min_clio_version` above the running CLIO keeps its last
+  compatible revision. Marketplace rows carry `floor_commit`.
+- A plugin tool that needs a connection the person has not made returns a
+  `connection_required` error, and one whose connector is turned off returns
+  `connector_disabled`, each naming what to connect or turn on.
+
 ### Changed
 
-- Pin clio-schemas 0.9.1 from PyPI. The picker gains a table variant with
-  collapsible row groups, and a field's enabled state can follow a bound value.
-  The A2UI ad names 0.9.1, so a plugin server sends these only to a host that
-  validates them; an older host keeps the list picker.
-- Desktop and Web include gact-tui v0.15.1 (tag on main 71e6371).
-- Pin CLIO Marketplace v0.10.2 (5cc5d2d), which carries clio-relay 2.0.1 and
-  its Compute catalog with the picker table rows.
+- `run_code` is now `run_python` ("Run Python"). Existing `run_code` permission
+  grants keep working. `/v1/tools` carries each MCP tool's declared title.
+- Pin clio-schemas 0.9.6 from PyPI. The picker gains a table variant with
+  collapsible row groups, a field's enabled state can follow a bound value, and a
+  Connect card row can be a model provider. The A2UI ad names the schemas release,
+  so a plugin server sends these only to a host that validates them; an older host
+  keeps the list picker.
+- Desktop and Web include gact-tui v0.16.0.
+- Pin CLIO Marketplace v0.11.0 (66ecd70), which carries clio-relay 2.0.1 and its
+  Compute catalog with the picker table rows.
 
 ### Fixed
 
