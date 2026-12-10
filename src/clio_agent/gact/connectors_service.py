@@ -209,8 +209,8 @@ def unreachable_error(
     declared: Mapping[str, Any],
     detail: str,
     structured: Mapping[str, Any] | None = None,
-) -> dict[str, str]:
-    """Structured ``{message, code, detail}`` for an unreachable connector."""
+) -> dict[str, Any]:
+    """Structured ``{message, code, detail, exit_code?, stderr?}`` for an unreachable connector."""
 
     where = str(declared.get("url") or declared.get("command") or found.name)
     if declared.get("url"):
@@ -218,28 +218,39 @@ def unreachable_error(
         where = f"{parts.scheme}://{parts.netloc}{parts.path}"
     code = str((structured or {}).get("code") or "")
     raw_detail = str((structured or {}).get("detail") or detail)
+    extras: dict[str, Any] = {}
+    if structured:
+        if isinstance(structured.get("exit_code"), int):
+            extras["exit_code"] = structured["exit_code"]
+        stderr_text = str(structured.get("stderr") or "").strip()
+        if stderr_text:
+            extras["stderr"] = stderr_text
     if _REFUSED.search(detail):
         return {
             "message": f"Nothing answered at {where}: the connection was refused.",
             "code": code or "connection_refused",
             "detail": raw_detail,
+            **extras,
         }
     if "name or service not known" in detail.lower() or "nodename" in detail.lower():
         return {
             "message": f"The address {where} could not be found.",
             "code": code or "dns_not_found",
             "detail": raw_detail,
+            **extras,
         }
     if structured and str(structured.get("message") or "").strip():
         return {
             "message": str(structured["message"]).strip(),
             "code": code,
             "detail": raw_detail,
+            **extras,
         }
     return {
         "message": unreachable_reason(found, declared, detail),
         "code": code,
         "detail": raw_detail,
+        **extras,
     }
 
 
@@ -415,7 +426,11 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
                 "code": type(exc).__name__,
                 "detail": error,
             }
-            if attempt == 0:
+            lower_exc = str(exc).lower()
+            process_exited = any(
+                token in lower_exc for token in ("connection closed", "exited", "broken pipe", "eof")
+            )
+            if attempt == 0 and not process_exited:
                 trace.event("TOOLS", "connector_probe_live_retry connector=%s", found.id)
                 continue
         else:
@@ -603,11 +618,20 @@ def publish_changed(app: Any, connector_id: str, sessions: list[str]) -> None:
         )
 
 
-async def apply(app: Any, found: Entry, *, keep_if_unchanged: bool = False) -> dict[str, Any]:
+async def apply(
+    app: Any,
+    found: Entry,
+    *,
+    keep_if_unchanged: bool = False,
+    wait_for_probe: bool = True,
+) -> dict[str, Any]:
     """Apply the connector's current choices everywhere (CN7) and return its row.
 
     ``keep_if_unchanged``: the connector was on already, so when its saved connection is
     unchanged the running servers keep running (see below).
+    ``wait_for_probe``: when ``False`` (used by ``create_custom``), start the background
+    probe without blocking the HTTP response so the row returns immediately as ``starting``
+    and delivers the verdict via ``connector.changed``.
     """
 
     from clio_agent.gact.connector_follow import follow_in_open_sessions  # noqa: PLC0415
@@ -647,11 +671,18 @@ async def apply(app: Any, found: Entry, *, keep_if_unchanged: bool = False) -> d
         if agent is not None:
             steps.append(asyncio.to_thread(rebind_namespace, agent, found.id, saved, relist_failed))
         # A server already checked under these exact choices is not started again to check it.
-        if not checked and not any(need.kind != "sign-in" for need in missing(found, choice)):
-            steps.append(probe(app, found, choice, force=True))
+        needs_probe = not checked and not any(
+            need.kind != "sign-in" for need in missing(found, choice)
+        )
+        if needs_probe:
+            if wait_for_probe:
+                steps.append(probe(app, found, choice, force=True))
+            else:
+                check_soon(app, found, choice, force=True)
         # The running servers' rebind and the probe are separate processes: run them
         # together, so a value change costs one server start, not two in a row.
-        await asyncio.gather(*steps)
+        if steps:
+            await asyncio.gather(*steps)
         if relist_failed:
             _relist_failed(app, found, choice, saved, relist_failed)
     sessions = await asyncio.to_thread(follow_in_open_sessions, app)
@@ -746,7 +777,9 @@ async def set_values(
     return await apply(app, found)
 
 
-async def enable(app: Any, connector_id: str) -> dict[str, Any]:
+async def enable(
+    app: Any, connector_id: str, *, wait_for_probe: bool = True
+) -> dict[str, Any]:
     """Install and ready the connector; it joins no conversation by itself (CN10)."""
 
     found = entry(connector_id)
@@ -761,7 +794,9 @@ async def enable(app: Any, connector_id: str) -> dict[str, Any]:
             )
     was_enabled = state.choice(found.id).enabled
     await asyncio.to_thread(state.update, found.id, enabled=True)
-    return await apply(app, found, keep_if_unchanged=was_enabled)
+    return await apply(
+        app, found, keep_if_unchanged=was_enabled, wait_for_probe=wait_for_probe
+    )
 
 
 async def disable(app: Any, connector_id: str) -> dict[str, Any]:
@@ -771,10 +806,31 @@ async def disable(app: Any, connector_id: str) -> dict[str, Any]:
     found = entry(connector_id)
     await asyncio.to_thread(state.update, found.id, enabled=False)
     _probes(app).pop(found.id, None)
-    for (connector_id, _key), check in list(_flights(app).items()):
-        if connector_id == found.id:
+    for (cid, _key), check in list(_flights(app).items()):
+        if cid == found.id:
             check.task.cancel()
     return await apply(app, found)
+
+
+async def remove_custom(
+    app: Any, connector_id: str, *, remove_saved: bool = True
+) -> None:
+    """Remove a custom connector and its saved MCP server together (S3)."""
+
+    from clio_agent.gact.mcp_user_configuration import remove_user_mcp_server  # noqa: PLC0415
+    from clio_agent.gact.routes.mcp_configuration import (  # noqa: PLC0415
+        _forget_ephemeral_duplicates,
+        _refresh_agent_tool_gateway,
+    )
+
+    await disable(app, connector_id)
+    await asyncio.to_thread(state.forget, connector_id)
+    await asyncio.to_thread(secrets.forget, connector_id)
+    if remove_saved:
+        await asyncio.to_thread(remove_user_mcp_server, connector_id)
+        _forget_ephemeral_duplicates(app, connector_id)
+        await _refresh_agent_tool_gateway(app)
+    publish_changed(app, connector_id, [])
 
 
 # ------------------------------------------------------------------- custom
@@ -863,4 +919,4 @@ async def create_custom(app: Any, body: Mapping[str, Any]) -> dict[str, Any]:
     await asyncio.to_thread(state.save_custom, raw)
     if values:
         await asyncio.to_thread(state.update, connector_id, values=values)
-    return await enable(app, connector_id)
+    return await enable(app, connector_id, wait_for_probe=False)
