@@ -30,7 +30,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const web = path.join(root, "external/gact-tui/web");
+// CLIO_UI_DIR names another gact-tui checkout, as it does for stack.sh.
+const web = path.join(process.env.CLIO_UI_DIR || path.join(root, "external/gact-tui"), "web");
 const require = createRequire(path.join(web, "package.json"));
 const { chromium } = require("@playwright/test");
 
