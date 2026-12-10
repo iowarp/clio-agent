@@ -5,7 +5,11 @@ from __future__ import annotations
 from typing import Literal
 
 from clio_agent.gact.providers.boot_selection import LM_PROVIDER_UNCONFIGURED
-from clio_agent.gact.types import Integration
+from clio_agent.gact.types import (
+    Integration,
+    IntegrationProgress,
+    IntegrationProgressComponent,
+)
 from clio_agent.runtime.status import (
     IntegrationState,
     IntegrationStatus,
@@ -47,6 +51,7 @@ def integration_to_wire(item: IntegrationStatus) -> Integration:
         endpoint=item.endpoint,
         required=item.required,
         reason=_row_reason(item),
+        progress=_row_progress(item),
     )
 
 
@@ -55,6 +60,49 @@ def _row_reason(item: IntegrationStatus) -> str | None:
 
     reason = (item.details or {}).get("reason")
     return str(reason) if reason else None
+
+
+_COMPONENT_STATUSES = frozenset({"pending", "preparing", "ready", "skipped"})
+
+
+def _row_progress(item: IntegrationStatus) -> IntegrationProgress | None:
+    """Typed preparation progress for ``managed_packages`` while preparing, else ``None``."""
+
+    if item.name != "managed_packages":
+        return None
+    details = item.details or {}
+    if details.get("state") != "preparing":
+        return None
+    raw_components = details.get("components")
+    components: dict[str, IntegrationProgressComponent] | None = None
+    if isinstance(raw_components, dict):
+        parsed: dict[str, IntegrationProgressComponent] = {}
+        for key, entry in raw_components.items():
+            if not isinstance(key, str) or not isinstance(entry, dict):
+                continue
+            status = entry.get("status")
+            if status not in _COMPONENT_STATUSES:
+                continue
+            updated = entry.get("updated_at")
+            parsed[key] = IntegrationProgressComponent(
+                status=status,
+                label=str(entry.get("label") or key),
+                detail=str(entry["detail"]) if entry.get("detail") is not None else None,
+                updated_at=float(updated) if isinstance(updated, (int, float)) else None,
+            )
+        if parsed:
+            components = parsed
+    completed = details.get("completed_count")
+    total = details.get("total_count")
+    started = details.get("started_at")
+    phase = details.get("phase")
+    return IntegrationProgress(
+        phase=str(phase) if phase else None,
+        completed_count=completed if isinstance(completed, int) else None,
+        total_count=total if isinstance(total, int) else None,
+        components=components,
+        started_at=float(started) if isinstance(started, (int, float)) else None,
+    )
 
 
 def unconfigured_provider_report(
