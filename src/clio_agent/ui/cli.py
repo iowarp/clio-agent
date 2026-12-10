@@ -776,7 +776,12 @@ def run_cli(verbose: bool = False, *, port: int | None = None, host: str = "127.
         client.close()
 
 
-def run_serve(*, host: str = "127.0.0.1", port: int | None = None) -> None:
+def run_serve(
+    *,
+    host: str = "127.0.0.1",
+    port: int | None = None,
+    cors_origins: list[str] | None = None,
+) -> None:
     """Run the GACT server IN THE FOREGROUND on this process.
 
     ``clio-agent serve`` is the single front door's serve verb: it runs the
@@ -787,10 +792,11 @@ def run_serve(*, host: str = "127.0.0.1", port: int | None = None) -> None:
     Args:
         host: Bind host.
         port: Bind port.
+        cors_origins: Explicit browser origins to allow via CORS.
     """
     from clio_agent.gact.app import run_server
 
-    run_server(host=host, port=port)
+    run_server(host=host, port=port, cors_origins=cors_origins)
 
 
 def run_query(
@@ -940,6 +946,17 @@ def main() -> None:
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Server host")
     parser.add_argument("--port", type=int, default=None, help="Server port (default: gact.port)")
     parser.add_argument(
+        "--cors-origin",
+        action="append",
+        default=None,
+        dest="cors_origins",
+        metavar="ORIGIN",
+        help=(
+            "With 'serve': explicit browser origin to allow via CORS (repeatable or "
+            "comma-separated). Defaults to allowing any local loopback HTTP origin."
+        ),
+    )
+    parser.add_argument(
         "--tune",
         type=str,
         choices=["data", "analysis", "visualization"],
@@ -970,7 +987,7 @@ def main() -> None:
     # calling the gact app's foreground runner directly (no server spawn /
     # client boot). Blocks until the server exits.
     if args.command == "serve":
-        run_serve(host=args.host, port=args.port)
+        run_serve(host=args.host, port=args.port, cors_origins=args.cors_origins)
         return
 
     # Tune mode (#801): the optimizer is a research surface — the uniform structured

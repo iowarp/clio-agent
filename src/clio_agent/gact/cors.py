@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -18,9 +19,14 @@ _DEFAULT_ORIGINS = [
     "http://127.0.0.1:5174",
 ]
 
+LOOPBACK_ORIGIN_REGEX = r"^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
+"""Regex matching any local loopback HTTP origin (used when no explicit CORS list is configured)."""
 
-def gact_cors_origins() -> list[str]:
-    """Return configured browser origins or the trusted local defaults."""
+_LOOPBACK_ORIGIN_RE = re.compile(LOOPBACK_ORIGIN_REGEX)
+
+
+def _explicit_cors_origins() -> list[str] | None:
+    """Return explicitly configured CORS origins, or ``None`` when using defaults."""
 
     try:
         raw_value: Any = conf.resolve(
@@ -29,16 +35,64 @@ def gact_cors_origins() -> list[str]:
             default=None,
         )
     except (TypeError, ValueError):
-        return list(_DEFAULT_ORIGINS)
+        return None
     if raw_value in (None, "", []):
-        return list(_DEFAULT_ORIGINS)
+        return None
     try:
         origins = cast(Callable[[Any], list[str]], conf.as_csv)(raw_value)
     except (TypeError, ValueError):
-        return list(_DEFAULT_ORIGINS)
+        return None
     if origins == ["*"]:
         return origins
-    return [origin for origin in origins if origin]
+    cleaned = [origin for origin in origins if origin]
+    return cleaned or None
+
+
+def gact_cors_origins() -> list[str]:
+    """Return configured browser origins or the trusted local defaults."""
+
+    explicit = _explicit_cors_origins()
+    if explicit is not None:
+        return explicit
+    return list(_DEFAULT_ORIGINS)
+
+
+def gact_cors_policy() -> tuple[list[str], str | None]:
+    """Return ``(allow_origins, allow_origin_regex)`` for ``CORSMiddleware``.
+
+    When ``gact.cors.origins`` / ``CLIO_GACT_CORS_ORIGINS`` is explicitly
+    configured, only those origins are allowed. Otherwise any local loopback
+    HTTP origin (any port on ``localhost``, ``127.0.0.1``, or ``[::1]``) is
+    allowed so local dev servers on isolated ports work without guessing,
+    while foreign sites remain blocked.
+    """
+
+    explicit = _explicit_cors_origins()
+    if explicit is not None:
+        return explicit, None
+    return list(_DEFAULT_ORIGINS), LOOPBACK_ORIGIN_REGEX
+
+
+def is_allowed_cors_origin(origin: str) -> bool:
+    """Whether ``origin`` is allowed by the active CORS policy."""
+
+    origins, regex = gact_cors_policy()
+    if origins == ["*"] or origin in origins:
+        return True
+    return regex is not None and _LOOPBACK_ORIGIN_RE.match(origin) is not None
+
+
+def describe_cors_policy() -> str:
+    """Human-readable one-line summary of the active CORS policy for startup logs."""
+
+    explicit = _explicit_cors_origins()
+    if explicit is not None:
+        return f"explicit ({', '.join(explicit)})"
+    return (
+        "default loopback (http://localhost:<port>, http://127.0.0.1:<port>, "
+        "http://[::1]:<port>; pass --cors-origin or set CLIO_GACT_CORS_ORIGINS "
+        "to restrict or allow remote origins)"
+    )
 
 
 LOOPBACK_HOST_NAMES = frozenset({"localhost", "127.0.0.1", "[::1]"})
