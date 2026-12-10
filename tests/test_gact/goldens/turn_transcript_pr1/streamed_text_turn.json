@@ -116,7 +116,7 @@
           "agent_runtime": {
             "agent_id": "standard",
             "agent_resolution": {
-              "digest": "f8b4204fd05f37eed55e9dbc8715fd1b9f5c5dd002bba85f1bee2f34ea0ad981",
+              "digest": "063cd291c540d170196ec1fc8decbca4deb5cc82ac020945f611e87aeed94430",
               "flow": {
                 "id": "react",
                 "options": {}
@@ -197,7 +197,7 @@
               "offer_plugin",
               "look_at_view",
               "show_in_workbench",
-              "run_code",
+              "run_python",
               "set_goal",
               "wait_for",
               "goal_status",

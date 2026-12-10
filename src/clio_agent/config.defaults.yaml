@@ -1911,7 +1911,7 @@ tools.search_max: 20
 # again by name; the prompt entry names them all.
 tools.search_miss_names: 40
 
-# CLIO_WINDOWS_SHELL_BACKEND  (str)  <- src/clio_agent/tools/servers/shell_server.py
+# CLIO_WINDOWS_SHELL_BACKEND  (str)  <- src/clio_agent/tools/builtin_annotations.py
 # Which interpreter the Windows shell tool runs commands through
 # (powershell/bash/cmd); match it to your commands' shell.
 tools.shell.windows_backend: "powershell"
