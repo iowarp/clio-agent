@@ -40,6 +40,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OFFICE = ROOT / "src/clio_agent/runtime/document_stack/office.py"
 DOCUMENT_RUNTIME = ROOT / "src/clio_agent/runtime/document_runtime.py"
+MANAGED_PACKAGES_BG = ROOT / "src/clio_agent/runtime/managed_packages_bg.py"
 TARGETS = {
     "aarch64-apple-darwin": (("Darwin", "aarch64"), "darwin-arm64"),
     "x86_64-apple-darwin": (("Darwin", "x86_64"), "darwin-x64"),
@@ -66,6 +67,17 @@ def _constants(path: Path, *names: str) -> dict[str, object]:
 def capability() -> str:
     """What this release's app does with the installer's downloads (one word)."""
     return str(_constants(OFFICE, "INSTALLER_PLAN_CAPABILITY")["INSTALLER_PLAN_CAPABILITY"])
+
+
+def capabilities() -> list[str]:
+    """Plan capability words declared by this release."""
+    caps = [capability()]
+    deferred = str(
+        _constants(MANAGED_PACKAGES_BG, "INSTALLER_PLAN_CAPABILITY")["INSTALLER_PLAN_CAPABILITY"]
+    )
+    if deferred and deferred not in caps:
+        caps.append(deferred)
+    return caps
 
 
 def _named_asset(manifest: dict[str, object], what: str) -> tuple[str, str, str]:
@@ -202,8 +214,13 @@ def main(argv: list[str] | None = None) -> int:
             return int(office_pack["archive_bytes"])
         return 0 if args.no_sizes else remote_size(url)
 
+    cap_lines = (
+        [f"capability {cap}" for cap in capabilities()]
+        if args.only is None
+        else [f"capability {capability()}"]
+    )
     lines = (
-        [f"capability {capability()}"]
+        cap_lines
         + [
             f"{kind} {sha} {size(kind, url)} {name} {url}"
             for kind, sha, name, url in entries(args.target, pack, office_pack)

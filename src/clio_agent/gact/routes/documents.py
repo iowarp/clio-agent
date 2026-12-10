@@ -30,6 +30,7 @@ from clio_agent.gact.documents.models import (
 from clio_agent.gact.documents.profiles import document_format
 from clio_agent.gact.documents.renditions import (
     RenditionError,
+    RenditionPreparingError,
     RenditionResult,
     RenditionUnavailableError,
     find_pdf_rendition,
@@ -231,6 +232,10 @@ def register_document_routes(app: FastAPI, deps: "GactDeps") -> None:
             raise _error(403, "artifact_workspace_mismatch", "artifact is outside this session")
         try:
             result = await _render_while_connected(http, app, session_id, record, version)
+        except RenditionPreparingError as exc:
+            err = _error(503, "managed_packages_preparing", str(exc), **exc.progress)
+            err.headers = {"Retry-After": "5"}
+            raise err from exc
         except RenditionUnavailableError as exc:
             raise _error(501, "rendition_unavailable", str(exc)) from exc
         except RenditionError as exc:

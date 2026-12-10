@@ -704,6 +704,12 @@ function Read-ClioPlan([string]$Path) {
     })
 }
 
+# Test-ClioPlanCapability FILE CAPABILITY: true when the release plan declares "capability WORD".
+function Test-ClioPlanCapability([string]$PlanFile, [string]$Capability) {
+    if (-not $PlanFile -or -not (Test-Path -LiteralPath $PlanFile)) { return $false }
+    return [bool](@([IO.File]::ReadAllLines($PlanFile)) -cmatch "^capability $([regex]::Escape($Capability))( |$)")
+}
+
 # Get-ClioSha256 FILE: the file's SHA-256 as lowercase hex. Windows PowerShell 5.1 started
 # from pwsh inherits pwsh's PSModulePath and cannot load Get-FileHash's module, so fall back
 # to .NET when the cmdlet is missing or fails.
@@ -938,13 +944,20 @@ function Install-ClioDesktopRelease([string]$repo) {
         # A plan whose app waits for a download still in progress lets the setup start as
         # soon as it has landed, its files arriving while it installs and prepares.
         $planWaits = $false
+        $planDefers = $false
         if (-not $OptDownloadOnly -and $planSha) {
             $planFile = Join-Path $scratch 'plan'
             try {
                 Invoke-WebRequest -UseBasicParsing "$repo/releases/download/$tag/$planName" -OutFile $planFile
                 if ((Get-ClioSha256 $planFile) -ne $planSha) { throw 'checksum mismatch' }
                 $plan = @(Read-ClioPlan $planFile)
-                $planWaits = [bool](@([IO.File]::ReadAllLines($planFile)) -cmatch '^capability waits-for-partial-downloads( |$)')
+                $planWaits = Test-ClioPlanCapability $planFile 'waits-for-partial-downloads'
+                $planDefers = Test-ClioPlanCapability $planFile 'defers-optional-packages'
+                if ($planDefers -and -not $OptPrepareToolServers) {
+                    # Heavy optional parts (Office, browser, npm) prepare in parallel in
+                    # the background after install so fresh setup finishes under 60 s.
+                    $plan = @($plan | Where-Object { $_.Kind -notin @('office', 'browser', 'npm') })
+                }
                 foreach ($entry in $plan) {
                     $final = Join-Path $downloads $entry.Name
                     $items += [pscustomobject]@{ Name = $entry.Name; Url = $entry.Url; File = "$final.part"; Final = $final; Expected = $entry.Sha; Bytes = $entry.Bytes; Ranges = (Join-Path $scratch 'ranges') }
@@ -994,7 +1007,14 @@ function Install-ClioDesktopRelease([string]$repo) {
         $prepareLog = Join-Path $scratch 'prepare.log'
         $env:CLIO_INSTALL_LOG = $prepareLog
         # Only -PrepareToolServers asks its --prepare-runtime to build the tool servers too.
-        if ($OptPrepareToolServers) { $env:CLIO_INSTALL_PREPARE_TOOL_SERVERS = '1' }
+        $previousDefer = $env:CLIO_INSTALL_DEFER_OPTIONAL
+        if ($OptPrepareToolServers) {
+            $env:CLIO_INSTALL_PREPARE_TOOL_SERVERS = '1'
+        } elseif ($planDefers) {
+            # Defer heavy optional packages (Office, document stack, Chromium) to the
+            # detached background worker so fresh Desktop setup finishes under 60 s.
+            $env:CLIO_INSTALL_DEFER_OPTIONAL = '1'
+        }
         try {
             if ($setupArgs.Count) { $setup = Start-Process -FilePath $installer.File -ArgumentList $setupArgs -PassThru }
             else { $setup = Start-Process -FilePath $installer.File -PassThru }
@@ -1008,6 +1028,8 @@ function Install-ClioDesktopRelease([string]$repo) {
         } finally {
             $env:CLIO_INSTALL_DOWNLOADS = $previousDownloads
             $env:CLIO_INSTALL_LOG = $previousLog
+            if ($null -eq $previousDefer) { Remove-Item Env:CLIO_INSTALL_DEFER_OPTIONAL -ErrorAction SilentlyContinue }
+            else { $env:CLIO_INSTALL_DEFER_OPTIONAL = $previousDefer }
         }
         # The setup has prepared; a plan file still downloading is no longer used.
         Stop-ClioDownloads
@@ -1703,11 +1725,17 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
         $final = Join-Path $downloads $entry.Name
         [pscustomobject]@{ Name = $entry.Name; Url = $entry.Url; File = "$final.part"; Final = $final; Expected = $entry.Sha; Bytes = $entry.Bytes; Ranges = (Join-Path $Scratch 'ranges'); Kind = $entry.Kind }
     })
-    # The browser archives are needed only by the managed-package step. They download once
-    # the runtime archive is in: sharing the line slowed it ~8 s (the critical path), while
-    # the line is idle as its last blocks unpack, and that ends well before the step needs them.
-    $side = @($items | Where-Object { $_.Kind -eq 'browser' })
-    $items = @($items | Where-Object { $_.Kind -ne 'browser' })
+    $planDefers = Test-ClioPlanCapability (Join-Path $Scratch 'plan') 'defers-optional-packages'
+    # When the release plan supports deferred optional prep and -PrepareToolServers was not
+    # requested, skip blocking optional downloads (browser, npm, Office) so fresh installs
+    # finish quickly and never block startup.
+    if ($planDefers -and -not $OptPrepareToolServers) {
+        $side = @()
+        $items = @($items | Where-Object { $_.Kind -eq 'runtime' })
+    } else {
+        $side = @($items | Where-Object { $_.Kind -eq 'browser' })
+        $items = @($items | Where-Object { $_.Kind -ne 'browser' })
+    }
     $archive = @($items | Where-Object { $_.Kind -eq 'runtime' })[0]
     $total = [int64](($items | Measure-Object -Property Bytes -Sum).Sum)
     Say "Downloading and unpacking the CLIO runtime ($($archive.Name), $([math]::Round($archive.Bytes / 1e6)) MB)"
@@ -1766,12 +1794,22 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
             $script:KitReadyFile = Join-Path ([System.IO.Path]::GetTempPath()) "clio-kit-ready-$([guid]::NewGuid()).json"
             $env:CLIO_INSTALL_KIT_READY = $script:KitReadyFile
             $providerFlag += ' --prepare-tool-servers'
+        } elseif ($planDefers -and -not $OptPrepareToolServers) {
+            $providerFlag += ' --defer-optional'
         }
         if ($script:DocsMigrate) {
-            Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering, and creating the CLIO store'
+            if ($providerFlag -match 'defer-optional') {
+                Say 'Preparing CLIO essentials and store (document tools and Office will finish in the background)'
+            } else {
+                Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering, and creating the CLIO store'
+            }
             $script:DocJob = Start-ClioBackground (Join-Path $Venv 'python\python.exe') "-m clio_agent.runtime.document_install --setup-protected-execution$providerFlag" 'documents'
         } else {
-            Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering'
+            if ($providerFlag -match 'defer-optional') {
+                Say 'Preparing CLIO essentials (document tools and Office will finish in the background)'
+            } else {
+                Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering'
+            }
             $script:DocJob = Start-ClioBackground (Join-Path $Venv 'python\python.exe') "-m clio_agent.runtime.document_install --setup-protected-execution --skip-store-migrations$providerFlag" 'documents' -Live
         }
         if ($ownJob -and $script:DocJob) {

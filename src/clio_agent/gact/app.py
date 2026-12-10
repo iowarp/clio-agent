@@ -637,6 +637,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     server_boot.wire_egress_policy(app)  # before any agent path can spawn a fenced child
     server_boot.start_plugin_sync(app)  # the shipped default marketplace, off the loop
     browser_task = server_boot.start_browser_prepare(app)  # Chromium, if this home lacks it
+    managed_packages_task = server_boot.start_managed_packages_prepare(
+        app
+    )  # Office + document stack, if not already ready or preparing
 
     task: Optional[asyncio.Task] = None
     if getattr(app.state, "schedules", None) is not None:
@@ -689,7 +692,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         lm_config_task = getattr(app.state, "lm_config_task", None)
         reprobe_task = getattr(app.state, "provider_catalog_reprobe_task", None)
         await server_boot.stop_producers(
-            task, agent_task, lm_config_task, provider_catalog_task, reprobe_task, browser_task
+            task,
+            agent_task,
+            lm_config_task,
+            provider_catalog_task,
+            reprobe_task,
+            browser_task,
+            managed_packages_task,
         )
 
         # Settle turns and task owners while their durable stores are still alive.

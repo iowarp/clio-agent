@@ -97,43 +97,72 @@ def prepare_managed_packages(
             with progress_lock:
                 progress(message)
 
-    def prepare_office() -> str:
-        report("Preparing and checking the Office renderer...")
-        office = prepare_office_runtime(timings=timings)
-        report("Office rendering is ready.")
-        return office
+    components = {
+        "office": "Office",
+        "packages": "Document tools",
+        "gh": "GitHub CLI",
+        "rg": "File search",
+        "tectonic": "LaTeX",
+    }
 
-    def prepare_github() -> Path:
-        report("Preparing and checking the GitHub command-line tool...")
-        github = ensure_github_cli()
-        report("GitHub command-line tool is ready.")
-        return github
+    with package_preparation.preparing(cache_root, components=components) as tracker:
 
-    def prepare_ripgrep() -> Path:
-        report("Preparing and checking ripgrep for file search...")
-        ripgrep = ensure_ripgrep()
-        report("ripgrep is ready.")
-        return ripgrep
+        def run_tool(key: str, start_msg: str, done_msg: str, fn: Callable[[], Path]) -> Path:
+            report(start_msg)
+            tracker.update(key, "preparing", detail="Setting up...")
+            path = fn()
+            tracker.update(key, "ready")
+            report(done_msg)
+            return path
 
-    def prepare_tectonic() -> Path:
-        report("Preparing and checking Tectonic for LaTeX builds...")
-        tectonic = ensure_tectonic()
-        report("Tectonic is ready.")
-        return tectonic
+        def prepare_office() -> str:
+            report("Preparing and checking the Office renderer...")
+            tracker.update(
+                "office", "preparing", detail="Getting Office ready (first time only)..."
+            )
+            office = prepare_office_runtime(
+                timings=timings,
+                progress=lambda msg: tracker.update("office", "preparing", detail=msg),
+            )
+            tracker.update("office", "ready")
+            report("Office rendering is ready.")
+            return office
 
-    with package_preparation.preparing(cache_root):
+        def report_packages(message: str) -> None:
+            report(message)
+            tracker.update("packages", "preparing", detail="Setting up document tools...")
+
         with ThreadPoolExecutor(max_workers=4, thread_name_prefix="clio-install") as workers:
             office_job = workers.submit(_timed, timings, "office", prepare_office)
-            github_job = workers.submit(_timed, timings, "gh", prepare_github)
-            ripgrep_job = workers.submit(_timed, timings, "rg", prepare_ripgrep)
-            tectonic_job = workers.submit(_timed, timings, "tectonic", prepare_tectonic)
+            tool_specs = (
+                ("gh", "GitHub command-line tool", ensure_github_cli),
+                ("rg", "ripgrep for file search", ensure_ripgrep),
+                ("tectonic", "Tectonic for LaTeX builds", ensure_tectonic),
+            )
+            tool_jobs = {
+                key: workers.submit(
+                    _timed,
+                    timings,
+                    key,
+                    lambda k=key, lbl=label, fn=fn: run_tool(
+                        k, f"Preparing and checking {lbl}...", f"{lbl} is ready.", fn
+                    ),
+                )
+                for key, label, fn in tool_specs
+            }
+            github_job, ripgrep_job, tectonic_job = (
+                tool_jobs["gh"],
+                tool_jobs["rg"],
+                tool_jobs["tectonic"],
+            )
+            tracker.update("packages", "preparing", detail="Setting up document tools...")
             result = _timed(
                 timings,
                 "packages",
                 lambda: prepare_document_runtime(
                     workspace,
                     cache_root=cache_root,
-                    progress=report,
+                    progress=report_packages,
                     office_checked=True,
                     timings=timings,
                 ),
@@ -142,6 +171,7 @@ def prepare_managed_packages(
                 raise DocumentRuntimeError(
                     f"Node/pnpm package installation failed: {result['javascript']}"
                 )
+            tracker.update("packages", "ready")
             office = office_job.result()
             github = github_job.result()
             ripgrep = ripgrep_job.result()
@@ -377,11 +407,30 @@ def _main() -> None:
             f"installer's clio-kit when {KIT_READY_ENV} names its signal file."
         ),
     )
+    parser.add_argument(
+        "--defer-optional",
+        action="store_true",
+        help=(
+            "Finish only startup essentials synchronously (protected execution, store "
+            "migrations, default marketplace, provider support) and launch heavy optional "
+            "packages (LibreOffice, document stack, gh/rg/tectonic, Chromium) in a detached "
+            "background worker."
+        ),
+    )
+    parser.add_argument(
+        "--background-worker",
+        action="store_true",
+        help="Internal: run only the deferred optional package preparation in the background.",
+    )
     args = parser.parse_args()
+    from clio_agent.runtime import managed_packages_bg  # noqa: PLC0415
+
     if args.prefetch_only:
         # The full step that follows finds all three ready and only checks them.
         with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-prefetch") as fetching:
-            browser = fetching.submit(_prepare_browser, args, print)
+            browser = fetching.submit(
+                managed_packages_bg.prepare_browser, args.reuse_installed, print
+            )
             marketplace = fetching.submit(_prepare_default_marketplace, args, print)
             providers = fetching.submit(_prepare_provider_support, args, print)
             print(
@@ -413,6 +462,13 @@ def _main() -> None:
         with output_lock:
             print(message, flush=True)
 
+    if managed_packages_bg.should_defer_optional(args):
+        managed_packages_bg.run_deferred_essentials(args, emit)
+        return
+    if args.background_worker:
+        managed_packages_bg.run_background_worker(args, emit)
+        return
+
     # The install-time prepare (not the per-start reuse check) also upgrades the store,
     # so the desktop's first start after an install or upgrade only checks the markers.
     # The store reads none of the packages, so it is upgraded while they are prepared.
@@ -432,7 +488,7 @@ def _main() -> None:
     # marketplace that declares them is installed. The Python they pin does not depend
     # on the marketplace, so it is installed from the start.
     with ThreadPoolExecutor(max_workers=7, thread_name_prefix="clio-packages") as installing:
-        browser = installing.submit(_prepare_browser, args, emit)
+        browser = installing.submit(managed_packages_bg.prepare_browser, args.reuse_installed, emit)
         server_python = installing.submit(_prefetch_server_python, args, emit)
         marketplace = installing.submit(_prepare_default_marketplace, args, emit)
         tool_servers = installing.submit(_prepare_tool_servers, args, marketplace, emit)
@@ -484,29 +540,6 @@ def _main() -> None:
         **maintenance,
     }
     print(json.dumps(summary), flush=True)
-
-
-def _prepare_browser(args: argparse.Namespace, emit: Callable[[str], None]) -> dict[str, Any]:
-    """The browser's Node.js driver and Chromium, fetched during an install, reported typed.
-
-    A per-launch check (``--reuse-installed``) never downloads; a failure here does not
-    fail the install, and the first browser use retries it.
-    """
-    if args.reuse_installed:
-        return {"status": "skipped", "reason": "reuse_installed"}
-    import time  # noqa: PLC0415
-
-    from clio_agent.gact.browser.install import prepare_at_install  # noqa: PLC0415
-
-    emit("Downloading the browser for web pages (Chromium)...")
-    started = time.monotonic()
-    outcome = prepare_at_install()
-    outcome["seconds"] = round(time.monotonic() - started, 1)
-    if outcome["status"] == "ready":
-        emit("The browser is ready.")
-    elif outcome["status"] == "failed":
-        emit(f"The browser download failed; its first use will retry: {outcome['error']}")
-    return outcome
 
 
 def _prepare_default_marketplace(

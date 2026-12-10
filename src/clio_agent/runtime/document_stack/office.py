@@ -694,6 +694,7 @@ def ensure_office(
     profile_templates: Path | None = None,
     profile_starter: Path | None = None,
     timings: dict[str, float] | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> str:
     """Download, verify and extract the renderer once under an owned cache root.
 
@@ -710,6 +711,8 @@ def ensure_office(
         existing = executable(root)
         if existing:
             if office_compat.supported():
+                if progress is not None:
+                    progress("Setting up Office support files...")
                 office_compat.prepare(root, download=_download, deb_data=_deb_data)
                 existing = executable(root)
                 if existing is None:
@@ -717,6 +720,8 @@ def ensure_office(
                         "Private LibreOffice launcher disappeared during preparation"
                     )
             inherit_parent_access(root)
+            if progress is not None:
+                progress("Getting Office ready (first time only)...")
             started = time.monotonic()
             _verify_office(
                 existing,
@@ -727,11 +732,14 @@ def ensure_office(
             _lap(timings, "office_seed", started)
             return str(existing)
         prepared = installer_prepared_tree()
-        if prepared is not None and _lay_prepared(prepared, root, profile_templates, timings):
-            candidate = executable(root)
-            if candidate is None:
-                raise DocumentError("LibreOffice renderer disappeared after provisioning")
-            return str(candidate)
+        if prepared is not None:
+            if progress is not None:
+                progress("Unpacking Office...")
+            if _lay_prepared(prepared, root, profile_templates, timings):
+                candidate = executable(root)
+                if candidate is None:
+                    raise DocumentError("LibreOffice renderer disappeared after provisioning")
+                return str(candidate)
         url, name, checksum = asset()
         downloads = root.parent / "downloads"
         downloads.mkdir(exist_ok=True)
@@ -743,9 +751,13 @@ def ensure_office(
             inherit_parent_access(staging)
             image = staging / "image"
             image.mkdir()
+            if progress is not None:
+                progress("Downloading and unpacking Office...")
             started = time.monotonic()
             _lay_image(image, staging, lambda: _office_archive(archive, name, checksum, url))
             _lap(timings, "office_unpack", started)
+            if progress is not None:
+                progress("Getting Office ready (first time only)...")
             started = time.monotonic()
             _finish_image(image, root, profile_templates)
             _lap(timings, "office_seed", started)

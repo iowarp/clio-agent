@@ -11,7 +11,7 @@ import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact.artifacts.cas import ingest_identity, sha256_file
 from clio_agent.gact.artifacts.minting import mint_artifact_outcome
@@ -55,6 +55,14 @@ class RenditionError(RuntimeError):
 
 class RenditionUnavailableError(RenditionError):
     """No supported local converter is installed."""
+
+
+class RenditionPreparingError(RenditionUnavailableError):
+    """Office / document tools are actively preparing in the background."""
+
+    def __init__(self, message: str, *, progress: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.progress = progress
 
 
 @dataclass(frozen=True)
@@ -146,12 +154,36 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
             return output, "pandoc+typst" if typst is not None else "pandoc"
     from clio_agent.runtime.document_office import (
         office_profile_templates,
+        office_runtime_root,
         prepare_office_runtime,
     )
-    from clio_agent.runtime.package_preparation import preparing_result
+    from clio_agent.runtime.document_stack.office import executable as office_executable
+    from clio_agent.runtime.document_stack.process import find_native
+    from clio_agent.runtime.managed_packages_bg import spawn_background_preparation
+    from clio_agent.runtime.package_preparation import REASON_PREPARING, preparing_result
 
     if (busy := preparing_result()) is not None:
-        raise RenditionUnavailableError(busy["message"])  # typed reason in the record
+        raise RenditionPreparingError(busy["message"], progress=busy)
+    managed_root = office_runtime_root()
+    if office_executable(managed_root) is None and find_native("soffice") is None:
+        # Office is not yet installed; start non-blocking background preparation instead of
+        # making the document request sit silently through a 60 s download and seed.
+        try:
+            started = spawn_background_preparation(_RENDER_WORKSPACE.get())
+        except OSError:
+            started = None
+        if started is not None and started.get("status") == "preparing":
+            busy = preparing_result() or {
+                "status": "preparing",
+                "reason": REASON_PREPARING,
+                "elapsed_seconds": 0.0,
+                "phase": "Getting Office ready (first time only)...",
+                "message": (
+                    "Office and document tools are getting ready in the background "
+                    "(first time only). Try again in a moment."
+                ),
+            }
+            raise RenditionPreparingError(busy["message"], progress=busy)
     try:
         soffice = prepare_office_runtime()
     except DocumentError as exc:
@@ -419,6 +451,7 @@ def _copy_preview(source: Path, target: Path, expected_sha256: str = "") -> None
 
 __all__ = [
     "RenditionError",
+    "RenditionPreparingError",
     "RenditionResult",
     "RenditionUnavailableError",
     "render_pdf",
