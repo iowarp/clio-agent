@@ -185,9 +185,11 @@ function Get-ClioProcessTree([int[]]$Roots, $Snapshot) {
     return @($tree.Keys)
 }
 
-# clio-core on Windows backs its shared memory with files in %TEMP%\clio_<user>: about
-# 3 GB per runtime (port-keyed chi_* segments) plus per-process clio_<pid>_* and
-# clio-<pid>-shm-* files. A runtime that is killed rather than stopped leaves them all.
+# clio-core on Windows backs its shared memory with files: about 3 GB per runtime
+# (port-keyed chi_* segments) plus per-process clio_<pid>_* and clio-<pid>-shm-* files,
+# in the folder its spawner recorded in clio-runtime.version (memfd_dir; CLIO 0.9.7.4 and
+# later keep it with the runtime state) or, from an older CLIO, %TEMP%\clio_<user>.
+# A runtime that is killed rather than stopped leaves them all.
 # Remove only those of processes this uninstall stopped, or of this computer's recorded
 # CLIO runtime once it is gone. A file still mapped by a live process cannot be deleted.
 function Remove-CoreSegments([int[]]$Gone) {
@@ -196,15 +198,19 @@ function Remove-CoreSegments([int[]]$Gone) {
     $stateDirs = @()
     if ($env:CLIO_RUNTIME_STATE_DIR) { $stateDirs += $env:CLIO_RUNTIME_STATE_DIR }
     $stateDirs += @(Get-ChildItem -Path (Join-Path $HostState 'core-hosts\*') -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    $segDirs = @(Get-ChildItem -Path (Join-Path ([IO.Path]::GetTempPath()) 'clio_*') -Directory -ErrorAction SilentlyContinue)
     foreach ($dir in $stateDirs) {
         $first = "$(Get-Content -LiteralPath (Join-Path $dir 'clio-runtime.pid') -ErrorAction SilentlyContinue | Select-Object -First 1)".Trim().Split()[0]
         $recorded = 0
         if ([int]::TryParse("$first", [ref]$recorded) -and $recorded -and -not (Get-Process -Id $recorded -ErrorAction SilentlyContinue)) { $goneSet[$recorded] = $true }
+        $memfd = ''
+        try { $memfd = "$((Get-Content -LiteralPath (Join-Path $dir 'clio-runtime.version') -Raw -ErrorAction Stop | ConvertFrom-Json).memfd_dir)" } catch { }
+        if ($memfd -and (Test-Path -LiteralPath $memfd -PathType Container) -and -not ($segDirs | Where-Object { $_.FullName -eq $memfd })) { $segDirs += Get-Item -LiteralPath $memfd }
     }
     if ($goneSet.Count -eq 0) { return }
     $removed = 0
     $bytes = [long]0
-    foreach ($segDir in @(Get-ChildItem -Path (Join-Path ([IO.Path]::GetTempPath()) 'clio_*') -Directory -ErrorAction SilentlyContinue)) {
+    foreach ($segDir in $segDirs) {
         $doomed = @()
         foreach ($record in @(Get-ChildItem -LiteralPath $segDir.FullName -Filter 'chi_runtime_pid_*' -File -ErrorAction SilentlyContinue)) {
             if ($record.Name -notmatch '^chi_runtime_pid_(.+)_(\d+)$') { continue }
@@ -225,7 +231,7 @@ function Remove-CoreSegments([int[]]$Gone) {
             if (-not (Test-Path -LiteralPath $f.FullName)) { $removed++; $bytes += $size }
         }
     }
-    if ($removed) { Say ("Removed {0} clio-core memory files ({1:N1} GB) from {2}" -f $removed, ($bytes / 1GB), [IO.Path]::GetTempPath()) }
+    if ($removed) { Say ("Removed {0} clio-core memory files ({1:N1} GB)" -f $removed, ($bytes / 1GB)) }
 }
 
 # ---- self-relaunch from temp so we can delete our own location ------
@@ -406,7 +412,7 @@ foreach ($f in @($LauncherCmd, $LauncherPs1)) {
 if (Test-Path $Prefix) {
     Say "Removing installed application payloads in $Prefix"
     $ResolvedPrefix = [IO.Path]::GetFullPath($Prefix)
-    $Owned = @('clio-agent\.venv', 'clio-agent\web', 'uv-tools', 'gact.exe', 'uninstall.ps1', 'libexec\clio.ps1', 'libexec\clio.cmd')
+    $Owned = @('clio-agent\.venv', 'clio-agent\web', 'uv-tools', 'gact.exe', 'uninstall.ps1', 'libexec\clio.ps1', 'libexec\clio.cmd', '_staging')
     if (-not $KitPythonUsed) { $Owned += @('uv-python', 'clio-kit-owned.json') }
     foreach ($relative in $Owned) {
         $OwnedPath = [IO.Path]::GetFullPath((Join-Path $ResolvedPrefix $relative))

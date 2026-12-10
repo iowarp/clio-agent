@@ -52,11 +52,16 @@ _NOT_MOUNTED = (
     "person to open it, or show the view again in a new surface."
 )
 _NOT_OPEN = (
-    "No CLIO window has this conversation open, so nothing renders the surface to capture. "
-    "This is not a fault in the surface: it is kept, and it shows when the person opens the "
-    "conversation. Pixels from it need that window. To check a page or file without one, "
-    "render it yourself, for example open it in your browser, take a screenshot and look "
-    "at it with view_image."
+    "No CLIO window has this conversation open, so nothing is drawing the surface and "
+    "there are no pixels to capture. The person may simply not be looking right now. The "
+    "surface was still delivered: it is part of the conversation and they see it when they "
+    "open it, so your answer can point to it. This refusal says nothing about whether the "
+    "surface is right. Without a window you can still read its components and data with "
+    "inspect_a2ui_surface, and look at the images it shows with view_image (an SVG or a "
+    "page you can open in your browser and screenshot). CLIO checked the definition against "
+    "the catalog when you sent it; the renderer's own checks, such as whether an image "
+    "loads, run when a window draws it, and if it rejects the surface then, CLIO passes "
+    "you its reason, even after this turn."
 )
 _OPEN_NOT_MOUNTED = (
     "This conversation is open in CLIO, but no window rendered this surface within "

@@ -178,6 +178,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
     from clio_agent.gact.view_image_tool import build_view_image_tool  # noqa: PLC0415
     from clio_agent.gact.view_pdf_tool import build_view_pdf_tool  # noqa: PLC0415
     from clio_agent.gact.weather_tools import build_weather_forecast_tool  # noqa: PLC0415
+    from clio_agent.gact.workbench_reveal import build_show_in_workbench_tool  # noqa: PLC0415
     from clio_agent.providers.model_discovery import (  # noqa: PLC0415
         build_refresh_provider_models_tool,
     )
@@ -190,6 +191,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         "raise_alert_card": lambda: build_raise_alert_card_tool(agent_def),
         "recall_context": build_recall_context_tool,
         "search_tools": build_search_tools_tool,
+        "run_python": build_run_code_tool,
         "run_code": build_run_code_tool,
         "plan_enter": build_plan_enter_tool,
         "plan_update": build_plan_update_tool,
@@ -242,6 +244,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         "set_connector_value": build_set_connector_value_tool,
         "offer_plugin": build_offer_plugin_tool,
         "look_at_view": build_look_at_view_tool,
+        "show_in_workbench": build_show_in_workbench_tool,
     }
 
 
@@ -254,6 +257,7 @@ _SINGLE_NAMES = frozenset(
         "raise_alert_card",
         "recall_context",
         "search_tools",
+        "run_python",
         "run_code",
         "plan_enter",
         "plan_update",
@@ -300,6 +304,7 @@ _SINGLE_NAMES = frozenset(
         "set_connector_value",
         "offer_plugin",
         "look_at_view",
+        "show_in_workbench",
         *_A2UI_PRODUCERS,
         *SCIENCE_LOG_TOOLS,
         *BUILDER_TOOLS,
@@ -468,7 +473,7 @@ def build_native_tools(
     if wanted & set(_KNOWLEDGE):
         from clio_agent.gact.storage.knowledge_tools import build_knowledge_tools  # noqa: PLC0415
 
-        available.update(_pick(build_knowledge_tools(), wanted))
+        available.update(_pick(build_knowledge_tools(describe_all=describe_all), wanted))
         for name in wanted & set(_KNOWLEDGE):
             if name not in available:
                 withheld[name] = "knowledge_source_not_connected"

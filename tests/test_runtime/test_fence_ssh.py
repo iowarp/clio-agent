@@ -432,6 +432,23 @@ def test_a_host_without_ssh_gets_no_shims(monkeypatch: pytest.MonkeyPatch) -> No
     assert fence_ssh.fence_ssh_environment({"PATH": "/usr/bin"}) == {}
 
 
+def test_a_missing_windows_launcher_is_a_degraded_doctor_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from clio_agent.runtime.status import IntegrationState
+
+    monkeypatch.setattr(fence_ssh, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(fence_ssh, "_windows_launcher", lambda: None)
+    row = fence_ssh.probe_fence_ssh()
+    assert row.state is IntegrationState.DEGRADED
+    assert row.fallback == fence_ssh.LAUNCHER_MISSING
+    assert "8191" in row.summary
+    monkeypatch.setattr(fence_ssh, "_windows_launcher", lambda: b"MZ")
+    assert fence_ssh.probe_fence_ssh().state is IntegrationState.READY
+
+
 def test_a_fenced_shell_finds_the_shims_first(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sandbox, "fence_enforced", lambda: True)
     monkeypatch.setattr(fence_ssh.shutil, "which", lambda _name, *, path: "/usr/bin/ssh")

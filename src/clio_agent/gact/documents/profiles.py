@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-import mimetypes
 from dataclasses import dataclass
 from pathlib import Path
 
 from clio_agent.gact.documents.models import AnchorProfile, DocumentProfile
+from clio_agent.gact.resource_mime import (
+    detect_media_type,
+    is_text_media_type,
+    read_sniff_head,
+)
 
 
 @dataclass(frozen=True)
@@ -95,16 +99,27 @@ _FORMATS: dict[str, DocumentFormat] = {
 _BINARY = DocumentFormat("binary", "application/octet-stream", (), True, ())
 
 
-def document_format(name: str) -> DocumentFormat:
+def document_format(
+    name: str,
+    *,
+    head: bytes | None = None,
+    source: Path | None = None,
+) -> DocumentFormat:
     """Return the document routing profile for ``name``."""
 
     suffix = Path(name).suffix.lower()
     known = _FORMATS.get(suffix)
     if known is not None:
         return known
-    guessed, _encoding = mimetypes.guess_type(name)
-    if guessed and guessed.startswith("text/"):
-        return DocumentFormat("binary", guessed, ("text-quote",), True, ())
+    sniff_head = head
+    if sniff_head is None and source is not None:
+        try:
+            sniff_head = read_sniff_head(source)
+        except OSError:
+            sniff_head = None
+    detected, _source = detect_media_type(name, sniff_head or b"")
+    if is_text_media_type(detected):
+        return DocumentFormat("binary", detected, ("text-quote",), True, ())
     return _BINARY
 
 

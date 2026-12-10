@@ -172,6 +172,23 @@ def test_shell_without_any_gh_still_runs_other_commands(
     assert _without_clio_tools(execution.shell_environment(tmp_path)) == {}
 
 
+def test_shell_gh_reads_clios_github_link_when_linked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from clio_agent.runtime import github_cli_account
+
+    token = "ghu_" + "a" * 36
+    root = tmp_path / "gh-account"
+    monkeypatch.setattr(github_cli_account, "account_config_dir", lambda: root)
+    monkeypatch.setenv("GH_CONFIG_DIR", "/host/account")
+    monkeypatch.setattr(execution.shutil, "which", lambda name, *, path: "/host/bin/gh")
+    assert github_cli_account.write_account(token)
+    environment = _without_clio_tools(execution.shell_environment(tmp_path / "workspace"))
+    assert environment == {"GH_CONFIG_DIR": str(root)}  # a file, never the token itself
+    assert github_cli_account.remove_account()
+    assert _without_clio_tools(execution.shell_environment(tmp_path / "workspace")) == {}
+
+
 def test_every_shell_names_clios_own_python_and_uv(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -198,11 +215,19 @@ def test_every_shell_names_clios_own_python_and_uv(
     assert environment["UV_CACHE_DIR"] == str(shared)
     assert shared.is_dir()  # created before the fence, which rules only on existing paths
     assert execution.shell_environment(tmp_path / "other")["UV_CACHE_DIR"] == str(shared)
+    # uv locks its Python folder even to find a Python, so it is CLIO's granted one, and
+    # a Python it installs is not added to the person's PATH or registry.
+    pythons = paths.shared_uv_python_dir()
+    assert environment["UV_PYTHON_INSTALL_DIR"] == str(pythons)
+    assert pythons.is_dir()
+    assert environment["UV_PYTHON_INSTALL_BIN"] == "0"
+    assert environment["UV_PYTHON_INSTALL_REGISTRY"] == "0"
     from clio_agent.tools import write_scope
 
     monkeypatch.setattr(write_scope, "active_tool_read_only", lambda: True)
     environment = execution.shell_environment(tmp_path / "workspace")
     assert environment["UV_CACHE_DIR"] == str(tmp_path / "s" / "uv-cache")  # read-only: scratch
+    assert environment["UV_PYTHON_INSTALL_DIR"] == str(tmp_path / "s" / "uv-python")
     monkeypatch.setattr(write_scope, "active_tool_read_only", lambda: False)
     # A plan-mode kernel says so itself: its fence grants only scratch and temp.
     environment = execution.shell_environment(tmp_path / "workspace", read_only=True)

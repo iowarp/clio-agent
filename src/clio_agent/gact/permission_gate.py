@@ -81,6 +81,7 @@ from clio_agent.gact.permission_context import (
     _normalize_mcp_tool_annotations as _normalize_mcp_tool_annotations,
 )
 from clio_agent.gact.permission_delivery import (
+    implicit_tool_allow,
     permission_summary,
     publish_permission_event,
     publish_waiting_call,
@@ -554,55 +555,6 @@ def _layered_deny(
     return DenyDecision(plan_deny_message, policy_deny_source(mode, plan_deny_message, by_rule))
 
 
-def _page_click_allows(
-    app: "FastAPI", sid: str, name: str, args: Mapping[str, Any], subject: str
-) -> bool:
-    """Allow, on the record, an app-only tool a click on its plugin's own page runs."""
-
-    from clio_agent.gact import surface_consent  # noqa: PLC0415
-
-    consent = surface_consent.page_click(name)
-    if consent is None:
-        return False
-    _record_resolved_permission(
-        app,
-        session_id=sid,
-        tool_name=name,
-        args=args,
-        status="auto_approved",
-        action="allow",
-        summary=f"{subject} {name!r} allowed by a click on {consent.server_title}'s page",
-        reason=surface_consent.REASON_PAGE_CLICK,
-    )
-    return True
-
-
-def _view_grant_allows(
-    app: "FastAPI", sid: str, name: str, args: Mapping[str, Any], subject: str
-) -> bool:
-    """Allow, on the record, a reopen of a view the person allowed (its address may move)."""
-
-    from clio_agent.gact.mcp_app_calls import replaying  # noqa: PLC0415
-
-    if not replaying():
-        return False
-    reused = mcp_app_view_grants.reuse(app, sid, name, args)
-    if reused is None:
-        return False
-    moved = " on its service's new address" if reused["endpoint_changed"] else ""
-    _record_resolved_permission(
-        app,
-        session_id=sid,
-        tool_name=name,
-        args=args,
-        status="auto_approved",
-        action="allow",
-        summary=f"{subject} {name!r} reopens a view the person allowed{moved}",
-        reason=mcp_app_view_grants.REASON,
-    )
-    return True
-
-
 def _make_permission_gate(app: "FastAPI"):
     """Build a callable suitable for MCPToolBridge.permission_gate.
 
@@ -754,6 +706,8 @@ def _make_permission_gate(app: "FastAPI"):
             return request_folder_access(app, sid, current, name, args, folders)
         if layered.action == "allow":
             by_rule = layered.source == "rule"
+            if by_rule and name in {"run_python", "run_code"}:
+                script_grants.answered({"action": "allow", "grantor": GRANTOR_USER}, name, args)
             _record_resolved_permission(
                 app,
                 session_id=sid,
@@ -798,9 +752,7 @@ def _make_permission_gate(app: "FastAPI"):
             )
             return "allow"
         with script_grants.question():
-            if policy_action != "ask" and _page_click_allows(app, sid, name, args, subject):
-                return "allow"
-            if policy_action != "ask" and _view_grant_allows(app, sid, name, args, subject):
+            if policy_action != "ask" and implicit_tool_allow(app, sid, name, args, subject):
                 return "allow"
             if policy_action != "ask" and script_grants.covers(decision_posture, name, args):
                 _record_resolved_permission(

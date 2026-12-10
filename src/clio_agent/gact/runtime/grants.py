@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from functools import partial
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+from clio_agent.gact.approval_wait_timing import track_approval_wait as _track_wait
 from clio_agent.gact.permission_delivery import publish_permission_event as publish_permission
 from clio_agent.gact.runtime.egress_workspace import (
     DENY_MODE_CONFIG_KEY,
@@ -685,8 +686,7 @@ def _prompt_egress(
         if joined == egress_group.FULL:
             return deny(reason=REASON_EGRESS_PROMPT_CAP)
         prompt["waiters"] += 1
-    row = prompt["row"]
-    evt = prompt["event"]
+    row, evt = prompt["row"], prompt["event"]
     if is_creator:
         try:
             app.state.permission_events[row["id"]] = evt
@@ -706,7 +706,7 @@ def _prompt_egress(
         publish_permission(
             app, "permission.requested", owner_session_id=row["session_id"], payload=row
         )
-    with track(True, session_id=str(row.get("session_id") or "") or None):
+    with track(True, session_id=str(row.get("session_id") or "") or None), _track_wait(row):
         resolved, gone = _await_egress_answer(evt, rec)
     with _PENDING_EGRESS_LOCK:
         prompt["waiters"] -= 1

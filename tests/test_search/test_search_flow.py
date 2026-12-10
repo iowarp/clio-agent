@@ -316,6 +316,76 @@ def test_blocked_private_page_never_reaches_a_hosted_reader(monkeypatch) -> None
     assert all(r.url.host != "api.keenable.ai" for r in seen)
 
 
+def test_http_403_preserves_real_status_and_reason_in_result_and_presentation(monkeypatch) -> None:
+    from fastmcp import Client
+
+    from clio_agent.tools.mcp_results import call_tool_result_to_observer
+    from clio_agent.tools.servers.web_server import web_server
+    from clio_agent.tools.tool_presentation import present_mcp_result
+
+    install(monkeypatch, lambda request: httpx.Response(403, text="Forbidden"))
+
+    async def _call() -> Any:
+        async with Client(web_server) as client:
+            return await client.call_tool(
+                "fetch", {"url": "https://www.blender.org/"}, raise_on_error=False
+            )
+
+    raw = asyncio.run(_call())
+    assert raw.is_error is True
+    obs = call_tool_result_to_observer(raw)
+    assert obs.get("isError") is True
+    structured = obs["structuredContent"]
+    assert structured["ok"] is False
+    assert structured["status"] == 403
+    assert structured["error"]["detail"] == "HTTP 403 Forbidden"
+    assert "HTTP 403 Forbidden" in structured["error"]["message"]
+    presented = present_mcp_result("web_fetch", {"url": "https://www.blender.org/"}, obs)
+    assert presented is not None
+    assert presented.get("status") == "failed"
+    error_texts = [b.get("text", "") for b in presented.get("blocks", []) if isinstance(b, dict)]
+    assert any("HTTP 403 Forbidden" in text for text in error_texts)
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected"),
+    [
+        (httpx.ConnectError("[Errno -2] Name or service not known"), "Name or service not known"),
+        (
+            httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"),
+            "CERTIFICATE_VERIFY_FAILED",
+        ),
+        (httpx.ReadTimeout(""), "ReadTimeout"),
+    ],
+)
+def test_fetch_network_errors_carry_real_transport_text(
+    monkeypatch, exc: httpx.HTTPError, expected: str
+) -> None:
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise exc
+
+    install(monkeypatch, fail)
+    result = asyncio.run(fetch.web_fetch("https://example.org/"))
+    assert result["ok"] is False
+    assert expected in result["error"]["detail"]
+    assert expected in result["error"]["message"]
+    assert not result["error"]["detail"].endswith(":")
+
+
+def test_fetch_too_large_fails_with_download_limit(monkeypatch) -> None:
+    monkeypatch.setattr(fetch, "MAX_BYTES", 1024)
+    install(
+        monkeypatch,
+        lambda request: httpx.Response(
+            200, content=b"x" * 2048, headers={"content-type": "text/html"}
+        ),
+    )
+    result = asyncio.run(fetch.web_fetch("https://example.org/huge"))
+    assert result["ok"] is False
+    assert "download limit" in result["error"]["detail"]
+    assert "download limit" in result["error"]["message"]
+
+
 def test_pdf_is_saved_for_view_pdf_when_no_reader_can_help(monkeypatch, tmp_path) -> None:
     install(
         monkeypatch,

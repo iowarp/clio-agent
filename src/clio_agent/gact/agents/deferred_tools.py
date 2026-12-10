@@ -74,6 +74,7 @@ _NEVER_DEFER: Sequence[str] = (
     "ask_user",
     "load_skill",
     "submit",
+    "run_python",
     "run_code",
     "wait_tasks",
     "spawn_agent_task",

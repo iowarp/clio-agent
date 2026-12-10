@@ -15,7 +15,7 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
-from clio_agent.flows.call_metadata import active_workflow_step
+from clio_agent.flows.call_metadata import active_workflow_step, maybe_append_outcome_field
 from clio_agent.gact import context as _ctx
 from clio_agent.gact.agents import skill_runtime as _skill_runtime
 from clio_agent.gact.agents import toolset_inventory
@@ -25,9 +25,7 @@ from clio_agent.gact.agents.live_tool_refresh import (
     agent_tool_refresher,
     refresh_executor_tools,
 )
-from clio_agent.gact.agents.lm_resolution import (
-    _default_profile_spec as _default_profile_spec,
-)
+from clio_agent.gact.agents.lm_resolution import _default_profile_spec as _default_profile_spec
 from clio_agent.gact.agents.lm_resolution import (
     _dynamic_agent_lm_config as _dynamic_agent_lm_config,
 )
@@ -176,6 +174,7 @@ def _python_tools(resolution: "Resolution", sources: dict[str, str]) -> list[Any
                 name=row["name"],
                 desc=row["description"] or None,
                 read_only=bool(row.get("read_only")),
+                title=str(row.get("title") or getattr(spec, "title", "") or ""),
             )
         )
         toolset_inventory.register_tool_source(sources, row["name"], f"plugin:{row['plugin']}")
@@ -448,6 +447,7 @@ def _agent_signature(
     for name, (desc, field_type) in _structured_field_specs.items():
         if _structured_output_enabled(structured.get(name, False)) and name not in _declared:
             outputs.append((name, desc, field_type))
+    maybe_append_outcome_field(outputs, _declared)
 
     # #948 S4: an agent with defined subagents routes by CALLING
     # the spawn-runtime tools (spawn_agent_task / wait_agent_tasks), not by emitting a
@@ -781,6 +781,7 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                 session_id=session_id,
                 expert_handoffs=handoff_rows,
                 workflow_state=getattr(result, "workflow_state", ""),
+                outcome=getattr(result, "outcome", ""),
                 evidence=getattr(result, "evidence", ""),
                 errors=getattr(result, "errors", ""),
                 delegation=getattr(result, "delegation", ""),

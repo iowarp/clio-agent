@@ -344,7 +344,7 @@ class BuiltinBoundary:
             ("shell", "Shell", "bash")
             if name in {"bash", "shell_bash"}
             else ("code", "Code", "run_code_task")
-            if name == "run_code"
+            if name in {"run_python", "run_code"}
             else ("storage", "Download", name)
             if name == "connected_data_download"
             else ("storage", "Indexing", name)

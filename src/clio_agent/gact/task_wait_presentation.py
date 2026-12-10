@@ -119,7 +119,8 @@ def wait_start_presentation(args: Mapping[str, Any]) -> dict[str, Any]:
     if app is None or not sid or not isinstance(handles, list):
         return {"summary": "Waiting for tasks", "blocks": []}
     kinds = []
-    for handle in handles:
+    blocks: list[dict[str, Any]] = []
+    for index, handle in enumerate(handles):
         try:
             row = TaskAccess(app.state.task_history, app.state.conversations.caller(sid)).require(
                 handle, "observe"
@@ -127,11 +128,21 @@ def wait_start_presentation(args: Mapping[str, Any]) -> dict[str, Any]:
         except ValueError:
             return {"summary": "Waiting for tasks", "blocks": []}
         kinds.append(row.kind)
+        label = str(row.label or "").strip()
+        if label:
+            blocks.append(
+                {
+                    "id": f"wait-task-{index}",
+                    "type": "text",
+                    "title": label,
+                    "text": label,
+                }
+            )
     return {
         "summary": "Waiting for your answer"
         if kinds and set(kinds) == {"Question"}
         else "Waiting for tasks",
-        "blocks": [],
+        "blocks": blocks,
     }
 
 

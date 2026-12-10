@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Assert a clio-agent GH release carries every expected bundle.
 
-The ``clio-bundles.yml`` desktop matrix fans out lite + bundled installers
-across six targets, plus a Web zip. The legacy TUI is frozen and not shipped. Because
+The ``clio-bundles.yml`` desktop matrix fans out bundled installers (the
+desktop with its runtime) across four targets, plus a Web zip. The legacy TUI is frozen and not shipped. Because
 ``fail-fast: false`` lets one matrix leg fail while the rest upload, a release
 can ship *silently incomplete* -- exactly what happened to ``v0.5.17``, which
 was missing its ``aarch64`` **bundled** ``.dmg`` (iowarp/clio-agent#841, F-15).
@@ -14,8 +14,8 @@ names (one per line on stdin, or from ``--assets-file``) and checks each
 independent version, so exact names are not stable release-to-release). Any
 expected asset with no matching name is reported and the check exits non-zero.
 
-Extra assets (checksums, the lite Windows-on-ARM sidecar) are ignored: the
-check asserts completeness, not an exact set.
+Extra assets (checksums, the lite installers of releases up to 0.9.7.3) are
+ignored: the check asserts completeness, not an exact set.
 
 This check is also the PUBLISH GATE: the release stays a draft (never
 "latest") until it passes, and only then does ``github_release.py publish``
@@ -41,11 +41,12 @@ import sys
 # least one name matches. Patterns are version-agnostic (the desktop app version
 # and the release version are substituted by ``.*`` / anchored suffixes) so the
 # same list holds across releases. Bundled artifacts carry a ``-bundled`` token
-# before the extension (staged at clio-bundles.yml); lite artifacts do not, so
-# the lite suffix patterns never match a bundled name.
+# before the extension (staged at clio-bundles.yml), so the lite installers of
+# releases up to 0.9.7.3 never satisfy a desktop expectation.
 EXPECTED_ASSETS: list[tuple[str, str]] = [
-    # Bundled desktop installers (embed the clio-agent runtime). The matrix
-    # excludes bundled x86_64-macOS and Windows-on-ARM (no clio-core wheels).
+    # Desktop installers (embed the clio-agent runtime). CLIO publishes only the
+    # bundled desktop; there is no x86_64-macOS or Windows-on-ARM build (no
+    # clio-core wheels for those hosts).
     ("bundled msi (x86_64 Windows)", r"_x64_en-US-bundled\.msi$"),
     ("bundled nsis exe (x86_64 Windows)", r"_x64-setup-bundled\.exe$"),
     ("bundled dmg (aarch64 macOS)", r"aarch64-bundled\.dmg$"),
@@ -53,36 +54,16 @@ EXPECTED_ASSETS: list[tuple[str, str]] = [
     ("bundled deb (aarch64 Linux)", r"_arm64-bundled\.deb$"),
     ("bundled rpm (x86_64 Linux)", r"\.x86_64-bundled\.rpm$"),
     ("bundled rpm (aarch64 Linux)", r"\.aarch64-bundled\.rpm$"),
-    # Arch Linux pacman packages, made from the bundled deb (no lite variant).
+    # Arch Linux pacman packages, made from the bundled deb.
     ("bundled Arch package (x86_64 Linux)", r"-x86_64-bundled\.pkg\.tar\.zst$"),
     ("bundled Arch package (aarch64 Linux)", r"-aarch64-bundled\.pkg\.tar\.zst$"),
-    # Lite desktop installers (attach-only; no embedded runtime).
-    ("lite msi (x86_64 Windows)", r"_x64_en-US\.msi$"),
-    ("lite nsis exe (x86_64 Windows)", r"_x64-setup\.exe$"),
-    ("lite exe (aarch64 Windows)", r"^clio-desktop-aarch64-pc-windows-msvc\.exe$"),
-    ("lite dmg (aarch64 macOS)", r"_aarch64\.dmg$"),
-    ("lite dmg (x86_64 macOS)", r"_x64\.dmg$"),
-    ("lite deb (x86_64 Linux)", r"_amd64\.deb$"),
-    ("lite deb (aarch64 Linux)", r"_arm64\.deb$"),
-    ("lite AppImage (x86_64 Linux)", r"_amd64\.AppImage$"),
-    ("lite AppImage (aarch64 Linux)", r"_aarch64\.AppImage$"),
-    ("lite rpm (x86_64 Linux)", r"\.x86_64\.rpm$"),
-    ("lite rpm (aarch64 Linux)", r"\.aarch64\.rpm$"),
     # Signed updater payloads + detached signatures (v0.9.4.1 auto-update).
-    # Tauri's updater only signs the NSIS exe on Windows, the raw
-    # .app.tar.gz on macOS, and the AppImage on Linux -- never the
-    # .msi/.dmg/.deb/.rpm human installers, and the bundled variant never
-    # builds an AppImage at all (see gen_tauri_update_manifest.py).
+    # On Windows and macOS the updater payload is the NSIS exe and the raw
+    # .app.tar.gz, never the .msi/.dmg; on Linux it is the deb or rpm itself
+    # (see gen_tauri_update_manifest.py).
     ("bundled nsis sig (x86_64 Windows)", r"_x64-setup-bundled\.exe\.sig$"),
     ("bundled macOS updater bundle (aarch64)", r"aarch64-apple-darwin-bundled\.app\.tar\.gz$"),
     ("bundled macOS updater sig (aarch64)", r"aarch64-apple-darwin-bundled\.app\.tar\.gz\.sig$"),
-    ("lite nsis sig (x86_64 Windows)", r"_x64-setup\.exe\.sig$"),
-    ("lite macOS updater bundle (aarch64)", r"aarch64-apple-darwin\.app\.tar\.gz$"),
-    ("lite macOS updater sig (aarch64)", r"aarch64-apple-darwin\.app\.tar\.gz\.sig$"),
-    ("lite macOS updater bundle (x86_64)", r"x86_64-apple-darwin\.app\.tar\.gz$"),
-    ("lite macOS updater sig (x86_64)", r"x86_64-apple-darwin\.app\.tar\.gz\.sig$"),
-    ("lite AppImage sig (x86_64 Linux)", r"_amd64\.AppImage\.sig$"),
-    ("lite AppImage sig (aarch64 Linux)", r"_aarch64\.AppImage\.sig$"),
     # install.sh --desktop: the notarized Apple archive it installs first, and the
     # plan of first-launch downloads it fetches alongside the app.
     ("bundled macOS Apple archive (aarch64)", r"aarch64-apple-darwin-bundled\.app\.aar$"),
@@ -98,7 +79,9 @@ EXPECTED_ASSETS: list[tuple[str, str]] = [
     ("install plan (x86_64 Linux)", r"^install-plan\.x86_64-unknown-linux-gnu\.bundled\.txt$"),
     ("install plan (aarch64 Linux)", r"^install-plan\.aarch64-unknown-linux-gnu\.bundled\.txt$"),
     ("Tauri update manifest (bundled)", r"^latest\.json$"),
-    ("Tauri update manifest (lite)", r"^latest-lite\.json$"),
+    # Installations up to 0.9.7.3 poll latest-lite.json; it carries the same
+    # bundled manifest as latest.json.
+    ("Tauri update manifest (legacy name)", r"^latest-lite\.json$"),
     # The TUI is frozen; releases ship Desktop and Web.
     # Web SPA bundle (version-stamped zip).
     ("web bundle zip", r"^clio-web-.*\.zip$"),
@@ -118,16 +101,10 @@ EXPECTED_ASSETS: list[tuple[str, str]] = [
 MACOS_DESKTOP_LABELS: frozenset[str] = frozenset(
     {
         "bundled dmg (aarch64 macOS)",
-        "lite dmg (aarch64 macOS)",
-        "lite dmg (x86_64 macOS)",
         "bundled macOS updater bundle (aarch64)",
         "bundled macOS updater sig (aarch64)",
         "bundled macOS Apple archive (aarch64)",
         "install plan (aarch64 macOS)",
-        "lite macOS updater bundle (aarch64)",
-        "lite macOS updater sig (aarch64)",
-        "lite macOS updater bundle (x86_64)",
-        "lite macOS updater sig (x86_64)",
     }
 )
 

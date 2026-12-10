@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from clio_agent.gact.artifacts.records import ArtifactRecord, ArtifactVersion
     from clio_agent.gact.documents.latex.mapping import PaperMap
 
-__all__ = ["build_row", "counts", "locate_row", "outline_row", "paper_of"]
+__all__ = ["build_row", "counts", "locate_row", "outline_row", "paper_of", "source_paper"]
 
 
 def counts(diagnostics: list[dict[str, Any]]) -> dict[str, int]:
@@ -48,6 +48,17 @@ def build_row(
         cause = exc.__cause__
         result = cause.result if isinstance(cause, LatexRenditionError) else None
         diagnostics = [item.as_dict() for item in result.diagnostics] if result else []
+        error_text = str(exc).strip()
+        if not diagnostics and error_text:
+            diagnostics = [
+                {
+                    "kind": "error",
+                    "message": error_text,
+                    "file": "",
+                    "line": 0,
+                    "log_entry": error_text,
+                }
+            ]
         return {
             "status": "failed",
             "entry": entry,
@@ -57,7 +68,7 @@ def build_row(
             "diagnostics": diagnostics,
             "counts": counts(diagnostics),
             "network": result.network if result else "",
-            "error": str(exc),
+            "error": error_text,
         }
     producer = rendition.version.producer
     diagnostics = list(producer.get("diagnostics") or [])
@@ -106,7 +117,9 @@ def build_row(
         if row["venue"].get("status") == "failed":
             row["status"] = "failed"
     if row["status"] == "failed" and "error" not in row:
-        failing = [d for d in diagnostics if d.get("kind") not in {"overfull_box", "font_warning"}]
+        from clio_agent.gact.documents.latex.diagnostics import FAILING_KINDS  # noqa: PLC0415
+
+        failing = [d for d in diagnostics if d.get("kind") in FAILING_KINDS]
         row["error"] = (
             f"{len(failing)} problem(s) make this build fail" if failing else "venue checks failed"
         )
@@ -129,6 +142,33 @@ def paper_of(app: FastAPI, row: dict[str, Any]) -> PaperMap | None:
     _record, version = source
     _pdf_record, pdf_version = rendition
     return paper_map(Path(version.path), pdf_version.producer, Path(pdf["path"]))
+
+
+def source_paper(entry: Path) -> PaperMap | None:
+    """A source-only map for ``entry`` when a build failed before producing a PDF."""
+    from clio_agent.gact.documents.latex.mapping import PaperMap  # noqa: PLC0415
+    from clio_agent.gact.documents.latex.outline import build_outline  # noqa: PLC0415
+
+    if not entry.is_file():
+        return None
+    root = entry.parent
+    texts: dict[str, str] = {}
+    for candidate in sorted(root.rglob("*")):
+        if not candidate.is_file():
+            continue
+        if candidate.suffix.lower() not in {".tex", ".ltx", ".bib"}:
+            continue
+        try:
+            rel = candidate.relative_to(root).as_posix()
+            texts[rel] = candidate.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+    if entry.name not in texts:
+        try:
+            texts[entry.name] = entry.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+    return PaperMap(entry.name, root, texts, build_outline(entry.name, texts, None), None, None)
 
 
 def outline_row(paper: PaperMap, entry: str) -> dict[str, Any]:

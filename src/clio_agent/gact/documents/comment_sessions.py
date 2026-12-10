@@ -430,9 +430,18 @@ def _scratch_folder(app: "FastAPI", session_id: str, workspace_id: str, session_
     return Path(folder) / "comments" / session_key
 
 
-def review_part(thread: ArtifactReview) -> Part:
+def review_part(thread: ArtifactReview, *, media_type: str = "") -> Part:
     """The ``artifact_review`` part the UI and the thread list read for one thread."""
 
+    metadata: dict[str, Any] = {
+        "artifact_name": thread.artifact_name,
+        "workspace_id": thread.workspace_id,
+        "native": thread.native,
+        "label": thread.label,
+        "session_key": thread.session_key,
+    }
+    if media_type:
+        metadata["media_type"] = media_type
     return Part(
         id=f"part_{uuid.uuid4().hex}",
         type="artifact_review",
@@ -442,13 +451,7 @@ def review_part(thread: ArtifactReview) -> Part:
         artifact_sha256=thread.artifact_sha256,
         review_text=thread.text,
         anchor=thread.anchor.model_dump(mode="json"),
-        metadata={
-            "artifact_name": thread.artifact_name,
-            "workspace_id": thread.workspace_id,
-            "native": thread.native,
-            "label": thread.label,
-            "session_key": thread.session_key,
-        },
+        metadata=metadata,
     )
 
 
@@ -496,8 +499,11 @@ def dispatch_threads(
             images=images,
             folder=_scratch_folder(app, session_id, record.workspace_id, session_key),
         )
+        from clio_agent.gact.artifacts.wire import mime_for  # noqa: PLC0415
+
+        media_type = mime_for(version, record.name, app=app, workspace_id=record.workspace_id)
         parts = [Part(id=f"comment-text-{session_key}", type="text", text=text)]
-        parts.extend(review_part(thread) for thread in threads)
+        parts.extend(review_part(thread, media_type=media_type) for thread in threads)
         parts.extend(
             Part(
                 id=f"comment-image-{session_key}-{index}",

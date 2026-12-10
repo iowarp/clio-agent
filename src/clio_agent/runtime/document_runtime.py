@@ -22,7 +22,6 @@ from typing import Any
 
 from filelock import FileLock
 
-from clio_agent import paths
 from clio_agent.providers.dependencies import _uv_executable
 from clio_agent.runtime.document_office import (
     office_profile_templates,
@@ -48,6 +47,10 @@ from clio_agent.runtime.document_wheels import bundled_wheel_requirements
 from clio_agent.runtime.execution_environment import (
     bundled_root,
     publish_environment,
+)
+from clio_agent.runtime.package_preparation import (
+    document_runtime_cache_root,
+    record_javascript_failure,
 )
 
 STACK_ROOT = Path(__file__).resolve().parent / "document_stack"
@@ -143,7 +146,7 @@ def _fingerprint() -> str:
     digest.update(f"{sys.implementation.cache_tag}:{sysconfig.get_platform()}".encode())
     for name in ("pyproject.toml", "uv.lock", "package.json", "pnpm-lock.yaml"):
         digest.update((STACK_ROOT / name).read_bytes())
-    return digest.hexdigest()[:20]
+    return digest.hexdigest()[:8]
 
 
 def _probe(
@@ -284,11 +287,11 @@ def _python_runtime(
     the inventory is then only the managed Node.js path, found without starting a process,
     and the environment is probed here only when that path cannot be found.
     """
-    project = cache / "project"
+    project = cache / "pj"
     project.mkdir(parents=True, exist_ok=True)
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copyfile(STACK_ROOT / name, project / name)
-    environment = cache / "python"
+    environment = cache / "py"
     python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if not os.path.lexists(environment) and _adopt_prelaid("python", environment):
         _set_environment_home(environment)
@@ -419,6 +422,8 @@ def _prepared_pnpm(
     node: str,
     env: dict[str, str],
     progress: Callable[[str], None] | None,
+    *,
+    npm_target: Path | None = None,
 ) -> Path:
     """The pinned pnpm, from the installer's downloads or else the registry."""
     package = tools / "node_modules" / "pnpm"
@@ -445,7 +450,7 @@ def _prepared_pnpm(
     if node_root.name == "bin":
         node_root = node_root.parent
     try:
-        npm = managed_npm(node_root)
+        npm = managed_npm(node_root, target_root=npm_target)
     except (OSError, tarfile.TarError) as exc:
         raise DocumentRuntimeError(f"Managed Node.js could not lay out npm: {exc}") from exc
     if not npm.is_file():
@@ -481,27 +486,29 @@ def _javascript_runtime(
     progress: Callable[[str], None] | None = None,
 ) -> tuple[Path, Path]:
     node = node_path(str(inventory["node"]))
-    tools = Path(node_path(str(cache / "javascript-tools")))
+    tools = Path(node_path(str(cache / "js")))
     # Besides its store, pnpm keeps a metadata cache, its state and a global folder in the
     # user's XDG folders (~/.cache/pnpm, ~/.local/state/pnpm, ~/.local/share/pnpm). They are
     # this pnpm's, so they go in CLIO's cache, which uninstall --purge-caches removes. npm,
     # which installs pnpm itself, ignores XDG: its cache is ~/.npm unless named (live, Linux
     # Desktop: 31 MB of pnpm tarballs left in ~/.npm after a full uninstall).
-    pnpm_home = Path(node_path(str(cache / "pnpm-home")))
+    pnpm_home = Path(node_path(str(cache.parent / "pm")))
     env = {
         **os.environ,
         "PATH": str(Path(node).parent) + os.pathsep + os.environ.get("PATH", ""),
-        "XDG_CACHE_HOME": str(pnpm_home / "cache"),
-        "XDG_STATE_HOME": str(pnpm_home / "state"),
-        "XDG_DATA_HOME": str(pnpm_home / "data"),
-        "npm_config_cache": str(pnpm_home / "npm-cache"),
+        "XDG_CACHE_HOME": str(pnpm_home / "c"),
+        "XDG_STATE_HOME": str(pnpm_home / "s"),
+        "XDG_DATA_HOME": str(pnpm_home / "d"),
+        "npm_config_cache": str(cache.parent / "nc"),
     }
     work = Path(node_path(str(scratch_root(workspace) / "javascript")))
-    store = node_path(str(cache / "pnpm-store"))
+    store = node_path(str(cache.parent / "ps"))
     # pnpm is needed only to install or repair the packages. It is prepared and
     # checked while prelaid packages are adopted and probed, rather than before.
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="clio-node") as running:
-        pnpm_ready = running.submit(_prepared_pnpm, tools, node, env, progress)
+        pnpm_ready = running.submit(
+            _prepared_pnpm, tools, node, env, progress, npm_target=cache / "n"
+        )
         work.mkdir(parents=True, exist_ok=True)
         for name in ("package.json", "pnpm-lock.yaml"):
             target = work / name
@@ -630,7 +637,7 @@ def prepare_document_runtime(
         raise DocumentRuntimeError(
             "uv is unavailable on the execution host; install uv or use a Clio runtime bundle that includes it"
         )
-    cache = (cache_root or paths.user_cache_dir() / "document-runtime") / _fingerprint()
+    cache = document_runtime_cache_root(cache_root) / _fingerprint()
     cache.mkdir(parents=True, exist_ok=True)
     with FileLock(str(cache / "prepare.lock"), timeout=240):
         if progress is not None:
@@ -712,8 +719,7 @@ def prepare_document_runtime(
             }
         )
         if isinstance(javascript, DocumentRuntimeError):
-            inventory["javascript"] = {"status": "failed", "error": str(javascript)}
-            inventory["status"] = "partial"
+            record_javascript_failure(inventory, str(javascript))
         else:
             work, pnpm = javascript
             inventory["node"] = node_path(str(inventory["node"]))

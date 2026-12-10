@@ -234,7 +234,10 @@ function Stop-Server {
     # taskkill /T kills the whole tree - clio-agent serve spawns python
     # children, and a bare Stop-Process would orphan them (the zombie
     # state that holds the log file open and blocks the next start).
-    & taskkill /PID $p /T /F | Out-Null
+    # Through cmd, as in uninstall.ps1: a tree member that already exited makes
+    # taskkill write to stderr, which ErrorActionPreference=Stop would turn into
+    # a terminating error whenever stderr is redirected, aborting stop/restart.
+    & cmd /d /c "taskkill /PID $p /T /F >nul 2>nul"
     for ($i = 0; $i -lt 20; $i++) {
         if (-not (Get-Process -Id $p -ErrorAction SilentlyContinue)) { break }
         Start-Sleep -Milliseconds 250

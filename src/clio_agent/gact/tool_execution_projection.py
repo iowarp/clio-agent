@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 #: script call's invocation id (so they nest under it), which makes them claim that
 #: invocation too; none of them is the script call's execution, so these calls are never
 #: joined to a task. A background script's own task is reached through its receipt.
-_SCRIPT_TOOLS = frozenset({"run_code"})
+_SCRIPT_TOOLS = frozenset({"run_python", "run_code"})
 
 _STATES = {
     "accepted": "pending",
@@ -215,15 +215,20 @@ def project_execution(
             or {
                 "input_required": "Waiting for input.",
                 "paused": "Execution is paused.",
-                "accepted": "Work accepted; no completed result yet.",
+                "accepted": "",
+                "running": "",
                 "queued": "Work is queued.",
             }.get(task.status, "Execution is " + task.status.replace("_", " ") + ".")
         )
         if task.cancellation_requested_at and task.terminal_at is None:
-            message = "Cancellation requested; settlement is not yet confirmed. " + message
-        presentation = _with_request(
-            tool, _diagnostic(message, failed=state == "failed", uncertain=state == "unknown")
-        )
+            suffix = (" " + message) if message else ""
+            message = "Cancellation requested; settlement is not yet confirmed." + suffix
+        if message:
+            presentation = _with_request(
+                tool, _diagnostic(message, failed=state == "failed", uncertain=state == "unknown")
+            )
+        else:
+            presentation = _with_request(tool, {"status": state, "blocks": []})
     original_presentation = tool.get("presentation") or {}
     if original_presentation.get("action") and not presentation.get("action"):
         presentation["action"] = original_presentation["action"]

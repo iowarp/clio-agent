@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from clio_agent.gact.a2ui import project_a2ui_parts
+from clio_agent.gact.approval_wait_timing import projected_timing_fields
 from clio_agent.gact.command_presentation import legacy_goal_receipt
 from clio_agent.gact.evidence import _bounded_tool_call_result
 from clio_agent.gact.memory.presentation import memory_used_projection
@@ -499,6 +500,15 @@ def _project_tool(context: _TranscriptProjection, part: Mapping[str, Any], part_
     failed = bool(part.get("is_error"))
     part_type = str(part.get("type") or "")
     state = tool_execution_state(context.wire, part, context.active_message_ids)
+    # Never downgrade an already-recorded terminal result back to unknown/running
+    # if a duplicate or late tool_call part for the same call_id is projected.
+    if part_type == "tool_call" and current.get("state") in {
+        "succeeded",
+        "failed",
+        "cancelled",
+        "denied",
+    }:
+        state = str(current["state"])
     output = current.get("output")
     if part_type == "tool_result":
         for key in ("structured_content", "content_blocks", "content", "text"):
@@ -535,11 +545,7 @@ def _project_tool(context: _TranscriptProjection, part: Mapping[str, Any], part_
         # The list's reference form bounds or defers the output (tool_reference).
         "output": _bounded_tool_call_result(output) if context.bodies else output,
         **({"presentation": presentation} if presentation is not None else {}),
-        "duration_ms": (
-            part["duration_ms"]
-            if part.get("duration_ms") is not None
-            else current.get("duration_ms")
-        ),
+        **projected_timing_fields(part, current),
         **carried,
         **(
             {"error": str(part.get("text") or _ERROR_FALLBACK.get(state, "Tool failed"))}

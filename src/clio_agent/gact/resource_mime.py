@@ -27,7 +27,10 @@ module decided — detection never rewrites the claim, it only out-ranks it.
 
 from __future__ import annotations
 
-from pathlib import PurePosixPath
+import codecs
+import os
+import stat
+from pathlib import Path, PurePosixPath
 
 # Byte-signature evidence that identifies exactly one media type. Container
 # signatures are deliberately absent here; they are resolved further down after
@@ -182,6 +185,7 @@ _UTF8_COMPATIBLE_TYPES = frozenset(
 )
 
 DEFAULT_MEDIA_TYPE = "application/octet-stream"
+SNIFF_PREFIX_BYTES = 8192
 
 
 def _suffix_type(name: str) -> str:
@@ -191,27 +195,49 @@ def _suffix_type(name: str) -> str:
     return _EXTENSION_TYPES.get(suffix, "")
 
 
+def has_known_suffix(name: str) -> bool:
+    """Return whether ``name`` has a suffix in CLIO's pinned media-type table."""
+
+    return bool(_suffix_type(name))
+
+
+def is_text_media_type(media_type: str) -> bool:
+    """Return whether ``media_type`` is a UTF-8 text representation."""
+
+    base = media_type.split(";", 1)[0].strip().lower()
+    return base.startswith("text/") or base in _UTF8_COMPATIBLE_TYPES
+
+
+def read_sniff_head(path: Path, *, max_bytes: int = SNIFF_PREFIX_BYTES) -> bytes:
+    """Read at most ``max_bytes`` from regular file ``path`` for media-type sniffing."""
+
+    from clio_agent.platform_paths import win_extended_path  # noqa: PLC0415
+
+    target = win_extended_path(path)
+    st = os.stat(target)
+    if not stat.S_ISREG(st.st_mode):
+        return b""
+    with open(target, "rb") as stream:
+        return stream.read(max_bytes)
+
+
 def _looks_utf8(head: bytes) -> bool:
     """Return whether ``head`` is a clean UTF-8 prefix of a text document.
 
     ``head`` is a byte-bounded PREFIX, so a multi-byte character can be split at
-    the cut. Retrying with up to three trailing bytes trimmed keeps a legitimate
-    UTF-8 upload from being misclassified as binary purely because of where the
-    sniff window ended.
+    the cut. Python's strict incremental UTF-8 decoder accepts a genuine
+    incomplete trailing multi-byte sequence at the sniff boundary while still
+    rejecting invalid bytes anywhere in the block (including trailing binary
+    garbage) and rejecting blocks that contain NUL bytes or decode to nothing.
     """
 
     if not head or b"\x00" in head:
         return False
-    for trim in range(4):
-        candidate = head[: len(head) - trim] if trim else head
-        if not candidate:
-            return False
-        try:
-            candidate.decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        return True
-    return False
+    try:
+        decoded = codecs.getincrementaldecoder("utf-8")("strict").decode(head, final=False)
+    except UnicodeDecodeError:
+        return False
+    return bool(decoded)
 
 
 def _zip_package_type(head: bytes) -> str:
@@ -281,4 +307,18 @@ def detect_media_type(name: str, head: bytes) -> tuple[str, str]:
     return DEFAULT_MEDIA_TYPE, "fallback"
 
 
-__all__ = ["DEFAULT_MEDIA_TYPE", "detect_media_type"]
+def detect_file_media_type(path: Path, *, name: str | None = None) -> tuple[str, str]:
+    """Return ``(media_type, detection_source)`` from ``path``'s leading block."""
+
+    return detect_media_type(name if name is not None else path.name, read_sniff_head(path))
+
+
+__all__ = [
+    "DEFAULT_MEDIA_TYPE",
+    "SNIFF_PREFIX_BYTES",
+    "detect_file_media_type",
+    "detect_media_type",
+    "has_known_suffix",
+    "is_text_media_type",
+    "read_sniff_head",
+]

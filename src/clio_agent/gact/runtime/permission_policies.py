@@ -55,7 +55,12 @@ from clio_agent.gact.runtime.grant_resolver import (
     next_append_priority,
     resolve,
 )
-from clio_agent.gact.runtime.permission_actions import POLICY_ACTIONS
+from clio_agent.gact.runtime.permission_actions import (
+    POLICY_ACTIONS,
+    POLICY_ALLOWING,
+    is_over_wide_browser_host_pattern,
+    site_domain_for_host,
+)
 from clio_agent.runtime.relay_sites import RELAY_SITES
 
 if TYPE_CHECKING:
@@ -284,6 +289,21 @@ def _validate_permission_policies(
                         "message": "a domain host_pattern's :port must be a number 1-65535",
                     }
                 )
+        if (
+            isinstance(host_raw, str)
+            and host_raw
+            and str(policy.get("kind") or "").strip() == KIND_BROWSER_HOST
+            and action in POLICY_ALLOWING
+            and is_over_wide_browser_host_pattern(host_raw)
+        ):
+            policy_has_errors = True
+            errors.append(
+                {
+                    "index": index,
+                    "field": "host_pattern",
+                    "message": "browser_host allow host_pattern cannot be a public suffix",
+                }
+            )
         if str(policy.get("kind") or "").strip() == KIND_READ and (
             not str(policy.get("path_pattern") or "").strip() or policy.get("host_pattern")
         ):
@@ -338,7 +358,16 @@ def _load_permission_policies(path: Path | None) -> list[dict[str, Any]]:
     raw = data.get("policies", []) if isinstance(data, Mapping) else []
     if not isinstance(raw, list):
         return []
-    clean, _errors = _validate_permission_policies(raw)
+    clean, errors = _validate_permission_policies(raw)
+    for err in errors:
+        if err.get("message") == "browser_host allow host_pattern cannot be a public suffix":
+            idx = err.get("index")
+            dropped = raw[idx] if isinstance(idx, int) and 0 <= idx < len(raw) else {}
+            logger.warning(
+                "dropped over-wide browser_host policy reason=over_wide_browser_host_grant_dropped "
+                "host_pattern=%s",
+                dropped.get("host_pattern") if isinstance(dropped, Mapping) else "",
+            )
     # Migrate on load: legacy rows without a priority gain a unique descending priority by
     # insertion index (first row highest), so the priority-banded resolver reproduces this
     # store's historical first-match order exactly (P0.1 #1059).
@@ -423,7 +452,16 @@ def _append_permission_policy_from_resolution(
         if not host:
             logger.warning("browser host policy skipped reason=browser_grant_missing_host")
             return None
-        policy["host_pattern"] = host
+        site = site_domain_for_host(host)
+        if is_over_wide_browser_host_pattern(site):
+            logger.warning(
+                "browser host policy skipped reason=browser_grant_public_suffix_skipped "
+                "host=%s site=%s",
+                host,
+                site,
+            )
+            return None
+        policy["host_pattern"] = site
         policy["kind"] = KIND_BROWSER_HOST
         policy.pop("tool_name_pattern", None)
         return _appended(app, policy)

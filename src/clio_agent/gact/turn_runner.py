@@ -92,6 +92,8 @@ class _TurnResources:
     failed: bool = False  # the segment raised: release the provider connection
     # The no-progress guard tripped ``stop`` to unwind its own worker; a real Stop clears it.
     timeout_stop: bool = False
+    timed_out: bool = False
+    worker_detached: bool = False
     active: bool = False  # marked in providers.turn_activity
     # The pump holds the slot while it checks for pending input; nothing runs yet.
     probing: bool = False
@@ -233,7 +235,8 @@ class TurnRunner:
                     try:
                         if resources.before_release is not None:
                             reconcile, resources.before_release = resources.before_release, None
-                            recording = asyncio.ensure_future(reconcile(resources.stop.is_set()))
+                            stopped = resources.stop.is_set() and not resources.timed_out
+                            recording = asyncio.ensure_future(reconcile(stopped))
                             while not recording.done():
                                 try:
                                     await asyncio.shield(recording)
@@ -245,7 +248,9 @@ class TurnRunner:
                             # A clean turn end keeps the provider connection for the next
                             # turn (its conversation and prompt cache); Stop and failure
                             # release it.
-                            abnormal = resources.stop.is_set() or resources.failed
+                            abnormal = (
+                                resources.stop.is_set() or resources.failed or resources.timed_out
+                            )
                             if resources.thread is not None and abnormal:
                                 from clio_agent.providers.session_lifecycle import (
                                     release_session_resources,
@@ -318,7 +323,7 @@ class TurnRunner:
             else:
                 loop.call_soon_threadsafe(complete, value, None)
 
-        thread = threading.Thread(target=execute, name="clio-session-" + sid)
+        thread = threading.Thread(target=execute, name="clio-session-" + sid, daemon=True)
         with self._lock:
             if self._closing or resources.stop.is_set() or self._turns.get(sid) is not resources:
                 raise asyncio.CancelledError
@@ -349,15 +354,49 @@ class TurnRunner:
             await self._retire(resources)
 
     async def _retire(self, resources: _TurnResources) -> None:
-        if resources.worker_exit is None:
+        from clio_agent.providers.phase_bounds import (  # noqa: PLC0415
+            consume_detached_task,
+            teardown_timeout_s,
+        )
+        from clio_agent.runtime.stream_audit import stream_audit  # noqa: PLC0415
+
+        worker_exit = resources.worker_exit
+        if worker_exit is None:
             return
-        while True:
-            try:
-                await asyncio.shield(resources.worker_exit)
+        if worker_exit.done():
+            resources.worker_exit = None
+            return
+        bound_s = teardown_timeout_s()
+        deadline = asyncio.get_running_loop().time() + bound_s
+        while not worker_exit.done():
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                resources.worker_detached = True
+                resources.failed = True
+                resources.worker_exit = None
+                consume_detached_task(worker_exit)
+                logger.error(
+                    "session worker did not exit within %.1fs; detaching "
+                    "reason=session_worker_detached session=%s turn_id=%s",
+                    bound_s,
+                    resources.handle.sid,
+                    resources.handle.turn_id,
+                )
+                stream_audit(
+                    "turn.worker.detached",
+                    session_id=resources.handle.sid,
+                    turn_id=resources.handle.turn_id,
+                    timeout_s=round(bound_s, 1),
+                )
                 return
+            try:
+                done, _ = await asyncio.wait({worker_exit}, timeout=remaining)
+                if done:
+                    resources.worker_exit = None
+                    return
             except asyncio.CancelledError as error:
                 resources.stop.set()
-                if resources.worker_exit.cancelled():
+                if worker_exit.cancelled():
                     raise RuntimeError("Session worker retirement monitor was cancelled") from error
 
     def busy(self, sid: str) -> bool:
@@ -472,13 +511,17 @@ class TurnRunner:
         retired, :meth:`end_timeout_stop` withdraws the token so the turn settles
         as its typed timeout failure. Returns False when a real stop already holds it.
         """
+        from clio_agent.providers.claude_code_cancel import abort_session_streams  # noqa: PLC0415
+
         with self._lock:
             resources = self._turns.get(sid)
             if resources is None or resources.stop.is_set():
                 return False
             resources.timeout_stop = True
+            resources.timed_out = True
             resources.stop.set()
-            return True
+        abort_session_streams(sid)
+        return True
 
     def end_timeout_stop(self, sid: str) -> bool:
         """Withdraw the timeout's token after its worker retired, unless a real stop came.
@@ -491,14 +534,20 @@ class TurnRunner:
             if resources is None or not resources.timeout_stop:
                 return False
             resources.timeout_stop = False
+            resources.timed_out = True
             resources.failed = True
-            resources.stop.clear()
+            if not resources.worker_detached:
+                resources.stop.clear()
             return True
 
     def _request_stop(self, resources: _TurnResources) -> None:
         """Signal the same cooperative stop for a selected turn or shutdown."""
+        from clio_agent.providers.claude_code_cancel import abort_session_streams  # noqa: PLC0415
+
         resources.timeout_stop = False  # a real stop owns the token from here on
+        resources.timed_out = False
         resources.stop.set()
+        abort_session_streams(resources.handle.sid)
         if self._loop is not None and resources.task is not None and not resources.task.done():
             self._loop.call_soon_threadsafe(resources.task.cancel)
 

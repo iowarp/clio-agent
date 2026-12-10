@@ -324,12 +324,21 @@ class Conversations:
                             else "Process the authorized queued work in this session."
                         )
                     )
+                    is_scheduled = trigger.kind == "schedule"
+                    schedule_label: str | None = None
+                    if is_scheduled and isinstance(text, str) and text.strip():
+                        first_line = " ".join(text.strip().splitlines()[0].split())
+                        schedule_label = (
+                            f"{first_line[:79]}…" if len(first_line) > 80 else first_line
+                        )
                     assignment = self._new_assignment(
                         sid,
                         description,
                         caller.human_id,
                         predecessor=assignment,
                         invocation_id=trigger.id,
+                        tool="schedule" if is_scheduled else "conversation",
+                        label=schedule_label,
                     )
                 if assignment.cancellation_requested_at is not None:
                     return None

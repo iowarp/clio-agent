@@ -195,6 +195,8 @@ def _new_assignment(
     handle: str | None = None,
     initial_details: AssignmentDetails | None = None,
     fork_of: str | None = None,
+    tool: str = "conversation",
+    label: str | None = None,
 ) -> TaskSnapshot:
     startup_error = self.sessions.startup_retirement_error(sid)
     if startup_error:
@@ -259,11 +261,11 @@ def _new_assignment(
             assignment_id=handle,
             parent_handle=parent.handle if parent is not None else None,
         ),
-        label=session.title,
+        label=(label.strip() if isinstance(label, str) and label.strip() else session.title),
         description=description,
         description_missing=description is None,
         invocation_id=invocation_id,
-        tool="conversation",
+        tool=tool,
         created_at=stamp,
         updated_at=stamp,
         backend=BackendReference(owner="conversation", server="clio", session=sid, task_id=handle),

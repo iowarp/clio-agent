@@ -433,6 +433,18 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         if state not in {"idle", "configuring", "ready", "error"}:
             state = "idle"
         pending = status if state == "configuring" else {}
+        boot = getattr(app.state, "agent_construction_task", None)
+        if (
+            state == "idle"
+            and app.state.agent is None
+            and getattr(app.state, "want_agent", False)
+            and boot is not None
+            and not boot.done()
+        ):
+            # The startup build is still running: say so, so a client that
+            # reads this before agent_construct ends waits instead of failing
+            # with "no model provider".
+            state = "configuring"
         return LMProviderInfo(
             configured=app.state.agent is not None and state != "configuring",
             provider_id=str(pending.get("provider_id") or cfg.get("provider_id", "")),

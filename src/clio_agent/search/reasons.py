@@ -60,7 +60,10 @@ class SearchNote:
     def as_dict(self) -> dict[str, Any]:
         """The note as it appears in a tool result."""
 
-        row: dict[str, Any] = {"code": self.code, "message": SEARCH_REASONS[self.code]}
+        message = SEARCH_REASONS[self.code]
+        if self.code == "fetch_failed" and self.detail:
+            message = f"{message.rstrip('.')}: {self.detail}"
+        row: dict[str, Any] = {"code": self.code, "message": message}
         if self.source:
             row["source"] = self.source
         if self.detail:

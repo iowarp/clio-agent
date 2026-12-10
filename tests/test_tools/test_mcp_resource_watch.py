@@ -308,3 +308,55 @@ async def test_a_remounted_namespace_watches_its_resource_on_the_new_server(
     await executor.reset_namespace("fx")  # nothing wanted: no reconnect
     assert executor.connected == ["server-1", "server-2"]
     await executor._stop_resource_watches()
+
+
+class _Backend:
+    """A proxy backend client: entered for the watch, closed when the watch ends."""
+
+    def __init__(self) -> None:
+        self.mode = "legacy"
+        self.entered = False
+        self.exited = False
+
+    async def __aenter__(self) -> _Backend:
+        self.entered = True
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        self.exited = True
+
+
+async def test_a_proxied_namespace_listens_on_its_backend_on_the_newest_era(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from clio_agent.tools import mcp_listen
+
+    backends: list[_Backend] = []
+
+    def factory() -> _Backend:
+        backends.append(_Backend())
+        return backends[-1]
+
+    seen: list[Any] = []
+
+    async def watch(connect: Any, namespace: str, uri: str, *, catch_up: bool = False) -> None:
+        seen.append(await connect())
+
+    monkeypatch.setattr(mcp_listen, "watch_resource", watch)
+    executor = _Namespaces()
+    executor._namespace_servers["fx"] = SimpleNamespace(client_factory=factory)
+
+    async def proxied(namespace: str, proxy: Any) -> Any:
+        client = SimpleNamespace(server=proxy, is_connected=lambda: True)
+        executor._namespace_clients[namespace] = client
+        executor._namespace_direct_routes[namespace] = False
+        return client
+
+    monkeypatch.setattr(executor, "_connect_namespace", proxied)
+
+    await executor._run_resource_watch("fx", URI, False)
+
+    # CLIO's proxy front has no listen: the watch runs on a backend client asked for
+    # the newest era, and that client is closed with the watch.
+    assert seen == backends and len(backends) == 1
+    assert backends[0].mode == "auto" and backends[0].entered and backends[0].exited

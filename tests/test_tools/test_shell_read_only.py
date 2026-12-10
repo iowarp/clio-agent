@@ -27,6 +27,24 @@ from clio_agent.tools.shell_read_only import command_is_read_only, shell_call_is
         "get-content a.txt | where-object Length -gt 0",
         "Get-ChildItem *>$null",
         "Get-FileHash a.bin; Resolve-Path ..",
+        "Get-ChildItem | Where-Object { $_.Length -gt 0 }",
+        "Get-ItemProperty 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object { $_.DisplayName -match 'Blender' } | Select-Object DisplayName, DisplayVersion",
+        "Get-ChildItem 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall' | ForEach-Object { Get-ItemProperty $_.PSPath }",
+        "(Get-ItemProperty 'HKLM:\\Software\\Blender').DisplayName",
+        "@('C:\\Program Files', 'D:\\Tools') | Get-ChildItem -ErrorAction SilentlyContinue",
+        "Get-Content (Get-Item x)",
+        "reg query HKLM\\Software\\Blender",
+        "sc.exe query wuauserv",
+        "git status",
+        "git -C repo log -n 5 --oneline",
+        "# check installed apps\nGet-ChildItem\n",
+        "$x = Get-ChildItem",
+        "$ErrorActionPreference = 'Stop'; $files = @(Get-ChildItem -LiteralPath . -File -Force | Sort-Object Name); 'File count: ' + $files.Count; $files | Select-Object Name, Length | ConvertTo-Csv -NoTypeInformation",
+        "$items = @(Get-ChildItem -File | Sort-Object Length -Descending | Select-Object -First 5); $items | Format-Table Name, Length | Out-String",
+        "$info = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'; $info | Select-Object ProductName, CurrentBuild | ConvertTo-Json",
+        "if (Test-Path .) { Get-ChildItem -File } else { Write-Output 'missing' }",
+        "foreach ($d in @(Get-ChildItem -Directory)) { Get-ChildItem $d.FullName -File | Measure-Object }",
+        "$(Get-ChildItem -File) | Where-Object { $_.Length -gt 0 } | Select-Object Name",
     ],
 )
 def test_powershell_reads(command: str) -> None:
@@ -43,14 +61,24 @@ def test_powershell_reads(command: str) -> None:
         "Get-ChildItem | Remove-Item -Force",
         "Get-ChildItem; Remove-Item x",
         "Remove-Item -Recurse -Force build",
-        "Get-ChildItem | Where-Object { $_.Length -gt 0 }",
+        "New-Item -ItemType File -Path x.txt",
+        "Get-ChildItem | Where-Object { $_.Delete() }",
         "Get-ChildItem | ForEach-Object { Remove-Item $_ }",
+        "Get-ChildItem | ForEach-Object { $_.Delete() }",
+        "(Get-Item x).Delete()",
         "Get-Content $(Remove-Item x)",
         'Get-Content "$(Remove-Item x)"',
         "& Remove-Item x",
+        "& Get-ChildItem",
+        ". .\\script.ps1",
         "Get-ChildItem | Out-File x.txt",
         "Get-ChildItem | Tee-Object x.txt",
-        "$x = Get-ChildItem",
+        "$env:FOO = 'bar'",
+        "$global:x = Get-ChildItem",
+        "$script:x = Get-ChildItem",
+        "$x = Remove-Item foo",
+        "if (Test-Path x) { Remove-Item x }",
+        "foreach ($f in (Get-ChildItem)) { Remove-Item $f }",
         "C:\\tools\\ls.exe",
         "Get-Content a.txt `\n; Remove-Item x",
         "Get-ChildItem 'unterminated",
@@ -59,7 +87,12 @@ def test_powershell_reads(command: str) -> None:
         "   ",
         "Invoke-Expression 'Remove-Item x'",
         "Start-Process cmd",
-        "Get-Content (Get-Item x)",
+        "Get-ChildItem Env:",
+        "Get-Content $env:OPENAI_API_KEY",
+        "reg delete HKCU\\Software\\Test /f",
+        "sc a.txt 'overwrite'",
+        "git checkout -- file.txt",
+        "[System.IO.File]::Delete('x.txt')",
     ],
 )
 def test_powershell_non_reads(command: str) -> None:
@@ -74,6 +107,13 @@ def test_powershell_non_reads(command: str) -> None:
         "ls src && wc -l README.md",
         "grep -r 'a > b' . 2>/dev/null",
         "stat a; du -sh .",
+        'dir=src; ls "$dir"',
+        'count=$(wc -l a.txt); echo "$count"',
+        "(ls -la && pwd)",
+        "du -sh * | sort -hr | head -10",
+        "find . -maxdepth 2 -type f | wc -l",
+        "if [ -d src ]; then ls src; else echo missing; fi",
+        'for f in a.txt b.txt; do wc -l "$f"; done',
     ],
 )
 def test_posix_reads(command: str) -> None:
@@ -91,7 +131,13 @@ def test_posix_reads(command: str) -> None:
         'cat "`rm x`"',
         "echo `rm x`",
         "X=1 ls",
+        "export FOO=bar",
+        "PATH=/tmp; ls",
+        "if [ -f x ]; then rm x; fi",
+        'for f in a b; do rm "$f"; done',
+        "(ls && rm x)",
         "find . -delete",
+        "find . -exec rm {} +",
         "sort -o a a",
         "ls \\; rm x",
         "LS",
@@ -224,6 +270,32 @@ def test_an_unreadable_or_unsandboxed_shell_call_stays_destructive() -> None:
     assert subject({"command": "  "}) == "destructive tool"
     assert subject({"command": "python run.py", "outside_sandbox": True}) == "destructive tool"
     assert subject({"command": "x" * 5000}) == "destructive tool"
+
+
+def test_powershell_ast_calculated_properties_and_enums() -> None:
+    from clio_agent.tools import shell_read_only_ps_ast as ps_ast
+
+    if not ps_ast._powershell_executable():
+        pytest.skip("requires PowerShell AST")
+
+    real_clio_cmd = (
+        "$root=(Get-Location).Path; $scanErrors=@(); "
+        "$files=@(Get-ChildItem -LiteralPath $root -File -Recurse -Force "
+        "-ErrorAction SilentlyContinue -ErrorVariable +scanErrors | "
+        "Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }); "
+        "$files | Sort-Object @{Expression='Length';Descending=$true}, FullName | "
+        "Select-Object -First 10 "
+        "@{Name='Path';Expression={$_.FullName.Substring($root.TrimEnd('\\\\').Length+1)}},Length | "
+        "ConvertTo-Json -Depth 3"
+    )
+    assert command_is_read_only(real_clio_cmd, "powershell")
+    assert not command_is_read_only(
+        "[System.Environment]::GetEnvironmentVariable('OPENAI_API_KEY')", "powershell"
+    )
+    assert not command_is_read_only(
+        "$files | Select-Object @{Name='Bad';Expression={Remove-Item $_.FullName}}",
+        "powershell",
+    )
 
 
 def test_the_gate_noun_names_a_shell_call_by_its_command() -> None:

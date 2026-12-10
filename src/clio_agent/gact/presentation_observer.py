@@ -16,6 +16,18 @@ from clio_agent.tools.tool_observation import REFUSED_BY
 logger = logging.getLogger(__name__)
 
 
+def _combine_message_detail(mapping: Mapping[str, Any]) -> str:
+    """Keep ``detail`` alongside a generic ``message`` without duplicating it."""
+
+    raw_message = mapping.get("message")
+    raw_detail = mapping.get("detail")
+    message = raw_message.strip() if isinstance(raw_message, str) else ""
+    detail = raw_detail.strip() if isinstance(raw_detail, str) else ""
+    if message and detail and detail not in message:
+        return f"{message} ({detail})"
+    return message or detail
+
+
 def _human_execution_error(error: str) -> str:
     """Project a structured execution failure to a useful primary message.
 
@@ -45,7 +57,7 @@ def _human_execution_error(error: str) -> str:
                 "from the current workspace."
             )
         return "This memory request is outside the permitted session and workspace scope."
-    message = str(envelope.get("message") or "").strip()
+    message = _combine_message_detail(envelope)
     return message or error.strip()
 
 
@@ -54,14 +66,14 @@ def _result_error_message(result: Any) -> str:
 
     if not isinstance(result, Mapping):
         return ""
-    message = result.get("message") or result.get("detail")
-    if isinstance(message, str) and message.strip():
-        return message.strip()
+    message = _combine_message_detail(result)
+    if message:
+        return message
     envelope = result.get("error")
     if isinstance(envelope, Mapping):
-        nested = envelope.get("message") or envelope.get("detail")
-        if isinstance(nested, str) and nested.strip():
-            return nested.strip()
+        nested = _combine_message_detail(envelope)
+        if nested:
+            return nested
     return ""
 
 

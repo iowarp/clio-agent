@@ -1096,7 +1096,6 @@ RATCHET_BASELINE: dict[str, int] = {
     # #2234 (+40, 816 -> 856): Windows download cancel (replace retry, chunked cancellable
     # verification, taskkill of the identity-checked supervisor) -- same one-script constraint.
     "src/clio_agent/gact/infrastructure/node_models.py": 856,
-    "src/clio_agent/gact/permission_gate.py": 821,
     # (protocol/v3/message.py entry retired: action cards and comment chips moved to sibling
     # modules, 765 lines, back under the flat 800 cap.)
     "src/clio_agent/gact/routes/system.py": 817,
@@ -1112,9 +1111,9 @@ RATCHET_BASELINE: dict[str, int] = {
     # RC1 DEBT, second pass (develop CI-to-green pass): these crossed the
     # flat cap while CI stayed red from 2026-11-24, so nothing stopped them. Recorded at
     # their exact counts for the release; split them and ratchet down after it.
-    "src/clio_agent/arc/clio_core_config.py": 854,
+    # (arc/clio_core_config.py entry retired: the shared-memory folder moved to
+    # arc/clio_core_memfd.py, bringing it to 774 lines.)
     "src/clio_agent/arc/storage.py": 801,
-    "src/clio_agent/flows/context.py": 809,
     "src/clio_agent/gact/agents/builders.py": 804,
     "src/clio_agent/gact/agents/clio_react.py": 866,
     "src/clio_agent/gact/connectors_service.py": 803,
@@ -1124,12 +1123,12 @@ RATCHET_BASELINE: dict[str, int] = {
     "src/clio_agent/gact/external_tasks.py": 952,
     "src/clio_agent/gact/plan_mode.py": 859,
     "src/clio_agent/gact/plugin_offer.py": 903,
-    "src/clio_agent/gact/plugin_tabs.py": 869,
-    "src/clio_agent/gact/runtime/grant_resolver.py": 805,
+    "src/clio_agent/gact/plugin_tabs.py": 868,
+    "src/clio_agent/gact/runtime/grant_resolver.py": 803,
     "src/clio_agent/gact/runtime/grants.py": 886,
     "src/clio_agent/gact/task_history.py": 804,
     "src/clio_agent/plugins/loader.py": 1263,
-    "src/clio_agent/plugins/store.py": 865,
+    "src/clio_agent/plugins/store.py": 863,
     "src/clio_agent/runtime/fence_loopback.py": 984,
     "src/clio_agent/runtime/net_chokepoint.py": 851,
     "src/clio_agent/runtime/net_connect.py": 959,

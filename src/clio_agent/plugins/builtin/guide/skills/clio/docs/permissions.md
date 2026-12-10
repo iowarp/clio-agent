@@ -156,7 +156,7 @@ hits the OS fence, the failed call's result says so: it names the folder that wa
 refused and tells the agent to run the command again with that folder in
 `access_paths` and a reason, which brings you the same approval request. Nothing is
 retried or requested on its own; the agent decides, since the command may have
-partly run. A Python script (`run_code`) refused the same way is told to make that
+partly run. A Python script (`run_python`) refused the same way is told to make that
 write through a shell command with `access_paths`, and a tool server's refusal gets
 the same advice, worded as a likely cause. A command that needs administrator
 rights, such as an installer, cannot be approved from CLIO: the agent tells you the

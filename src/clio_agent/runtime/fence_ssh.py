@@ -30,6 +30,7 @@ import sys
 import zipfile
 from importlib import resources
 from pathlib import Path
+from typing import Any
 
 from clio_agent.runtime import net_connect, net_git_ssh
 
@@ -37,6 +38,8 @@ logger = logging.getLogger(__name__)
 
 #: The Windows shim directory's launcher for Git's ssh; no shell metacharacters in the name.
 GIT_SSH_PROGRAM = "clio-git-ssh"
+#: Typed reason: no ``.exe`` shims, so fenced ssh falls back to ``.cmd`` through ``cmd.exe``.
+LAUNCHER_MISSING = "fence_ssh_launcher_missing"
 
 
 def _helper() -> Path:
@@ -54,19 +57,69 @@ def _shim_text(python: str, helper: str, shim_dir: str, tool: str) -> str:
 
 def _windows_launcher() -> bytes | None:
     """distlib's console launcher for this interpreter's architecture, or ``None``."""
-    if struct.calcsize("P") == 8:
-        bits = "64-arm" if platform.machine().lower() == "arm64" else "64"
-    else:
-        bits = "32"
     try:
-        return resources.files("distlib").joinpath(f"t{bits}.exe").read_bytes()
+        return resources.files("distlib").joinpath(_launcher_name()).read_bytes()
     except (ImportError, OSError) as exc:
         logger.warning(
-            "fence ssh exe shims unavailable reason=fence_ssh_launcher_missing error=%s: %s",
+            "fence ssh exe shims unavailable reason=%s error=%s: %s",
+            LAUNCHER_MISSING,
             type(exc).__name__,
             exc,
         )
         return None
+
+
+def _launcher_name() -> str:
+    if struct.calcsize("P") == 8:
+        bits = "64-arm" if platform.machine().lower() == "arm64" else "64"
+    else:
+        bits = "32"
+    return f"t{bits}.exe"
+
+
+def probe_fence_ssh() -> Any:
+    """The ``fence_ssh`` doctor row: whether a fenced Windows shell gets ``ssh.exe`` shims.
+
+    Without distlib's launcher only ``.cmd`` shims exist, so every fenced ``ssh`` runs through
+    ``cmd.exe`` and fails once its command line passes 8191 characters (a relay script).
+    """
+    from clio_agent.runtime.status import IntegrationState, IntegrationStatus  # noqa: PLC0415
+
+    if os.name != "nt":
+        return IntegrationStatus(
+            name="fence_ssh",
+            state=IntegrationState.SKIPPED,
+            summary="Fenced ssh runs through shell-script shims; no launcher is needed here.",
+            config_source="runtime:fence_ssh",
+            next_action="None.",
+            required=False,
+        )
+    name = _launcher_name()
+    if _windows_launcher() is not None:
+        return IntegrationStatus(
+            name="fence_ssh",
+            state=IntegrationState.READY,
+            summary=f"Fenced shells get ssh.exe, scp.exe and sftp.exe shims (distlib {name}).",
+            config_source="runtime:fence_ssh",
+            next_action="None.",
+            required=False,
+            details={"launcher": name},
+        )
+    return IntegrationStatus(
+        name="fence_ssh",
+        state=IntegrationState.DEGRADED,
+        summary=(
+            f"distlib's {name} is missing, so a fenced shell's ssh, scp and sftp run as .cmd "
+            "shims through cmd.exe: a command line over 8191 characters fails with 'The "
+            "command line is too long', and a program that starts ssh without a shell skips "
+            "the fence's proxy."
+        ),
+        config_source="runtime:fence_ssh",
+        next_action="Reinstall CLIO, or install distlib into CLIO's Python.",
+        fallback=LAUNCHER_MISSING,
+        required=False,
+        details={"launcher": name, "reason": LAUNCHER_MISSING},
+    )
 
 
 def _exe_shim(launcher: bytes, python: str, helper: str, leading: list[str]) -> bytes:
@@ -224,4 +277,4 @@ def _git_ssh_overlay(environment: dict[str, str], directory: Path, path: str) ->
     return overlay
 
 
-__all__ = ["fence_ssh_environment", "shim_directory"]
+__all__ = ["fence_ssh_environment", "probe_fence_ssh", "shim_directory"]

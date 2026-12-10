@@ -121,7 +121,11 @@ def parse_reference(uri: str) -> ParsedReference:
 
 
 def _artifact_resolution(
-    uri: str, record: "ArtifactRecord", version: "ArtifactVersion"
+    uri: str,
+    record: "ArtifactRecord",
+    version: "ArtifactVersion",
+    *,
+    app: "FastAPI | None" = None,
 ) -> dict[str, Any]:
     from clio_agent.gact.artifacts.wire import fetch_url_for, mime_for  # noqa: PLC0415
 
@@ -130,7 +134,7 @@ def _artifact_resolution(
         "kind": "artifact",
         "workspace_id": record.workspace_id,
         "name": record.name,
-        "media_type": mime_for(version, record.name),
+        "media_type": mime_for(version, record.name, app=app, workspace_id=record.workspace_id),
         "size_bytes": version.size_bytes,
         "artifact_id": version.artifact_id,
         "version": version.version,
@@ -156,7 +160,13 @@ def _stream_fields(version: "ArtifactVersion") -> dict[str, Any]:
     }
 
 
-def _resolve_named(registry: Any, parsed: ParsedReference, uri: str) -> dict[str, Any]:
+def _resolve_named(
+    registry: Any,
+    parsed: ParsedReference,
+    uri: str,
+    *,
+    app: "FastAPI | None" = None,
+) -> dict[str, Any]:
     from clio_agent.gact.routes.artifacts import _available_refs, _resolve_ref  # noqa: PLC0415
 
     candidates = [(parsed.name, parsed.ref)]
@@ -184,7 +194,7 @@ def _resolve_named(registry: Any, parsed: ParsedReference, uri: str) -> dict[str
                 ref=ref,
                 available=_available_refs(record),
             )
-        return _artifact_resolution(uri, record, version)
+        return _artifact_resolution(uri, record, version, app=app)
     raise ReferenceResolutionError(
         404,
         "reference_not_found",
@@ -270,8 +280,8 @@ async def resolve_reference(
                 artifact_id=parsed.artifact_id,
             )
         record, version = found
-        return _artifact_resolution(uri, record, version)
-    return _resolve_named(registry, parsed, uri)
+        return _artifact_resolution(uri, record, version, app=app)
+    return _resolve_named(registry, parsed, uri, app=app)
 
 
 __all__ = [

@@ -777,7 +777,7 @@ wheels = [
 
 [[package]]
 name = "clio-agent"
-version = "0.9.7.3"
+version = "0.9.7.4"
 source = { editable = "." }
 dependencies = [
     { name = "clio-kit" },
@@ -817,6 +817,7 @@ dependencies = [
     { name = "playwright" },
     { name = "prompt-toolkit" },
     { name = "psutil" },
+    { name = "publicsuffixlist" },
     { name = "pyarrow" },
     { name = "pydantic" },
     { name = "pydocket" },
@@ -912,7 +913,7 @@ requires-dist = [
     { name = "claude-agent-sdk", marker = "extra == 'claude-code'", specifier = ">=0.2.190" },
     { name = "clio-agent", extras = ["optimizers", "adios", "argonne", "claude-code", "copilot", "desktop", "flowcept", "dev"], marker = "extra == 'all'" },
     { name = "clio-kit", specifier = "==2.14.0" },
-    { name = "clio-schemas", specifier = "==0.9.0" },
+    { name = "clio-schemas", specifier = "==0.9.6" },
     { name = "distlib", marker = "sys_platform == 'win32'", specifier = ">=0.4,<1" },
     { name = "dspy", specifier = "==3.4.0" },
     { name = "fastapi", specifier = ">=0.140" },
@@ -956,6 +957,7 @@ requires-dist = [
     { name = "playwright", specifier = "==1.65.2" },
     { name = "prompt-toolkit", specifier = ">=3.0.0" },
     { name = "psutil", specifier = ">=5.9.0" },
+    { name = "publicsuffixlist", specifier = ">=1.0.0" },
     { name = "pyarrow", specifier = ">=14.0.0" },
     { name = "pydantic", specifier = ">=2.12,<2.15" },
     { name = "pydocket", specifier = "==0.31.0" },
@@ -1017,7 +1019,7 @@ wheels = [
 
 [[package]]
 name = "clio-schemas"
-version = "0.9.0"
+version = "0.9.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
@@ -1025,9 +1027,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "referencing" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/74/64/39c7647442148c51c94a904f8fb0361201b912becffcd276161eac81fcae/clio_schemas-0.9.0.tar.gz", hash = "sha256:40a0b8b51e2958ad5544ff9632ea45e545edaef2ea318858957afc422c185d39", size = 337636, upload-time = "2026-12-08T07:36:40.021Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/65/28/8f7b722c40aa83dd52e3f72f743d4ad67e479b93c5721aecdeceee890a4f/clio_schemas-0.9.6.tar.gz", hash = "sha256:9a8a9df3e32dd9ba9a04e2cd616b803eeef125ebf173db1bd1b52d0836f7b8f1", size = 346400, upload-time = "2026-12-10T11:10:31.042Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b7/94/215016c52482b198616049250062755c4a5866d8c2b4cbc58b310e853c26/clio_schemas-0.9.0-py3-none-any.whl", hash = "sha256:551ea534b1e7eb4c035b9532201eb028a8362386eebec8a5e7f34563a1d9c3ac", size = 270464, upload-time = "2026-12-08T07:36:38.863Z" },
+    { url = "https://files.pythonhosted.org/packages/65/d3/7960aeed173f7d00d520967c880d2175ff4b94422f5461d2119c6fe21eea/clio_schemas-0.9.6-py3-none-any.whl", hash = "sha256:7ca5cf10d536aaa20a5aa491412752107aa29595c13e3b0775603e7c0817f890", size = 278542, upload-time = "2026-12-10T11:10:29.881Z" },
 ]
 
 [[package]]
@@ -4397,6 +4399,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/04/78/0acd37ca84ce3ddffaa92ef0f571e073faa6d8ff1f0559ab1272188ea2be/psutil-7.2.2-cp36-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:b58fabe35e80b264a4e3bb23e6b96f9e45a3df7fb7eed419ac0e5947c61e47cc", size = 148266, upload-time = "2026-01-28T18:15:31.597Z" },
     { url = "https://files.pythonhosted.org/packages/b4/90/e2159492b5426be0c1fef7acba807a03511f97c5f86b3caeda6ad92351a7/psutil-7.2.2-cp37-abi3-win_amd64.whl", hash = "sha256:eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988", size = 137737, upload-time = "2026-01-28T18:15:33.849Z" },
     { url = "https://files.pythonhosted.org/packages/8c/c7/7bb2e321574b10df20cbde462a94e2b71d05f9bbda251ef27d104668306a/psutil-7.2.2-cp37-abi3-win_arm64.whl", hash = "sha256:8c233660f575a5a89e6d4cb65d9f938126312bca76d8fe087b947b3a1aaac9ee", size = 134617, upload-time = "2026-01-28T18:15:36.514Z" },
+]
+
+[[package]]
+name = "publicsuffixlist"
+version = "1.1.2.20261208"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/b4/9f/f2fdeb71b2b1b073da40877c2de2d0b97df7897fee216063ea9bfbed5253/publicsuffixlist-1.1.2.20261208.tar.gz", hash = "sha256:d0a3b58fd304c32ab05d2741ffa2b282f278c646fe04ca77ab72435db499a3a8", size = 110109, upload-time = "2026-12-08T14:12:42.854Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/93/b7/b2f579aeb2316b80587884825db39e622fbd2a3627afcbb8677481b80811/publicsuffixlist-1.1.2.20261208-py3-none-any.whl", hash = "sha256:304390cceca6bdcc0ce50540703deadf1f6e3b309d7bff4102500b88f23be860", size = 112963, upload-time = "2026-12-08T14:12:41.554Z" },
 ]
 
 [[package]]

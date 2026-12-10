@@ -29,6 +29,8 @@ from clio_agent.paths import workspace_state_dir
 from clio_agent.runtime import trace
 from clio_agent.tools.builtin_annotations import (
     _BASH_ANNOTATIONS,
+    resolve_shell_backend,
+    shell_tool_title,
 )
 from clio_agent.tools.builtin_annotations import (
     SHELL_TOOL_ANNOTATIONS as SHELL_TOOL_ANNOTATIONS,
@@ -258,33 +260,27 @@ def _windows_shell_backend() -> str:
 
 
 def _shell_argv(command: str, *, prepared_environment: dict[str, str] | None = None) -> list[str]:
-    """Return a platform-appropriate shell invocation."""
+    """Return a platform-appropriate shell invocation from the shared backend resolver."""
 
+    resolved = resolve_shell_backend()
     if os.name == "nt":
-        backend = _windows_shell_backend()
-        if backend == "bash":
-            bash = shutil.which("bash.exe") or shutil.which("bash")
-            if bash:
-                return [bash, "-lc", _translate_windows_paths_for_bash(command)]
-        powershell = shutil.which("pwsh.exe") or shutil.which("powershell.exe")
-        if powershell and backend != "cmd":
+        if resolved.kind == "bash":
+            return [resolved.executable, "-lc", _translate_windows_paths_for_bash(command)]
+        if resolved.kind == "powershell":
             return [
-                powershell,
+                resolved.executable,
                 "-NoLogo",
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
                 POWERSHELL_PREAMBLE + command,
             ]
-        return ["cmd.exe", "/d", "/s", "/c", command]
-    shell = shutil.which("bash") or shutil.which("sh")
-    if shell is None:
-        raise RuntimeError("no POSIX shell found on PATH")
+        return [resolved.executable, "/d", "/s", "/c", command]
     if prepared_environment:
         from clio_agent.runtime.execution_environment import posix_command
 
         command = posix_command(command, prepared_environment)
-    return [shell, "-lc", command]
+    return [resolved.executable, "-lc", command]
 
 
 @dataclass(frozen=True)
@@ -443,7 +439,10 @@ def _log_shell_phase(
     return finished
 
 
-@shell_server.tool(description=_SHELL_TOOL_DESCRIPTION, annotations=_BASH_ANNOTATIONS)
+@shell_server.tool(
+    description=_SHELL_TOOL_DESCRIPTION,
+    annotations={**_BASH_ANNOTATIONS, "title": shell_tool_title()},
+)
 async def bash(
     ctx: Context,
     command: str,

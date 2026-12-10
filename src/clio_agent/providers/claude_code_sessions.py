@@ -417,9 +417,13 @@ class _StreamClientEntry:
                     system_prompt=system_prompt,
                 )
             elif model and self._model != model:
+                from clio_agent.providers.claude_code_clear import set_claude_model  # noqa: PLC0415
+
                 # B13: a model-only change on an existing, otherwise-identical
                 # connection is a live control request — never a reconnect.
-                await self._client.set_model(model)
+                await set_claude_model(
+                    self._client, model, session_id=gact_session_id, abandon=abandon
+                )
                 self._model = model
             return self._client
 
@@ -439,23 +443,20 @@ class _StreamClientEntry:
             await asyncio.shield(self._disconnecting)
 
     async def _disconnect(self, client: Any) -> None:
+        from clio_agent.providers.claude_code_clear import disconnect_claude_client  # noqa: PLC0415
+
         try:
-            await client.disconnect()
-        except Exception:  # noqa: BLE001 - best-effort teardown; never block the caller
-            logger.warning("claude stream client disconnect failed", exc_info=True)
+            await disconnect_claude_client(client)
         finally:
             if self._connect_slots is not None:
                 self._connect_slots.release()
 
     async def _ainterrupt(self) -> None:
         """B14: send the SDK interrupt control request (never disconnects)."""
-        client = self._client
-        if client is None:
-            return
-        try:
-            await client.interrupt()
-        except Exception:  # noqa: BLE001 - a failed interrupt must never raise into the cancel path
-            logger.warning("claude stream client interrupt failed", exc_info=True)
+        from clio_agent.providers.claude_code_clear import interrupt_claude_client  # noqa: PLC0415
+
+        if self._client is not None:
+            await interrupt_claude_client(self._client)
 
     async def _mark_dead_and_reset(self) -> None:
         """B17: burn this entry (F6b) and disconnect — the pool replaces it next use."""
@@ -463,17 +464,11 @@ class _StreamClientEntry:
         await self._areset_client()
 
     def request_interrupt(self, abandon: "threading.Event") -> None:
-        """The cancel-registry abort callback for one call (B14, cross-thread, sync).
-
-        Interrupts a LIVE client on its owner loop; with no client yet (still
-        queued, or never reached ``client.query()``) sets ``abandon`` instead
-        so the queued wait gives up cleanly.
-        """
+        """The cancel-registry abort callback for one call (B14, cross-thread, sync)."""
+        abandon.set()
         if self._client is not None and self._loop is not None:
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(RuntimeError):
                 asyncio.run_coroutine_threadsafe(self._ainterrupt(), self._loop)
-        else:
-            abandon.set()
 
     async def stream(
         self,
@@ -531,7 +526,7 @@ class _StreamClientEntry:
                 )
                 async with self._query_lock:
                     if fresh and self._holds_history:
-                        await clear_conversation(client, session_id)
+                        await clear_conversation(client, session_id, abandon=abandon)
                     self._holds_history = True
                     query_input: Any = (
                         sdk_prompt(payload, native_blocks) if native_blocks else payload
@@ -569,31 +564,47 @@ class _StreamClientEntry:
                     raise val
                 yield val
         finally:
+            from clio_agent.providers.phase_bounds import (  # noqa: PLC0415
+                kill_owned_client_process_tree,
+                teardown_timeout_s,
+            )
+
             # Only a caller that ABANDONS the stream (leaves before `_pump` sent END or its
             # error) asks for a reset: otherwise `_pump`'s own teardown decides, once. Never
             # cancel `fut` outright (it could land inside a disconnect mid-flight).
             if kind is not _STREAM_END and kind != "exc" and not fut.done():
                 abandon.set()
-                # Close the admission race before asynchronous disconnect. The
-                # caller can request the next model iteration immediately.
                 self._dead = True
                 self.forget_conversation()
-                with contextlib.suppress(Exception):
-                    asyncio.run_coroutine_threadsafe(self._mark_dead_and_reset(), self._loop)
-            await fut.retire()
+                if self._loop is not None:
+                    with contextlib.suppress(RuntimeError):
+                        asyncio.run_coroutine_threadsafe(self._mark_dead_and_reset(), self._loop)
+            if not await fut.retire(timeout=teardown_timeout_s()):
+                abandon.set()
+                self._dead = True
+                self.forget_conversation()
+                kill_owned_client_process_tree(
+                    self._client, provider_id="claude_code", session_id=gact_sid
+                )
             self._mark_idle()
 
     def close_blocking(self) -> None:
         """Disconnect the client and stop the loop-thread (atexit / test reset)."""
+        from clio_agent.providers.phase_bounds import teardown_timeout_s  # noqa: PLC0415
+
         with self._lock:
             loop, self._loop, self._thread = self._loop, None, None
         if loop is None:
             return
         try:
             if loop.is_running():
-                asyncio.run_coroutine_threadsafe(self._areset_client(), loop).result(timeout=15)
+                asyncio.run_coroutine_threadsafe(self._areset_client(), loop).result(
+                    timeout=teardown_timeout_s()
+                )
         except Exception:  # noqa: BLE001 - teardown must never raise
-            logger.warning("claude stream client entry teardown failed", exc_info=True)
+            logger.warning(
+                "claude stream client entry teardown failed reason=teardown_failed", exc_info=True
+            )
         finally:
             loop.call_soon_threadsafe(loop.stop)
 

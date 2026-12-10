@@ -106,7 +106,7 @@ def test_a_recorded_waiting_call_gains_the_title(titled: None) -> None:
     assert (tool["state"], tool["title"]) == ("pending", "Change the timestep")
 
 
-def _projected(kind: str | None) -> dict[str, Any]:
+def _projected(kind: str | None, **answer: str) -> dict[str, Any]:
     from clio_agent.gact.routes.interactions import _permission_interaction
 
     app = SimpleNamespace(
@@ -122,6 +122,7 @@ def _projected(kind: str | None) -> dict[str, Any]:
     }
     if kind:
         row["kind"] = kind
+    row.update(answer)
     return _permission_interaction(app, row).payload
 
 
@@ -129,6 +130,13 @@ def test_an_external_tool_card_does_not_claim_the_workspace_host() -> None:
     # The connector's server decides where the call runs (another machine, a hosted service).
     assert "execution" not in _projected("external_mcp")
     assert set(_projected(None)["execution"]) == {"computer", "cwd"}
+
+
+def test_an_answered_card_says_how_it_was_answered() -> None:
+    # A run's record shows the decision; it read "No answer recorded" for an approval.
+    assert "decision" not in _projected(None)  # pending: nothing decided yet
+    answered = _projected(None, status="resolved", action="allow_session", comment="ok")
+    assert (answered["decision"], answered["comment"]) == ("allow_session", "ok")
 
 
 def test_a_reopen_before_any_agent_listed_tools_reads_the_call_annotations(titled: None) -> None:

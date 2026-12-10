@@ -331,6 +331,7 @@ def effective_write_roots(
         # The node's tool caches (sandbox.py redirects them to its first root's cache).
         _add(paths.workspace_cache_dir(str(roots[0])))
         _add(paths.shared_uv_cache_dir())  # the machine's one shell uv cache
+        _add(paths.shared_uv_python_dir())  # and the Pythons uv installs for it
         return tuple(roots)
 
     if workspace_root and not _within_any(Path(workspace_root).expanduser(), roots):
@@ -360,9 +361,12 @@ def effective_write_roots(
     # limits or replace a credential. The shell's caches go to the workspace's cache
     # folder instead (sandbox.py redirects them there), and its uv cache to the one
     # folder every workspace's shells share (execution_environment.shared_uv_cache): that
-    # folder exactly, so uv stages and renames inside one grant (Landlock ABI 1).
+    # folder exactly, so uv stages and renames inside one grant (Landlock ABI 1). The
+    # Pythons uv installs for those shells share one folder the same way (uv stages them
+    # inside it), so the person's own uv folder stays theirs.
     if profile == PROFILE_SHELL:
         _add(paths.shared_uv_cache_dir())
+        _add(paths.shared_uv_python_dir())
     if profile == PROFILE_FLEET:
         _add(paths.user_cache_dir())
         _add(paths.user_config_dir())

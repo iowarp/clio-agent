@@ -565,12 +565,14 @@ def test_a_writable_shell_may_write_the_shared_uv_cache(
         sandbox.PROFILE_SHELL, policy=policy, workspace_root=str(workspace)
     )
     assert paths.shared_uv_cache_dir() in shell
+    assert paths.shared_uv_python_dir() in shell  # uv locks and installs Pythons there
     assert paths.user_cache_dir() not in shell
     monkeypatch.setattr(write_scope, "active_tool_read_only", lambda: True)
     read_only = sandbox.effective_write_roots(
         sandbox.PROFILE_SHELL, policy=policy, workspace_root=str(workspace)
     )
     assert not any(_covers(root, paths.shared_uv_cache_dir()) for root in read_only)
+    assert not any(_covers(root, paths.shared_uv_python_dir()) for root in read_only)
 
 
 # --------------------------------------------------------------------------- #

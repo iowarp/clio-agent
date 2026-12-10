@@ -40,6 +40,11 @@ def flow_run(
         view = {**view, "steps": [row for step in steps for row in (step, *_forks(history, step))]}
     status = str(content.get("status") or "running")
     result = content.get("result")
+    verdict = (
+        str(result.get("verdict") or "").strip()
+        if status == "completed" and isinstance(result, dict)
+        else ""
+    )
     projected = {
         "run_id": content.get("run_id", ""),
         "flow": content["flow"],
@@ -56,8 +61,10 @@ def flow_run(
                 "kind": row.get("kind", ""),
                 "target": row.get("target", ""),
                 **({"label": row["label"]} if row.get("label") else {}),
+                **({"title": row["title"]} if row.get("title") else {}),
                 "handle": row.get("handle", ""),
                 "status": row.get("status", ""),
+                **({"outcome": row["outcome"]} if row.get("outcome") else {}),
                 **({"recovered": True} if row.get("recovered") else {}),
                 **({"returned_after_stop": True} if row.get("returned_after_stop") else {}),
                 # Calls started together (one ``gather``) share the first one's invocation.
@@ -65,6 +72,16 @@ def flow_run(
                 **({"gather_limit": row["gather_limit"]} if row.get("gather_limit") else {}),
             }
             for invocation, row in calls.items()
+        ],
+        "steps": [
+            {
+                "invocation": invocation,
+                "name": row.get("name", ""),
+                **({"started_at": row["started_at"]} if row.get("started_at") else {}),
+                **({"completed_at": row["completed_at"]} if row.get("completed_at") else {}),
+                **({"usage": row["usage"]} if row.get("usage") else {}),
+            }
+            for invocation, row in (content.get("steps") or {}).items()
         ],
         "questions": [
             {"handle": row.get("handle", ""), "question": row.get("target", "")}
@@ -74,6 +91,7 @@ def flow_run(
         "events": list((content.get("events") or {}).values()),
         "outcome": result if status not in {"running", "completed"} else None,
         "result": result if status == "completed" else None,
+        **({"verdict": verdict} if verdict else {}),
     }
     if content["flow"] not in {"workflow", "council", "arena"}:
         projected["execution"] = execution_view(content, projected["calls"])

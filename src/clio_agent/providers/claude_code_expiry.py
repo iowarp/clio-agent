@@ -103,23 +103,16 @@ async def connect_while_working(client: Any) -> None:
             stretch_s=CONNECT_STRETCH_S,
         )
     except NoProgressError as exc:
-        from clio_agent.providers.claude_code_sessions import (  # noqa: PLC0415 - import cycle
-            transient_transport_error_types,
+        from clio_agent.providers.phase_bounds import (  # noqa: PLC0415
+            await_bounded_teardown,
+            kill_owned_client_process_tree,
         )
 
-        cleanup_errors: tuple[type[BaseException], ...] = (
-            *transient_transport_error_types(),
-            OSError,
-            RuntimeError,
+        ok, _ = await await_bounded_teardown(
+            client.disconnect(), provider_id="claude_code", phase="connect_cleanup"
         )
-        try:
-            await client.disconnect()
-        except cleanup_errors as disconnect_exc:
-            logger.warning(
-                "claude code connect abandoned; disconnect failed "
-                "reason=connect_cleanup_failed error=%r",
-                disconnect_exc,
-            )
+        if not ok:
+            kill_owned_client_process_tree(client, provider_id="claude_code")
         raise ClaudeCodeConnectTimeout(exc.waited_s, exc.reason) from exc
 
 
@@ -215,9 +208,15 @@ async def relay_with_idle_bound(
                 deadline = silent_since + idle_s
     finally:
         if pending is not None and not pending.done():
+            from clio_agent.providers.phase_bounds import consume_detached_task  # noqa: PLC0415
+
             pending.cancel()
-            with contextlib.suppress(BaseException):
-                await pending
+            done, _ = await asyncio.wait({pending}, timeout=0.25)
+            if done:
+                with contextlib.suppress(BaseException):
+                    _ = pending.exception()
+            else:
+                consume_detached_task(pending)
 
 
 def _log_stall(silent_s: float, received: int, keepalives: int) -> None:

@@ -754,6 +754,10 @@ async def list_gateway_tools(gw: FastMCP | None = None) -> list[dict[str, Any]]:
     return [
         {
             "name": t.name,
+            "title": getattr(t, "title", None)
+            or getattr(getattr(t, "annotations", None), "title", None)
+            or "",
+            "annotations": getattr(t, "annotations", None),
             "description": t.description,
             # fastmcp-4: ``Tool.inputSchema`` -> ``Tool.input_schema``.
             "input_schema": getattr(t, "input_schema", None),

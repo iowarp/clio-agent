@@ -47,6 +47,7 @@ from clio_agent.platform_paths import (
     rmtree_extended,
     win_extended_path,
 )
+from clio_agent.plugins import marketplace_updates
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE, builtin_records
 from clio_agent.plugins.claude_code import import_claude_plugin
 from clio_agent.plugins.loader import (
@@ -366,6 +367,8 @@ class PluginStore:
         name: str = "",
         default: bool = False,
         parent: str = "",
+        pinned: bool | None = None,
+        floor_commit: str = "",
     ) -> dict[str, Any]:
         """Install a marketplace (or a single plugin). Returns a summary.
 
@@ -375,11 +378,25 @@ class PluginStore:
 
         with hashing_once(), loading_once(self.root / "snapshots"):
             return self._install(
-                source, ref=ref, commit=commit, name=name, default=default, parent=parent
+                source,
+                ref=ref,
+                commit=commit,
+                name=name,
+                default=default,
+                parent=parent,
+                tracking=(pinned, floor_commit),
             )
 
     def _install(
-        self, source: str, *, ref: str, commit: str, name: str, default: bool, parent: str
+        self,
+        source: str,
+        *,
+        ref: str,
+        commit: str,
+        name: str,
+        default: bool,
+        parent: str,
+        tracking: tuple[bool | None, str] = (None, ""),
     ) -> dict[str, Any]:
         try:
             # A federated child's source is named by its parent's marketplace file.
@@ -418,6 +435,7 @@ class PluginStore:
                 commit=commit,
                 default=default,
                 parent=parent,
+                tracking=tracking,
             )
         finally:
             prefetch.close()
@@ -446,8 +464,8 @@ class PluginStore:
         commit: str,
         default: bool,
         parent: str,
+        tracking: tuple[bool | None, str] = (None, ""),
     ) -> dict[str, Any]:
-        # Stamped before the copy: a change racing the copy shows as a mismatch next start.
         stamp = source_stamp(fetched.path) if fetched.local else ""
         snapshot = self._snapshot(market, fetched.path)
         with self.lock:
@@ -455,33 +473,25 @@ class PluginStore:
             previous = state["marketplaces"].get(market) or {}
             if not default:
                 self._check_name_free(state, market, fetched.url, parent)
-            entry: dict[str, Any] = {
-                "id": market,
-                "source": fetched.url if fetched.local else source,
-                "url": fetched.url,
-                "ref": ref,
-                "commit": fetched.commit,
-                "commit_reason": fetched.commit_reason,
-                "pinned": bool(commit),
-                "snapshot": str(snapshot),
-                "source_stamp": stamp,
-                "format": probe.format,
-                "description": probe.description,
-                "default": default or bool(previous.get("default")),
-                "parent": parent or previous.get("parent", ""),
-                "trusted": default or bool(previous.get("trusted")),
-                "trust_reason": "default_marketplace"
-                if default
-                else previous.get("trust_reason", ""),
-                "trusted_digests": dict(previous.get("trusted_digests") or {}),
-                "installed_at": previous.get("installed_at") or _now(),
-                "updated_at": _now(),
-                "diagnostics": [],
-                "federated": [],
-                "fetch_cache": [name] if (name := self._cache_name(fetched)) else [],
-            }
+            entry = marketplace_updates.build_marketplace_entry(
+                fetched,
+                probe,
+                previous,
+                market=market,
+                source=source,
+                ref=ref,
+                commit=commit,
+                tracking=tracking,
+                snapshot=snapshot,
+                source_stamp=stamp,
+                default=default,
+                parent=parent,
+                cache_name=self._cache_name(fetched),
+            )
             state["marketplaces"][market] = entry
-            summary = self._apply(state, market, snapshot, entry, prefetch=prefetch)
+            summary = self._apply(
+                state, market, snapshot, entry, approve=default, prefetch=prefetch
+            )
             self._write_state(state)
         for pin in summary.pop("federated_pins", []):
             try:
@@ -562,7 +572,7 @@ class PluginStore:
         """
 
         trusted = bool(entry["trusted"])
-        approve = trusted and (approve or bool(entry.get("default")))
+        approve = trusted and approve
         digests: dict[str, str] = entry["trusted_digests"]
         if approve and not only:
             digests.clear()
@@ -751,19 +761,7 @@ class PluginStore:
             self._write_state(state)
 
     def update(self, market: str) -> dict[str, Any]:
-        entry = self.marketplaces().get(market)
-        if entry is None:
-            raise StoreError(
-                "marketplace_not_installed", f"marketplace {market!r} is not installed"
-            )
-        commit = entry["commit"] if entry.get("pinned") else ""
-        return self.install(
-            entry.get("url") or entry["source"],
-            ref=entry.get("ref", ""),
-            commit=commit,
-            name=market,
-            parent=entry.get("parent", ""),
-        )
+        return marketplace_updates.update_marketplace_checked(self, market)
 
     def uninstall(self, market: str) -> list[str]:
         """Remove ``market``, the federated marketplaces it brought, and their fetched checkouts.

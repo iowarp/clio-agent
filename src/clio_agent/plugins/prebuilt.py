@@ -130,6 +130,14 @@ def adopt_prebuilt(
             previous = state["marketplaces"].get(name) or {}
             entry["installed_at"] = previous.get("installed_at") or _now()
             entry["updated_at"] = _now()
+            if name == market:
+                entry["ref"] = str(previous.get("ref") or entry.get("ref") or "main")
+                entry["pinned"] = False
+                entry["floor_commit"] = commit
+                seen = list(entry.get("seen_commits") or [])
+                if commit and commit not in seen:
+                    seen.append(commit)
+                entry["seen_commits"] = seen
             state["marketplaces"][name] = entry
         store._write_state(state)
     plugins = sorted(k.split("/", 1)[1] for k in moved["plugins"] if k.split("/", 1)[0] == market)

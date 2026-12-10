@@ -395,7 +395,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_TOOLS_FULL_RESULT` | `tools.full_result` | list | `load_skill` | `src/clio_agent/gact/agents/native_result_bound.py` |
 | `CLIO_TOOLS_INSTRUCTIONS_CHARS` | `tools.instructions_chars` | int | `1000` | `src/clio_agent/tools/mcp_server_instructions.py` |
 | `CLIO_TOOLS_INSTRUCTIONS_REFRESH_S` | `tools.instructions_refresh_s` | float | `2.0` | `src/clio_agent/tools/mcp_server_instructions.py` |
-| `CLIO_TOOLS_NEVER_DEFER` | `tools.never_defer` | list | `search_tools,ask_user,load_skill,submit,run_code,wait_tasks,spawn_agent_task,spawn_agents_parallel,write_todos,plan_enter,plan_update,plan_exit,fs_*,shell_*,memory_search,memory_read,workflow_add_step,workflow_cancel_step` | `src/clio_agent/gact/agents/deferred_tools.py` |
+| `CLIO_TOOLS_NEVER_DEFER` | `tools.never_defer` | list | `search_tools,ask_user,load_skill,submit,run_python,run_code,wait_tasks,spawn_agent_task,spawn_agents_parallel,write_todos,plan_enter,plan_update,plan_exit,fs_*,shell_*,memory_search,memory_read,workflow_add_step,workflow_cancel_step` | `src/clio_agent/gact/agents/deferred_tools.py` |
 | `CLIO_TOOLS_PERMISSIONS` | `tools.permissions` | mapping | `{}` _(computed)_ | `src/clio_agent/tools/tool_settings.py` |
 | `CLIO_TOOLS_RECALL_RESULT_CHARS` | `tools.recall_result_chars` | int | `16000` | `src/clio_agent/gact/recall_context_tool.py` |
 | `CLIO_TOOLS_SCRIPT_MEDIA_MAX` | `tools.script_media_max` | int | `8` | `src/clio_agent/gact/model_media.py` |
@@ -417,7 +417,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_VIEW_PDF_MAX_PAGES` | `limits.view_pdf_max_pages` | int | `100` | `src/clio_agent/gact/view_pdf_tool.py` |
 | `CLIO_VIEW_PDF_SOURCE_MAX_BYTES` | `limits.view_pdf_source_max_bytes` | int | `536870912` | `src/clio_agent/gact/view_pdf_tool.py` |
 | `CLIO_WEB_DIR` | `paths.web_dir` | str | _(unset)_ | `src/clio_agent/gact/app.py` |
-| `CLIO_WINDOWS_SHELL_BACKEND` | `tools.shell.windows_backend` | str | `powershell` | `src/clio_agent/tools/servers/shell_server.py` |
+| `CLIO_WINDOWS_SHELL_BACKEND` | `tools.shell.windows_backend` | str | `powershell` | `src/clio_agent/tools/builtin_annotations.py` |
 | `CLIO_WORKFLOW_MAX_ADDED_STEPS` | `workflows.max_added_steps` | int | `0` | `src/clio_agent/flows/limits.py` |
 | `CLIO_WORKFLOW_MAX_EDIT_ROUNDS` | `workflows.max_edit_rounds` | int | `0` | `src/clio_agent/flows/limits.py` |
 

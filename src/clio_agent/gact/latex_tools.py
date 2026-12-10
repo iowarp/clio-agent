@@ -39,7 +39,8 @@ def latex_build(entry: str, venue: str = "") -> dict[str, Any]:
     problem by kind, file and line:
     error, undefined_reference, undefined_citation, missing_file, missing_package,
     overfull_box, font_warning, shell_escape_unsupported, unsupported_bibliography_backend.
-    status is failed when the paper has errors or broken references, even if a PDF was made.
+    status is failed when the paper has build errors, missing files/packages, or failed venue
+    checks; undefined references and citations are reported as warnings when a PDF was made.
     venue (a template name such as ieee-conference or acm-sigconf) adds that venue's checks:
     page limit, double-blind and required packages. Report missing_package and shell escape
     messages to the person as written; do not retry them.

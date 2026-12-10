@@ -1290,7 +1290,11 @@ submodule_failure=""
 
 install_scratch() {
   [ -z "$DESKTOP_SCRATCH" ] || return 0
-  DESKTOP_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/clio-install.XXXXXXXX")"
+  # Downloads stage under the install, not TMPDIR: the runtime and Office archives are
+  # several hundred MB, and /tmp is often a small or memory-backed filesystem.
+  mkdir -p "$PREFIX/_staging"
+  find "$PREFIX/_staging" -mindepth 1 -maxdepth 1 -type d -mtime +0 -exec rm -rf {} + 2>/dev/null || true
+  DESKTOP_SCRATCH="$(mktemp -d "$PREFIX/_staging/install.XXXXXXXX")"
   mkdir "$DESKTOP_SCRATCH/downloads"
 }
 
@@ -1302,6 +1306,7 @@ stop_install_jobs() {
   done
   [ -z "${RUNTIME_STAGE:-}" ] || rm -rf "$RUNTIME_STAGE"
   [ -z "$DESKTOP_SCRATCH" ] || rm -rf "$DESKTOP_SCRATCH"
+  [ -z "$DESKTOP_SCRATCH" ] || rmdir "${PREFIX:-}/_staging" 2>/dev/null || true
   [ -z "${RUNTIME_STAGE:-}" ] || rm -rf "$RUNTIME_STAGE"
 }
 

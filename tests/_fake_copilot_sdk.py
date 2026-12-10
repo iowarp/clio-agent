@@ -174,6 +174,11 @@ class FakeSDK:
     #: After this many pings, the newest session plays :attr:`reply` (a model that
     #: thought in silence, then answered).
     wake_after_pings: int | None = None
+    #: Fault hooks for phase/teardown stall tests (all False in normal tests).
+    hang_send: bool = False
+    hang_stop: bool = False
+    hang_force_stop: bool = False
+    hang_abort: bool = False
 
     def sessions(self) -> list[Any]:
         return [session for client in self.clients for session in client.sessions]
@@ -250,6 +255,8 @@ def _modules(state: FakeSDK) -> dict[str, ModuleType]:
             return lambda: self.handlers.remove(handler)
 
         async def send(self, prompt: str, *, attachments: Any = None, mode: Any = None) -> str:
+            if state.hang_send:
+                await asyncio.Event().wait()
             if mode == "immediate" and self.waiting:
                 self.steered.append((prompt, attachments))
                 return "message-id"
@@ -284,6 +291,8 @@ def _modules(state: FakeSDK) -> dict[str, ModuleType]:
 
         async def abort(self) -> None:
             self.aborted += 1
+            if state.hang_abort:
+                await asyncio.Event().wait()
 
         async def disconnect(self) -> None:
             self.disconnected = True
@@ -312,9 +321,13 @@ def _modules(state: FakeSDK) -> dict[str, ModuleType]:
             self.started = True
 
         async def stop(self) -> None:
+            if state.hang_stop:
+                await asyncio.Event().wait()
             self.stopped = True
 
         async def force_stop(self) -> None:
+            if state.hang_force_stop:
+                await asyncio.Event().wait()
             self.stopped = True
 
         async def ping(self, message: str | None = None) -> Any:

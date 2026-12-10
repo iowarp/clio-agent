@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import logging
 from collections.abc import Mapping
 from pathlib import Path
@@ -13,7 +14,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 
-from clio_agent.connectors.materialize import in_use
+from clio_agent.connectors.materialize import CONNECTOR_KEY, in_use
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.routes.mcp_server_specs import stdio_server_spec
 from clio_agent.gact.workspaces import default_workspace_root
@@ -125,14 +126,130 @@ _FETCHING_LAUNCHERS = frozenset({"uvx", "uv", "npx", "pnpx", "bunx", "pipx"})
 _FIRST_START_PROBE_RETRIES = 12
 
 
+def _find_prepare_error(exc: BaseException) -> Any | None:
+    """Locate a ``PrepareError`` anywhere in an exception chain or group."""
+    from clio_agent.tools.mcp_prepare import PrepareError  # noqa: PLC0415
+
+    pending: list[BaseException] = [exc]
+    seen: set[int] = set()
+    while pending and len(seen) < 32:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, PrepareError):
+            return current
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+        if current.__cause__ is not None:
+            pending.append(current.__cause__)
+        elif current.__context__ is not None:
+            pending.append(current.__context__)
+    return None
+
+
+_probe_processes: contextvars.ContextVar[list[Any] | None] = contextvars.ContextVar(
+    "clio_mcp_probe_processes", default=None
+)
+_PROBE_TRACKER_INSTALLED = False
+
+
+def _install_probe_process_tracker() -> None:
+    """Record stdio subprocesses spawned inside a probe so exit codes can be read."""
+    global _PROBE_TRACKER_INSTALLED
+    if _PROBE_TRACKER_INSTALLED:
+        return
+    try:
+        from mcp.client import stdio as mcp_stdio  # noqa: PLC0415
+    except ImportError:
+        return
+    original: Any = getattr(mcp_stdio, "_create_platform_compatible_process", None)
+    if original is None:
+        return
+
+    async def _tracked_process(*args: Any, **kwargs: Any) -> Any:
+        proc = await original(*args, **kwargs)
+        bucket = _probe_processes.get()
+        if bucket is not None:
+            bucket.append(proc)
+        return proc
+
+    mcp_stdio._create_platform_compatible_process = _tracked_process  # type: ignore[attr-defined]  # pyright: ignore[reportPrivateUsage]
+    _PROBE_TRACKER_INSTALLED = True
+
+
+def _first_stderr_line(text: str) -> str:
+    """Return the most informative non-empty line from stderr output."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    if lines[0].startswith("Traceback (most recent call last):"):
+        return lines[-1]
+    return lines[0]
+
+
+def _structured_probe_error(
+    exc: BaseException,
+    detail: str,
+    private: Mapping[str, Any],
+    *,
+    stderr_output: str = "",
+    exit_code: int | None = None,
+) -> dict[str, Any]:
+    """Return structured ``{message, code, detail, ...}`` for a failed MCP probe."""
+    prep = _find_prepare_error(exc)
+    if prep is not None:
+        return {
+            "message": redact_mcp_text(str(prep.detail), private),
+            "code": str(prep.reason),
+            "detail": detail,
+        }
+    redacted_stderr = redact_mcp_text(stderr_output, private).strip() if stderr_output else ""
+    plain = redact_mcp_text(str(exc), private).strip() or detail
+    code = type(exc).__name__
+    is_closed = plain.lower() in {"connection closed", "eof", "broken pipe"} or (
+        "connection closed" in plain.lower()
+    )
+    if exit_code is not None or (is_closed and redacted_stderr):
+        code = "mcp_process_exited"
+        summary_line = _first_stderr_line(redacted_stderr)
+        if exit_code is not None and summary_line:
+            plain = f"Server exited with code {exit_code}: {summary_line}"
+        elif exit_code is not None:
+            plain = f"Server exited with code {exit_code}."
+        elif summary_line:
+            plain = summary_line
+    result: dict[str, Any] = {
+        "message": plain,
+        "code": code,
+        "detail": detail,
+    }
+    if exit_code is not None:
+        result["exit_code"] = exit_code
+    if redacted_stderr:
+        result["stderr"] = redacted_stderr
+    return result
+
+
 async def _probe_user_mcp_server(
     spec: Mapping[str, Any], *, details: bool = False
 ) -> tuple[list[Any], str | None]:
     """Return live tools and a degraded detail for one saved spec."""
+    tools, error, _structured = await _probe_user_mcp_server_result(spec, details=details)
+    return tools, error
+
+
+async def _probe_user_mcp_server_result(
+    spec: Mapping[str, Any], *, details: bool = False
+) -> tuple[list[Any], str | None, dict[str, Any] | None]:
+    """Return live tools, a degraded detail string, and structured error info."""
 
     transport_spec = dict(spec)
     said: tuple[Path, int, bool] | None = None
     transport: Any = None
+    spawned: list[Any] = []
+    _install_probe_process_tracker()
+    tracker_token = _probe_processes.set(spawned)
     # A read-only check may discover that sign-in is required, but must never
     # register an OAuth client or start consent merely because a list was opened.
     if (
@@ -203,9 +320,12 @@ async def _probe_user_mcp_server(
                         ) as response:
                             status = response.status_code
                     if status == 401:
+                        msg = "Sign in or configure the server's required request headers."
+                        raw = f"mcp_auth_required: {msg}"
                         return (
                             [],
-                            "mcp_auth_required: Sign in or configure the server's required request headers.",
+                            raw,
+                            {"message": msg, "code": "mcp_auth_required", "detail": raw},
                         )
             except httpx.HTTPError:
                 pass  # The original handshake error is the actionable failure below.
@@ -217,7 +337,13 @@ async def _probe_user_mcp_server(
                 continue
             seen.add(id(error))
             if getattr(getattr(error, "response", None), "status_code", None) == 401:
-                return [], "mcp_auth_required: Sign in to use this connection."
+                msg = "Sign in to use this connection."
+                raw = f"mcp_auth_required: {msg}"
+                return (
+                    [],
+                    raw,
+                    {"message": msg, "code": "mcp_auth_required", "detail": raw},
+                )
             if isinstance(error, BaseExceptionGroup):
                 pending.extend(error.exceptions)
             if error.__cause__ is not None:
@@ -234,13 +360,34 @@ async def _probe_user_mcp_server(
             else spec
         )
         detail = redact_mcp_error(exc, private)
+        exit_code: int | None = None
+        for proc in reversed(spawned):
+            rc = getattr(proc, "returncode", None)
+            if rc is None and callable(getattr(proc, "poll", None)):
+                with contextlib.suppress(Exception):
+                    rc = proc.poll()
+            if rc is None and callable(getattr(proc, "wait", None)):
+                with contextlib.suppress(Exception):
+                    rc = await asyncio.wait_for(proc.wait(), timeout=0.3)
+            if isinstance(rc, int):
+                exit_code = rc
+                break
+        if exit_code is not None:
+            detail += f" (exit code {exit_code})"
         output = _stderr_tail(said)
         if output:  # an exited server's own words, not just "Connection closed"
             detail += f"; its server wrote: {redact_mcp_text(output, private)}"
         if fetching and "timed out" in str(exc):
             detail += f" ({launcher} may still be preparing the server on its first start; retry)"
-        return [], detail
+        return (
+            [],
+            detail,
+            _structured_probe_error(
+                exc, detail, private, stderr_output=output, exit_code=exit_code
+            ),
+        )
     finally:
+        _probe_processes.reset(tracker_token)
         # A kept-alive stdio transport outlives its client; the probe's server is its own.
         if callable(getattr(transport, "close", None)):
             with contextlib.suppress(Exception):
@@ -249,7 +396,7 @@ async def _probe_user_mcp_server(
             with contextlib.suppress(OSError):
                 said[0].unlink()
 
-    return tool_names, None
+    return tool_names, None, None
 
 
 #: How much of a failed server's own error output its failure carries.
@@ -470,6 +617,18 @@ def register_mcp_configuration_routes(app: FastAPI) -> None:
                 connection_id=previous["auth"].get("connection_id"),
             )
             await asyncio.to_thread(storage.clear)
+        # S3: Keep custom connectors and saved MCP servers in one store — removing a
+        # saved MCP entry that belongs to a custom connector also removes that connector.
+        from clio_agent.gact import connectors_service  # noqa: PLC0415
+
+        linked_id = (
+            str(previous.get(CONNECTOR_KEY) or "").strip() if isinstance(previous, Mapping) else ""
+        ) or key
+        custom_entry = (await asyncio.to_thread(connectors_service.state.all_entries)).get(
+            linked_id
+        )
+        if custom_entry is not None and custom_entry.source == "custom":
+            await connectors_service.remove_custom(app, linked_id, remove_saved=False)
         _forget_ephemeral_duplicates(app, key)
         await _refresh_agent_tool_gateway(app)
         return {

@@ -15,6 +15,7 @@ from typing import Any, Iterable
 
 from clio_agent.tools.builtin_annotations import (
     FS_TOOL_ANNOTATIONS,
+    MEDIA_TOOL_ANNOTATIONS,
     SHELL_TOOL_ANNOTATIONS,
     WEB_TOOL_ANNOTATIONS,
 )
@@ -108,7 +109,11 @@ def normalize_mcp_annotations(tool: Any) -> dict[str, Any] | None:
     normalization logic is not duplicated.
     """
 
-    raw = getattr(tool, "annotations", None)
+    raw = (
+        tool.get("annotations")
+        if isinstance(tool, Mapping)
+        else getattr(tool, "annotations", None)
+    )
     if raw is None:
         return None
     if isinstance(raw, Mapping):
@@ -168,6 +173,7 @@ def _entry(
 # of truth and no hand-authored read/write tag competes (#1061).
 _BUILTIN_ANNOTATIONS: dict[str, dict[str, Any]] = {
     **FS_TOOL_ANNOTATIONS,
+    **MEDIA_TOOL_ANNOTATIONS,
     **SHELL_TOOL_ANNOTATIONS,
     **WEB_TOOL_ANNOTATIONS,
 }

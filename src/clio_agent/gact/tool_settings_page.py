@@ -26,6 +26,7 @@ exists for it. No new store.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from functools import lru_cache
 from types import SimpleNamespace
 from typing import Any, get_args
 
@@ -53,7 +54,9 @@ __all__ = [
     "remove_rule",
     "save_tool_settings",
     "server_tools_view",
+    "server_tools_view_async",
     "tools_view",
+    "tools_view_async",
 ]
 
 #: Outcome words the page shows (with the mode's name beside them).
@@ -73,14 +76,19 @@ def approval_modes() -> tuple[str, ...]:
 
 
 def _plugin(app: Any, ref: str) -> Any:
+    from clio_agent.connectors.follow import carriers  # noqa: PLC0415
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
     from clio_agent.plugins.store import StoreError  # noqa: PLC0415
 
     service = plugin_service(app)
     service.ready()
-    for record in service.store.records():
+    records = list(service.store.records())
+    for record in records:
         if f"{record.marketplace}/{record.id}" == ref:
             return record
+    for carrier in carriers(records):
+        if f"{carrier.marketplace}/{carrier.id}" == ref:
+            return carrier
     raise StoreError("plugin_not_found", f"Plugin {ref!r} is not installed")
 
 
@@ -115,26 +123,110 @@ def _flags(annotations: Mapping[str, Any] | None) -> tuple[bool, bool]:
     return annotations_are_read_only(annotations), destructive
 
 
-def _tool_rows(app: Any, record: Any) -> list[dict[str, Any]]:
+@lru_cache(maxsize=1)
+def _native_tool_facts() -> dict[str, dict[str, Any]]:
+    """Declared flags, callers and description for every CLIO native tool, before any agent runs."""
+    from clio_agent.gact.agents.native_tool_registry import (  # noqa: PLC0415
+        NATIVE_TOOL_NAMES,
+        build_native_tools,
+    )
+    from clio_agent.gact.agents.skill_runtime import (  # noqa: PLC0415
+        build_load_skill_tool,
+        build_spawn_skill_task_tool,
+    )
+    from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
+        READ_ONLY_ATTR,
+        callable_title,
+    )
+    from clio_agent.gact.agents.variant_drafts import build_draft_alternatives_tool  # noqa: PLC0415
+    from clio_agent.gact.spawn_tools import build_spawn_runtime_tools  # noqa: PLC0415
+    from clio_agent.tools.tool_settings import CALLERS_ATTR, SELF_GATED_ATTR  # noqa: PLC0415
+
+    dummy = SimpleNamespace(id="clio", mcp_servers=(), tools=(), skills=(), plugins=())
+    dummy_skill_runtime = SimpleNamespace(resolved={})
+    available, _, _ = build_native_tools(
+        dummy,
+        NATIVE_TOOL_NAMES,
+        {},
+        supports_vision=True,
+        supports_pdf=True,
+        a2ui_catalogs=True,
+        describe_all=True,
+    )
+    runtime_tools = [
+        build_load_skill_tool(dummy, dummy_skill_runtime),
+        build_spawn_skill_task_tool(dummy, dummy_skill_runtime),
+        build_draft_alternatives_tool(),
+        *build_spawn_runtime_tools(None, dummy),
+    ]
+    for tool in runtime_tools:
+        name = getattr(tool, "name", "")
+        if name and name not in available:
+            available[name] = tool
+
+    facts: dict[str, dict[str, Any]] = {}
+    for name, tool in available.items():
+        func = getattr(tool, "func", None)
+        if func is None or not hasattr(func, READ_ONLY_ATTR):
+            continue
+        facts[name] = {
+            "title": callable_title(tool),
+            "read_only": bool(getattr(func, READ_ONLY_ATTR, False)),
+            "self_gated": bool(getattr(func, SELF_GATED_ATTR, False)),
+            "callers": str(getattr(func, CALLERS_ATTR, "") or ""),
+            "description": str(getattr(tool, "desc", "") or ""),
+        }
+    return facts
+
+
+def _tool_rows(
+    app: Any,
+    record: Any,
+    extra_definitions: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """``name``, ``kind``, ``server``, flags and description for the plugin's tools."""
+    from clio_agent.gact.agents.tool_instrumentation import sanitize_tool_title  # noqa: PLC0415
     from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
     from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
+    from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
+        builtin_gateway_definitions,
+    )
+    from clio_agent.tools.builtin_annotations import BUILTIN_TOOL_TITLES  # noqa: PLC0415
     from clio_agent.tools.catalog import (  # noqa: PLC0415
         _BUILTIN_ANNOTATIONS,
         normalize_mcp_annotations,
     )
 
     facts = per_app_dict("tool_facts", app=app)
+    native_facts = _native_tool_facts()
     rows: list[dict[str, Any]] = []
     for tool in record.tools:
-        row = {"name": tool.name, "kind": tool.kind, "server": "", "description": tool.description}
+        fact = facts.get(tool.name) or native_facts.get(tool.name)
+        native_fact = native_facts.get(tool.name)
+        row = {
+            "name": tool.name,
+            "title": str(
+                sanitize_tool_title(tool.title)
+                or BUILTIN_TOOL_TITLES.get(tool.name)
+                or (fact.get("title") if fact else "")
+                or (native_fact.get("title") if native_fact else "")
+                or ""
+            ),
+            "kind": tool.kind,
+            "server": "",
+            "description": tool.description,
+        }
         if tool.name in _BUILTIN_ANNOTATIONS:
             read_only, destructive = _flags(_BUILTIN_ANNOTATIONS[tool.name])
             row.update(read_only=read_only, destructive=destructive, flags_known=True)
+            if fact:
+                if fact["callers"]:
+                    row["own_callers"] = fact["callers"]
+                if not row["description"] and fact["description"]:
+                    row["description"] = fact["description"]
         elif tool.kind == "python":
             row.update(read_only=tool.read_only, destructive=False, flags_known=True)
-        elif tool.name in facts:
-            fact = facts[tool.name]
+        elif fact is not None:
             row.update(
                 read_only=fact["read_only"],
                 destructive=False,
@@ -147,6 +239,11 @@ def _tool_rows(app: Any, record: Any) -> list[dict[str, Any]]:
             row.update(read_only=False, destructive=False, flags_known=False)
         rows.append(row)
     definitions = _mcp_definitions(app)
+    for key, definition in builtin_gateway_definitions().items():
+        definitions.setdefault(key, definition)
+    if extra_definitions:
+        for key, definition in extra_definitions.items():
+            definitions.setdefault(key, definition)
     for server in sorted(record.mcp_servers):
         found = False
         for key, definition in sorted(definitions.items()):
@@ -154,19 +251,30 @@ def _tool_rows(app: Any, record: Any) -> list[dict[str, Any]]:
             if not name.startswith(f"{server}_"):
                 continue
             found = True
-            read_only, destructive = _flags(normalize_mcp_annotations(definition))
+            annotations = normalize_mcp_annotations(definition)
+            read_only, destructive = _flags(annotations)
+            hints_declared = bool(
+                annotations
+                and ("readOnlyHint" in annotations or "destructiveHint" in annotations)
+            )
             schema = runtime_tool_value(definition, "input_schema", "inputSchema")
             rows.append(
                 {
                     "name": name,
+                    "title": str(
+                        BUILTIN_TOOL_TITLES.get(name)
+                        or runtime_tool_value(definition, "title")
+                        or (annotations.get("title") if isinstance(annotations, Mapping) else "")
+                        or ""
+                    ),
                     "kind": "mcp",
                     "server": server,
                     "description": str(runtime_tool_value(definition, "description") or ""),
                     "input_schema": dict(schema) if isinstance(schema, Mapping) else {},
                     "read_only": read_only,
                     "destructive": destructive,
-                    "flags_known": True,
-                    "_annotations": normalize_mcp_annotations(definition),
+                    "flags_known": hints_declared,
+                    "_annotations": annotations,
                 }
             )
         if not found:
@@ -220,7 +328,13 @@ def _outcome(row: Mapping[str, Any], rule: str, default: str, mode: str, script:
         return {"deny": BLOCKED, "allow": RUNS, "ask": ASKS}[layered.action]
     if row.get("read_only"):
         return RUNS
-    if row["kind"] in ("native", "python") and not row.get("self_gated"):
+    from clio_agent.tools.catalog import _BUILTIN_ANNOTATIONS  # noqa: PLC0415
+
+    if (
+        row["kind"] in ("native", "python")
+        and not row.get("self_gated")
+        and row["name"] not in _BUILTIN_ANNOTATIONS
+    ):
         return RUNS  # CLIO's own and plugins' Python tools act without the mode's question
     from clio_agent.gact.permission_gate import default_decision  # noqa: PLC0415
 
@@ -236,9 +350,53 @@ def _outcome(row: Mapping[str, Any], rule: str, default: str, mode: str, script:
     return REVIEWED if mode == "ai-review" else ASKS
 
 
+def _server_defs_slice(defs: Mapping[str, Any], server: str) -> dict[str, Any]:
+    from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
+
+    prefix = f"{server}_"
+    out: dict[str, Any] = {}
+    for key, definition in defs.items():
+        name = str(runtime_tool_value(definition, "name") or key)
+        if name.startswith(prefix):
+            out[name] = definition
+    return out
+
+
 def tools_view(app: Any, ref: str) -> dict[str, Any]:
     """The tools page for the installed plugin ``ref`` (``marketplace/plugin``)."""
-    return _view(app, ref, _plugin(app, ref))
+    from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
+        builtin_gateway_definitions,
+        describe_manifest_diff,
+        load_plugin_tools_manifest,
+    )
+
+    record = _plugin(app, ref)
+    live_defs = _mcp_definitions(app)
+    gateway_defs = builtin_gateway_definitions()
+    extra: dict[str, Any] = {}
+    manifest_diffs: dict[str, str] = {}
+    for server in sorted(record.mcp_servers):
+        manifest_defs, plugin_version = load_plugin_tools_manifest(record, server)
+        if not manifest_defs:
+            continue
+        server_live = _server_defs_slice(live_defs, server) or _server_defs_slice(
+            gateway_defs, server
+        )
+        if server_live:
+            diff = describe_manifest_diff(
+                server, manifest_defs, server_live, plugin_version=plugin_version
+            )
+            if diff:
+                manifest_diffs[server] = diff
+        else:
+            extra.update(manifest_defs)
+    return _view(
+        app,
+        ref,
+        record,
+        extra_definitions=extra or None,
+        server_manifest_diffs=manifest_diffs or None,
+    )
 
 
 def server_tools_view(app: Any, server: str) -> dict[str, Any]:
@@ -255,15 +413,170 @@ def server_tools_view(app: Any, server: str) -> dict[str, Any]:
     return _view(app, server, record)
 
 
-def _view(app: Any, label: str, record: Any) -> dict[str, Any]:
+async def _discover_missing_servers(
+    app: Any,
+    record: Any,
+    *,
+    refresh: bool = False,
+    probe_cold: bool = True,
+) -> tuple[dict[str, Any], dict[str, str], dict[str, dict[str, str]], dict[str, str]]:
+    import asyncio  # noqa: PLC0415
+
+    from clio_agent.gact.tool_settings_discovery import (  # noqa: PLC0415
+        builtin_gateway_definitions,
+        describe_manifest_diff,
+        discover_server_tools_detailed,
+        load_plugin_tools_manifest,
+    )
+
+    gateway_defs = builtin_gateway_definitions()
+    live_defs = _mcp_definitions(app)
+
+    manifests: dict[str, tuple[dict[str, dict[str, Any]], str]] = {}
+    to_probe: list[str] = []
+    manifest_diffs: dict[str, str] = {}
+
+    for server in sorted(record.mcp_servers):
+        manifest_defs, plugin_version = await asyncio.to_thread(
+            load_plugin_tools_manifest, record, server
+        )
+        if manifest_defs:
+            manifests[server] = (manifest_defs, plugin_version)
+
+        gw_slice = _server_defs_slice(gateway_defs, server)
+        if gw_slice:
+            if manifest_defs:
+                diff = describe_manifest_diff(
+                    server, manifest_defs, gw_slice, plugin_version=plugin_version
+                )
+                if diff:
+                    manifest_diffs[server] = diff
+            continue
+        live_slice = _server_defs_slice(live_defs, server)
+        if not refresh and live_slice:
+            if manifest_defs:
+                diff = describe_manifest_diff(
+                    server, manifest_defs, live_slice, plugin_version=plugin_version
+                )
+                if diff:
+                    manifest_diffs[server] = diff
+            continue
+        to_probe.append(server)
+
+    if not to_probe:
+        return {}, {}, {}, manifest_diffs
+
+    results = await asyncio.gather(
+        *(
+            discover_server_tools_detailed(
+                app, s, record=record, refresh=refresh, probe_cold=probe_cold
+            )
+            for s in to_probe
+        ),
+        return_exceptions=True,
+    )
+    extra: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    error_details: dict[str, dict[str, str]] = {}
+    for server, outcome in zip(to_probe, results, strict=True):
+        if isinstance(outcome, BaseException):
+            msg = str(outcome) or "Could not load tools from this server."
+            errors[server] = msg
+            error_details[server] = {
+                "message": msg,
+                "code": type(outcome).__name__,
+                "detail": msg,
+            }
+            continue
+        found_defs, err, err_detail = outcome
+        manifest_entry = manifests.get(server)
+        if found_defs:
+            extra.update(found_defs)
+            if manifest_entry:
+                diff = describe_manifest_diff(
+                    server, manifest_entry[0], found_defs, plugin_version=manifest_entry[1]
+                )
+                if diff:
+                    manifest_diffs[server] = diff
+        elif err:
+            errors[server] = err
+            error_details[server] = (
+                dict(err_detail)
+                if isinstance(err_detail, Mapping)
+                else {"message": err, "code": "", "detail": err}
+            )
+        elif manifest_entry:
+            # Server has not started yet and has no error: show the plugin's shipped tools.json.
+            extra.update(manifest_entry[0])
+    return extra, errors, error_details, manifest_diffs
+
+
+async def tools_view_async(app: Any, ref: str, *, refresh: bool = False) -> dict[str, Any]:
+    """Async tools page for installed plugin ``ref``, probing/caching its MCP servers."""
+    import asyncio  # noqa: PLC0415
+
+    record = await asyncio.to_thread(_plugin, app, ref)
+    probe_cold = refresh or getattr(record, "marketplace", None) == "clio-connectors"
+    extra, errors, error_details, manifest_diffs = await _discover_missing_servers(
+        app, record, refresh=refresh, probe_cold=probe_cold
+    )
+    return await asyncio.to_thread(
+        _view,
+        app,
+        ref,
+        record,
+        extra_definitions=extra,
+        server_errors=errors,
+        server_error_details=error_details,
+        server_manifest_diffs=manifest_diffs,
+    )
+
+
+async def server_tools_view_async(
+    app: Any, server: str, *, refresh: bool = False
+) -> dict[str, Any]:
+    """Async tools page for one MCP server, probing/caching its MCP tools/list."""
+    import asyncio  # noqa: PLC0415
+
+    if not server.strip():
+        raise ValueError("server must name an MCP server")
+    record = SimpleNamespace(tools=(), mcp_servers=(server,), disclosure={})
+    extra, errors, error_details, manifest_diffs = await _discover_missing_servers(
+        app, record, refresh=refresh, probe_cold=refresh
+    )
+    return await asyncio.to_thread(
+        _view,
+        app,
+        server,
+        record,
+        extra_definitions=extra,
+        server_errors=errors,
+        server_error_details=error_details,
+        server_manifest_diffs=manifest_diffs,
+    )
+
+
+def _view(
+    app: Any,
+    label: str,
+    record: Any,
+    *,
+    extra_definitions: Mapping[str, Any] | None = None,
+    server_errors: Mapping[str, str] | None = None,
+    server_error_details: Mapping[str, Mapping[str, str]] | None = None,
+    server_manifest_diffs: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     disclosure = record.disclosure.get("servers") or {}
     deployment_permissions = configured_permissions()
     deployment_callers = configured_callers()
+    errors = dict(server_errors or {})
+    error_details = {k: dict(v) for k, v in (server_error_details or {}).items()}
     tools = []
     pending = []
-    for row in _tool_rows(app, record):
+    for row in _tool_rows(app, record, extra_definitions=extra_definitions):
         if row["kind"] == "mcp_pending":
-            pending.append(row["server"])
+            if row["server"] not in errors:
+                pending.append(row["server"])
             continue
         name = row["name"]
         declared_row = next((t for t in record.tools if t.name == name), None)
@@ -318,6 +631,9 @@ def _view(app: Any, label: str, record: Any) -> dict[str, Any]:
         "covering_modes": sorted(covering_postures() & set(approval_modes())),
         "tools": tools,
         "servers_not_loaded": pending,
+        "server_errors": errors,
+        "server_error_details": error_details,
+        "server_manifest_diffs": dict(server_manifest_diffs or {}),
     }
 
 

@@ -37,7 +37,18 @@ def _normalize_tool_call_row(call: Mapping[str, Any]) -> dict[str, Any]:
         args = call.get("params")
     if args is not None:
         row["args"] = args
-    for key in ("ok", "duration_ms", "cached", "error", "telemetry_source"):
+    for key in (
+        "ok",
+        "duration_ms",
+        "run_duration_ms",
+        "wait_duration_ms",
+        "approval_waits",
+        "startup_duration_ms",
+        "startups",
+        "cached",
+        "error",
+        "telemetry_source",
+    ):
         if key in call:
             row[key] = call[key]
     for key in ("result", "observation", "output", "response", "result_preview"):

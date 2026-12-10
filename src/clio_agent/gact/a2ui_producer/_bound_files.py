@@ -1,7 +1,9 @@
 """Files a viewer reaches through a binding are exported like literal ones (#1823).
 
 A viewer's file property (``meshUri``, ``materialUri``, ``rasterUri``, ``geojsonUri``,
-``recordingUri``, ``sectionUri``, ``gridUri``, ``dataUri``, ``url``, ``uri``) may be bound (``{"path": "/..."}``) instead of literal,
+``recordingUri``, ``sectionUri``, ``gridUri``, ``dataUri``, ``url``, ``uri``, or a
+component's own media field such as ``clio.compare.v1``'s ``before``/``after``) may be
+bound (``{"path": "/..."}``) instead of literal,
 so one viewer can follow a list. Its value then comes from one of two places, and each
 is exported at the same boundary as a literal path (:mod:`._export`): a workspace file
 path becomes an ``artifact://`` reference and is reported in ``exported_artifacts``.
@@ -22,7 +24,7 @@ from __future__ import annotations
 import copy
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.gact.a2ui_catalogs.validation import is_allowed_a2ui_url
+from clio_agent.gact.a2ui_catalogs.validation import A2UI_MEDIA_URL_FIELDS, is_allowed_a2ui_url
 from clio_agent.gact.a2ui_producer._export import _Exporter, _path_candidate
 from clio_agent.gact.a2ui_producer._refusal import refusal
 
@@ -57,7 +59,12 @@ def file_bindings(components: list[dict[str, Any]]) -> list[tuple[str, str, str]
     for component in components:
         if not isinstance(component, dict):
             continue
-        for key in FILE_KEYS:
+        media = {
+            pattern[0]
+            for pattern in A2UI_MEDIA_URL_FIELDS.get(str(component.get("component") or ""), ())
+            if len(pattern) == 1
+        }
+        for key in sorted(FILE_KEYS | media):
             value = component.get(key)
             if isinstance(value, dict) and str(value.get("path") or "").startswith("/"):
                 bound.append((str(component.get("id") or ""), key, value["path"]))

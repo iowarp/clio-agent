@@ -195,7 +195,12 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
         owner_session_id=owner,
         attended_session_id=attended_session_id(app, owner),
         task_id=str(
-            row.get("task_id") or tool_call.get("task_id") or _task_id_for_owner(app, owner) or ""
+            row.get("task_id")
+            or row.get("task_handle")
+            or row.get("assignment_id")
+            or tool_call.get("task_id")
+            or _task_id_for_owner(app, owner)
+            or ""
         ),
         status=status,
         title=permission_title(row) or "Permission required",
@@ -227,6 +232,13 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
                 if isinstance(row.get("standing_scope"), Mapping)
                 else {}
             ),
+            # How it was answered, so a run's record can say it (labels are the UI's).
+            **(
+                {"decision": str(row["action"])}
+                if status != "pending" and row.get("action")
+                else {}
+            ),
+            **({"comment": str(row["comment"])} if row.get("comment") else {}),
         },
         actions=(list(row.get("actions") or STANDARD_ANSWERS) if status == "pending" else []),
     )

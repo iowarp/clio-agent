@@ -23,6 +23,13 @@ from clio_agent.tools.server_exit import MCP_STDIO_SERVER_EXITED, server_exited
 NAMESPACE_RETIRE_WAIT_SECONDS = 20.0
 
 MCP_NAMESPACE_RETIRE_TIMED_OUT = "mcp_namespace_retire_timed_out"
+MCP_NAMESPACE_CLIENT_DISCONNECTED = "mcp_namespace_client_disconnected"
+
+
+def _client_disconnected(client: Any) -> bool:
+    """Whether a cached namespace client has already been closed/disconnected."""
+    is_connected = getattr(client, "is_connected", None)
+    return callable(is_connected) and not is_connected()
 
 
 def _retire_timed_out(namespace: str, step: str, reason: str) -> None:
@@ -229,13 +236,34 @@ class AsyncNamespacePreparationMixin:
 
         from clio_agent.tools.mcp_listen import watch_resource  # noqa: PLC0415
 
+        backend_ctx: Any = None
+
+        async def close_backend() -> None:
+            nonlocal backend_ctx
+            ctx, backend_ctx = backend_ctx, None
+            if ctx is not None:
+                with suppress(Exception):
+                    await ctx.__aexit__(None, None, None)
+
         async def connect() -> Any:
+            nonlocal backend_ctx
             proxy = self._namespace_servers.get(namespace)  # the mounted server, not a stale one
             if proxy is None:
                 raise LookupError(f"MCP namespace {namespace!r} is no longer mounted")
             # Shielded: a reconnect that evicts the namespace cancels this watch, and the
             # reconnect (which starts the watch again) must still finish.
-            return await asyncio.shield(self._namespace_client(namespace, proxy))
+            client = await asyncio.shield(self._namespace_client(namespace, proxy))
+            backend = getattr(proxy, "client_factory", None)
+            if self._namespace_direct_routes.get(namespace, False) or not callable(backend):
+                return client
+            # The front is CLIO's own proxy, which has no listen: listen on a client of
+            # its backend, on the newest era, as the tools watch does.
+            await close_backend()
+            made = backend()
+            backend_client = await made if inspect.isawaitable(made) else made
+            backend_client.mode = "auto"
+            backend_ctx = backend_client
+            return await backend_client.__aenter__()
 
         try:
             await watch_resource(connect, namespace, uri, catch_up=catch_up)
@@ -248,6 +276,8 @@ class AsyncNamespacePreparationMixin:
                 uri,
                 exc,
             )
+        finally:
+            await asyncio.shield(close_backend())
 
     async def _stop_resource_watches(
         self, namespace: str | None = None, uri: str | None = None
@@ -414,9 +444,12 @@ class AsyncNamespacePreparationMixin:
         await self._namespace_client(namespace, proxy)
 
     def is_namespace_prepared(self, namespace: str) -> bool:
-        """Return whether this executor owns a persistent namespace client."""
+        """Return whether this executor owns a live persistent namespace client."""
 
-        return namespace in self._namespace_clients
+        client = self._namespace_clients.get(namespace)
+        if client is None:
+            return False
+        return not _client_disconnected(client) and not server_exited(client)
 
     async def list_namespace_tools(self, namespace: str) -> list[Any]:
         """List ``namespace``'s bare tools over its persistent connection (connecting it).
@@ -444,6 +477,15 @@ class AsyncNamespacePreparationMixin:
         lock = self._namespace_locks.setdefault(namespace, asyncio.Lock())
         async with lock:
             client = self._namespace_clients.get(namespace)
+            if client is not None and (_client_disconnected(client) or server_exited(client)):
+                reason = (
+                    MCP_STDIO_SERVER_EXITED
+                    if server_exited(client)
+                    else MCP_NAMESPACE_CLIENT_DISCONNECTED
+                )
+                trace.event("TOOLS", "%s namespace=%s", reason, namespace)
+                await self._evict_namespace_client(namespace)
+                client = None
             if client is None:
                 with first_start_direct(namespace):
                     client = await self._connect_namespace(namespace, proxy)
@@ -557,6 +599,12 @@ class AsyncNamespacePreparationMixin:
 
         client = self._namespace_clients.get(namespace)
         if client is None:
+            return await self._connect_namespace(namespace, proxy)
+        if _client_disconnected(client):
+            # A shared or idle-swept client was closed out from under this executor:
+            # evict the stale handle and reconnect through the normal launch path.
+            trace.event("TOOLS", "%s namespace=%s", MCP_NAMESPACE_CLIENT_DISCONNECTED, namespace)
+            await self._evict_namespace_client(namespace)
             return await self._connect_namespace(namespace, proxy)
         if server_exited(client):
             # Its stdio process exited under a live-looking session (a crash, a kill, or

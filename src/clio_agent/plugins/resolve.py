@@ -450,6 +450,7 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                     "attr": tool.attr,
                     "root": record.root,
                     "description": tool.description,
+                    "title": tool.title,
                     "read_only": tool.read_only,
                     "defer": tool.defer
                     if tool.defer is not None
@@ -591,6 +592,7 @@ def _finish(
         plugins=[
             {
                 "id": entry.record.id,
+                "title": str(entry.record.host.get("title") or ""),
                 "version": entry.record.version,
                 "kind": entry.record.kind,
                 "format": entry.record.format,

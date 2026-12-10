@@ -17,7 +17,7 @@ errors). Keep the fields that change; constants belong in the dashboard text.
 
 ## 2. Start the watcher
 
-Run it with `run_code(background=True, label=...)`. One stream holds the
+Run it with `run_python(background=True, label=...)`. One stream holds the
 current state: write each reading as a dict (one record per reading), or a
 line of text for a log. Give it a `window` when the history matters, for
 example the last few hundred readings for a chart.

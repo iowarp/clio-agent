@@ -791,6 +791,12 @@ def install_sandbox(*, env: Optional[Mapping[str, str]] = None) -> SandboxResult
     every config knob (a typo fails boot loud).
     """
     global _STATE
+    if sys.platform == "win32":
+        from clio_agent.runtime.sandbox_codex import (
+            migrate_windows_tool_cache_acls,  # noqa: PLC0415
+        )
+
+        migrate_windows_tool_cache_acls()
     result = _resolve_backend(env=env)
     _STATE = result
     logger.info(

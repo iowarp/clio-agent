@@ -53,7 +53,7 @@ and waiter. Accepted background tasks continue and their results may wake you
 after Stop. Stop also cancels a foreground shell command and waits for its actual
 process-tree cleanup. To cancel background work, call cancel_tasks explicitly.
 
-run_code background=True is a Code task: the script runs in its own kernel, with no
+run_python background=True is a Code task: the script runs in its own kernel, with no
 time or call limit, until it finishes or someone cancels it, and its variables are
 not shared with your interactive kernel. Stop does not end it. Inside it,
 `await task.progress(message, done=None, total=None)` updates its task row and wakes

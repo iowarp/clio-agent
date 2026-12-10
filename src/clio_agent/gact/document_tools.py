@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent.runtime.document_runtime import (
+    DocumentRuntimeError,
     inspect_execution_runtime,
     inspect_python_imports,
     prepare_document_runtime,
@@ -86,11 +87,23 @@ def build_prepare_document_runtime_tool(*, execution: bool = False) -> Any:
         imports = required_imports or []
         if not execution and (busy := preparing_result()) is not None:
             return busy  # typed: a first launch is still installing the packages
-        runtime = (
-            inspect_execution_runtime(_workspace())
-            if execution
-            else prepare_document_runtime(_workspace())
-        )
+        try:
+            runtime = (
+                inspect_execution_runtime(_workspace())
+                if execution
+                else prepare_document_runtime(_workspace())
+            )
+        except DocumentRuntimeError as exc:
+            if execution:
+                raise
+            from clio_agent.runtime.package_preparation import REPAIR_ACTION
+
+            return {
+                "status": "failed",
+                "error": str(exc),
+                "issue": f"Document runtime is broken and could not be prepared: {exc}",
+                "repair": REPAIR_ACTION,
+            }
         if execution:
             # Execution discovery probes live packages and tools without
             # launching Office/converters or opening fonts. Document preparation

@@ -123,6 +123,8 @@ def autonomous_input_is_current(
         ):
             return False
     if metadata.get("schedule_id"):
+        if metadata.get("manual_run") is True:
+            return True
         schedule = app.state.schedules.get(metadata["schedule_id"])
         if schedule is None:
             return metadata.get("schedule_one_shot") is True

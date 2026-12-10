@@ -355,6 +355,131 @@ def codex_prefix(
     ]
 
 
+def _windows_dacl_protected(path: Path) -> bool:
+    """Whether ``path``'s Windows DACL blocks inheritance from its parent (``False`` elsewhere)."""
+    if sys.platform != "win32":
+        return False
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    api = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
+    get_security = api.GetFileSecurityW
+    get_security.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    get_security.restype = wintypes.BOOL
+    get_control = api.GetSecurityDescriptorControl
+    get_control.argtypes = [
+        wintypes.LPVOID,
+        ctypes.POINTER(wintypes.WORD),
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    get_control.restype = wintypes.BOOL
+    needed = wintypes.DWORD()
+    get_security(str(path), 4, None, 0, ctypes.byref(needed))
+    if not needed.value:
+        return False
+    descriptor = ctypes.create_string_buffer(needed.value)
+    if not get_security(str(path), 4, descriptor, needed.value, ctypes.byref(needed)):
+        return False
+    control, revision = wintypes.WORD(), wintypes.DWORD()
+    if not get_control(descriptor, ctypes.byref(control), ctypes.byref(revision)):
+        return False
+    return bool(control.value & 0x1000)  # SE_DACL_PROTECTED
+
+
+#: CLIO-owned tool cache subdirectories under ``paths.user_cache_dir()`` whose older Windows
+#: installs created directories with ``mkdir(mode=0o700)`` (``SE_DACL_PROTECTED``).
+_CLIO_MANAGED_TOOL_CACHES: tuple[str, ...] = ("tectonic", "ripgrep", "github-cli")
+_WINDOWS_TOOL_CACHE_ACL_MARKER = ".windows-tool-cache-acl-migrated-v1"
+_MIGRATED_TOOL_CACHE_ROOTS: set[Path] = set()
+
+
+def migrate_windows_tool_cache_acls(cache_root: Path | None = None) -> bool:
+    """One-time migration restoring parent ACL inheritance on CLIO's own Windows tool cache.
+
+    Older CLIO versions on Python 3.13+ created ``cache/{tectonic,ripgrep,github-cli}/...``
+    with ``mkdir(mode=0o700)``, which Windows turns into a protected, owner-only DACL
+    (``SE_DACL_PROTECTED``). That stripped inherited ``CodexSandboxUsers`` / ``BUILTIN\\Users``
+    read-execute grants and caused Windows elevated confinement to fail with
+    ``[WinError 5] Access is denied`` (exit 127).
+
+    This migration touches ONLY those CLIO-owned tool cache folders and records a marker so it
+    runs once per cache root. Paths outside CLIO's own tool cache are never modified.
+    """
+    if sys.platform != "win32":
+        return False
+    import os  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    from clio_agent import paths  # noqa: PLC0415
+
+    root = (cache_root if cache_root is not None else paths.user_cache_dir()).resolve(strict=False)
+    if root in _MIGRATED_TOOL_CACHE_ROOTS:
+        return False
+    marker = root / _WINDOWS_TOOL_CACHE_ACL_MARKER
+    if marker.is_file():
+        _MIGRATED_TOOL_CACHE_ROOTS.add(root)
+        return False
+    tool_dirs = [root / name for name in _CLIO_MANAGED_TOOL_CACHES if (root / name).is_dir()]
+    if not tool_dirs:
+        if root.is_dir():
+            try:
+                marker.write_text("migrated\n", encoding="utf-8")
+            except OSError:
+                pass
+            _MIGRATED_TOOL_CACHE_ROOTS.add(root)
+        return False
+
+    repaired = False
+    had_error = False
+    for tool_dir in tool_dirs:
+        if tool_dir.is_symlink():
+            continue
+        for dirpath, dirnames, filenames in os.walk(tool_dir, topdown=True, followlinks=False):
+            current = Path(dirpath)
+            dirnames[:] = [d for d in dirnames if not (current / d).is_symlink()]
+            entries = [current, *(current / f for f in filenames if not (current / f).is_symlink())]
+            for entry in entries:
+                if not _windows_dacl_protected(entry):
+                    continue
+                try:
+                    completed = subprocess.run(  # noqa: S603
+                        ["icacls", str(entry), "/inheritancelevel:e", "/Q"],  # noqa: S607
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                    if completed.returncode == 0:
+                        repaired = True
+                    else:
+                        had_error = True
+                        logger.warning(
+                            "windows tool cache ACL migration failed path=%s rc=%s",
+                            entry,
+                            completed.returncode,
+                        )
+                except (OSError, subprocess.SubprocessError) as exc:
+                    had_error = True
+                    logger.warning(
+                        "windows tool cache ACL migration failed path=%s error=%r",
+                        entry,
+                        exc,
+                    )
+    if not had_error:
+        try:
+            marker.write_text("migrated\n", encoding="utf-8")
+        except OSError:
+            pass
+        _MIGRATED_TOOL_CACHE_ROOTS.add(root)
+    return repaired
+
+
 def compose_codex_spawn(
     write_roots: Sequence[Path] | Sequence[str],
     command: str,

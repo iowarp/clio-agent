@@ -356,7 +356,7 @@ async def test_the_device_flow_signs_clio_in_to_github_and_feeds_copilot(
         "verification_url": "https://github.com/login/device",
         "interval": 5,
     }
-    assert "covers GitHub sources and Copilot" in started["instructions"]
+    assert "covers GitHub sources, Copilot and the agent's GitHub CLI" in started["instructions"]
     flow = started["flow_id"]
 
     assert await adapter.copilot_status(_PRESET, flow, github.app, [_PRESET]) == {

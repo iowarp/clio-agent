@@ -75,10 +75,17 @@ def missing_outputs(
         return []
     missing = [name for name in signature.output_fields if outputs.get(name) in (None, "")]
     if steps <= extract_after_steps():
-        # A flow child that answered directly (or emptily) without its state; running
-        # out of steps keeps the step floor (the submit audit already recorded it).
-        declared = reason == "direct_response" and "workflow_state" in signature.output_fields
-        if (workflow_step or declared) and "workflow_state" in missing:
+        # A flow child that answered directly (or emptily) without its structured fields;
+        # running out of steps keeps the step floor (the submit audit already recorded it).
+        if reason == "direct_response":
+            required = [
+                name
+                for name in ("workflow_state", "outcome")
+                if name in signature.output_fields and name in missing
+            ]
+            if required:
+                return required
+        if workflow_step and "workflow_state" in missing:
             return ["workflow_state"]
         return []
     return missing

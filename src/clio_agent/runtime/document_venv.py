@@ -117,7 +117,7 @@ def _document_uv_cache(uv: str, home: Path, *, bundled: bool) -> Path:
     matplotlib, lxml and the rest there, so they are linked rather than downloaded again.
     A cache on another drive would copy every file instead, so that keeps the private one.
     """
-    private = home / "uv-document-cache"
+    private = home / "uv"
     if bundled:
         return private
     shared = _uv_cache_dir(uv)

@@ -11,8 +11,9 @@ else runs Tectonic. A build:
   channel is limited to :data:`~clio_agent.runtime.tectonic.BUNDLE_HOSTS`. Where no fence is
   active the result says so (``network``), rather than claiming a restriction it did not have;
 - reads the dependency list into the set of project files the run read, with their hashes;
-- returns the PDF, SyncTeX file, page count and typed diagnostics. A build with errors or
-  broken references is failed even when Tectonic exits cleanly.
+- returns the PDF, SyncTeX file, page count and typed diagnostics. A build with errors,
+  missing files/packages, or unsupported packages is failed even when Tectonic exits cleanly;
+  undefined references and citations are reported as warnings.
 """
 
 from __future__ import annotations
@@ -267,12 +268,16 @@ def build_project(
             texts=staged.texts(),
         )
         if code and not any(item.kind in {"error", "missing_file"} for item in diagnostics):
-            diagnostics.append(
-                Diagnostic(
-                    "error",
-                    f"Tectonic exited {code} without a located error; see the build output.",
-                )
-            )
+            raw_output = output.strip()
+            if raw_output:
+                first_line = next((line.strip() for line in raw_output.splitlines() if line.strip()), "")
+                summary = first_line[:240] + ("…" if len(first_line) > 240 else "")
+                message = f"Tectonic exited {code}: {summary}"
+                log_entry = raw_output[-4000:]
+            else:
+                message = f"Tectonic exited {code} without a located error; see the build output."
+                log_entry = ""
+            diagnostics.append(Diagnostic("error", message, log_entry=log_entry))
         read = read_dependencies(_read(rules), staged, out_dir=out) if rules.is_file() else {}
         result = BuildResult(
             entry=staged.entry,

@@ -6,6 +6,80 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+## [0.9.7.4] - 2026-12-10
+
+### Added
+
+- `GET /v1/schedules` lists every scheduled run, `GET /v1/schedules/{schedule_id}/runs`
+  returns its run history, and `POST /v1/schedules/{schedule_id}/run` runs it now.
+- Marketplace updates run in the background. A pinned marketplace commit is the
+  floor a marketplace can update from, a marketplace can follow a branch, and a
+  marketplace that declares `min_clio_version` above the running CLIO keeps its last
+  compatible revision. Marketplace rows carry `floor_commit`.
+- A plugin tool that needs a connection the person has not made returns a
+  `connection_required` error, and one whose connector is turned off returns
+  `connector_disabled`, each naming what to connect or turn on.
+
+### Changed
+
+- `run_code` is now `run_python` ("Run Python"). Existing `run_code` permission
+  grants keep working. `/v1/tools` carries each MCP tool's declared title.
+- Pin clio-schemas 0.9.6 from PyPI. The picker gains a table variant with
+  collapsible row groups, a field's enabled state can follow a bound value, and a
+  Connect card row can be a model provider. The A2UI ad names the schemas release,
+  so a plugin server sends these only to a host that validates them; an older host
+  keeps the list picker.
+- Desktop and Web include gact-tui v0.16.0.
+- Pin CLIO Marketplace v0.11.0 (66ecd70), which carries clio-relay 2.0.1 and its
+  Compute catalog with the picker table rows.
+
+### Fixed
+
+- CLIO Desktop updates install the bundled installer again. The update feed had
+  served the lite installer since 0.9.4.3, which left a bundled installation's
+  runtime behind, so the update reported "Update did not finish". Both
+  `latest.json` and `latest-lite.json` now serve the bundled installer, and new
+  builds read `latest.json`. Linux deb and rpm installations get their own
+  update entries; the Arch package still updates by hand.
+- On Windows, the memory store keeps its shared-memory files (about 3 GB) with
+  CLIO's runtime state instead of the system temporary folder, so they follow
+  the drive CLIO is installed on. A store started by an earlier version keeps
+  its folder until it restarts, and the uninstaller cleans both places.
+- The installers download and unpack into a `_staging` folder inside the install
+  location instead of the system temporary folder, so an install on D: no longer
+  needs about 600 MB free on C:. It is removed when the install ends, and an
+  interrupted install's leftovers are cleared by the next install or the uninstaller.
+- CLIO's bundled runtime no longer imports packages from the person's own Python
+  user folder (`pip install --user`). A user copy of Playwright used to take the
+  place of the bundled one, so the browser tool fetched Chromium for the wrong
+  version. Other Python installations on the machine are unaffected.
+- A shell command can run uv with another Python version again
+  (`"$CLIO_UV" run --python 3.11 ...`). uv keeps those Pythons in one folder of
+  CLIO's that every session shares and the sandbox lets shells write, not in the
+  person's own uv folder, which the sandbox refused ("Access is denied" on its
+  `.lock`). They are not added to the person's PATH or registry. In the Windows
+  sandbox the first download still ends with "Failed to create Python minor
+  version link directory" (the sandbox blocks that shortcut); the Python is
+  installed and the next run uses it.
+- Linking GitHub once is enough. The agent's `gh` in shells and kernels now uses
+  the same GitHub link as GitHub Copilot and GitHub data sources, through a `gh`
+  config folder CLIO owns (`GH_CONFIG_DIR`; the short-lived access token only,
+  removed on sign-out). When the link cannot serve one of them (not linked,
+  expired, missing OAuth access such as `repo`, or a host `GH_TOKEN` that `gh`
+  prefers), CLIO says which access is missing and how to link again.
+  `GET /v1/storage/providers` adds `github_link` to the GitHub row: `linked`,
+  `link_step`, `account_url`, and per consumer (`copilot`, `sources`,
+  `agent_gh`) `usable`, `reason`, `message`, `token_kind`, `missing_access`,
+  `access_limit` and `link_step`.
+
+### Removed
+
+- Lite (attach-only) CLIO Desktop installers. CLIO publishes only the bundled
+  desktop, which carries its backend, and the standalone Web interface. The
+  Windows-on-ARM and Intel macOS desktop builds go with it (no bundled build
+  exists for those hosts); use Web there. `latest-lite.json` is still published,
+  with the same bundled content as `latest.json`, for installations up to 0.9.7.3.
+
 ## [0.9.7.3] - 2026-12-08
 
 No GACT-contract surface change; same pins as 0.9.7.2. 0.9.7.2 reached PyPI

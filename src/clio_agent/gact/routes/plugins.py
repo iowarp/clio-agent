@@ -115,6 +115,7 @@ def plugin_row(record: PluginRecord, *, trusted: bool, pending: bool = False) ->
 
     return {
         "id": record.id,
+        "title": str(record.host.get("title") or ""),
         "ref": f"{record.marketplace}/{record.id}",
         "version": record.version,
         "description": record.description,
@@ -248,29 +249,48 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     @app.get("/v1/plugins/marketplaces")
     async def list_marketplaces() -> dict[str, Any]:
+        from clio_agent.plugins.marketplace_updates import marketplace_row_dict  # noqa: PLC0415
+
         service = plugin_service(app)
 
         def rows() -> list[dict[str, Any]]:
             service.ready()
-            out = []
-            for name, entry in sorted(service.store.marketplaces().items()):
-                out.append(
-                    {
-                        "name": name,
-                        "source": entry.get("source", ""),
-                        "commit": entry.get("commit", ""),
-                        "format": entry.get("format", ""),
-                        "trusted": bool(entry.get("trusted")),
-                        "trust_reason": entry.get("trust_reason", ""),
-                        "default": bool(entry.get("default")),
-                        "parent": entry.get("parent", ""),
-                        "installed_at": entry.get("installed_at", ""),
-                        "diagnostics": entry.get("diagnostics") or [],
-                    }
-                )
-            return out
+            return [
+                marketplace_row_dict(name, entry)
+                for name, entry in sorted(service.store.marketplaces().items())
+            ]
 
         return {"marketplaces": await _call(rows)}
+
+    @app.get("/v1/plugins/marketplaces/updates")
+    async def check_marketplace_updates(name: str = "") -> dict[str, Any]:
+        """Check git-backed marketplaces for newer commits without blocking startup."""
+        from clio_agent.plugins.marketplace_updates import check_all_updates  # noqa: PLC0415
+
+        service = plugin_service(app)
+
+        def check_updates() -> dict[str, Any]:
+            service.ready()
+            return check_all_updates(service.store, name=name)
+
+        return await _call(check_updates)
+
+    @app.patch("/v1/plugins/marketplaces/{name}")
+    async def update_marketplace_settings(name: str, request: Request) -> dict[str, Any]:
+        """Configure a marketplace's followed branch (``ref``) or pin lock (``pinned``)."""
+        from clio_agent.plugins.marketplace_updates import configure_marketplace  # noqa: PLC0415
+
+        body = await json_body(request, route="PATCH /v1/plugins/marketplaces/{name}")
+        ref = str(body["ref"]) if "ref" in body and body["ref"] is not None else None
+        pinned: bool | None = None
+        if "pinned" in body and body["pinned"] is not None:
+            if not isinstance(body["pinned"], bool):
+                raise _error(422, "invalid_request", "pinned must be a boolean")
+            pinned = body["pinned"]
+        service = plugin_service(app)
+        await _call(service.ready)
+        row = await _call(configure_marketplace, service.store, name, ref=ref, pinned=pinned)
+        return {"marketplace": row}
 
     @app.post("/v1/plugins/marketplaces/default/retry")
     async def retry_default_marketplace() -> dict[str, Any]:
@@ -328,7 +348,8 @@ def register_plugin_routes(app: FastAPI, deps: "GactDeps") -> None:
     @app.post("/v1/plugins/marketplaces/{name}/update")
     async def update_marketplace(name: str) -> dict[str, Any]:
         summary = await _call(plugin_service(app).store.update, name)
-        installed_changed()
+        if summary.get("updated", True):
+            installed_changed()
         summary.pop("federated_pins", None)
         return summary
 

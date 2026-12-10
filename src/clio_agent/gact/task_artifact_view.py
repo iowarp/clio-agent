@@ -10,6 +10,7 @@ from typing import Any
 
 from clio_agent.gact.artifacts.registry import get_registry
 from clio_agent.gact.artifacts.wire import mime_for
+from clio_agent.gact.resource_mime import SNIFF_PREFIX_BYTES, is_text_media_type
 from clio_agent.gact.routes.artifacts import _open_verified_handle, _serve_bytes
 
 
@@ -42,9 +43,10 @@ def artifact_page(
             size = os.fstat(handle.fileno()).st_size
             if offset > size:
                 raise ValueError("Artifact cursor exceeds its recorded content")
+            head = handle.read(SNIFF_PREFIX_BYTES)
             handle.seek(offset)
-            media = mime_for(selected, name)
-            textual = media.startswith("text/") or media in {"application/json", "application/yaml"}
+            media = mime_for(selected, name, head=head)
+            textual = is_text_media_type(media)
             if bound > 0 and not textual and bound < 4:
                 raise ValueError("Binary artifact paging needs at least four output characters")
             raw = handle.read((bound if textual else bound // 4 * 3) if bound > 0 else -1)
