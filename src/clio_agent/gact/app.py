@@ -65,7 +65,8 @@ from clio_agent import conf
 from clio_agent.arc import loop_guard
 from clio_agent.gact import boot_timing, composer_runtime, host_semantics_boot, server_boot
 from clio_agent.gact.auth import configure_bearer_auth
-from clio_agent.gact.cors import gact_cors_origins as _gact_cors_origins
+from clio_agent.gact.cors import describe_cors_policy as _describe_cors_policy
+from clio_agent.gact.cors import gact_cors_policy as _gact_cors_policy
 from clio_agent.gact.error_middleware import install_error_envelope, install_typed_error_handlers
 from clio_agent.gact.protocol.json_charset import install_json_charset
 from clio_agent.gact.protocol.negotiation import install_protocol_negotiation
@@ -934,10 +935,11 @@ def build_app(
     # Must precede CORSMiddleware; see install_error_envelope for why.
     install_error_envelope(app)
 
-    allow_origins = _gact_cors_origins()
+    allow_origins, allow_origin_regex = _gact_cors_policy()
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allow_origins,
+        allow_origin_regex=allow_origin_regex,
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -1632,6 +1634,7 @@ def run_server(
     *,
     reload: bool = False,
     no_agent: bool = False,
+    cors_origins: list[str] | None = None,
 ) -> None:
     """Build the GACT app and run it in the foreground via uvicorn.
 
@@ -1648,13 +1651,27 @@ def run_server(
         port: Bind port; ``None`` uses the configured default (``gact.port``).
         reload: uvicorn auto-reload on source changes (dev only).
         no_agent: Skip ClioAgent construction even when LM env is configured.
+        cors_origins: Explicit browser origins to allow (overrides default loopback policy).
     """
+    import os  # noqa: PLC0415
+
     import uvicorn
 
     from clio_agent.server_port import claim_api_port  # noqa: PLC0415
 
+    if cors_origins:
+        cleaned_origins = [
+            item.strip() for raw in cors_origins for item in raw.split(",") if item.strip()
+        ]
+        if cleaned_origins:
+            os.environ["CLIO_GACT_CORS_ORIGINS"] = ",".join(cleaned_origins)
+            conf.reload()
+
     port = claim_api_port(port)
     trace.configure()  # trace verbosity (file -> env -> default) + the formatted log handler
+    cors_summary = _describe_cors_policy()
+    logger.info("GACT CORS policy: %s", cors_summary)
+    print(f"[clio-agent-gact] CORS policy: {cors_summary}", flush=True)
     from clio_agent.home_relocation import relocate_home  # noqa: PLC0415
     from clio_agent.runtime.installation_tools import adopt_installation_tools  # noqa: PLC0415
 
@@ -1696,6 +1713,17 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default=None, type=int, help="port (default: gact.port)")
     parser.add_argument(
+        "--cors-origin",
+        action="append",
+        default=None,
+        dest="cors_origins",
+        metavar="ORIGIN",
+        help=(
+            "Explicit browser origin to allow via CORS (repeatable or comma-separated). "
+            "When omitted, any local loopback HTTP origin is allowed by default."
+        ),
+    )
+    parser.add_argument(
         "--reload",
         action="store_true",
         help="auto-reload on source changes (dev only)",
@@ -1730,6 +1758,7 @@ def main() -> None:
         port=args.port,
         reload=args.reload,
         no_agent=args.no_agent,
+        cors_origins=args.cors_origins,
     )
 
 

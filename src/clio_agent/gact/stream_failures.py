@@ -78,7 +78,9 @@ def provider_auth_failure(exc: BaseException, *, provider_id: str) -> str | None
 
     Scoped to the configured provider's kind, like
     :func:`cli_provider_stream_failure`: the Codex detector matches any "401"
-    text, so it only applies when Codex is the provider that ran.
+    text, so it only applies when Codex is the provider that ran. Unambiguous
+    provider-specific auth exceptions (Copilot, Claude Code) still match even
+    when ``provider_id`` was omitted (for example on a scheduled turn).
 
     Args:
         exc: The exception the turn's provider call raised.
@@ -93,18 +95,38 @@ def provider_auth_failure(exc: BaseException, *, provider_id: str) -> str | None
     kind = _provider_runtime_kind(provider_id) if provider_id else ""
     if kind == "codex" and contains_codex_authentication_error(exc):
         return CODEX_AUTHENTICATION_ERROR_MESSAGE
-    if kind == "claude_code" and contains_claude_code_signed_out(exc):
+    if (kind == "claude_code" or not kind) and contains_claude_code_signed_out(exc):
         return CLAUDE_CODE_SIGNED_OUT_MESSAGE
-    if kind == "copilot" and contains_copilot_auth_required(exc):
+    if (kind == "copilot" or not kind) and contains_copilot_auth_required(exc):
         return COPILOT_SIGNED_OUT_MESSAGE
     return None
 
 
+def _inferred_auth_provider_id(exc: BaseException, provider_id: str) -> str:
+    """Resolve the owning provider id when an unambiguous auth error fired without one."""
+    if provider_id:
+        return provider_id
+    if contains_copilot_auth_required(exc):
+        return "copilot"
+    if contains_claude_code_signed_out(exc):
+        return "claude_code"
+    return ""
+
+
 def _turn_provider_id(state: Any) -> str:
-    """The provider the turn ran on, as its accepted user message recorded it."""
+    """The provider the turn ran on, falling back to the app's configured provider."""
     metadata = getattr(getattr(state, "user_msg", None), "metadata", None)
     model = metadata.get("effective_model") if isinstance(metadata, dict) else None
-    return str(model.get("provider_id") or "") if isinstance(model, dict) else ""
+    recorded = str(model.get("provider_id") or "") if isinstance(model, dict) else ""
+    if recorded:
+        return recorded
+    app_state = getattr(getattr(state, "app", None), "state", None)
+    lm_config = getattr(app_state, "lm_config", None)
+    if isinstance(lm_config, dict):
+        configured = str(lm_config.get("provider_id") or "")
+        if configured:
+            return configured
+    return ""
 
 
 def _auth_error_info(provider_id: str, message: str, details: dict[str, Any]) -> Any:
@@ -363,7 +385,7 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
     }
     auth = provider_auth_failure(exc, provider_id=provider_id)
     if auth is not None:
-        return _auth_error_info(provider_id, auth, details)
+        return _auth_error_info(_inferred_auth_provider_id(exc, provider_id), auth, details)
     known = cli_provider_stream_failure(exc, provider_id=provider_id)
     if known is not None:
         return ErrorInfo(error="provider_error", message=known, details=details, recoverable=True)

@@ -47,7 +47,7 @@ from starlette.datastructures import Headers, State
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from clio_agent.gact.auth import has_valid_bearer
-from clio_agent.gact.cors import gact_allowed_hosts, gact_cors_origins
+from clio_agent.gact.cors import gact_allowed_hosts, is_allowed_cors_origin
 from clio_agent.gact.mcp_app_sandbox_origin import is_sandbox_host, sandbox_route_allowed
 from clio_agent.gact.mcp_app_service_declaration import is_service_path
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
@@ -70,7 +70,8 @@ _MESSAGES: dict[TrustReason, str] = {
         "bearer token."
     ),
     "origin_not_allowed": (
-        "This request came from a web page this CLIO does not trust. Add its origin to "
+        "This request came from a web page this CLIO does not trust. Pass "
+        "--cors-origin <origin>, add it to CLIO_GACT_CORS_ORIGINS / "
         "gact.cors.origins, or send a bearer token."
     ),
     "sandbox_origin_refused": (
@@ -130,8 +131,7 @@ def browser_origin_allowed(origin: str, scope: Scope, headers: Headers) -> bool:
 
     if origin in DESKTOP_WEBVIEW_ORIGINS:
         return True
-    configured = gact_cors_origins()
-    if configured == ["*"] or origin in configured:
+    if is_allowed_cors_origin(origin):
         return True
     host = headers.get("host", "")
     if not host or not host_allowed(headers):

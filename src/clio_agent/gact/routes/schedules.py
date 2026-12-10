@@ -142,6 +142,7 @@ def _schedule_runs(app: FastAPI, schedule_id: str, session_id: str) -> list[dict
                     replies.append(follow)
         reply = replies[-1] if replies else None
         error_text = ""
+        error_info_wire: dict[str, Any] | None = None
         completed_at = ""
         reply_id = ""
         summary = ""
@@ -156,6 +157,11 @@ def _schedule_runs(app: FastAPI, schedule_id: str, session_id: str) -> list[dict
             if error_info is not None:
                 outcome = "failed"
                 error_text = str(getattr(error_info, "message", "") or "")
+                error_info_wire = (
+                    error_info.model_dump(exclude_none=True)
+                    if hasattr(error_info, "model_dump")
+                    else None
+                )
             elif stop_reason in {"cancelled", "canceled", "stopped", "interrupted"}:
                 outcome = "stopped"
             else:
@@ -164,22 +170,23 @@ def _schedule_runs(app: FastAPI, schedule_id: str, session_id: str) -> list[dict
             outcome = "running"
         else:
             outcome = "running" if session_busy else "queued"
-        runs.append(
-            {
-                "id": turn_id or msg_id,
-                "schedule_id": schedule_id,
-                "session_id": session_id,
-                "turn_id": turn_id,
-                "message_id": msg_id,
-                "reply_message_id": reply_id,
-                "fired_at": str(getattr(msg, "created_at", "") or ""),
-                "completed_at": completed_at,
-                "outcome": outcome,
-                "manual": bool(meta.get("manual_run")),
-                "summary": summary,
-                "error": error_text,
-            }
-        )
+        run_row: dict[str, Any] = {
+            "id": turn_id or msg_id,
+            "schedule_id": schedule_id,
+            "session_id": session_id,
+            "turn_id": turn_id,
+            "message_id": msg_id,
+            "reply_message_id": reply_id,
+            "fired_at": str(getattr(msg, "created_at", "") or ""),
+            "completed_at": completed_at,
+            "outcome": outcome,
+            "manual": bool(meta.get("manual_run")),
+            "summary": summary,
+            "error": error_text,
+        }
+        if error_info_wire is not None:
+            run_row["error_info"] = error_info_wire
+        runs.append(run_row)
 
     # Also read schedule mail items (pending, active, and completed) from task history.
     history = getattr(app.state, "task_history", None)
@@ -214,6 +221,7 @@ def _schedule_runs(app: FastAPI, schedule_id: str, session_id: str) -> list[dict
             completed_at = ""
             summary = ""
             error_text = ""
+            error_info_wire = None
             if reply is not None:
                 reply_id = str(getattr(reply, "id", "") or "")
                 reply_meta = getattr(reply, "metadata", None)
@@ -227,6 +235,11 @@ def _schedule_runs(app: FastAPI, schedule_id: str, session_id: str) -> list[dict
                 elif error_info is not None:
                     outcome = "failed"
                     error_text = str(getattr(error_info, "message", "") or "")
+                    error_info_wire = (
+                        error_info.model_dump(exclude_none=True)
+                        if hasattr(error_info, "model_dump")
+                        else None
+                    )
                     completed_at = str(
                         getattr(reply, "updated_at", "") or getattr(reply, "created_at", "") or ""
                     )
@@ -243,22 +256,23 @@ def _schedule_runs(app: FastAPI, schedule_id: str, session_id: str) -> list[dict
                     )
             else:
                 outcome = "running" if session_busy and admitted_turn else "queued"
-            runs.append(
-                {
-                    "id": admitted_turn or str(getattr(item, "id", "") or ""),
-                    "schedule_id": schedule_id,
-                    "session_id": session_id,
-                    "turn_id": admitted_turn,
-                    "message_id": "",
-                    "reply_message_id": reply_id,
-                    "fired_at": str(getattr(item, "created_at", "") or ""),
-                    "completed_at": completed_at,
-                    "outcome": outcome,
-                    "manual": bool(meta.get("manual_run")),
-                    "summary": summary,
-                    "error": error_text,
-                }
-            )
+            mail_run_row: dict[str, Any] = {
+                "id": admitted_turn or str(getattr(item, "id", "") or ""),
+                "schedule_id": schedule_id,
+                "session_id": session_id,
+                "turn_id": admitted_turn,
+                "message_id": "",
+                "reply_message_id": reply_id,
+                "fired_at": str(getattr(item, "created_at", "") or ""),
+                "completed_at": completed_at,
+                "outcome": outcome,
+                "manual": bool(meta.get("manual_run")),
+                "summary": summary,
+                "error": error_text,
+            }
+            if error_info_wire is not None:
+                mail_run_row["error_info"] = error_info_wire
+            runs.append(mail_run_row)
 
     return sorted(runs, key=lambda row: str(row.get("fired_at") or ""), reverse=True)
 
@@ -419,13 +433,22 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
                 ).model_dump(exclude_none=True),
             )
         sess = app.state.sessions.get(sch.session_id)
+        question_text = " ".join(str(sch.question or "").split())
+        short_question = (
+            f"{question_text[:60]}…" if len(question_text) > 60 else question_text
+        )
+        summary = (
+            f"Delete scheduled work: {short_question}"
+            if short_question
+            else "Delete scheduled work"
+        )
         deps.guard_direct_destructive_action(
             app,
             session_id=sch.session_id,
             workspace_id=getattr(sess, "workspace_id", ""),
             tool_name="gact.schedule.delete",
             args={"schedule_id": schedule_id, "session_id": sch.session_id},
-            summary=f"delete schedule {schedule_id}",
+            summary=summary,
             reason="user_requested_schedule_delete",
         )
         # Cancel-both: drop the store row AND clear any daemon-side deferred entry so no
