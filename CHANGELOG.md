@@ -6,7 +6,9 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
-## [0.9.7.4] - 2026-12-10
+## [0.9.7.5] - 2026-12-10
+
+Version 0.9.7.4 was tagged but not released: only its ghcr.io container images were published, from the same source with outdated built-in guide pages. 0.9.7.5 ships the changes below with the guide pages re-exported.
 
 ### Added
 

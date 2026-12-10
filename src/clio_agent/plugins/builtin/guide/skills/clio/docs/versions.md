@@ -26,7 +26,7 @@ already received it.
    Updating Desktop alone does not update a remote lab service.
 
 The current stable release is
-[v0.9.7.4](https://github.com/iowarp/clio-agent/releases/tag/v0.9.7.4), and these
+[v0.9.7.5](https://github.com/iowarp/clio-agent/releases/tag/v0.9.7.5), and these
 guides describe it. The previous stable release was
 [v0.9.7.3](https://github.com/iowarp/clio-agent/releases/tag/v0.9.7.3).
 App updates offer stable releases only; to try a beta, install it from its release

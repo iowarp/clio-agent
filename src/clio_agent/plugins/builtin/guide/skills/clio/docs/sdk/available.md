@@ -135,7 +135,7 @@ Each tool belongs to one plugin. Require that plugin to give your plugin or suba
 
 | Plugin | Tools |
 |---|---|
-| `core` | `query_tasks`, `observe_tasks`, `wait_tasks`, `cancel_tasks`, `get_task_result`, `send_agent_message`, `pause_agent`, `resume_agent`, `restart_agent`, `ask_user`, `plan_enter`, `plan_update`, `plan_exit`, `write_todos`, `create_artifact`, `raise_alert_card`, `recall_context`, `load_skill`, `search_tools`, `run_python`, `set_goal`, `wait_for`, `goal_status`, `set_loop`, `loop_wakeup`, `cron_create`, `cron_list`, `cron_delete`, `workspace_resource_list`, `workspace_resource_inspect`, `workspace_resource_wait`, `workspace_resource_read`, `workspace_resource_search`, `workspace_resource_structure` |
+| `core` | `query_tasks`, `observe_tasks`, `wait_tasks`, `cancel_tasks`, `get_task_result`, `send_agent_message`, `pause_agent`, `resume_agent`, `restart_agent`, `ask_user`, `plan_enter`, `plan_update`, `plan_exit`, `write_todos`, `create_artifact`, `raise_alert_card`, `recall_context`, `load_skill`, `search_tools`, `run_code`, `set_goal`, `wait_for`, `goal_status`, `set_loop`, `loop_wakeup`, `cron_create`, `cron_list`, `cron_delete`, `workspace_resource_list`, `workspace_resource_inspect`, `workspace_resource_wait`, `workspace_resource_read`, `workspace_resource_search`, `workspace_resource_structure` |
 | `memory` | `memory_search`, `memory_read`, `create_memory`, `update_memory`, `forget_memory`, `propose_memory_change`, `session_search`, `session_read_summary`, `session_read_context_frame` |
 | `fleet` | `list_models`, `usage`, `refresh_provider_models` |
 | `streaming` | `open_stream`, `read_stream`, `stop_stream` |

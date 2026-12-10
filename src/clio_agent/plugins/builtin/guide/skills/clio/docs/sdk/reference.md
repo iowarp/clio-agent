@@ -97,7 +97,7 @@ shell_bash = native_tool("shell_bash", defer=None, callers=None, permission=None
 | Option | Values | Meaning |
 |---|---|---|
 | `defer` | `True`, `False` | `True` lists the tool by name only until the agent loads it with `search_tools`; `False` keeps it listed. `None` leaves it to the plugin's and CLIO's defaults. |
-| `callers` | `"direct"`, `"code"`, `"both"` | Who may call it: the agent itself, only `run_python` scripts (its schema stays out of the prompt), or both. `None` keeps the tool's own default, `both` unless it says otherwise. |
+| `callers` | `"direct"`, `"code"`, `"both"` | Who may call it: the agent itself, only `run_code` scripts (its schema stays out of the prompt), or both. `None` keeps the tool's own default, `both` unless it says otherwise. |
 | `permission` | `"allow"`, `"ask"`, `"deny"` | The tool's default permission. The person's rules override it, and it overrides the confirmation policy; `deny` hides the tool from the agent. `None` follows the tool's read-only flag. |
 
 An unknown value fails when the plugin loads. A deployment's `tools.callers` and `tools.permissions` settings override both.
