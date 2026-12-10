@@ -22,16 +22,27 @@ from clio_agent.providers.codex.errors import (
 )
 from clio_agent.providers.copilot.errors import (
     COPILOT_INSTALL_FAILED_MESSAGE,
+    COPILOT_NOT_INSTALLED_MESSAGE,
     COPILOT_SIGNED_OUT_MESSAGE,
+    CopilotNotInstalledError,
     contains_copilot_auth_required,
     contains_copilot_dependency_error,
 )
-from clio_agent.providers.terminal_signal import find_terminal_signal, recover_message
+from clio_agent.providers.terminal_signal import (
+    exception_tree,
+    find_terminal_signal,
+    recover_message,
+)
 from clio_agent.providers.terminal_signal_catalog import TERMINAL_PROVIDER_SIGNALS
 
 #: ``details.reason`` of a ``provider_error`` whose provider refused the
 #: sign-in (#1454): the client offers that provider's sign-in action.
 PROVIDER_AUTH_REQUIRED_REASON = "provider_auth_required"
+
+#: ``details.reason`` of a ``provider_error`` whose provider SDK/support package
+#: is not installed on the connected agent (V1): the client directs the user to
+#: install support from Models rather than guessing a network/install failure.
+PROVIDER_NOT_INSTALLED_REASON = "provider_not_installed"
 
 #: ``details.reason`` values a caller can see from
 #: :data:`clio_agent.providers.terminal_signal_catalog.TERMINAL_PROVIDER_SIGNALS`
@@ -43,13 +54,26 @@ CODEX_PLAN_LIMIT_REASON = "codex_plan_limit"
 PROVIDER_SAFETY_REFUSAL_REASON = "provider_safety_refusal"
 
 
+def _is_copilot_not_installed(exc: BaseException) -> bool:
+    """Whether ``exc`` indicates the Copilot SDK package is absent (not an install failure)."""
+    for node in exception_tree(exc):
+        if isinstance(node, CopilotNotInstalledError):
+            return True
+        text = str(node)
+        if COPILOT_NOT_INSTALLED_MESSAGE in text or "No module named 'copilot'" in text:
+            return True
+    return False
+
+
 def cli_provider_stream_failure(exc: BaseException, *, provider_id: str) -> str | None:
     """Return the user-facing message for a known CLI-provider failure.
 
     Only the CLI provider that is actually configured can own one of these
     messages: the Codex auth detector matches any text naming "401" or
     "unauthorized", so unscoped it reported an OpenRouter 401 as "Codex
-    sign-in is required" (rel18).
+    sign-in is required" (rel18). Unambiguous provider dependency errors
+    (Copilot, Claude Code) still match when ``provider_id`` was omitted (for
+    example on an automation turn).
 
     Args:
         exc: The exception raised by a streamed provider call.
@@ -57,18 +81,20 @@ def cli_provider_stream_failure(exc: BaseException, *, provider_id: str) -> str 
 
     Returns:
         The stable message when the configured provider is Codex and ``exc``
-        is its authentication failure, or Claude Code and ``exc`` is its
-        missing dependency; otherwise ``None``.
+        is its authentication failure, or Claude Code / Copilot and ``exc`` is
+        its missing dependency; otherwise ``None``.
     """
     from clio_agent.gact.providers.config import _provider_runtime_kind  # noqa: PLC0415
 
     auth = provider_auth_failure(exc, provider_id=provider_id)
     if auth is not None:
         return auth
-    kind = _provider_runtime_kind(provider_id)
-    if kind == "claude_code" and contains_claude_code_dependency_error(exc):
+    kind = _provider_runtime_kind(provider_id) if provider_id else ""
+    if (kind == "claude_code" or not kind) and contains_claude_code_dependency_error(exc):
         return CLAUDE_CODE_INSTALL_FAILED_MESSAGE
-    if kind == "copilot" and contains_copilot_dependency_error(exc):
+    if (kind == "copilot" or not kind) and contains_copilot_dependency_error(exc):
+        if _is_copilot_not_installed(exc):
+            return COPILOT_NOT_INSTALLED_MESSAGE
         return COPILOT_INSTALL_FAILED_MESSAGE
     return None
 
@@ -388,7 +414,21 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
         return _auth_error_info(_inferred_auth_provider_id(exc, provider_id), auth, details)
     known = cli_provider_stream_failure(exc, provider_id=provider_id)
     if known is not None:
-        return ErrorInfo(error="provider_error", message=known, details=details, recoverable=True)
+        known_details = dict(details)
+        if known == COPILOT_NOT_INSTALLED_MESSAGE:
+            inferred = provider_id or "copilot"
+            known_details.update(
+                {
+                    "reason": PROVIDER_NOT_INSTALLED_REASON,
+                    "provider_id": inferred,
+                    "provider_label": provider_label(inferred),
+                    "diagnostic": str(exc),
+                    "recovery_actions": ["install_provider_support"],
+                }
+            )
+        return ErrorInfo(
+            error="provider_error", message=known, details=known_details, recoverable=True
+        )
     from clio_agent.gact.agents.clio_react_recovery import transport_failure  # noqa: PLC0415
 
     transport = transport_failure(exc)
@@ -426,8 +466,8 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
         )
     return ErrorInfo(
         error="agent_error",
-        message=f"agent.forward raised: {exc}",
-        details=details,
+        message=str(exc) or type(exc).__name__,
+        details={**details, "diagnostic": f"agent.forward raised: {exc}"},
         recoverable=True,
     )
 
