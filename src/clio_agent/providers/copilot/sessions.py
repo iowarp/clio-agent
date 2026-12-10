@@ -53,11 +53,18 @@ from clio_agent.providers.copilot.native_tools import (
     NativeContinuationLost,
     NativeTools,
     ToolRound,
-    answer_pending,
-    replace_tools,
 )
 from clio_agent.providers.copilot.options import client_kwargs, session_kwargs
 from clio_agent.providers.copilot.runtime import runtime_path
+from clio_agent.providers.copilot.session_lifecycle import (
+    abort_copilot_session,
+    drop_copilot_session,
+    open_copilot_session,
+    relay_copilot_send,
+    replace_copilot_tools_bounded,
+    start_copilot_client,
+    stop_copilot_client,
+)
 from clio_agent.providers.stream_stall import (
     STREAM_SILENCE_LIMIT_S,
     StreamSilence,
@@ -200,7 +207,17 @@ class CopilotEntry:
             thread.start()
             self._loop, self._thread = loop, thread
 
-    async def _ensure_client(self, cwd: str, on_construct: Callable[[], None]) -> Any:
+    async def _ensure_client(
+        self,
+        cwd: str,
+        on_construct: Callable[[], None],
+        *,
+        gact_session_id: str = "",
+        stall_wait_s: float | None = None,
+        silence_limit_s: float | None = None,
+        abandon: threading.Event | None = None,
+        on_stall: Callable[[Any], None] | None = None,
+    ) -> Any:
         if self._client is not None:
             return self._client
         copilot = require_copilot_sdk()
@@ -209,36 +226,79 @@ class CopilotEntry:
             github_token=self._token, runtime_path=runtime_path(), working_directory=cwd
         )
         client = copilot.CopilotClient(**kwargs)
-        await client.start()
+        await start_copilot_client(
+            client,
+            gact_session_id=gact_session_id,
+            stall_wait_s=stall_wait_s,
+            silence_limit_s=silence_limit_s,
+            abandon=abandon,
+            on_stall=on_stall,
+        )
         on_construct()
         self._client = client
         return client
 
-    async def _open_session(self, client: Any, handle: str, settings: dict[str, Any]) -> Any:
+    async def _open_session(
+        self,
+        client: Any,
+        handle: str,
+        settings: dict[str, Any],
+        *,
+        gact_session_id: str = "",
+        stall_wait_s: float | None = None,
+        silence_limit_s: float | None = None,
+        abandon: threading.Event | None = None,
+        on_stall: Callable[[Any], None] | None = None,
+    ) -> Any:
         await self._drop_session()
         tools: NativeTools = settings["tools"]
-        session = await client.create_session(
-            session_id=handle,
-            **session_kwargs(
-                model=settings["model"],
-                system_prompt=settings["system_prompt"],
-                working_directory=settings["cwd"],
-                on_event=lambda _event: None,
-                github_token_provider=token_provider,
-                reasoning_effort=settings["reasoning_effort"],
-                tools=tools.sdk_tools(),
-                available_tools=tools.allowlist,
-            ),
+        create_kwargs = session_kwargs(
+            model=settings["model"],
+            system_prompt=settings["system_prompt"],
+            working_directory=settings["cwd"],
+            on_event=lambda _event: None,
+            github_token_provider=token_provider,
+            reasoning_effort=settings["reasoning_effort"],
+            tools=tools.sdk_tools(),
+            available_tools=tools.allowlist,
+        )
+        session = await open_copilot_session(
+            client,
+            handle=handle,
+            create_kwargs=create_kwargs,
+            gact_session_id=gact_session_id,
+            stall_wait_s=stall_wait_s,
+            silence_limit_s=silence_limit_s,
+            abandon=abandon,
+            on_stall=on_stall,
         )
         self._session, self._session_id, self._model = session, handle, settings["model"]
         self._tools_fingerprint = tools.fingerprint
         return session
 
-    async def _continue_session(self, tools: NativeTools) -> Any:
+    async def _continue_session(
+        self,
+        tools: NativeTools,
+        *,
+        gact_session_id: str = "",
+        stall_wait_s: float | None = None,
+        silence_limit_s: float | None = None,
+        abandon: threading.Event | None = None,
+        on_stall: Callable[[Any], None] | None = None,
+    ) -> Any:
         """The held session, with this step's tools when they changed (search_tools)."""
         session = self._session
         if tools.fingerprint != self._tools_fingerprint:
-            await replace_tools(session, tools)
+            await replace_copilot_tools_bounded(
+                self._client,
+                session,
+                tools,
+                gact_session_id=gact_session_id,
+                stall_wait_s=stall_wait_s,
+                silence_limit_s=silence_limit_s,
+                abandon=abandon,
+                on_stall=on_stall,
+            )
             self._tools_fingerprint = tools.fingerprint
             logger.info(
                 "copilot tools replaced reason=tools_changed session=%s tools=%d",
@@ -251,48 +311,28 @@ class CopilotEntry:
         session, session_id = self._session, self._session_id
         self._session = self._session_id = None
         self.pending_calls = {}
-        if session is None:
-            return
-        try:
-            await session.disconnect()
-            if self._client is not None and session_id:
-                # Copilot keeps a disconnected session on disk; CLIO holds the history.
-                await self._client.delete_session(session_id)
-        except teardown_errors():
-            logger.warning("copilot session teardown failed session=%s", session_id, exc_info=True)
+        await drop_copilot_session(self._client, session, session_id)
 
-    async def _areset(self) -> None:
-        """Drop the session and stop the runtime (owner loop)."""
+    async def _areset(self, *, wedged: bool = False) -> None:
+        """Drop the session and stop the runtime within bounded teardown windows."""
         self.forget_conversation()
-        await self._drop_session()
+        if wedged:
+            self._session = self._session_id = None
+            self.pending_calls = {}
+        else:
+            await self._drop_session()
         client, self._client = self._client, None
-        if client is None:
-            return
-        try:
-            await client.stop()
-        except teardown_errors():
-            logger.warning("copilot client stop failed; forcing", exc_info=True)
-            try:
-                await client.force_stop()
-            except teardown_errors():
-                logger.warning("copilot client force-stop failed", exc_info=True)
+        await stop_copilot_client(client, wedged=wedged)
 
     async def _aabort(self) -> None:
-        session = self._session
-        if session is None:
-            return
-        try:
-            await session.abort()
-        except teardown_errors():
-            logger.warning("copilot session abort failed", exc_info=True)
+        await abort_copilot_session(self._session, self._session_id)
 
     def request_interrupt(self, abandon: threading.Event) -> None:
-        """Cancel-registry callback: abort the live session, else abandon the queued call."""
+        """Cancel-registry callback: mark abandoned and abort any live session."""
+        abandon.set()
         loop = self._loop
         if self._session is not None and loop is not None and not loop.is_closed():
             asyncio.run_coroutine_threadsafe(self._aabort(), loop)
-        else:
-            abandon.set()
 
     async def _confirm_alive(self, silent_s: float, bound_s: float) -> None:
         """Ping the runtime during a silent stream; raise if it no longer answers.
@@ -321,6 +361,8 @@ class CopilotEntry:
         put: Callable[[Any], None],
         abandon: threading.Event,
         silence_limit_s: float = STREAM_SILENCE_LIMIT_S,
+        *,
+        gact_session_id: str = "",
     ) -> None:
         """Relay one model call: until idle, or until its tool calls all wait on CLIO.
 
@@ -341,12 +383,18 @@ class CopilotEntry:
         loop = asyncio.get_running_loop()
         unsubscribe = session.on(lambda event: loop.call_soon_threadsafe(events.put_nowait, event))
         try:
-            if answers is None:
-                await session.send(payload, attachments=attachments or None)
-            else:
-                if payload:
-                    await session.send(payload, attachments=attachments or None, mode="immediate")
-                await answer_pending(session, answers)
+            await relay_copilot_send(
+                self._client,
+                session,
+                payload=payload,
+                attachments=attachments,
+                answers=answers,
+                gact_session_id=gact_session_id,
+                stall_wait_s=stall_wait_s,
+                silence_limit_s=silence_limit_s,
+                abandon=abandon,
+                on_stall=put,
+            )
             self.pending_calls = {}
             tool_round = ToolRound()
             ladder = stall_waits(stall_wait_s)
@@ -418,16 +466,21 @@ class CopilotEntry:
             silence_limit_s = stream_silence_limit_s()
         self._ensure_loop()
         self._mark(True)
+        from clio_agent.providers.phase_bounds import (  # noqa: PLC0415
+            PhaseAbandonedError,
+            ProviderPhaseTimeout,
+            kill_owned_client_process_tree,
+            teardown_timeout_s,
+        )
         from clio_agent.providers.stream_queue import (  # noqa: PLC0415
             AsyncStreamQueue,
             StreamProducer,
         )
 
         chunks: AsyncStreamQueue[tuple[Any, Any]] = AsyncStreamQueue()
+        gact_sid = active_gact_session_id()
         abandon = threading.Event()
-        registration = register_sdk_stream(
-            active_gact_session_id(), lambda: self.request_interrupt(abandon)
-        )
+        registration = register_sdk_stream(gact_sid, lambda: self.request_interrupt(abandon))
         settings = {
             "model": model,
             "system_prompt": system_prompt,
@@ -435,14 +488,23 @@ class CopilotEntry:
             "reasoning_effort": reasoning_effort,
             "tools": tools,
         }
+        put_event = lambda event: chunks.put(("event", event))  # noqa: E731
 
         async def _pump() -> None:
-            clean = False
+            clean, wedged_phase = False, False
             try:
                 if self._query_lock is None:
                     self._query_lock = asyncio.Lock()
                 async with self._query_lock:
-                    client = await self._ensure_client(cwd, on_construct)
+                    client = await self._ensure_client(
+                        cwd,
+                        on_construct,
+                        gact_session_id=gact_sid,
+                        stall_wait_s=stall_wait_s,
+                        silence_limit_s=silence_limit_s,
+                        abandon=abandon,
+                        on_stall=put_event,
+                    )
                     if abandon.is_set():
                         clean = True
                         return
@@ -452,41 +514,61 @@ class CopilotEntry:
                                 "GitHub Copilot lost the conversation it was continuing",
                                 detail=f"session={handle}",
                             )
-                        session = await self._open_session(client, handle, settings)
+                        session = await self._open_session(
+                            client,
+                            handle,
+                            settings,
+                            gact_session_id=gact_sid,
+                            stall_wait_s=stall_wait_s,
+                            silence_limit_s=silence_limit_s,
+                            abandon=abandon,
+                            on_stall=put_event,
+                        )
                     elif self._session_id != handle:
                         raise CopilotSessionError(
                             "GitHub Copilot holds a different conversation",
                             detail=f"held={self._session_id} asked={handle}",
                         )
                     else:
-                        session = await self._continue_session(tools)
+                        session = await self._continue_session(
+                            tools,
+                            gact_session_id=gact_sid,
+                            stall_wait_s=stall_wait_s,
+                            silence_limit_s=silence_limit_s,
+                            abandon=abandon,
+                            on_stall=put_event,
+                        )
                     await self._relay(
                         session,
                         payload,
                         attachments,
                         None if fresh else answers,
                         stall_wait_s,
-                        lambda event: chunks.put(("event", event)),
+                        put_event,
                         abandon,
                         silence_limit_s,
+                        gact_session_id=gact_sid,
                     )
                 clean = True
                 # Read after the call, off the caller's path (at most once per interval).
                 self._quota_task = asyncio.get_running_loop().create_task(
                     read_copilot_quota(client, self._token)
                 )
+            except PhaseAbandonedError:
+                return
             except NativeContinuationLost as exc:
                 # The runtime is alive and nothing was relayed: the caller starts over.
                 clean = True
                 chunks.put(("exc", exc))
             except BaseException as exc:  # noqa: BLE001 - forwards: the caller loop re-raises it
+                wedged_phase = isinstance(exc, (ProviderPhaseTimeout, CopilotRuntimeUnresponsive))
                 chunks.put(("exc", exc))
             finally:
                 unregister_sdk_stream(registration)
                 chunks.put((_STREAM_END, None))
                 if not clean:
                     self._dead = True
-                    await self._areset()
+                    await self._areset(wedged=wedged_phase)
 
         producer = StreamProducer(self._loop, _pump)
         kind: Any = None
@@ -508,30 +590,47 @@ class CopilotEntry:
                 loop = self._loop
                 if loop is not None and not loop.is_closed():
                     asyncio.run_coroutine_threadsafe(self._areset(), loop)
-            await producer.retire()
+            retired = await producer.retire(timeout=teardown_timeout_s())
+            if not retired:
+                abandon.set()
+                self._dead = True
+                self.forget_conversation()
+                kill_owned_client_process_tree(
+                    self._client, provider_id="copilot", session_id=gact_sid
+                )
+                SESSION_POOL.burn_entry(gact_sid, self)
             self._mark(False)
 
     def close_blocking(self) -> None:
         """Stop the runtime and the loop-thread (atexit / session end / tests)."""
+        from clio_agent.providers.phase_bounds import (  # noqa: PLC0415
+            kill_owned_client_process_tree,
+            teardown_timeout_s,
+        )
+
         with self._lock:
             loop, self._loop, self._thread = self._loop, None, None
         if loop is None:
             return
+        client = self._client
         try:
             if loop.is_running():
-                asyncio.run_coroutine_threadsafe(self._areset(), loop).result(timeout=15)
+                asyncio.run_coroutine_threadsafe(self._areset(), loop).result(
+                    timeout=teardown_timeout_s()
+                )
         except teardown_errors():
             logger.warning("copilot entry teardown failed", exc_info=True)
+            kill_owned_client_process_tree(client, provider_id="copilot")
         finally:
             loop.call_soon_threadsafe(loop.stop)
 
-    def close_nonblocking(self) -> None:
+    def close_nonblocking(self, *, wedged: bool = False) -> None:
         """Stop the runtime and the loop-thread without blocking the caller."""
         with self._lock:
             loop, self._loop, self._thread = self._loop, None, None
         if loop is None or not loop.is_running():
             return
-        future = asyncio.run_coroutine_threadsafe(self._areset(), loop)
+        future = asyncio.run_coroutine_threadsafe(self._areset(wedged=wedged), loop)
         future.add_done_callback(lambda _f: loop.call_soon_threadsafe(loop.stop))
 
 
@@ -621,6 +720,17 @@ class CopilotSessionPool:
                     self._reaper = None
                     return
             self._wake.wait(max(1.0, session_idle_ttl_s() / 2))
+
+    def burn_entry(self, session_id: str, entry: CopilotEntry) -> None:
+        """Evict a wedged entry so the next call on ``session_id`` gets a fresh loop."""
+        with self._guard:
+            for key in (session_id or "", side_key(session_id or "")):
+                if self._entries.get(key) is entry:
+                    del self._entries[key]
+        entry._dead = True  # noqa: SLF001
+        entry.forget_conversation()
+        entry.close_nonblocking(wedged=True)
+        logger.warning("copilot pool: reason=wedged_entry_burned session=%s", session_id or "-")
 
     def release(self, session_id: str) -> None:
         """Close the entries of ``session_id`` (blocking; run off the server loop)."""

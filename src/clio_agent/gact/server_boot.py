@@ -180,6 +180,9 @@ def mark_real_server(app: "FastAPI") -> None:
     """
     app.state.server_boot = True
     app.state.owns_process = True
+    from clio_agent.runtime.log_sources import ensure_server_file_log  # noqa: PLC0415
+
+    ensure_server_file_log()
     from clio_agent.gact.runtime.default_network_rules import (  # noqa: PLC0415
         seed_default_network_rules,
     )

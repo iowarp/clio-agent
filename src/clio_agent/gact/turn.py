@@ -423,15 +423,18 @@ async def _run_turn_in_background(
     except _TurnTimedOut as exc:
         partial_answer = state.transcript.raw_streamed_text()
         partial_output = bool(partial_answer)
+        phase_label = "during setup " if exc.phase == "setup" else ""
         state.error_info = ErrorInfo(
             error="provider_timeout",
-            message=f"agent turn made no progress for {exc.timeout_s:g}s",
+            message=f"agent turn made no progress {phase_label}for {exc.timeout_s:g}s",
             details={
                 "session_id": state.sid,
+                "phase": exc.phase,
                 "no_progress_timeout_s": exc.timeout_s,
                 "timeout_s": exc.timeout_s,
+                "worker_detached": exc.worker_detached,
                 "partial_output": partial_output,
-                "execution_cancellation": "best_effort",
+                "execution_cancellation": "detached" if exc.worker_detached else "best_effort",
                 "recovery_actions": [
                     "retry",
                     "increase_turn_timeout",

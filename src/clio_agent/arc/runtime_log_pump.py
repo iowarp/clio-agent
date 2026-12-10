@@ -59,9 +59,19 @@ class BoundedLog:
 
     def _open(self) -> BinaryIO:
         if self._fh is None:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
             self._fh = open(self.path, "ab")  # noqa: SIM115 - held for the pump's life
             self._size = self._fh.tell()
         return self._fh
+
+    def ensure_open(self) -> None:
+        """Create the log file eagerly so operators never see a missing log path."""
+        try:
+            fh = self._open()
+            fh.flush()
+        except OSError:
+            self._failing_since = time.monotonic()
+            self.close()
 
     def _rotate(self) -> None:
         self.close()
@@ -197,6 +207,7 @@ def pump(
     clock: Callable[[], float] = time.monotonic,
 ) -> int:
     """Copy ``source`` into ``log`` until EOF; returns the number of lines read."""
+    log.ensure_open()
     previous: Optional[bytes] = None
     pending = 0
     last_summary = clock()
@@ -227,7 +238,9 @@ def pump(
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        description=(__doc__ or "clio-runtime log pump").splitlines()[0]
+    )
     parser.add_argument("--log", required=True, type=Path)
     parser.add_argument("--max-bytes", required=True, type=int)
     parser.add_argument("--flood-record", type=Path, default=None)

@@ -22,7 +22,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-__all__ = ["CLEAR_COMMAND", "SIDE_SUFFIX", "clear_conversation", "side_key"]
+__all__ = [
+    "CLEAR_COMMAND",
+    "SIDE_SUFFIX",
+    "clear_conversation",
+    "disconnect_claude_client",
+    "interrupt_claude_client",
+    "set_claude_model",
+    "side_key",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -37,9 +45,65 @@ def side_key(gact_session_id: str) -> str:
     return f"{gact_session_id}{SIDE_SUFFIX}"
 
 
-async def clear_conversation(client: Any, session_id: str) -> None:
+async def clear_conversation(
+    client: Any,
+    session_id: str,
+    *,
+    abandon: Any = None,
+) -> None:
     """Empty the conversation ``client`` holds (``/clear``), draining its reply."""
-    await client.query(CLEAR_COMMAND, session_id=session_id)
-    async for _message in client.receive_response():
-        pass
+    from clio_agent.providers.phase_bounds import await_provider_phase  # noqa: PLC0415
+
+    async def _clear() -> None:
+        await client.query(CLEAR_COMMAND, session_id=session_id)
+        async for _message in client.receive_response():
+            pass
+
+    await await_provider_phase(
+        _clear(),
+        provider_id="claude_code",
+        phase="clear_session",
+        session_id=session_id,
+        abandon=abandon,
+    )
     logger.info("claude_code conversation cleared reason=full_send session=%s", session_id)
+
+
+async def set_claude_model(
+    client: Any,
+    model: str,
+    *,
+    session_id: str = "",
+    abandon: Any = None,
+) -> None:
+    """Run ``client.set_model(model)`` under the provider phase stall ladder."""
+    from clio_agent.providers.phase_bounds import await_provider_phase  # noqa: PLC0415
+
+    await await_provider_phase(
+        client.set_model(model),
+        provider_id="claude_code",
+        phase="set_model",
+        session_id=session_id,
+        abandon=abandon,
+    )
+
+
+async def disconnect_claude_client(client: Any) -> None:
+    """Disconnect ``client`` within the teardown bound; kill its tree on timeout."""
+    from clio_agent.providers.phase_bounds import (  # noqa: PLC0415
+        await_bounded_teardown,
+        kill_owned_client_process_tree,
+    )
+
+    ok, _ = await await_bounded_teardown(
+        client.disconnect(), provider_id="claude_code", phase="shutdown"
+    )
+    if not ok:
+        kill_owned_client_process_tree(client, provider_id="claude_code")
+
+
+async def interrupt_claude_client(client: Any) -> None:
+    """Send the SDK interrupt control request within a bounded teardown window."""
+    from clio_agent.providers.phase_bounds import await_bounded_teardown  # noqa: PLC0415
+
+    await await_bounded_teardown(client.interrupt(), provider_id="claude_code", phase="abort")

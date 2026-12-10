@@ -354,6 +354,52 @@ def _managed_service_kind(provider_id: str) -> bool:
     return bool(getattr(preset, "managed_service_id", None))
 
 
+def _stall_cause_summary(exc: BaseException, *, timed_out: bool) -> tuple[str, dict[str, Any]]:
+    """Extract a phase-specific human message + Technical details from a stall cause."""
+    from clio_agent.providers.copilot.errors import (  # noqa: PLC0415
+        CopilotRuntimeUnresponsive,
+        CopilotStreamSilent,
+    )
+    from clio_agent.providers.phase_bounds import ProviderPhaseTimeout  # noqa: PLC0415
+    from clio_agent.providers.stream_stall import duration  # noqa: PLC0415
+
+    for node in exception_tree(exc):
+        if isinstance(node, ProviderPhaseTimeout):
+            phase_words = node.phase.replace("_", " ")
+            extra: dict[str, Any] = {
+                "phase": node.phase,
+                "silent_s": round(node.silent_s, 1),
+                "limit_s": node.limit_s,
+                "ping_failed": node.ping_failed,
+            }
+            return (
+                f"The model request timed out after {duration(node.silent_s)} with no response "
+                f"during {phase_words}.",
+                extra,
+            )
+        if isinstance(node, CopilotStreamSilent):
+            return (
+                f"The model request timed out after {duration(node.silent_s)} with no output.",
+                {
+                    "phase": "stream",
+                    "silent_s": round(node.silent_s, 1),
+                    "limit_s": node.limit_s,
+                },
+            )
+        if isinstance(node, CopilotRuntimeUnresponsive):
+            return (
+                f"The provider runtime stopped responding after {duration(node.silent_s)} "
+                "and was restarted.",
+                {"phase": "stream", "silent_s": round(node.silent_s, 1)},
+            )
+    default_msg = (
+        "The model request timed out."
+        if timed_out
+        else "The model connection closed before the response finished."
+    )
+    return default_msg, {}
+
+
 def _with_model_exhausted(state: Any, info: Any) -> Any:
     """Add ``details.model_exhausted`` to a plan-limit error (``gact/fleet/exhaustion.py``)."""
 
@@ -438,16 +484,13 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
         timed_out = isinstance(transport, LMTimeoutError)
         reason = "model_request_timeout" if timed_out else "model_stream_interrupted"
         label = provider_label(provider_id) or "Model provider"
-        message = (
-            "The model request timed out."
-            if timed_out
-            else "The model connection closed before the response finished."
-        )
+        message, stall_details = _stall_cause_summary(exc, timed_out=timed_out)
         return ErrorInfo(
             error="provider_error",
             message=f"{label}: {message} Completed tool results are saved.",
             details={
                 **details,
+                **stall_details,
                 "reason": reason,
                 "provider_id": provider_id,
                 "provider_label": label,
