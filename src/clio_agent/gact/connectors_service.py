@@ -427,8 +427,18 @@ async def _check(app: Any, found: Entry, choice: state.Choice, key: str, check: 
                 "detail": error,
             }
             lower_exc = str(exc).lower()
-            process_exited = any(
-                token in lower_exc for token in ("connection closed", "exited", "broken pipe", "eof")
+            process_exited = isinstance(exc, FileNotFoundError) or any(
+                token in lower_exc
+                for token in (
+                    "connection closed",
+                    "exited",
+                    "broken pipe",
+                    "eof",
+                    "not on path",
+                    "no such file",
+                    "cannot find the file",
+                    "file not found",
+                )
             )
             if attempt == 0 and not process_exited:
                 trace.event("TOOLS", "connector_probe_live_retry connector=%s", found.id)
@@ -678,7 +688,15 @@ async def apply(
             if wait_for_probe:
                 steps.append(probe(app, found, choice, force=True))
             else:
-                check_soon(app, found, choice, force=True)
+                task = start_check(app, found, choice, _probe_key(found, choice)).task
+
+                async def _probe_briefly(
+                    t: asyncio.Future[dict[str, Any]] = task,
+                ) -> None:
+                    if not t.done():
+                        await asyncio.wait({t}, timeout=0.4)
+
+                steps.append(_probe_briefly())
         # The running servers' rebind and the probe are separate processes: run them
         # together, so a value change costs one server start, not two in a row.
         if steps:
