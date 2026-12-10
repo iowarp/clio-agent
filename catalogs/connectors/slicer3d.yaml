@@ -1,0 +1,14 @@
+# 3D Slicer: IOWarp's slicer3d server from clio-kit (as-built plan SL1 to SL10). It runs
+# 3D Slicer's core with no window on this machine and shows its segmentation page in a
+# tab; the agent scripts the same scene the person paints in. It has no settings here:
+# an engine on a remote node is started by a relay service and attached to (plan SR).
+# 3D Slicer's logo is a registered mark with its own use policy, so the logo here,
+# slicer3d.svg, is ours: three stacked slices drawn for CLIO (as-built ledger, "Logo").
+- id: slicer3d
+  name: 3D Slicer
+  logo: slicer3d.svg
+  description: Segment CT and other volumes in 3D Slicer in a tab, with the agent working on the same scene
+  server:
+    command: clio-kit
+    args: [mcp-server, slicer3d]
+  plugin: slicer3d
