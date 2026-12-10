@@ -557,8 +557,12 @@ async def _run_turn_in_background(
             state.error_info = forward_error_info(state, exc, state.transcript.raw_streamed_text())
         except Exception:  # noqa: BLE001 - a classifier fault must not strand the turn
             logger.exception("turn error classification failed session=%s", state.sid)
+            raw_message = str(exc).strip() or exc.__class__.__name__
             state.error_info = ErrorInfo(
-                error="agent_error", message=f"agent.forward raised: {exc}", recoverable=True
+                error="agent_error",
+                message=raw_message,
+                details={"raw_message": f"agent.forward raised: {exc}"},
+                recoverable=True,
             )
     _stop_wins(state)
 
