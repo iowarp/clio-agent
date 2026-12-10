@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from clio_agent.gact.events import Event, heartbeat_event
 from clio_agent.gact.mcp_app_tools import republish_pending_calls
@@ -369,27 +369,29 @@ def register_misc_routes(app: FastAPI, deps: "GactDeps") -> None:
     # ---- /v1/sessions/{sid}/events SSE (BBB13) -----------------------
 
     @app.get("/v1/sessions/{sid}/events")
-    async def session_events(sid: str, request: Request) -> StreamingResponse:
-        """SSE feed for one session. Emits the events POST /messages
-        publishes (status_changed, message.created, message.part.*,
-        message.completed) plus periodic 15-s heartbeats so HTTP
-        proxies don't drop the idle connection.
+    async def session_events(
+        sid: str,
+        request: Request,
+        limit: Optional[int] = None,
+        cursor: Optional[int] = None,
+    ) -> Response:
+        """SSE feed (or bounded JSON snapshot) for one session.
 
-        Per SPEC §7.1: streams forever until the client disconnects.
-        Emits ``server.connected`` immediately so clients can confirm
-        the wire is healthy before any real event arrives.
+        When a caller requests JSON (``Accept: application/json`` without
+        ``text/event-stream``) or passes ``limit`` / ``cursor`` query parameters,
+        returns an immediate JSON snapshot of buffered events instead of holding an
+        infinite SSE stream open while a turn runs.
+
+        Otherwise emits the SSE feed: ``server.connected`` + ``session.snapshot``
+        preamble, published events, and 15-s ``server.heartbeat`` keepalives.
 
         **Cursor convention (one convention, server-wide).** A cursor is always
         *the highest event id the client already holds* — resume is EXCLUSIVE,
-        replaying ``id > cursor``. ``Last-Event-ID`` on this route,
-        ``cursor`` on ``GET /v1/sessions/{sid}/messages`` (0.3), and
-        ``next_cursor`` on ``GET /v1/sessions/{sid}/message-state`` all speak
-        that same convention, so any one of them can be fed straight back in
-        here. Heartbeats are framed without an ``id:`` line and therefore never
-        move the cursor.
+        replaying ``id > cursor``.
         """
 
-        if app.state.sessions.get(sid) is None:
+        sess = app.state.sessions.get(sid)
+        if sess is None:
             raise HTTPException(
                 status_code=404,
                 detail=ErrorEnvelope(
@@ -400,6 +402,27 @@ def register_misc_routes(app: FastAPI, deps: "GactDeps") -> None:
                         recoverable=False,
                     )
                 ).model_dump(exclude_none=True),
+            )
+
+        accept = (request.headers.get("accept") or "").lower()
+        wants_json = "text/event-stream" not in accept and (
+            limit is not None or cursor is not None or "application/json" in accept
+        )
+        if wants_json:
+            after_id = max(0, int(cursor)) if cursor is not None else 0
+            recorded = app.state.bus.session_events_since(sid, cursor=after_id + 1)
+            if limit is not None:
+                cap = max(1, min(int(limit), 5000))
+                recorded = recorded[-cap:] if cursor is None else recorded[:cap]
+            latest_id = app.state.bus.latest_event_id(sid)
+            return JSONResponse(
+                {
+                    "session_id": sid,
+                    "status": getattr(sess, "status", "idle"),
+                    "events": [{"id": ev.id, **ev.envelope()} for ev in recorded],
+                    "latest_event_id": latest_id,
+                    "next_cursor": recorded[-1].id if recorded else after_id,
+                }
             )
 
         use_v3 = project_for_request(request, v3=lambda: True, v2=lambda: False)

@@ -51,10 +51,49 @@ if TYPE_CHECKING:
 
 
 async def _run_turn_setup_off_loop(state: "TurnState", function: Callable[[], Any]) -> Any:
-    """Run finite preparation off-loop and retire it before propagating cancellation."""
-    from clio_agent.gact.off_loop import join_off_loop
+    """Run finite preparation off-loop under the turn watchdog, detaching if wedged."""
+    import asyncio  # noqa: PLC0415
+    import contextvars  # noqa: PLC0415
+    import threading  # noqa: PLC0415
 
-    return await join_off_loop(function)
+    from clio_agent.agent import cancellation_checker  # noqa: PLC0415
+    from clio_agent.providers.phase_bounds import teardown_timeout_s  # noqa: PLC0415
+
+    loop = asyncio.get_running_loop()
+    context = contextvars.copy_context()
+    cancel_cb = partial(cancel_requested, state)
+    result: asyncio.Future[Any] = loop.create_future()
+
+    def complete(value: Any, error: BaseException | None) -> None:
+        if result.done():
+            return
+        if error is not None:
+            result.set_exception(error)
+        else:
+            result.set_result(value)
+
+    def execute() -> None:
+        try:
+            with cancellation_checker(cancel_cb):
+                value = context.run(function)
+        except BaseException as error:  # noqa: BLE001 - bridged onto caller future
+            loop.call_soon_threadsafe(complete, None, error)
+        else:
+            loop.call_soon_threadsafe(complete, value, None)
+
+    thread = threading.Thread(target=execute, name=f"clio-setup-{state.sid}", daemon=True)
+    thread.start()
+
+    async def wait_setup() -> Any:
+        try:
+            await asyncio.wait({result})
+            return result.result()
+        finally:
+            deadline = loop.time() + teardown_timeout_s()
+            while thread.is_alive() and loop.time() < deadline:
+                await asyncio.sleep(0.005)
+
+    return await await_turn_work(state, wait_setup(), phase="setup")
 
 
 async def _refresh_server_instructions(app: Any) -> None:
@@ -118,7 +157,7 @@ async def _run_module(state: "TurnState", module: Any, cancel: Callable[[], bool
 
 async def forward_turn(state: "TurnState") -> Any:
     """Retain the workspace lease for this segment; no whole-turn executor pool."""
-    async with _async_tool_session_context(state.sid):
+    async with _async_tool_session_context(state.sid, turn_state=state):
         return await _forward_turn_leased(state)
 
 

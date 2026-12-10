@@ -245,6 +245,47 @@ def collect_log_tails(
     return [read_tail(candidate, count) for candidate in (candidates or log_candidates())]
 
 
+def ensure_server_file_log(
+    *, env: Mapping[str, str] | None = None, state_dir: Path | None = None
+) -> Path | None:
+    """Attach an idempotent rotating file handler to ``clio_agent`` for headless/dev servers.
+
+    Writes to ``$CLIO_LOG`` when set, else ``<state>/gact-stderr.log`` (one of the
+    canonical candidates :func:`collect_log_tails` inspects), so turns that stall or
+    fail on a directly launched ``clio-agent-gact`` / ``clio-agent serve`` process
+    always leave a persistent record under the configured home.
+    """
+    import logging  # noqa: PLC0415
+    from logging.handlers import RotatingFileHandler  # noqa: PLC0415
+
+    source = os.environ if env is None else env
+    explicit = source.get("CLIO_LOG", "").strip()
+    target = (
+        Path(explicit)
+        if explicit
+        else (state_dir if state_dir is not None else paths.user_state_dir()) / "gact-stderr.log"
+    )
+    resolved = os.path.normcase(os.path.abspath(target))
+    pkg_logger = logging.getLogger("clio_agent")
+    for existing in pkg_logger.handlers:
+        base = getattr(existing, "baseFilename", None)
+        if isinstance(base, str) and os.path.normcase(os.path.abspath(base)) == resolved:
+            return target
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        handler = RotatingFileHandler(
+            target, maxBytes=16 * 1024 * 1024, backupCount=1, encoding="utf-8"
+        )
+    except OSError:
+        return None
+    handler.setLevel(logging.INFO)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    pkg_logger.addHandler(handler)
+    if pkg_logger.level == logging.NOTSET or pkg_logger.level > logging.INFO:
+        pkg_logger.setLevel(logging.INFO)
+    return target
+
+
 __all__ = [
     "DEFAULT_TAIL_LINES",
     "DESKTOP_IDENTIFIERS",
@@ -254,6 +295,7 @@ __all__ = [
     "clamp_lines",
     "collect_log_tails",
     "desktop_log_dirs",
+    "ensure_server_file_log",
     "host_id",
     "log_candidates",
     "read_tail",
