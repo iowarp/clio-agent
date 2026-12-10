@@ -127,7 +127,7 @@ function Exit-Installer ([int]$code) {
 }
 function Die  ($m) { Stop-BytecodePrepare; Stop-OfficePrepare; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer 1 }
 # DieWith CODE MESSAGE: Die, keeping the failed command's exit status.
-function DieWith ([int]$code, $m) { Stop-BytecodePrepare; Stop-OfficePrepare; foreach ($d in @($script:ClioStagings)) { if ($d) { Remove-ClioStaging $d } }; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer $code }
+function DieWith ([int]$code, $m) { Stop-BytecodePrepare; Stop-OfficePrepare; Stop-ClioProviderSupport; foreach ($d in @($script:ClioStagings)) { if ($d) { Remove-ClioStaging $d } }; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer $code }
 
 # The desktop install's shared steps (install.sh has the same): resolve, download, verify,
 # install. Each step's time is reported; -Progress json writes one JSON object per line
@@ -551,6 +551,127 @@ function Start-ClioSideFetch($item) {
     }
     $null = $process.Handle
     $script:ClioSideFetches += $process
+}
+
+# Provider support (the Claude Agent SDK wheel, ~165 MB with its CLI) ran inside the
+# managed-package step, where its uv fetched the wheel over one connection and then
+# competed with that step's other workers: 4 s alone took 24 to 37 s there, the step's
+# longest item. It now runs as its own job beside that step (Start-ClioProviderSupport),
+# the only writer of the provider overlay and of its record. Start-ClioProviderIndex
+# fetches the SDK's PyPI record while the runtime downloads; Start-ClioProviderWheel then
+# fetches the wheel over several connections once the runtime is unpacked, so it does not
+# compete with tar.exe, and without holding up any step. The job waits for it, checks
+# it against PyPI's digest and lets its
+# uv read it (UV_FIND_LINKS), so it is not downloaded again; without it, uv downloads the
+# wheel. The release is the newest with a wheel for this computer, as the agent picks it
+# (providers/components/pypi.py); should the two differ, uv downloads the one it wants.
+$ClioProviderIndex = $null
+$ClioProviderWheel = $null
+$ProviderJob = $null
+function Start-ClioProviderIndex([string]$Scratch) {
+    if (@($ProviderSupport -split ',' | ForEach-Object { $_.Trim() }) -notcontains 'claude_code' -or $env:UV_FIND_LINKS) { return }
+    $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $curl) { return }
+    $base = if ($env:CLIO_PROVIDER_COMPONENT_INDEX_URL) { $env:CLIO_PROVIDER_COMPONENT_INDEX_URL.TrimEnd('/') } else { 'https://pypi.org/pypi' }
+    $file = Join-Path $Scratch 'claude-agent-sdk.json'
+    try {
+        $process = Start-Process -FilePath $curl.Source -ArgumentList "--fail --location --silent --retry 3 --max-time 30 --output `"$file`" `"$base/claude-agent-sdk/json`"" -NoNewWindow -PassThru
+    } catch {
+        return
+    }
+    $null = $process.Handle
+    $script:ClioProviderIndex = [pscustomobject]@{ Process = $process; File = $file; Curl = $curl.Source }
+}
+# Start-ClioProviderWheel DOWNLOADS: the wheel fetched into DOWNLOADS\wheels by one
+# curl.exe in six ranges, joined by the same cmd.exe, which then writes NAME.done whatever
+# the outcome. Nothing is fetched when an earlier install already added that release.
+function Start-ClioProviderWheel([string]$Downloads) {
+    $index = $script:ClioProviderIndex
+    $script:ClioProviderIndex = $null
+    if (-not $index) { return }
+    if (-not $index.Process.WaitForExit(10000)) { try { $index.Process.Kill() } catch { }; return }
+    if ($index.Process.ExitCode -ne 0) { return }
+    try { $releases = (Get-Content -Raw -LiteralPath $index.File | ConvertFrom-Json).releases } catch { return }
+    $newest = $null
+    foreach ($release in @($releases.PSObject.Properties)) {
+        # Pre-releases and development releases are not installed (letters in the version).
+        if ($release.Name -notmatch '^\d+(\.\d+){1,3}$') { continue }
+        $version = [version]$release.Name
+        if ($newest -and $version -le $newest.Version) { continue }
+        $files = @($release.Value | Where-Object { -not $_.yanked -and $_.filename -match '-py3-none-(win_amd64|any)\.whl$' } | Sort-Object { $_.filename -notmatch 'win_amd64' })
+        if ($files.Count) { $newest = [pscustomobject]@{ Version = $version; Name = $release.Name; File = $files[0] } }
+    }
+    if (-not $newest -or $newest.File.digests.sha256 -notmatch '^[0-9a-f]{64}$' -or $newest.File.filename -notmatch '^[A-Za-z0-9._+-]+$' -or $newest.File.url -notmatch '^https://[^"%^&|<>]+$') { return }
+    [int64]$bytes = $newest.File.size
+    if ($bytes -lt 1) { return }
+    if (Test-Path -Path (Join-Path (Split-Path -Parent $Prefix) "runtime-packages\*\claude_agent_sdk-$($newest.Name).dist-info")) { return }
+    $wheels = Join-Path $Downloads 'wheels'
+    New-Item -ItemType Directory -Force -Path $wheels | Out-Null
+    $final = Join-Path $wheels $newest.File.filename
+    $parts = 6
+    $chunk = [int64][math]::Ceiling($bytes / $parts)
+    $ranges = @(); $files = @()
+    for ($i = 0; $i -lt $parts; $i++) {
+        $from = $i * $chunk
+        if ($from -ge $bytes) { break }
+        $to = [math]::Min($bytes, $from + $chunk) - 1
+        $files += "`"$final.$i`""
+        $ranges += "--fail --location --silent --show-error --retry 5 --retry-delay 2 --retry-connrefused --http1.1 --range $from-$to --output `"$final.$i`" `"$($newest.File.url)`""
+    }
+    $fetch = "`"$($index.Curl)`" --parallel --parallel-immediate --parallel-max $parts " + ($ranges -join ' --next ')
+    $command = "($fetch && copy /b $($files -join '+') `"$final.part`" >nul && move /y `"$final.part`" `"$final`" >nul) & del /f /q $($files -join ' ') `"$final.part`" 2>nul & type nul > `"$final.done`""
+    try {
+        $process = Start-Process -FilePath $env:ComSpec -ArgumentList "/d /s /c `"$command`"" -NoNewWindow -PassThru
+    } catch {
+        return
+    }
+    $null = $process.Handle
+    Say "Fetching Claude Code support ($($newest.File.filename), $([math]::Round($bytes / 1e6)) MB) beside them"
+    $script:ClioProviderWheel = [pscustomobject]@{ Process = $process; File = $final; Sha = $newest.File.digests.sha256 }
+}
+# Start-ClioProviderSupport PYTHON SCRATCH: the SDK of each provider in $ProviderSupport,
+# installed by the same code as the managed-package step's (document_install.py), in a job
+# of its own. A failure does not fail the install: the provider's first turn retries it.
+function Start-ClioProviderSupport([string]$Python, [string]$Scratch) {
+    $wheel = $script:ClioProviderWheel
+    $helper = Join-Path $Scratch 'provider_support.py'
+    Set-Content -LiteralPath $helper -Encoding ascii -Value @'
+import argparse, hashlib, os, sys, time
+kinds, wheel, sha = sys.argv[1:4]
+if wheel:
+    deadline = time.monotonic() + 600
+    while not os.path.exists(wheel + ".done") and time.monotonic() < deadline:
+        time.sleep(0.2)
+    if os.path.isfile(wheel):
+        digest = hashlib.sha256()
+        with open(wheel, "rb") as handle:
+            for block in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(block)
+        if digest.hexdigest() == sha:
+            os.environ["UV_FIND_LINKS"] = os.path.dirname(wheel)
+from clio_agent.runtime.document_install import _prepare_provider_support
+args = argparse.Namespace(provider_support=kinds, reuse_installed=False)
+result = _prepare_provider_support(args, lambda message: print(message, flush=True))
+sys.exit(1 if result.get("status") == "failed" else 0)
+'@
+    $wheelArgs = if ($wheel) { "`"$($wheel.File)`" $($wheel.Sha)" } else { '"" ""' }
+    $script:ProviderJob = Start-ClioBackground $Python "`"$helper`" $ProviderSupport $wheelArgs" 'providers'
+}
+# Complete-ClioProviderSupport: wait for the provider support job and show its output.
+function Complete-ClioProviderSupport {
+    if ($script:ProviderJob) {
+        if ((Complete-ClioBackground $script:ProviderJob) -ne 0) { Warn 'provider support was not installed; each provider installs it on its first use' }
+        $script:ProviderJob = $null
+    }
+    Stop-ClioProviderSupport
+}
+# Stop-ClioProviderSupport: end the provider support job and wheel fetch still running.
+function Stop-ClioProviderSupport {
+    foreach ($job in $script:ProviderJob, $script:ClioProviderWheel) {
+        if ($job -and -not $job.Process.HasExited) { & taskkill.exe /T /F /PID $job.Process.Id 2>&1 | Out-Null }
+    }
+    $script:ProviderJob = $null
+    $script:ClioProviderWheel = $null
 }
 
 # Stop-ClioSideFetches: end the side fetches still running (with their curl.exe).
@@ -1595,6 +1716,7 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
     $granted = Grant-ClioRuntimeAccessEarly $Venv $Previous
     Start-ClioUnpackers $Venv $archive
+    Start-ClioProviderIndex $Scratch
     $failed = ''
     try {
         Save-ClioDownloads $items $total
@@ -1632,7 +1754,10 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
         # upgrades the store itself does so while the packages install (as install.sh).
         $script:DocsMigrate = $FreshHome -and (Select-String -LiteralPath $docInstall -SimpleMatch '_run_store_migrations' -Quiet)
         $providerFlag = ''
-        if ($ProviderSupport -and (Select-String -LiteralPath $docInstall -SimpleMatch 'provider-support' -Quiet)) { $providerFlag = " --provider-support $ProviderSupport" }
+        # Provider support installs in its own job (Start-ClioProviderSupport) where the
+        # runtime has that installer; an older runtime installs it in this step.
+        $ownJob = $ProviderSupport -and (Select-String -LiteralPath $docInstall -SimpleMatch 'def _prepare_provider_support(' -Quiet)
+        if ($ProviderSupport -and -not $ownJob -and (Select-String -LiteralPath $docInstall -SimpleMatch 'provider-support' -Quiet)) { $providerFlag = " --provider-support $ProviderSupport" }
         # Only when asked (-PrepareToolServers, for offline use) are the agents' clio-kit
         # tool servers built in this step too, once the clio-kit launcher installed below
         # is ready (Write-ClioKitReady tells it). By default each is downloaded when the
@@ -1648,6 +1773,10 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
         } else {
             Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering'
             $script:DocJob = Start-ClioBackground (Join-Path $Venv 'python\python.exe') "-m clio_agent.runtime.document_install --setup-protected-execution --skip-store-migrations$providerFlag" 'documents' -Live
+        }
+        if ($ownJob -and $script:DocJob) {
+            Start-ClioProviderWheel $downloads
+            Start-ClioProviderSupport (Join-Path $Venv 'python\python.exe') $Scratch
         }
     }
     Initialize-ClioUv (Join-Path $Venv 'bin')
@@ -1947,6 +2076,7 @@ if (-not $OptSource -and $RuntimePlan) {
     if ($failure) {
         # The previous environment is put back, and the same release installs from PyPI.
         Stop-ClioSideFetches
+        Stop-ClioProviderSupport
         if ($DocJob) {
             try { & taskkill.exe /T /F /PID $DocJob.Process.Id 2>&1 | Out-Null; $DocJob.Process.WaitForExit() } catch { }
             $DocJob = $null
@@ -2229,6 +2359,7 @@ if ($OfficePrepared -and (Select-String -LiteralPath (Join-Path $Src 'src\clio_a
 if ($DocJob) {
     if ($DocsMigrate) { Say 'Finishing the managed packages, Office rendering and the CLIO store' }
     $docsStatus = Complete-ClioBackground $DocJob
+    Complete-ClioProviderSupport
     Stop-ClioSideFetches
     if ($DocsMigrate -and $docsStatus -eq 0) { $MigrateStatus = Get-ClioDocsMigrateStatus $DocJob.LastLine }
     Complete-ClioMigrate
@@ -2254,6 +2385,7 @@ if ($DocJob) {
 }
 if ($RuntimeScratch) {
     Stop-ClioSideFetches
+    Stop-ClioProviderSupport
     Remove-ClioStaging $RuntimeScratch
     Remove-Item Env:CLIO_INSTALL_DOWNLOADS -ErrorAction SilentlyContinue
 }
