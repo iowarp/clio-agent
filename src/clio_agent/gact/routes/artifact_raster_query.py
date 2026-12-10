@@ -7,12 +7,21 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from clio_agent.gact.artifacts.raster_overlay import load_raster_overlay, resample_overlay
 from clio_agent.gact.artifacts.raster_query import RasterQueryError, load_raster, resample_raster
 from clio_agent.gact.artifacts.registry import get_registry
 from clio_agent.gact.routes.artifact_table_preview import _error
 from clio_agent.gact.routes.table_route_shared import table_source
+
+
+class RasterOverlayRequest(BaseModel):
+    """An integer variable of the same store to sample on the same cells."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    variable: str = Field(min_length=1, max_length=256)
 
 
 class RasterQueryRequest(BaseModel):
@@ -25,6 +34,8 @@ class RasterQueryRequest(BaseModel):
     band: int = Field(default=1, ge=1)
     #: Leading-dimension values to draw (nearest), e.g. {"time": "2024-09-26T12:00"}.
     select: dict[str, str | float | int] | None = None
+    #: A second, integer variable returned as categories for the same cells.
+    overlay: RasterOverlayRequest | None = None
 
 
 def register_artifact_raster_query_routes(app: FastAPI) -> None:
@@ -86,4 +97,23 @@ def _query(path: Path, name: str, body: RasterQueryRequest) -> dict[str, Any]:
     """Keep source decoding and sampling on the bounded worker pool."""
 
     grid = load_raster(path, name=name, variable=body.variable, band=body.band, select=body.select)
-    return resample_raster(grid, width=body.width, height=body.height, extent=body.extent)
+    result = resample_raster(grid, width=body.width, height=body.height, extent=body.extent)
+    if body.overlay is None:
+        return result
+    variable = body.overlay.variable
+    try:
+        plane = load_raster_overlay(
+            path, name=name, variable=variable, base=grid, select=body.select
+        )
+    except RasterQueryError as exc:
+        # The grid itself is good: return it, and say why the overlay is not on it.
+        result["overlayError"] = {"variable": variable, "code": exc.code, "message": str(exc)}
+        return result
+    left, top, right, bottom = result["extent"]
+    result["overlay"] = {
+        "variable": variable,
+        "values": resample_overlay(
+            grid, plane, width=body.width, height=body.height, extent=(left, top, right, bottom)
+        ),
+    }
+    return result
