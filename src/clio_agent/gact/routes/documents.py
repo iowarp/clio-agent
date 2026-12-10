@@ -79,7 +79,14 @@ async def _render_while_connected(
     return task.result()
 
 
-def _error(status_code: int, code: str, message: str, **details: Any) -> HTTPException:
+def _error(
+    status_code: int,
+    code: str,
+    message: str,
+    *,
+    recoverable: bool | None = None,
+    **details: Any,
+) -> HTTPException:
     return HTTPException(
         status_code=status_code,
         detail={
@@ -87,7 +94,7 @@ def _error(status_code: int, code: str, message: str, **details: Any) -> HTTPExc
                 "error": code,
                 "message": message,
                 "details": details,
-                "recoverable": status_code < 500,
+                "recoverable": status_code < 500 if recoverable is None else recoverable,
             }
         },
     )
@@ -233,7 +240,13 @@ def register_document_routes(app: FastAPI, deps: "GactDeps") -> None:
         try:
             result = await _render_while_connected(http, app, session_id, record, version)
         except RenditionPreparingError as exc:
-            err = _error(503, "managed_packages_preparing", str(exc), **exc.progress)
+            err = _error(
+                503,
+                "managed_packages_preparing",
+                str(exc),
+                recoverable=True,
+                **exc.progress,
+            )
             err.headers = {"Retry-After": "5"}
             raise err from exc
         except RenditionUnavailableError as exc:

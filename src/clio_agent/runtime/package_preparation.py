@@ -228,7 +228,12 @@ def preparing_result(cache_root: Path | None = None) -> dict[str, Any] | None:
         progress_bits.append(f"{completed} of {total} ready")
     if phase:
         progress_bits.append(phase)
-    progress_bits.append(f"started {elapsed:.0f} s ago; first time only")
+    started_bit = (
+        f"started {elapsed:.0f} s ago"
+        if "first time only" in phase.lower()
+        else f"started {elapsed:.0f} s ago; first time only"
+    )
+    progress_bits.append(started_bit)
     result: dict[str, Any] = {
         "status": "preparing",
         "reason": REASON_PREPARING,
