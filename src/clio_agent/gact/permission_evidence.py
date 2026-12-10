@@ -31,6 +31,9 @@ def permission_identity(app: Any, session_id: str) -> dict[str, str]:
     if task is not None:  # the question is the background script's, shown as its task's
         identity["task_handle"] = task.handle
         task.questions[0] += 1
+    owner_task_id = identity.get("task_handle") or identity.get("assignment_id") or ""
+    if owner_task_id:
+        identity["task_id"] = owner_task_id
     return identity
 
 
