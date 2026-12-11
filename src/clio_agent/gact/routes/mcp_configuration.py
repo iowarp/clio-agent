@@ -376,7 +376,7 @@ async def _probe_user_mcp_server_result(
                 break
         if exit_code is not None:
             detail += f" (exit code {exit_code})"
-        output = _stderr_tail(said)
+        output = _stderr_tail(said, transport=transport)
         if output:  # an exited server's own words, not just "Connection closed"
             detail += f"; its server wrote: {redact_mcp_text(output, private)}"
         if fetching and "timed out" in str(exc):
@@ -435,14 +435,25 @@ def _stderr_sink(transport: Any) -> tuple[Path, int, bool] | None:
     return None
 
 
-def _stderr_tail(said: tuple[Path, int, bool] | None) -> str:
+def _stderr_tail(said: tuple[Path, int, bool] | None, *, transport: Any = None) -> str:
     if said is None:
         return ""
+    pipe = getattr(transport, "_clio_stderr_pipe", None) if transport is not None else None
+    if pipe is not None and isinstance(getattr(pipe, "path", None), Path):
+        try:
+            text = pipe.path.read_text(encoding="utf-8", errors="replace").strip()
+            if text:
+                return text[-_STDERR_TAIL_CHARS:]
+        except OSError:
+            pass
+    sink = getattr(transport, "_clio_stderr_sink", None) if transport is not None else None
+    if sink is not None:
+        return sink.read_since(said[1], max_chars=_STDERR_TAIL_CHARS)
     from clio_agent.tools.mcp_stderr import _SINKS  # noqa: PLC0415
 
-    for sink in tuple(_SINKS.values()):
-        if sink.path == said[0]:
-            return sink.read_since(said[1], max_chars=_STDERR_TAIL_CHARS)
+    for candidate in tuple(_SINKS.values()):
+        if candidate.path == said[0]:
+            return candidate.read_since(said[1], max_chars=_STDERR_TAIL_CHARS)
     try:
         with said[0].open("rb") as handle:
             handle.seek(said[1])
