@@ -1819,8 +1819,14 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
         $side = @()
         $items = @($items | Where-Object { $_.Kind -eq 'runtime' })
     } else {
-        $side = @($items | Where-Object { $_.Kind -eq 'browser' })
-        $items = @($items | Where-Object { $_.Kind -ne 'browser' })
+        # Download gact-runtime alone first so DocJob (including streaming Office unpack
+        # via _GrowingDownload) and cold server boot (-Start) launch as soon as the runtime
+        # lands, overlapping completely with the remaining Office, browser, and web fetches.
+        $side = @(
+            @($items | Where-Object { $_.Kind -eq 'office' }) +
+            @($items | Where-Object { $_.Kind -eq 'browser' })
+        )
+        $items = @($items | Where-Object { $_.Kind -notin 'office', 'browser' })
     }
     $archive = @($items | Where-Object { $_.Kind -eq 'runtime' })[0]
     $total = [int64](($items | Measure-Object -Property Bytes -Sum).Sum)
@@ -1830,7 +1836,6 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
     $granted = Grant-ClioRuntimeAccessEarly $Venv $Previous
     Start-ClioUnpackers $Venv $archive $null (-not $planDefers)
-    if (-not $OptSource -and -not $script:WebJob) { Start-ClioWebBundle $Tag }
     if (-not ($planDefers -and -not $OptPrepareToolServers)) {
         Start-ClioProviderIndex $Scratch
     }
@@ -1841,8 +1846,9 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
         $failed = "$_"
     }
     Stop-ClioDownloads
+    if (-not $failed -and -not $OptSource -and -not $script:WebJob) { Start-ClioWebBundle $Tag }
     if (-not $failed -and $side.Count) {
-        Say "Fetching while it unpacks: $(($side | ForEach-Object { $_.Name }) -join ', ')"
+        Say "Fetching while setup runs: $(($side | ForEach-Object { $_.Name }) -join ', ')"
         foreach ($item in $side) { Start-ClioSideFetch $item }
     }
     $whole = -not $failed -and $archive.Ok -and $archive.Sha -eq $archive.Expected

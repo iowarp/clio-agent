@@ -278,7 +278,7 @@ def _run_install(
     )
 
 
-def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> None:
+def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> bool:
     """Install the pinned Chromium archive while Playwright fetches its small helpers.
 
     Playwright's own install downloads Chromium, extracts it on one thread and then fetches
@@ -288,6 +288,7 @@ def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> Non
     only traces: the ordinary install that follows fetches whatever is still missing.
     """
     helpers = ("ffmpeg", "winldd") if os.name == "nt" else ("ffmpeg",)
+    unpacked = False
     with concurrent.futures.ThreadPoolExecutor(1, "clio-chromium-helpers") as pool:
         fetching = pool.submit(_run_install, node, cli, root, helpers)
         archive: Path | None = None
@@ -310,6 +311,7 @@ def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> Non
         helped = fetching.result()
         if helped.returncode != 0:
             trace.event("BROWSER", "chromium helper fetch failed exit=%d", helped.returncode)
+    return bool(unpacked and helped.returncode == 0)
 
 
 def ensure_chromium() -> Path:
@@ -332,8 +334,12 @@ def ensure_chromium() -> Path:
         trace.event("BROWSER", "chromium install starting root=%s", root)
         with package_preparation.preparing(root):
             pin = _chromium_pin()
-            if pin is not None:
-                _install_pinned(pin, node, cli, root)
+            pinned_ok = _install_pinned(pin, node, cli, root) if pin is not None else False
+            if pinned_ok:
+                found = chromium_executable(root)
+                if found is not None:
+                    trace.event("BROWSER", "chromium installed path=%s", found)
+                    return found
             done = _run_install(node, cli, root)
             if done.returncode != 0:
                 tail = (done.stderr or done.stdout or "").strip()[-1500:]

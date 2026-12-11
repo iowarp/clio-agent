@@ -197,17 +197,17 @@ if [ -d "$SITE_PKGS" ]; then
     [ -f "$SITE_PKGS/googleapiclient/discovery_cache/documents/drive.v3.json" ] \
       || { echo "build-gact-runtime: googleapiclient has no drive.v3.json to keep" >&2; exit 1; }
   fi
-  # Codex's exec-server and code-mode-host helpers (126 MB raw, 31 MB of the macOS
-  # download): CLIO runs only `codex sandbox`, its macOS write fence, which was verified
-  # live to enforce without them. Linux keeps them until a Linux run proves the same.
+  # Codex's exec-server, code-mode-host and duplicate rg helpers (~150 MB raw): CLIO's
+  # OS write fence and Codex provider only invoke `codex`. Keep only `codex` on both
+  # macOS and Linux (Windows already strips the same companion binaries).
   CODEX_BIN="$SITE_PKGS/codex_cli_bin/bin"
-  if [ "$(uname -s)" = Darwin ] && [ -d "$CODEX_BIN" ]; then
+  if [ -d "$CODEX_BIN" ]; then
     [ -f "$CODEX_BIN/codex" ] \
       || { echo "build-gact-runtime: codex_cli_bin has no codex binary to keep" >&2; exit 1; }
-    rm -f "$CODEX_BIN/codex-exec-server" "$CODEX_BIN/codex-code-mode-host"
+    rm -f "$CODEX_BIN/codex-exec-server" "$CODEX_BIN/codex-code-mode-host" "$CODEX_BIN/rg"
     for record in "$SITE_PKGS"/openai_codex_cli_bin-*.dist-info/RECORD; do
       [ -f "$record" ] || continue
-      grep -v -E '^codex_cli_bin/bin/codex-(exec-server|code-mode-host),' "$record" >"$record.tmp"
+      grep -v -E '^codex_cli_bin/bin/(codex-(exec-server|code-mode-host)|rg),' "$record" >"$record.tmp"
       mv "$record.tmp" "$record"
     done
   fi
