@@ -434,3 +434,127 @@ def uninstall_browser_chromium(*, emit: LogSink) -> None:
     emit(f"Removing bundled Chromium at {folder}...", "stdout")
     _remove_path(folder)
     emit("Bundled Chromium removed.", "stdout")
+
+
+def repair_python_ecosystem(
+    *,
+    active_additions: list[tuple[str, str | None]],
+    emit: LogSink,
+) -> str | None:
+    """Rebuild CLIO's managed Python environment with all defaults plus active additions."""
+    from clio_agent.runtime.document_runtime import (  # noqa: PLC0415
+        _document_uv,
+        prepare_document_runtime,
+    )
+    from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
+
+    uv = _document_uv()
+    if not uv:
+        raise PackageOperationError("uv is not available in this CLIO installation")
+
+    emit("Rebuilding CLIO's managed Python environment...", "stdout")
+    ws = default_workspace()
+    ws.mkdir(parents=True, exist_ok=True)
+    with tool_workspace_context(ws):
+        prepare_document_runtime(
+            ws,
+            discovery_only=True,
+            force_python_resync=True,
+            progress=lambda m: emit(m, "stdout"),
+        )
+
+    env_dir = document_python_env()
+    python = document_python_executable(env_dir)
+    if not python.is_file():
+        raise PackageOperationError(f"Managed Python environment is still missing at {env_dir}")
+    ensure_python_additions_pth(env_dir)
+
+    if active_additions:
+        additions = python_additions_dir()
+        present = _scan_dist_infos(additions)
+        for pkg_name, pinned_version in active_additions:
+            if canonical_name("python", pkg_name) in present:
+                continue
+            spec = f"=={pinned_version}" if pinned_version else None
+            emit(f"Reinstalling Python addition {pkg_name}...", "stdout")
+            install_python_package(pkg_name, spec, restore_default=None, emit=emit)
+    return None
+
+
+def npm_needs_python_repair() -> bool:
+    """Return True when managed Python or its bundled Node.js executable is missing."""
+    from clio_agent.runtime.document_runtime import _managed_node  # noqa: PLC0415
+
+    env_dir = document_python_env()
+    python = document_python_executable(env_dir)
+    return not python.is_file() or _managed_node(env_dir) is None
+
+
+def repair_npm_ecosystem(
+    *,
+    active_additions: list[tuple[str, str | None]],
+    python_additions: list[tuple[str, str | None]] | None = None,
+    emit: LogSink,
+) -> bool:
+    """Rebuild CLIO's managed Node.js/npm stack, repairing Python first when needed.
+
+    Returns ``True`` when the managed Python environment (which hosts ``nodejs_wheel``)
+    was also rebuilt.
+    """
+    from clio_agent.runtime.document_runtime import (  # noqa: PLC0415
+        _managed_node,
+        prepare_document_runtime,
+    )
+    from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
+
+    rebuilt_python = npm_needs_python_repair()
+    ws = default_workspace()
+    ws.mkdir(parents=True, exist_ok=True)
+    if rebuilt_python:
+        emit(
+            "Managed Node.js depends on CLIO's Python environment; repairing Python first...",
+            "stdout",
+        )
+        repair_python_ecosystem(
+            active_additions=list(python_additions or ()),
+            emit=emit,
+        )
+        # Re-check the JS workspace after Python rebuild; prepare_document_runtime
+        # already prepared it, so this verifies its status without another Python resync.
+        with tool_workspace_context(ws):
+            inventory = prepare_document_runtime(
+                ws,
+                discovery_only=True,
+                progress=lambda m: emit(m, "stdout"),
+            )
+    else:
+        emit("Rebuilding CLIO's managed Node.js and npm environment...", "stdout")
+        with tool_workspace_context(ws):
+            inventory = prepare_document_runtime(
+                ws,
+                discovery_only=True,
+                progress=lambda m: emit(m, "stdout"),
+            )
+
+    env_dir = document_python_env()
+    if not env_dir.is_dir() or _managed_node(env_dir) is None:
+        raise PackageOperationError("CLIO's managed Node.js executable is not available")
+    js_info = inventory.get("javascript")
+    if isinstance(js_info, dict) and js_info.get("status") != "ready":
+        raise PackageOperationError(
+            str(js_info.get("error") or "Managed Node.js document packages could not be prepared")
+        )
+
+    if active_additions:
+        prefix = npm_additions_dir()
+        for pkg_name, pinned_version in active_additions:
+            if _read_npm_version(prefix, pkg_name) is not None:
+                continue
+            emit(f"Reinstalling npm addition {pkg_name}...", "stdout")
+            install_npm_package(pkg_name, pinned_version, restore_default=None, emit=emit)
+    return rebuilt_python
+
+
+def repair_browser_ecosystem(*, emit: LogSink) -> str | None:
+    """Repair CLIO's bundled Chromium installation."""
+    return install_browser_chromium(emit=emit)

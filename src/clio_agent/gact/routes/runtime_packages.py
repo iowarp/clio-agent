@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 
+from clio_agent.gact import shared_result
 from clio_agent.runtime.runtime_packages.models import (
     EcosystemId,
     InstallPackageRequest,
@@ -32,6 +33,7 @@ def register_runtime_packages_routes(app: FastAPI) -> None:
     service = RuntimePackagesService(
         app.state.infrastructure_store,
         app.state.infrastructure_runtime.events,
+        on_state_change=lambda: shared_result.invalidate(app, "health_report"),
     )
     app.state.runtime_packages_service = service
 
@@ -63,6 +65,16 @@ def register_runtime_packages_routes(app: FastAPI) -> None:
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=str(exc),
             ) from exc
+        return op.model_dump(mode="json")
+
+    @app.post(
+        "/v1/runtime/packages/{ecosystem}/repair",
+        status_code=status.HTTP_202_ACCEPTED,
+    )
+    async def repair_runtime_ecosystem(ecosystem: str) -> dict[str, object]:
+        """Rebuild a managed runtime ecosystem with all defaults plus active additions."""
+        eco = _parse_ecosystem(ecosystem)
+        op = await svc().start_repair(eco)
         return op.model_dump(mode="json")
 
     @app.post(

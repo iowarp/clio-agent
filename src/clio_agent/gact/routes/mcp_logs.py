@@ -226,7 +226,7 @@ def register_mcp_log_routes(app: FastAPI) -> None:
         runs = await asyncio.to_thread(list_stderr_runs, server_name)
         return {
             "server": server_name,
-            "current_run_id": current_run_id(),
+            "current_run_id": current_run_id(server_name),
             "runs": runs,
         }
 

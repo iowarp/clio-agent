@@ -52,6 +52,15 @@ BROWSER_CHROMIUM_IMPACT = (
     "Opening web pages, reading live websites, and taking browser screenshots will stop working."
 )
 
+PYTHON_DEFAULT_IMPACT_KEY = "runtime_packages.impact.python.default"
+NPM_DEFAULT_IMPACT_KEY = "runtime_packages.impact.npm.default"
+BROWSER_CHROMIUM_IMPACT_KEY = "runtime_packages.impact.browser.chromium"
+REQUIRED_BY_IMPACT_KEY = "runtime_packages.impact.required_by"
+
+
+def _impact_key_slug(canonical: str) -> str:
+    return canonical.lstrip("@").replace("/", "_").replace("-", "_").replace(".", "_")
+
 
 @dataclass(frozen=True)
 class DefaultPackageSpec:
@@ -62,6 +71,7 @@ class DefaultPackageSpec:
     version: str
     direct: bool
     impact: str
+    impact_key: str
 
 
 def document_stack_root() -> Path:
@@ -180,31 +190,37 @@ def _cached_defaults_catalog(stack: Path) -> dict[tuple[EcosystemId, str], Defau
         name = str(pkg["name"])
         version = str(pkg.get("version") or "")
         key = canonical_name("python", name)
-        impact = _PYTHON_DEFAULT_IMPACTS.get(
-            key,
-            "Part of CLIO's default Python runtime; removing it may break built-in document tools.",
-        )
+        if key in _PYTHON_DEFAULT_IMPACTS:
+            impact = _PYTHON_DEFAULT_IMPACTS[key]
+            impact_key = f"runtime_packages.impact.python.{_impact_key_slug(key)}"
+        else:
+            impact = "Part of CLIO's default Python runtime; removing it may break built-in document tools."
+            impact_key = PYTHON_DEFAULT_IMPACT_KEY
         catalog[("python", key)] = DefaultPackageSpec(
             ecosystem="python",
             name=name,
             version=version,
             direct=key in direct_py,
             impact=impact,
+            impact_key=impact_key,
         )
 
     pkg_json = json.loads((stack / "package.json").read_text(encoding="utf-8"))
     for name, version in (pkg_json.get("dependencies") or {}).items():
         key = canonical_name("npm", str(name))
-        impact = _NPM_DEFAULT_IMPACTS.get(
-            key,
-            "Part of CLIO's default Node.js document stack; removing it may break document generation.",
-        )
+        if key in _NPM_DEFAULT_IMPACTS:
+            impact = _NPM_DEFAULT_IMPACTS[key]
+            impact_key = f"runtime_packages.impact.npm.{_impact_key_slug(key)}"
+        else:
+            impact = "Part of CLIO's default Node.js document stack; removing it may break document generation."
+            impact_key = NPM_DEFAULT_IMPACT_KEY
         catalog[("npm", key)] = DefaultPackageSpec(
             ecosystem="npm",
             name=str(name),
             version=str(version),
             direct=True,
             impact=impact,
+            impact_key=impact_key,
         )
 
     revision = ""
@@ -220,6 +236,7 @@ def _cached_defaults_catalog(stack: Path) -> dict[tuple[EcosystemId, str], Defau
         version=revision,
         direct=True,
         impact=BROWSER_CHROMIUM_IMPACT,
+        impact_key=BROWSER_CHROMIUM_IMPACT_KEY,
     )
     return catalog
 
