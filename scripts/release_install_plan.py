@@ -71,13 +71,7 @@ def capability() -> str:
 
 def capabilities() -> list[str]:
     """Plan capability words declared by this release."""
-    caps = [capability()]
-    deferred = str(
-        _constants(MANAGED_PACKAGES_BG, "INSTALLER_PLAN_CAPABILITY")["INSTALLER_PLAN_CAPABILITY"]
-    )
-    if deferred and deferred not in caps:
-        caps.append(deferred)
-    return caps
+    return [capability()]
 
 
 def _named_asset(manifest: dict[str, object], what: str) -> tuple[str, str, str]:
@@ -119,7 +113,7 @@ def entries(
     else:
         plan = []
     if office_pack is not None:
-        if key[0] == "Darwin" or (key[0] == "Windows" and pack is not None):
+        if key[0] == "Darwin":
             raise SystemExit(f"no prepared Office tree in {target}'s install plan")
         plan.append(("office", *_named_asset(office_pack, "Office tree")))
     elif pack is None or key[0] != "Windows":
