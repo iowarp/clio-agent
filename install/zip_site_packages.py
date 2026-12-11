@@ -16,12 +16,15 @@ from __future__ import annotations
 import argparse
 import csv
 import importlib.util
+import os
 import shutil
 import sys
 import zipfile
 from pathlib import Path, PurePosixPath
 
 ARCHIVE = "clio-pure.zip"  # clio_agent.runtime.package_overlay.ZIPPED_SITE_PACKAGES
+MIXED_ARCHIVE = "clio-mixed.zip"
+MIXED_FINDER = "_clio_mixed_zip.py"
 SOURCE = {".py", ".pyi"}
 # Documentation that ships inside packages but is never read at runtime.
 INERT = {".md", ".rst", ".txt", ".keep"}
@@ -43,6 +46,75 @@ KEEP = {
     "uv",
     "wheel",
 }
+# Packages never touched even by the mixed-package pure-module zipper.
+KEEP_MIXED = {
+    "babel",
+    "certifi",
+    "clio_agent",
+    "clio_schemas",
+    "pip",
+    "pkg_resources",
+    "pytz",
+    "setuptools",
+    "tzdata",
+    "uv",
+    "wheel",
+    "_distutils_hack",
+}
+
+_MIXED_FINDER_SOURCE = '''"""MetaPathFinder for pure-Python modules packed out of mixed native packages."""
+
+from __future__ import annotations
+
+import os
+import sys
+import zipimport
+
+
+class _ClioMixedZipFinder:
+    def __init__(self, archive: str) -> None:
+        self._archive = archive
+        root_imp = zipimport.zipimporter(archive)
+        raw_files = (
+            root_imp._get_files()
+            if hasattr(root_imp, "_get_files")
+            else getattr(root_imp, "_files", {})
+        )
+        names = {k.replace("\\\\", "/") for k in raw_files}
+        self._modules: frozenset[str] = frozenset(
+            n[:-4] for n in names if n.endswith(".pyc") and not n.endswith("/__init__.pyc")
+        )
+        self._packages: frozenset[str] = frozenset(
+            n[:-13] for n in names if n.endswith("/__init__.pyc")
+        )
+        self._importers: dict[str, zipimport.zipimporter] = {"": root_imp}
+
+    def _importer(self, prefix: str) -> zipimport.zipimporter:
+        imp = self._importers.get(prefix)
+        if imp is None:
+            imp = zipimport.zipimporter(f"{self._archive}/{prefix}")
+            self._importers[prefix] = imp
+        return imp
+
+    def find_spec(self, fullname: str, path=None, target=None):
+        rel = fullname.replace(".", "/")
+        if rel not in self._modules and rel not in self._packages:
+            return None
+        parent, _, _ = rel.rpartition("/")
+        return self._importer(parent).find_spec(fullname, target)
+
+
+def _install() -> None:
+    archive = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clio-mixed.zip")
+    if not os.path.isfile(archive):
+        return
+    if any(type(f).__name__ == "_ClioMixedZipFinder" for f in sys.meta_path):
+        return
+    sys.meta_path.append(_ClioMixedZipFinder(archive))
+
+
+_install()
+'''
 
 
 def _records(site: Path):
@@ -106,6 +178,133 @@ def _bytecode(source: Path, name: str) -> bytes:
     return bytes(_code_to_hash_pyc(code, importlib.util.source_hash(data), checked=False))
 
 
+def _pack_mixed_packages(site: Path, *, dry_run: bool) -> int:
+    """Pack pure ``.py``/``.pyc`` modules from mixed native packages into ``clio-mixed.zip``.
+
+    Native extensions (``.pyd``/``.dll``/``.so``), data files, ``__file__``-referencing
+    modules, and ``__init__.py`` files for directories that still remain on disk stay
+    extracted. Pure leaf modules and 100%-pure subpackages move into ``clio-mixed.zip``
+    and load via ``_clio_mixed_zip.py`` at the end of ``sys.meta_path``.
+    """
+    mixed_archive = site / MIXED_ARCHIVE
+    if mixed_archive.exists():
+        return 0
+
+    candidates: list[Path] = []
+    removable_dirs: list[Path] = []
+    for top in sorted(site.iterdir()):
+        if (
+            not top.is_dir()
+            or top.name in KEEP_MIXED
+            or top.name.endswith((".dist-info", ".egg-info", ".libs"))
+            or top.name == "__pycache__"
+            or not (top / "__init__.py").is_file()
+        ):
+            continue
+        # Bottom-up walk so we know whether every child directory became empty/pure.
+        pure_dirs: set[Path] = set()
+        for dirpath, dirnames, filenames in os.walk(top, topdown=False):
+            current = Path(dirpath)
+            file_paths = [current / f for f in filenames]
+            has_non_py = False
+            py_files: list[Path] = []
+            init_file: Path | None = None
+            has_file_ref = False
+            for fp in file_paths:
+                if current.name == "__pycache__":
+                    continue
+                if fp.suffix == ".py":
+                    raw = fp.read_bytes()
+                    if b"__file__" in raw:
+                        has_file_ref = True
+                        continue
+                    if fp.name == "__init__.py":
+                        init_file = fp
+                    else:
+                        py_files.append(fp)
+                else:
+                    has_non_py = True
+            if current.name == "__pycache__":
+                continue
+            real_subdirs = [current / d for d in dirnames if d != "__pycache__"]
+            all_subdirs_pure = all(sd in pure_dirs for sd in real_subdirs)
+            # Only pack __init__.py if this is a proper subpackage (never the top-level
+            # package root) AND nothing remains on disk under it.
+            dir_is_pure = (
+                current != top
+                and init_file is not None
+                and not has_non_py
+                and not has_file_ref
+                and all_subdirs_pure
+            )
+            if not has_file_ref:
+                candidates.extend(py_files)
+            if dir_is_pure and init_file is not None:
+                candidates.append(init_file)
+                pure_dirs.add(current)
+                removable_dirs.append(current)
+
+    if not candidates:
+        return 0
+    print(
+        f"[zip-site] mixed-package pure modules: {len(candidates)} .py files "
+        f"({len(removable_dirs)} pure subpackages)",
+        flush=True,
+    )
+    if dry_run:
+        return len(candidates)
+
+    packed: list[Path] = []
+    temporary = mixed_archive.with_suffix(".partial")
+    with zipfile.ZipFile(temporary, "w", zipfile.ZIP_STORED) as bundle:
+        for source in sorted(candidates):
+            rel = source.relative_to(site).as_posix()
+            try:
+                pyc = _bytecode(source, rel)
+            except (SyntaxError, ValueError, OSError):
+                continue
+            bundle.write(source, rel)
+            bundle.writestr(source.relative_to(site).with_suffix(".pyc").as_posix(), pyc)
+            packed.append(source)
+
+    if not packed:
+        temporary.unlink(missing_ok=True)
+        return 0
+
+    temporary.rename(mixed_archive)
+    removed_pyc = 0
+    for source in packed:
+        source.unlink(missing_ok=True)
+        cache_dir = source.parent / "__pycache__"
+        if cache_dir.is_dir():
+            for pyc_file in cache_dir.glob(f"{source.stem}.*.pyc"):
+                pyc_file.unlink(missing_ok=True)
+                removed_pyc += 1
+            try:
+                if not any(cache_dir.iterdir()):
+                    cache_dir.rmdir()
+            except OSError:
+                pass
+    for pure_dir in removable_dirs:
+        try:
+            cache_dir = pure_dir / "__pycache__"
+            if cache_dir.is_dir() and not any(cache_dir.iterdir()):
+                cache_dir.rmdir()
+            if pure_dir.is_dir() and not any(pure_dir.iterdir()):
+                pure_dir.rmdir()
+        except OSError:
+            pass
+
+    finder_path = site / MIXED_FINDER
+    finder_path.write_text(_MIXED_FINDER_SOURCE, encoding="utf-8")
+    print(
+        f"[zip-site] wrote {mixed_archive} ({mixed_archive.stat().st_size // 2**20} MB; "
+        f"removed {len(packed)} .py + {removed_pyc} .pyc)",
+        flush=True,
+    )
+    return len(packed) + removed_pyc
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site-packages", type=Path, required=True)
@@ -128,6 +327,7 @@ def main() -> None:
     names = ", ".join(info.name.split("-")[0] for info, _ in chosen)
     print(f"[zip-site] {len(chosen)} distributions, {moved} files: {names}", flush=True)
     if args.dry_run:
+        _pack_mixed_packages(site, dry_run=True)
         return
     temporary = archive.with_suffix(".partial")
     # Stored uncompressed so the outer zstd --long runtime archive compresses
@@ -157,8 +357,13 @@ def main() -> None:
             else:
                 target.unlink(missing_ok=True)
         shutil.rmtree(info)
-    # site.py appends each .pth line to sys.path after site-packages itself.
-    (site / "clio-pure.pth").write_text(ARCHIVE + "\n", encoding="utf-8")
+    mixed_count = _pack_mixed_packages(site, dry_run=False)
+    # site.py appends each .pth line to sys.path after site-packages itself and
+    # executes ``import ...`` lines at startup.
+    pth_lines = [ARCHIVE]
+    if mixed_count > 0:
+        pth_lines.append("import _clio_mixed_zip")
+    (site / "clio-pure.pth").write_text("\n".join(pth_lines) + "\n", encoding="utf-8")
     print(f"[zip-site] wrote {archive} ({archive.stat().st_size // 2**20} MB)", flush=True)
 
 

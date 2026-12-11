@@ -78,10 +78,14 @@ async def run_lifespan(
 
 async def start(app: Any) -> None:
     """Attach one confirmed Core writer before exposing durable task acceptance."""
+    from clio_agent.gact import lazy_routes  # noqa: PLC0415
     from clio_agent.gact.server_boot import process_arc_off_loop
 
     session_store: SessionStore = app.state.sessions
-    arc = await process_arc_off_loop(app)
+    arc, _ = await asyncio.gather(
+        process_arc_off_loop(app),
+        asyncio.to_thread(lazy_routes.ensure_mounted, app),
+    )
     if arc is None:
         raise RuntimeError("Durable tasks require clio-core; History mode cannot accept them")
     history = getattr(app.state, "task_history", None)

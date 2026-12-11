@@ -498,6 +498,11 @@ def probe_managed_packages() -> Any:
     record = runtime_state.record
     details = dict(record or {})
     details["python_env_present"] = runtime_state.python_present
+    from clio_agent.runtime.bundled_archives import bundled_archives_status  # noqa: PLC0415
+
+    archives = bundled_archives_status()
+    if archives.get("total_count", 0) > 0:
+        details["bundled_archives"] = archives
     endpoint: str | None = None
 
     if runtime_state.state == "preparing":

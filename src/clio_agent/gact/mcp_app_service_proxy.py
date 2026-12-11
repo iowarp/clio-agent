@@ -228,7 +228,11 @@ def register_mcp_app_service_routes(
             session, app, capability, or a closed app.
     """
 
-    app.add_middleware(ServicePreflightMiddleware)
+    if app.middleware_stack is None and not getattr(
+        app.state, "_service_preflight_installed", False
+    ):
+        app.add_middleware(ServicePreflightMiddleware)
+        app.state._service_preflight_installed = True
 
     async def admit(request: Request | WebSocket, record: MCPAppRecord) -> ServiceRefusal | None:
         server = request.scope.get("server")

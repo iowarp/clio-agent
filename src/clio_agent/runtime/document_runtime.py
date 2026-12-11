@@ -268,6 +268,13 @@ def _adopt_prelaid(name: str, target: Path) -> bool:
     if runtime is None or os.path.lexists(target):
         return False
     tree = runtime / "documents" / name
+    if not tree.is_dir():
+        from clio_agent.runtime.bundled_archives import ensure_bundled_archive  # noqa: PLC0415
+
+        try:
+            ensure_bundled_archive("documents", runtime=runtime)
+        except Exception:  # noqa: BLE001
+            pass
     try:
         stamp = json.loads((tree / PRELAID_STAMP).read_text(encoding="utf-8"))
         if not isinstance(stamp, dict) or stamp.get("fingerprint") != _fingerprint():
