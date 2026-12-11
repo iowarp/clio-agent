@@ -303,42 +303,19 @@ def install_npm_package(
         "npm_config_cache": str(cache),
     }
 
-    if restore_default is not None:
-        js_work = document_js_workspace()
-        js_work.mkdir(parents=True, exist_ok=True)
-        pkg_file = js_work / "package.json"
-        original_pkg = pkg_file.read_bytes() if pkg_file.is_file() else None
-        spec = f"{restore_default.name}@{restore_default.version}"
-        try:
-            _stream_command(
-                [
-                    str(node),
-                    str(npm_cli),
-                    "install",
-                    "--prefix",
-                    str(js_work),
-                    "--no-save",
-                    "--package-lock=false",
-                    "--ignore-scripts",
-                    "--no-audit",
-                    "--no-fund",
-                    spec,
-                ],
-                cwd=js_work,
-                env=env,
-                emit=emit,
-            )
-        finally:
-            if (
-                original_pkg is not None
-                and pkg_file.is_file()
-                and pkg_file.read_bytes() != original_pkg
-            ):
-                pkg_file.write_bytes(original_pkg)
-        return _read_npm_version(js_work, restore_default.name) or restore_default.version
-
     prefix = _ensure_npm_prefix()
-    spec = f"{name}@{version}" if version else name
+    if restore_default is not None:
+        # document_js_workspace uses a .pnpm-structured node_modules tree; install the
+        # pinned default into CLIO's clean npm prefix (on NODE_PATH) instead of mutating it.
+        spec = (
+            f"{restore_default.name}@{restore_default.version}"
+            if restore_default.version
+            else restore_default.name
+        )
+        target_name = restore_default.name
+    else:
+        spec = f"{name}@{version}" if version else name
+        target_name = name
     _stream_command(
         [
             str(node),
@@ -355,7 +332,9 @@ def install_npm_package(
         env=env,
         emit=emit,
     )
-    return _read_npm_version(prefix, name)
+    return _read_npm_version(prefix, target_name) or (
+        restore_default.version if restore_default is not None else None
+    )
 
 
 def uninstall_npm_package(name: str, *, emit: LogSink) -> None:
