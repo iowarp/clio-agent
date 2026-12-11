@@ -28,6 +28,7 @@ import os
 import sys
 import time
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 from clio_agent.arc.init_degradation import ArcStoreUnavailableError
@@ -135,6 +136,39 @@ def _close_store(app: Any) -> None:
     ClioCoreStore.drop_native_handles()  # released: nothing native outlives the command
 
 
+def _has_entries(directory: Path) -> bool:
+    try:
+        return directory.is_dir() and any(directory.iterdir())
+    except OSError:
+        return False
+
+
+def _is_fresh_empty_home() -> bool:
+    """True when the home has no clio-core store and no legacy session data to migrate.
+
+    On a brand-new home, opening and closing clio-core during install only records empty
+    markers that first boot already records in ~0.15s with ``store_migrations`` status
+    ``ready`` (see :mod:`clio_agent.gact.store_migrations`).
+    """
+    from clio_agent import paths  # noqa: PLC0415
+
+    arc_dir = paths.arc_data_dir()
+    if _has_entries(arc_dir / "cte") or (arc_dir / "arc.db").is_file():
+        return False
+    if arc_dir.is_dir():
+        try:
+            if any(arc_dir.glob("clio_bdev*")):
+                return False
+        except OSError:
+            return False
+    for root in (paths.user_config_dir(), paths.user_data_dir()):
+        if (root / "sessions.json").is_file():
+            return False
+        if _has_entries(root / "messages"):
+            return False
+    return True
+
+
 def run_migrations(emit: Callable[[str], None] = print) -> tuple[int, dict[str, Any]]:
     """Run every owed migration in order; return the exit status and the typed result."""
     from clio_agent.arc import history_mode  # noqa: PLC0415
@@ -144,6 +178,14 @@ def run_migrations(emit: Callable[[str], None] = print) -> tuple[int, dict[str, 
     if mode.is_history:
         emit(f"migrate status=skipped reason=history_mode detail={mode.reason}")
         return EXIT_OK, {"status": "skipped", "reason": "history_mode", "migrations": []}
+    if _is_fresh_empty_home():
+        emit("migrate status=skipped reason=fresh_empty_home")
+        return EXIT_OK, {
+            "status": "skipped",
+            "reason": "fresh_empty_home",
+            "seconds": round(time.monotonic() - started, 3),
+            "migrations": [],
+        }
     others = _other_store_clients()
     if others:
         emit(

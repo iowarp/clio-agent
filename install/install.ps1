@@ -1814,7 +1814,9 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
     $granted = Grant-ClioRuntimeAccessEarly $Venv $Previous
     Start-ClioUnpackers $Venv $archive $null (-not $planDefers)
-    Start-ClioProviderIndex $Scratch
+    if (-not ($planDefers -and -not $OptPrepareToolServers)) {
+        Start-ClioProviderIndex $Scratch
+    }
     $failed = ''
     try {
         Save-ClioDownloads $items $total
@@ -1853,8 +1855,11 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
         $script:DocsMigrate = $FreshHome -and (Select-String -LiteralPath $docInstall -SimpleMatch '_run_store_migrations' -Quiet)
         $providerFlag = ''
         # Provider support installs in its own job (Start-ClioProviderSupport) where the
-        # runtime has that installer; an older runtime installs it in this step.
-        $ownJob = $ProviderSupport -and (Select-String -LiteralPath $docInstall -SimpleMatch 'def _prepare_provider_support(' -Quiet)
+        # runtime has that installer, unless deferred optional packages are enabled — in
+        # that case the detached background worker installs provider support alongside
+        # Office and Chromium, and first use joins via tool_install_lock.
+        $deferOptional = $planDefers -and -not $OptPrepareToolServers
+        $ownJob = (-not $deferOptional) -and $ProviderSupport -and (Select-String -LiteralPath $docInstall -SimpleMatch 'def _prepare_provider_support(' -Quiet)
         if ($ProviderSupport -and -not $ownJob -and (Select-String -LiteralPath $docInstall -SimpleMatch 'provider-support' -Quiet)) { $providerFlag = " --provider-support $ProviderSupport" }
         # Only when asked (-PrepareToolServers, for offline use) are the agents' clio-kit
         # tool servers built in this step too, once the clio-kit launcher installed below
@@ -1895,7 +1900,7 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     $kitUv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($kitUv -and -not $script:KitJob -and -not $script:KitKept) {
         $script:py = (& $runtimePython -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
-        if ($LASTEXITCODE -eq 0 -and $script:py) { $script:KitJob = Start-ClioKitInstall $kitUv.Source }
+        if ($LASTEXITCODE -eq 0 -and $script:py) { $script:KitJob = Start-ClioKitInstall $kitUv.Source $runtimePython }
     }
     & uv venv --quiet --allow-existing --system-site-packages --python $runtimePython $Venv
     if ($LASTEXITCODE -ne 0) { return "uv could not create the environment over the CLIO runtime (exit $LASTEXITCODE)" }
@@ -2040,7 +2045,7 @@ function Find-ClioUserManagedPython([string]$Uv) {
     } catch { } finally { $ErrorActionPreference = $SavedPreference }
     return $null
 }
-function Start-ClioKitInstall([string]$Uv) {
+function Start-ClioKitInstall([string]$Uv, [string]$RuntimePython = $null) {
     $dirs = Get-ClioKitDirs $Uv
     $busy = Get-ClioKitBusy $dirs
     if ($busy) {
@@ -2052,13 +2057,22 @@ function Start-ClioKitInstall([string]$Uv) {
         $owned = $true
         $script:KitNewlyOwned = $dirs
     }
+    $useRuntimePython = $RuntimePython -and (Test-Path -LiteralPath $RuntimePython)
     $savedPython = $env:UV_PYTHON_INSTALL_DIR
-    if ($owned -and -not $savedPython) {
+    if ($useRuntimePython) {
+        # Reuse the unpacked runtime's own CPython so uv doesn't download a second copy.
+        $script:KitUserPython = $RuntimePython
+    } elseif ($owned -and -not $savedPython) {
         $script:KitUserPython = Find-ClioUserManagedPython $Uv
         if (-not $script:KitUserPython) { $env:UV_PYTHON_INSTALL_DIR = $KitPythonDir }
     }
     Use-ClioKitToolDirs
-    try { return Start-ClioBackground $Uv "tool install --python $py `"$ClioKitSpec`"" 'kit' }
+    $kitArgs = if ($useRuntimePython) {
+        "tool install --no-python-downloads --python `"$RuntimePython`" `"$ClioKitSpec`""
+    } else {
+        "tool install --python $py `"$ClioKitSpec`""
+    }
+    try { return Start-ClioBackground $Uv $kitArgs 'kit' }
     finally {
         Use-ClioKitToolDirs -Restore
         $env:UV_PYTHON_INSTALL_DIR = $savedPython
