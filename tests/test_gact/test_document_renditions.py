@@ -361,3 +361,21 @@ def test_unavailable_preview_details_carry_the_retry_step_and_its_key() -> None:
     assert error.status_code == 501
     assert details["next_action"] == REPAIR_ACTION
     assert details["next_action_key"] == "health.next.documents_select_retry"
+
+
+def test_bad_soffice_override_without_managed_office_is_unavailable_not_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from clio_agent.runtime import document_office, package_preparation
+
+    source = tmp_path / "brief.docx"
+    source.write_bytes(b"docx")
+    monkeypatch.setattr(package_preparation, "preparing_result", lambda: None)
+    monkeypatch.setattr(document_office, "office_runtime_root", lambda: tmp_path / "no-office")
+    monkeypatch.setenv("CLIO_DOCUMENT_SOFFICE", str(tmp_path / "missing-soffice.exe"))
+
+    with pytest.raises(renditions.RenditionUnavailableError) as raised:
+        renditions._convert_to_pdf(source, tmp_path)
+
+    assert raised.value.next_action_key == package_preparation.REPAIR_ACTION_KEY
+    assert "CLIO_DOCUMENT_SOFFICE is not an executable file" in raised.value.technical

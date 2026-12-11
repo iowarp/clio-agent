@@ -205,11 +205,24 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
         repair_technical,
     )
 
+    def office_unavailable(exc: DocumentError) -> RenditionUnavailableError:
+        return RenditionUnavailableError(
+            "This document can't be previewed right now: the Office renderer could not be set up.",
+            next_action=REPAIR_ACTION,
+            next_action_key=REPAIR_ACTION_KEY,
+            technical=repair_technical(str(exc)),
+        )
+
     preparing_step = {"next_action": PREPARING_ACTION, "next_action_key": PREPARING_ACTION_KEY}
     if (busy := preparing_result()) is not None:
         raise RenditionPreparingError(busy["message"], progress={**busy, **preparing_step})
     managed_root = office_runtime_root()
-    if office_executable(managed_root) is None and find_native("soffice") is None:
+    try:
+        # A bad CLIO_DOCUMENT_SOFFICE override raises here, before setup runs.
+        office_missing = office_executable(managed_root) is None and find_native("soffice") is None
+    except DocumentError as exc:
+        raise office_unavailable(exc) from exc
+    if office_missing:
         # Office is not yet installed; start non-blocking background preparation instead of
         # making the document request sit silently through a 60 s download and seed.
         try:
@@ -231,12 +244,7 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
     try:
         soffice = prepare_office_runtime()
     except DocumentError as exc:
-        raise RenditionUnavailableError(
-            "This document can't be previewed right now: the Office renderer could not be set up.",
-            next_action=REPAIR_ACTION,
-            next_action_key=REPAIR_ACTION_KEY,
-            technical=repair_technical(str(exc)),
-        ) from exc
+        raise office_unavailable(exc) from exc
     try:
         return office_convert(
             source,
