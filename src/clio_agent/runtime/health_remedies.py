@@ -17,7 +17,12 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping
 
-from clio_agent.runtime.package_preparation import HEALTH_REPAIR_ACTION, PREPARING_ACTION
+from clio_agent.runtime.package_preparation import (
+    HEALTH_REPAIR_ACTION,
+    HEALTH_REPAIR_ACTION_KEY,
+    PREPARING_ACTION,
+    PREPARING_ACTION_KEY,
+)
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
 
 #: The next action of a row that needs nothing from the person.
@@ -284,8 +289,8 @@ RIPGREP_INSTALL = _remedy(
     "files. Or run {command}.",
     command=_const("python -m clio_agent.runtime.ripgrep"),
 )
-DOCUMENTS_WAIT = _remedy("documents_wait", PREPARING_ACTION)
-DOCUMENTS_RETRY = _remedy("documents_retry", HEALTH_REPAIR_ACTION)
+DOCUMENTS_WAIT = Remedy(PREPARING_ACTION_KEY, PREPARING_ACTION)
+DOCUMENTS_RETRY = Remedy(HEALTH_REPAIR_ACTION_KEY, HEALTH_REPAIR_ACTION)
 STOP_NORMALLY = _remedy(
     "stop_normally",
     "Quit CLIO normally rather than ending it by force, so its background processes stop with it.",

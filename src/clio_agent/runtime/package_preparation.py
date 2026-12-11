@@ -260,14 +260,19 @@ REPAIR_ACTION = (
     "Select Retry to try again. If it keeps failing, restart CLIO. "
     "Other CLIO features keep working without it."
 )
+#: Each person-facing next step has a stable message key (the health ``health.next.*``
+#: scheme) beside its English, so a client translates by key, never by matching text.
+REPAIR_ACTION_KEY = "health.next.documents_select_retry"
 #: The next step on the ``managed_packages`` health row, which has no Retry button:
 #: the retry happens in the document viewer.
 HEALTH_REPAIR_ACTION = (
     "Open the document again and select Retry. If it keeps failing, restart CLIO. "
     "Other CLIO features keep working without it."
 )
+HEALTH_REPAIR_ACTION_KEY = "health.next.documents_retry"
 #: The one next step while the first-launch install is still running.
 PREPARING_ACTION = "Wait for the installation to finish, then try again; other work is unaffected."
+PREPARING_ACTION_KEY = "health.next.documents_wait"
 #: The terminal repair: technical details only, never the primary instruction.
 REPAIR_COMMAND = "python -m clio_agent.runtime.document_install"
 REPAIR_TECHNICAL = f"To repair from a terminal, re-run the installer or run '{REPAIR_COMMAND}'."

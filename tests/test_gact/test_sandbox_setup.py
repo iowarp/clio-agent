@@ -658,6 +658,7 @@ def test_acknowledgement_verdict_for_each_row_state(monkeypatch: pytest.MonkeyPa
         "mechanism": None,
         "acknowledgement_required": False,
         "warning": None,
+        "warning_key": None,
     }
 
     active = probe_sandbox(state=_resolved(True, sandbox.REASON_FENCE_ACTIVE, "codex"))
@@ -667,6 +668,7 @@ def test_acknowledgement_verdict_for_each_row_state(monkeypatch: pytest.MonkeyPa
         "mechanism": "codex",
         "acknowledgement_required": False,
         "warning": None,
+        "warning_key": None,
     }
 
     off = probe_sandbox(
@@ -678,6 +680,7 @@ def test_acknowledgement_verdict_for_each_row_state(monkeypatch: pytest.MonkeyPa
         "mechanism": sandbox.MECHANISM_NONE,
         "acknowledgement_required": True,
         "warning": sandbox_doctor.SANDBOX_OFF_WARNING,
+        "warning_key": "health.sandbox.warning.off",
     }
 
     monkeypatch.setattr(sandbox, "fence_pending_restart", lambda: True)
@@ -686,6 +689,7 @@ def test_acknowledgement_verdict_for_each_row_state(monkeypatch: pytest.MonkeyPa
     assert verdict["active"] is False
     assert verdict["acknowledgement_required"] is True
     assert verdict["warning"] == sandbox_doctor.SANDBOX_PENDING_RESTART_WARNING
+    assert verdict["warning_key"] == "health.sandbox.warning.pending_restart"
 
 
 def test_sandbox_wire_and_health_row_carry_the_acknowledgement_fields(
@@ -704,13 +708,15 @@ def test_sandbox_wire_and_health_row_carry_the_acknowledgement_fields(
     assert wire["mechanism"] == sandbox.MECHANISM_NONE
     assert wire["acknowledgement_required"] is True
     assert wire["warning"] == sandbox_doctor.SANDBOX_OFF_WARNING
+    assert wire["warning_key"] == sandbox_doctor.SANDBOX_OFF_WARNING_KEY
     assert wire["reason"] == sandbox_codex.REASON_CODEX_NOT_INSTALLED
-    assert wire["next_action"] == row.next_action
+    assert wire["next_action"] == integration_to_wire(row).next_action
 
     health = integration_to_wire(row)
     assert health.active is False
     assert health.acknowledgement_required is True
     assert health.warning == sandbox_doctor.SANDBOX_OFF_WARNING
+    assert health.warning_key == sandbox_doctor.SANDBOX_OFF_WARNING_KEY
 
 
 def test_non_sandbox_health_rows_leave_the_acknowledgement_fields_unset() -> None:

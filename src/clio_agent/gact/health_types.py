@@ -59,6 +59,8 @@ class Integration(BaseModel):
     active: Optional[bool] = None
     acknowledgement_required: Optional[bool] = None
     warning: Optional[str] = None
+    # Stable message key of ``warning`` (sandbox row only; no params).
+    warning_key: Optional[str] = None
     # managed_packages row only, while background preparation is running (None elsewhere).
     progress: Optional[IntegrationProgress] = None
 

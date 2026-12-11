@@ -344,3 +344,20 @@ def test_artifact_tool_publishes_optional_pdf_and_preserves_source_on_failure(
                 client.get(f"/v1/artifacts/{preview['artifact_id']}/document").json()["profile"]
                 == "pdf"
             )
+
+
+def test_unavailable_preview_details_carry_the_retry_step_and_its_key() -> None:
+    from clio_agent.gact.routes.documents import unavailable_error
+    from clio_agent.runtime.package_preparation import REPAIR_ACTION, REPAIR_ACTION_KEY
+
+    error = unavailable_error(
+        renditions.RenditionUnavailableError(
+            "Office preview is unavailable.",
+            next_action=REPAIR_ACTION,
+            next_action_key=REPAIR_ACTION_KEY,
+        )
+    )
+    details = cast(dict[str, dict[str, dict[str, str]]], error.detail)["error"]["details"]
+    assert error.status_code == 501
+    assert details["next_action"] == REPAIR_ACTION
+    assert details["next_action_key"] == "health.next.documents_select_retry"
