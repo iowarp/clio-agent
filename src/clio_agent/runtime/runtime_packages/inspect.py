@@ -221,11 +221,56 @@ def _scan_dist_infos(base_dir: Path | None) -> dict[str, dict[str, Any]]:
     return found
 
 
+def _missing_default_package(
+    ecosystem: EcosystemId,
+    key: str,
+    spec: DefaultPackageSpec,
+    location: str,
+    required_by: list[str],
+) -> RuntimePackage:
+    return RuntimePackage(
+        id=f"{ecosystem}:{key}",
+        ecosystem=ecosystem,
+        name=key,
+        display_name=spec.name,
+        version=None,
+        state="missing",
+        size_bytes=0,
+        location=location,
+        origin="default",
+        installed_at=None,
+        installed_by=None,
+        requested_by=[],
+        summary=f"Default package (pinned {spec.version})",
+        required_by=required_by,
+        impact=spec.impact,
+        impact_key=spec.impact_key,
+        removable=False,
+        restorable=True,
+    )
+
+
+def _resolve_provenance(
+    ecosystem: EcosystemId,
+    key: str,
+    info: dict[str, Any],
+    default_spec: DefaultPackageSpec | None,
+    provenance: dict[tuple[EcosystemId, str], ProvenanceEntry],
+) -> ProvenanceEntry:
+    prov = provenance.get((ecosystem, key))
+    if prov is not None:
+        return prov
+    if default_spec is not None:
+        return ("default", info.get("installed_at"), Actor(kind="default"), [])
+    return ("unknown", info.get("installed_at"), None, [])
+
+
 def inspect_python(
     defaults: dict[tuple[EcosystemId, str], DefaultPackageSpec],
     provenance: dict[tuple[EcosystemId, str], ProvenanceEntry],
     *,
     active_ecosystems: frozenset[EcosystemId] = frozenset(),
+    rebuilding_ecosystems: frozenset[EcosystemId] = frozenset(),
 ) -> tuple[EcosystemStatus, list[RuntimePackage]]:
     """Inspect CLIO's managed Python venv and persistent additions overlay."""
     env_dir = document_python_env()
@@ -275,23 +320,9 @@ def inspect_python(
     for key, info in installed.items():
         seen_keys.add(key)
         default_spec = defaults.get(("python", key))
-        prov = provenance.get(("python", key))
-        if prov is not None:
-            origin, installed_at, installed_by, requested_by = prov
-        elif default_spec is not None:
-            origin, installed_at, installed_by, requested_by = (
-                "default",
-                info.get("installed_at"),
-                Actor(kind="default"),
-                [],
-            )
-        else:
-            origin, installed_at, installed_by, requested_by = (
-                "unknown",
-                info.get("installed_at"),
-                None,
-                [],
-            )
+        origin, installed_at, installed_by, requested_by = _resolve_provenance(
+            "python", key, info, default_spec, provenance
+        )
 
         req_by = reverse_deps.get(key, [])
         impact = default_spec.impact if default_spec else None
@@ -321,39 +352,26 @@ def inspect_python(
             )
         )
 
-    # Include missing pinned defaults so the person can see and restore them.
-    for (eco, key), spec in defaults.items():
-        if eco != "python" or key in seen_keys:
-            continue
-        packages.append(
-            RuntimePackage(
-                id=f"python:{key}",
-                ecosystem="python",
-                name=key,
-                display_name=spec.name,
-                version=None,
-                state="missing",
-                size_bytes=0,
-                location=str(site_packages or env_dir),
-                origin="default",
-                installed_at=None,
-                installed_by=None,
-                requested_by=[],
-                summary=f"Default package (pinned {spec.version})",
-                required_by=reverse_deps.get(key, []),
-                impact=spec.impact,
-                impact_key=spec.impact_key,
-                removable=False,
-                restorable=True,
-            )
-        )
+    # Include missing pinned defaults unless the ecosystem is mid-repair/restore/prep.
+    if "python" not in rebuilding_ecosystems and doc_state.state != "preparing":
+        default_loc = str(site_packages or env_dir)
+        for (eco, key), spec in defaults.items():
+            if eco == "python" and key not in seen_keys:
+                packages.append(
+                    _missing_default_package(
+                        "python", key, spec, default_loc, reverse_deps.get(key, [])
+                    )
+                )
 
     packages.sort(key=lambda item: (item.state != "installed", item.name.casefold()))
 
     reason: str | None = None
-    if python.is_file():
+    if "python" in active_ecosystems or doc_state.state == "preparing":
+        state = "preparing"
+        reason = package_preparation.REASON_PREPARING
+    elif python.is_file():
         state = "failed" if error and not installed else "ready"
-    elif "python" in active_ecosystems or "npm" in active_ecosystems:
+    elif "npm" in active_ecosystems:
         state = "preparing"
         reason = package_preparation.REASON_PREPARING
     else:
@@ -471,6 +489,7 @@ def inspect_npm(
     provenance: dict[tuple[EcosystemId, str], ProvenanceEntry],
     *,
     active_ecosystems: frozenset[EcosystemId] = frozenset(),
+    rebuilding_ecosystems: frozenset[EcosystemId] = frozenset(),
 ) -> tuple[EcosystemStatus, list[RuntimePackage]]:
     """Inspect CLIO's default document JS packages and CLIO-wide npm additions prefix."""
     doc_state = package_preparation.document_runtime_state()
@@ -502,23 +521,9 @@ def inspect_npm(
     for key, info in installed.items():
         seen_keys.add(key)
         default_spec = defaults.get(("npm", key))
-        prov = provenance.get(("npm", key))
-        if prov is not None:
-            origin, installed_at, installed_by, requested_by = prov
-        elif default_spec is not None:
-            origin, installed_at, installed_by, requested_by = (
-                "default",
-                info.get("installed_at"),
-                Actor(kind="default"),
-                [],
-            )
-        else:
-            origin, installed_at, installed_by, requested_by = (
-                "unknown",
-                info.get("installed_at"),
-                None,
-                [],
-            )
+        origin, installed_at, installed_by, requested_by = _resolve_provenance(
+            "npm", key, info, default_spec, provenance
+        )
 
         req_by = reverse_deps.get(key, [])
         impact = default_spec.impact if default_spec else None
@@ -548,39 +553,29 @@ def inspect_npm(
             )
         )
 
-    for (eco, key), spec in defaults.items():
-        if eco != "npm" or key in seen_keys:
-            continue
-        packages.append(
-            RuntimePackage(
-                id=f"npm:{key}",
-                ecosystem="npm",
-                name=key,
-                display_name=spec.name,
-                version=None,
-                state="missing",
-                size_bytes=0,
-                location=str(js_work / "node_modules" / spec.name),
-                origin="default",
-                installed_at=None,
-                installed_by=None,
-                requested_by=[],
-                summary=f"Default package (pinned {spec.version})",
-                required_by=reverse_deps.get(key, []),
-                impact=spec.impact,
-                impact_key=spec.impact_key,
-                removable=False,
-                restorable=True,
-            )
-        )
+    if "npm" not in rebuilding_ecosystems and doc_state.state != "preparing":
+        for (eco, key), spec in defaults.items():
+            if eco == "npm" and key not in seen_keys:
+                packages.append(
+                    _missing_default_package(
+                        "npm",
+                        key,
+                        spec,
+                        str(js_work / "node_modules" / spec.name),
+                        reverse_deps.get(key, []),
+                    )
+                )
 
     packages.sort(key=lambda item: (item.state != "installed", item.name.casefold()))
 
     error_text = "; ".join(errors) if errors else None
     reason: str | None = None
-    if node is not None and npm_cli is not None:
+    if "npm" in active_ecosystems or doc_state.state == "preparing":
+        state = "preparing"
+        reason = package_preparation.REASON_PREPARING
+    elif node is not None and npm_cli is not None:
         state = "failed" if error_text and not installed else "ready"
-    elif "npm" in active_ecosystems or "python" in active_ecosystems:
+    elif "python" in active_ecosystems:
         state = "preparing"
         reason = package_preparation.REASON_PREPARING
     elif doc_state.state == "needs_repair":
@@ -612,6 +607,7 @@ def inspect_browser(
     provenance: dict[tuple[EcosystemId, str], ProvenanceEntry],
     *,
     active_ecosystems: frozenset[EcosystemId] = frozenset(),
+    rebuilding_ecosystems: frozenset[EcosystemId] = frozenset(),
 ) -> tuple[EcosystemStatus, list[RuntimePackage]]:
     """Inspect CLIO's bundled Playwright Chromium installation."""
     from clio_agent.gact.browser import install as browser_install  # noqa: PLC0415
@@ -677,11 +673,12 @@ def inspect_browser(
     )
 
     reason: str | None = None
-    if is_installed:
-        state = "ready"
-    elif "browser" in active_ecosystems or _is_bg_preparing():
+    is_preparing = "browser" in active_ecosystems or _is_bg_preparing()
+    if is_preparing:
         state = "preparing"
         reason = package_preparation.REASON_PREPARING
+    elif is_installed:
+        state = "ready"
     elif error:
         state = "failed"
     else:
@@ -696,7 +693,8 @@ def inspect_browser(
         size_bytes=size_bytes,
         error=error,
     )
-    return status, [pkg]
+    hide_missing = "browser" in rebuilding_ecosystems or is_preparing
+    return status, [] if (not is_installed and hide_missing) else [pkg]
 
 
 def installed_defaults_on_disk(

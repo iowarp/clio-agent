@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 
+from clio_agent.gact import shared_result
 from clio_agent.runtime.runtime_packages.models import (
     EcosystemId,
     InstallPackageRequest,
@@ -32,6 +33,7 @@ def register_runtime_packages_routes(app: FastAPI) -> None:
     service = RuntimePackagesService(
         app.state.infrastructure_store,
         app.state.infrastructure_runtime.events,
+        on_state_change=lambda: shared_result.invalidate(app, "health_report"),
     )
     app.state.runtime_packages_service = service
 
