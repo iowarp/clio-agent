@@ -45,12 +45,38 @@ DEFAULT_API_TAIL_CHARS = 4000
 DEFAULT_ERROR_TAIL_CHARS = 2000
 
 _RUN_ID = f"{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
+_RUN_ID_RE = re.compile(r"^\d{8}-\d{6}-\d+$")
 _REGISTRY_LOCK = threading.Lock()
 _SINKS: dict[str, MCPLogSink] = {}
 
 
+def current_run_id() -> str:
+    """Return the run identifier for this CLIO process."""
+    return _RUN_ID
+
+
 def _safe_server_name(namespace: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", str(namespace or "")).strip("-.") or "server"
+
+
+def _extract_run_id(filename: str, safe_name: str) -> str | None:
+    """Return the run_id from ``<safe_name>-<run_id>.log``, or ``None`` if not a match."""
+    prefix = f"{safe_name}-"
+    if not (filename.startswith(prefix) and filename.endswith(".log")):
+        return None
+    run_id = filename[len(prefix) : -4]
+    if not _RUN_ID_RE.fullmatch(run_id):
+        return None
+    return run_id
+
+
+def _parse_run_started_at(run_id: str) -> str:
+    """Parse the UTC timestamp embedded in ``YYYYMMDD-HHMMSS-<pid>`` to ISO-8601."""
+    try:
+        dt = datetime.strptime(run_id[:15], "%Y%m%d-%H%M%S").replace(tzinfo=UTC)
+        return dt.isoformat()
+    except ValueError:
+        return ""
 
 
 def _extract_redaction_spec(spec: Any) -> dict[str, Any]:
@@ -86,12 +112,11 @@ def _merge_redaction_spec(target: dict[str, Any], incoming: dict[str, Any]) -> N
 
 def _prune_old_runs(log_dir: Path, safe_name: str, keep: int = MAX_RUN_FILES_PER_SERVER) -> None:
     """Keep at most ``keep`` per-run logs for ``safe_name``, removing older ones."""
-    prefix = f"{safe_name}-"
     try:
         candidates = [
             entry
             for entry in log_dir.iterdir()
-            if entry.is_file() and entry.name.startswith(prefix) and entry.name.endswith(".log")
+            if entry.is_file() and _extract_run_id(entry.name, safe_name) is not None
         ]
     except OSError:
         return
@@ -101,6 +126,79 @@ def _prune_old_runs(log_dir: Path, safe_name: str, keep: int = MAX_RUN_FILES_PER
     for stale in candidates[keep:]:
         with contextlib.suppress(OSError):
             stale.unlink()
+
+
+def list_stderr_runs(
+    namespace: str, *, limit: int = MAX_RUN_FILES_PER_SERVER
+) -> list[dict[str, Any]]:
+    """List kept stderr log runs for ``namespace`` (newest first, up to ``limit``)."""
+    safe = _safe_server_name(namespace)
+    log_dir = paths.mcp_logs_dir()
+    if not log_dir.is_dir():
+        return []
+    entries: list[tuple[float, str, dict[str, Any]]] = []
+    try:
+        for entry in log_dir.iterdir():
+            if not entry.is_file():
+                continue
+            run_id = _extract_run_id(entry.name, safe)
+            if run_id is None:
+                continue
+            try:
+                st = entry.stat()
+            except OSError:
+                continue
+            entries.append(
+                (
+                    st.st_mtime,
+                    run_id,
+                    {
+                        "run_id": run_id,
+                        "bytes": st.st_size,
+                        "started_at": _parse_run_started_at(run_id),
+                        "modified_at": datetime.fromtimestamp(st.st_mtime, tz=UTC).isoformat(),
+                        "current": run_id == _RUN_ID,
+                    },
+                )
+            )
+    except OSError:
+        return []
+    entries.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [row for _, _, row in entries[: max(0, limit)]]
+
+
+def resolve_stderr_log(namespace: str, run_id: str = "") -> tuple[str, Path] | None:
+    """Resolve ``(run_id, path)`` for ``namespace``'s current or requested stderr log.
+
+    Raises :class:`ValueError` when ``run_id`` is syntactically invalid.
+    Returns ``None`` when no matching log file exists on disk.
+    """
+    safe = _safe_server_name(namespace)
+    log_dir = paths.mcp_logs_dir()
+    if run_id:
+        cleaned = run_id.strip()
+        if not _RUN_ID_RE.fullmatch(cleaned):
+            raise ValueError(f"invalid run_id: {run_id!r}")
+        if not log_dir.is_dir():
+            return None
+        candidate = log_dir / f"{safe}-{cleaned}.log"
+        try:
+            if candidate.resolve().parent != log_dir.resolve():
+                return None
+            if not candidate.is_file():
+                return None
+        except OSError:
+            return None
+        return cleaned, candidate
+    sink = find_sink(namespace)
+    if sink is not None and sink.path.is_file():
+        return _RUN_ID, sink.path
+    runs = list_stderr_runs(namespace, limit=1)
+    if not runs:
+        return None
+    latest_id = str(runs[0]["run_id"])
+    candidate = log_dir / f"{safe}-{latest_id}.log"
+    return (latest_id, candidate) if candidate.is_file() else None
 
 
 class StderrPipe:
@@ -276,9 +374,11 @@ class MCPLogSink:
         excerpt, excerpted = self._read_range_excerpt(0, tail_chars)
         return {
             "path": str(self.path),
+            "run_id": _RUN_ID,
             "tail": excerpt,
             "bytes": size_bytes,
             "truncated": excerpted,
+            "runs": list_stderr_runs(self.namespace),
         }
 
 
@@ -363,11 +463,28 @@ def current_offset(namespace: str | None) -> int | None:
 def stderr_log_for_server(
     namespace: str, *, tail_chars: int = DEFAULT_API_TAIL_CHARS
 ) -> dict[str, Any] | None:
-    """Return the API ``stderr_log`` dict for ``namespace`` when it has a sink in this run."""
+    """Return the API ``stderr_log`` dict for ``namespace`` when it has a current or kept log."""
     sink = find_sink(namespace)
-    if sink is None:
+    if sink is not None:
+        return sink.snapshot(tail_chars=tail_chars)
+    runs = list_stderr_runs(namespace)
+    if not runs:
         return None
-    return sink.snapshot(tail_chars=tail_chars)
+    latest = runs[0]
+    resolved = resolve_stderr_log(namespace, str(latest["run_id"]))
+    if resolved is None:
+        return None
+    run_id, log_path = resolved
+    reader = MCPLogSink(namespace, log_path)
+    excerpt, excerpted = reader._read_range_excerpt(0, tail_chars)
+    return {
+        "path": str(log_path),
+        "run_id": run_id,
+        "tail": excerpt,
+        "bytes": int(latest["bytes"]),
+        "truncated": excerpted,
+        "runs": runs,
+    }
 
 
 def _failure_excerpt(
@@ -534,12 +651,15 @@ __all__ = [
     "append_stderr_to_result",
     "attach_mcp_stderr_sink",
     "current_offset",
+    "current_run_id",
     "enrich_error_with_stderr",
     "find_sink",
     "format_stderr_note",
     "get_or_create_sink",
+    "list_stderr_runs",
     "mcp_log_file",
     "raise_with_stderr",
+    "resolve_stderr_log",
     "stderr_log_for_server",
     "uncertain_failure_fields",
 ]
