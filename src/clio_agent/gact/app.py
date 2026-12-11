@@ -186,19 +186,6 @@ from clio_agent.gact import (  # noqa: E402
 )
 from clio_agent.gact.routes.deps import GactDeps  # noqa: E402
 from clio_agent.gact.routes.lifecycle import register_lifecycle_routes  # noqa: E402
-from clio_agent.gact.routes.messages import (  # noqa: E402
-    register_messages_routes,
-)
-from clio_agent.gact.routes.misc import (  # noqa: E402
-    register_misc_routes,
-)
-from clio_agent.gact.routes.providers import register_providers_routes  # noqa: E402
-from clio_agent.gact.routes.session_defaults import register_session_defaults_routes  # noqa: E402
-from clio_agent.gact.routes.sessions import register_sessions_routes  # noqa: E402
-from clio_agent.gact.routes.system import register_system_routes  # noqa: E402
-from clio_agent.gact.routes.workspaces import (  # noqa: E402
-    register_workspaces_routes,
-)
 
 # Capability + metrics catalogs (the stream-fallback reason catalog, the
 # capability-gap rows, and the latency-stat percentile helper) moved to
@@ -300,10 +287,6 @@ from clio_agent.gact.session_store import (  # noqa: E402,F401
 # stay green; ``_start_background_user_turn`` is the explicit-``app`` engine the  #
 # thin ``build_app`` closure wrapper (and ``GactDeps``) delegate to.             #
 # --------------------------------------------------------------------------- #
-from clio_agent.gact.turn import (  # noqa: E402,F401
-    _run_turn_in_background,
-    _start_background_user_turn,
-)
 from clio_agent.gact.turn_runner import (  # noqa: E402
     install_turn_runner,
 )
@@ -323,11 +306,16 @@ from clio_agent.gact.workflow_state.merge import (  # noqa: E402,F401
     _value_has_semantic_content,
 )
 
+
 # Alias kept so the thin ``build_app`` closure wrapper (which shadows the
 # ``_start_background_user_turn`` name locally) can still reach the explicit-``app``
 # engine; the unaliased name above is the module-level re-export the import-seam
 # guardrail + ``from clio_agent.gact.app import _start_background_user_turn`` use.
-_turn_start_background_user_turn = _start_background_user_turn
+def _turn_start_background_user_turn(*args: Any, **kwargs: Any) -> Any:
+    """Lazy wrapper so ``clio_agent.gact.turn`` is not imported at server boot."""
+    from clio_agent.gact.turn import _start_background_user_turn as _impl  # noqa: PLC0415
+
+    return _impl(*args, **kwargs)
 
 
 # gact/usage.py -- usage/cost metering: per-LM history-diff + UsageTracker
@@ -482,6 +470,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     task: Optional[asyncio.Task] = None
     if getattr(app.state, "schedules", None) is not None:
+        from clio_agent.gact.scheduler_runtime import _scheduler_tick  # noqa: PLC0415
+
         task = asyncio.create_task(_scheduler_tick(app))
         app.state.scheduler_task = task
 
@@ -715,17 +705,9 @@ async def _construct_agent_async(app: "FastAPI") -> None:
     print("[clio-agent-gact] agent ready.", flush=True)
 
 
-# #1081 (no-accretion): the scheduler tick + fire runtime lives in its owner module
-# clio_agent.gact.scheduler_runtime. Re-exported here so the boot _lifespan hook and
-# the scheduler tests keep importing them from clio_agent.gact.app, and so the
-# monkeypatch of _turn_start_background_user_turn (resolved through THIS module at fire
-# time) still steers the staging path.
-from clio_agent.gact.scheduler_runtime import (  # noqa: E402,F401 - re-exported for tests + _lifespan
-    _fire_schedule,  # noqa: F401
-    _scheduler_tick,
-    _scheduler_tick_once,  # noqa: F401
-    _seconds_until_next_minute,  # noqa: F401
-)
+# #1081 (no-accretion): scheduler_runtime symbols (_fire_schedule, _scheduler_tick,
+# _scheduler_tick_once, _seconds_until_next_minute) are lazily re-exported via
+# lazy_routes.LAZY_APP_REEXPORTS so server startup does not import scheduler_runtime.
 
 
 class ARCLike(Protocol):
@@ -1350,21 +1332,14 @@ def build_app(
     # as HTTP routes; they must not reconstruct a second dispatch surface.
     app.state.gact_deps = deps
 
-    # Eager core routes needed for window open, composer, and first chat.
-    register_sessions_routes(app, deps)
-    register_session_defaults_routes(app)
-    register_messages_routes(app, deps)
-    register_workspaces_routes(app, deps)
-    register_system_routes(app, deps)
+    # Minimal routes mounted before uvicorn binds: /v1/health boot shim and
+    # /v1/lifecycle. Tier-1 chat/workspace/provider/system routes and Tier-2
+    # non-chat routes mount on demand (LazyRoutesMiddleware) or right after
+    # BOOT mark=serving.
+    lazy_routes.register_boot_health_route(app)
     register_lifecycle_routes(app)
-    register_misc_routes(app, deps)
-    register_providers_routes(app, deps)
     host_semantics_boot.install(app)  # HS1 server surfaces, HS3 plugin tab routes
 
-    # Non-chat route modules (connected storage, artifacts, MCP, prompts, trace,
-    # provenance, diffs, schedules, catalog, commands, browser, composer, a2ui,
-    # tasks, plugins, memory, recall, infrastructure) mount lazily on first
-    # request or right after serving so startup only imports what chat needs.
     lazy_routes.install_lazy_routes(app, deps, session_store_path)
 
     install_typed_error_handlers(app)
