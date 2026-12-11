@@ -38,16 +38,53 @@ class RootedStdioTransport(StdioTransport):
 
     The directory is the conversation's workspace root, which can be deleted while the
     conversation's servers stay mounted; the next spawn would then fail with ENOENT.
+    When an :class:`~clio_agent.tools.mcp_stderr.MCPLogSink` is attached (the default
+    for every CLIO-managed stdio MCP server), ``connect()`` also routes child stderr
+    through a redacted, size-bounded pipe into the server's per-run log file.
     """
+
+    _clio_stderr_sink: Any = None
+    _clio_stderr_pipe: Any = None
 
     async def connect(self, **kwargs: Any) -> Any:
         """Spawn (or reuse) the server, in its working directory made again if it went."""
 
-        if self.cwd and (self._connect_task is None or self._connect_task.done()):
+        spawning = self._connect_task is None or self._connect_task.done()
+        if self.cwd and spawning:
             from clio_agent.tools.mount_failures import recreate_root  # noqa: PLC0415
 
             recreate_root(str(self.cwd), "missing_before_spawn")
-        return await super().connect(**kwargs)
+        sink = getattr(self, "_clio_stderr_sink", None)
+        if not spawning or sink is None:
+            return await super().connect(**kwargs)
+
+        pipe = sink.open_pipe()
+        previous_log_file = self.log_file
+        self.log_file = pipe.writer
+        try:
+            session = await super().connect(**kwargs)
+        except BaseException:
+            pipe.drain(timeout=0.5)
+            raise
+        finally:
+            self.log_file = previous_log_file
+
+        self._clio_stderr_pipe = pipe
+        task = self._connect_task
+        if task is not None:
+            task.add_done_callback(lambda _t, _pipe=pipe: _pipe.close_writer())
+        return session
+
+    async def disconnect(self) -> None:
+        """Disconnect the server and flush any trailing child stderr bytes."""
+
+        pipe = getattr(self, "_clio_stderr_pipe", None)
+        self._clio_stderr_pipe = None
+        try:
+            await super().disconnect()
+        finally:
+            if pipe is not None:
+                pipe.drain(timeout=0.5)
 
 
 class DietStdioTransport(RootedStdioTransport):
@@ -78,6 +115,7 @@ class DietStdioTransport(RootedStdioTransport):
             fresh.cwd,
         )
         self.log_file = getattr(fresh, "log_file", self.log_file)
+        self._clio_stderr_sink = getattr(fresh, "_clio_stderr_sink", self._clio_stderr_sink)
         # A plan learned again since then is checked the same way on the next spawn.
         self.plan_key = getattr(fresh, "plan_key", None)
         self._replacement = fresh

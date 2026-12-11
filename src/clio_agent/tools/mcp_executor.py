@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import hashlib
 import json
 import logging
@@ -14,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
 
-from clio_agent.tools import namespace_instances, shared_direct_connections, task_scope
+from clio_agent.tools import mcp_stderr, namespace_instances, shared_direct_connections, task_scope
 from clio_agent.tools.launcher_cache_lock import (
     aacquire_launcher_cache_lock,
     uses_shared_launcher_cache,
@@ -266,7 +265,6 @@ def _with_held_note(result: Any, name: str, namespace: str, proxy: Any) -> Any:
     the new server behind "close the view", which the failure was not about."""
 
     import mcp_types  # noqa: PLC0415
-    import pydantic  # noqa: PLC0415
 
     from clio_agent.errors import MCP_NAMESPACE_INSTANCE_HELD, held_by_views_text  # noqa: PLC0415
 
@@ -285,12 +283,7 @@ def _with_held_note(result: Any, name: str, namespace: str, proxy: Any) -> Any:
         type="text",
         text=f"({MCP_NAMESPACE_INSTANCE_HELD}) {held_by_views_text(namespace, views)}",
     )
-    blocks = [*content, note]
-    if dataclasses.is_dataclass(result) and not isinstance(result, type):
-        return dataclasses.replace(result, content=blocks)  # FastMCP's client result
-    if isinstance(result, pydantic.BaseModel):
-        return result.model_copy(update={"content": blocks})  # an MCP CallToolResult
-    return result
+    return mcp_stderr.replace_result_content(result, [*content, note])
 
 
 class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
@@ -523,6 +516,7 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                         else None
                     )
                     watch = server_changes.begin(pool_owner, name, self._mcp_tools.get(name))
+                    stderr_offset = mcp_stderr.current_offset(namespace)
                     try:
                         result = await app.state.external_tasks.call(
                             server,
@@ -547,13 +541,14 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                         )
                         if held is not None:
                             raise held from error
-                        raise
+                        mcp_stderr.raise_with_stderr(error, namespace, since_offset=stderr_offset)
                     finally:
                         if end_proxy_call is not None:
                             end_proxy_call()
                         if end_call is not None:
                             end_call()
                     self._namespace_succeeded(namespace if proxy is not None else None)
+                    result = mcp_stderr.with_stderr(result, namespace, stderr_offset)
                     if pool_owner is not None and getattr(result, "is_error", False):
                         result = _with_held_note(result, name, namespace, proxy)
                     note = server_changes.note(watch, namespace)
@@ -575,6 +570,7 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                     raise UncertainMutatingToolOutcomeError(name, previous, retry_blocked=True)
                 budget = self._timeout_budget_for_call(name, forwarded).seconds
                 client, tool, namespace = await self._route(name)
+                stderr_offset = mcp_stderr.current_offset(namespace)
                 try:
                     async with asyncio.timeout(budget):
                         result = await client.call_tool(
@@ -590,8 +586,9 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                     raise TimeoutError(f"MCP tool {name!r} timed out after {budget}s") from error
                 except Exception as error:
                     self._namespace_call_failed(namespace, error)
-                    raise
+                    mcp_stderr.raise_with_stderr(error, namespace, since_offset=stderr_offset)
                 self._namespace_succeeded(namespace)
+                result = mcp_stderr.with_stderr(result, namespace, stderr_offset)
             finally:
                 TASK_CALL.reset(token)
             return _MCPCallOutcome(_result_to_text(result), result, namespace)

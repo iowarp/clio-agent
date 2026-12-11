@@ -606,7 +606,7 @@ class ExternalTasks:
                         "accepted": True if failure == "recording_unconfirmed" else None,
                         "acceptance": failure,
                         "retry_safe": False,
-                        **({"error": reason} if cut_off else {}),
+                        **external_task_connections.uncertain_fields(host, reason, cut_off),
                     }
                 )
         kept = recorded_results.ledger_reply(reply)  # a bounded record; the reply goes back whole
