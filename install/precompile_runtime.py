@@ -211,6 +211,9 @@ def _boot_and_read_api(home: Path, timeout: float) -> list[str]:
         CLIO_AGENT_HOME=str(home / "clio-agent"),
         # Never meet another clio-core daemon on this host's default port.
         CLIO_CORE_PORT=str(_free_port()),
+        # Never adopt or move pre-laid runtime trees (documents/python, documents/node_modules)
+        # out of the runtime being built during the launch-path recording boot.
+        CLIO_SKIP_BACKGROUND_PACKAGE_PREP="1",
         PYTHONDONTWRITEBYTECODE="1",
     )
     log_path = home / "launch-path.log"

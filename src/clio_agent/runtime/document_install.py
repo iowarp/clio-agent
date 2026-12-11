@@ -660,7 +660,7 @@ def _prepare_provider_support(
 
 
 def _core_runtime_binaries() -> list[str]:
-    """Return ``clio-run`` / ``iowarp_core/bin`` native binaries to prewarm alongside Python."""
+    """Return ``clio-run`` / ``iowarp_core/bin`` and bundled Copilot binaries to prewarm."""
     import importlib.util  # noqa: PLC0415
 
     files: list[str] = []
@@ -675,6 +675,12 @@ def _core_runtime_binaries() -> list[str]:
             path = os.path.join(root, name)
             if os.path.isfile(path):
                 files.append(path)
+    copilot_dir = os.path.join(os.path.dirname(sys.prefix), "copilot-runtime")
+    if os.path.isdir(copilot_dir):
+        for folder, _, names in os.walk(copilot_dir):
+            for name in names:
+                if name.endswith((".exe", ".node", ".dll", ".so", ".dylib")):
+                    files.append(os.path.join(folder, name))
     return files
 
 

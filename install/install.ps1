@@ -1045,6 +1045,7 @@ function Install-ClioDesktopRelease([string]$repo) {
                 }
                 foreach ($entry in $plan) {
                     $final = Join-Path $downloads $entry.Name
+                    if ($entry.Kind -eq 'office') { [IO.File]::WriteAllText("$final.sha256", $entry.Sha) }
                     $items += [pscustomobject]@{ Name = $entry.Name; Url = $entry.Url; File = "$final.part"; Final = $final; Expected = $entry.Sha; Bytes = $entry.Bytes; Ranges = (Join-Path $scratch 'ranges') }
                     $total += $entry.Bytes
                 }
@@ -1802,6 +1803,7 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     New-Item -ItemType Directory -Force -Path $downloads | Out-Null
     $items = @(foreach ($entry in $Plan) {
         $final = Join-Path $downloads $entry.Name
+        if ($entry.Kind -eq 'office') { [IO.File]::WriteAllText("$final.sha256", $entry.Sha) }
         [pscustomobject]@{ Name = $entry.Name; Url = $entry.Url; File = "$final.part"; Final = $final; Expected = $entry.Sha; Bytes = $entry.Bytes; Ranges = (Join-Path $Scratch 'ranges'); Kind = $entry.Kind }
     })
     $planDefers = Test-ClioPlanCapability (Join-Path $Scratch 'plan') 'defers-optional-packages'

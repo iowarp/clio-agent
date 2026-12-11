@@ -874,9 +874,11 @@ jobs:
             pack_args=()
             if [ "${{ runner.os }}" = "Windows" ]; then
               pack_args=(--runtime-pack external/gact-tui/desktop/src-tauri/gact-runtime.pack.json)
-              # The source install's Office tree, in a plan of its own: the desktop and
-              # runtime installs fetch every bundled-plan line, and their archive has Office.
+              # The prepared Office tree (139 MB pre-pruned, pre-seeded): fetched in parallel
+              # with the runtime archive during bundled installs, and also published as
+              # office-plan.<triple>.txt for source installs.
               office_pack="$RUNNER_TEMP/office-tree/office-tree.pack.json"
+              [ ! -f "$office_pack" ] || pack_args+=(--office-pack "$office_pack")
               [ ! -f "$office_pack" ] || "$py" scripts/release_install_plan.py --target "${{ matrix.target }}" \
                 --office-pack "$office_pack" --only office --output "$stage/office-plan.${{ matrix.target }}.txt"
               # The source install's prebuilt dependencies, likewise in a plan of their own.

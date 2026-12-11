@@ -142,7 +142,7 @@ if ($Source) {
 # hardcoded clio-kit==2.10.6 (click>=8.3.3) broke against the locked click.
 # scripts/check_bundle_matches_lock.py BUNDLE_EXTRAS must equal this list
 # (tests/test_scripts/test_check_bundle_matches_lock.py enforces it).
-$BundleExtras = @('argonne', 'desktop', 'flowcept')
+$BundleExtras = @('argonne', 'copilot', 'desktop', 'flowcept')
 $constraints = Join-Path $Out '.lock-constraints.txt'
 Write-Host "[build-gact-runtime] exporting $checkout\uv.lock (extras: $($BundleExtras -join ',')) as an install constraint"
 $exportArgs = @('export', '--project', $checkout, '--frozen', '--no-hashes', '--no-emit-project', '-o', $constraints)
@@ -352,24 +352,35 @@ if (Test-Path $sitePkgs) {
   }
 }
 
-if ($IncludeDocuments) {
-  # Optional offline bundle mode: pre-lay document wheels, Python/Node document packages
-  # and LibreOffice inside the runtime archive. Default Windows builds omit these (~750 MB
-  # unpacked, ~280 MB zstd) so fresh installs finish in under 60 s and prepare them in
-  # parallel in the background right after install / on first launch.
-  Write-Host "[build-gact-runtime] preparing locked document wheels"
-  $wheelBuilder = Join-Path $checkout 'install/build_document_wheels.py'
-  $documentStack = Join-Path $pyRoot 'Lib/site-packages/clio_agent/runtime/document_stack'
-  Invoke-Native -Exe $pyBin -Args @('-I', '-B', $wheelBuilder, '--stack', $documentStack, '--out', (Join-Path $Out 'document-wheels'), '--uv', $uv.Source)
-
-  Write-Host "[build-gact-runtime] laying out the document environment and Node packages"
-  Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'build_document_env.py'), '--runtime', $Out, '--uv', $uv.Source, '--drop-wheels')
-  Write-Host "[build-gact-runtime] laying out LibreOffice"
-  Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'lay_office.py'), '--runtime', $Out)
-  Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'prune_documents.py'), '--runtime', $Out)
-} else {
-  Write-Host "[build-gact-runtime] omitting heavy optional document/Office trees (prepared in background post-install)"
+# Stage the pinned GitHub Copilot runtime inside the archive so first Copilot turns
+# never wait 60+ s to download github-copilot-*-win32-x64.tgz at first use.
+Write-Host "[build-gact-runtime] staging bundled GitHub Copilot runtime"
+$copilotStage = Join-Path $Out 'copilot-runtime'
+$prevCopilotDir = $env:COPILOT_CLI_EXTRACT_DIR
+$env:COPILOT_CLI_EXTRACT_DIR = $copilotStage
+try {
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', '-m', 'copilot', 'download-runtime')
+} finally {
+  $env:COPILOT_CLI_EXTRACT_DIR = $prevCopilotDir
 }
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', '-c', 'from clio_agent.providers.copilot.runtime import staged_runtime_path; p = staged_runtime_path(); assert p, "bundled copilot-runtime not detected"; print(f"[build-gact-runtime] bundled copilot runtime OK: {p}")')
+
+# Always pre-lay the locked Python document environment and hoisted Node packages inside
+# the runtime archive so fresh installs adopt them in <0.1 s instead of running uv+pnpm
+# (~80 s) during install or first use. -IncludeDocuments additionally embeds LibreOffice
+# for offline bundles; normal releases fetch the pre-pruned Office tree in parallel.
+Write-Host "[build-gact-runtime] preparing locked document wheels"
+$wheelBuilder = Join-Path $checkout 'install/build_document_wheels.py'
+$documentStack = Join-Path $pyRoot 'Lib/site-packages/clio_agent/runtime/document_stack'
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', $wheelBuilder, '--stack', $documentStack, '--out', (Join-Path $Out 'document-wheels'), '--uv', $uv.Source)
+
+Write-Host "[build-gact-runtime] laying out the document environment and Node packages"
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'build_document_env.py'), '--runtime', $Out, '--uv', $uv.Source, '--drop-wheels')
+if ($IncludeDocuments) {
+  Write-Host "[build-gact-runtime] laying out LibreOffice (offline bundle mode)"
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'lay_office.py'), '--runtime', $Out)
+}
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'prune_documents.py'), '--runtime', $Out)
 
 # The Python Codex wheel contains only codex.exe. Ship the matching, verified
 # protected-execution helpers too; installation must not depend on an anonymous
@@ -421,18 +432,15 @@ foreach ($site in @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packag
 Write-Host "[build-gact-runtime] zipping the standard library"
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'zip_stdlib.py'))
 
-# Pure-Python packages and stdlib already carry precompiled bytecode inside
-# clio-pure.zip and python314.zip. Loose __pycache__/*.pyc files left in extracted
-# packages (~2,900 files) double Defender's per-file scan time during unpack while
-# Python compiles them on demand in milliseconds (keep .clio-bytecode-verified).
-$loosePyc = 0
-Get-ChildItem -LiteralPath (Join-Path $pyRoot 'Lib') -Recurse -Directory -Filter '__pycache__' -ErrorAction SilentlyContinue |
-  ForEach-Object {
-    $loosePyc += @(Get-ChildItem -LiteralPath $_.FullName -Recurse -File -ErrorAction SilentlyContinue).Count
-    Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+# Keep the precompiled startup bytecode (.pyc) produced by precompile_runtime.py so
+# cold first-launch under `python -I -B` loads bytecode directly instead of re-parsing
+# every extracted .py module from source.
+
+# Verify pre-laid document trees survived build-time precompile boots intact.
+foreach ($docTree in @('documents\python\clio-prelaid.json', 'documents\node_modules\clio-prelaid.json')) {
+  if (-not (Test-Path -LiteralPath (Join-Path $Out $docTree))) {
+    throw "build-gact-runtime: pre-laid document tree missing ($docTree)"
   }
-if ($loosePyc -gt 0) {
-  Write-Host "[build-gact-runtime] pruned $loosePyc loose bytecode files (zipped archives keep theirs)"
 }
 
 $sizeAfter = Get-DirSizeMB $Out
