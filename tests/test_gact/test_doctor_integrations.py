@@ -26,6 +26,7 @@ from clio_agent.providers.handshake.model import (
     DiscoveredModel,
     HandshakeReport,
 )
+from clio_agent.runtime import health_wording
 from clio_agent.runtime.status import (
     IntegrationState,
     IntegrationStatus,
@@ -260,10 +261,11 @@ def test_widened_rows_carry_full_doctor_detail(
     fp = rows["file_policy"]
     # Back-compat triple + additive richer fields (no probe detail lost).
     assert fp["status"] == "ready"
-    assert fp["detail"] == fp["summary"]  # detail mirrors summary
-    assert fp["summary"]
+    # The person reads one plain sentence; the probe's own text is the technical detail.
+    assert fp["summary"] == health_wording.ROWS["file_policy"].ready
+    assert fp["detail"] and fp["detail"] != fp["summary"]
     assert fp["config_source"]
-    assert fp["next_action"]
+    assert fp["next_action"] == health_wording.NO_ACTION
     arc = rows["arc"]
     assert arc["endpoint"]  # the clio-core daemon address surfaces as endpoint
 
@@ -368,7 +370,7 @@ def test_lm_row_carries_cached_handshake_summary(
     resp = _health(app, monkeypatch, _ready_probe(tmp_path))
     assert resp.status_code == 200
     lm = _rows(resp.json())["lm_provider"]
-    assert lm["summary"] == "2 model(s) discovered"
+    assert lm["detail"] == "2 model(s) discovered"
     assert lm["config_source"] == "handshake"
 
 
@@ -451,7 +453,8 @@ def test_probe_engine_failure_is_structured_not_silent(
     assert body["overall_status"] == "degraded"
     rows = _rows(body)
     assert rows["doctor"]["status"] == "degraded"
-    assert "probe engine exploded" in rows["doctor"]["summary"]
+    assert "probe engine exploded" in rows["doctor"]["detail"]
+    assert rows["doctor"]["summary"] == "CLIO couldn't check its services."
 
 
 # Guard against accidentally re-introducing a blocking handshake in the polled

@@ -10,6 +10,7 @@ from clio_agent.gact.types import (
     IntegrationProgress,
     IntegrationProgressComponent,
 )
+from clio_agent.runtime import health_wording
 from clio_agent.runtime.status import (
     IntegrationState,
     IntegrationStatus,
@@ -44,10 +45,10 @@ def integration_to_wire(item: IntegrationStatus) -> Integration:
         warning=warning,
         name=item.name,
         status=_PROBE_STATE_TO_WIRE.get(item.state.value, "degraded"),
-        detail=item.summary,
-        summary=item.summary,
+        detail=health_wording.technical_detail(item),
+        summary=health_wording.plain_summary(item),
         config_source=item.config_source or None,
-        next_action=item.next_action or None,
+        next_action=health_wording.plain_next_action(item),
         endpoint=item.endpoint,
         required=item.required,
         reason=_row_reason(item),

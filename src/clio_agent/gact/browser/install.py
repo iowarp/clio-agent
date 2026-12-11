@@ -634,9 +634,12 @@ def probe_browser() -> Any:
         if executable is None:
             record = package_preparation.current(root) or {}
             state = IntegrationState.SKIPPED
+            preparing = record.get("state") == "preparing"
+            if preparing:
+                details["reason"] = REASON_PREPARING
             summary = (
                 "The browser is being downloaded."
-                if record.get("state") == "preparing"
+                if preparing
                 else "The browser is downloaded the first time the agent opens a page."
             )
             next_action = "None."

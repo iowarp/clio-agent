@@ -106,8 +106,7 @@ logger = logging.getLogger("clio_agent.gact.routes.system")
 
 
 def _orphan_scan_placeholder() -> IntegrationStatus:
-    """A non-required 'collecting' row returned while the orphan-scan cache is cold
-    — honest not-yet-run (mirrors the omitted-handshake pattern), never a block."""
+    """A non-required row while the orphan-scan cache is cold: honest not-yet-run, never a block."""
 
     return IntegrationStatus(
         name="child_parentage",
@@ -115,6 +114,7 @@ def _orphan_scan_placeholder() -> IntegrationStatus:
         summary="Orphan scan collecting in the background (first poll after boot).",
         config_source="runtime:process_census",
         next_action="No action required.",
+        details={"reason": "orphan_scan_collecting"},
     )
 
 

@@ -81,13 +81,13 @@ class IntegrationProgress(BaseModel):
 class Integration(BaseModel):
     """One subsystem row in ``/v1/health.integrations[]`` (v0.2 §3.4).
 
-    ``name``/``status``/``detail`` are the v0.2 back-compat triple the TUI's
-    ``/doctor`` modal already parses. The richer optional fields (#800) carry the
-    full :class:`clio_agent.runtime.status.IntegrationStatus` detail so the single
-    doctor engine loses nothing on the wire and the CLI/TUI can render the same
-    columns as ``render_doctor_report`` (summary / config source / endpoint / next
-    action). They are additive and default to ``None`` so existing readers stay
-    valid; ``detail`` mirrors ``summary`` for clients that only read ``detail``.
+    ``name``/``status``/``detail`` are the v0.2 back-compat triple. The richer optional
+    fields (#800) carry the :class:`clio_agent.runtime.status.IntegrationStatus` detail so
+    the single doctor engine loses nothing on the wire. ``summary`` is one plain sentence
+    saying what the row means for the person and ``next_action`` the step they take
+    ("No action required." when none), both defined once per row in
+    :mod:`clio_agent.runtime.health_wording`. ``detail`` is the probe's own technical text
+    (mechanism, ports, counts, and any engineer note), for a folded technical view.
     """
 
     name: str
