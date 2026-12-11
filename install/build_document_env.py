@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import argparse
 import compileall
+import csv
+import importlib.metadata
 import json
 import os
 import py_compile
@@ -21,7 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from clio_agent.runtime.document_runtime import (
     PNPM_VERSION,
@@ -43,6 +45,74 @@ def _stamp(tree: Path) -> None:
     )
 
 
+def _normalize_dist_name(name: str) -> str:
+    return name.strip().lower().replace("_", "-")
+
+
+def _deduplicate_against_runtime(runtime: Path, doc_site: Path) -> int:
+    """Remove distributions already present at the exact same version in runtime python.
+
+    The document venv is created with ``--system-site-packages`` pointing at
+    ``runtime/python``, so any distribution whose exact ``(name, version)`` already
+    exists in ``runtime/python/Lib/site-packages`` (or its ``clio-pure.zip``) is
+    inherited directly without shipping 4,000+ duplicate files (~164 MB unpacked).
+    Packages with a different pinned version (e.g. Pillow, filelock) stay in
+    ``doc_site``, which precedes system site-packages on ``sys.path``.
+    """
+    if os.name == "nt":
+        core_site = runtime / "python" / "Lib" / "site-packages"
+    else:
+        core_site = (
+            runtime
+            / "python"
+            / "lib"
+            / f"python{sys.version_info.major}.{sys.version_info.minor}"
+            / "site-packages"
+        )
+    search_paths = [str(core_site)]
+    pure_zip = core_site / "clio-pure.zip"
+    if pure_zip.is_file():
+        search_paths.append(str(pure_zip))
+    core_dists = {
+        _normalize_dist_name(dist.metadata["Name"] or ""): dist.version
+        for dist in importlib.metadata.distributions(path=search_paths)
+        if dist.metadata["Name"]
+    }
+    removed_files = 0
+    removed_dists = 0
+    for info in sorted(doc_site.glob("*.dist-info")):
+        dist = importlib.metadata.PathDistribution(info)
+        name = _normalize_dist_name(dist.metadata["Name"] or "")
+        if not name or core_dists.get(name) != dist.version:
+            continue
+        record = info / "RECORD"
+        if not record.is_file():
+            continue
+        with record.open(encoding="utf-8", newline="") as handle:
+            entries = [PurePosixPath(row[0]) for row in csv.reader(handle) if row]
+        for rel in entries:
+            if rel.is_absolute() or ".." in rel.parts:
+                continue
+            target = doc_site.joinpath(*rel.parts)
+            if target.is_file() or target.is_symlink():
+                target.unlink()
+                removed_files += 1
+        if info.is_dir():
+            shutil.rmtree(info)
+        removed_dists += 1
+    for directory in sorted((p for p in doc_site.rglob("*") if p.is_dir()), reverse=True):
+        try:
+            directory.rmdir()
+        except OSError:
+            pass
+    print(
+        f"[document-env] deduplicated {removed_dists} exact-match distributions "
+        f"({removed_files} files) against core runtime",
+        flush=True,
+    )
+    return removed_files
+
+
 def _python(runtime: Path, uv: str, work: Path) -> Path:
     environment = runtime / "documents" / "python"
     project = work / "project"
@@ -60,6 +130,7 @@ def _python(runtime: Path, uv: str, work: Path) -> Path:
             "venv",
             "--relocatable",
             "--no-managed-python",
+            "--system-site-packages",
             "--python",
             sys.executable,
             str(environment),
@@ -95,6 +166,7 @@ def _python(runtime: Path, uv: str, work: Path) -> Path:
         cwd=project,
         env=env,
     )
+    _deduplicate_against_runtime(runtime, site_packages)
     # Hash-based bytecode: the pack does not carry modification times, so uv's
     # timestamp .pyc files would all be stale once unpacked and every import would
     # compile from source (document probe 5.2 s -> 1.4 s).

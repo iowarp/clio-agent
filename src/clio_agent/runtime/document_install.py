@@ -492,6 +492,12 @@ def _main() -> None:
     # The agents' clio-kit tool servers each build an environment on first use (minutes
     # for a cold cache), so an install that asks for them builds them here, once the
     # marketplace that declares them is installed. The Python they pin does not depend
+    # Move a bundled documents/python tree into its permanent cache path before browser
+    # and document workers start in parallel, so Playwright never launches node.exe from
+    # inside the temporary staging folder while _python_runtime tries to rename it.
+    from clio_agent.runtime.document_runtime import adopt_prelaid_python  # noqa: PLC0415
+
+    adopt_prelaid_python()
     # on the marketplace, so it is installed from the start.
     with ThreadPoolExecutor(max_workers=7, thread_name_prefix="clio-packages") as installing:
         browser = installing.submit(managed_packages_bg.prepare_browser, args.reuse_installed, emit)
@@ -528,6 +534,7 @@ def _main() -> None:
             # 0.4-1.4 s after them).
             maintenance["mcp_cache"] = prune_after_install()
             maintenance["marketplace_snapshots"] = collect_snapshots_after_install()
+        _signal_core_ready(migrations, marketplace_result)
         result = installation.result()
         browser_result = browser.result()
         prewarm_result = prewarm.result()
@@ -546,6 +553,32 @@ def _main() -> None:
         **maintenance,
     }
     print(json.dumps(summary), flush=True)
+
+
+CORE_READY_ENV = "CLIO_INSTALL_CORE_READY"
+
+
+def _signal_core_ready(migrations: dict[str, Any], marketplace: dict[str, Any]) -> None:
+    """Tell the installer that store migrations and marketplace adoption are complete.
+
+    When the installer is also launching CLIO (``install.ps1 -Start``), the server's
+    cold boot can now overlap with the remaining Office/Chromium unpack while the
+    installer still waits for all of them before returning.
+    """
+    target = os.environ.get(CORE_READY_ENV, "").strip()
+    if not target:
+        return
+    if migrations.get("status") not in {"done", "skipped"}:
+        return
+    if marketplace.get("status") not in {"ready", "installed", "reused", "skipped"}:
+        return
+    path = Path(target)
+    partial = path.with_name(f"{path.name}.partial")
+    try:
+        partial.write_text('{"status":"ready"}\n', encoding="utf-8")
+        os.replace(partial, path)
+    except OSError:
+        partial.unlink(missing_ok=True)
 
 
 def _prepare_default_marketplace(

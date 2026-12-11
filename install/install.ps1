@@ -809,9 +809,9 @@ function Resolve-ClioRelease([bool]$Dev) {
 }
 
 $OptSource = $false
-# Provider SDKs laid down with the managed packages, so a first turn never installs one.
-# claude_code's SDK is otherwise installed by the first Claude Code turn.
-$ProviderSupport = if ($null -ne $env:CLIO_INSTALL_PROVIDER_SUPPORT) { $env:CLIO_INSTALL_PROVIDER_SUPPORT } else { 'claude_code' }
+# Provider SDKs laid down with the managed packages (default: none — Copilot is bundled
+# in the runtime; claude_code installs on demand when the person picks Claude).
+$ProviderSupport = if ($null -ne $env:CLIO_INSTALL_PROVIDER_SUPPORT) { $env:CLIO_INSTALL_PROVIDER_SUPPORT } else { '' }
 $OptDev = $false
 $OptVersion = ''
 $OptRef = ''
@@ -819,6 +819,7 @@ $OptDesktop = $false
 $OptDownloadOnly = ''
 $OptResetOldData = $false
 $OptPrepareToolServers = $false
+$OptStart = ($env:CLIO_INSTALL_START -eq '1')
 $OptUnattended = $false
 $OptLongPaths = if ($env:CLIO_LONG_PATHS) { $env:CLIO_LONG_PATHS.Trim().ToLower() } else { 'ask' }
 $OptProgress =  if ($env:CLIO_INSTALL_PROGRESS) { $env:CLIO_INSTALL_PROGRESS } else { 'human' }
@@ -834,6 +835,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
         '^(--download-only|-DownloadOnly)$' { $i++; $OptDownloadOnly = [string]$args[$i]; continue }
         '^(--reset-old-data|-ResetOldData)$' { $OptResetOldData = $true; continue }
         '^(--prepare-tool-servers|-PrepareToolServers)$' { $OptPrepareToolServers = $true; continue }
+        '^(--start|-Start)$' { $OptStart = $true; continue }
         '^(--unattended|-Unattended)$' { $OptUnattended = $true; continue }
         '^(--enable-long-paths|-EnableLongPaths)$' { $OptLongPaths = 'enable'; continue }
         '^(--skip-long-paths|-SkipLongPaths)$' { $OptLongPaths = 'skip'; continue }
@@ -1480,6 +1482,9 @@ function Get-ClioRuntimePlan([string]$Tag, [string]$Scratch) {
     }
     $plan = @(Get-ClioReleasePlan $Tag $Scratch 'installing from PyPI')
     if (@($plan | Where-Object { $_.Kind -eq 'runtime' -and $_.Name -like 'gact-runtime-*.tar.zst' }).Count -ne 1) { return $null }
+    $officePlan = @(Get-ClioReleasePlan $Tag $Scratch "laying LibreOffice from TDF's MSI" "office-plan.$($script:ClioRuntimeTriple).txt")
+    $officeEntry = @($officePlan | Where-Object { $_.Kind -eq 'office' -and $_.Name -like 'office-*-windows-x64.tar.zst' }) | Select-Object -First 1
+    if ($officeEntry) { $plan += $officeEntry }
     return $plan
 }
 
@@ -1488,7 +1493,7 @@ function Get-ClioRuntimePlan([string]$Tag, [string]$Scratch) {
 function Get-ClioReleasePlan([string]$Tag, [string]$Scratch, [string]$Fallback, [string]$Name = "install-plan.$($script:ClioRuntimeTriple).bundled.txt") {
     $base = "https://github.com/iowarp/clio-agent/releases/download/$Tag"
     $sums = Join-Path $Scratch 'checksums'
-    $planFile = Join-Path $Scratch 'plan'
+    $planFile = Join-Path $Scratch $(if ($Name -like 'install-plan.*') { 'plan' } else { "plan-$Name" })
     try { Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS.$($script:ClioRuntimeTriple).bundled.txt" -OutFile $sums } catch { return }
     $planSha = Get-ClioManifestSha ([IO.File]::ReadAllText($sums)) $Name
     if (-not $planSha) { return }
@@ -1883,6 +1888,10 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
             $providerFlag += ' --prepare-tool-servers'
         } elseif ($planDefers -and -not $OptPrepareToolServers) {
             $providerFlag += ' --defer-optional'
+        }
+        if ($OptStart) {
+            $script:CoreReadyFile = Join-Path ([System.IO.Path]::GetTempPath()) "clio-core-ready-$([guid]::NewGuid()).json"
+            $env:CLIO_INSTALL_CORE_READY = $script:CoreReadyFile
         }
         if ($script:DocsMigrate) {
             if ($providerFlag -match 'defer-optional') {
@@ -2518,6 +2527,73 @@ function Write-ClioKitReady([bool]$Ready) {
     [System.IO.File]::WriteAllText($partial, (ConvertTo-Json $record -Compress), (New-Object System.Text.UTF8Encoding $false))
     Move-Item -LiteralPath $partial -Destination $script:KitReadyFile -Force
 }
+
+# ---------- launcher + uninstaller helper -----------------------------
+$script:LauncherInstalled = $false
+$script:StartJob = $null
+$Launcher = Join-Path $BinDir 'clio.cmd'
+function Install-ClioLauncher {
+    if ($script:LauncherInstalled) { return }
+    $launcherRef = if ($ClioInstallerRef) {
+        $ClioInstallerRef
+    } elseif ($InstalledClioVersion) {
+        Get-ClioReleaseTag $InstalledClioVersion
+    } else {
+        'main'
+    }
+    $Raw = "https://raw.githubusercontent.com/iowarp/clio-agent/$launcherRef/install"
+    $LibExec = Join-Path $Prefix 'libexec'
+    Say "Installing launcher: $Launcher"
+    New-Item -ItemType Directory -Force -Path $LibExec | Out-Null
+    if ($OptSource) {
+        Copy-Item (Join-Path $Src 'install\clio.ps1') (Join-Path $LibExec 'clio.ps1') -Force
+        Copy-Item (Join-Path $Src 'install\clio.cmd') (Join-Path $LibExec 'clio.cmd') -Force
+    } else {
+        Invoke-WebRequest -UseBasicParsing -Uri "$Raw/clio.ps1" -OutFile (Join-Path $LibExec 'clio.ps1')
+        Invoke-WebRequest -UseBasicParsing -Uri "$Raw/clio.cmd" -OutFile (Join-Path $LibExec 'clio.cmd')
+    }
+    Set-Content -LiteralPath $Launcher -Encoding ascii -Value @(
+        '@echo off',
+        "rem CLIO: the installation in $Prefix, through that installation's own launcher.",
+        "if not defined CLIO_PREFIX set `"CLIO_PREFIX=$Prefix`"",
+        "if not defined CLIO_BIN_DIR set `"CLIO_BIN_DIR=$BinDir`"",
+        $(if ($env:CLIO_AGENT_HOME) { "if not defined CLIO_AGENT_HOME set `"CLIO_AGENT_HOME=$env:CLIO_AGENT_HOME`"" } else { 'rem default data home' }),
+        "call `"$(Join-Path $LibExec 'clio.cmd')`" %*"
+    )
+    Set-Content -LiteralPath (Join-Path $BinDir 'clio.ps1') -Encoding utf8 -Value @(
+        "# CLIO: the installation in $Prefix, through that installation's own launcher.",
+        "if (-not `$env:CLIO_PREFIX) { `$env:CLIO_PREFIX = '$Prefix' }",
+        "if (-not `$env:CLIO_BIN_DIR) { `$env:CLIO_BIN_DIR = '$BinDir' }",
+        $(if ($env:CLIO_AGENT_HOME) { "if (-not `$env:CLIO_AGENT_HOME) { `$env:CLIO_AGENT_HOME = '$env:CLIO_AGENT_HOME' }" } else { '# default data home' }),
+        "& '$(Join-Path $LibExec 'clio.ps1')' @args",
+        'exit $LASTEXITCODE'
+    )
+    Say "Installing uninstaller: $Prefix\uninstall.ps1"
+    if ($OptSource) {
+        Copy-Item (Join-Path $Src 'install\uninstall.ps1') (Join-Path $Prefix 'uninstall.ps1') -Force
+    } else {
+        Invoke-WebRequest -UseBasicParsing -Uri "$Raw/uninstall.ps1" -OutFile (Join-Path $Prefix 'uninstall.ps1')
+    }
+    $script:LauncherInstalled = $true
+}
+
+# Install the launcher while DocJob and KitJob are still running. When -Start is
+# requested, launch CLIO as soon as store migrations and the default marketplace are
+# ready (CLIO_INSTALL_CORE_READY) so cold boot overlaps with Office/Chromium unpack
+# while the installer still waits for every step and /v1/health before returning.
+if ($DocJob) {
+    Install-ClioLauncher
+    if ($OptStart -and $script:CoreReadyFile) {
+        $psExe = (Get-Command powershell.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+        if (-not $psExe) { $psExe = (Get-Process -Id $PID).Path }
+        $docPid = $DocJob.Process.Id
+        $waitScript = "while (-not (Test-Path -LiteralPath '$($script:CoreReadyFile)')) { if (-not (Get-Process -Id $docPid -ErrorAction SilentlyContinue)) { if (Test-Path -LiteralPath '$($script:CoreReadyFile)') { break }; exit 1 }; Start-Sleep -Milliseconds 100 }; & '$Launcher' start; exit `$LASTEXITCODE"
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($waitScript))
+        Say 'Starting CLIO alongside remaining package setup'
+        $script:StartJob = Start-ClioBackground $psExe "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded" 'first-launch'
+    }
+}
+
 $kitStatus = 1
 if ($KitJob -or $KitKept -or (Have uv)) {
     if (-not $ClioKitPackage) {
@@ -2651,51 +2727,23 @@ if (-not $OptSource) {
 }
 
 # ---------- launcher + uninstaller ------------------------------------
-$launcherRef = if ($ClioInstallerRef) {
-    $ClioInstallerRef
-} elseif ($InstalledClioVersion) {
-    Get-ClioReleaseTag $InstalledClioVersion
-} else {
-    'main'
+Install-ClioLauncher
+if ($script:StartJob) {
+    $startStatus = Complete-ClioBackground $script:StartJob
+    $script:StartJob = $null
+    if ($startStatus -ne 0) {
+        DieWith $startStatus "CLIO failed to start after installation (exit $startStatus)"
+    }
+} elseif ($OptStart) {
+    Say 'Starting CLIO'
+    & $Launcher start
+    if ($LASTEXITCODE -ne 0) {
+        DieWith $LASTEXITCODE "CLIO failed to start after installation (exit $LASTEXITCODE)"
+    }
 }
-$Raw         = "https://raw.githubusercontent.com/iowarp/clio-agent/$launcherRef/install"
-
-# The installed release's own launcher lives in the install; `clio` on PATH pins
-# this install's location, so a launcher from any release (whose built-in default
-# location may differ) finds it.
-$Launcher = Join-Path $BinDir 'clio.cmd'
-$LibExec = Join-Path $Prefix 'libexec'
-Say "Installing launcher: $Launcher"
-New-Item -ItemType Directory -Force -Path $LibExec | Out-Null
-if ($OptSource) {
-    Copy-Item (Join-Path $Src 'install\clio.ps1') (Join-Path $LibExec 'clio.ps1') -Force
-    Copy-Item (Join-Path $Src 'install\clio.cmd') (Join-Path $LibExec 'clio.cmd') -Force
-} else {
-    Invoke-WebRequest -UseBasicParsing -Uri "$Raw/clio.ps1" -OutFile (Join-Path $LibExec 'clio.ps1')
-    Invoke-WebRequest -UseBasicParsing -Uri "$Raw/clio.cmd" -OutFile (Join-Path $LibExec 'clio.cmd')
-}
-Set-Content -LiteralPath $Launcher -Encoding ascii -Value @(
-    '@echo off',
-    "rem CLIO: the installation in $Prefix, through that installation's own launcher.",
-    "if not defined CLIO_PREFIX set `"CLIO_PREFIX=$Prefix`"",
-    "if not defined CLIO_BIN_DIR set `"CLIO_BIN_DIR=$BinDir`"",
-    $(if ($env:CLIO_AGENT_HOME) { "if not defined CLIO_AGENT_HOME set `"CLIO_AGENT_HOME=$env:CLIO_AGENT_HOME`"" } else { 'rem default data home' }),
-    "call `"$(Join-Path $LibExec 'clio.cmd')`" %*"
-)
-Set-Content -LiteralPath (Join-Path $BinDir 'clio.ps1') -Encoding utf8 -Value @(
-    "# CLIO: the installation in $Prefix, through that installation's own launcher.",
-    "if (-not `$env:CLIO_PREFIX) { `$env:CLIO_PREFIX = '$Prefix' }",
-    "if (-not `$env:CLIO_BIN_DIR) { `$env:CLIO_BIN_DIR = '$BinDir' }",
-    $(if ($env:CLIO_AGENT_HOME) { "if (-not `$env:CLIO_AGENT_HOME) { `$env:CLIO_AGENT_HOME = '$env:CLIO_AGENT_HOME' }" } else { '# default data home' }),
-    "& '$(Join-Path $LibExec 'clio.ps1')' @args",
-    'exit $LASTEXITCODE'
-)
-
-Say "Installing uninstaller: $Prefix\uninstall.ps1"
-if ($OptSource) {
-    Copy-Item (Join-Path $Src 'install\uninstall.ps1') (Join-Path $Prefix 'uninstall.ps1') -Force
-} else {
-    Invoke-WebRequest -UseBasicParsing -Uri "$Raw/uninstall.ps1" -OutFile (Join-Path $Prefix 'uninstall.ps1')
+if ($script:CoreReadyFile) {
+    Remove-Item -LiteralPath $script:CoreReadyFile -Force -ErrorAction SilentlyContinue
+    Remove-Item Env:CLIO_INSTALL_CORE_READY -ErrorAction SilentlyContinue
 }
 
 # ---------- finishing notes -------------------------------------------

@@ -76,7 +76,8 @@ def publish_environment(workspace: Path, runtime: dict[str, Any], cache: Path) -
     directories = [str(tools), str(Path(runtime["uv"]).parent)]
     javascript = runtime["javascript"]
     if javascript["status"] == "ready":
-        _wrapper(tools / "pnpm", javascript["pnpm_argv"])
+        if javascript.get("pnpm_argv"):
+            _wrapper(tools / "pnpm", javascript["pnpm_argv"])
         directories.append(str(Path(runtime["node"]).parent))
     from clio_agent.runtime.runtime_packages.layout import npm_additions_dir  # noqa: PLC0415
 

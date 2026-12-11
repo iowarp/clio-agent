@@ -34,8 +34,9 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import ValidationError, best_match
+if TYPE_CHECKING:
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import ValidationError
 
 from clio_agent.gact.a2ui_catalogs.diagram_source import validate_diagram_source
 
@@ -163,10 +164,16 @@ def _most_specific_error(errors: list[ValidationError]) -> ValidationError:
     """
 
     if len(errors) == 1:
+        from jsonschema.exceptions import best_match
+
         return best_match(errors)
     deepest = max(len(error.absolute_path) for error in errors)
     candidates = [error for error in errors if len(error.absolute_path) == deepest]
-    return candidates[0] if len(candidates) == 1 else best_match(candidates)
+    if len(candidates) == 1:
+        return candidates[0]
+    from jsonschema.exceptions import best_match
+
+    return best_match(candidates)
 
 
 def _check_chart_specs(components: list[Any]) -> None:
@@ -249,6 +256,8 @@ def _context_schema_validator(schema: Mapping[str, Any]) -> "Draft202012Validato
         cached = _CONTEXT_SCHEMA_VALIDATOR_CACHE.get(key)
     if cached is not None:
         return cached
+    from jsonschema import Draft202012Validator
+
     compiled = Draft202012Validator(dict(schema))
     with _CONTEXT_SCHEMA_VALIDATOR_CACHE_LOCK:
         return _CONTEXT_SCHEMA_VALIDATOR_CACHE.setdefault(key, compiled)

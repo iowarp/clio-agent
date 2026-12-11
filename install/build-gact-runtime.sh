@@ -294,8 +294,7 @@ echo "[build-gact-runtime] manifest: $(cat "$OUT/runtime.json" | tr -d '\n' | tr
 # exceed Windows' legacy path limit.
 echo "[build-gact-runtime] compiling portable startup bytecode"
 "$OUT/$PYBIN_REL" -I -B "$CHECKOUT/install/precompile_runtime.py" \
-  --python-root "$OUT/python" --package clio_agent --package clio_kit --package clio_schemas \
-  --stdlib --launch-path
+  --python-root "$OUT/python" --stdlib --launch-path
 COMPILED="$(find "$OUT/python" -type f -name '*.pyc' | wc -l | tr -d ' ')"
 if [ "${COMPILED:-0}" -eq 0 ]; then
   echo "build-gact-runtime: bytecode preparation produced no .pyc files" >&2

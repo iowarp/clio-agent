@@ -37,8 +37,8 @@
 #   CLIO_GIT_PROTOCOL  https | ssh          (default: https; source mode only)
 #   CLIO_DESKTOP_DIR   macOS app folder     (default: $HOME/Applications)
 #   CLIO_INSTALL_PROGRESS  human | json     (default: human; as --progress)
-#   CLIO_INSTALL_PROVIDER_SUPPORT  provider SDKs to install now (default: claude_code;
-#                      empty: each installs on its first turn)
+#   CLIO_INSTALL_PROVIDER_SUPPORT  provider SDKs to install now (default: empty;
+#                      Copilot is bundled, claude_code installs when picked)
 #
 # NOTE: invoke via `bash` (not `sh`). On Debian/Ubuntu `sh` is dash,
 # which doesn't support `set -o pipefail`. The one-liner in the README
@@ -77,9 +77,9 @@ OPT_DESKTOP_SHA256="${CLIO_DESKTOP_SHA256:-}"
 OPT_RESET_OLD_DATA=0
 OPT_PREPARE_TOOL_SERVERS=0
 OPT_PROGRESS="${CLIO_INSTALL_PROGRESS:-human}"
-# Provider SDKs installed with the managed packages (empty: none); claude_code's is
-# otherwise installed by the first Claude Code turn.
-PROVIDER_SUPPORT="${CLIO_INSTALL_PROVIDER_SUPPORT-claude_code}"
+# Provider SDKs installed with the managed packages (default: none — Copilot is bundled
+# in the runtime; claude_code installs on demand when the person picks Claude).
+PROVIDER_SUPPORT="${CLIO_INSTALL_PROVIDER_SUPPORT-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --source|-Source) OPT_SOURCE=1 ;;
