@@ -391,9 +391,14 @@ def uninstall_npm_package(name: str, *, emit: LogSink) -> None:
         removed_any = True
 
     default_dir = js_work / "node_modules" / Path(*name.split("/"))
-    if default_dir.exists():
-        # Remove the package folder directly without mutating document_stack's locked package.json.
-        shutil.rmtree(default_dir)
+    if os.path.lexists(default_dir):
+        # Remove the package folder or symlink/junction without mutating package.json.
+        if default_dir.is_symlink():
+            default_dir.unlink()
+        elif hasattr(default_dir, "is_junction") and default_dir.is_junction():
+            default_dir.rmdir()
+        else:
+            shutil.rmtree(default_dir)
         emit(f"Removed {name} from CLIO's Node.js document stack.", "stdout")
         removed_any = True
 
