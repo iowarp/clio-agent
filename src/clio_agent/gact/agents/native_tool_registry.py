@@ -139,6 +139,9 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
     from clio_agent.gact.plugin_authoring import build_make_plugin_tool  # noqa: PLC0415
     from clio_agent.gact.plugin_offer import build_offer_plugin_tool  # noqa: PLC0415
     from clio_agent.gact.recall_context_tool import build_recall_context_tool  # noqa: PLC0415
+    from clio_agent.gact.runtime_package_tools import (  # noqa: PLC0415
+        build_manage_runtime_package_tool,
+    )
     from clio_agent.gact.science_log.tools import BUILDERS as SCIENCE_LOG_BUILDERS  # noqa: PLC0415
     from clio_agent.gact.search_assistant import (  # noqa: PLC0415
         build_clio_search_read_tool,
@@ -208,6 +211,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         "prepare_document_runtime": build_prepare_document_runtime_tool,
         "prepare_execution_runtime": build_prepare_execution_runtime_tool,
         "prepare_document": build_prepare_document_tool,
+        "manage_runtime_package": build_manage_runtime_package_tool,
         "latex_build": build_latex_build_tool,
         "latex_outline": build_latex_outline_tool,
         "latex_locate": build_latex_locate_tool,
@@ -274,6 +278,7 @@ _SINGLE_NAMES = frozenset(
         "prepare_document_runtime",
         "prepare_execution_runtime",
         "prepare_document",
+        "manage_runtime_package",
         "latex_build",
         "latex_outline",
         "latex_locate",

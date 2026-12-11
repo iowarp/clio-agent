@@ -81,8 +81,9 @@ def build_prepare_document_runtime_tool(*, execution: bool = False) -> Any:
         Document preparation separately provisions its locked package stack.
         The package list covers the document catalog and is not exhaustive for
         the execution host. Pass required_imports to check the modules your
-        standalone script will import before running it. Missing modules need explicit
-        uv --with dependencies; do not install them into the locked managed environment.
+        standalone script will import before running it. For one-off missing
+        modules, use uv run --no-project --with; for lasting Python, npm, or
+        browser packages needed across turns, use manage_runtime_package.
         """
         imports = required_imports or []
         if not execution and (busy := preparing_result()) is not None:
@@ -127,9 +128,10 @@ def build_prepare_document_runtime_tool(*, execution: bool = False) -> Any:
         runtime["dependency_guidance"] = (
             "Package entries report current versions and their verification method. "
             "Imported entries and successful required_imports checks verify actual imports. "
-            "For missing task dependencies, use uv run --no-project --python with the "
+            "For one-off missing task dependencies, use uv run --no-project --python with the "
             "returned interpreter and explicit --with distribution options before python. "
-            "Do not change the locked managed environment."
+            "For lasting Python, npm, or Chromium packages that should persist across turns "
+            "and resyncs, call manage_runtime_package instead of mutating the venv directly."
         )
         if imports:
             checks = inspect_python_imports(Path(runtime["python"]), imports)

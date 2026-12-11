@@ -1,0 +1,462 @@
+"""Service coordinating runtime-package inspection, operations, locks, and history."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import defaultdict
+from collections.abc import Callable
+from typing import Any
+
+from anyio.to_thread import run_sync
+from filelock import FileLock
+
+from clio_agent.gact.infrastructure.models import InfrastructureOperation
+from clio_agent.gact.infrastructure.operation_events import OperationEventLog
+from clio_agent.gact.infrastructure.operation_models import OperationStep
+from clio_agent.gact.infrastructure.operation_progress import OperationTracker
+from clio_agent.gact.infrastructure.store import InfrastructureStore
+from clio_agent.runtime.runtime_packages.inspect import (
+    inspect_browser,
+    inspect_npm,
+    inspect_python,
+)
+from clio_agent.runtime.runtime_packages.layout import (
+    DefaultPackageSpec,
+    defaults_catalog,
+    ecosystem_lock_path,
+)
+from clio_agent.runtime.runtime_packages.ledger import RuntimePackagesLedger, new_entry_id
+from clio_agent.runtime.runtime_packages.models import (
+    Actor,
+    EcosystemId,
+    HistoryAction,
+    RuntimePackage,
+    RuntimePackageHistoryEntry,
+    RuntimePackageHistoryResponse,
+    RuntimePackageImpactError,
+    RuntimePackagesResponse,
+    utc_now,
+)
+from clio_agent.runtime.runtime_packages.operations import (
+    install_browser_chromium,
+    install_npm_package,
+    install_python_package,
+    uninstall_browser_chromium,
+    uninstall_npm_package,
+    uninstall_python_package,
+)
+from clio_agent.runtime.runtime_packages.validation import (
+    canonical_name,
+    validate_package_name,
+    validate_version_specifier,
+)
+
+logger = logging.getLogger(__name__)
+
+SERVICE_ID = "runtime_packages"
+TARGET_ID = "local"
+
+
+class PackageNotFoundError(LookupError):
+    """Requested package is not installed or is not a known default."""
+
+
+class PackageImpactConfirmationRequired(RuntimeError):
+    """Removing a default or depended-on package requires explicit confirmation."""
+
+    def __init__(self, detail: RuntimePackageImpactError) -> None:
+        super().__init__(detail.impact)
+        self.detail = detail
+
+
+def _package_target_phrase(ecosystem: EcosystemId, name: str, version: str | None = None) -> str:
+    if ecosystem == "browser":
+        return "bundled Chromium"
+    eco_label = "Python" if ecosystem == "python" else "npm"
+    base = f"{eco_label} package {name}"
+    return f"{base} ({version})" if version else base
+
+
+class RuntimePackagesService:
+    """Own live inspection, per-ecosystem locking, operations, and ledger updates."""
+
+    def __init__(
+        self,
+        store: InfrastructureStore,
+        events: OperationEventLog,
+        *,
+        ledger: RuntimePackagesLedger | None = None,
+    ) -> None:
+        self.store = store
+        self.events = events
+        self.ledger = ledger or RuntimePackagesLedger()
+        self._locks: defaultdict[EcosystemId, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+
+    def _running_operations(self) -> list[dict[str, Any]]:
+        return [
+            op.model_dump(mode="json")
+            for op in self.store.operations()
+            if op.service_id == SERVICE_ID and op.state in {"queued", "running"}
+        ]
+
+    def list_packages_sync(self) -> RuntimePackagesResponse:
+        """Read live state for all three ecosystems and merge ledger provenance."""
+        defaults = defaults_catalog()
+        provenance = self.ledger.provenance_map()
+        py_status, py_pkgs = inspect_python(defaults, provenance)
+        npm_status, npm_pkgs = inspect_npm(defaults, provenance)
+        br_status, br_pkgs = inspect_browser(defaults, provenance)
+        return RuntimePackagesResponse(
+            ecosystems=[py_status, npm_status, br_status],
+            packages=[*py_pkgs, *npm_pkgs, *br_pkgs],
+            running=self._running_operations(),
+        )
+
+    async def list_packages(self) -> RuntimePackagesResponse:
+        """Async wrapper for live package inspection."""
+        return await run_sync(self.list_packages_sync)
+
+    def history(
+        self, *, limit: int = 50, before: str | None = None
+    ) -> RuntimePackageHistoryResponse:
+        """Return paginated newest-first history entries."""
+        return self.ledger.history(limit=limit, before=before)
+
+    def _find_package_sync(
+        self, ecosystem: EcosystemId, name: str
+    ) -> tuple[RuntimePackage | None, DefaultPackageSpec | None]:
+        defaults = defaults_catalog()
+        provenance = self.ledger.provenance_map()
+        key = canonical_name(ecosystem, name)
+        if ecosystem == "python":
+            _, pkgs = inspect_python(defaults, provenance)
+        elif ecosystem == "npm":
+            _, pkgs = inspect_npm(defaults, provenance)
+        else:
+            _, pkgs = inspect_browser(defaults, provenance)
+        matched = next(
+            (pkg for pkg in pkgs if canonical_name(ecosystem, pkg.name) == key),
+            None,
+        )
+        return matched, defaults.get((ecosystem, key))
+
+    def _create_operation(
+        self,
+        *,
+        action: HistoryAction,
+        actor: Actor,
+        label: str,
+    ) -> InfrastructureOperation:
+        initiator = "agent" if actor.kind == "agent" else "person"
+        row = InfrastructureOperation(
+            service_id=SERVICE_ID,
+            target_id=TARGET_ID,
+            action=action,
+            initiator=initiator,
+            session_id=actor.session_id,
+            turn_id=actor.turn_id,
+            state="queued",
+            progress=f"Queued: {label}",
+        )
+        return self.store.put_operation(row)
+
+    def _run_with_ecosystem_lock_sync(
+        self,
+        ecosystem: EcosystemId,
+        work: Callable[[], str | None],
+    ) -> str | None:
+        lock_file = ecosystem_lock_path(ecosystem)
+        lock_file.parent.mkdir(parents=True, exist_ok=True)
+        with FileLock(str(lock_file), timeout=300):
+            return work()
+
+    async def _execute_operation(
+        self,
+        op: InfrastructureOperation,
+        *,
+        ecosystem: EcosystemId,
+        name: str,
+        action: HistoryAction,
+        actor: Actor,
+        previous_version: str | None,
+        step_title: str,
+        work: Callable[[Callable[[str, str], None]], str | None],
+    ) -> InfrastructureOperation:
+        tracker = OperationTracker(self.store, self.events, op)
+        loop = asyncio.get_running_loop()
+        log_tail: list[str] = []
+
+        def emit_threadsafe(line: str, stream: str) -> None:
+            log_tail.append(line)
+            if len(log_tail) > 200:
+                log_tail.pop(0)
+            loop.call_soon_threadsafe(tracker.log_text, line, stream)
+
+        async with self._locks[ecosystem]:
+            started_at = utc_now()
+            tracker.put(
+                state="running",
+                progress=step_title,
+                started_at=started_at,
+                current_step=0,
+                steps=[
+                    OperationStep(
+                        id="step-1",
+                        label=step_title,
+                        state="running",
+                        started_at=started_at,
+                        message=step_title,
+                    )
+                ],
+            )
+            installed_version: str | None = None
+            error_text: str | None = None
+            canonical = canonical_name(ecosystem, name)
+            try:
+                installed_version = await run_sync(
+                    self._run_with_ecosystem_lock_sync,
+                    ecosystem,
+                    lambda: work(emit_threadsafe),
+                )
+            except Exception as exc:
+                error_text = str(exc)
+                logger.warning(
+                    "Runtime package %s %s:%s failed: %s",
+                    action,
+                    ecosystem,
+                    canonical,
+                    error_text,
+                )
+                final_op = tracker.finish(
+                    "failed",
+                    f"{step_title} failed",
+                    error=error_text,
+                    logs="\n".join(log_tail[-100:]),
+                )
+                self.ledger.append(
+                    RuntimePackageHistoryEntry(
+                        id=new_entry_id(),
+                        action=action,
+                        ecosystem=ecosystem,
+                        name=canonical,
+                        version=None,
+                        previous_version=previous_version,
+                        actor=actor,
+                        outcome="failed",
+                        error=error_text,
+                        operation_id=op.id,
+                    )
+                )
+                return final_op
+
+            recorded_action: HistoryAction = action
+            if (
+                action == "install"
+                and previous_version is not None
+                and installed_version is not None
+                and installed_version != previous_version
+            ):
+                recorded_action = "update"
+
+            done_text = (
+                f"{step_title} completed ({installed_version})"
+                if installed_version and action != "uninstall"
+                else f"{step_title} completed"
+            )
+            final_op = tracker.finish(
+                "succeeded",
+                done_text,
+                logs="\n".join(log_tail[-100:]),
+            )
+            self.ledger.append(
+                RuntimePackageHistoryEntry(
+                    id=new_entry_id(),
+                    action=recorded_action,
+                    ecosystem=ecosystem,
+                    name=canonical,
+                    version=installed_version if action != "uninstall" else None,
+                    previous_version=previous_version,
+                    actor=actor,
+                    outcome="succeeded",
+                    error=None,
+                    operation_id=op.id,
+                )
+            )
+            return final_op
+
+    def _spawn(self, op_id: str, coro: Any) -> asyncio.Task[InfrastructureOperation]:
+        task: asyncio.Task[InfrastructureOperation] = asyncio.create_task(coro)
+        self._tasks[op_id] = task  # type: ignore[assignment]
+        task.add_done_callback(lambda _t: self._tasks.pop(op_id, None))
+        return task
+
+    async def start_install(
+        self,
+        ecosystem: EcosystemId,
+        raw_name: str,
+        raw_version: str | None = None,
+        *,
+        actor: Actor | None = None,
+        wait: bool = False,
+    ) -> InfrastructureOperation:
+        """Validate and start an install operation (returns immediately unless ``wait=True``)."""
+        name = validate_package_name(ecosystem, raw_name)
+        version = validate_version_specifier(ecosystem, raw_version)
+        resolved_actor = actor or Actor(kind="person")
+        current, default_spec = await run_sync(self._find_package_sync, ecosystem, name)
+        previous_version = current.version if current and current.state == "installed" else None
+        restore_spec = (
+            default_spec
+            if (
+                default_spec is not None
+                and (current is None or current.state == "missing")
+                and version is None
+            )
+            else None
+        )
+        canonical = canonical_name(ecosystem, name)
+        label = f"Installing {_package_target_phrase(ecosystem, canonical, version)}"
+        op = self._create_operation(action="install", actor=resolved_actor, label=label)
+
+        def run_install(emit: Callable[[str, str], None]) -> str | None:
+            if ecosystem == "python":
+                return install_python_package(
+                    canonical, version, restore_default=restore_spec, emit=emit
+                )
+            if ecosystem == "npm":
+                return install_npm_package(
+                    canonical, version, restore_default=restore_spec, emit=emit
+                )
+            return install_browser_chromium(emit=emit)
+
+        task = self._spawn(
+            op.id,
+            self._execute_operation(
+                op,
+                ecosystem=ecosystem,
+                name=canonical,
+                action="install",
+                actor=resolved_actor,
+                previous_version=previous_version,
+                step_title=label,
+                work=run_install,
+            ),
+        )
+        return await task if wait else op
+
+    async def start_uninstall(
+        self,
+        ecosystem: EcosystemId,
+        raw_name: str,
+        *,
+        confirm: bool = False,
+        actor: Actor | None = None,
+        wait: bool = False,
+    ) -> InfrastructureOperation:
+        """Validate impact, check confirmation, and start an uninstall operation."""
+        name = validate_package_name(ecosystem, raw_name)
+        canonical = canonical_name(ecosystem, name)
+        resolved_actor = actor or Actor(kind="person")
+        current, default_spec = await run_sync(self._find_package_sync, ecosystem, canonical)
+        if current is None or current.state != "installed":
+            raise PackageNotFoundError(f"{ecosystem} package {canonical!r} is not installed")
+
+        needs_confirm = default_spec is not None or bool(current.required_by)
+        if needs_confirm and not confirm:
+            impact_text = (
+                current.impact
+                or (default_spec.impact if default_spec else None)
+                or f"Removing {canonical} may break tools that depend on it."
+            )
+            raise PackageImpactConfirmationRequired(
+                RuntimePackageImpactError(
+                    impact=impact_text,
+                    required_by=list(current.required_by),
+                )
+            )
+
+        previous_version = current.version
+        label = f"Uninstalling {_package_target_phrase(ecosystem, canonical)}"
+        op = self._create_operation(action="uninstall", actor=resolved_actor, label=label)
+
+        def run_uninstall(emit: Callable[[str, str], None]) -> str | None:
+            if ecosystem == "python":
+                uninstall_python_package(canonical, emit=emit)
+            elif ecosystem == "npm":
+                uninstall_npm_package(canonical, emit=emit)
+            else:
+                uninstall_browser_chromium(emit=emit)
+            return None
+
+        task = self._spawn(
+            op.id,
+            self._execute_operation(
+                op,
+                ecosystem=ecosystem,
+                name=canonical,
+                action="uninstall",
+                actor=resolved_actor,
+                previous_version=previous_version,
+                step_title=label,
+                work=run_uninstall,
+            ),
+        )
+        return await task if wait else op
+
+    async def start_restore(
+        self,
+        ecosystem: EcosystemId,
+        raw_name: str,
+        *,
+        actor: Actor | None = None,
+        wait: bool = False,
+    ) -> InfrastructureOperation:
+        """Reinstall a pinned default package."""
+        name = validate_package_name(ecosystem, raw_name)
+        canonical = canonical_name(ecosystem, name)
+        resolved_actor = actor or Actor(kind="person")
+        current, default_spec = await run_sync(self._find_package_sync, ecosystem, canonical)
+        if default_spec is None:
+            raise PackageNotFoundError(
+                f"{ecosystem} package {canonical!r} is not a default CLIO package and cannot be restored"
+            )
+        previous_version = current.version if current and current.state == "installed" else None
+        label = f"Restoring default {_package_target_phrase(ecosystem, canonical)}"
+        op = self._create_operation(action="restore", actor=resolved_actor, label=label)
+
+        def run_restore(emit: Callable[[str, str], None]) -> str | None:
+            if ecosystem == "python":
+                return install_python_package(
+                    canonical,
+                    None,
+                    restore_default=default_spec,
+                    emit=emit,
+                )
+            if ecosystem == "npm":
+                return install_npm_package(
+                    canonical,
+                    None,
+                    restore_default=default_spec,
+                    emit=emit,
+                )
+            return install_browser_chromium(emit=emit)
+
+        task = self._spawn(
+            op.id,
+            self._execute_operation(
+                op,
+                ecosystem=ecosystem,
+                name=canonical,
+                action="restore",
+                actor=resolved_actor,
+                previous_version=previous_version,
+                step_title=label,
+                work=run_restore,
+            ),
+        )
+        return await task if wait else op
+
+    def operation_error_message(self, op: InfrastructureOperation) -> str | None:
+        return op.error

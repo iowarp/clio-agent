@@ -78,10 +78,19 @@ def publish_environment(workspace: Path, runtime: dict[str, Any], cache: Path) -
     if javascript["status"] == "ready":
         _wrapper(tools / "pnpm", javascript["pnpm_argv"])
         directories.append(str(Path(runtime["node"]).parent))
+    from clio_agent.runtime.runtime_packages.layout import npm_additions_dir  # noqa: PLC0415
+
+    npm_modules = npm_additions_dir() / "node_modules"
+    npm_bin = npm_modules / ".bin"
+    if npm_bin.is_dir():
+        directories.append(str(npm_bin))
+    existing_node_path = os.environ.get("NODE_PATH", "")
+    node_path_parts = [str(npm_modules), *(p for p in existing_node_path.split(os.pathsep) if p)]
     environment = {
         "PATH": os.pathsep.join([*directories, os.environ.get("PATH", "")]),
         "CLIO_EXECUTION_PATH": os.pathsep.join(directories),
         "CLIO_EXECUTION_PYTHON": runtime["python"],
+        "NODE_PATH": os.pathsep.join(node_path_parts),
         "CLIO_DOCUMENT_OFFICE_ROOT": runtime["office_root"],
         **(
             {"CLIO_DOCUMENT_OFFICE_PROFILES": runtime["office_profiles"]}
