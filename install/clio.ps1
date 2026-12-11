@@ -63,24 +63,44 @@ $ClioState = $Prefix
 # the app's working directory (before migrate-paths) keeps starting there.
 $ServerCwd = Join-Path $Prefix 'clio-agent'
 if (Test-Path -LiteralPath $AgentPython) {
-    $Resolved = @(& $AgentPython -c 'from clio_agent.paths import user_state_dir, user_data_dir; print(user_state_dir()); print(user_data_dir())')
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve Agent state directory' }
-    $ClioState = "$($Resolved[0])".Trim()
-    New-Item -ItemType Directory -Path $ClioState -Force | Out-Null
-    if (-not (Test-Path -LiteralPath (Join-Path $ServerCwd '.clio\agent\arc'))) {
-        $ServerCwd = Join-Path "$($Resolved[1])".Trim() 'workspace'
-    }
-    # gact.port in CLIO's config.yaml, else CLIO_PORT, else 17800. Releases from
-    # before gact.port existed fail this lookup and keep the value above. Windows
-    # PowerShell 5.1 turns any native stderr into a terminating error under 'Stop',
-    # even when redirected, so a bad gact.port must not take down every command.
+    # One interpreter start for state dir, data dir, and configured port (gact.port
+    # in config.yaml, else CLIO_PORT, else 17800), matching install/clio on POSIX.
+    # Windows PowerShell 5.1 turns any native stderr into a terminating error under
+    # 'Stop', so capture stderr under 'Continue' so a bad gact.port cannot break commands.
+    $probePy = @'
+import sys
+from clio_agent.paths import user_state_dir, user_data_dir
+print(user_state_dir())
+print(user_data_dir())
+try:
+    from clio_agent.server_port import configured_port
+    print(configured_port())
+except ImportError:
+    print("")
+except ValueError as exc:
+    print(f"!! {exc}; using CLIO_PORT or 17800", file=sys.stderr)
+    print("")
+'@
     $SavedPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { $Lookup = @(& $AgentPython -m clio_agent.server_port 2>&1) } finally { $ErrorActionPreference = $SavedPreference }
-    $ResolvedPort = ($Lookup | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) -join ''
+    try { $ProbeOut = @(& $AgentPython -I -B -c $probePy 2>&1) } finally { $ErrorActionPreference = $SavedPreference }
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve Agent state directory' }
+    $StdOutLines = @($ProbeOut | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
+    $StdErrLines = @($ProbeOut | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+    foreach ($line in $StdErrLines) {
+        $text = "$line".Trim()
+        if ($text) { Write-Host $text -ForegroundColor Yellow }
+    }
+    if ($StdOutLines.Count -lt 2) { throw 'Cannot resolve Agent state directory' }
+    $ClioState = "$($StdOutLines[0])".Trim()
+    New-Item -ItemType Directory -Path $ClioState -Force | Out-Null
+    if (-not (Test-Path -LiteralPath (Join-Path $ServerCwd '.clio\agent\arc'))) {
+        $ServerCwd = Join-Path "$($StdOutLines[1])".Trim() 'workspace'
+    }
     $ParsedPort = 0
-    if ($LASTEXITCODE -eq 0 -and [int]::TryParse("$ResolvedPort".Trim(), [ref]$ParsedPort)) { $Port = $ParsedPort }
-    elseif ("$Lookup" -notmatch 'No module named') { Write-Host "!! cannot read gact.port from CLIO's config; using CLIO_PORT or 17800" -ForegroundColor Yellow }
+    if ($StdOutLines.Count -ge 3 -and [int]::TryParse("$($StdOutLines[2])".Trim(), [ref]$ParsedPort)) {
+        $Port = $ParsedPort
+    }
 }
 $PidFile   = Join-Path $ClioState 'clio-server.pid'
 $ServerLog = Join-Path $ClioState 'clio-server.log'

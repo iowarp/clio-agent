@@ -157,6 +157,7 @@ DESKTOP_APP_FILE=""
 DESKTOP_PLAN_BYTES=0
 # The plan's app waits for a download in progress, so preparing need not wait for them.
 DESKTOP_PLAN_WAITS=0
+DESKTOP_PLAN_DEFERS_OPTIONAL=0
 STEP_NAME=""
 STEP_START=""
 STEP_TIMES=""
@@ -524,6 +525,7 @@ install_desktop() {
     [ "$os" != Darwin ] || mac_destination
     ! plan_usable || plan="$(fetch_plan "$tag" "$DESKTOP_SCRATCH/checksums" "$triple")"
     ! plan_capable "$plan" waits-for-partial-downloads || DESKTOP_PLAN_WAITS=1
+    ! plan_capable "$plan" defers-optional-packages || DESKTOP_PLAN_DEFERS_OPTIONAL=1
     # The deb and rpm carry their runtime; the plan's runtime archive is the one-liner's.
     if [ -n "$plan" ]; then
       awk '$1 != "runtime"' "$plan" > "$DESKTOP_SCRATCH/plan.desktop"
@@ -1356,6 +1358,10 @@ source_install_plan() {
 # Chromium) only a runtime install uses, as PyPI's Playwright brings its own Node.js.
 start_install_downloads() {
   [ -n "$1" ] && [ -s "$1" ] || return 0
+  if plan_capable "$1" defers-optional-packages; then
+    DESKTOP_PLAN_DEFERS_OPTIONAL=1
+    return 0
+  fi
   local kinds="${2:-office npm}" part
   part="$DESKTOP_SCRATCH/plan.install.${kinds// /-}"
   awk -v kinds=" $kinds " '$1 == "capability" || index(kinds, " " $1 " ")' "$1" > "$part"
@@ -1816,18 +1822,25 @@ start_document_install() {
   local flags=()
   "$VENV/bin/python" -c 'import importlib.util, sys; sys.exit(0 if importlib.util.find_spec("clio_agent.runtime.document_install") and importlib.util.find_spec("clio_agent.gact.store_migrate_command") else 3)' 2>/dev/null \
     || return 0
-  say 'Installing managed Python/uv and Node/pnpm packages and Office rendering (alongside the steps below)'
   flags=(--skip-store-migrations)
   ! wants_provider_support || flags+=(--provider-support "$PROVIDER_SUPPORT")
+  if [ "$DESKTOP_PLAN_DEFERS_OPTIONAL" = 1 ]; then
+    say 'Preparing startup essentials (document tools and Office will finish in the background once CLIO opens)'
+    flags+=(--defer-optional)
+  else
+    say 'Installing managed Python/uv and Node/pnpm packages and Office rendering (alongside the steps below)'
+  fi
   # A runtime that cannot wait for a download still arriving gets it once it has landed.
   [ "$DESKTOP_PLAN_WAITS" = 1 ] || finish_downloads
   env ${INSTALL_DOWNLOADS:+"CLIO_INSTALL_DOWNLOADS=$INSTALL_DOWNLOADS"} \
     "$VENV/bin/python" -m clio_agent.runtime.document_install "${flags[@]}" > "$DESKTOP_SCRATCH/documents.log" 2>&1 &
   DOC_JOB=$!
-  # PyPI's Playwright carries its Node.js driver; the runtime's fetches it on first use.
-  "$VENV/bin/python" -c 'from clio_agent.gact.browser.driver import ensure_node; ensure_node()' \
-    > "$DESKTOP_SCRATCH/browser-driver.log" 2>&1 &
-  NODE_JOB=$!
+  if [ "$DESKTOP_PLAN_DEFERS_OPTIONAL" != 1 ]; then
+    # PyPI's Playwright carries its Node.js driver; the runtime's fetches it on first use.
+    "$VENV/bin/python" -c 'from clio_agent.gact.browser.driver import ensure_node; ensure_node()' \
+      > "$DESKTOP_SCRATCH/browser-driver.log" 2>&1 &
+    NODE_JOB=$!
+  fi
 }
 
 # ---------- install clio-agent ----------------------------------------
@@ -2114,7 +2127,12 @@ if [ -n "$DOC_JOB" ]; then
     NODE_JOB=""
   fi
 elif has_module clio_agent.runtime.document_install; then
-  say 'Installing managed Python/uv and Node/pnpm packages and Office rendering'
+  if [ "$DESKTOP_PLAN_DEFERS_OPTIONAL" = 1 ]; then
+    say 'Preparing startup essentials (document tools and Office will finish in the background once CLIO opens)'
+    doc_flags+=(--defer-optional)
+  else
+    say 'Installing managed Python/uv and Node/pnpm packages and Office rendering'
+  fi
   docs_status=0
   # A runtime that cannot wait for a download still arriving gets it once it has landed.
   [ -z "$INSTALL_DOWNLOADS" ] || [ "$DESKTOP_PLAN_WAITS" = 1 ] || finish_downloads

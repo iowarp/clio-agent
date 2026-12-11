@@ -181,6 +181,52 @@ def start_managed_packages_prepare(app: FastAPI) -> asyncio.Task | None:
     return task
 
 
+_OPENAI_PRELOAD_LOCK = threading.Lock()
+_OPENAI_PRELOADED = False
+
+
+def ensure_openai_preloaded() -> None:
+    """Materialize the ``openai`` SDK once under a single-flight lock.
+
+    Prevents DSPy's lazy loader from racing LiteLLM / provider worker threads and
+    exposing a partial ``openai`` namespace (missing ``openai.Omit``), without
+    blocking ``import clio_agent.gact.app`` on first launch before uvicorn binds.
+    """
+    global _OPENAI_PRELOADED  # noqa: PLW0603
+    if _OPENAI_PRELOADED:
+        return
+    with _OPENAI_PRELOAD_LOCK:
+        if _OPENAI_PRELOADED:
+            return
+        import openai  # noqa: F401, PLC0415
+
+        _OPENAI_PRELOADED = True
+
+
+def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.Task[None]:
+    """Start optional background prep only after ``task_runtime_ready`` completes.
+
+    Starting Chromium, Office/document-stack preparation, and ``openai`` preload
+    after the conversation screen is live keeps 100% of CPU, disk, and scanner
+    capacity for first-launch boot on every OS.
+    """
+
+    async def _run() -> None:
+        try:
+            await asyncio.shield(readiness)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            return
+        start_browser_prepare(app)
+        start_managed_packages_prepare(app)
+        await asyncio.to_thread(ensure_openai_preloaded)
+
+    task = asyncio.create_task(_run(), name="clio-post-ready-prepare")
+    app.state.post_ready_prepare_task = task
+    return task
+
+
 def start_provider_catalog(app: FastAPI) -> asyncio.Task | None:
     """Refresh provider discovery off the request path when enabled for this server."""
     if not getattr(app.state, "refresh_provider_catalog_on_startup", False):
