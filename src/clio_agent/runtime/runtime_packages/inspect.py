@@ -128,11 +128,6 @@ def _run_quick(
     return completed.returncode, completed.stdout, completed.stderr
 
 
-def _is_bg_preparing() -> bool:
-    active = package_preparation.current()
-    return active is not None and active.get("state") == "preparing"
-
-
 def _dist_info_metadata(dist_info: Path, base_dir: Path) -> dict[str, Any] | None:
     """Read Name, Version, Summary, Requires-Dist, and RECORD size from one ``.dist-info``."""
     meta_file = dist_info / "METADATA"
@@ -673,7 +668,7 @@ def inspect_browser(
     )
 
     reason: str | None = None
-    is_preparing = "browser" in active_ecosystems or _is_bg_preparing()
+    is_preparing = "browser" in active_ecosystems or browser_install.preparing_answer() is not None
     if is_preparing:
         state = "preparing"
         reason = package_preparation.REASON_PREPARING
