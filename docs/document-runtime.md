@@ -109,10 +109,13 @@ While managed packages are still being prepared it answers 501
 `rendition_unavailable` with `details.reason="managed_packages_preparing"`.
 A preview failure (here and on `/renditions`) carries `details.next_action`,
 the plain step the person can take from the app, and `details.technical`, the
-raw cause and terminal repair command for a folded technical-details view. The
-`managed_packages` health row uses the same `next_action` text, defined once in
-`clio_agent.runtime.package_preparation` (`REPAIR_ACTION`, `PREPARING_ACTION`);
-the `python -m clio_agent.runtime.document_install` command appears only in
+raw cause and terminal repair command for a folded technical-details view.
+Each context's text is defined once in `clio_agent.runtime.package_preparation`:
+the viewer answer says to select its Retry button (`REPAIR_ACTION`, or
+`PREPARING_ACTION` while installing), and the `managed_packages` health row,
+which has no Retry button, says to open the document again and select Retry
+(`HEALTH_REPAIR_ACTION`). The
+`python -m clio_agent.runtime.document_install` command appears only in
 the technical text and in `details.repair_command`. Agent tool answers
 (`prepare_document_runtime`, `prepare_document`) keep the full command in their
 `repair` text (`AGENT_REPAIR_ACTION`), because the agent can run it.
