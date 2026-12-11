@@ -522,7 +522,12 @@ class InfrastructureOperation(OperationProgressFields):
     session_id: str | None = None
     turn_id: str | None = None
     state: OperationState = "queued"
+    title: str | None = None
+    title_key: str | None = None
+    title_params: dict[str, str] | None = None
     progress: str = "Queued"
+    progress_key: str | None = None
+    progress_params: dict[str, str] | None = None
     logs: str = ""
     error: str | None = None
     conflict: VersionConflictDetail | None = None
