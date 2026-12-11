@@ -261,12 +261,6 @@ if (Test-Path $sitePkgs) {
     $unreadDir = Join-Path $sitePkgs $unread
     if (Test-Path -LiteralPath $unreadDir) { Remove-Item -LiteralPath $unreadDir -Recurse -Force }
   }
-  # Headless runtime: never compiles C extensions against bundled Python headers
-  # or opens Tkinter windows (saves ~388 files from Defender scan on install).
-  foreach ($pyUnread in @('include', 'tcl', 'libs')) {
-    $pyUnreadDir = Join-Path $pyRoot $pyUnread
-    if (Test-Path -LiteralPath $pyUnreadDir) { Remove-Item -LiteralPath $pyUnreadDir -Recurse -Force }
-  }
   # *.dist-info/RECORD is KEPT: the desktop upgrades this runtime in place
   # with `uv pip install`, and without RECORD uv cannot uninstall the old
   # version -- stale modules and duplicate metadata survive the upgrade.
