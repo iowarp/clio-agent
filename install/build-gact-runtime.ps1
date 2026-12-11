@@ -430,6 +430,14 @@ if ($compiled -eq 0) {
 }
 Write-Host "[build-gact-runtime] prepared $compiled bytecode files"
 
+# Move heavy non-chat-path site-packages into optional/site-extras.tar BEFORE
+# zip_site_packages.py so mixed packages (e.g. numpy, pandas, dspy) stay whole
+# inside site-extras.tar rather than being split across clio-mixed.zip and
+# site-extras/. bundled_archives.py extracts site-extras in the background (and
+# on demand via _clio_site_extras if imported early).
+Write-Host "[build-gact-runtime] packing non-chat site-packages into optional/site-extras.tar"
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'pack_site_extras.py'), '--runtime', $Out)
+
 # Pure-Python distributions import from one zip (with bytecode) instead of about
 # 10,000 separate files; native and path-reading packages stay extracted.
 foreach ($site in @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packages'))) {

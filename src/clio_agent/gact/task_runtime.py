@@ -84,7 +84,7 @@ async def start(app: Any) -> None:
     session_store: SessionStore = app.state.sessions
     arc, _ = await asyncio.gather(
         process_arc_off_loop(app),
-        asyncio.to_thread(lazy_routes.ensure_mounted, app),
+        asyncio.to_thread(lazy_routes.ensure_chat_core_mounted, app),
     )
     if arc is None:
         raise RuntimeError("Durable tasks require clio-core; History mode cannot accept them")

@@ -302,6 +302,14 @@ if [ "${COMPILED:-0}" -eq 0 ]; then
 fi
 echo "[build-gact-runtime] prepared $COMPILED bytecode files"
 
+# Move heavy non-chat-path site-packages into optional/site-extras.tar BEFORE
+# zip_site_packages.py so mixed packages (e.g. numpy, pandas, dspy) stay whole
+# inside site-extras.tar rather than being split across clio-mixed.zip and
+# site-extras/. bundled_archives.py extracts site-extras in the background (and
+# on demand via _clio_site_extras if imported early).
+echo "[build-gact-runtime] packing non-chat site-packages into optional/site-extras.tar"
+"$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/pack_site_extras.py" --runtime "$OUT"
+
 # Pure-Python distributions import from one zip (with bytecode) instead of thousands
 # of separate files; native and path-reading packages stay extracted.
 DOC_SITE_PKGS="$(echo "$OUT"/documents/python/lib/python*/site-packages)"

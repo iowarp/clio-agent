@@ -30,17 +30,12 @@ Example:
     $ uv run src/clio_agent/ui/cli.py serve --host 0.0.0.0 --port 8100
 """
 
+from __future__ import annotations
+
 import sys
 import time
 from pathlib import Path
-from typing import Any
-
-from rich.console import Console
-from rich.markdown import Markdown
-from rich.markup import escape
-from rich.panel import Panel
-from rich.table import Table
-from rich.text import Text
+from typing import TYPE_CHECKING, Any
 
 # Add src to path
 _current_file = Path(__file__).resolve()
@@ -49,10 +44,62 @@ if str(_src_root) not in sys.path:
     sys.path.insert(0, str(_src_root))
 
 from clio_agent import __version__
-from clio_agent.client import ClioClient, ClioOptions, ClioSDKError, Health
-from clio_agent.runtime.installation_tools import adopt_installation_tools
-from clio_agent.ui.cli_commands import handle_local_command
-from clio_agent.ui.doctor import run_doctor, run_doctor_gc
+
+if TYPE_CHECKING:
+    from rich.console import Console
+    from rich.markdown import Markdown
+    from rich.markup import escape
+    from rich.panel import Panel
+    from rich.table import Table
+    from rich.text import Text
+
+    from clio_agent.client import ClioClient, ClioOptions, ClioSDKError, Health
+
+_CLI_DEPS_LOADED = False
+
+
+def _ensure_cli_deps() -> None:
+    """Lazy-load Rich and ClioClient so ``clio-agent serve`` skips ~3 s of CLI imports."""
+    global _CLI_DEPS_LOADED, Console, Markdown, escape, Panel, Table, Text
+    global ClioClient, ClioOptions, ClioSDKError, Health
+    if _CLI_DEPS_LOADED:
+        return
+    from rich.console import Console as _Console
+    from rich.markdown import Markdown as _Markdown
+    from rich.markup import escape as _escape
+    from rich.panel import Panel as _Panel
+    from rich.table import Table as _Table
+    from rich.text import Text as _Text
+
+    from clio_agent.client import (
+        ClioClient as _ClioClient,
+    )
+    from clio_agent.client import (
+        ClioOptions as _ClioOptions,
+    )
+    from clio_agent.client import (
+        ClioSDKError as _ClioSDKError,
+    )
+    from clio_agent.client import (
+        Health as _Health,
+    )
+
+    Console, Markdown, escape, Panel, Table, Text = (
+        _Console,
+        _Markdown,
+        _escape,
+        _Panel,
+        _Table,
+        _Text,
+    )
+    ClioClient, ClioOptions, ClioSDKError, Health = (
+        _ClioClient,
+        _ClioOptions,
+        _ClioSDKError,
+        _Health,
+    )
+    _CLI_DEPS_LOADED = True
+
 
 # ============================================================================
 # CLI CLASS
@@ -81,15 +128,7 @@ class ClioAgentCLI:
         verbose: bool = False,
         console: Console | None = None,
     ) -> None:
-        """Initialize the CLI over an already-built client.
-
-        Args:
-            client: A connected :class:`ClioClient`. Boot is the caller's
-                responsibility (see :func:`boot_client`) so tests can inject
-                an in-process transport.
-            verbose: Show detailed routing/latency info.
-            console: Optional Rich console (tests pass a recording one).
-        """
+        _ensure_cli_deps()
         self.client = client
         self.console = console or Console()
         self.verbose = verbose
@@ -692,15 +731,8 @@ def boot_client(
     *,
     console: Console | None = None,
 ) -> ClioClient:
-    """Attach to the CLIO server on ``host``/``port`` or start one, and return the client.
-
-    The library's own attach-or-start (:mod:`clio_agent.client.connection`): a server
-    it starts stops when its last client leaves. A server that cannot be reached or
-    started is a structured, non-zero exit naming the fix -- never a silent fallback.
-
-    Raises:
-        SystemExit: If the server cannot be reached or started (after printing why).
-    """
+    """Attach to the CLIO server on ``host``/``port`` or start one, and return the client."""
+    _ensure_cli_deps()
     console = console or Console()
     client = ClioClient(ClioOptions(url=_server_url(host, port), banner=False))
     try:
@@ -797,9 +829,12 @@ def run_serve(
     # Bundled runtimes omit __pycache__ to keep unpack small; skip writing ~2,000
     # .pyc files on the first-launch import path (synchronous writes + AV scans).
     sys.dont_write_bytecode = True
-    from clio_agent.runtime.document_install import prewarm_runtime_if_cold  # noqa: PLC0415
+    # Pre-zipped runtimes already ship compiled bytecode in clio-pure.zip; avoid
+    # importing document_install (and its document/office graph) on every serve.
+    if not any(p.endswith("clio-pure.zip") for p in sys.path):
+        from clio_agent.runtime.document_install import prewarm_runtime_if_cold  # noqa: PLC0415
 
-    prewarm_runtime_if_cold()
+        prewarm_runtime_if_cold()
     from clio_agent.gact.app import run_server
 
     run_server(host=host, port=port, cors_origins=cors_origins)
@@ -817,13 +852,10 @@ def run_query(
     model: str | None = None,
     workspace: str = ".",
 ) -> int:
-    """``clio-agent -q``: one unattended run through the library (``ClioClient.run``).
-
-    Nothing is asked: every permission is granted, a question gets the "user is not
-    available" reply. Prints the answer (or JSON) and returns 0 when it completed.
-    """
+    """``clio-agent -q``: one unattended run through the library (``ClioClient.run``)."""
     import json
 
+    _ensure_cli_deps()
     console = Console(stderr=json_output)
     started = time.time()
     try:
@@ -879,9 +911,13 @@ def main() -> None:
     import argparse
     import sys
 
-    adopt_installation_tools()  # local verbs (doctor, mcp, plugin) spawn MCP launchers in-process
-    if handle_local_command(sys.argv[1:]):
-        return
+    if len(sys.argv) <= 1 or sys.argv[1] != "serve":
+        from clio_agent.runtime.installation_tools import adopt_installation_tools  # noqa: PLC0415
+        from clio_agent.ui.cli_commands import handle_local_command  # noqa: PLC0415
+
+        adopt_installation_tools()
+        if handle_local_command(sys.argv[1:]):
+            return
 
     parser = argparse.ArgumentParser(
         description="ClioAgent: Agent Framework for Scientific Computing (IOWarp Intelligence Layer)"
@@ -978,6 +1014,8 @@ def main() -> None:
     trace.configure()
 
     if args.command == "doctor":
+        from clio_agent.ui.doctor import run_doctor, run_doctor_gc  # noqa: PLC0415
+
         if args.gc:
             sys.exit(run_doctor_gc(dry_run=args.dry_run, json_output=args.json))
         sys.exit(run_doctor(json_output=args.json))

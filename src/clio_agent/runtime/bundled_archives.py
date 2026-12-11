@@ -33,8 +33,9 @@ logger = logging.getLogger(__name__)
 
 OPTIONAL_DIR = "optional"
 EXTRACTED_STAMP = ".clio-bundle-extracted"
-# Priority order: copilot-runtime first (first Copilot turn), then git, then documents.
-KNOWN_BUNDLES: tuple[str, ...] = ("copilot-runtime", "git", "documents")
+# Priority order: copilot-runtime first (first Copilot turn), then site-extras
+# (non-chat Python packages), then git, then documents.
+KNOWN_BUNDLES: tuple[str, ...] = ("copilot-runtime", "site-extras", "git", "documents")
 MAX_EXTRACT_ATTEMPTS = 3
 RETRY_BACKOFF_S: tuple[float, ...] = (0.5, 2.0)
 
@@ -210,6 +211,13 @@ def ensure_bundled_archive(name: str, runtime: Path | None = None) -> Path | Non
                     st.attempts = attempt
                 try:
                     result = _extract_once(root, name, archive)
+                    if name == "site-extras":
+                        import importlib  # noqa: PLC0415
+
+                        extras_str = str(result)
+                        if extras_str not in sys.path:
+                            sys.path.append(extras_str)
+                        importlib.invalidate_caches()
                     elapsed = round(time.monotonic() - started, 3)
                     with _STATE_GUARD:
                         st.status = "ready"

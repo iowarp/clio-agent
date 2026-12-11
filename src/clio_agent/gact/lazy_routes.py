@@ -28,22 +28,29 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Routes eagerly mounted during build_app() for immediate window/composer/chat startup.
+# Routes eagerly mounted during build_app() before uvicorn binds the port.
+# Everything else mounts in Tier 1 (chat-core) or Tier 2 (non-chat) either on
+# the first matching HTTP request or immediately after BOOT mark=serving.
 _EAGER_PREFIXES: tuple[str, ...] = (
     "/v1/health",
-    "/v1/capabilities",
     "/v1/lifecycle",
     "/v1/server/",
     "/v1/desktop/",
+)
+
+# Tier-1 chat-core route prefixes (mounted on first chat/workspace/provider/system
+# call or immediately after serving, before Tier-2 non-chat routes).
+_CHAT_CORE_PREFIXES: tuple[str, ...] = (
     "/v1/workspaces",
+    "/v1/capabilities",
+    "/v1/capability-gaps",
+    "/v1/metrics",
+    "/v1/memory/stats",
     "/v1/session-defaults",
     "/v1/sessions",
     "/v1/messages",
     "/v1/providers",
     "/v1/shared",
-    "/v1/capability-gaps",
-    "/v1/metrics",
-    "/v1/memory/stats",
 )
 
 # Sub-paths under /v1/sessions/{sid}/... or /v1/providers/... that belong to deferred routes.
@@ -74,6 +81,17 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
 # PEP 562 lazy re-exports for clio_agent.gact.app (preserves all import seams
 # without paying import time at server startup).
 LAZY_APP_REEXPORTS: dict[str, tuple[str, str]] = {
+    # gact/scheduler_runtime.py
+    "_fire_schedule": ("clio_agent.gact.scheduler_runtime", "_fire_schedule"),
+    "_scheduler_tick": ("clio_agent.gact.scheduler_runtime", "_scheduler_tick"),
+    "_scheduler_tick_once": ("clio_agent.gact.scheduler_runtime", "_scheduler_tick_once"),
+    "_seconds_until_next_minute": (
+        "clio_agent.gact.scheduler_runtime",
+        "_seconds_until_next_minute",
+    ),
+    # gact/turn.py
+    "_run_turn_in_background": ("clio_agent.gact.turn", "_run_turn_in_background"),
+    "_start_background_user_turn": ("clio_agent.gact.turn", "_start_background_user_turn"),
     # gact/_params.py
     "_gact_turn_timeout_s": ("clio_agent.gact._params", "_gact_turn_timeout_s"),
     "_semantic_trace_detail_level": ("clio_agent.gact._params", "_semantic_trace_detail_level"),
@@ -227,16 +245,43 @@ def resolve_lazy_reexport(name: str) -> Any:
     return getattr(mod, attr_name)
 
 
-def _needs_deferred_routes(path: str) -> bool:
+def _route_tier(path: str) -> int:
+    """Return 0 (eager), 1 (chat-core), or 2 (non-chat deferred) for ``path``."""
     if not path.startswith("/v1/"):
-        return False
+        return 0
     if any(marker in path for marker in _DEFERRED_SUBPATH_MARKERS):
-        return True
-    return not path.startswith(_EAGER_PREFIXES)
+        return 2
+    if path.startswith(_EAGER_PREFIXES):
+        return 0
+    if path.startswith(_CHAT_CORE_PREFIXES):
+        return 1
+    return 2
+
+
+def register_boot_health_route(app: FastAPI) -> None:
+    """Register a lightweight ``GET /v1/health`` handler active until chat-core mounts."""
+    from clio_agent import __version__  # noqa: PLC0415
+    from clio_agent.gact.runtime.constants import (  # noqa: PLC0415
+        CONTRACT_VERSION,
+        GACT_BACKEND_VERSION,
+    )
+
+    @app.get("/v1/health", name="_clio_boot_health")
+    async def _boot_health() -> dict[str, Any]:
+        readiness = str(getattr(app.state, "readiness", "starting") or "starting")
+        return {
+            "status": "ok" if readiness == "ready" else "starting",
+            "overall_status": "healthy" if readiness == "ready" else "degraded",
+            "readiness": readiness,
+            "version": __version__,
+            "api_version": GACT_BACKEND_VERSION,
+            "contract_version": CONTRACT_VERSION,
+            "integrations": [],
+        }
 
 
 class DeferredRoutes:
-    """Owns one-shot lazy registration of non-chat GACT route modules."""
+    """Owns two-tier lazy registration of chat-core (Tier 1) and non-chat (Tier 2) routes."""
 
     def __init__(self, app: FastAPI, deps: Any, session_store_path: Path) -> None:
         self._app = app
@@ -244,9 +289,59 @@ class DeferredRoutes:
         self._session_store_path = session_store_path
         self._data_dir = session_store_path.parent
         self._lock = threading.Lock()
+        self.chat_mounted = False
         self.mounted = False
 
+    def _keep_spa_last(self) -> None:
+        routes = self._app.router.routes
+        tail = [r for r in routes if getattr(r, "path", None) in {"/", "/{path:path}"}]
+        if tail:
+            head = [r for r in routes if r not in tail]
+            routes[:] = head + tail
+        self._app.openapi_schema = None
+
+    def mount_chat_core(self) -> None:
+        """Mount Tier-1 chat/provider/system routes and replace the boot health shim."""
+        if self.chat_mounted:
+            return
+        with self._lock:
+            if self.chat_mounted:
+                return
+            app = self._app
+            deps = self._deps
+
+            from clio_agent.gact.routes.connected_storage import (  # noqa: PLC0415
+                register_connected_storage_routes,
+            )
+            from clio_agent.gact.routes.messages import register_messages_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.misc import register_misc_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.providers import register_providers_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.session_defaults import (  # noqa: PLC0415
+                register_session_defaults_routes,
+            )
+            from clio_agent.gact.routes.sessions import register_sessions_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.system import register_system_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.workspaces import (  # noqa: PLC0415
+                register_workspaces_routes,
+            )
+
+            # Remove the lightweight boot health shim before registering the full /v1/health.
+            app.router.routes[:] = [
+                r for r in app.router.routes if getattr(r, "name", None) != "_clio_boot_health"
+            ]
+            register_connected_storage_routes(app)
+            register_sessions_routes(app, deps)
+            register_session_defaults_routes(app)
+            register_messages_routes(app, deps)
+            register_workspaces_routes(app, deps)
+            register_system_routes(app, deps)
+            register_misc_routes(app, deps)
+            register_providers_routes(app, deps)
+            self._keep_spa_last()
+            self.chat_mounted = True
+
     def mount_all(self) -> None:
+        self.mount_chat_core()
         if self.mounted:
             return
         with self._lock:
@@ -265,9 +360,6 @@ class DeferredRoutes:
             from clio_agent.gact.routes.a2ui import register_a2ui_routes  # noqa: PLC0415
             from clio_agent.gact.routes.catalog import register_catalog_routes  # noqa: PLC0415
             from clio_agent.gact.routes.commands import register_command_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.connected_storage import (  # noqa: PLC0415
-                register_connected_storage_routes,
-            )
             from clio_agent.gact.routes.context import register_context_routes  # noqa: PLC0415
             from clio_agent.gact.routes.dashboard_reports import (  # noqa: PLC0415
                 register_dashboard_report_routes,
@@ -336,20 +428,12 @@ class DeferredRoutes:
             register_memory_routes(app)
             register_schedules_routes(app, deps)
             register_infrastructure_routes(app, self._data_dir)
-            register_connected_storage_routes(app)
             register_catalog_routes(app, deps)
             register_command_routes(app, deps)
             register_provider_models_refresh_routes(app, deps)
             register_permission_and_interaction_routes(app, deps)
 
-            # Keep any catch-all web UI static mount (path="/") at the very end so
-            # every /v1 route matches before the static SPA handler.
-            routes = app.router.routes
-            tail = [r for r in routes if getattr(r, "path", None) in {"/", "/{path:path}"}]
-            if tail:
-                head = [r for r in routes if r not in tail]
-                routes[:] = head + tail
-            app.openapi_schema = None
+            self._keep_spa_last()
             self.mounted = True
 
 
@@ -370,17 +454,43 @@ class LazyRoutesMiddleware:
 
                 await ServicePreflightMiddleware(self.app)(scope, receive, send)
                 return
-            if not self._deferred.mounted and _needs_deferred_routes(path):
-                await asyncio.to_thread(self._deferred.mount_all)
+            if not self._deferred.mounted:
+                tier = _route_tier(path)
+                if tier == 1 and not self._deferred.chat_mounted:
+                    await asyncio.to_thread(self._deferred.mount_chat_core)
+                elif tier == 2:
+                    await asyncio.to_thread(self._deferred.mount_all)
+            if scope.get("method") not in {"GET", "HEAD", "OPTIONS"} and path.startswith(
+                "/v1/providers"
+            ):
+                self._invalidate_providers()
+                try:
+                    await self.app(scope, receive, send)
+                finally:
+                    self._invalidate_providers()
+                return
         await self.app(scope, receive, send)
+
+    def _invalidate_providers(self) -> None:
+        owner = (getattr(self._deferred._app.state, "shared_results", None) or {}).get("providers")
+        if owner is not None:
+            owner.invalidate()
 
 
 def install_lazy_routes(app: FastAPI, deps: Any, session_store_path: Path) -> DeferredRoutes:
     """Attach deferred non-chat route registration + on-demand middleware."""
     deferred = DeferredRoutes(app, deps, session_store_path)
     app.state.deferred_routes = deferred
+    app.state._provider_write_invalidation_installed = True
     app.add_middleware(LazyRoutesMiddleware, deferred=deferred)
     return deferred
+
+
+def ensure_chat_core_mounted(app: Any) -> None:
+    """Synchronously mount Tier-1 chat-core routes (no Tier-2 non-chat imports)."""
+    deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
+    if isinstance(deferred, DeferredRoutes) and not deferred.chat_mounted:
+        deferred.mount_chat_core()
 
 
 def ensure_mounted(app: Any) -> None:

@@ -175,7 +175,9 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
     from clio_agent.providers.catalog import as_lm_presets as _build_lm_presets
 
     _LM_PRESETS: list[LMProviderPreset] = _build_lm_presets()
-    app.add_middleware(ProviderWriteInvalidation, state=app.state)
+    if not getattr(app.state, "_provider_write_invalidation_installed", False):
+        app.add_middleware(ProviderWriteInvalidation, state=app.state)
+        app.state._provider_write_invalidation_installed = True
 
     # Per-provider model catalogs. Hand-curated rather than introspected
     # because most upstreams either don't expose a /models endpoint or

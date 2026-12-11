@@ -74,7 +74,22 @@ def main() -> int:
             entries.append(entry)
     if entries:
         manifest = runtime / OPTIONAL_DIR / "manifest.json"
-        manifest.write_text(json.dumps({"bundles": entries}, indent=2) + "\n", encoding="utf-8")
+        existing: list[dict[str, object]] = []
+        if manifest.is_file():
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and isinstance(data.get("bundles"), list):
+                    names = {e["name"] for e in entries}
+                    existing = [
+                        b
+                        for b in data["bundles"]
+                        if isinstance(b, dict) and b.get("name") not in names
+                    ]
+            except Exception:
+                existing = []
+        manifest.write_text(
+            json.dumps({"bundles": existing + entries}, indent=2) + "\n", encoding="utf-8"
+        )
         total_files = sum(int(e["file_count"]) for e in entries)  # type: ignore[arg-type]
         print(
             f"[pack-optional] packed {len(entries)} bundles ({total_files} loose files -> "
