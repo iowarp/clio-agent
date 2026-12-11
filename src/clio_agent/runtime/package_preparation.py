@@ -125,11 +125,16 @@ def preparing_result(cache_root: Path | None = None) -> dict[str, Any] | None:
     }
 
 
-#: The one next step a person takes from the app when the document runtime is broken.
-#: The ``managed_packages`` health row and the preview failure answers both carry it as
-#: their ``next_action``: Retry provisions the renderer again on use.
+#: The next step in a preview failure answer, shown in the document viewer beside its
+#: Retry button: Retry provisions the renderer again on use.
 REPAIR_ACTION = (
     "Select Retry to try again. If it keeps failing, restart CLIO. "
+    "Other CLIO features keep working without it."
+)
+#: The next step on the ``managed_packages`` health row, which has no Retry button:
+#: the retry happens in the document viewer.
+HEALTH_REPAIR_ACTION = (
+    "Open the document again and select Retry. If it keeps failing, restart CLIO. "
     "Other CLIO features keep working without it."
 )
 #: The one next step while the first-launch install is still running.
@@ -226,7 +231,7 @@ def probe_managed_packages() -> Any:
         issue = notice["issue"] if notice is not None else "Document runtime setup did not finish."
         # The summary is the row's folded technical text; the command lives only there.
         summary = repair_technical(issue)
-        next_action = REPAIR_ACTION
+        next_action = HEALTH_REPAIR_ACTION
         details["repair_command"] = REPAIR_COMMAND
     return IntegrationStatus(
         name="managed_packages",
