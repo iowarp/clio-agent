@@ -57,7 +57,6 @@ from clio_agent.runtime.blas_threads import single_thread_pool
 with single_thread_pool():  # numpy and pyarrow load OpenBLAS; see blas_threads
     import numpy  # noqa: F401
     import pyarrow  # noqa: F401
-import openai  # noqa: E402, F401
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -636,10 +635,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     await server_boot.prepare_protection(app, windows=sys.platform == "win32")
     server_boot.wire_egress_policy(app)  # before any agent path can spawn a fenced child
     server_boot.start_plugin_sync(app)  # the shipped default marketplace, off the loop
-    browser_task = server_boot.start_browser_prepare(app)  # Chromium, if this home lacks it
-    managed_packages_task = server_boot.start_managed_packages_prepare(
-        app
-    )  # Office + document stack, if not already ready or preparing
 
     task: Optional[asyncio.Task] = None
     if getattr(app.state, "schedules", None) is not None:
@@ -655,6 +650,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     readiness: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     app.state.task_runtime_start = readiness
+    # Optional background preparation (Chromium, Office/document stack, openai preload)
+    # starts right after task_runtime_ready so it never competes with first-launch boot.
+    post_ready_task = server_boot.start_after_ready(app, readiness)
     agent_task: Optional[asyncio.Task] = None
     if getattr(app.state, "want_agent", False) and app.state.agent is None:
         agent_task = asyncio.create_task(_construct_agent_async(app))
@@ -691,8 +689,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # never saw (drain() re-snapshots too); the catalog re-probe loop stops here.
         lm_config_task = getattr(app.state, "lm_config_task", None)
         reprobe_task = getattr(app.state, "provider_catalog_reprobe_task", None)
+        browser_task = getattr(app.state, "browser_prepare_task", None)
+        managed_packages_task = getattr(app.state, "managed_packages_prepare_task", None)
         await server_boot.stop_producers(
             task,
+            post_ready_task,
             agent_task,
             lm_config_task,
             provider_catalog_task,
@@ -770,7 +771,9 @@ async def _construct_agent_async(app: "FastAPI") -> None:
         arc = await server_boot.process_arc_off_loop(app)
         # Pre-import the heavy LM stack ON THIS THREAD before any builder thread
         # runs: the deferred init here and a concurrent provider bind otherwise
-        # import litellm simultaneously on two executor threads.
+        # import openai/litellm simultaneously on two executor threads (avoiding
+        # DSPy's lazy-loader partial namespace / missing openai.Omit).
+        server_boot.ensure_openai_preloaded()
         import litellm  # noqa: F401, PLC0415
     except Exception as exc:  # noqa: BLE001
         from clio_agent.gact.agent_initialization import record_init_failure  # noqa: PLC0415

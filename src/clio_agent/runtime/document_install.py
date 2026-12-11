@@ -578,7 +578,7 @@ def _prepare_default_marketplace(
     return {"status": "ready", "seconds": seconds}
 
 
-_PREWARM_SUFFIXES = (".pyd", ".dll", ".so", ".dylib", ".zip")
+_PREWARM_SUFFIXES = (".pyd", ".dll", ".so", ".dylib", ".zip", ".exe")
 # The files a server start opens, recorded by scripts/record_server_imports.py: one path
 # per line, relative to the import-path folder that holds it, with "/" separators.
 SERVER_IMPORTS = Path(__file__).with_name("server_imports.txt")
@@ -659,6 +659,25 @@ def _prepare_provider_support(
     return {"status": "failed" if failed else "ready", "providers": outcomes}
 
 
+def _core_runtime_binaries() -> list[str]:
+    """Return ``clio-run`` / ``iowarp_core/bin`` native binaries to prewarm alongside Python."""
+    import importlib.util  # noqa: PLC0415
+
+    files: list[str] = []
+    spec = importlib.util.find_spec("iowarp_core")
+    roots: list[str] = []
+    if spec and spec.submodule_search_locations:
+        roots.extend(os.path.join(loc, "bin") for loc in spec.submodule_search_locations)
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for name in os.listdir(root):
+            path = os.path.join(root, name)
+            if os.path.isfile(path):
+                files.append(path)
+    return files
+
+
 def _runtime_code_files() -> list[str]:
     """The files a server start opens: ``SERVER_IMPORTS``, or else the whole runtime.
 
@@ -676,7 +695,7 @@ def _runtime_code_files() -> list[str]:
     import_path = [os.path.abspath(p) for p in sys.path if p]
     listed = _server_import_files(import_path)
     if listed is not None:
-        return [p for p in import_path if os.path.isfile(p)] + listed
+        return [p for p in import_path if os.path.isfile(p)] + listed + _core_runtime_binaries()
     tag = sys.implementation.cache_tag
     suffix = f".{tag}.pyc"
     prefixes = {
@@ -721,6 +740,49 @@ def _open_once(path: str) -> bool:
     return True
 
 
+def _prewarm_marker_path() -> Path:
+    """Per-runtime marker in user cache so each installed runtime prewarms once."""
+    import hashlib  # noqa: PLC0415
+
+    from clio_agent import paths  # noqa: PLC0415
+
+    prefix = os.path.normcase(os.path.realpath(sys.prefix))
+    runtime_json = Path(prefix).parent / "runtime.json"
+    stamp = ""
+    try:
+        st = runtime_json.stat()
+        stamp = f":{st.st_mtime_ns}:{st.st_size}"
+    except OSError:
+        pass
+    digest = hashlib.sha256(f"{prefix}{stamp}".encode("utf-8")).hexdigest()[:16]
+    return paths.user_cache_dir() / f"prewarm-{digest}.done"
+
+
+def prewarm_runtime_if_cold() -> None:
+    """Parallel-open server import files on Windows if this runtime wasn't prewarmed yet.
+
+    Standalone installers (``install.ps1``) already call ``_prewarm_runtime_files``
+    during install and write the marker, so this returns immediately. A Desktop NSIS
+    install unpacks the runtime directly without running ``document_install``; doing
+    an 8-thread parallel read here turns a 30-42 s single-threaded Defender scan on
+    first launch into ~3 s, and never runs again for that runtime.
+    """
+    if sys.platform != "win32":
+        return
+    marker = _prewarm_marker_path()
+    if marker.is_file():
+        return
+    files = _runtime_code_files()
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="clio-prewarm") as opening:
+        for _ in opening.map(_open_once, files):
+            pass
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("ok\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
 def _prewarm_runtime_files(args: argparse.Namespace) -> dict[str, Any]:
     """Open the runtime's code files once, in parallel, during an install.
 
@@ -737,6 +799,12 @@ def _prewarm_runtime_files(args: argparse.Namespace) -> dict[str, Any]:
     files = _runtime_code_files()
     with ThreadPoolExecutor(max_workers=8, thread_name_prefix="clio-prewarm") as opening:
         opened = sum(opening.map(_open_once, files))
+    marker = _prewarm_marker_path()
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("ok\n", encoding="utf-8")
+    except OSError:
+        pass
     return {
         "status": "done",
         "files": opened,

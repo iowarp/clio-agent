@@ -7,13 +7,11 @@ import posixpath
 import stat
 from typing import Any
 
-import paramiko
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from clio_agent.gact.infrastructure.models import SshRoute
 from clio_agent.gact.storage.models import SftpCredentials
-from clio_agent.gact.storage.sftp import SftpSource
 from clio_agent.gact.storage.ssh_profiles import ssh_profile_names
 
 
@@ -38,6 +36,8 @@ def inspect_sftp(
     route: SshRoute, path: str, credentials: SftpCredentials | None = None
 ) -> dict[str, Any]:
     """List directories only, without reading file content or requiring remote Python."""
+    from clio_agent.gact.storage.sftp import SftpSource  # noqa: PLC0415
+
     source = SftpSource.from_route(route, path or ".", credentials=credentials)
     try:
         entries: list[dict[str, str]] = []
@@ -87,5 +87,9 @@ def register_storage_sftp_routes(app: FastAPI) -> None:
                 body.path,
                 body.credentials,
             )
-        except (OSError, ValueError, RuntimeError, paramiko.SSHException) as exc:
-            raise HTTPException(409, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            import paramiko  # noqa: PLC0415
+
+            if isinstance(exc, (OSError, ValueError, RuntimeError, paramiko.SSHException)):
+                raise HTTPException(409, str(exc)) from exc
+            raise

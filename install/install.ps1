@@ -2192,7 +2192,7 @@ if (Test-Path $PreviousPython) {
 $CustomHomeData = if ($env:CLIO_AGENT_HOME) { Join-Path $env:CLIO_AGENT_HOME 'data' } else { $null }
 $FreshHome = -not $PreviousVersion -and -not (@('CLIO_USER_DIR', 'CLIO_AGENT_DATA_DIR', 'CLIO_AGENT_CONFIG_DIR', 'CLIO_ARC_STORE_CONFIG', 'CLIO_ARC_CTE_DIR') | Where-Object { [Environment]::GetEnvironmentVariable($_) }) -and
     $(if ($CustomHomeData) {
-        -not (Test-Path -LiteralPath $CustomHomeData)
+        -not @(Get-ChildItem -LiteralPath $CustomHomeData -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'app' }).Count
     } else {
         -not @(Get-ChildItem -LiteralPath (Split-Path -Parent $Prefix) -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'app' }).Count -and
         -not (@((Join-Path $env:APPDATA 'clio-agent'), $LegacyPrefix, (Join-Path $HOME '.config\clio-agent')) | Where-Object { Test-Path -LiteralPath $_ })

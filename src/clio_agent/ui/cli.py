@@ -794,6 +794,12 @@ def run_serve(
         port: Bind port.
         cors_origins: Explicit browser origins to allow via CORS.
     """
+    # Bundled runtimes omit __pycache__ to keep unpack small; skip writing ~2,000
+    # .pyc files on the first-launch import path (synchronous writes + AV scans).
+    sys.dont_write_bytecode = True
+    from clio_agent.runtime.document_install import prewarm_runtime_if_cold  # noqa: PLC0415
+
+    prewarm_runtime_if_cold()
     from clio_agent.gact.app import run_server
 
     run_server(host=host, port=port, cors_origins=cors_origins)

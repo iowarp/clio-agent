@@ -220,38 +220,47 @@ def run_deferred_essentials(
     args: argparse.Namespace,
     emit: Callable[[str], None],
 ) -> None:
-    """Run startup essentials synchronously and spawn the detached optional-packages worker."""
+    """Run startup essentials synchronously (including parallel runtime prewarm).
+
+    Heavy optional packages (Office, document stack, Chromium, deferred provider SDKs)
+    are NOT spawned during install so they never compete with first-launch boot; the
+    server starts them right after ``task_runtime_ready`` via ``server_boot.start_after_ready``.
+    """
     from clio_agent.runtime import document_install as di  # noqa: PLC0415
 
-    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="clio-essentials") as essentials:
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-essentials") as essentials:
         protection_job = essentials.submit(
             di.prepare_protected_execution,
             progress=emit,
             setup_protected_execution=args.setup_protected_execution,
         )
         marketplace = essentials.submit(di._prepare_default_marketplace, args, emit)
+        prewarm = essentials.submit(di._prewarm_runtime_files, args)
         migrations = di._run_store_migrations(args, emit)
         protection_result = protection_job.result()
         marketplace_result = marketplace.result()
+        prewarm_result = prewarm.result()
     maintenance: dict[str, Any] = {
         "mcp_cache": {"status": "deferred"},
         "marketplace_snapshots": {"status": "deferred"},
     }
     provider_support_arg = (getattr(args, "provider_support", "") or "").strip()
-    optional_bg = spawn_background_preparation(
-        args.workspace,
-        provider_support=provider_support_arg,
+    if provider_support_arg:
+        pending_file = paths.user_cache_dir() / "pending_provider_support.txt"
+        try:
+            pending_file.parent.mkdir(parents=True, exist_ok=True)
+            pending_file.write_text(provider_support_arg, encoding="utf-8")
+        except OSError:
+            pass
+    emit(
+        "CLIO is ready to start; optional document tools, Office and browser support "
+        "will finish in the background once CLIO is open."
     )
-    if optional_bg.get("status") == "preparing":
-        emit(
-            "CLIO is ready to start; document tools, Office and browser support are "
-            "finishing in the background."
-        )
     summary = {
         "status": "ready",
         "runtime_id": "deferred",
-        "office": {"status": optional_bg.get("status", "preparing")},
-        "optional_packages": optional_bg,
+        "office": {"status": "deferred"},
+        "optional_packages": {"status": "deferred", "reason": "starts_after_first_launch_ready"},
         "store_migrations": migrations,
         "browser": {"status": "deferred"},
         "marketplace": marketplace_result,
@@ -262,7 +271,7 @@ def run_deferred_essentials(
             if provider_support_arg
             else {"status": "skipped", "reason": "none_requested"}
         ),
-        "prewarm": {"status": "deferred"},
+        "prewarm": prewarm_result,
         **protection_result,
         **maintenance,
     }
@@ -273,14 +282,22 @@ def run_background_worker(
     args: argparse.Namespace,
     emit: Callable[[str], None],
 ) -> None:
-    """Run only the deferred optional packages (Office, document stack, CLI tools, Chromium, providers, prewarm)."""
+    """Run only the deferred optional packages (Office, document stack, CLI tools, Chromium, providers)."""
     from clio_agent.runtime import document_install as di  # noqa: PLC0415
 
+    if not (getattr(args, "provider_support", "") or "").strip():
+        pending_file = paths.user_cache_dir() / "pending_provider_support.txt"
+        try:
+            if pending_file.is_file():
+                args.provider_support = pending_file.read_text(encoding="utf-8").strip()
+                pending_file.unlink(missing_ok=True)
+        except OSError:
+            pass
+
     installation_timings: dict[str, float] = {}
-    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="clio-bg-packages") as bg:
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-bg-packages") as bg:
         browser = bg.submit(prepare_browser, args.reuse_installed, emit)
         providers = bg.submit(di._prepare_provider_support, args, emit)
-        prewarm = bg.submit(di._prewarm_runtime_files, args)
         result = di._timed(
             installation_timings,
             "seconds",
@@ -295,7 +312,6 @@ def run_background_worker(
         )
         browser_result = browser.result()
         providers_result = providers.result()
-        prewarm_result = prewarm.result()
     maintenance: dict[str, Any] = {
         "mcp_cache": di.prune_after_install(),
         "marketplace_snapshots": di.collect_snapshots_after_install(),
@@ -307,7 +323,6 @@ def run_background_worker(
         "installation": installation_timings,
         "browser": browser_result,
         "provider_support": providers_result,
-        "prewarm": prewarm_result,
         **maintenance,
     }
     print(json.dumps(summary), flush=True)
