@@ -563,7 +563,7 @@ RATCHET_BASELINE: dict[str, int] = {
     # builders.py above (owner module tools/mcp_header_mismatch.py).
     # MERGE (PR #1298 x #1310): 962 -> 972. The two campaigns' route additions are
     # disjoint and both survive intact.
-    "src/clio_agent/gact/routes/mcp.py": 891,  # -53: the MCP prompt routes became commands
+    "src/clio_agent/gact/routes/mcp.py": 880,  # -11: installed_server_row moved to mcp_rows
     # #947 DEBT (recorded 2026-07-18, #948 S4 branch): the MCP-apps landing grew
     # these files past their baselines without a ratchet update (it merged to
     # develop with the check job red). Recording current counts makes the debt
@@ -1119,7 +1119,7 @@ RATCHET_BASELINE: dict[str, int] = {
     "src/clio_agent/gact/connectors_service.py": 803,
     "src/clio_agent/gact/conversations.py": 804,
     "src/clio_agent/gact/elicitation_schema.py": 895,
-    "src/clio_agent/gact/external_task_connections.py": 900,
+    "src/clio_agent/gact/external_task_connections.py": 898,
     "src/clio_agent/gact/external_tasks.py": 952,
     "src/clio_agent/gact/plan_mode.py": 859,
     "src/clio_agent/gact/plugin_offer.py": 903,
@@ -1134,7 +1134,7 @@ RATCHET_BASELINE: dict[str, int] = {
     "src/clio_agent/runtime/net_connect.py": 959,
     "src/clio_agent/runtime/net_pump.py": 1521,
     "src/clio_agent/runtime/sandbox.py": 925,
-    "src/clio_agent/tools/mcp_executor.py": 854,
+    "src/clio_agent/tools/mcp_executor.py": 851,
 }
 
 # Root of the source tree to scan, relative to the repository root.

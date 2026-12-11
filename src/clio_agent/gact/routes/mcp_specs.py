@@ -231,4 +231,9 @@ def _session_mcp_server_row(
     if plugin_owned:
         row["plugin"] = spec.source.removeprefix("plugin:")
         row["agent_ref"] = agent_ref
+    from clio_agent.tools.mcp_stderr import stderr_log_for_server  # noqa: PLC0415
+
+    stderr_log = stderr_log_for_server(namespace)
+    if stderr_log is not None:
+        row["stderr_log"] = stderr_log
     return row

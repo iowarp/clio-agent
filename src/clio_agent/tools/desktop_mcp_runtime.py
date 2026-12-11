@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import os
-import re
 import sys
 import weakref
 from collections.abc import Mapping, Sequence
@@ -17,18 +16,12 @@ from clio_agent import paths
 CLIO_KIT_ENTRY = "from clio_kit import cli; cli()"
 
 
-def desktop_mcp_log_file(namespace: str) -> Path | None:
-    """Return an inheritable stderr sink for managed desktop MCP children."""
+def desktop_mcp_log_file(namespace: str) -> Path:
+    """Return the per-run stderr log file for a stdio MCP child."""
 
-    if os.environ.get("CLIO_DESKTOP_BOOT_HEARTBEAT") != "1":
-        return None
+    from clio_agent.tools.mcp_stderr import mcp_log_file  # noqa: PLC0415
 
-    from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
-
-    log_dir = paths.user_cache_dir() / "mcp-stdio"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    safe_namespace = re.sub(r"[^A-Za-z0-9_.-]+", "-", namespace).strip("-.") or "server"
-    return log_dir / f"{safe_namespace}.log"
+    return mcp_log_file(namespace)
 
 
 def resolve_bundled_runtime_root() -> Path | None:
@@ -111,24 +104,24 @@ def prepare_desktop_stdio(
     return command, resolved_args, child_env
 
 
-def attach_desktop_log(transport: Any, namespace: str) -> Any:
-    """Attach a managed desktop stderr sink when the transport supports one."""
+def attach_desktop_log(transport: Any, namespace: str, *, spec: Any = None) -> Any:
+    """Attach the shared per-run stderr sink when the transport supports one."""
 
-    desktop_log = desktop_mcp_log_file(namespace)
-    if desktop_log is not None and hasattr(transport, "log_file"):
-        transport.log_file = desktop_log
-    return transport
+    from clio_agent.tools.mcp_stderr import attach_mcp_stderr_sink  # noqa: PLC0415
+
+    return attach_mcp_stderr_sink(transport, namespace, spec=spec)
 
 
-def build_confined_stdio_transport(confined: Any, env: dict[str, str], namespace: str) -> Any:
-    """Build a confined FastMCP stdio transport with desktop logging attached."""
-
-    from fastmcp.client.transports import StdioTransport
+def build_confined_stdio_transport(
+    confined: Any, env: dict[str, str], namespace: str, *, spec: Any = None
+) -> Any:
+    """Build a confined FastMCP stdio transport with shared stderr capture attached."""
 
     from clio_agent.tools.mcp_launch_job import install_launch_breakaway  # noqa: PLC0415
+    from clio_agent.tools.spawn_diet_transport import RootedStdioTransport  # noqa: PLC0415
 
     install_launch_breakaway()
-    transport = StdioTransport(
+    transport = RootedStdioTransport(
         command=confined.command,
         args=confined.args,
         env=env,
@@ -137,4 +130,4 @@ def build_confined_stdio_transport(confined: Any, env: dict[str, str], namespace
     # The transport respawns its child on reconnect with the same proxy port, so the
     # per-child egress channel lives exactly as long as the transport does.
     weakref.finalize(transport, confined.release)
-    return attach_desktop_log(transport, namespace)
+    return attach_desktop_log(transport, namespace, spec=spec)

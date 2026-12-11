@@ -372,6 +372,11 @@ def server_state_dir() -> Path:
     return user_state_dir() / "server"
 
 
+def mcp_logs_dir() -> Path:
+    """Return the per-home directory holding MCP server stderr logs."""
+    return user_state_dir() / "logs" / "mcp"
+
+
 def arc_data_dir() -> Path:
     """Keep an existing working-directory ARC active until explicit migration."""
     legacy = Path.cwd() / ".clio" / "agent" / "arc"
