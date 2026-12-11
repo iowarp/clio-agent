@@ -148,6 +148,39 @@ def start_browser_prepare(app: FastAPI) -> asyncio.Task:
     return task
 
 
+def start_managed_packages_prepare(app: FastAPI) -> asyncio.Task | None:
+    """Kick off detached managed-package preparation (Office, document stack) on first launch.
+
+    Only runs in the real server (``app.state.server_boot``), never in in-process test apps.
+    If the installer already spawned the background worker or the receipt is current, this
+    resolves immediately without spawning a duplicate process.
+    """
+    if not getattr(app.state, "server_boot", False):
+        return None
+    from clio_agent.gact import boot_timing  # noqa: PLC0415
+    from clio_agent.runtime import managed_packages_bg  # noqa: PLC0415
+    from clio_agent.runtime.legacy_cache_cleanup import (  # noqa: PLC0415
+        start_legacy_cache_cleanup,
+    )
+
+    start_legacy_cache_cleanup()
+
+    def judge(outcome: dict[str, Any]) -> str:
+        return "ok" if outcome["status"] == "ready" else str(outcome.get("reason", "unknown"))
+
+    task = asyncio.create_task(
+        boot_timing.timed(
+            app,
+            "managed_packages",
+            asyncio.wrap_future(managed_packages_bg.prepare_at_start()),
+            judge,
+        ),
+        name="clio-managed-packages-prepare",
+    )
+    app.state.managed_packages_prepare_task = task
+    return task
+
+
 def start_provider_catalog(app: FastAPI) -> asyncio.Task | None:
     """Refresh provider discovery off the request path when enabled for this server."""
     if not getattr(app.state, "refresh_provider_catalog_on_startup", False):

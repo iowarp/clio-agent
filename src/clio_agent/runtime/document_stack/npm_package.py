@@ -30,9 +30,11 @@ def managed_npm(node_root: Path, *, target_root: Path | None = None) -> Path:
     if bundled_npm.is_file() or not archive.is_file():
         return bundled_npm
     if target_root is None:
-        from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
+        from clio_agent.runtime.package_preparation import (  # noqa: PLC0415 - avoid cycle
+            document_runtime_cache_root,
+        )
 
-        target = paths.user_cache_dir() / "dr" / "n"
+        target = document_runtime_cache_root() / "n"
     else:
         target = target_root
     npm = target / "bin" / "npm-cli.js"

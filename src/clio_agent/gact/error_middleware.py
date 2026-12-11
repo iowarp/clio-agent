@@ -276,7 +276,11 @@ def install_typed_error_handlers(app: FastAPI) -> None:
 
         if isinstance(exc.detail, dict) and "error" in exc.detail:
             # Already an envelope (caller built one explicitly).
-            return JSONResponse(status_code=exc.status_code, content=exc.detail)
+            return JSONResponse(
+                status_code=exc.status_code,
+                content=exc.detail,
+                headers=exc.headers,
+            )
         envelope = ErrorEnvelope(
             error=ErrorInfo(
                 error=error_code_for_status(exc.status_code),
@@ -287,6 +291,7 @@ def install_typed_error_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content=envelope.model_dump(exclude_none=True),
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)

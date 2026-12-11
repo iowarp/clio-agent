@@ -16,8 +16,17 @@ from clio_agent.gact.documents.file_previews import (
     preview_file,
     preview_pdf,
 )
-from clio_agent.gact.documents.renditions import RenditionError, RenditionUnavailableError
-from clio_agent.gact.routes.documents import _error, run_while_connected, unavailable_error
+from clio_agent.gact.documents.renditions import (
+    RenditionError,
+    RenditionPreparingError,
+    RenditionUnavailableError,
+)
+from clio_agent.gact.routes.documents import (
+    _error,
+    preparing_error,
+    run_while_connected,
+    unavailable_error,
+)
 
 if TYPE_CHECKING:
     from clio_agent.gact.routes.deps import GactDeps
@@ -47,6 +56,8 @@ def register_file_preview_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         except FilePreviewError as exc:
             raise _error(exc.status, exc.code, str(exc), path=request.path) from exc
+        except RenditionPreparingError as exc:
+            raise preparing_error(exc) from exc
         except RenditionUnavailableError as exc:
             raise unavailable_error(exc) from exc
         except RenditionError as exc:

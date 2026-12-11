@@ -105,8 +105,11 @@ an artifact: `POST /v1/workspaces/{workspace_id}/file-previews` with
 (`/v1/workspaces/{workspace_id}/file-previews/{source_sha256}/pdf`) serving the
 PDF. Previews share the prepared-document cache keyed by source checksum, so the
 same bytes are converted once whether a preview or a conversation asks first.
-While managed packages are still being prepared it answers 501
-`rendition_unavailable` with `details.reason="managed_packages_preparing"`.
+While managed packages are still being prepared both `renditions` and
+`file-previews` answer 503 `managed_packages_preparing` (`Retry-After: 5`,
+`recoverable: true`, `details.reason="managed_packages_preparing"`, plus
+preparation progress fields); a truly unavailable converter answers 501
+`rendition_unavailable`.
 A preview failure (here and on `/renditions`) carries `details.next_action`,
 the plain step the person can take from the app, and `details.technical`, the
 raw cause and terminal repair command for a folded technical-details view.

@@ -43,7 +43,8 @@ param(
   [Parameter(Mandatory)][string] $Out,
   [string] $Ref = $(if ($env:CLIO_REF) { $env:CLIO_REF } else { 'develop' }),
   [string] $Source = $env:CLIO_AGENT_SOURCE,
-  [string] $PythonVersion = $(if ($env:CLIO_RUNTIME_PYTHON) { $env:CLIO_RUNTIME_PYTHON } else { '3.14' })
+  [string] $PythonVersion = $(if ($env:CLIO_RUNTIME_PYTHON) { $env:CLIO_RUNTIME_PYTHON } else { '3.14' }),
+  [switch] $IncludeDocuments
 )
 
 $ErrorActionPreference = 'Stop'
@@ -351,22 +352,24 @@ if (Test-Path $sitePkgs) {
   }
 }
 
-# Download and build the isolated document stack once on the builder. Installers
-# can create its environment offline without resolving, downloading or compiling.
-Write-Host "[build-gact-runtime] preparing locked document wheels"
-$wheelBuilder = Join-Path $checkout 'install/build_document_wheels.py'
-$documentStack = Join-Path $pyRoot 'Lib/site-packages/clio_agent/runtime/document_stack'
-Invoke-Native -Exe $pyBin -Args @('-I', '-B', $wheelBuilder, '--stack', $documentStack, '--out', (Join-Path $Out 'document-wheels'), '--uv', $uv.Source)
+if ($IncludeDocuments) {
+  # Optional offline bundle mode: pre-lay document wheels, Python/Node document packages
+  # and LibreOffice inside the runtime archive. Default Windows builds omit these (~750 MB
+  # unpacked, ~280 MB zstd) so fresh installs finish in under 60 s and prepare them in
+  # parallel in the background right after install / on first launch.
+  Write-Host "[build-gact-runtime] preparing locked document wheels"
+  $wheelBuilder = Join-Path $checkout 'install/build_document_wheels.py'
+  $documentStack = Join-Path $pyRoot 'Lib/site-packages/clio_agent/runtime/document_stack'
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', $wheelBuilder, '--stack', $documentStack, '--out', (Join-Path $Out 'document-wheels'), '--uv', $uv.Source)
 
-# Windows Defender scans every file an install writes, so the install's cost is its
-# file count. Lay the document environment, its Node packages and LibreOffice out
-# here, once: the installer unpacks them with the runtime and prepare adopts them
-# with a rename instead of creating them file by file (gact-tui#739).
-Write-Host "[build-gact-runtime] laying out the document environment and Node packages"
-Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'build_document_env.py'), '--runtime', $Out, '--uv', $uv.Source, '--drop-wheels')
-Write-Host "[build-gact-runtime] laying out LibreOffice"
-Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'lay_office.py'), '--runtime', $Out)
-Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'prune_documents.py'), '--runtime', $Out)
+  Write-Host "[build-gact-runtime] laying out the document environment and Node packages"
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'build_document_env.py'), '--runtime', $Out, '--uv', $uv.Source, '--drop-wheels')
+  Write-Host "[build-gact-runtime] laying out LibreOffice"
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'lay_office.py'), '--runtime', $Out)
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'prune_documents.py'), '--runtime', $Out)
+} else {
+  Write-Host "[build-gact-runtime] omitting heavy optional document/Office trees (prepared in background post-install)"
+}
 
 # The Python Codex wheel contains only codex.exe. Ship the matching, verified
 # protected-execution helpers too; installation must not depend on an anonymous
@@ -409,6 +412,7 @@ Write-Host "[build-gact-runtime] prepared $compiled bytecode files"
 # Pure-Python distributions import from one zip (with bytecode) instead of about
 # 10,000 separate files; native and path-reading packages stay extracted.
 foreach ($site in @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packages'))) {
+  if (-not (Test-Path -LiteralPath $site)) { continue }
   Write-Host "[build-gact-runtime] zipping pure-Python packages in $site"
   Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'zip_site_packages.py'), '--site-packages', $site)
 }

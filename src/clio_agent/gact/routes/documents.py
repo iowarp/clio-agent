@@ -31,6 +31,7 @@ from clio_agent.gact.documents.models import (
 from clio_agent.gact.documents.profiles import document_format
 from clio_agent.gact.documents.renditions import (
     RenditionError,
+    RenditionPreparingError,
     RenditionResult,
     RenditionUnavailableError,
     find_pdf_rendition,
@@ -85,6 +86,19 @@ async def _render_while_connected(
     return await run_while_connected(http, lambda: render_pdf(app, session_id, record, version))
 
 
+def preparing_error(exc: RenditionPreparingError) -> HTTPException:
+    """The 503 while background Office / document-tool preparation is running."""
+    err = _error(
+        503,
+        "managed_packages_preparing",
+        str(exc),
+        recoverable=True,
+        details=dict(exc.progress),
+    )
+    err.headers = {"Retry-After": "5"}
+    return err
+
+
 def unavailable_error(exc: RenditionUnavailableError) -> HTTPException:
     """The 501 for a converter that cannot run now, with its typed reason and next step."""
     extra = {
@@ -95,15 +109,23 @@ def unavailable_error(exc: RenditionUnavailableError) -> HTTPException:
     return _error(501, "rendition_unavailable", str(exc), reason=exc.reason, **extra)
 
 
-def _error(status_code: int, code: str, message: str, **details: Any) -> HTTPException:
+def _error(
+    status_code: int,
+    code: str,
+    message: str,
+    *,
+    recoverable: bool | None = None,
+    details: dict[str, Any] | None = None,
+    **extra: Any,
+) -> HTTPException:
     return HTTPException(
         status_code=status_code,
         detail={
             "error": {
                 "error": code,
                 "message": message,
-                "details": details,
-                "recoverable": status_code < 500,
+                "details": {**(details or {}), **extra},
+                "recoverable": status_code < 500 if recoverable is None else recoverable,
             }
         },
     )
@@ -248,6 +270,8 @@ def register_document_routes(app: FastAPI, deps: "GactDeps") -> None:
             raise _error(403, "artifact_workspace_mismatch", "artifact is outside this session")
         try:
             result = await _render_while_connected(http, app, session_id, record, version)
+        except RenditionPreparingError as exc:
+            raise preparing_error(exc) from exc
         except RenditionUnavailableError as exc:
             raise unavailable_error(exc) from exc
         except RenditionError as exc:

@@ -54,6 +54,7 @@ if (-not (Test-Path -LiteralPath variable:script:ClioScopeProbe)) {
 }
 
 $ErrorActionPreference = 'Stop'
+try {
 # CLIO_PORT names the server's API port, but clio-core reads the same name as its RPC
 # port. The installer starts no server, and its migrate step would otherwise put the
 # clio-core daemon and client on the API port and stall until the daemon-start limit.
@@ -118,12 +119,26 @@ function Remove-ClioOfficeTreeFetch {
     Remove-ClioStaging $script:OfficeTreeScratch
     $script:OfficeTreeScratch = $null
 }
-# Run as a file (-File, CI), the installer exits with its status. Run from a URL
-# (`irm ... | iex`, or a script block) it has no file, and `exit` would close the
-# user's PowerShell window and the error with it: it throws or returns instead.
+# Run as a file (-File, CI) or a one-shot `-Command` child process (e.g. CLIO Desktop),
+# the installer exits cleanly with its status. Pasted interactively (`irm ... | iex` at
+# a PowerShell prompt), `exit` would close the user's window and the message with it, so
+# we unwind silently to the top-level catch, set $LASTEXITCODE, and return with no red
+# PowerShell error record or stack trace.
+function Test-ClioNonInteractiveCommand {
+    $argv = [Environment]::GetCommandLineArgs()
+    $hasNoExit = $false
+    $hasCmd = $false
+    foreach ($a in $argv) {
+        if ($a -match '^-{1,2}noexit$') { $hasNoExit = $true }
+        elseif ($a -match '^-{1,2}(c|command|e|ec|encodedcommand)$') { $hasCmd = $true }
+    }
+    return ($hasCmd -and -not $hasNoExit)
+}
+$script:ClioExitCode = 0
 function Exit-Installer ([int]$code) {
-    if ($PSCommandPath) { exit $code }
-    if ($code -ne 0) { throw "CLIO installer stopped (exit $code)" }
+    if ($PSCommandPath -or (Test-ClioNonInteractiveCommand)) { exit $code }
+    $script:ClioExitCode = $code
+    throw '__CLIO_INSTALLER_STOP__'
 }
 function Die  ($m) { Stop-BytecodePrepare; Stop-OfficePrepare; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer 1 }
 # DieWith CODE MESSAGE: Die, keeping the failed command's exit status.
@@ -704,6 +719,12 @@ function Read-ClioPlan([string]$Path) {
     })
 }
 
+# Test-ClioPlanCapability FILE CAPABILITY: true when the release plan declares "capability WORD".
+function Test-ClioPlanCapability([string]$PlanFile, [string]$Capability) {
+    if (-not $PlanFile -or -not (Test-Path -LiteralPath $PlanFile)) { return $false }
+    return [bool](@([IO.File]::ReadAllLines($PlanFile)) -cmatch "^capability $([regex]::Escape($Capability))( |$)")
+}
+
 # Get-ClioSha256 FILE: the file's SHA-256 as lowercase hex. Windows PowerShell 5.1 started
 # from pwsh inherits pwsh's PSModulePath and cannot load Get-FileHash's module, so fall back
 # to .NET when the cmdlet is missing or fails.
@@ -842,18 +863,69 @@ function Read-YesNo([string]$Question, [string]$Default) {
     return @('y', 'yes') -contains $answer.Trim().ToLower()
 }
 
-# ---------- Windows long paths (asked before any download) ------------
-# Without them a path stops at 260 characters, which CLIO's deepest files can pass.
-# The setting is machine-wide, so turning it on takes an admin prompt: only that one
-# registry write runs elevated, and the rest of the install does not. Every outcome
-# lets the install go on. -EnableLongPaths (CLIO_LONG_PATHS=enable) asks Windows
-# without asking here first, for scripted installs; -SkipLongPaths (=skip) never asks.
+# ---------- Windows long paths (decided before any download) ----------
+# Without Windows long paths a file path stops at 259 characters (WinError 206). CLIO's
+# deepest files sit 174 characters below its home (the document runtime's pnpm store;
+# local managed services under data\services sit 177 below home), 168 below its cache,
+# 172 below its data folder and 165 below its install folder, so a longer root fails
+# part-way through the install or a later turn. These limits keep at least 4 characters
+# in reserve.
+#
+# When long paths are off and any effective CLIO folder would pass 260 characters, we
+# ask the person directly via the Windows admin prompt (UAC) to set LongPathsEnabled=1
+# and nothing else — whether running from a console or from CLIO Desktop with no console.
+# When the folders already fit, we ask nothing and continue. -EnableLongPaths
+# (CLIO_LONG_PATHS=enable) requests turning them on explicitly; -SkipLongPaths (=skip)
+# never opens the admin prompt and stops with the message if long paths are needed.
 $ClioFileSystemKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
 function Test-ClioLongPaths {
     try { return (Get-ItemProperty -LiteralPath $ClioFileSystemKey -Name LongPathsEnabled -ErrorAction Stop).LongPathsEnabled -eq 1 } catch { return $false }
 }
+function Get-ClioLongPathOverflows {
+    $defaultHome = if ($OptDesktop) {
+        Join-Path $env:LOCALAPPDATA 'CLIO Desktop\data\clio-agent'
+    } else {
+        Join-Path $env:LOCALAPPDATA 'clio-agent'
+    }
+    $homeRoot = if ($env:CLIO_AGENT_HOME) {
+        $env:CLIO_AGENT_HOME
+    } elseif ($env:CLIO_USER_DIR) {
+        $env:CLIO_USER_DIR
+    } else {
+        $defaultHome
+    }
+    $installRoot = if ($env:CLIO_PREFIX) {
+        $env:CLIO_PREFIX
+    } elseif ($OptDesktop) {
+        Join-Path $env:LOCALAPPDATA 'CLIO Desktop'
+    } else {
+        $null
+    }
+    $roots = @(
+        @{ Name = 'CLIO home'; Path = $homeRoot; Max = 78; Variable = 'CLIO_AGENT_HOME' },
+        @{ Name = 'CLIO cache folder'; Path = $env:CLIO_AGENT_CACHE_DIR; Max = 85; Variable = 'CLIO_AGENT_CACHE_DIR' },
+        @{ Name = 'CLIO data folder'; Path = $env:CLIO_AGENT_DATA_DIR; Max = 82; Variable = 'CLIO_AGENT_DATA_DIR' },
+        @{ Name = 'CLIO install folder'; Path = $installRoot; Max = 90; Variable = 'CLIO_PREFIX' }
+    )
+    $overflows = @()
+    foreach ($root in $roots) {
+        if (-not $root.Path) { continue }
+        $full = [IO.Path]::GetFullPath($root.Path).TrimEnd('\')
+        if ($full.Length -gt $root.Max) {
+            $overflows += [pscustomobject]@{
+                Name     = $root.Name
+                Path     = $full
+                Length   = $full.Length
+                Max      = $root.Max
+                Variable = $root.Variable
+            }
+        }
+    }
+    return $overflows
+}
 function Enable-ClioLongPaths {
     $write = "Set-ItemProperty -LiteralPath '$ClioFileSystemKey' -Name LongPathsEnabled -Value 1 -Type DWord"
+    $why = ''
     try {
         $admin = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
             -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $write
@@ -863,25 +935,44 @@ function Enable-ClioLongPaths {
     }
     if (Test-ClioLongPaths) {
         Say 'Long path support is now on.'
-    } else {
-        Warn "Long path support is still off ($why). CLIO will still work; keep its folders short."
+        return [pscustomobject]@{ Enabled = $true; Why = '' }
+    }
+    return [pscustomobject]@{ Enabled = $false; Why = $why }
+}
+function Assert-ClioLongPathsReady {
+    if (Test-ClioLongPaths) { return }
+    $overflows = @(Get-ClioLongPathOverflows)
+    if ($overflows.Count -eq 0) {
+        if ($OptLongPaths -eq 'enable') {
+            Say 'Long paths are off on this PC: opening a Windows administrator prompt to turn them on (-EnableLongPaths).'
+            $res = Enable-ClioLongPaths
+            if (-not $res.Enabled) {
+                Warn "Long path support is still off ($($res.Why)). CLIO will still work because the selected folders fit within 260 characters."
+            }
+        }
+        return
+    }
+    $first = $overflows[0]
+    $cantInstall = (
+        "Can't install here: $($first.Name) $($first.Path) is $($first.Length) characters, " +
+        "which is too deep for Windows' 260-character limit and long paths are off"
+    )
+    $waysOut = (
+        "Choose a folder of at most $($first.Max) characters with $($first.Variable) (for example D:\clio), " +
+        "or turn long paths on as an administrator " +
+        "(Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem LongPathsEnabled 1) and run the installer again."
+    )
+    if ($OptLongPaths -eq 'skip') {
+        Die "$cantInstall (CLIO_LONG_PATHS=skip). $waysOut"
+    }
+    Say ("$cantInstall (limit $($first.Max) characters). " +
+        'Opening a Windows administrator prompt to turn on long path support for this one setting...')
+    $res = Enable-ClioLongPaths
+    if (-not $res.Enabled) {
+        Die "$cantInstall ($($res.Why)). $waysOut"
     }
 }
-if (-not (Test-ClioLongPaths)) {
-    if ($OptLongPaths -eq 'enable') {
-        Say 'Long paths are off on this PC: turning them on (-EnableLongPaths opens a Windows admin prompt).'
-        Enable-ClioLongPaths
-    } elseif ($OptLongPaths -eq 'skip') {
-        Say 'Long paths are off on this PC; not asking, as requested. CLIO will still work.'
-    } elseif ($OptUnattended -or $ProgressJson -or -not (Test-CanAsk)) {
-        Say 'Long paths are off on this PC; no console to ask on, so they stay off (-EnableLongPaths turns them on). CLIO will still work.'
-    } elseif (Read-YesNo ('Long paths are off on this PC. CLIO can run into problems with deep folders. ' +
-            'Turn on long path support? This opens a Windows admin prompt for this one setting. [Y/n]') 'y') {
-        Enable-ClioLongPaths
-    } else {
-        Say 'Long path support stays off. CLIO will still work; -EnableLongPaths turns it on later.'
-    }
-}
+Assert-ClioLongPathsReady
 
 # ---------- desktop app (-Desktop) ------------------------------------
 # The released desktop setup carries its own agent, so -Desktop needs no Python, uv or
@@ -938,13 +1029,20 @@ function Install-ClioDesktopRelease([string]$repo) {
         # A plan whose app waits for a download still in progress lets the setup start as
         # soon as it has landed, its files arriving while it installs and prepares.
         $planWaits = $false
+        $planDefers = $false
         if (-not $OptDownloadOnly -and $planSha) {
             $planFile = Join-Path $scratch 'plan'
             try {
                 Invoke-WebRequest -UseBasicParsing "$repo/releases/download/$tag/$planName" -OutFile $planFile
                 if ((Get-ClioSha256 $planFile) -ne $planSha) { throw 'checksum mismatch' }
                 $plan = @(Read-ClioPlan $planFile)
-                $planWaits = [bool](@([IO.File]::ReadAllLines($planFile)) -cmatch '^capability waits-for-partial-downloads( |$)')
+                $planWaits = Test-ClioPlanCapability $planFile 'waits-for-partial-downloads'
+                $planDefers = Test-ClioPlanCapability $planFile 'defers-optional-packages'
+                if ($planDefers -and -not $OptPrepareToolServers) {
+                    # Heavy optional parts (Office, browser, npm) prepare in parallel in
+                    # the background after install so fresh setup finishes under 60 s.
+                    $plan = @($plan | Where-Object { $_.Kind -notin @('office', 'browser', 'npm') })
+                }
                 foreach ($entry in $plan) {
                     $final = Join-Path $downloads $entry.Name
                     $items += [pscustomobject]@{ Name = $entry.Name; Url = $entry.Url; File = "$final.part"; Final = $final; Expected = $entry.Sha; Bytes = $entry.Bytes; Ranges = (Join-Path $scratch 'ranges') }
@@ -994,7 +1092,14 @@ function Install-ClioDesktopRelease([string]$repo) {
         $prepareLog = Join-Path $scratch 'prepare.log'
         $env:CLIO_INSTALL_LOG = $prepareLog
         # Only -PrepareToolServers asks its --prepare-runtime to build the tool servers too.
-        if ($OptPrepareToolServers) { $env:CLIO_INSTALL_PREPARE_TOOL_SERVERS = '1' }
+        $previousDefer = $env:CLIO_INSTALL_DEFER_OPTIONAL
+        if ($OptPrepareToolServers) {
+            $env:CLIO_INSTALL_PREPARE_TOOL_SERVERS = '1'
+        } elseif ($planDefers) {
+            # Defer heavy optional packages (Office, document stack, Chromium) to the
+            # detached background worker so fresh Desktop setup finishes under 60 s.
+            $env:CLIO_INSTALL_DEFER_OPTIONAL = '1'
+        }
         try {
             if ($setupArgs.Count) { $setup = Start-Process -FilePath $installer.File -ArgumentList $setupArgs -PassThru }
             else { $setup = Start-Process -FilePath $installer.File -PassThru }
@@ -1008,6 +1113,8 @@ function Install-ClioDesktopRelease([string]$repo) {
         } finally {
             $env:CLIO_INSTALL_DOWNLOADS = $previousDownloads
             $env:CLIO_INSTALL_LOG = $previousLog
+            if ($null -eq $previousDefer) { Remove-Item Env:CLIO_INSTALL_DEFER_OPTIONAL -ErrorAction SilentlyContinue }
+            else { $env:CLIO_INSTALL_DEFER_OPTIONAL = $previousDefer }
         }
         # The setup has prepared; a plan file still downloading is no longer used.
         Stop-ClioDownloads
@@ -1027,30 +1134,6 @@ if ($OptDesktop) {
 if ($OptDownloadOnly) { Die '-DownloadOnly goes with -Desktop' }
 if ($OptUnattended) { Die '-Unattended goes with -Desktop' }
 
-# Without Windows long paths a file path stops at 259 characters (WinError 206). CLIO's
-# deepest files sit 198 characters below its home (the document runtime's bundled npm),
-# 192 below its cache, 172 below its data folder and 165 below its install folder, so a
-# longer root fails part-way through the install or a later turn. These limits keep 4
-# characters in reserve.
-if (-not (Test-ClioLongPaths)) {
-    $homeRoot = if ($env:CLIO_AGENT_HOME) { $env:CLIO_AGENT_HOME } elseif ($env:CLIO_USER_DIR) { $env:CLIO_USER_DIR } else { Join-Path $env:LOCALAPPDATA 'clio-agent' }
-    $roots = @(
-        @{ Name = 'CLIO home'; Path = $homeRoot; Max = 56; Variable = 'CLIO_AGENT_HOME' },
-        @{ Name = 'CLIO cache folder'; Path = $env:CLIO_AGENT_CACHE_DIR; Max = 62; Variable = 'CLIO_AGENT_CACHE_DIR' },
-        @{ Name = 'CLIO data folder'; Path = $env:CLIO_AGENT_DATA_DIR; Max = 82; Variable = 'CLIO_AGENT_DATA_DIR' },
-        @{ Name = 'CLIO install folder'; Path = $env:CLIO_PREFIX; Max = 90; Variable = 'CLIO_PREFIX' }
-    )
-    foreach ($root in $roots) {
-        if (-not $root.Path) { continue }
-        $full = [IO.Path]::GetFullPath($root.Path).TrimEnd('\')
-        if ($full.Length -le $root.Max) { continue }
-        Die ("The $($root.Name) $full is $($full.Length) characters, and long paths are off on this computer: " +
-            "CLIO's files in it would pass Windows' 260-character path limit and the install would fail part-way. " +
-            "Choose a folder of at most $($root.Max) characters with $($root.Variable) (for example C:\clio), " +
-            "or turn long paths on as an administrator " +
-            "(Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem LongPathsEnabled 1) and run the installer again.")
-    }
-}
 $ClioInstallerRef = $env:CLIO_INSTALLER_REF
 $ClioKitPackage = $env:CLIO_KIT_PACKAGE
 $Protocol    = if ($env:CLIO_GIT_PROTOCOL) { $env:CLIO_GIT_PROTOCOL } else { 'https' }
@@ -1482,18 +1565,27 @@ $ClioFeederScript = {
     }
     $read
 }
-function Start-ClioUnpackers([string]$Dir, $Item, [string[]]$Parts = $null) {
+function Start-ClioUnpackers([string]$Dir, $Item, [string[]]$Parts = $null, [bool]$IncludeDocuments = $true) {
     $parts = $Parts
     if (-not $parts) {
         $site = 'gact-runtime/python/Lib/site-packages'
-        $documents = @('gact-runtime/documents/office', 'gact-runtime/documents/node_modules', 'gact-runtime/documents/office-profile.zip')
-        $parts = @(
-            (@($documents | ForEach-Object { "--include `"$_`"" }) -join ' '),
-            "--include `"$site/[_a-b]*`"",
-            "--include `"$site/[c-k]*`"",
-            "--include `"$site/[l-z]*`"",
-            ((@($documents | ForEach-Object { "--exclude `"$_`"" }) + "--exclude `"$site/[_a-z]*`"") -join ' ')
-        )
+        if ($IncludeDocuments) {
+            $documents = 'gact-runtime/documents/*'
+            $parts = @(
+                "--include `"$documents`"",
+                "--include `"$site/[_a-b]*`"",
+                "--include `"$site/[c-k]*`"",
+                "--include `"$site/[l-z]*`"",
+                "--exclude `"$documents`" --exclude `"$site/[_a-z]*`""
+            )
+        } else {
+            $parts = @(
+                "--include `"$site/[_a-b]*`"",
+                "--include `"$site/[c-k]*`"",
+                "--include `"$site/[l-z]*`"",
+                "--exclude `"$site/[_a-z]*`""
+            )
+        }
     }
     $script:ClioUnpackers = @(foreach ($part in $parts) {
         $info = New-Object Diagnostics.ProcessStartInfo (Join-Path $env:SystemRoot 'System32\tar.exe')
@@ -1703,11 +1795,17 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
         $final = Join-Path $downloads $entry.Name
         [pscustomobject]@{ Name = $entry.Name; Url = $entry.Url; File = "$final.part"; Final = $final; Expected = $entry.Sha; Bytes = $entry.Bytes; Ranges = (Join-Path $Scratch 'ranges'); Kind = $entry.Kind }
     })
-    # The browser archives are needed only by the managed-package step. They download once
-    # the runtime archive is in: sharing the line slowed it ~8 s (the critical path), while
-    # the line is idle as its last blocks unpack, and that ends well before the step needs them.
-    $side = @($items | Where-Object { $_.Kind -eq 'browser' })
-    $items = @($items | Where-Object { $_.Kind -ne 'browser' })
+    $planDefers = Test-ClioPlanCapability (Join-Path $Scratch 'plan') 'defers-optional-packages'
+    # When the release plan supports deferred optional prep and -PrepareToolServers was not
+    # requested, skip blocking optional downloads (browser, npm, Office) so fresh installs
+    # finish quickly and never block startup.
+    if ($planDefers -and -not $OptPrepareToolServers) {
+        $side = @()
+        $items = @($items | Where-Object { $_.Kind -eq 'runtime' })
+    } else {
+        $side = @($items | Where-Object { $_.Kind -eq 'browser' })
+        $items = @($items | Where-Object { $_.Kind -ne 'browser' })
+    }
     $archive = @($items | Where-Object { $_.Kind -eq 'runtime' })[0]
     $total = [int64](($items | Measure-Object -Property Bytes -Sum).Sum)
     Say "Downloading and unpacking the CLIO runtime ($($archive.Name), $([math]::Round($archive.Bytes / 1e6)) MB)"
@@ -1715,8 +1813,10 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     $marker = Join-Path (Split-Path -Parent $Venv) 'runtime-access.json'
     Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
     $granted = Grant-ClioRuntimeAccessEarly $Venv $Previous
-    Start-ClioUnpackers $Venv $archive
-    Start-ClioProviderIndex $Scratch
+    Start-ClioUnpackers $Venv $archive $null (-not $planDefers)
+    if (-not ($planDefers -and -not $OptPrepareToolServers)) {
+        Start-ClioProviderIndex $Scratch
+    }
     $failed = ''
     try {
         Save-ClioDownloads $items $total
@@ -1755,8 +1855,11 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
         $script:DocsMigrate = $FreshHome -and (Select-String -LiteralPath $docInstall -SimpleMatch '_run_store_migrations' -Quiet)
         $providerFlag = ''
         # Provider support installs in its own job (Start-ClioProviderSupport) where the
-        # runtime has that installer; an older runtime installs it in this step.
-        $ownJob = $ProviderSupport -and (Select-String -LiteralPath $docInstall -SimpleMatch 'def _prepare_provider_support(' -Quiet)
+        # runtime has that installer, unless deferred optional packages are enabled — in
+        # that case the detached background worker installs provider support alongside
+        # Office and Chromium, and first use joins via tool_install_lock.
+        $deferOptional = $planDefers -and -not $OptPrepareToolServers
+        $ownJob = (-not $deferOptional) -and $ProviderSupport -and (Select-String -LiteralPath $docInstall -SimpleMatch 'def _prepare_provider_support(' -Quiet)
         if ($ProviderSupport -and -not $ownJob -and (Select-String -LiteralPath $docInstall -SimpleMatch 'provider-support' -Quiet)) { $providerFlag = " --provider-support $ProviderSupport" }
         # Only when asked (-PrepareToolServers, for offline use) are the agents' clio-kit
         # tool servers built in this step too, once the clio-kit launcher installed below
@@ -1766,12 +1869,22 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
             $script:KitReadyFile = Join-Path ([System.IO.Path]::GetTempPath()) "clio-kit-ready-$([guid]::NewGuid()).json"
             $env:CLIO_INSTALL_KIT_READY = $script:KitReadyFile
             $providerFlag += ' --prepare-tool-servers'
+        } elseif ($planDefers -and -not $OptPrepareToolServers) {
+            $providerFlag += ' --defer-optional'
         }
         if ($script:DocsMigrate) {
-            Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering, and creating the CLIO store'
+            if ($providerFlag -match 'defer-optional') {
+                Say 'Preparing CLIO essentials and store (document tools and Office will finish in the background)'
+            } else {
+                Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering, and creating the CLIO store'
+            }
             $script:DocJob = Start-ClioBackground (Join-Path $Venv 'python\python.exe') "-m clio_agent.runtime.document_install --setup-protected-execution$providerFlag" 'documents'
         } else {
-            Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering'
+            if ($providerFlag -match 'defer-optional') {
+                Say 'Preparing CLIO essentials (document tools and Office will finish in the background)'
+            } else {
+                Say 'Installing managed Python/uv and Node/pnpm packages and Office rendering'
+            }
             $script:DocJob = Start-ClioBackground (Join-Path $Venv 'python\python.exe') "-m clio_agent.runtime.document_install --setup-protected-execution --skip-store-migrations$providerFlag" 'documents' -Live
         }
         if ($ownJob -and $script:DocJob) {
@@ -1787,7 +1900,7 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     $kitUv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($kitUv -and -not $script:KitJob -and -not $script:KitKept) {
         $script:py = (& $runtimePython -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
-        if ($LASTEXITCODE -eq 0 -and $script:py) { $script:KitJob = Start-ClioKitInstall $kitUv.Source }
+        if ($LASTEXITCODE -eq 0 -and $script:py) { $script:KitJob = Start-ClioKitInstall $kitUv.Source $runtimePython }
     }
     & uv venv --quiet --allow-existing --system-site-packages --python $runtimePython $Venv
     if ($LASTEXITCODE -ne 0) { return "uv could not create the environment over the CLIO runtime (exit $LASTEXITCODE)" }
@@ -1932,7 +2045,7 @@ function Find-ClioUserManagedPython([string]$Uv) {
     } catch { } finally { $ErrorActionPreference = $SavedPreference }
     return $null
 }
-function Start-ClioKitInstall([string]$Uv) {
+function Start-ClioKitInstall([string]$Uv, [string]$RuntimePython = $null) {
     $dirs = Get-ClioKitDirs $Uv
     $busy = Get-ClioKitBusy $dirs
     if ($busy) {
@@ -1944,13 +2057,22 @@ function Start-ClioKitInstall([string]$Uv) {
         $owned = $true
         $script:KitNewlyOwned = $dirs
     }
+    $useRuntimePython = $RuntimePython -and (Test-Path -LiteralPath $RuntimePython)
     $savedPython = $env:UV_PYTHON_INSTALL_DIR
-    if ($owned -and -not $savedPython) {
+    if ($useRuntimePython) {
+        # Reuse the unpacked runtime's own CPython so uv doesn't download a second copy.
+        $script:KitUserPython = $RuntimePython
+    } elseif ($owned -and -not $savedPython) {
         $script:KitUserPython = Find-ClioUserManagedPython $Uv
         if (-not $script:KitUserPython) { $env:UV_PYTHON_INSTALL_DIR = $KitPythonDir }
     }
     Use-ClioKitToolDirs
-    try { return Start-ClioBackground $Uv "tool install --python $py `"$ClioKitSpec`"" 'kit' }
+    $kitArgs = if ($useRuntimePython) {
+        "tool install --no-python-downloads --python `"$RuntimePython`" `"$ClioKitSpec`""
+    } else {
+        "tool install --python $py `"$ClioKitSpec`""
+    }
+    try { return Start-ClioBackground $Uv $kitArgs 'kit' }
     finally {
         Use-ClioKitToolDirs -Restore
         $env:UV_PYTHON_INSTALL_DIR = $savedPython
@@ -2501,4 +2623,11 @@ Write-Host "  5. Uninstall:         clio uninstall   (add -Purge to drop config)
 } finally {
     Stop-BytecodePrepare
     Stop-OfficePrepare
+}
+} catch {
+    if ($_.Exception -and $_.Exception.Message -eq '__CLIO_INSTALLER_STOP__') {
+        $global:LASTEXITCODE = $script:ClioExitCode
+        return
+    }
+    throw
 }

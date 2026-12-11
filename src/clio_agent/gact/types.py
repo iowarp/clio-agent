@@ -59,6 +59,25 @@ from clio_agent.gact.workspace_types import (
 # ---------------------------------------------------------------------------
 
 
+class IntegrationProgressComponent(BaseModel):
+    """One component inside ``IntegrationProgress.components``."""
+
+    status: Literal["pending", "preparing", "ready", "skipped"]
+    label: str
+    detail: Optional[str] = None
+    updated_at: Optional[float] = None
+
+
+class IntegrationProgress(BaseModel):
+    """Background preparation progress for ``managed_packages`` while preparing."""
+
+    phase: Optional[str] = None
+    completed_count: Optional[int] = None
+    total_count: Optional[int] = None
+    components: Optional[dict[str, IntegrationProgressComponent]] = None
+    started_at: Optional[float] = None
+
+
 class Integration(BaseModel):
     """One subsystem row in ``/v1/health.integrations[]`` (v0.2 §3.4).
 
@@ -85,6 +104,8 @@ class Integration(BaseModel):
     active: Optional[bool] = None
     acknowledgement_required: Optional[bool] = None
     warning: Optional[str] = None
+    # managed_packages row only, while background preparation is running (None elsewhere).
+    progress: Optional[IntegrationProgress] = None
 
 
 class HealthResponse(BaseModel):

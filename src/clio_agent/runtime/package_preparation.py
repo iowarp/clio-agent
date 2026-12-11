@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,8 @@ STATE_FILE = "preparation.json"
 REASON_PREPARING = "managed_packages_preparing"
 REASON_FAILED = "managed_packages_install_failed"
 REASON_INTERRUPTED = "managed_packages_preparation_interrupted"
+
+_DONE_STATES = frozenset({"ready", "skipped"})
 
 
 def document_runtime_cache_root(cache_root: Path | None = None) -> Path:
@@ -43,7 +46,7 @@ def state_path(cache_root: Path | None = None) -> Path:
 
 def _write(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(f".{os.getpid()}.tmp")
+    temporary = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
     temporary.write_text(json.dumps(payload), encoding="utf-8")
     temporary.replace(path)
 
@@ -57,23 +60,127 @@ def _process_started(pid: int) -> float | None:
         return None
 
 
+class PreparationProgress:
+    """Thread-safe progress writer for a running managed-package preparation."""
+
+    def __init__(
+        self,
+        path: Path,
+        *,
+        pid: int,
+        process_started: float | None,
+        started_at: float,
+        components: Mapping[str, str] | None = None,
+    ) -> None:
+        self._path = path
+        self._pid = pid
+        self._process_started = process_started
+        self._started_at = started_at
+        self._lock = threading.Lock()
+        self._components: dict[str, dict[str, Any]] = {}
+        if components:
+            for key, label in components.items():
+                self._components[key] = {
+                    "status": "pending",
+                    "label": label,
+                    "detail": "Waiting...",
+                    "updated_at": started_at,
+                }
+        self._phase = "Getting document tools and Office ready..."
+
+    def _build_payload(self, *, now: float) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "state": "preparing",
+            "reason": REASON_PREPARING,
+            "pid": self._pid,
+            "process_started": self._process_started,
+            "started_at": self._started_at,
+            "updated_at": now,
+            "phase": self._phase,
+        }
+        if self._components:
+            total = len(self._components)
+            completed = sum(
+                1 for item in self._components.values() if item.get("status") in _DONE_STATES
+            )
+            payload["components"] = {k: dict(v) for k, v in self._components.items()}
+            payload["completed_count"] = completed
+            payload["total_count"] = total
+        return payload
+
+    def _derive_phase(self) -> str:
+        active = [item for item in self._components.values() if item.get("status") == "preparing"]
+        if active:
+            first = active[0]
+            detail = str(first.get("detail") or "").strip()
+            label = str(first.get("label") or "").strip()
+            if detail and detail.lower() not in {"preparing...", "starting...", "setting up..."}:
+                return detail
+            return (
+                f"Setting up {label}..." if label else "Getting document tools and Office ready..."
+            )
+        pending = [item for item in self._components.values() if item.get("status") == "pending"]
+        if pending:
+            label = str(pending[0].get("label") or "").strip()
+            return (
+                f"Setting up {label}..." if label else "Getting document tools and Office ready..."
+            )
+        return "Finishing document tools and Office..."
+
+    def flush(self) -> None:
+        """Write the current progress snapshot atomically."""
+        with self._lock:
+            _write(self._path, self._build_payload(now=time.time()))
+
+    def update(
+        self,
+        component: str,
+        status: str,
+        *,
+        detail: str | None = None,
+        label: str | None = None,
+    ) -> None:
+        """Update one component's status and persist the refreshed snapshot."""
+        now = time.time()
+        with self._lock:
+            entry: dict[str, Any] | None = self._components.get(component)
+            if entry is None:
+                entry = {"label": label or component}
+                self._components[component] = entry
+            elif label:
+                entry["label"] = label
+            entry["status"] = status
+            if detail is not None:
+                entry["detail"] = detail
+            elif status == "ready":
+                entry["detail"] = "Ready"
+            entry["updated_at"] = now
+            self._phase = self._derive_phase()
+            try:
+                _write(self._path, self._build_payload(now=now))
+            except OSError:
+                pass
+
+
 @contextmanager
-def preparing(cache_root: Path | None = None) -> Iterator[None]:
+def preparing(
+    cache_root: Path | None = None,
+    *,
+    components: Mapping[str, str] | None = None,
+) -> Iterator[PreparationProgress]:
     """Record a full package preparation from start to its outcome."""
     path = state_path(cache_root)
     started = time.time()
-    _write(
+    tracker = PreparationProgress(
         path,
-        {
-            "state": "preparing",
-            "reason": REASON_PREPARING,
-            "pid": os.getpid(),
-            "process_started": _process_started(os.getpid()),
-            "started_at": started,
-        },
+        pid=os.getpid(),
+        process_started=_process_started(os.getpid()),
+        started_at=started,
+        components=components,
     )
+    tracker.flush()
     try:
-        yield
+        yield tracker
     except BaseException as error:
         _write(
             path,
@@ -113,16 +220,38 @@ def preparing_result(cache_root: Path | None = None) -> dict[str, Any] | None:
     if record is None or record.get("state") != "preparing":
         return None
     elapsed = max(0.0, time.time() - float(record.get("started_at") or time.time()))
-    return {
+    phase = str(record.get("phase") or "").strip()
+    total = record.get("total_count")
+    completed = record.get("completed_count")
+    progress_bits: list[str] = []
+    if isinstance(completed, int) and isinstance(total, int) and total > 0:
+        progress_bits.append(f"{completed} of {total} ready")
+    if phase:
+        progress_bits.append(phase)
+    started_bit = (
+        f"started {elapsed:.0f} s ago"
+        if "first time only" in phase.lower()
+        else f"started {elapsed:.0f} s ago; first time only"
+    )
+    progress_bits.append(started_bit)
+    result: dict[str, Any] = {
         "status": "preparing",
         "reason": REASON_PREPARING,
         "elapsed_seconds": round(elapsed, 1),
         "message": (
-            "Document tools and Office are still being installed for this computer "
-            f"(started {elapsed:.0f} s ago; first launch only). Try again in a minute, "
+            "Office and document tools are still getting ready in the background "
+            f"({'; '.join(progress_bits)}). Try again in a moment, "
             "or continue with work that does not need them."
         ),
     }
+    if phase:
+        result["phase"] = phase
+    if isinstance(completed, int) and isinstance(total, int):
+        result["completed_count"] = completed
+        result["total_count"] = total
+    if isinstance(record.get("components"), dict):
+        result["components"] = record["components"]
+    return result
 
 
 #: The next step in a preview failure answer, shown in the document viewer beside its
@@ -223,7 +352,17 @@ def probe_managed_packages() -> Any:
             "None.",
         )
     elif record is not None and record.get("state") == "preparing":
-        state, summary = IntegrationState.DEGRADED, "Document tools and Office are being installed."
+        state = IntegrationState.DEGRADED
+        phase = str(record.get("phase") or "").strip()
+        completed = record.get("completed_count")
+        total = record.get("total_count")
+        if isinstance(completed, int) and isinstance(total, int) and total > 0:
+            prefix = f"Getting document tools and Office ready ({completed} of {total} ready)"
+            summary = f"{prefix}: {phase}" if phase else f"{prefix}."
+        elif phase:
+            summary = f"Getting document tools and Office ready: {phase}"
+        else:
+            summary = "Office and document tools are getting ready in the background."
         next_action = PREPARING_ACTION
     elif record is not None:
         notice = broken_runtime_notice()

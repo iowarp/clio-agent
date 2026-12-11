@@ -147,7 +147,9 @@ def ensure_codex_windows_helpers(
         raise CodexWindowsHelpersError("Managed Codex executable is missing")
     target = _target(binary)
     directory = binary.parent
-    with _LOCK:
+    from clio_agent.runtime.install_lock import tool_install_lock  # noqa: PLC0415
+
+    with tool_install_lock(directory, thread_lock=_LOCK, name=".codex-helpers.lock"):
         if _cached(directory, version, target):
             return {"status": "available", "version": version, "target": target}
         try:
