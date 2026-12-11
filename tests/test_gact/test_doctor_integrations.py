@@ -26,6 +26,7 @@ from clio_agent.providers.handshake.model import (
     DiscoveredModel,
     HandshakeReport,
 )
+from clio_agent.runtime import health_wording
 from clio_agent.runtime.status import (
     IntegrationState,
     IntegrationStatus,
@@ -260,12 +261,76 @@ def test_widened_rows_carry_full_doctor_detail(
     fp = rows["file_policy"]
     # Back-compat triple + additive richer fields (no probe detail lost).
     assert fp["status"] == "ready"
-    assert fp["detail"] == fp["summary"]  # detail mirrors summary
-    assert fp["summary"]
+    # The person reads one plain sentence; the probe's own text is the technical detail.
+    assert fp["summary"] == health_wording.ROWS["file_policy"].ready
+    assert fp["detail"] and fp["detail"] != fp["summary"]
     assert fp["config_source"]
-    assert fp["next_action"]
+    assert fp["next_action"] == health_wording.NO_ACTION
+    assert fp["summary_key"] == "health.file_policy.ready"
+    assert fp["next_action_key"] == health_wording.NO_ACTION_KEY
+    assert fp["next_action_params"] is None
     arc = rows["arc"]
     assert arc["endpoint"]  # the clio-core daemon address surfaces as endpoint
+
+
+def _row(name: str, state: IntegrationState, **details: Any) -> IntegrationStatus:
+    return IntegrationStatus(
+        name=name,
+        state=state,
+        summary="engineer text",
+        config_source="/etc/clio/mcp.yaml",
+        next_action="Inspect the gact server logs.",
+        details=details,
+    )
+
+
+def test_a_remedy_naming_values_carries_its_key_and_typed_params() -> None:
+    """The key is stable; the values the text names travel as params, not inside the key."""
+    from clio_agent.gact.routes.health_projection import integration_to_wire
+
+    lm = integration_to_wire(
+        _row(
+            "lm_provider",
+            IntegrationState.UNAVAILABLE,
+            provider="lm_studio",
+            reason="lm_endpoint_unreachable",
+        )
+    )
+    assert lm.next_action_key == "health.next.lm_start_provider"
+    assert lm.next_action_params == {"provider": "LM Studio"}
+    assert lm.next_action is not None and lm.next_action.startswith("Start LM Studio,")
+    assert "Inspect the gact server logs." in lm.detail
+
+    yaml_row = integration_to_wire(_row("mcp_yaml", IntegrationState.DEGRADED))
+    assert yaml_row.next_action_key == "health.next.fix_settings_file"
+    assert yaml_row.next_action_params == {"path": "/etc/clio/mcp.yaml"}
+
+    kit = integration_to_wire(
+        _row(
+            "mcp_launcher:clio-kit",
+            IntegrationState.UNAVAILABLE,
+            command="clio-kit",
+            install_command="uv tool install clio-kit==2.14.0",
+        )
+    )
+    assert kit.summary_key == "health.mcp_launcher.unavailable"
+    assert kit.next_action_key == "health.next.install_clio_kit"
+    assert kit.next_action_params == {"command": "uv tool install clio-kit==2.14.0"}
+
+
+def test_a_remedy_missing_its_data_or_catalog_entry_keeps_the_probe_text_keyless() -> None:
+    from clio_agent.gact.routes.health_projection import integration_to_wire
+
+    # The remedy names the provider, but this probe did not record one.
+    lm = integration_to_wire(
+        _row("lm_provider", IntegrationState.UNAVAILABLE, reason="lm_endpoint_unreachable")
+    )
+    assert lm.next_action == "Inspect the gact server logs."
+    assert lm.next_action_key is None and lm.next_action_params is None
+
+    unknown = integration_to_wire(_row("brand_new_row", IntegrationState.DEGRADED))
+    assert unknown.summary_key == "health.unknown.degraded"
+    assert unknown.next_action_key is None
 
 
 def test_down_clio_core_daemon_turns_health_503(
@@ -368,7 +433,7 @@ def test_lm_row_carries_cached_handshake_summary(
     resp = _health(app, monkeypatch, _ready_probe(tmp_path))
     assert resp.status_code == 200
     lm = _rows(resp.json())["lm_provider"]
-    assert lm["summary"] == "2 model(s) discovered"
+    assert lm["detail"] == "2 model(s) discovered"
     assert lm["config_source"] == "handshake"
 
 
@@ -451,7 +516,8 @@ def test_probe_engine_failure_is_structured_not_silent(
     assert body["overall_status"] == "degraded"
     rows = _rows(body)
     assert rows["doctor"]["status"] == "degraded"
-    assert "probe engine exploded" in rows["doctor"]["summary"]
+    assert "probe engine exploded" in rows["doctor"]["detail"]
+    assert rows["doctor"]["summary"] == "CLIO couldn't check its services."
 
 
 # Guard against accidentally re-introducing a blocking handshake in the polled

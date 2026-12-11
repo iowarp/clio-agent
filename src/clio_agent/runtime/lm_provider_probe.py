@@ -265,6 +265,79 @@ def _probe_copilot(config: LMProviderConfig, source: str, auth_mode: str) -> Int
     )
 
 
+def probe_argonne(
+    config: LMProviderConfig, source: str, module_checker: Callable[[str], bool]
+) -> IntegrationStatus:
+    """Cheap-status report for the ALCF inference gateway.
+
+    We never trigger globus OAuth here — that's an interactive flow the user only wants
+    when they explicitly opt in (CLI command or TUI button). Instead we look at:
+
+      - Is ``globus-sdk`` importable? (UNAVAILABLE if not.)
+      - Do tokens exist on disk? (MISCONFIGURED if not — needs a
+        one-time ``authenticate``.)
+      - Otherwise SKIPPED with a "ready, run a query to verify"
+        summary, mirroring the OpenAI/Anthropic probe path.
+    """
+    details = {"provider": "argonne", "model": config.model}
+    try:
+        from clio_agent.providers import argonne_auth  # noqa: PLC0415
+    except Exception as exc:  # pragma: no cover - import bug  # noqa: BLE001 - surfaced in IntegrationStatus (degraded doctor row)
+        return IntegrationStatus(
+            name="lm_provider",
+            state=IntegrationState.UNAVAILABLE,
+            summary=f"argonne provider module failed to import: {exc}",
+            config_source=source,
+            next_action="Reinstall clio-agent or check the providers package.",
+            endpoint=config.api_base,
+            auth_mode="globus_token",
+            details={**details, "reason": "argonne_module_import_failed"},
+            required=True,
+        )
+
+    if not module_checker("globus_sdk"):
+        return IntegrationStatus(
+            name="lm_provider",
+            state=IntegrationState.UNAVAILABLE,
+            summary="globus-sdk is not importable; ALCF tokens cannot be minted.",
+            config_source=source,
+            next_action="Install with: pip install 'clio-agent[argonne]'",
+            endpoint=config.api_base,
+            auth_mode="globus_token",
+            details={**details, "reason": "globus_sdk_absent"},
+            required=True,
+        )
+
+    if not argonne_auth.tokens_exist():
+        return IntegrationStatus(
+            name="lm_provider",
+            state=IntegrationState.MISCONFIGURED,
+            summary="ALCF provider selected but no Globus tokens are stored.",
+            config_source=source,
+            next_action=("Run once: python -m clio_agent.providers.argonne_auth authenticate"),
+            endpoint=config.api_base,
+            auth_mode="globus_token",
+            details={**details, "reason": "globus_tokens_absent"},
+            required=True,
+        )
+
+    return IntegrationStatus(
+        name="lm_provider",
+        state=IntegrationState.SKIPPED,
+        summary=(
+            "argonne is configured with stored Globus tokens; "
+            "live probe skipped to avoid spurious OAuth refreshes."
+        ),
+        config_source=source,
+        next_action="Run a query to verify the token still validates.",
+        endpoint=config.api_base,
+        auth_mode="globus_token",
+        capabilities=["chat-completions"],
+        details=details,
+        required=True,
+    )
+
+
 def _which_cli(binary: str) -> str | None:
     """Resolve a CLI binary on PATH, honouring the Windows ``.cmd`` launcher shim.
 
