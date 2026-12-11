@@ -511,9 +511,11 @@ class InfrastructureOperation(OperationProgressFields):
     service_id: str
     target_id: str
     action: str
-    #: Who asked for it: the person, or CLIO itself (first-run SearXNG at boot, its stop
-    #: at shutdown). CLIO's own actions never stand for the person's decision.
-    initiator: Literal["person", "clio"] = "person"
+    #: Who asked for it: the person, CLIO itself (first-run SearXNG at boot, its stop
+    #: at shutdown), or an agent turn. CLIO's own actions never stand for the person's decision.
+    initiator: Literal["person", "clio", "agent"] = "person"
+    session_id: str | None = None
+    turn_id: str | None = None
     state: OperationState = "queued"
     progress: str = "Queued"
     logs: str = ""

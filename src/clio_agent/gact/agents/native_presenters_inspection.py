@@ -534,10 +534,52 @@ def source_written(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str,
     )
 
 
+def runtime_package_change(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
+    """Present a runtime package install or uninstall result in plain words."""
+    action = str(row.get("action") or args.get("action") or "manage")
+    ecosystem = str(row.get("ecosystem") or args.get("ecosystem") or "runtime")
+    name = str(row.get("name") or args.get("name") or "package")
+    verb = "Install" if action == "install" else "Uninstall" if action == "uninstall" else "Manage"
+    blocks = [
+        _facts(
+            "package",
+            "Runtime package",
+            {
+                "action": verb,
+                "ecosystem": ecosystem,
+                "name": name,
+                "version": row.get("version") or args.get("version"),
+                "location": row.get("location"),
+                "status": row.get("status"),
+            },
+            {
+                "action": "Action",
+                "ecosystem": "Ecosystem",
+                "name": "Package",
+                "version": "Version",
+                "location": "Location",
+                "status": "Outcome",
+            },
+        )
+    ]
+    if row.get("impact"):
+        blocks.append(_text("impact", "Impact", row["impact"]))
+    if row.get("required_by"):
+        blocks.append(_text("required-by", "Required by", ", ".join(row["required_by"])))
+    version_text = f" ({row['version']})" if row.get("version") else ""
+    summary = (
+        f"Installed {ecosystem} package {name}{version_text}"
+        if action == "install"
+        else f"Removed {ecosystem} package {name}"
+    )
+    return _view(summary, blocks, row, action=f"{verb} {ecosystem} package", subject="package")
+
+
 INSPECTION_PRESENTERS: dict[
     str, Callable[[Mapping[str, Any], Mapping[str, Any]], dict[str, Any]]
 ] = {
     "runtime_inventory": runtime_inventory,
+    "runtime_package_change": runtime_package_change,
     "document_inspection": document_inspection,
     "weather_forecast": weather_forecast,
     "surface_inspection": surface_inspection,

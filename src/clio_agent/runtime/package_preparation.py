@@ -344,19 +344,18 @@ def record_javascript_failure(inventory: dict[str, Any], error: str) -> None:
 
 def probe_managed_packages() -> Any:
     """The ``managed_packages`` doctor row (not required: the agent runs without it)."""
+    from clio_agent.runtime.runtime_packages.layout import (  # noqa: PLC0415
+        document_python_env,
+        document_python_executable,
+    )
     from clio_agent.runtime.status import IntegrationState, IntegrationStatus  # noqa: PLC0415
 
     record = current()
-    state, summary = IntegrationState.SKIPPED, "No package preparation recorded on this computer."
-    next_action = "Document tools and Office are prepared on first use or at install."
+    python_present = document_python_executable(document_python_env()).is_file()
     details = dict(record or {})
-    if record is not None and record.get("state") == "ready":
-        state, summary, next_action = (
-            IntegrationState.READY,
-            "Document tools and Office were installed.",
-            "None.",
-        )
-    elif record is not None and record.get("state") == "preparing":
+    details["python_env_present"] = python_present
+
+    if record is not None and record.get("state") == "preparing":
         state = IntegrationState.DEGRADED
         phase = str(record.get("phase") or "").strip()
         completed = record.get("completed_count")
@@ -369,7 +368,7 @@ def probe_managed_packages() -> Any:
         else:
             summary = "Office and document tools are getting ready in the background."
         next_action = PREPARING_ACTION
-    elif record is not None:
+    elif record is not None and record.get("state") != "ready":
         notice = broken_runtime_notice()
         state = IntegrationState.DEGRADED
         issue = notice["issue"] if notice is not None else "Document runtime setup did not finish."
@@ -377,6 +376,25 @@ def probe_managed_packages() -> Any:
         summary = repair_technical(issue)
         next_action = HEALTH_REPAIR_ACTION
         details["repair_command"] = REPAIR_COMMAND
+    elif python_present:
+        state, summary, next_action = (
+            IntegrationState.READY,
+            "Document tools and Office are installed.",
+            "None.",
+        )
+    elif record is not None and record.get("state") == "ready":
+        state = IntegrationState.DEGRADED
+        summary = (
+            "Office and document tools are not ready: the managed Python environment is missing."
+        )
+        next_action = HEALTH_REPAIR_ACTION
+        details["reason"] = "managed_packages_python_missing"
+        details["repair_command"] = REPAIR_COMMAND
+    else:
+        state = IntegrationState.DEGRADED
+        summary = "Office and document tools are not ready yet: the managed Python environment has not been prepared."
+        next_action = "Document tools and Office are prepared on first use or at install."
+        details["reason"] = "managed_packages_python_missing"
     return IntegrationStatus(
         name="managed_packages",
         state=state,
