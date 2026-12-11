@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent.runtime import package_preparation
-from clio_agent.runtime.document_runtime import _document_uv, _managed_node
 from clio_agent.runtime.document_stack.npm_package import managed_npm
 from clio_agent.runtime.runtime_packages.layout import (
     BROWSER_CHROMIUM_IMPACT,
@@ -196,6 +195,8 @@ def inspect_python(
     env_dir = document_python_env()
     python = document_python_executable(env_dir)
     additions = python_additions_dir()
+    from clio_agent.runtime.document_runtime import _document_uv  # noqa: PLC0415
+
     uv = _document_uv()
     tool_version: str | None = None
     error: str | None = None
@@ -352,6 +353,8 @@ def inspect_python(
 def _resolve_node_and_npm() -> tuple[Path | None, Path | None, str | None]:
     """Locate CLIO's managed Node.js and npm-cli.js without mutating anything if Node is absent."""
     env_dir = document_python_env()
+    from clio_agent.runtime.document_runtime import _managed_node  # noqa: PLC0415
+
     node = _managed_node(env_dir) if env_dir.is_dir() else None
     if node is None:
         return None, None, None

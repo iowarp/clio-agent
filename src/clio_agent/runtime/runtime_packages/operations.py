@@ -11,11 +11,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from clio_agent.runtime.document_runtime import (
-    _document_uv,
-    _managed_node,
-    prepare_document_runtime,
-)
 from clio_agent.runtime.document_stack.npm_package import managed_npm
 from clio_agent.runtime.managed_packages_bg import default_workspace, prepare_browser
 from clio_agent.runtime.runtime_packages.inspect import _scan_dist_infos
@@ -91,16 +86,24 @@ def _stream_command(
 
 
 def _ensure_python_venv(emit: LogSink) -> tuple[str, Path, Path]:
+    from clio_agent.runtime.document_runtime import (  # noqa: PLC0415
+        _document_uv,
+        prepare_document_runtime,
+    )
+
     uv = _document_uv()
     if not uv:
         raise PackageOperationError("uv is not available in this CLIO installation")
     env_dir = document_python_env()
     python = document_python_executable(env_dir)
     if not python.is_file():
+        from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
+
         emit("Preparing CLIO's managed Python runtime first...", "stdout")
         ws = default_workspace()
         ws.mkdir(parents=True, exist_ok=True)
-        prepare_document_runtime(ws, discovery_only=True, progress=lambda m: emit(m, "stdout"))
+        with tool_workspace_context(ws):
+            prepare_document_runtime(ws, discovery_only=True, progress=lambda m: emit(m, "stdout"))
     if not python.is_file():
         raise PackageOperationError(f"Managed Python environment is missing at {env_dir}")
     ensure_python_additions_pth(env_dir)
@@ -233,12 +236,20 @@ def uninstall_python_package(name: str, *, emit: LogSink) -> None:
 
 def _ensure_node_and_npm(emit: LogSink) -> tuple[Path, Path]:
     env_dir = document_python_env()
+    from clio_agent.runtime.document_runtime import (  # noqa: PLC0415
+        _managed_node,
+        prepare_document_runtime,
+    )
+
     node = _managed_node(env_dir) if env_dir.is_dir() else None
     if node is None:
+        from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
+
         emit("Preparing CLIO's managed Node.js runtime first...", "stdout")
         ws = default_workspace()
         ws.mkdir(parents=True, exist_ok=True)
-        prepare_document_runtime(ws, discovery_only=True, progress=lambda m: emit(m, "stdout"))
+        with tool_workspace_context(ws):
+            prepare_document_runtime(ws, discovery_only=True, progress=lambda m: emit(m, "stdout"))
         node = _managed_node(env_dir)
     if node is None:
         raise PackageOperationError("CLIO's managed Node.js executable is not available")

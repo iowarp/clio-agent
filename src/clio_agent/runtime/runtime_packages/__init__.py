@@ -17,26 +17,18 @@ from clio_agent.runtime.runtime_packages.models import (
     RuntimePackageImpactError,
     RuntimePackagesResponse,
 )
-from clio_agent.runtime.runtime_packages.service import (
-    PackageImpactConfirmationRequired,
-    PackageNotFoundError,
-    RuntimePackagesService,
-)
 
 __all__ = [
     "Actor",
     "EcosystemId",
     "EcosystemStatus",
     "InstallPackageRequest",
-    "PackageImpactConfirmationRequired",
-    "PackageNotFoundError",
     "RuntimePackage",
     "RuntimePackageHistoryEntry",
     "RuntimePackageHistoryResponse",
     "RuntimePackageImpactError",
     "RuntimePackagesLedger",
     "RuntimePackagesResponse",
-    "RuntimePackagesService",
     "ensure_python_additions_pth",
     "npm_additions_dir",
     "python_additions_dir",
