@@ -848,18 +848,68 @@ function Read-YesNo([string]$Question, [string]$Default) {
     return @('y', 'yes') -contains $answer.Trim().ToLower()
 }
 
-# ---------- Windows long paths (asked before any download) ------------
-# Without them a path stops at 260 characters, which CLIO's deepest files can pass.
-# The setting is machine-wide, so turning it on takes an admin prompt: only that one
-# registry write runs elevated, and the rest of the install does not. Every outcome
-# lets the install go on. -EnableLongPaths (CLIO_LONG_PATHS=enable) asks Windows
-# without asking here first, for scripted installs; -SkipLongPaths (=skip) never asks.
+# ---------- Windows long paths (decided before any download) ----------
+# Without Windows long paths a file path stops at 259 characters (WinError 206). CLIO's
+# deepest files sit 198 characters below its home (the document runtime's bundled npm),
+# 192 below its cache, 172 below its data folder and 165 below its install folder, so a
+# longer root fails part-way through the install or a later turn. These limits keep 4
+# characters in reserve.
+#
+# When long paths are off and any effective CLIO folder would pass 260 characters, we
+# ask the person directly via the Windows admin prompt (UAC) to set LongPathsEnabled=1
+# and nothing else — whether running from a console or from CLIO Desktop with no console.
+# When the folders already fit, we ask nothing and continue. -EnableLongPaths
+# (CLIO_LONG_PATHS=enable) requests turning them on explicitly; -SkipLongPaths (=skip)
+# never opens the admin prompt and stops with the message if long paths are needed.
 $ClioFileSystemKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem'
 function Test-ClioLongPaths {
     try { return (Get-ItemProperty -LiteralPath $ClioFileSystemKey -Name LongPathsEnabled -ErrorAction Stop).LongPathsEnabled -eq 1 } catch { return $false }
 }
+function Get-ClioLongPathOverflows {
+    $defaultHome = if ($OptDesktop) {
+        Join-Path $env:LOCALAPPDATA 'CLIO Desktop\data\clio-agent'
+    } else {
+        Join-Path $env:LOCALAPPDATA 'clio-agent'
+    }
+    $homeRoot = if ($env:CLIO_AGENT_HOME) {
+        $env:CLIO_AGENT_HOME
+    } elseif ($env:CLIO_USER_DIR) {
+        $env:CLIO_USER_DIR
+    } else {
+        $defaultHome
+    }
+    $installRoot = if ($env:CLIO_PREFIX) {
+        $env:CLIO_PREFIX
+    } elseif ($OptDesktop) {
+        Join-Path $env:LOCALAPPDATA 'CLIO Desktop'
+    } else {
+        $null
+    }
+    $roots = @(
+        @{ Name = 'CLIO home'; Path = $homeRoot; Max = 56; Variable = 'CLIO_AGENT_HOME' },
+        @{ Name = 'CLIO cache folder'; Path = $env:CLIO_AGENT_CACHE_DIR; Max = 62; Variable = 'CLIO_AGENT_CACHE_DIR' },
+        @{ Name = 'CLIO data folder'; Path = $env:CLIO_AGENT_DATA_DIR; Max = 82; Variable = 'CLIO_AGENT_DATA_DIR' },
+        @{ Name = 'CLIO install folder'; Path = $installRoot; Max = 90; Variable = 'CLIO_PREFIX' }
+    )
+    $overflows = @()
+    foreach ($root in $roots) {
+        if (-not $root.Path) { continue }
+        $full = [IO.Path]::GetFullPath($root.Path).TrimEnd('\')
+        if ($full.Length -gt $root.Max) {
+            $overflows += [pscustomobject]@{
+                Name     = $root.Name
+                Path     = $full
+                Length   = $full.Length
+                Max      = $root.Max
+                Variable = $root.Variable
+            }
+        }
+    }
+    return $overflows
+}
 function Enable-ClioLongPaths {
     $write = "Set-ItemProperty -LiteralPath '$ClioFileSystemKey' -Name LongPathsEnabled -Value 1 -Type DWord"
+    $why = ''
     try {
         $admin = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
             -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $write
@@ -869,25 +919,44 @@ function Enable-ClioLongPaths {
     }
     if (Test-ClioLongPaths) {
         Say 'Long path support is now on.'
-    } else {
-        Warn "Long path support is still off ($why). CLIO will still work; keep its folders short."
+        return [pscustomobject]@{ Enabled = $true; Why = '' }
+    }
+    return [pscustomobject]@{ Enabled = $false; Why = $why }
+}
+function Assert-ClioLongPathsReady {
+    if (Test-ClioLongPaths) { return }
+    $overflows = @(Get-ClioLongPathOverflows)
+    if ($overflows.Count -eq 0) {
+        if ($OptLongPaths -eq 'enable') {
+            Say 'Long paths are off on this PC: opening a Windows administrator prompt to turn them on (-EnableLongPaths).'
+            $res = Enable-ClioLongPaths
+            if (-not $res.Enabled) {
+                Warn "Long path support is still off ($($res.Why)). CLIO will still work because the selected folders fit within 260 characters."
+            }
+        }
+        return
+    }
+    $first = $overflows[0]
+    $cantInstall = (
+        "Can't install here: $($first.Name) $($first.Path) is $($first.Length) characters, " +
+        "which is too deep for Windows' 260-character limit and long paths are off"
+    )
+    $waysOut = (
+        "Choose a folder of at most $($first.Max) characters with $($first.Variable) (for example D:\clio), " +
+        "or turn long paths on as an administrator " +
+        "(Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem LongPathsEnabled 1) and run the installer again."
+    )
+    if ($OptLongPaths -eq 'skip') {
+        Die "$cantInstall (CLIO_LONG_PATHS=skip). $waysOut"
+    }
+    Say ("$cantInstall (limit $($first.Max) characters). " +
+        'Opening a Windows administrator prompt to turn on long path support for this one setting...')
+    $res = Enable-ClioLongPaths
+    if (-not $res.Enabled) {
+        Die "$cantInstall ($($res.Why)). $waysOut"
     }
 }
-if (-not (Test-ClioLongPaths)) {
-    if ($OptLongPaths -eq 'enable') {
-        Say 'Long paths are off on this PC: turning them on (-EnableLongPaths opens a Windows admin prompt).'
-        Enable-ClioLongPaths
-    } elseif ($OptLongPaths -eq 'skip') {
-        Say 'Long paths are off on this PC; not asking, as requested. CLIO will still work.'
-    } elseif ($OptUnattended -or $ProgressJson -or -not (Test-CanAsk)) {
-        Say 'Long paths are off on this PC; no console to ask on, so they stay off (-EnableLongPaths turns them on). CLIO will still work.'
-    } elseif (Read-YesNo ('Long paths are off on this PC. CLIO can run into problems with deep folders. ' +
-            'Turn on long path support? This opens a Windows admin prompt for this one setting. [Y/n]') 'y') {
-        Enable-ClioLongPaths
-    } else {
-        Say 'Long path support stays off. CLIO will still work; -EnableLongPaths turns it on later.'
-    }
-}
+Assert-ClioLongPathsReady
 
 # ---------- desktop app (-Desktop) ------------------------------------
 # The released desktop setup carries its own agent, so -Desktop needs no Python, uv or
@@ -1049,30 +1118,6 @@ if ($OptDesktop) {
 if ($OptDownloadOnly) { Die '-DownloadOnly goes with -Desktop' }
 if ($OptUnattended) { Die '-Unattended goes with -Desktop' }
 
-# Without Windows long paths a file path stops at 259 characters (WinError 206). CLIO's
-# deepest files sit 198 characters below its home (the document runtime's bundled npm),
-# 192 below its cache, 172 below its data folder and 165 below its install folder, so a
-# longer root fails part-way through the install or a later turn. These limits keep 4
-# characters in reserve.
-if (-not (Test-ClioLongPaths)) {
-    $homeRoot = if ($env:CLIO_AGENT_HOME) { $env:CLIO_AGENT_HOME } elseif ($env:CLIO_USER_DIR) { $env:CLIO_USER_DIR } else { Join-Path $env:LOCALAPPDATA 'clio-agent' }
-    $roots = @(
-        @{ Name = 'CLIO home'; Path = $homeRoot; Max = 56; Variable = 'CLIO_AGENT_HOME' },
-        @{ Name = 'CLIO cache folder'; Path = $env:CLIO_AGENT_CACHE_DIR; Max = 62; Variable = 'CLIO_AGENT_CACHE_DIR' },
-        @{ Name = 'CLIO data folder'; Path = $env:CLIO_AGENT_DATA_DIR; Max = 82; Variable = 'CLIO_AGENT_DATA_DIR' },
-        @{ Name = 'CLIO install folder'; Path = $env:CLIO_PREFIX; Max = 90; Variable = 'CLIO_PREFIX' }
-    )
-    foreach ($root in $roots) {
-        if (-not $root.Path) { continue }
-        $full = [IO.Path]::GetFullPath($root.Path).TrimEnd('\')
-        if ($full.Length -le $root.Max) { continue }
-        Die ("The $($root.Name) $full is $($full.Length) characters, and long paths are off on this computer: " +
-            "CLIO's files in it would pass Windows' 260-character path limit and the install would fail part-way. " +
-            "Choose a folder of at most $($root.Max) characters with $($root.Variable) (for example C:\clio), " +
-            "or turn long paths on as an administrator " +
-            "(Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem LongPathsEnabled 1) and run the installer again.")
-    }
-}
 $ClioInstallerRef = $env:CLIO_INSTALLER_REF
 $ClioKitPackage = $env:CLIO_KIT_PACKAGE
 $Protocol    = if ($env:CLIO_GIT_PROTOCOL) { $env:CLIO_GIT_PROTOCOL } else { 'https' }
