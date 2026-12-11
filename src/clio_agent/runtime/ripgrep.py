@@ -149,14 +149,20 @@ def installed_ripgrep(*, cache_root: Path | None = None) -> Path | None:
 
 def ensure_ripgrep(*, cache_root: Path | None = None) -> Path:
     """Install the pinned ripgrep from verified official bytes, or reuse those bytes."""
+    import logging  # noqa: PLC0415
+
+    from clio_agent.runtime.install_lock import tool_install_lock  # noqa: PLC0415
+
     suffix, digest, executable = _installation(cache_root)
     root = executable.parent
-    with _LOCK:
+    with tool_install_lock(root, thread_lock=_LOCK):
         if installed_ripgrep(cache_root=cache_root) is not None:
             return executable
-        root.mkdir(parents=True, exist_ok=True, mode=0o777 if sys.platform == "win32" else 0o700)
         name = f"ripgrep-{VERSION}-{suffix}"
         url = f"https://github.com/BurntSushi/ripgrep/releases/download/{VERSION}/{name}"
+        logging.getLogger(__name__).info(
+            "tool_install_download tool=ripgrep version=%s url=%s", VERSION, url
+        )
         chunks, limit = bytearray(), max_bytes()
         with httpx.Client(follow_redirects=True, timeout=120) as client:
             with client.stream("GET", url) as response:
