@@ -86,8 +86,13 @@ async def _render_while_connected(
 
 
 def unavailable_error(exc: RenditionUnavailableError) -> HTTPException:
-    """The 501 for a converter that cannot run now, with its typed reason."""
-    return _error(501, "rendition_unavailable", str(exc), reason=exc.reason)
+    """The 501 for a converter that cannot run now, with its typed reason and next step."""
+    extra = {
+        key: value
+        for key, value in (("next_action", exc.next_action), ("technical", exc.technical))
+        if value
+    }
+    return _error(501, "rendition_unavailable", str(exc), reason=exc.reason, **extra)
 
 
 def _error(status_code: int, code: str, message: str, **details: Any) -> HTTPException:
