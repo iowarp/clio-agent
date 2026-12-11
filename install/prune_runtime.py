@@ -38,7 +38,9 @@ from pathlib import Path
 BUILD_SOURCE_SUFFIXES = frozenset({".c", ".cc", ".cpp", ".h", ".hpp", ".pxd", ".pxi", ".pyx"})
 KEEPS_BUILD_SOURCES = frozenset({"cffi", "iowarp_core"})
 UNREAD_DIST_INFO_FILES = frozenset({"INSTALLER", "REQUESTED"})
-UNREAD_TREES = ("pip", "globus_sdk/testing")
+UNREAD_TREES = ("pip", "globus_sdk/testing", "litellm/proxy")
+UNREAD_SUBDIRS = frozenset({"examples", "benchmarks"})
+KEEPS_SUBDIRS = frozenset({"clio_agent", "clio_schemas", "clio_kit"})
 # Every service litellm, boto3, s3transfer or botocore's credential chain names
 # (sts, sso, sso-oidc and signin resolve credentials). A client for any other
 # service raises botocore's UnknownServiceError.
@@ -101,6 +103,15 @@ def prune(site: Path) -> dict[str, int]:
         if package.name in KEEPS_BUILD_SOURCES or package.name.endswith(".dist-info"):
             continue
         touched = False
+        if package.name not in KEEPS_SUBDIRS:
+            for sub in sorted(
+                (p for p in package.rglob("*") if p.is_dir() and p.name in UNREAD_SUBDIRS),
+                reverse=True,
+            ):
+                if sub.is_dir():
+                    removed["pip and unread trees"] += _count_files(sub)
+                    shutil.rmtree(sub)
+                    touched = True
         for path in package.rglob("*"):
             if path.suffix.lower() in BUILD_SOURCE_SUFFIXES and path.is_file():
                 path.unlink()

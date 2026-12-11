@@ -25,6 +25,7 @@ import shutil
 import stat
 import sys
 import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 #: ``<runtime>/marketplace``: the prebuilt store beside ``runtime.json``.
 PREBUILT_DIR = "marketplace"
+#: Single-file archive inside ``PREBUILT_DIR`` so Windows unpacks 1 file, not ~1,000.
+PREBUILT_ARCHIVE = "bundle.zip"
 
 
 def runtime_prebuilt_dir() -> Path | None:
@@ -44,17 +47,41 @@ def runtime_prebuilt_dir() -> Path | None:
     candidates += [p for p in executable.parents if (p / "runtime.json").is_file()][:1]
     for root in candidates:
         folder = root / PREBUILT_DIR
-        if (root / "runtime.json").is_file() and (folder / "state.json").is_file():
+        if (root / "runtime.json").is_file() and (
+            (folder / PREBUILT_ARCHIVE).is_file() or (folder / "state.json").is_file()
+        ):
             return folder
     return None
 
 
 def _read(path: Path) -> dict[str, Any] | None:
+    archive = path / PREBUILT_ARCHIVE
     try:
-        data = json.loads((path / "state.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        if archive.is_file():
+            with zipfile.ZipFile(archive, "r") as zf:
+                data = json.loads(zf.read("state.json").decode("utf-8"))
+        else:
+            data = json.loads((path / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
         return None
     return data if isinstance(data, dict) else None
+
+
+def _extract_archive_snapshots(archive: Path, markets: set[str], dest_root: Path) -> None:
+    """Extract snapshot trees for ``markets`` from ``bundle.zip`` into ``dest_root``."""
+    with zipfile.ZipFile(archive, "r") as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            parts = Path(info.filename).parts
+            if len(parts) < 4 or parts[0] != "snapshots" or parts[1] not in markets:
+                continue
+            if ".." in parts:
+                continue
+            target = dest_root.joinpath(*parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info, "r") as src, target.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
 
 
 def adopt_prebuilt(
@@ -102,11 +129,15 @@ def adopt_prebuilt(
     if old_root is None:
         return None
     started = time.monotonic()
-    for name in markets:
-        source = folder / "snapshots" / name
-        for snapshot in sorted(source.iterdir()) if source.is_dir() else []:
-            if snapshot.is_dir():
-                _copy_tree(snapshot, store.root / "snapshots" / name / snapshot.name)
+    archive = folder / PREBUILT_ARCHIVE
+    if archive.is_file():
+        _extract_archive_snapshots(archive, set(markets), store.root)
+    else:
+        for name in markets:
+            source = folder / "snapshots" / name
+            for snapshot in sorted(source.iterdir()) if source.is_dir() else []:
+                if snapshot.is_dir():
+                    _copy_tree(snapshot, store.root / "snapshots" / name / snapshot.name)
     moves = [(old_root, str(store.root))]
     moved: dict[str, Any] = path_relocation._relocate_value(
         {key: shipped.get(key) or {} for key in ("marketplaces", "plugins", "pending", "agents")},
@@ -204,11 +235,25 @@ def build(out: Path) -> dict[str, Any]:
         for name in [d for d in dirs if d == "__pycache__"]:
             shutil.rmtree(Path(folder) / name)
             dirs.remove(name)
+    # Pack state.json + snapshots/ into one stored zip (tar.zst compresses the whole
+    # runtime) so Windows unpacks 1 file instead of ~1,000 loose marketplace files.
+    archive = out / PREBUILT_ARCHIVE
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_STORED) as zf:
+        for item in sorted(out.rglob("*")):
+            if item == archive or not item.is_file():
+                continue
+            zf.write(item, item.relative_to(out).as_posix())
+    for name in ("state.json", "snapshots"):
+        target = out / name
+        if target.is_dir():
+            shutil.rmtree(target, onexc=_writable_retry)
+        elif target.is_file():
+            target.unlink()
     return summary
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("command", choices=["build"])
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)

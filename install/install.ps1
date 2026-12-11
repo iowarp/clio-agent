@@ -1579,10 +1579,14 @@ function Start-ClioUnpackers([string]$Dir, $Item, [string[]]$Parts = $null, [boo
                 "--exclude `"$documents`" --exclude `"$site/[_a-z]*`""
             )
         } else {
+            # Balance the lean runtime (~12,800 files) across 4 roughly equal
+            # site-packages buckets (~2,600-3,450 files each) plus non-site-packages,
+            # instead of piling 6,800 files on [l-z]* and 5,200 on [c-k]*.
             $parts = @(
-                "--include `"$site/[_a-b]*`"",
-                "--include `"$site/[c-k]*`"",
-                "--include `"$site/[l-z]*`"",
+                "--include `"$site/clio_agent/*`"",
+                "--include `"$site/[_a-k]*`" --exclude `"$site/clio_agent/*`"",
+                "--include `"$site/[l-o]*`"",
+                "--include `"$site/[p-z]*`"",
                 "--exclude `"$site/[_a-z]*`""
             )
         }
@@ -1712,7 +1716,12 @@ function New-ClioLaunchers([string]$Site, [string]$Wheel) {
             $line = $line.Trim()
             if ($line -match '^\[(.+)\]$') { $section = $Matches[1]; continue }
             if (-not $sections.Contains($section) -or $line -notmatch '^([^=\s]+)\s*=\s*(.+)$') { continue }
-            if (-not $sections[$section].Contains($Matches[1])) { $sections[$section][$Matches[1]] = $Matches[2] }
+            $epName = $Matches[1]
+            $epTarget = $Matches[2]
+            # Only generate .exe launchers CLIO or its runtime actually invoke; skipping ~50
+            # unused third-party CLI stubs avoids synchronous Defender PE scans during install.
+            if ($epName -notmatch '^(clio[_-]|uvicorn$|fastapi$|fastmcp$|mcp$|playwright$|litellm$|flowcept$)') { continue }
+            if (-not $sections[$section].Contains($epName)) { $sections[$section][$epName] = $epTarget }
         }
     }
     foreach ($file in Get-ChildItem -LiteralPath $Site -Filter '*.dist-info' -Directory | ForEach-Object { Join-Path $_.FullName 'entry_points.txt' }) {
@@ -1814,6 +1823,7 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
     $granted = Grant-ClioRuntimeAccessEarly $Venv $Previous
     Start-ClioUnpackers $Venv $archive $null (-not $planDefers)
+    if (-not $OptSource -and -not $script:WebJob) { Start-ClioWebBundle $Tag }
     if (-not ($planDefers -and -not $OptPrepareToolServers)) {
         Start-ClioProviderIndex $Scratch
     }
@@ -1975,8 +1985,33 @@ function Set-ClioVenvAside([string]$Venv) {
 # A release's clio-kit launcher and Web bundle download while the store and the managed
 # packages are prepared; they are completed below in their own steps. From a release's
 # runtime, clio-kit starts as soon as the runtime's uv is in place (Install-ClioRuntime).
+function Start-ClioWebBundle([string]$ReleaseTag) {
+    if ($script:WebJob -or -not $ReleaseTag) { return }
+    $script:webver = $ReleaseTag -replace '^v', ''
+    $script:webUrl = "https://github.com/iowarp/clio-agent/releases/download/$ReleaseTag/clio-web-$($script:webver).zip"
+    $script:webZip = Join-Path $Prefix 'clio-web.zip'
+    $webTmp = Join-Path $Prefix '_webtmp'
+    $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($curl) {
+        Remove-Item -LiteralPath $script:webZip -Force -ErrorAction SilentlyContinue
+        RemoveTree $webTmp
+        $bsdtar = Join-Path $env:SystemRoot 'System32\tar.exe'
+        if (Test-Path -LiteralPath $bsdtar) {
+            New-Item -ItemType Directory -Force -Path $webTmp | Out-Null
+            # Download AND unpack Web UI in the background while essentials + clio-kit run.
+            $cmdExe = Join-Path $env:SystemRoot 'System32\cmd.exe'
+            $webCmd = "/d /c `"`"$($curl.Source)`" --fail --location --silent --show-error --retry 5 --retry-delay 2 --retry-connrefused --output `"$($script:webZip)`" `"$($script:webUrl)`" && `"$bsdtar`" -x -f `"$($script:webZip)`" -C `"$webTmp`"`""
+            $script:WebJob = Start-ClioBackground $cmdExe $webCmd 'web'
+            $script:WebJobUnpacks = $true
+        } else {
+            $script:WebJob = Start-ClioBackground $curl.Source "--fail --location --silent --show-error --retry 5 --retry-delay 2 --retry-connrefused --output `"$($script:webZip)`" `"$($script:webUrl)`"" 'web'
+            $script:WebJobUnpacks = $false
+        }
+    }
+}
 $KitJob = $null
 $WebJob = $null
+$WebJobUnpacks = $false
 if (-not $ClioKitPackage) {
     $ClioKitSpec = 'clio-kit==2.14.0'
 } elseif ($ClioKitPackage.Contains('==')) {
@@ -2150,13 +2185,18 @@ if (Test-Path $PreviousPython) {
         $PreviousVersion = $null
     }
 }
-# A fresh home: CLIO's default folders hold nothing but this install, and no setting
-# moves its data elsewhere. No older CLIO wrote a store there, so the data check below
-# is skipped. Were one found anyway, the store upgrade refuses it and says so, as the
-# check would have.
-$FreshHome = -not $PreviousVersion -and -not (@('CLIO_PREFIX', 'CLIO_AGENT_HOME', 'CLIO_USER_DIR', 'CLIO_AGENT_DATA_DIR', 'CLIO_AGENT_CONFIG_DIR', 'CLIO_ARC_STORE_CONFIG', 'CLIO_ARC_CTE_DIR') | Where-Object { [Environment]::GetEnvironmentVariable($_) }) -and
-    -not @(Get-ChildItem -LiteralPath (Split-Path -Parent $Prefix) -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'app' }).Count -and
-    -not (@((Join-Path $env:APPDATA 'clio-agent'), $LegacyPrefix, (Join-Path $HOME '.config\clio-agent')) | Where-Object { Test-Path -LiteralPath $_ })
+# A fresh home: CLIO's target folders hold no prior data, and no setting moves the
+# store outside CLIO_AGENT_HOME / the default home. No older CLIO wrote a store there,
+# so the data check below is skipped. Were one found anyway, the store upgrade refuses
+# it and says so, as the check would have.
+$CustomHomeData = if ($env:CLIO_AGENT_HOME) { Join-Path $env:CLIO_AGENT_HOME 'data' } else { $null }
+$FreshHome = -not $PreviousVersion -and -not (@('CLIO_USER_DIR', 'CLIO_AGENT_DATA_DIR', 'CLIO_AGENT_CONFIG_DIR', 'CLIO_ARC_STORE_CONFIG', 'CLIO_ARC_CTE_DIR') | Where-Object { [Environment]::GetEnvironmentVariable($_) }) -and
+    $(if ($CustomHomeData) {
+        -not (Test-Path -LiteralPath $CustomHomeData)
+    } else {
+        -not @(Get-ChildItem -LiteralPath (Split-Path -Parent $Prefix) -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'app' }).Count -and
+        -not (@((Join-Path $env:APPDATA 'clio-agent'), $LegacyPrefix, (Join-Path $HOME '.config\clio-agent')) | Where-Object { Test-Path -LiteralPath $_ })
+    })
 
 if ($OptSource) {
     $AppDir = Join-Path $Prefix 'clio-agent'
@@ -2324,7 +2364,9 @@ if ($OptSource) {
         $PrefetchJob = Start-ClioBackground $VenvPython $prefetchArgs 'prefetch'
     }
 }
-if (Test-Path $VenvPython) {
+if (-not $OptSource -and $ClioVersion) {
+    $InstalledClioVersion = $ClioVersion
+} elseif (Test-Path $VenvPython) {
     try {
         $InstalledClioVersion = (& $VenvPython -c "from importlib.metadata import version; print(version('clio-agent'))").Trim()
     } catch {
@@ -2335,14 +2377,9 @@ if (Test-Path $VenvPython) {
 if (-not $OptSource) {
     $uvCommand = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($uvCommand -and -not $KitJob -and -not $KitKept) { $KitJob = Start-ClioKitInstall $uvCommand.Source (Join-Path $Venv 'python\python.exe') }
-    $tag = Get-ClioReleaseTag $(if ($InstalledClioVersion) { $InstalledClioVersion } else { $ClioVersion })
-    $webver = $tag -replace '^v', ''
-    $webUrl = "https://github.com/iowarp/clio-agent/releases/download/$tag/clio-web-$webver.zip"
-    $webZip = Join-Path $Prefix 'clio-web.zip'
-    $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($curl) {
-        Remove-Item -LiteralPath $webZip -Force -ErrorAction SilentlyContinue
-        $WebJob = Start-ClioBackground $curl.Source "--fail --location --silent --show-error --retry 5 --retry-delay 2 --retry-connrefused --output `"$webZip`" `"$webUrl`"" 'web'
+    if (-not $WebJob) {
+        $tag = Get-ClioReleaseTag $(if ($InstalledClioVersion) { $InstalledClioVersion } else { $ClioVersion })
+        Start-ClioWebBundle $tag
     }
 }
 
@@ -2401,7 +2438,7 @@ if ($DocsMigrate -or $FreshHome) {
 # Idempotent; a second run is a no-op. A running CLIO refuses it (store_in_use): its
 # next boot runs the owed migrations once and reports them in the health rows.
 $DocFlags = @('--setup-protected-execution')
-if ($ProviderSupport -and (Test-Path $VenvPython)) {
+if (-not $DocJob -and $ProviderSupport -and (Test-Path $VenvPython)) {
     & $VenvPython -c "import importlib.util, sys; s = importlib.util.find_spec('clio_agent.runtime.document_install'); sys.exit(0 if s and '--provider-support' in open(s.origin, encoding='utf-8')    .read() else 3)"
     if ($LASTEXITCODE -eq 0) { $DocFlags += @('--provider-support', $ProviderSupport) }
 }
@@ -2573,24 +2610,29 @@ if (-not $OptSource) {
     # unpack it into $Prefix\clio-agent\web, which the launcher serves
     # same-origin. Mirrors install.sh. It downloads beside the steps above.
     try {
+        $webTmp = Join-Path $Prefix '_webtmp'
+        $webDir = Join-Path $Prefix 'clio-agent\web'
+        $unpacked = $false
         if ($WebJob) {
             if ((Complete-ClioBackground $WebJob) -ne 0) { throw "could not download $webUrl" }
+            if ($WebJobUnpacks -and (Test-Path -LiteralPath $webTmp) -and @(Get-ChildItem -LiteralPath $webTmp -ErrorAction SilentlyContinue).Count -gt 0) {
+                $unpacked = $true
+            }
         } else {
             Save-ClioDownload $webUrl $webZip
         }
-        $webTmp = Join-Path $Prefix '_webtmp'
-        $webDir = Join-Path $Prefix 'clio-agent\web'
-        RemoveTree $webTmp
         RemoveTree $webDir
-        $bsdtar = Join-Path $env:SystemRoot 'System32\tar.exe'
-        $unpacked = $false
-        if (Test-Path -LiteralPath $bsdtar) {
-            New-Item -ItemType Directory -Force -Path $webTmp | Out-Null
-            & $bsdtar -x -f $webZip -C $webTmp
-            $unpacked = $LASTEXITCODE -eq 0
-            if (-not $unpacked) { RemoveTree $webTmp }
+        if (-not $unpacked) {
+            RemoveTree $webTmp
+            $bsdtar = Join-Path $env:SystemRoot 'System32\tar.exe'
+            if (Test-Path -LiteralPath $bsdtar) {
+                New-Item -ItemType Directory -Force -Path $webTmp | Out-Null
+                & $bsdtar -x -f $webZip -C $webTmp
+                $unpacked = $LASTEXITCODE -eq 0
+                if (-not $unpacked) { RemoveTree $webTmp }
+            }
+            if (-not $unpacked) { Expand-Archive -LiteralPath $webZip -DestinationPath $webTmp -Force }
         }
-        if (-not $unpacked) { Expand-Archive -LiteralPath $webZip -DestinationPath $webTmp -Force }
         $webInner = Join-Path $webTmp "clio-web-$webver"
         if (Test-Path $webInner) {
             Move-Item -LiteralPath $webInner -Destination $webDir

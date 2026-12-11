@@ -261,6 +261,12 @@ if (Test-Path $sitePkgs) {
     $unreadDir = Join-Path $sitePkgs $unread
     if (Test-Path -LiteralPath $unreadDir) { Remove-Item -LiteralPath $unreadDir -Recurse -Force }
   }
+  # Headless runtime: never compiles C extensions against bundled Python headers
+  # or opens Tkinter windows (saves ~388 files from Defender scan on install).
+  foreach ($pyUnread in @('include', 'tcl', 'libs')) {
+    $pyUnreadDir = Join-Path $pyRoot $pyUnread
+    if (Test-Path -LiteralPath $pyUnreadDir) { Remove-Item -LiteralPath $pyUnreadDir -Recurse -Force }
+  }
   # *.dist-info/RECORD is KEPT: the desktop upgrades this runtime in place
   # with `uv pip install`, and without RECORD uv cannot uninstall the old
   # version -- stale modules and duplicate metadata survive the upgrade.
@@ -420,6 +426,20 @@ foreach ($site in @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packag
 # instead of about 1,100 (the same step on every OS).
 Write-Host "[build-gact-runtime] zipping the standard library"
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'zip_stdlib.py'))
+
+# Pure-Python packages and stdlib already carry precompiled bytecode inside
+# clio-pure.zip and python314.zip. Loose __pycache__/*.pyc files left in extracted
+# packages (~2,900 files) double Defender's per-file scan time during unpack while
+# Python compiles them on demand in milliseconds (keep .clio-bytecode-verified).
+$loosePyc = 0
+Get-ChildItem -LiteralPath (Join-Path $pyRoot 'Lib') -Recurse -Directory -Filter '__pycache__' -ErrorAction SilentlyContinue |
+  ForEach-Object {
+    $loosePyc += @(Get-ChildItem -LiteralPath $_.FullName -Recurse -File -ErrorAction SilentlyContinue).Count
+    Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+  }
+if ($loosePyc -gt 0) {
+  Write-Host "[build-gact-runtime] pruned $loosePyc loose bytecode files (zipped archives keep theirs)"
+}
 
 $sizeAfter = Get-DirSizeMB $Out
 Write-Host "[build-gact-runtime] size after prune:  $sizeAfter MB (was $sizeBefore MB)"
