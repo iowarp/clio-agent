@@ -32,6 +32,7 @@ def integration_to_wire(item: IntegrationStatus) -> Integration:
     active: bool | None = None
     acknowledgement_required: bool | None = None
     warning: str | None = None
+    warning_key: str | None = None
     if item.name == "sandbox":
         from clio_agent.runtime.sandbox_doctor import sandbox_acknowledgement  # noqa: PLC0415
 
@@ -39,11 +40,13 @@ def integration_to_wire(item: IntegrationStatus) -> Integration:
         active = bool(verdict["active"])
         acknowledgement_required = bool(verdict["acknowledgement_required"])
         warning = verdict["warning"]
+        warning_key = verdict["warning_key"]
     step = health_wording.next_step(item)
     return Integration(
         active=active,
         acknowledgement_required=acknowledgement_required,
         warning=warning,
+        warning_key=warning_key,
         name=item.name,
         status=_PROBE_STATE_TO_WIRE.get(item.state.value, "degraded"),
         detail=health_wording.technical_detail(item),

@@ -209,10 +209,12 @@ SANDBOX_OFF_WARNING = (
     "OS sandbox, so they can change any file your user account can. CLIO still checks "
     "file-tool paths and records writes outside your workspace, but it does not prevent them."
 )
+SANDBOX_OFF_WARNING_KEY = "health.sandbox.warning.off"
 SANDBOX_PENDING_RESTART_WARNING = (
     "Protected execution was just set up, but tool servers started before that are still "
     "unconfined and can change any file your user account can until CLIO restarts."
 )
+SANDBOX_PENDING_RESTART_WARNING_KEY = "health.sandbox.warning.pending_restart"
 
 
 def sandbox_acknowledgement(row: IntegrationStatus) -> dict[str, Any]:
@@ -221,16 +223,18 @@ def sandbox_acknowledgement(row: IntegrationStatus) -> dict[str, Any]:
     ``active`` is True only when agent tools run inside an OS write fence right now (a READY
     row). ``resolved`` is False until a server boot has picked a backend, so a client polling
     during start-up waits instead of warning early. ``acknowledgement_required`` is
-    ``resolved and not active``; ``warning`` is the banner text exactly when it is True.
+    ``resolved and not active``; ``warning`` is the banner text exactly when it is True, and
+    ``warning_key`` its stable message key (no params).
     """
     details = row.details if isinstance(row.details, dict) else {}
     resolved = row.state is not IntegrationState.SKIPPED
     active = row.state is IntegrationState.READY
     required = resolved and not active
-    warning = None
+    warning = warning_key = None
     if required:
         pending = details.get("reason") == sb.REASON_FENCE_PENDING_RESTART
         warning = SANDBOX_PENDING_RESTART_WARNING if pending else SANDBOX_OFF_WARNING
+        warning_key = SANDBOX_PENDING_RESTART_WARNING_KEY if pending else SANDBOX_OFF_WARNING_KEY
     mechanism = details.get("mechanism")
     return {
         "active": active,
@@ -238,4 +242,5 @@ def sandbox_acknowledgement(row: IntegrationStatus) -> dict[str, Any]:
         "mechanism": str(mechanism) if mechanism else None,
         "acknowledgement_required": required,
         "warning": warning,
+        "warning_key": warning_key,
     }
