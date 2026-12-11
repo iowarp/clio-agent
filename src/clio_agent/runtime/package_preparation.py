@@ -33,6 +33,8 @@ REASON_FAILED = "managed_packages_install_failed"
 REASON_INTERRUPTED = "managed_packages_preparation_interrupted"
 REASON_NOT_PREPARED = "managed_packages_not_prepared"
 REASON_PYTHON_MISSING = "managed_packages_python_missing"
+REASON_NPM_DEPENDS_ON_PYTHON = "managed_packages_npm_depends_on_python"
+REASON_NPM_MISSING = "managed_packages_npm_missing"
 
 _DONE_STATES = frozenset({"ready", "skipped"})
 _ACTIVE_PREPARATIONS_LOCK = threading.Lock()
@@ -496,7 +498,6 @@ def probe_managed_packages() -> Any:
         summary = repair_technical(issue)
         next_action = HEALTH_REPAIR_ACTION
         details["repair_command"] = REPAIR_COMMAND
-        details["repair_endpoint"] = HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT
         endpoint = HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT
     elif runtime_state.state == "ready":
         state, summary, next_action = (
@@ -512,7 +513,6 @@ def probe_managed_packages() -> Any:
         next_action = HEALTH_PYTHON_MISSING_REPAIR_ACTION
         details["reason"] = REASON_PYTHON_MISSING
         details["repair_command"] = REPAIR_COMMAND
-        details["repair_endpoint"] = HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT
         endpoint = HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT
     else:
         state = IntegrationState.SKIPPED
