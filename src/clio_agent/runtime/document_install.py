@@ -200,6 +200,12 @@ def install_document_runtime(
 ) -> dict[str, Any]:
     """Verify packages and protection before publishing a complete installation receipt."""
     workspace.mkdir(parents=True, exist_ok=True)
+    if cache_root is None:
+        from clio_agent.runtime.legacy_cache_cleanup import (  # noqa: PLC0415
+            start_legacy_cache_cleanup,
+        )
+
+        start_legacy_cache_cleanup()
     result = (
         reuse_install_receipt(workspace, cache_root=cache_root)
         if reuse_installed and not setup_protected_execution

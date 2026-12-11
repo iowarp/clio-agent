@@ -21,7 +21,7 @@ def office_runtime_root() -> Path:
 
 def office_profile_templates() -> Path:
     """Hold each Office build's seeded first-start profile for this user."""
-    return paths.user_cache_dir() / "document-office-profiles"
+    return paths.user_cache_dir() / "lo"
 
 
 def office_profile_starter(office_root: Path) -> Path | None:

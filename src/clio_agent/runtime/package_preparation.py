@@ -36,7 +36,7 @@ _DONE_STATES = frozenset({"ready", "skipped"})
 
 def document_runtime_cache_root(cache_root: Path | None = None) -> Path:
     """Short cache root for the managed document runtime (keeps Windows paths well under 260)."""
-    return cache_root or paths.user_cache_dir() / "dr"
+    return cache_root or paths.user_cache_dir() / "doc"
 
 
 def state_path(cache_root: Path | None = None) -> Path:

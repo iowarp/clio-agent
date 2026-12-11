@@ -146,7 +146,7 @@ def _fingerprint() -> str:
     digest.update(f"{sys.implementation.cache_tag}:{sysconfig.get_platform()}".encode())
     for name in ("pyproject.toml", "uv.lock", "package.json", "pnpm-lock.yaml"):
         digest.update((STACK_ROOT / name).read_bytes())
-    return digest.hexdigest()[:8]
+    return digest.hexdigest()[:12]
 
 
 def _probe(

@@ -233,11 +233,11 @@ def user_cache_dir() -> Path:
     return _root("cache")
 
 
-#: Longest cache root MCP environment builds may sit under on Windows. The default root
-#: (``%LOCALAPPDATA%\clio-agent\cache``) fits; a deep ``CLIO_AGENT_HOME`` does not, as uv's
-#: ``mcp-environments\<server>-<hash>\Lib\site-packages\...`` and ``archive-v0`` trees
-#: then pass MAX_PATH (WinError 206) on hosts without long-path support.
-WINDOWS_MCP_BUILD_ROOT_MAX = 48
+#: Longest cache root MCP environment builds may sit under on Windows. With short
+#: ``mcp\<12-hex>`` and ``uv`` cache folders, deepest package files sit ~130 characters
+#: below the cache root; longer roots redirect to ``%LOCALAPPDATA%\clio-m\<hash>`` so
+#: builds stay under MAX_PATH (WinError 206) on hosts without long-path support.
+WINDOWS_MCP_BUILD_ROOT_MAX = 95
 _WINDOWS_MCP_BUILD_DIR = "clio-m"
 #: Longest ``<config>\plugins`` kept in place on Windows: the deepest file of the shipped
 #: marketplace sits about 140 characters below the store root (snapshot + digest + repo).

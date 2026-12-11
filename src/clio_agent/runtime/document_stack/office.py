@@ -429,16 +429,17 @@ def _seed_document(path: Path) -> None:
 def _publish_profile(work: Path, template: Path) -> None:
     """Keep a verified first-start profile under its Office build's key."""
     pdf = work / "seed.pdf"
-    settings = work / "profile" / "user" / "registrymodifications.xcu"
+    profile_src = work / "p"
+    settings = profile_src / "user" / "registrymodifications.xcu"
     if not pdf.is_file() or not pdf.stat().st_size:
         raise DocumentError("LibreOffice returned without converting the seed document")
     if "MacroSecurityLevel" not in settings.read_text(encoding="utf-8", errors="replace"):
         raise DocumentError("LibreOffice dropped the private profile's macro security setting")
     shutil.rmtree(template, ignore_errors=True)
-    template.mkdir(parents=True)
+    template.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(20):
         try:
-            (work / "profile").rename(template / "profile")
+            profile_src.rename(template)
             return
         except OSError as error:
             if getattr(error, "winerror", None) not in {5, 32} or attempt == 19:
@@ -514,12 +515,12 @@ def _verify_office(
             return
         seed = profile_templates is not None
         temporary = tempfile.TemporaryDirectory(
-            prefix="lo-seed-" if seed else "lo-version-",
+            prefix="s-" if seed else "v-",
             dir=profile_templates if seed else None,
         )
         try:
             work = Path(temporary.name).resolve()
-            profile = work / "profile"
+            profile = work / "p"
             if seed:
                 # The kept profile must stay readable to confined document workers.
                 inherit_parent_access(work)

@@ -159,6 +159,11 @@ def start_managed_packages_prepare(app: FastAPI) -> asyncio.Task | None:
         return None
     from clio_agent.gact import boot_timing  # noqa: PLC0415
     from clio_agent.runtime import managed_packages_bg  # noqa: PLC0415
+    from clio_agent.runtime.legacy_cache_cleanup import (  # noqa: PLC0415
+        start_legacy_cache_cleanup,
+    )
+
+    start_legacy_cache_cleanup()
 
     def judge(outcome: dict[str, Any]) -> str:
         return "ok" if outcome["status"] == "ready" else str(outcome.get("reason", "unknown"))
