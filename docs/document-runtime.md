@@ -98,6 +98,18 @@ a changed source revision needs a new rendition. Converters receive a verified
 snapshot from CAS rather than the current mutable workspace file. Native editing
 and downloads continue to use the editable source.
 
+A workspace file opened outside a conversation is previewed without registering
+an artifact: `POST /v1/workspaces/{workspace_id}/file-previews` with
+`{"path": "...", "format": "pdf"}` converts the current bytes and returns their
+`source_sha256` and a `content_url`
+(`/v1/workspaces/{workspace_id}/file-previews/{source_sha256}/pdf`) serving the
+PDF. Previews share the prepared-document cache keyed by source checksum, so the
+same bytes are converted once whether a preview or a conversation asks first.
+While managed packages are still being prepared it answers 501
+`rendition_unavailable` with `details.reason="managed_packages_preparing"`.
+LaTeX sources still need a conversation (422 `rendition_requires_conversation`),
+as do comments.
+
 The editable file is the deliverable. A PDF made only for display or review stays
 an internal derivative: its producer carries `designation=document-rendition`
 and `source_artifact_id`, so the UI omits it from output cards and deliverable

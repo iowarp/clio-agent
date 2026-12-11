@@ -17,6 +17,7 @@ from typing import Any, Callable, Mapping
 import requests
 
 from clio_agent import conf
+from clio_agent.arc.clio_core_effective_runtime import ClioCoreRuntimeHealth
 from clio_agent.conf import ConfigStore
 from clio_agent.config import _CLOUD_API_KEY_ENV as _CONFIG_CLOUD_API_KEY_ENV
 from clio_agent.config import PROVIDER_DEFAULTS, LMProviderConfig
@@ -141,51 +142,6 @@ _GACT_API_ENDPOINTS = ["/v1/health", "/v1/capabilities"]
 
 # How many trailing lines of clio-runtime.log to surface when the clio-core daemon is down.
 _CLIO_CORE_LOG_TAIL_LINES = 20
-
-
-@dataclass(frozen=True)
-class ClioCoreRuntimeHealth:
-    """Observed state of the production clio-core runtime.
-
-    The production deployment is the pip ``iowarp_core`` package plus the
-    shared ``clio_run`` daemon (see :mod:`clio_agent.arc.storage`); this is the
-    single reality both :meth:`RuntimeProbe.probe_arc` (clio-core backend) and
-    :meth:`RuntimeProbe.probe_clio_core` gate on.
-    """
-
-    installed: bool
-    port: int
-    config_path: str
-    config_source: str
-    daemon_alive: bool
-    daemon_pid: int | None
-    daemon_pid_alive: bool | None
-    log_path: str
-    log_tail: list[str]
-    reason: str | None
-
-    @property
-    def healthy(self) -> bool:
-        """Whether the pip runtime is present and the daemon is listening."""
-        return self.installed and self.daemon_alive
-
-    def to_details(self) -> dict[str, Any]:
-        """Shared structured detail payload for doctor statuses."""
-        details: dict[str, Any] = {
-            "iowarp_core_installed": self.installed,
-            "port": self.port,
-            "config_path": self.config_path,
-            "config_source": self.config_source,
-            "daemon_alive": self.daemon_alive,
-        }
-        if self.daemon_pid is not None:
-            details["daemon_pid"] = self.daemon_pid
-            details["daemon_pid_alive"] = self.daemon_pid_alive
-        if self.reason is not None:
-            details["reason"] = self.reason
-            details["log_path"] = self.log_path
-            details["log_tail"] = self.log_tail
-        return details
 
 
 class RuntimeProbe:
@@ -561,6 +517,7 @@ class RuntimeProbe:
             return self._clio_core_runtime
         from clio_agent.arc.clio_core_effective_runtime import (  # noqa: PLC0415
             read_daemon_pid,
+            requested_port,
             resolve_effective_runtime,
         )
         from clio_agent.arc.clio_core_liveness import runtime_socket_status  # noqa: PLC0415
@@ -589,6 +546,7 @@ class RuntimeProbe:
         self._clio_core_runtime = ClioCoreRuntimeHealth(
             installed=installed,
             port=where.port,
+            requested_port=requested_port(self._conf, where),
             config_path=where.config_path,
             config_source=where.config_source,
             daemon_alive=daemon_alive,
@@ -650,7 +608,7 @@ class RuntimeProbe:
         capabilities = ["conversations", "invocations", "metrics", "variants"]
         summary = (
             "ARC clio-core backend is live: iowarp_core is installed and the shared "
-            f"clio-core daemon is listening on port {runtime.port}."
+            f"clio-core daemon is listening on port {runtime.port}.{runtime.port_note}"
         )
         if clio_core_indexer.indexer_chimod_present(env=self.env):
             capabilities.append("semantic-search")
@@ -997,7 +955,7 @@ class RuntimeProbe:
             state=IntegrationState.READY,
             summary=(
                 "clio-core runtime is live: iowarp_core is installed and the shared "
-                f"daemon is listening on port {runtime.port}."
+                f"daemon is listening on port {runtime.port}.{runtime.port_note}"
             ),
             config_source=source,
             next_action="No action required.",

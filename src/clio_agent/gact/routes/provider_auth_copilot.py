@@ -280,8 +280,25 @@ async def _poll(app: Any, flow_id: str, presets: list[LMProviderPreset]) -> tupl
 async def copilot_status(
     preset: LMProviderPreset, flow_id: str, app: Any, presets: list[LMProviderPreset]
 ) -> dict[str, Any]:
-    """Poll the device code: pending until GitHub reports it approved."""
+    """Poll the device code: pending until GitHub reports it approved.
+
+    Without a ``flow_id`` there is no sign-in attempt to poll, so the answer is
+    whether CLIO is signed in to GitHub (``signed_in`` / ``signed_out``), read
+    from local state. A missing attempt is not an expired one.
+    """
     del preset
+    if not flow_id:
+        service = _storage(app)
+        signed_in = await asyncio.to_thread(
+            service.auth.account_connected, service.principal, service.store.clio_id, _GITHUB
+        )
+        return {
+            "state": "signed_in" if signed_in else "signed_out",
+            "reason": ""
+            if signed_in
+            else "CLIO is not signed in to GitHub. Start sign-in to use GitHub Copilot.",
+            "is_authenticated": signed_in,
+        }
     state, reason = await _poll(app, flow_id, presets)
     return {"state": state, "reason": reason}
 

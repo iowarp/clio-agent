@@ -20,7 +20,7 @@ from clio_agent.gact.artifacts.registry import get_registry
 if TYPE_CHECKING:
     from fastapi import FastAPI
 
-__all__ = ["CommentTargetError", "find_target", "register_target"]
+__all__ = ["CommentTargetError", "find_target", "register_target", "resolve_workspace_file"]
 
 
 class CommentTargetError(RuntimeError):
@@ -32,7 +32,7 @@ class CommentTargetError(RuntimeError):
         self.code = code
 
 
-def _resolve(app: "FastAPI", workspace_id: str, path: str) -> tuple[Path, Path]:
+def resolve_workspace_file(app: "FastAPI", workspace_id: str, path: str) -> tuple[Path, Path]:
     from clio_agent.gact.artifacts.minting import _contained, _workspace_root  # noqa: PLC0415
 
     root = _workspace_root(app, workspace_id)
@@ -52,7 +52,7 @@ def find_target(
 ) -> tuple[ArtifactRecord, ArtifactVersion] | None:
     """The artifact version a workspace file is, without registering it."""
 
-    _root, absolute = _resolve(app, workspace_id, path)
+    _root, absolute = resolve_workspace_file(app, workspace_id, path)
     return get_registry(app).find_version_by_path(workspace_id, str(absolute))
 
 
@@ -90,7 +90,7 @@ def register_target(
     from clio_agent.gact.artifacts.storage import ingest_artifact_identity  # noqa: PLC0415
     from clio_agent.gact.artifacts.versions import reconcile_designated_path  # noqa: PLC0415
 
-    root, absolute = _resolve(app, workspace_id, path)
+    root, absolute = resolve_workspace_file(app, workspace_id, path)
     registry = get_registry(app)
     found = registry.find_version_by_path(workspace_id, str(absolute))
     if found is not None:
