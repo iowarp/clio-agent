@@ -13,19 +13,38 @@ from fastapi import FastAPI
 logger = logging.getLogger(__name__)
 
 
+def _payload_refusal(payload: Any) -> str | None:
+    """Return a plain refusal reason when a relay describe(site=...) could not reach the site."""
+
+    if not isinstance(payload, Mapping):
+        return None
+    refusal = payload.get("refusal")
+    if isinstance(refusal, Mapping):
+        msg = refusal.get("message") or refusal.get("detail") or refusal.get("code")
+        if isinstance(msg, str) and msg.strip():
+            return msg.strip()
+        return "Site unreachable"
+    if isinstance(refusal, str) and refusal.strip():
+        return refusal.strip()
+    if "info" in payload and payload.get("info") is None:
+        return "Site unreachable"
+    return None
+
+
 def extract_jobs_from_mcp_result(
     raw: Any,
     *,
     job_meta_key: str,
     structured_fn: Callable[[Any], Any],
-    normalize_job_fn: Callable[[Mapping[str, Any]], dict[str, Any] | None],
-) -> list[dict[str, Any]]:
-    """Extract normalized job dicts from a relay MCP tool result (generic, no per-site code)."""
+    normalize_job_fn: Callable[[Mapping[str, Any], str | None, str], dict[str, Any] | None],
+    fallback_site: str | None = None,
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Extract normalized job dicts and any site-unreachable refusal from a relay MCP result."""
 
     from clio_agent.gact.server_actions import is_error_result  # noqa: PLC0415
 
     if is_error_result(raw):
-        return []
+        return [], None
     payload: Any = structured_fn(raw)
     if payload is None:
         content = getattr(raw, "content", None)
@@ -44,6 +63,8 @@ def extract_jobs_from_mcp_result(
                         break
                     except json.JSONDecodeError:
                         continue
+    refusal = _payload_refusal(payload)
+    state_source = "recorded" if refusal is not None else "live"
     items: list[Mapping[str, Any]] = []
     if isinstance(payload, list):
         items = [item for item in payload if isinstance(item, Mapping)]
@@ -58,10 +79,10 @@ def extract_jobs_from_mcp_result(
             items.append(payload)
     out: list[dict[str, Any]] = []
     for item in items:
-        normalized = normalize_job_fn(item)
+        normalized = normalize_job_fn(item, fallback_site, state_source)
         if normalized is not None:
             out.append(normalized)
-    return out
+    return out, refusal
 
 
 def extract_site_ids_from_mcp_result(
@@ -94,7 +115,7 @@ async def query_relay_jobs_live(
     job_meta_key: str,
     structured_fn: Callable[[Any], Any],
     str_fn: Callable[[Any], str | None],
-    normalize_job_fn: Callable[[Mapping[str, Any]], dict[str, Any] | None],
+    normalize_job_fn: Callable[[Mapping[str, Any], str | None, str], dict[str, Any] | None],
     site: str | None,
     timeout_s: float,
     site_ids: list[str] | None = None,
@@ -119,7 +140,7 @@ async def query_relay_jobs_live(
         return [], None
     namespace = str(row["server"])
 
-    def _call(executor: Any) -> tuple[list[Any], list[str]]:
+    def _call(executor: Any) -> tuple[list[tuple[str | None, Any]], list[str]]:
         target_ns = namespace
         if not target_ns:
             candidates: list[str] = []
@@ -140,21 +161,29 @@ async def query_relay_jobs_live(
                 full = f"{target_ns}_{candidate}"
                 args: dict[str, Any] = {"site": site} if site else {}
                 with person_answered(full):
-                    return [executor.call_tool_result(full, args)], []
+                    res = executor.call_tool_result(full, args)
+                if is_error_result(res):
+                    return [], [error_text(res)]
+                return [(site, res)], []
         for candidate in ("describe", "status"):
             if candidate not in tools_by_name:
                 continue
             full = f"{target_ns}_{candidate}"
             if site:
                 with person_answered(full):
-                    return [executor.call_tool_result(full, {"site": site})], []
+                    res = executor.call_tool_result(full, {"site": site})
+                if is_error_result(res):
+                    return [], [f"{site}: {error_text(res)}"]
+                return [(site, res)], []
             targets = [s for s in (site_ids or []) if s]
-            raws: list[Any] = []
+            raws: list[tuple[str | None, Any]] = []
             errors: list[str] = []
             if not targets:
                 with person_answered(full):
                     overview = executor.call_tool_result(full, {})
-                raws.append(overview)
+                if is_error_result(overview):
+                    return [], [error_text(overview)]
+                raws.append((None, overview))
                 targets = extract_site_ids_from_mcp_result(
                     overview, structured_fn=structured_fn, str_fn=str_fn
                 )
@@ -165,7 +194,7 @@ async def query_relay_jobs_live(
                     if is_error_result(res):
                         errors.append(f"{target_site}: {error_text(res)}")
                     else:
-                        raws.append(res)
+                        raws.append((target_site, res))
                 except Exception as exc:  # noqa: BLE001
                     errors.append(f"{target_site}: {exc}")
             return raws, errors
@@ -183,14 +212,65 @@ async def query_relay_jobs_live(
         return [], str(exc)
 
     extracted: list[dict[str, Any]] = []
-    for raw in raws:
-        extracted.extend(
-            extract_jobs_from_mcp_result(
-                raw,
-                job_meta_key=job_meta_key,
-                structured_fn=structured_fn,
-                normalize_job_fn=normalize_job_fn,
-            )
+    for target_site, raw in raws:
+        jobs_found, refusal = extract_jobs_from_mcp_result(
+            raw,
+            job_meta_key=job_meta_key,
+            structured_fn=structured_fn,
+            normalize_job_fn=normalize_job_fn,
+            fallback_site=target_site,
         )
+        extracted.extend(jobs_found)
+        if refusal:
+            errors.append(f"{target_site}: {refusal}" if target_site else refusal)
     error_msg = "; ".join(errors) if errors else None
     return extracted, error_msg
+
+
+async def cancel_relay_job(
+    app: FastAPI,
+    *,
+    relay_plugin: str,
+    operation_id: str,
+    site: str | None,
+    job_id: str | None,
+) -> dict[str, Any]:
+    """Cancel a job via the live relay MCP server."""
+
+    from clio_agent.gact.mcp_apps import _run_bound  # noqa: PLC0415
+    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
+    from clio_agent.gact.plugin_pages import declared_pages, plugin_pages  # noqa: PLC0415
+    from clio_agent.gact.plugin_tabs import _prepare_server  # noqa: PLC0415
+    from clio_agent.gact.runtime.tool_permission_layers import person_answered  # noqa: PLC0415
+    from clio_agent.gact.server_actions import (  # noqa: PLC0415
+        _listed_name,
+        is_error_result,
+        server_tools,
+    )
+
+    pages = await run_off_loop(declared_pages, app)
+    row = next((page for page in pages if page["plugin"] == relay_plugin), None)
+    if row is None:
+        return {"cancelled": False, "detail": "Compute plugin not installed"}
+    namespace = str(row["server"])
+
+    def _call(executor: Any) -> Any:
+        _prepare_server(executor, namespace)
+        tools_by_name = {_listed_name(tool): tool for tool in server_tools(executor, namespace)}
+        for candidate in ("cancel", "cancel_job"):
+            if candidate in tools_by_name:
+                full = f"{namespace}_{candidate}"
+                args: dict[str, Any] = {"operation_id": operation_id}
+                if job_id:
+                    args["job_id"] = job_id
+                if site:
+                    args["site"] = site
+                with person_answered(full):
+                    return executor.call_tool_result(full, args)
+        return None
+
+    context = await plugin_pages(app).context(row["plugin"], row["page"], create=True)
+    raw = await asyncio.wait_for(_run_bound(app, context, _call), timeout=15.0)
+    if raw is None:
+        return {"cancelled": False, "detail": "Cancel tool unavailable"}
+    return {"cancelled": not is_error_result(raw)}
