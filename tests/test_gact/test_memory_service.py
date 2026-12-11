@@ -234,3 +234,18 @@ def test_a_skill_shown_every_turn_counts_as_loaded_once_a_session(
     usage.finish("turn_2", completed=True)
     counted = usage.get(skill_subject("core", "planning"))
     assert (counted.loaded, counted.read) == (1, 1)
+
+
+def test_repeated_reads_in_one_turn_count_once_so_negative_rating_balances(
+    service: MemoryService,
+) -> None:
+    """Searching and then reading the same document in one turn counts as one turn read."""
+    usage = UsageCounters(service.store)
+    subject = document_subject("user/areas/commissioning")
+    usage.note("turn_1", subject, "read")
+    usage.note("turn_1", subject, "read")
+    usage.finish("turn_1", completed=True)
+    counted = usage.get(subject)
+    assert (counted.read, counted.read_in_success) == (1, 1)
+    usage.rate((subject,), became_bad=True)
+    assert usage.get(subject).read_in_success == 0
