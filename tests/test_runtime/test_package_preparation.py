@@ -40,12 +40,29 @@ def test_an_installer_that_died_is_not_forever_preparing(tmp_path: Path) -> None
 def test_the_health_row_reports_preparation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from clio_agent.runtime.runtime_packages import layout as rp_layout
+
+    fake_py = tmp_path / "py" / "python.exe"
     monkeypatch.setattr(prep, "state_path", lambda cache_root=None: tmp_path / prep.STATE_FILE)
-    assert prep.probe_managed_packages().state is IntegrationState.SKIPPED
+    monkeypatch.setattr(rp_layout, "document_python_executable", lambda _env=None: fake_py)
+
+    unprepared = prep.probe_managed_packages()
+    assert unprepared.state is IntegrationState.SKIPPED
+    assert unprepared.details["reason"] == prep.REASON_NOT_PREPARED
+
     with prep.preparing(tmp_path):
         row = prep.probe_managed_packages()
         assert row.state is IntegrationState.DEGRADED and not row.required
         assert row.details["reason"] == prep.REASON_PREPARING
+
+    # Recorded ready, but the managed Python executable is missing -> needs repair.
+    missing = prep.probe_managed_packages()
+    assert missing.state is IntegrationState.DEGRADED
+    assert missing.details["reason"] == prep.REASON_PYTHON_MISSING
+
+    # Once the managed Python executable exists on disk -> ready.
+    fake_py.parent.mkdir(parents=True, exist_ok=True)
+    fake_py.write_text("", encoding="utf-8")
     assert prep.probe_managed_packages().state is IntegrationState.READY
 
 

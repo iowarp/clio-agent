@@ -30,6 +30,8 @@ STATE_FILE = "preparation.json"
 REASON_PREPARING = "managed_packages_preparing"
 REASON_FAILED = "managed_packages_install_failed"
 REASON_INTERRUPTED = "managed_packages_preparation_interrupted"
+REASON_NOT_PREPARED = "managed_packages_not_prepared"
+REASON_PYTHON_MISSING = "managed_packages_python_missing"
 
 _DONE_STATES = frozenset({"ready", "skipped"})
 
@@ -270,6 +272,11 @@ HEALTH_REPAIR_ACTION = (
     "Other CLIO features keep working without it."
 )
 HEALTH_REPAIR_ACTION_KEY = "health.next.documents_retry"
+#: The next step when document tools were previously prepared but the managed Python env is gone.
+HEALTH_PYTHON_MISSING_REPAIR_ACTION = (
+    "Restart CLIO to rebuild the document tools, or open a document and select Retry."
+)
+HEALTH_PYTHON_MISSING_REPAIR_ACTION_KEY = "health.next.documents_repair"
 #: The one next step while the first-launch install is still running.
 PREPARING_ACTION = "Wait for the installation to finish, then try again; other work is unaffected."
 PREPARING_ACTION_KEY = "health.next.documents_wait"
@@ -385,16 +392,16 @@ def probe_managed_packages() -> Any:
     elif record is not None and record.get("state") == "ready":
         state = IntegrationState.DEGRADED
         summary = (
-            "Office and document tools are not ready: the managed Python environment is missing."
+            "Office and document tools need repair: the managed Python environment is missing."
         )
-        next_action = HEALTH_REPAIR_ACTION
-        details["reason"] = "managed_packages_python_missing"
+        next_action = HEALTH_PYTHON_MISSING_REPAIR_ACTION
+        details["reason"] = REASON_PYTHON_MISSING
         details["repair_command"] = REPAIR_COMMAND
     else:
-        state = IntegrationState.DEGRADED
-        summary = "Office and document tools are not ready yet: the managed Python environment has not been prepared."
-        next_action = "Document tools and Office are prepared on first use or at install."
-        details["reason"] = "managed_packages_python_missing"
+        state = IntegrationState.SKIPPED
+        summary = "Office and document tools have not been prepared yet."
+        next_action = "No action required."
+        details["reason"] = REASON_NOT_PREPARED
     return IntegrationStatus(
         name="managed_packages",
         state=state,

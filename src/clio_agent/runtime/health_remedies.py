@@ -18,6 +18,8 @@ from types import MappingProxyType
 from typing import Mapping
 
 from clio_agent.runtime.package_preparation import (
+    HEALTH_PYTHON_MISSING_REPAIR_ACTION,
+    HEALTH_PYTHON_MISSING_REPAIR_ACTION_KEY,
     HEALTH_REPAIR_ACTION,
     HEALTH_REPAIR_ACTION_KEY,
     PREPARING_ACTION,
@@ -291,6 +293,9 @@ RIPGREP_INSTALL = _remedy(
 )
 DOCUMENTS_WAIT = Remedy(PREPARING_ACTION_KEY, PREPARING_ACTION)
 DOCUMENTS_RETRY = Remedy(HEALTH_REPAIR_ACTION_KEY, HEALTH_REPAIR_ACTION)
+DOCUMENTS_REPAIR = Remedy(
+    HEALTH_PYTHON_MISSING_REPAIR_ACTION_KEY, HEALTH_PYTHON_MISSING_REPAIR_ACTION
+)
 STOP_NORMALLY = _remedy(
     "stop_normally",
     "Quit CLIO normally rather than ending it by force, so its background processes stop with it.",
@@ -434,6 +439,8 @@ REMEDIES: Mapping[str, Mapping[str, Remedy | Variant]] = MappingProxyType(
         "ripgrep": {"degraded": RIPGREP_INSTALL},
         "managed_packages": {
             "managed_packages_preparing": DOCUMENTS_WAIT,
+            "managed_packages_not_prepared": NOTHING,
+            "managed_packages_python_missing": DOCUMENTS_REPAIR,
             "degraded": DOCUMENTS_RETRY,
         },
         "child_reaper": {"degraded": STOP_NORMALLY},

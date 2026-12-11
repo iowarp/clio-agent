@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import threading
 import time
 from pathlib import Path
@@ -19,7 +18,6 @@ from clio_agent.runtime.runtime_packages.models import (
     PackageOrigin,
     RuntimePackageHistoryEntry,
     RuntimePackageHistoryResponse,
-    utc_now,
 )
 from clio_agent.runtime.runtime_packages.validation import canonical_name
 
@@ -52,45 +50,71 @@ class RuntimePackagesLedger:
         target.parent.mkdir(parents=True, exist_ok=True)
         return FileLock(str(target.with_suffix(".jsonl.lock")), timeout=30)
 
-    def ensure_seeded(self) -> None:
-        """Seed one ``install`` entry per pinned default on a fresh CLIO home."""
+    def seen_keys(self) -> set[tuple[EcosystemId, str]]:
+        """Return ``(ecosystem, canonical_name)`` for every package already in the ledger."""
+        return {
+            (entry.ecosystem, canonical_name(entry.ecosystem, entry.name))
+            for entry in self.read_all()
+        }
+
+    def sync_installed_defaults(
+        self,
+        installed: dict[tuple[EcosystemId, str], tuple[str | None, str]],
+        *,
+        exclude: set[tuple[EcosystemId, str]] | None = None,
+    ) -> int:
+        """Seed one ``install`` entry per actually-installed default not yet in the ledger.
+
+        Uses each package's real on-disk installation timestamp rather than seeding
+        defaults eagerly before the runtime has been prepared.
+        """
+        if not installed:
+            return 0
+        excluded = exclude or set()
+        candidates = {key: val for key, val in installed.items() if key not in excluded}
+        if not candidates:
+            return 0
         target = self.path
-        if target.is_file():
-            return
-        with self._thread_lock, self._file_lock():
-            if target.is_file():
-                return
-            target.parent.mkdir(parents=True, exist_ok=True)
-            now = utc_now()
-            actor = Actor(kind="default")
-            lines: list[str] = []
-            for spec in sorted(
-                defaults_catalog().values(),
-                key=lambda item: (item.ecosystem, item.name.casefold()),
-            ):
-                entry = RuntimePackageHistoryEntry(
-                    id=new_entry_id(),
-                    at=now,
-                    action="install",
-                    ecosystem=spec.ecosystem,
-                    name=canonical_name(spec.ecosystem, spec.name),
-                    version=spec.version or None,
-                    previous_version=None,
-                    actor=actor,
-                    outcome="succeeded",
-                    error=None,
-                    operation_id=None,
-                )
-                lines.append(entry.model_dump_json() + "\n")
-            tmp = target.with_suffix(".jsonl.tmp")
-            tmp.write_text("".join(lines), encoding="utf-8")
-            os.replace(tmp, target)
+        with self._thread_lock:
+            existing = self.seen_keys()
+            missing = {key: val for key, val in candidates.items() if key not in existing}
+            if not missing:
+                return 0
+            with self._file_lock():
+                existing = self.seen_keys()
+                missing = {key: val for key, val in candidates.items() if key not in existing}
+                if not missing:
+                    return 0
+                target.parent.mkdir(parents=True, exist_ok=True)
+                actor = Actor(kind="default")
+                lines: list[str] = []
+                for (eco, key), (version, installed_at) in sorted(
+                    missing.items(), key=lambda item: (item[1][1], item[0][0], item[0][1])
+                ):
+                    entry = RuntimePackageHistoryEntry(
+                        id=new_entry_id(),
+                        at=installed_at,
+                        action="install",
+                        ecosystem=eco,
+                        name=key,
+                        version=version or None,
+                        previous_version=None,
+                        actor=actor,
+                        outcome="succeeded",
+                        error=None,
+                        operation_id=None,
+                    )
+                    lines.append(entry.model_dump_json() + "\n")
+                with target.open("a", encoding="utf-8") as stream:
+                    stream.write("".join(lines))
+                    stream.flush()
+                return len(lines)
 
     def append(self, entry: RuntimePackageHistoryEntry) -> RuntimePackageHistoryEntry:
         """Append one immutable history event to the JSONL ledger."""
-        self.ensure_seeded()
         target = self.path
         with self._thread_lock, self._file_lock():
+            target.parent.mkdir(parents=True, exist_ok=True)
             with target.open("a", encoding="utf-8") as stream:
                 stream.write(entry.model_dump_json() + "\n")
                 stream.flush()
@@ -98,7 +122,6 @@ class RuntimePackagesLedger:
 
     def read_all(self) -> list[RuntimePackageHistoryEntry]:
         """Return all ledger entries in chronological (oldest-first) order."""
-        self.ensure_seeded()
         target = self.path
         if not target.is_file():
             return []
