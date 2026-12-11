@@ -1,9 +1,4 @@
-"""Live state inspection for Python, npm, and browser runtime packages.
-
-Reads actual installed state directly from disk and package tools (``uv pip list``,
-``.dist-info/RECORD`` + ``METADATA``, ``npm ls --json``, and the Playwright Chromium
-folder). Never relies on a cached mirror of installed packages.
-"""
+"""Live state inspection for Python, npm, and browser runtime packages."""
 
 from __future__ import annotations
 
@@ -23,6 +18,7 @@ from clio_agent.runtime import package_preparation
 from clio_agent.runtime.document_stack.npm_package import managed_npm
 from clio_agent.runtime.runtime_packages.layout import (
     BROWSER_CHROMIUM_IMPACT,
+    BROWSER_CHROMIUM_IMPACT_KEY,
     DefaultPackageSpec,
     document_js_workspace,
     document_python_env,
@@ -67,14 +63,13 @@ def _uv_version(uv: str) -> str | None:
 
 def _npm_version(npm_cli: Path) -> str | None:
     """Read managed npm's version directly from its ``package.json`` without spawning Node."""
-    pkg_json = npm_cli.parent.parent / "package.json"
     try:
-        meta = json.loads(pkg_json.read_text(encoding="utf-8", errors="replace"))
-        if isinstance(meta, dict) and meta.get("version"):
-            return f"npm {meta['version']}"
+        meta = json.loads(
+            (npm_cli.parent.parent / "package.json").read_text(encoding="utf-8", errors="replace")
+        )
+        return f"npm {meta['version']}" if isinstance(meta, dict) and meta.get("version") else None
     except (OSError, ValueError):
-        pass
-    return None
+        return None
 
 
 def _dir_size_bytes(root: Path) -> int:
@@ -229,6 +224,8 @@ def _scan_dist_infos(base_dir: Path | None) -> dict[str, dict[str, Any]]:
 def inspect_python(
     defaults: dict[tuple[EcosystemId, str], DefaultPackageSpec],
     provenance: dict[tuple[EcosystemId, str], ProvenanceEntry],
+    *,
+    active_ecosystems: frozenset[EcosystemId] = frozenset(),
 ) -> tuple[EcosystemStatus, list[RuntimePackage]]:
     """Inspect CLIO's managed Python venv and persistent additions overlay."""
     env_dir = document_python_env()
@@ -239,6 +236,7 @@ def inspect_python(
     uv = _document_uv()
     tool_version = _uv_version(uv) if uv else None
     error: str | None = None
+    doc_state = package_preparation.document_runtime_state()
 
     installed: dict[str, dict[str, Any]] = {}
     site_packages = venv_site_packages(env_dir)
@@ -297,6 +295,7 @@ def inspect_python(
 
         req_by = reverse_deps.get(key, [])
         impact = default_spec.impact if default_spec else None
+        impact_key = default_spec.impact_key if default_spec else None
         size = int(info.get("size_bytes") or 0)
         total_size += size
         packages.append(
@@ -316,6 +315,7 @@ def inspect_python(
                 summary=info.get("summary"),
                 required_by=req_by,
                 impact=impact,
+                impact_key=impact_key,
                 removable=True,
                 restorable=False,
             )
@@ -342,6 +342,7 @@ def inspect_python(
                 summary=f"Default package (pinned {spec.version})",
                 required_by=reverse_deps.get(key, []),
                 impact=spec.impact,
+                impact_key=spec.impact_key,
                 removable=False,
                 restorable=True,
             )
@@ -349,16 +350,22 @@ def inspect_python(
 
     packages.sort(key=lambda item: (item.state != "installed", item.name.casefold()))
 
+    reason: str | None = None
     if python.is_file():
         state = "failed" if error and not installed else "ready"
-    elif _is_bg_preparing():
+    elif "python" in active_ecosystems or "npm" in active_ecosystems:
         state = "preparing"
+        reason = package_preparation.REASON_PREPARING
     else:
-        state = "missing"
+        state = doc_state.state
+        reason = doc_state.reason
+        if doc_state.error and not error:
+            error = doc_state.error
 
     status = EcosystemStatus(
         id="python",
         state=state,
+        reason=reason,
         location=str(env_dir),
         tool_version=tool_version,
         size_bytes=total_size,
@@ -462,8 +469,11 @@ def _scan_npm_prefix(prefix: Path) -> tuple[dict[str, dict[str, Any]], str | Non
 def inspect_npm(
     defaults: dict[tuple[EcosystemId, str], DefaultPackageSpec],
     provenance: dict[tuple[EcosystemId, str], ProvenanceEntry],
+    *,
+    active_ecosystems: frozenset[EcosystemId] = frozenset(),
 ) -> tuple[EcosystemStatus, list[RuntimePackage]]:
     """Inspect CLIO's default document JS packages and CLIO-wide npm additions prefix."""
+    doc_state = package_preparation.document_runtime_state()
     node, npm_cli, tool_version = _resolve_node_and_npm()
     prefix = npm_additions_dir()
     js_work = document_js_workspace()
@@ -517,6 +527,7 @@ def inspect_npm(
 
         req_by = reverse_deps.get(key, [])
         impact = default_spec.impact if default_spec else None
+        impact_key = default_spec.impact_key if default_spec else None
         size = int(info.get("size_bytes") or 0)
         total_size += size
         packages.append(
@@ -536,6 +547,7 @@ def inspect_npm(
                 summary=info.get("summary"),
                 required_by=req_by,
                 impact=impact,
+                impact_key=impact_key,
                 removable=True,
                 restorable=False,
             )
@@ -561,6 +573,7 @@ def inspect_npm(
                 summary=f"Default package (pinned {spec.version})",
                 required_by=reverse_deps.get(key, []),
                 impact=spec.impact,
+                impact_key=spec.impact_key,
                 removable=False,
                 restorable=True,
             )
@@ -569,16 +582,26 @@ def inspect_npm(
     packages.sort(key=lambda item: (item.state != "installed", item.name.casefold()))
 
     error_text = "; ".join(errors) if errors else None
+    reason: str | None = None
     if node is not None and npm_cli is not None:
         state = "failed" if error_text and not installed else "ready"
-    elif _is_bg_preparing():
+    elif "npm" in active_ecosystems or "python" in active_ecosystems:
         state = "preparing"
+        reason = package_preparation.REASON_PREPARING
+    elif doc_state.state == "ready":
+        # Managed Python exists, but managed Node.js/npm is absent -> needs repair.
+        state = "needs_repair"
+        reason = package_preparation.REASON_PYTHON_MISSING
     else:
-        state = "missing"
+        state = doc_state.state
+        reason = doc_state.reason
+        if doc_state.error and not error_text:
+            error_text = doc_state.error
 
     status = EcosystemStatus(
         id="npm",
         state=state,
+        reason=reason,
         location=str(prefix),
         tool_version=tool_version,
         size_bytes=total_size,
@@ -590,6 +613,8 @@ def inspect_npm(
 def inspect_browser(
     defaults: dict[tuple[EcosystemId, str], DefaultPackageSpec],
     provenance: dict[tuple[EcosystemId, str], ProvenanceEntry],
+    *,
+    active_ecosystems: frozenset[EcosystemId] = frozenset(),
 ) -> tuple[EcosystemStatus, list[RuntimePackage]]:
     """Inspect CLIO's bundled Playwright Chromium installation."""
     from clio_agent.gact.browser import install as browser_install  # noqa: PLC0415
@@ -629,6 +654,7 @@ def inspect_browser(
 
     spec = defaults.get(("browser", "chromium"))
     impact = spec.impact if spec else BROWSER_CHROMIUM_IMPACT
+    impact_key = spec.impact_key if spec else BROWSER_CHROMIUM_IMPACT_KEY
 
     pkg = RuntimePackage(
         id="browser:chromium",
@@ -648,14 +674,17 @@ def inspect_browser(
         else "Bundled Chromium browser",
         required_by=[],
         impact=impact,
+        impact_key=impact_key,
         removable=is_installed,
         restorable=not is_installed,
     )
 
+    reason: str | None = None
     if is_installed:
         state = "ready"
-    elif _is_bg_preparing():
+    elif "browser" in active_ecosystems or _is_bg_preparing():
         state = "preparing"
+        reason = package_preparation.REASON_PREPARING
     elif error:
         state = "failed"
     else:
@@ -664,6 +693,7 @@ def inspect_browser(
     status = EcosystemStatus(
         id="browser",
         state=state,
+        reason=reason,
         location=str(root),
         tool_version=f"playwright {pw_ver}" if pw_ver else None,
         size_bytes=size_bytes,
@@ -691,40 +721,32 @@ def installed_defaults_on_disk(
     need_py = {key for eco, key in needed if eco == "python"}
     if need_py:
         env_dir = document_python_env()
-        if document_python_executable(env_dir).is_file():
-            site_packages = venv_site_packages(env_dir)
-            if site_packages is not None and site_packages.is_dir():
-                try:
-                    with os.scandir(site_packages) as entries:
-                        for entry in entries:
-                            if not entry.name.endswith(".dist-info") or not entry.is_dir():
-                                continue
-                            # Dist-info directory names are "<name>-<version>.dist-info".
-                            stem = entry.name[: -len(".dist-info")]
-                            raw_name, _, raw_ver = stem.rpartition("-")
-                            if not raw_name:
-                                continue
-                            key = canonical_name("python", raw_name)
-                            if key not in need_py:
-                                continue
-                            dist_path = Path(entry.path)
-                            record_file = dist_path / "RECORD"
-                            try:
-                                st = (
-                                    record_file.stat()
-                                    if record_file.is_file()
-                                    else dist_path.stat()
-                                )
-                                ts = _iso_from_mtime(st.st_mtime)
-                            except OSError:
-                                continue
+        site_packages = (
+            venv_site_packages(env_dir) if document_python_executable(env_dir).is_file() else None
+        )
+        if site_packages is not None and site_packages.is_dir():
+            try:
+                with os.scandir(site_packages) as entries:
+                    for entry in entries:
+                        if not entry.name.endswith(".dist-info") or not entry.is_dir():
+                            continue
+                        raw_name, _, raw_ver = entry.name[:-10].rpartition("-")
+                        key = canonical_name("python", raw_name) if raw_name else ""
+                        if key not in need_py:
+                            continue
+                        dist_path = Path(entry.path)
+                        record_file = dist_path / "RECORD"
+                        try:
+                            st = record_file.stat() if record_file.is_file() else dist_path.stat()
                             spec = defaults.get(("python", key))
                             found[("python", key)] = (
                                 raw_ver or (spec.version if spec else None),
-                                ts,
+                                _iso_from_mtime(st.st_mtime),
                             )
-                except OSError:
-                    pass
+                        except OSError:
+                            continue
+            except OSError:
+                pass
 
     need_npm = {key for eco, key in needed if eco == "npm"}
     if need_npm:
@@ -748,10 +770,9 @@ def installed_defaults_on_disk(
                 except (OSError, ValueError):
                     pass
                 try:
-                    ts = _iso_from_mtime(os.lstat(pkg_dir).st_mtime)
+                    found[("npm", key)] = (version, _iso_from_mtime(os.lstat(pkg_dir).st_mtime))
                 except OSError:
                     continue
-                found[("npm", key)] = (version, ts)
 
     if ("browser", "chromium") in needed:
         from clio_agent.gact.browser import install as browser_install  # noqa: PLC0415

@@ -66,6 +66,16 @@ def register_runtime_packages_routes(app: FastAPI) -> None:
         return op.model_dump(mode="json")
 
     @app.post(
+        "/v1/runtime/packages/{ecosystem}/repair",
+        status_code=status.HTTP_202_ACCEPTED,
+    )
+    async def repair_runtime_ecosystem(ecosystem: str) -> dict[str, object]:
+        """Rebuild a managed runtime ecosystem with all defaults plus active additions."""
+        eco = _parse_ecosystem(ecosystem)
+        op = await svc().start_repair(eco)
+        return op.model_dump(mode="json")
+
+    @app.post(
         "/v1/runtime/packages/{ecosystem}/{name:path}/restore",
         status_code=status.HTTP_202_ACCEPTED,
     )

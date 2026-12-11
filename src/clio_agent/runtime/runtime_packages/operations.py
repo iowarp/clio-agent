@@ -434,3 +434,89 @@ def uninstall_browser_chromium(*, emit: LogSink) -> None:
     emit(f"Removing bundled Chromium at {folder}...", "stdout")
     _remove_path(folder)
     emit("Bundled Chromium removed.", "stdout")
+
+
+def repair_python_ecosystem(
+    *,
+    active_additions: list[tuple[str, str | None]],
+    emit: LogSink,
+) -> str | None:
+    """Rebuild CLIO's managed Python environment with all defaults plus active additions."""
+    from clio_agent.runtime.document_runtime import (  # noqa: PLC0415
+        _document_uv,
+        prepare_document_runtime,
+    )
+    from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
+
+    uv = _document_uv()
+    if not uv:
+        raise PackageOperationError("uv is not available in this CLIO installation")
+
+    emit("Rebuilding CLIO's managed Python environment...", "stdout")
+    ws = default_workspace()
+    ws.mkdir(parents=True, exist_ok=True)
+    with tool_workspace_context(ws):
+        prepare_document_runtime(
+            ws,
+            discovery_only=True,
+            force_python_resync=True,
+            progress=lambda m: emit(m, "stdout"),
+        )
+
+    env_dir = document_python_env()
+    python = document_python_executable(env_dir)
+    if not python.is_file():
+        raise PackageOperationError(f"Managed Python environment is still missing at {env_dir}")
+    ensure_python_additions_pth(env_dir)
+
+    if active_additions:
+        additions = python_additions_dir()
+        present = _scan_dist_infos(additions)
+        for pkg_name, pinned_version in active_additions:
+            if canonical_name("python", pkg_name) in present:
+                continue
+            spec = f"=={pinned_version}" if pinned_version else None
+            emit(f"Reinstalling Python addition {pkg_name}...", "stdout")
+            install_python_package(pkg_name, spec, restore_default=None, emit=emit)
+    return None
+
+
+def repair_npm_ecosystem(
+    *,
+    active_additions: list[tuple[str, str | None]],
+    emit: LogSink,
+) -> str | None:
+    """Rebuild CLIO's managed Node.js/npm document stack with all defaults plus active additions."""
+    from clio_agent.runtime.document_runtime import (  # noqa: PLC0415
+        _managed_node,
+        prepare_document_runtime,
+    )
+    from clio_agent.tools.execution import tool_workspace_context  # noqa: PLC0415
+
+    emit("Rebuilding CLIO's managed Node.js and npm environment...", "stdout")
+    ws = default_workspace()
+    ws.mkdir(parents=True, exist_ok=True)
+    with tool_workspace_context(ws):
+        prepare_document_runtime(
+            ws,
+            discovery_only=True,
+            progress=lambda m: emit(m, "stdout"),
+        )
+
+    env_dir = document_python_env()
+    if not env_dir.is_dir() or _managed_node(env_dir) is None:
+        raise PackageOperationError("CLIO's managed Node.js executable is not available")
+
+    if active_additions:
+        prefix = npm_additions_dir()
+        for pkg_name, pinned_version in active_additions:
+            if _read_npm_version(prefix, pkg_name) is not None:
+                continue
+            emit(f"Reinstalling npm addition {pkg_name}...", "stdout")
+            install_npm_package(pkg_name, pinned_version, restore_default=None, emit=emit)
+    return None
+
+
+def repair_browser_ecosystem(*, emit: LogSink) -> str | None:
+    """Repair CLIO's bundled Chromium installation."""
+    return install_browser_chromium(emit=emit)

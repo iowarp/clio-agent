@@ -199,3 +199,30 @@ class RuntimePackagesLedger:
             elif entry.action == "uninstall":
                 provenance.pop(key, None)
         return provenance
+
+    def active_additions(
+        self,
+        ecosystem: EcosystemId,
+        *,
+        default_keys: set[tuple[EcosystemId, str]] | None = None,
+    ) -> list[tuple[str, str | None]]:
+        """Return ``(canonical_name, version)`` for active non-default additions in ``ecosystem``.
+
+        Used by ecosystem repair so person/agent additions are restored alongside defaults
+        even if the overlay directory was cleared.
+        """
+        defaults_set = default_keys if default_keys is not None else set(defaults_catalog().keys())
+        active: dict[str, str | None] = {}
+        for entry in self.read_all():
+            if entry.outcome != "succeeded" or entry.ecosystem != ecosystem:
+                continue
+            if entry.action == "repair":
+                continue
+            key = canonical_name(ecosystem, entry.name)
+            if (ecosystem, key) in defaults_set:
+                continue
+            if entry.action in {"install", "update"}:
+                active[key] = entry.version
+            elif entry.action == "uninstall":
+                active.pop(key, None)
+        return sorted(active.items(), key=lambda item: item[0])
