@@ -215,6 +215,14 @@ def _record_reply(
             observed.handle,
             reply.result,
         )
+    from clio_agent.gact.relay_run_views import observe_task  # noqa: PLC0415
+
+    observe_task(
+        self.app,
+        host.backend.server,
+        observed,
+        reply_result=reply.result if isinstance(reply.result, dict) else None,
+    )
 
 
 def _request_meta(
