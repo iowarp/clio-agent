@@ -419,7 +419,7 @@ def test_transport_for_injects_dedicated_uv_cache_dir(tmp_path, monkeypatch):
 
 
 def test_transport_for_desktop_gives_stdio_child_valid_stderr(tmp_path, monkeypatch):
-    """Managed desktop MCP grandchildren write stderr to an inheritable file handle."""
+    """Managed desktop MCP grandchildren write stderr to the shared per-run log sink."""
     from clio_agent import paths
 
     monkeypatch.setenv("CLIO_USER_DIR", str(tmp_path))
@@ -429,19 +429,26 @@ def test_transport_for_desktop_gives_stdio_child_valid_stderr(tmp_path, monkeypa
         spec_from_declaration("geo/status", {"command": sys.executable, "args": ["-c", "pass"]})
     )
 
-    assert stdio.log_file == paths.user_cache_dir() / "mcp-stdio" / "geo-status.log"
+    assert stdio.log_file.parent == paths.mcp_logs_dir()
+    assert stdio.log_file.name.startswith("geo-status-")
+    assert stdio.log_file.name.endswith(".log")
     assert stdio.log_file.parent.is_dir()
 
 
-def test_transport_for_cli_keeps_stdio_stderr_on_console(monkeypatch):
-    """Non-desktop processes retain FastMCP's normal console stderr behavior."""
+def test_transport_for_cli_uses_shared_stderr_sink(tmp_path, monkeypatch):
+    """Non-desktop processes also capture stdio MCP stderr through the shared per-run sink."""
+    from clio_agent import paths
+
+    monkeypatch.setenv("CLIO_USER_DIR", str(tmp_path))
     monkeypatch.delenv("CLIO_DESKTOP_BOOT_HEARTBEAT", raising=False)
 
     stdio = transport_for(
         spec_from_declaration("geo", {"command": sys.executable, "args": ["-c", "pass"]})
     )
 
-    assert stdio.log_file is None
+    assert stdio.log_file.parent == paths.mcp_logs_dir()
+    assert stdio.log_file.name.startswith("geo-")
+    assert stdio.log_file.name.endswith(".log")
 
 
 def test_transport_for_declaration_uv_cache_dir_wins(tmp_path, monkeypatch):

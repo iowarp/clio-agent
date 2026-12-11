@@ -28,6 +28,7 @@ from clio_agent.gact.native_work import now
 from clio_agent.runtime import net_refusals
 from clio_agent.tools import fleet_close_listeners, namespace_instances, shared_direct_connections
 from clio_agent.tools.mcp_runtime import enter_connection
+from clio_agent.tools.mcp_stderr import format_failure_reason, uncertain_fields  # noqa: F401
 from clio_agent.tools.namespace_holders import add_holder
 from clio_agent.tools.server_exit import MCP_STDIO_SERVER_EXITED, relaunch, server_exited
 from clio_agent.tools.task_client import AcceptedNativeCall, TaskAwareClient
@@ -789,10 +790,7 @@ async def retire_owned(self: ExternalTasks, owners: set[str], root: str, reason:
 
 def failure_reason(host: ExternalConnection, error: BaseException) -> str:
     """The recorded reason of a failed submission; a stopped connection's is typed."""
-    text = str(error) or type(error).__name__
-    if not host.superseded:
-        return text
-    return f"{host.stop_reason or EXTERNAL_MCP_CONNECTION_SUPERSEDED}: {text}"
+    return format_failure_reason(host, error, EXTERNAL_MCP_CONNECTION_SUPERSEDED)
 
 
 async def retire_connection(
