@@ -52,6 +52,7 @@ from clio_agent.runtime.package_preparation import (
     document_runtime_cache_root,
     record_javascript_failure,
 )
+from clio_agent.runtime.runtime_packages.layout import ensure_python_additions_pth
 
 STACK_ROOT = Path(__file__).resolve().parent / "document_stack"
 PNPM_VERSION = "12.9.1"
@@ -307,6 +308,7 @@ def _python_runtime(
             ) from error
 
     def probe() -> dict[str, Any]:
+        ensure_python_additions_pth(environment)
         if defer_probe and (node := _managed_node(environment)) is not None:
             return {"node": str(node)}
         return _probe(python, discovery_only=True) if discovery_only else _probe(python)
