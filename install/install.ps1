@@ -865,8 +865,8 @@ function Read-YesNo([string]$Question, [string]$Default) {
 
 # ---------- Windows long paths (decided before any download) ----------
 # Without Windows long paths a file path stops at 259 characters (WinError 206). CLIO's
-# deepest files sit 175 characters below its home (the document runtime's pnpm store;
-# local managed services under data\services sit 177 below home), 169 below its cache,
+# deepest files sit 174 characters below its home (the document runtime's pnpm store;
+# local managed services under data\services sit 177 below home), 168 below its cache,
 # 172 below its data folder and 165 below its install folder, so a longer root fails
 # part-way through the install or a later turn. These limits keep at least 4 characters
 # in reserve.
@@ -903,7 +903,7 @@ function Get-ClioLongPathOverflows {
     }
     $roots = @(
         @{ Name = 'CLIO home'; Path = $homeRoot; Max = 78; Variable = 'CLIO_AGENT_HOME' },
-        @{ Name = 'CLIO cache folder'; Path = $env:CLIO_AGENT_CACHE_DIR; Max = 84; Variable = 'CLIO_AGENT_CACHE_DIR' },
+        @{ Name = 'CLIO cache folder'; Path = $env:CLIO_AGENT_CACHE_DIR; Max = 85; Variable = 'CLIO_AGENT_CACHE_DIR' },
         @{ Name = 'CLIO data folder'; Path = $env:CLIO_AGENT_DATA_DIR; Max = 82; Variable = 'CLIO_AGENT_DATA_DIR' },
         @{ Name = 'CLIO install folder'; Path = $installRoot; Max = 90; Variable = 'CLIO_PREFIX' }
     )

@@ -1,6 +1,6 @@
 """Non-blocking background removal of legacy long-named cache folders on upgrade.
 
-When CLIO shortens cache directory names (e.g. ``document-runtime`` -> ``doc``,
+When CLIO shortens cache directory names (e.g. ``document-runtime`` -> ``dr``,
 ``document-office-profiles`` -> ``lo``, ``mcp-project-envs`` -> ``mcp``,
 ``mcp-uv-cache`` -> ``uv``), existing installations would otherwise keep both the
 old and new trees on disk. This module removes the superseded directories in a
@@ -19,10 +19,9 @@ from clio_agent.platform_paths import rmtree_extended
 
 logger = logging.getLogger(__name__)
 
-# Legacy directory names under user_cache_dir() superseded by cache\{doc,lo,mcp,uv}\.
+# Legacy directory names under user_cache_dir() superseded by cache\{dr,lo,mcp,uv}\.
 LEGACY_USER_CACHE_DIRS: tuple[str, ...] = (
     "document-runtime",
-    "dr",
     "document-office-profiles",
     "mcp-project-envs",
     "mcp-uv-cache",
