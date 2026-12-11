@@ -52,11 +52,6 @@ from functools import partial
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from clio_agent.runtime.blas_threads import single_thread_pool
-
-with single_thread_pool():  # numpy and pyarrow load OpenBLAS; see blas_threads
-    import numpy  # noqa: F401
-    import pyarrow  # noqa: F401
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -646,12 +641,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Collect the capabilities snapshot now, so the first probe already finds it.
     capabilities_snapshot.start(app)
     server_boot.start(app)  # clio-core attach + first doctor pass, both off-loop (typed rows)
-    from clio_agent.gact import highway_writer, task_runtime
 
     readiness: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     app.state.task_runtime_start = readiness
-    # Optional background preparation (Chromium, Office/document stack, openai preload)
-    # starts right after task_runtime_ready so it never competes with first-launch boot.
+    # Optional background preparation (Chromium, Office/document stack, provider restores,
+    # openai/numpy/pyarrow preload) starts right after task_runtime_ready so it never
+    # competes with first-launch boot.
     post_ready_task = server_boot.start_after_ready(app, readiness)
     agent_task: Optional[asyncio.Task] = None
     if getattr(app.state, "want_agent", False) and app.state.agent is None:
@@ -662,9 +657,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     runtime_stop = asyncio.Event()
 
-    runtime_task = asyncio.create_task(
-        task_runtime.run_lifespan(app, readiness, runtime_stop), name="clio-task-resources"
-    )
+    runtime_task = server_boot.start_task_runtime(app, readiness, runtime_stop)
     app.state.task_runtime_lifetime = runtime_task
     try:
         if not getattr(app.state, "server_boot", False):
@@ -705,6 +698,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Settle turns and task owners while their durable stores are still alive.
         runtime_stop.set()
         task_cleanup_errors = await asyncio.shield(runtime_task)
+        from clio_agent.gact import highway_writer  # noqa: PLC0415
+
         await asyncio.to_thread(highway_writer.close_app_writer, app)  # bounded; Core still up
         # Release Core after verified worker retirement and before later executor joins.
         await desktop_lifecycle.release_runtime_after_drain(app)

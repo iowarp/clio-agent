@@ -71,7 +71,10 @@ def capability() -> str:
 
 def capabilities() -> list[str]:
     """Plan capability words declared by this release."""
-    return [capability()]
+    defer = str(
+        _constants(MANAGED_PACKAGES_BG, "INSTALLER_PLAN_CAPABILITY")["INSTALLER_PLAN_CAPABILITY"]
+    )
+    return [capability(), defer]
 
 
 def _named_asset(manifest: dict[str, object], what: str) -> tuple[str, str, str]:

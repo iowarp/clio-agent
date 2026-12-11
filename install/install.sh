@@ -1962,12 +1962,19 @@ print(max(v for _, v in found) if sys.argv[1] == "stable" else max(found)[1])
   ( cd "$lockdir" && uv export --quiet --frozen --no-hashes --no-emit-project \
       --extra argonne --extra flowcept -o constraints.txt ) \
     || die "could not read the dependency lock of release $tag"
-  start_clio_kit "$py"
+  if [ "$OPT_PREPARE_TOOL_SERVERS" = 1 ] || [ -z "$RUNTIME_JOB" ] || ! plan_capable "$install_plan" defers-optional-packages; then
+    start_clio_kit "$py"
+  fi
   runtime_installed=0
   ! finish_release_runtime "$package_version" || runtime_installed=1
   # The browser archives (Node.js and Chromium, from the runtime's pin) only the prebuilt agent uses.
+  # When the release plan defers optional packages (and --prepare-tool-servers was not requested),
+  # Office, npm and Chromium are prepared in the background inside the installed app instead of
+  # extending the foreground install span.
   if [ "$runtime_first" = 1 ] && [ "$runtime_installed" = 1 ]; then
-    start_install_downloads "$install_plan" "office npm browser"
+    if [ "$OPT_PREPARE_TOOL_SERVERS" = 1 ] || ! plan_capable "$install_plan" defers-optional-packages; then
+      start_install_downloads "$install_plan" "office npm browser"
+    fi
   elif [ "$runtime_first" = 1 ]; then
     start_install_downloads "$install_plan"
   fi
