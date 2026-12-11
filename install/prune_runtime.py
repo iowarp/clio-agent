@@ -40,7 +40,7 @@ KEEPS_BUILD_SOURCES = frozenset({"cffi", "iowarp_core"})
 UNREAD_DIST_INFO_FILES = frozenset({"INSTALLER", "REQUESTED"})
 UNREAD_TREES = ("pip", "globus_sdk/testing", "litellm/proxy")
 UNREAD_SUBDIRS = frozenset({"examples", "benchmarks"})
-KEEPS_SUBDIRS = frozenset({"clio_agent", "clio_schemas", "clio_kit"})
+KEEPS_SUBDIRS = frozenset({"clio_agent", "clio_schemas", "clio_kit", "gepa"})
 # Every service litellm, boto3, s3transfer or botocore's credential chain names
 # (sts, sso, sso-oidc and signin resolve credentials). A client for any other
 # service raises botocore's UnknownServiceError.
