@@ -136,6 +136,7 @@ def probe_sandbox(*, state: sb.SandboxResult | None = None) -> IntegrationStatus
     if resolved.reason in codex_missing and bundled_root() is not None:
         # The Desktop ships codex inside its runtime: a missing one is a damaged app,
         # and a global npm install would not be the binary this runtime resolves.
+        details["desktop_bundled"] = True
         next_action = (
             "CLIO Desktop's bundled sandbox (codex) is missing or unusable; reinstall "
             "CLIO Desktop to restore it."

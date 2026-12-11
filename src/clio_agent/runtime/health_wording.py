@@ -1,13 +1,15 @@
-"""What each health row means for the person, defined once per row (owner module).
+"""What each health row means for the person, and what they do about it (owner module).
 
 The probes describe a row for engineers: mechanism, ports, process ids, counts. A person
-reading ``GET /v1/health`` needs one short sentence saying what the row means for them.
-This module holds that sentence for every row and situation, keyed only by the row's
-name and its typed state and ``details["reason"]``, never by its prose. The probe's text
-moves to the wire ``detail`` field, which the interface folds under Technical details.
+reading ``GET /v1/health`` needs one short sentence saying what the row means for them,
+and a next step written as what they do. This module holds both for every row and
+situation, keyed only by the row's family (its name before any ``:``) and its typed
+state and ``details["reason"]``, never by its prose. The probe's own text moves to the
+wire ``detail`` field, which the interface folds under Technical details.
 
-Every sentence is static (no counts, paths or ports), so each has a stable key,
-``health.<row>.<state or reason>``, that a client can translate.
+Every summary sentence is static (no counts, paths or ports), so each has a stable key,
+``health.<row>.<state or reason>``, that a client can translate. The next steps, with
+their own keys and typed params, live in :mod:`clio_agent.runtime.health_remedies`.
 """
 
 from __future__ import annotations
@@ -16,14 +18,28 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Mapping
 
+from clio_agent.runtime.health_remedies import (
+    NO_ACTION,
+    NO_ACTION_KEY,
+    NO_ACTION_TEXTS,
+    NextStep,
+    next_step,
+    row_family,
+)
 from clio_agent.runtime.status import IntegrationState, IntegrationStatus
 
-#: The next action of a row that needs nothing from the person.
-NO_ACTION = "No action required."
-#: Probe next actions that say there is nothing to do, in their many spellings.
-_NO_ACTION_TEXTS = frozenset(
-    {"", "none", "none.", "no action required.", "no action required on this platform."}
-)
+__all__ = [
+    "NO_ACTION",
+    "NO_ACTION_KEY",
+    "ROWS",
+    "NextStep",
+    "next_step",
+    "plain_next_action",
+    "plain_summary",
+    "row_family",
+    "summary_key",
+    "technical_detail",
+]
 
 
 @dataclass(frozen=True)
@@ -179,6 +195,23 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
             "The programs that start tools are available.",
             "Some programs that start tools are missing, so those tools won't run.",
         ),
+        "mcp_launcher": _row(
+            "The program that starts these tools is available.",
+            "The program that starts some tools is missing, so those tools won't run.",
+            unavailable="The program that starts some tools is missing, so those tools won't run.",
+        ),
+        "mcp_yaml": _row(
+            "The tool settings file can be read.",
+            "A tool settings file can't be read, so the tools it lists aren't available.",
+        ),
+        "hdf5": _row(
+            "HDF5 files can be read.",
+            "HDF5 files can't be read.",
+        ),
+        "parquet": _row(
+            "Parquet files can be read.",
+            "Parquet files can't be read.",
+        ),
         "sandbox": _row(
             "Agent commands run with operating-system protection.",
             "Operating-system protection is off; the agent still follows workspace access rules.",
@@ -270,46 +303,46 @@ _UNKNOWN = _row(
 )
 
 
-def _wording_key(item: IntegrationStatus) -> tuple[RowWording, str]:
-    """The row's wording and which of its sentences applies: a typed reason, else the state."""
+def _summary_choice(item: IntegrationStatus) -> tuple[str, str]:
+    """``(sentence id, sentence)`` for ``item``: a typed reason, else its state.
 
-    wording = ROWS.get(item.name, _UNKNOWN)
+    A state with no sentence of its own borrows one (skipped reads as ready, unavailable
+    as degraded), and the id names the sentence actually used, so equal keys mean equal
+    text.
+    """
+
+    wording = ROWS.get(row_family(item.name), _UNKNOWN)
     reason = str((item.details or {}).get("reason") or "")
     if reason in wording.reasons:
-        return wording, reason
-    return wording, item.state.value
+        return reason, wording.reasons[reason]
+    state = item.state
+    if state is IntegrationState.READY:
+        return "ready", wording.ready
+    if state is IntegrationState.SKIPPED:
+        return ("skipped", wording.skipped) if wording.skipped else ("ready", wording.ready)
+    if state is IntegrationState.UNAVAILABLE and wording.unavailable:
+        return "unavailable", wording.unavailable
+    return "degraded", wording.degraded
 
 
 def plain_summary(item: IntegrationStatus) -> str:
     """The one short sentence a person reads for ``item``."""
 
-    wording, key = _wording_key(item)
-    if key in wording.reasons:
-        return wording.reasons[key]
-    state = item.state
-    if state is IntegrationState.READY:
-        return wording.ready
-    if state is IntegrationState.SKIPPED:
-        return wording.skipped or wording.ready
-    if state is IntegrationState.UNAVAILABLE:
-        return wording.unavailable or wording.degraded
-    return wording.degraded
+    return _summary_choice(item)[1]
 
 
-def _says_no_action(text: str) -> bool:
-    """True for every no-op spelling, including "No action required." followed by an
-    engineer note (the note stays in the technical detail)."""
+def summary_key(item: IntegrationStatus) -> str:
+    """The stable message key of :func:`plain_summary`: ``health.<row>.<sentence id>``."""
 
-    said = " ".join(text.split()).lower()
-    return said in _NO_ACTION_TEXTS or said.startswith("no action required")
+    family = row_family(item.name)
+    prefix = family if family in ROWS else "unknown"
+    return f"health.{prefix}.{_summary_choice(item)[0]}"
 
 
 def plain_next_action(item: IntegrationStatus) -> str:
-    """The row's next step: :data:`NO_ACTION` when it is ready, else the probe's remedy."""
+    """The row's next step as text (see :func:`next_step`)."""
 
-    if item.state is IntegrationState.READY or _says_no_action(item.next_action or ""):
-        return NO_ACTION
-    return item.next_action
+    return next_step(item).text
 
 
 def technical_detail(item: IntegrationStatus) -> str:
@@ -318,7 +351,7 @@ def technical_detail(item: IntegrationStatus) -> str:
 
     parts = [item.summary.strip()]
     note = (item.next_action or "").strip()
-    bare = " ".join(note.split()).lower() in _NO_ACTION_TEXTS
+    bare = " ".join(note.split()).lower() in NO_ACTION_TEXTS
     if not bare and note != plain_next_action(item):
         parts.append(note)
     return "\n".join(part for part in parts if part)
