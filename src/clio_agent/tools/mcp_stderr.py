@@ -4,8 +4,10 @@ Every stdio MCP server CLIO spawns — plugin/marketplace servers (such as clio-
 clio-kit servers, user/workspace ``mcp.yaml`` servers, REST-installed servers, and
 configuration probes — routes its stderr through this single owner module:
 
-* One log file per server per CLIO process run under :func:`clio_agent.paths.mcp_logs_dir`
-  (``<state>/logs/mcp/<server>-<run_id>.log``).
+* One log file per server launch under :func:`clio_agent.paths.mcp_logs_dir`
+  (``<state>/logs/mcp/<server>-<run_id>.log``). Each launch of a server process
+  (initial spawn, reconnect, restart, or config probe) gets its own ``run_id``
+  and file while keeping up to ``MAX_RUN_FILES_PER_SERVER`` (10) runs per server.
 * A lazy inheritable pipe opened when ``RootedStdioTransport.connect()`` spawns the child,
   drained by a daemon thread that redacts every line with :func:`redact_mcp_text` BEFORE
   writing to disk, so credentials never land in log files.
@@ -44,15 +46,39 @@ DEFAULT_API_TAIL_CHARS = 4000
 #: Maximum characters of verbatim stderr appended to a failed tool call or crash error.
 DEFAULT_ERROR_TAIL_CHARS = 2000
 
-_RUN_ID = f"{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
-_RUN_ID_RE = re.compile(r"^\d{8}-\d{6}-\d+$")
-_REGISTRY_LOCK = threading.Lock()
+_PROCESS_RUN_ID = f"{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
+_RUN_ID_RE = re.compile(r"^\d{8}-\d{6}-\d+(?:-\d+)?$")
+_REGISTRY_LOCK = threading.RLock()
+_LAUNCH_SEQ = 0
 _SINKS: dict[str, MCPLogSink] = {}
 
 
-def current_run_id() -> str:
-    """Return the run identifier for this CLIO process."""
-    return _RUN_ID
+def _next_run_id() -> str:
+    """Allocate a monotonic per-launch run identifier (sortable even within 1 second)."""
+    global _LAUNCH_SEQ
+    with _REGISTRY_LOCK:
+        _LAUNCH_SEQ += 1
+        seq = _LAUNCH_SEQ
+    return f"{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{seq:04d}"
+
+
+def _run_sort_key(run_id: str) -> tuple[str, int, int]:
+    """Return a chronological sort key ``(YYYYMMDD-HHMMSS, seq, pid)`` for ``run_id``."""
+    parts = run_id.split("-")
+    ts = f"{parts[0]}-{parts[1]}" if len(parts) >= 2 else run_id
+    pid = int(parts[2]) if len(parts) >= 3 and parts[2].isdigit() else 0
+    seq = int(parts[3]) if len(parts) >= 4 and parts[3].isdigit() else 0
+    return (ts, seq, pid)
+
+
+def current_run_id(namespace: str = "") -> str:
+    """Return the active launch's run identifier for ``namespace`` (or process id if omitted)."""
+    if not namespace:
+        return _PROCESS_RUN_ID
+    sink = find_sink(namespace)
+    if sink is not None and (sink.launched or sink.path.is_file()):
+        return sink.run_id
+    return ""
 
 
 def _safe_server_name(namespace: str) -> str:
@@ -112,18 +138,25 @@ def _merge_redaction_spec(target: dict[str, Any], incoming: dict[str, Any]) -> N
 
 def _prune_old_runs(log_dir: Path, safe_name: str, keep: int = MAX_RUN_FILES_PER_SERVER) -> None:
     """Keep at most ``keep`` per-run logs for ``safe_name``, removing older ones."""
+    candidates: list[tuple[tuple[str, int, int], float, Path]] = []
     try:
-        candidates = [
-            entry
-            for entry in log_dir.iterdir()
-            if entry.is_file() and _extract_run_id(entry.name, safe_name) is not None
-        ]
+        for entry in log_dir.iterdir():
+            if not entry.is_file():
+                continue
+            run_id = _extract_run_id(entry.name, safe_name)
+            if run_id is None:
+                continue
+            try:
+                mtime = entry.stat().st_mtime
+            except OSError:
+                mtime = 0.0
+            candidates.append((_run_sort_key(run_id), mtime, entry))
     except OSError:
         return
     if len(candidates) <= keep:
         return
-    candidates.sort(key=lambda item: item.stat().st_mtime if item.exists() else 0.0, reverse=True)
-    for stale in candidates[keep:]:
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    for _, _, stale in candidates[keep:]:
         with contextlib.suppress(OSError):
             stale.unlink()
 
@@ -136,7 +169,8 @@ def list_stderr_runs(
     log_dir = paths.mcp_logs_dir()
     if not log_dir.is_dir():
         return []
-    entries: list[tuple[float, str, dict[str, Any]]] = []
+    active_run_id = current_run_id(namespace)
+    entries: list[tuple[tuple[str, int, int], float, dict[str, Any]]] = []
     try:
         for entry in log_dir.iterdir():
             if not entry.is_file():
@@ -150,14 +184,14 @@ def list_stderr_runs(
                 continue
             entries.append(
                 (
+                    _run_sort_key(run_id),
                     st.st_mtime,
-                    run_id,
                     {
                         "run_id": run_id,
                         "bytes": st.st_size,
                         "started_at": _parse_run_started_at(run_id),
                         "modified_at": datetime.fromtimestamp(st.st_mtime, tz=UTC).isoformat(),
-                        "current": run_id == _RUN_ID,
+                        "current": bool(active_run_id) and run_id == active_run_id,
                     },
                 )
             )
@@ -192,7 +226,7 @@ def resolve_stderr_log(namespace: str, run_id: str = "") -> tuple[str, Path] | N
         return cleaned, candidate
     sink = find_sink(namespace)
     if sink is not None and sink.path.is_file():
-        return _RUN_ID, sink.path
+        return sink.run_id, sink.path
     runs = list_stderr_runs(namespace, limit=1)
     if not runs:
         return None
@@ -202,10 +236,12 @@ def resolve_stderr_log(namespace: str, run_id: str = "") -> tuple[str, Path] | N
 
 
 class StderrPipe:
-    """One child process's inheritable stderr pipe, drained into an :class:`MCPLogSink`."""
+    """One child process's inheritable stderr pipe, drained into one per-launch log file."""
 
-    def __init__(self, sink: MCPLogSink) -> None:
+    def __init__(self, sink: MCPLogSink, *, run_id: str, path: Path) -> None:
         self._sink = sink
+        self.run_id = run_id
+        self.path = path
         r_fd, w_fd = os.pipe()
         self._r_fd = r_fd
         self._writer: TextIO | None = os.fdopen(w_fd, "w", encoding="utf-8", errors="replace")
@@ -250,34 +286,62 @@ class StderrPipe:
                 pending += chunk
                 newline = pending.rfind(b"\n")
                 if newline != -1:
-                    self._sink.write_bytes(pending[: newline + 1])
+                    self._sink.write_bytes(
+                        pending[: newline + 1],
+                        target_path=self.path,
+                        target_run_id=self.run_id,
+                    )
                     pending = pending[newline + 1 :]
                 elif len(pending) >= _MAX_UNFLUSHED_LINE_BYTES:
-                    self._sink.write_bytes(pending)
+                    self._sink.write_bytes(
+                        pending,
+                        target_path=self.path,
+                        target_run_id=self.run_id,
+                    )
                     pending = b""
             if pending:
-                self._sink.write_bytes(pending)
+                self._sink.write_bytes(
+                    pending,
+                    target_path=self.path,
+                    target_run_id=self.run_id,
+                )
         finally:
             with contextlib.suppress(OSError):
                 os.close(self._r_fd)
 
 
 class MCPLogSink:
-    """Per-server, per-run redacted stderr log sink (full stream on disk, bounded excerpts)."""
+    """Per-server redacted stderr log sink rotating to a fresh run file on every launch."""
 
     def __init__(
         self,
         namespace: str,
         path: Path,
         *,
+        run_id: str = "",
         redaction_spec: Mapping[str, Any] | None = None,
     ) -> None:
         self.namespace = namespace
         self.safe_name = _safe_server_name(namespace)
-        self.path = path
+        self._path = path
+        self._run_id = run_id or _extract_run_id(path.name, self.safe_name) or _next_run_id()
         self._redaction_spec: dict[str, Any] = _extract_redaction_spec(redaction_spec)
         self._lock = threading.Lock()
         self._total_bytes = 0
+        self._run_start_total = 0
+        self._launched = False
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    @property
+    def run_id(self) -> str:
+        return self._run_id
+
+    @property
+    def launched(self) -> bool:
+        return self._launched
 
     def update_redaction_spec(self, spec: Any) -> None:
         extracted = _extract_redaction_spec(spec)
@@ -287,29 +351,51 @@ class MCPLogSink:
             _merge_redaction_spec(self._redaction_spec, extracted)
 
     def open_pipe(self) -> StderrPipe:
-        """Open a fresh inheritable stderr pipe for one child spawn."""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        return StderrPipe(self)
+        """Allocate a fresh ``run_id`` and log file for one child spawn and open its pipe."""
+        log_dir = self._path.parent
+        log_dir.mkdir(parents=True, exist_ok=True)
+        run_id = _next_run_id()
+        run_path = log_dir / f"{self.safe_name}-{run_id}.log"
+        with contextlib.suppress(OSError):
+            with run_path.open("ab"):
+                pass
+        _prune_old_runs(log_dir, self.safe_name)
+        with self._lock:
+            self._run_id = run_id
+            self._path = run_path
+            self._run_start_total = self._total_bytes
+            self._launched = True
+        return StderrPipe(self, run_id=run_id, path=run_path)
 
     def current_offset(self) -> int:
-        """Return the current append-only byte offset in :attr:`path` for ``read_since``."""
+        """Return a monotonic byte offset across launches for :meth:`read_since`."""
         with self._lock:
             return self._total_bytes
 
-    def write_bytes(self, raw: bytes) -> None:
-        """Redact ``raw`` UTF-8 stderr bytes and append the full stream to :attr:`path`."""
+    def write_bytes(
+        self,
+        raw: bytes,
+        *,
+        target_path: Path | None = None,
+        target_run_id: str | None = None,
+    ) -> None:
+        """Redact ``raw`` UTF-8 stderr bytes and append the full stream to ``target_path``."""
         if not raw:
             return
         text = raw.decode("utf-8", errors="replace")
         with self._lock:
+            dest = target_path if target_path is not None else self._path
             redacted = redact_mcp_text(text, self._redaction_spec)
             encoded = redacted.encode("utf-8", errors="replace")
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            dest.parent.mkdir(parents=True, exist_ok=True)
             try:
-                with self.path.open("ab") as handle:
+                with dest.open("ab") as handle:
                     handle.write(encoded)
                     handle.flush()
-                self._total_bytes += len(encoded)
+                if target_run_id is None or target_run_id == self._run_id:
+                    self._total_bytes += len(encoded)
+                if target_path is None:
+                    self._launched = True
             except OSError as exc:
                 logger.debug("mcp_stderr_write_failed server=%s error=%r", self.namespace, exc)
 
@@ -356,8 +442,10 @@ class MCPLogSink:
         return excerpt, True
 
     def read_since(self, offset: int, *, max_chars: int = DEFAULT_ERROR_TAIL_CHARS) -> str:
-        """Return redacted stderr written since byte ``offset``, bounded to ``max_chars``."""
-        excerpt, _ = self._read_range_excerpt(offset, max_chars)
+        """Return redacted stderr written since monotonic ``offset``, bounded to ``max_chars``."""
+        with self._lock:
+            file_start = max(0, offset - self._run_start_total)
+        excerpt, _ = self._read_range_excerpt(file_start, max_chars)
         return excerpt
 
     def read_tail(self, *, max_chars: int = DEFAULT_API_TAIL_CHARS) -> str:
@@ -367,14 +455,17 @@ class MCPLogSink:
 
     def snapshot(self, *, tail_chars: int = DEFAULT_API_TAIL_CHARS) -> dict[str, Any]:
         """Return the API-ready stderr log metadata for server inventory rows."""
+        with self._lock:
+            path = self._path
+            run_id = self._run_id
         try:
-            size_bytes = self.path.stat().st_size if self.path.exists() else 0
+            size_bytes = path.stat().st_size if path.exists() else 0
         except OSError:
             size_bytes = 0
         excerpt, excerpted = self._read_range_excerpt(0, tail_chars)
         return {
-            "path": str(self.path),
-            "run_id": _RUN_ID,
+            "path": str(path),
+            "run_id": run_id,
             "tail": excerpt,
             "bytes": size_bytes,
             "truncated": excerpted,
@@ -395,23 +486,29 @@ def _bound_excerpt(text: str, max_chars: int, *, log_path: Path | None = None) -
     return f"{text[:head_len]}\n... [{omitted} chars omitted{where}] ...\n{text[-tail_len:]}"
 
 
-def _log_path_for(namespace: str) -> Path:
+def _log_path_for(namespace: str, *, run_id: str) -> Path:
     log_dir = paths.mcp_logs_dir()
     log_dir.mkdir(parents=True, exist_ok=True)
     safe = _safe_server_name(namespace)
     _prune_old_runs(log_dir, safe)
-    return log_dir / f"{safe}-{_RUN_ID}.log"
+    return log_dir / f"{safe}-{run_id}.log"
 
 
 def get_or_create_sink(namespace: str, *, spec: Any = None) -> MCPLogSink:
-    """Return the shared per-run :class:`MCPLogSink` for ``namespace``."""
+    """Return the shared :class:`MCPLogSink` for ``namespace`` (rotates file on each launch)."""
     log_dir = paths.mcp_logs_dir()
     key = (str(log_dir), _safe_server_name(namespace))
     registry_key = f"{key[0]}\0{key[1]}"
     with _REGISTRY_LOCK:
         sink = _SINKS.get(registry_key)
         if sink is None:
-            sink = MCPLogSink(namespace, _log_path_for(namespace), redaction_spec=spec)
+            initial_id = _next_run_id()
+            sink = MCPLogSink(
+                namespace,
+                _log_path_for(namespace, run_id=initial_id),
+                run_id=initial_id,
+                redaction_spec=spec,
+            )
             _SINKS[registry_key] = sink
             # Also index by bare safe name for callers that only know the server name.
             _SINKS[key[1]] = sink
@@ -465,7 +562,7 @@ def stderr_log_for_server(
 ) -> dict[str, Any] | None:
     """Return the API ``stderr_log`` dict for ``namespace`` when it has a current or kept log."""
     sink = find_sink(namespace)
-    if sink is not None:
+    if sink is not None and (sink.launched or sink.path.is_file()):
         return sink.snapshot(tail_chars=tail_chars)
     runs = list_stderr_runs(namespace)
     if not runs:
