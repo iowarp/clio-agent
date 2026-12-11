@@ -59,7 +59,7 @@ class RootedStdioTransport(StdioTransport):
             return await super().connect(**kwargs)
 
         pipe = sink.open_pipe()
-        previous_log_file = self.log_file
+        self._clio_stderr_pipe = pipe
         self.log_file = pipe.writer
         try:
             session = await super().connect(**kwargs)
@@ -67,9 +67,8 @@ class RootedStdioTransport(StdioTransport):
             pipe.drain(timeout=0.5)
             raise
         finally:
-            self.log_file = previous_log_file
+            self.log_file = pipe.path
 
-        self._clio_stderr_pipe = pipe
         task = self._connect_task
         if task is not None:
             task.add_done_callback(lambda _t, _pipe=pipe: _pipe.close_writer())
