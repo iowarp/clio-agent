@@ -29,28 +29,10 @@ from clio_agent.gact.message_submission_errors import session_not_found
 from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes._body import NonObjectBodyError, json_body
-from clio_agent.gact.routes.dashboard_reports import register_dashboard_report_routes
 from clio_agent.gact.routes.session_a2ui_preservation import preserve_a2ui, split_preserved_a2ui
-from clio_agent.gact.routes.session_cancellation import (
-    StopRequest,
-    cancel_session_state_async,
-    stop_scope,
-)
 from clio_agent.gact.routes.session_creation import register_session_creation_route
-from clio_agent.gact.routes.session_delete import (
-    REASON_FLEET_SESSION_DELETED,
-    active_work,
-    close_workspace_fleet,
-    session_has_active_work,
-    stop_for_delete,
-)
-from clio_agent.gact.routes.session_delete import delete_conversation as delete_session_record
-from clio_agent.gact.routes.session_export import register_session_export_routes
-from clio_agent.gact.routes.session_fork import register_session_fork_route
 from clio_agent.gact.routes.session_list import register_session_list_route
-from clio_agent.gact.routes.session_move import register_session_move_route
 from clio_agent.gact.routes.side_sessions import register_side_session_routes
-from clio_agent.gact.routes.turn_retry import register_turn_retry_routes
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -187,6 +169,17 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
             summary=f"delete session {sid}",
             reason="user_requested_session_delete",
         )
+        from clio_agent.gact.routes.session_delete import (  # noqa: PLC0415
+            REASON_FLEET_SESSION_DELETED,
+            active_work,
+            close_workspace_fleet,
+            session_has_active_work,
+            stop_for_delete,
+        )
+        from clio_agent.gact.routes.session_delete import (  # noqa: PLC0415
+            delete_conversation as delete_session_record,
+        )
+
         blocked, active = await active_work(app, sid)
         if blocked:
             blocked, active = await stop_for_delete(app, deps, sid)
@@ -221,8 +214,6 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
     register_side_session_routes(
         app, copy_context=copy_session_context, delete_session=delete_session
     )
-    register_session_fork_route(app)
-    register_session_move_route(app)
 
     # ---- Rollback (undo / rewind) -----------------------------------
 
@@ -504,8 +495,8 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     # ---- /v1/sessions/{sid}/export + /v1/sessions/import (#16) -------
 
-    register_session_export_routes(app)
-    register_dashboard_report_routes(app)
+    # Session export, dashboard reports, fork, move, and turn-retry routes are
+    # mounted lazily by ``lazy_routes.DeferredRoutes.mount_all()``.
 
     @app.post("/v1/sessions/import", response_model=Session)
     async def import_session(blob: dict[str, Any]) -> Session:
@@ -559,24 +550,32 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         refreshed = app.state.sessions.get(new_sess.id)
         return Session(**refreshed.to_wire())
 
-    register_turn_retry_routes(app, deps)
+    # Turn-retry routes are mounted lazily by ``lazy_routes.DeferredRoutes``.
 
     # ---- POST /v1/sessions/{sid}/cancel (BBB20) -----------------------
 
     @app.post("/v1/sessions/{sid}/cancel")
-    async def cancel_session(sid: str, body: StopRequest | None = None) -> Response:
+    async def cancel_session(sid: str, body: dict[str, Any] | None = None) -> Response:
         """Request Stop; keep the session reserved until its worker actually retires.
 
         ``children`` (default ``keep``) says what happens to the work the conversation
         started: ``keep`` leaves it running, ``stop`` cancels it too
         (``docs/design/stop-and-restart.md``). Return 204 even when already idle.
         """
-        await cancel_session_state_async(app, deps, sid, (body or StopRequest()).children)
+        from clio_agent.gact.routes.session_cancellation import (  # noqa: PLC0415
+            StopRequest,
+            cancel_session_state_async,
+        )
+
+        parsed = StopRequest.model_validate(body or {})
+        await cancel_session_state_async(app, deps, sid, parsed.children)
         return Response(status_code=204)
 
     @app.get("/v1/sessions/{sid}/stop-scope")
     async def session_stop_scope(sid: str) -> dict[str, Any]:
         """The open work a Stop with ``children: stop`` would reach."""
+        from clio_agent.gact.routes.session_cancellation import stop_scope  # noqa: PLC0415
+
         if app.state.sessions.get(sid) is None:
             raise HTTPException(status_code=404, detail="Session unavailable")
         rows = await app.state.task_history.io.run(stop_scope, app, sid)

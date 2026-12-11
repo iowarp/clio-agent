@@ -35,7 +35,6 @@ _EAGER_PREFIXES: tuple[str, ...] = (
     "/v1/lifecycle",
     "/v1/server/",
     "/v1/desktop/",
-    "/v1/system/sandbox",
     "/v1/workspaces",
     "/v1/session-defaults",
     "/v1/sessions",
@@ -50,8 +49,14 @@ _EAGER_PREFIXES: tuple[str, ...] = (
 # Sub-paths under /v1/sessions/{sid}/... or /v1/providers/... that belong to deferred routes.
 _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/artifacts",
+    "/attempts",
     "/context",
+    "/dashboards",
     "/diffs",
+    "/export",
+    "/fork",
+    "/move",
+    "/retry",
     "/schedules",
     "/trace",
     "/provenance",
@@ -264,6 +269,9 @@ class DeferredRoutes:
                 register_connected_storage_routes,
             )
             from clio_agent.gact.routes.context import register_context_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.dashboard_reports import (  # noqa: PLC0415
+                register_dashboard_report_routes,
+            )
             from clio_agent.gact.routes.diffs import register_diffs_routes  # noqa: PLC0415
             from clio_agent.gact.routes.infrastructure import (  # noqa: PLC0415
                 register_infrastructure_routes,
@@ -281,15 +289,36 @@ class DeferredRoutes:
             from clio_agent.gact.routes.provider_models_refresh import (  # noqa: PLC0415
                 register_provider_models_refresh_routes,
             )
+            from clio_agent.gact.routes.sandbox_setup import (  # noqa: PLC0415
+                register_sandbox_setup_routes,
+            )
             from clio_agent.gact.routes.schedules import register_schedules_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.session_export import (  # noqa: PLC0415
+                register_session_export_routes,
+            )
+            from clio_agent.gact.routes.session_fork import (  # noqa: PLC0415
+                register_session_fork_route,
+            )
+            from clio_agent.gact.routes.session_move import (  # noqa: PLC0415
+                register_session_move_route,
+            )
             from clio_agent.gact.routes.session_recall import (  # noqa: PLC0415
                 register_session_recall_routes,
             )
             from clio_agent.gact.routes.tasks import register_task_routes  # noqa: PLC0415
             from clio_agent.gact.routes.trace import register_trace_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.turn_retry import (  # noqa: PLC0415
+                register_turn_retry_routes,
+            )
 
             composer_runtime.initialize_composer_state(app, self._session_store_path)
             install_mcp_app_runtime(app)
+            register_sandbox_setup_routes(app)
+            register_session_export_routes(app)
+            register_dashboard_report_routes(app)
+            register_session_fork_route(app)
+            register_session_move_route(app)
+            register_turn_retry_routes(app, deps)
             register_task_routes(app)
             register_browser_routes(app)
             composer_runtime.register_composer_routes(app, deps)

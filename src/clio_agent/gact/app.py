@@ -56,7 +56,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from clio_agent import conf
-from clio_agent.arc import loop_guard
 from clio_agent.gact import boot_timing, host_semantics_boot, lazy_routes, server_boot
 from clio_agent.gact.auth import configure_bearer_auth
 from clio_agent.gact.cors import describe_cors_policy as _describe_cors_policy
@@ -194,7 +193,6 @@ from clio_agent.gact.routes.misc import (  # noqa: E402
     register_misc_routes,
 )
 from clio_agent.gact.routes.providers import register_providers_routes  # noqa: E402
-from clio_agent.gact.routes.sandbox_setup import register_sandbox_setup_routes  # noqa: E402
 from clio_agent.gact.routes.session_defaults import register_session_defaults_routes  # noqa: E402
 from clio_agent.gact.routes.sessions import register_sessions_routes  # noqa: E402
 from clio_agent.gact.routes.system import register_system_routes  # noqa: E402
@@ -457,6 +455,8 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # #1334: THIS is the loop an ARC store write must never block. A write on any
     # other running loop (a provider's private ``asyncio.run`` on a worker) is
     # audited and allowed rather than refused-and-dropped.
+    from clio_agent.arc import loop_guard  # noqa: PLC0415
+
     loop_guard.register_server_loop(app.state.mcp_app_loop)
     # #900: bind CLIO's child tree (MCP stdio + pooled SDK CLI) to this server so a HARD
     # kill reaps it (Windows Job Object / POSIX pdeathsig). Typed result → doctor probe.
@@ -1356,7 +1356,6 @@ def build_app(
     register_messages_routes(app, deps)
     register_workspaces_routes(app, deps)
     register_system_routes(app, deps)
-    register_sandbox_setup_routes(app)
     register_lifecycle_routes(app)
     register_misc_routes(app, deps)
     register_providers_routes(app, deps)

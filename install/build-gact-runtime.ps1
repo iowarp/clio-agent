@@ -442,6 +442,14 @@ foreach ($site in @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packag
 Write-Host "[build-gact-runtime] zipping the standard library"
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'zip_stdlib.py'))
 
+# Trim *.dist-info to what importlib.metadata reads (METADATA, entry_points.txt,
+# top_level.txt; keeping RECORD for clio_agent only) and prune non-runtime stubs/docs.
+foreach ($site in @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packages'))) {
+  if (-not (Test-Path -LiteralPath $site)) { continue }
+  Write-Host "[build-gact-runtime] trimming dist-info and non-runtime stubs in $site"
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'trim_runtime.py'), '--site-packages', $site)
+}
+
 # Keep the precompiled startup bytecode (.pyc) produced by precompile_runtime.py so
 # cold first-launch under `python -I -B` loads bytecode directly instead of re-parsing
 # every extracted .py module from source.

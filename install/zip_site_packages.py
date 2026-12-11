@@ -178,6 +178,10 @@ def _bytecode(source: Path, name: str) -> bytes:
     return bytes(_code_to_hash_pyc(code, importlib.util.source_hash(data), checked=False))
 
 
+_MIXED_INERT_SUFFIXES = {".pyi", ".pxd", ".pyx", ".c", ".h", ".hpp", ".md", ".rst"}
+_MIXED_INERT_NAMES = {"py.typed"}
+
+
 def _pack_mixed_packages(site: Path, *, dry_run: bool) -> int:
     """Pack pure ``.py``/``.pyc`` modules from mixed native packages into ``clio-mixed.zip``.
 
@@ -222,6 +226,8 @@ def _pack_mixed_packages(site: Path, *, dry_run: bool) -> int:
                         init_file = fp
                     else:
                         py_files.append(fp)
+                elif fp.name in _MIXED_INERT_NAMES or fp.suffix.lower() in _MIXED_INERT_SUFFIXES:
+                    continue
                 else:
                     has_non_py = True
             if current.name == "__pycache__":
