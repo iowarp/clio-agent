@@ -6,8 +6,9 @@ import asyncio
 import logging
 import threading
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AsyncExitStack, ExitStack
 from typing import Any
 
 from anyio.to_thread import run_sync
@@ -46,6 +47,7 @@ from clio_agent.runtime.runtime_packages.operations import (
     install_browser_chromium,
     install_npm_package,
     install_python_package,
+    npm_needs_python_repair,
     repair_browser_ecosystem,
     repair_npm_ecosystem,
     repair_python_ecosystem,
@@ -63,6 +65,8 @@ logger = logging.getLogger(__name__)
 
 SERVICE_ID = "runtime_packages"
 TARGET_ID = "local"
+_LOCK_ORDER: dict[EcosystemId, int] = {"python": 0, "npm": 1, "browser": 2}
+_REBUILD_ACTIONS: frozenset[HistoryAction] = frozenset({"repair", "restore"})
 
 
 class PackageNotFoundError(LookupError):
@@ -116,30 +120,48 @@ class RuntimePackagesService:
         events: OperationEventLog,
         *,
         ledger: RuntimePackagesLedger | None = None,
+        on_state_change: Callable[[], None] | None = None,
     ) -> None:
         self.store = store
         self.events = events
         self.ledger = ledger or RuntimePackagesLedger()
+        self._on_state_change = on_state_change
         self._locks: defaultdict[EcosystemId, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._active_lock = threading.Lock()
-        self._active_counts: dict[EcosystemId, int] = {}
+        self._active_ops: dict[str, tuple[tuple[EcosystemId, ...], HistoryAction]] = {}
 
-    def _mark_active(self, ecosystem: EcosystemId) -> None:
-        with self._active_lock:
-            self._active_counts[ecosystem] = self._active_counts.get(ecosystem, 0) + 1
+    def _notify_state_change(self) -> None:
+        if self._on_state_change is None:
+            return
+        try:
+            self._on_state_change()
+        except Exception as exc:  # noqa: BLE001 - never fail an operation on cache callback
+            logger.warning("Runtime packages state-change callback failed: %r", exc)
 
-    def _unmark_active(self, ecosystem: EcosystemId) -> None:
+    def _mark_active(
+        self,
+        op_id: str,
+        ecosystems: Iterable[EcosystemId],
+        action: HistoryAction,
+    ) -> None:
+        ordered = tuple(sorted(set(ecosystems), key=lambda eco: _LOCK_ORDER[eco]))
         with self._active_lock:
-            remaining = self._active_counts.get(ecosystem, 1) - 1
-            if remaining <= 0:
-                self._active_counts.pop(ecosystem, None)
-            else:
-                self._active_counts[ecosystem] = remaining
+            self._active_ops[op_id] = (ordered, action)
 
-    def _active_ecosystems(self) -> frozenset[EcosystemId]:
+    def _unmark_active(self, op_id: str) -> None:
         with self._active_lock:
-            return frozenset(eco for eco, count in self._active_counts.items() if count > 0)
+            self._active_ops.pop(op_id, None)
+
+    def _active_state(self) -> tuple[frozenset[EcosystemId], frozenset[EcosystemId]]:
+        with self._active_lock:
+            active: set[EcosystemId] = set()
+            rebuilding: set[EcosystemId] = set()
+            for ecosystems, action in self._active_ops.values():
+                active.update(ecosystems)
+                if action in _REBUILD_ACTIONS:
+                    rebuilding.update(ecosystems)
+            return frozenset(active), frozenset(rebuilding)
 
     def _running_operations(self) -> list[dict[str, Any]]:
         return [
@@ -168,11 +190,29 @@ class RuntimePackagesService:
         defaults = defaults_catalog()
         self._sync_defaults_from_disk(defaults)
         provenance = self.ledger.provenance_map(default_keys=set(defaults.keys()))
-        active = self._active_ecosystems()
+        active, rebuilding = self._active_state()
         with ThreadPoolExecutor(max_workers=3) as pool:
-            py_future = pool.submit(inspect_python, defaults, provenance, active_ecosystems=active)
-            npm_future = pool.submit(inspect_npm, defaults, provenance, active_ecosystems=active)
-            br_future = pool.submit(inspect_browser, defaults, provenance, active_ecosystems=active)
+            py_future = pool.submit(
+                inspect_python,
+                defaults,
+                provenance,
+                active_ecosystems=active,
+                rebuilding_ecosystems=rebuilding,
+            )
+            npm_future = pool.submit(
+                inspect_npm,
+                defaults,
+                provenance,
+                active_ecosystems=active,
+                rebuilding_ecosystems=rebuilding,
+            )
+            br_future = pool.submit(
+                inspect_browser,
+                defaults,
+                provenance,
+                active_ecosystems=active,
+                rebuilding_ecosystems=rebuilding,
+            )
             py_status, py_pkgs = py_future.result()
             npm_status, npm_pkgs = npm_future.result()
             br_status, br_pkgs = br_future.result()
@@ -238,14 +278,17 @@ class RuntimePackagesService:
         )
         return self.store.put_operation(row)
 
-    def _run_with_ecosystem_lock_sync(
+    def _run_with_ecosystem_locks_sync(
         self,
-        ecosystem: EcosystemId,
+        ecosystems: tuple[EcosystemId, ...],
         work: Callable[[], str | None],
     ) -> str | None:
-        lock_file = ecosystem_lock_path(ecosystem)
-        lock_file.parent.mkdir(parents=True, exist_ok=True)
-        with FileLock(str(lock_file), timeout=300):
+        ordered = tuple(sorted(set(ecosystems), key=lambda eco: _LOCK_ORDER[eco]))
+        with ExitStack() as stack:
+            for eco in ordered:
+                lock_file = ecosystem_lock_path(eco)
+                lock_file.parent.mkdir(parents=True, exist_ok=True)
+                stack.enter_context(FileLock(str(lock_file), timeout=300))
             return work()
 
     async def _execute_operation(
@@ -259,10 +302,16 @@ class RuntimePackagesService:
         previous_version: str | None,
         step_title: str,
         work: Callable[[Callable[[str, str], None]], str | None],
+        lock_ecosystems: tuple[EcosystemId, ...] = (),
+        repaired_dependencies: list[EcosystemId] | None = None,
     ) -> InfrastructureOperation:
         tracker = OperationTracker(self.store, self.events, op)
         loop = asyncio.get_running_loop()
         log_tail: list[str] = []
+        lock_set: set[EcosystemId] = {*lock_ecosystems, ecosystem}
+        ordered_locks: tuple[EcosystemId, ...] = tuple(
+            sorted(lock_set, key=lambda eco: _LOCK_ORDER[eco])
+        )
 
         def emit_threadsafe(line: str, stream: str) -> None:
             log_tail.append(line)
@@ -270,7 +319,9 @@ class RuntimePackagesService:
                 log_tail.pop(0)
             loop.call_soon_threadsafe(tracker.log_text, line, stream)
 
-        async with self._locks[ecosystem]:
+        async with AsyncExitStack() as stack:
+            for eco in ordered_locks:
+                await stack.enter_async_context(self._locks[eco])
             started_at = utc_now()
             running_key = _operation_progress_key(action, "running")
             base_params = dict(op.title_params or _operation_params(action, ecosystem, name))
@@ -295,13 +346,14 @@ class RuntimePackagesService:
                     )
                 ],
             )
+            self._notify_state_change()
             installed_version: str | None = None
             error_text: str | None = None
             canonical = canonical_name(ecosystem, name)
             try:
                 installed_version = await run_sync(
-                    self._run_with_ecosystem_lock_sync,
-                    ecosystem,
+                    self._run_with_ecosystem_locks_sync,
+                    ordered_locks,
                     lambda: work(emit_threadsafe),
                 )
             except Exception as exc:
@@ -312,14 +364,6 @@ class RuntimePackagesService:
                     ecosystem,
                     canonical,
                     error_text,
-                )
-                final_op = tracker.finish(
-                    "failed",
-                    f"{step_title} failed",
-                    progress_key=_operation_progress_key(action, "failed"),
-                    progress_params=dict(base_params),
-                    error=error_text,
-                    logs="\n".join(log_tail[-100:]),
                 )
                 self.ledger.append(
                     RuntimePackageHistoryEntry(
@@ -334,6 +378,16 @@ class RuntimePackagesService:
                         error=error_text,
                         operation_id=op.id,
                     )
+                )
+                self._unmark_active(op.id)
+                self._notify_state_change()
+                final_op = tracker.finish(
+                    "failed",
+                    f"{step_title} failed",
+                    progress_key=_operation_progress_key(action, "failed"),
+                    progress_params=dict(base_params),
+                    error=error_text,
+                    logs="\n".join(log_tail[-100:]),
                 )
                 return final_op
 
@@ -354,13 +408,6 @@ class RuntimePackagesService:
             done_params = dict(base_params)
             if installed_version and action not in {"uninstall", "repair"}:
                 done_params["version"] = installed_version
-            final_op = tracker.finish(
-                "succeeded",
-                done_text,
-                progress_key=_operation_progress_key(action, "succeeded"),
-                progress_params=done_params,
-                logs="\n".join(log_tail[-100:]),
-            )
             # If this operation bootstrapped a fresh runtime env (e.g. installing a Python
             # or npm package before first prep), record the newly-prepared defaults with
             # their real disk mtimes before appending this operation's own history entry.
@@ -370,6 +417,23 @@ class RuntimePackagesService:
                 else None
             )
             await run_sync(lambda: self._sync_defaults_from_disk(exclude=sync_exclude))
+            for dep_eco in repaired_dependencies or ():
+                if dep_eco == ecosystem:
+                    continue
+                self.ledger.append(
+                    RuntimePackageHistoryEntry(
+                        id=new_entry_id(),
+                        action="repair",
+                        ecosystem=dep_eco,
+                        name=dep_eco,
+                        version=None,
+                        previous_version=None,
+                        actor=actor,
+                        outcome="succeeded",
+                        error=None,
+                        operation_id=op.id,
+                    )
+                )
             self.ledger.append(
                 RuntimePackageHistoryEntry(
                     id=new_entry_id(),
@@ -384,21 +448,32 @@ class RuntimePackagesService:
                     operation_id=op.id,
                 )
             )
+            self._unmark_active(op.id)
+            self._notify_state_change()
+            final_op = tracker.finish(
+                "succeeded",
+                done_text,
+                progress_key=_operation_progress_key(action, "succeeded"),
+                progress_params=done_params,
+                logs="\n".join(log_tail[-100:]),
+            )
             return final_op
 
     def _spawn(
         self,
         op_id: str,
-        ecosystem: EcosystemId,
+        ecosystems: EcosystemId | tuple[EcosystemId, ...],
+        action: HistoryAction,
         coro: Any,
     ) -> asyncio.Task[InfrastructureOperation]:
-        self._mark_active(ecosystem)
+        eco_tuple = (ecosystems,) if isinstance(ecosystems, str) else ecosystems
+        self._mark_active(op_id, eco_tuple, action)
         task: asyncio.Task[InfrastructureOperation] = asyncio.create_task(coro)
         self._tasks[op_id] = task  # type: ignore[assignment]
 
         def _done(_t: asyncio.Task[InfrastructureOperation]) -> None:
             self._tasks.pop(op_id, None)
-            self._unmark_active(ecosystem)
+            self._unmark_active(op_id)
 
         task.add_done_callback(_done)
         return task
@@ -452,6 +527,7 @@ class RuntimePackagesService:
         task = self._spawn(
             op.id,
             ecosystem,
+            "install",
             self._execute_operation(
                 op,
                 ecosystem=ecosystem,
@@ -525,6 +601,7 @@ class RuntimePackagesService:
         task = self._spawn(
             op.id,
             ecosystem,
+            "uninstall",
             self._execute_operation(
                 op,
                 ecosystem=ecosystem,
@@ -586,6 +663,7 @@ class RuntimePackagesService:
         task = self._spawn(
             op.id,
             ecosystem,
+            "restore",
             self._execute_operation(
                 op,
                 ecosystem=ecosystem,
@@ -609,9 +687,16 @@ class RuntimePackagesService:
         """Rebuild an ecosystem's runtime with all defaults plus active additions."""
         resolved_actor = actor or Actor(kind="person")
         defaults = defaults_catalog()
-        active_additions = self.ledger.active_additions(
-            ecosystem, default_keys=set(defaults.keys())
+        default_keys = set(defaults.keys())
+        active_additions = self.ledger.active_additions(ecosystem, default_keys=default_keys)
+        python_additions = (
+            self.ledger.active_additions("python", default_keys=default_keys)
+            if ecosystem == "npm"
+            else []
         )
+        needs_python = ecosystem == "npm" and npm_needs_python_repair()
+        affected: tuple[EcosystemId, ...] = ("python", "npm") if needs_python else (ecosystem,)
+        repaired_dependencies: list[EcosystemId] = []
         eco_label = {
             "python": "Python runtime",
             "npm": "Node.js and npm runtime",
@@ -630,12 +715,20 @@ class RuntimePackagesService:
             if ecosystem == "python":
                 return repair_python_ecosystem(active_additions=active_additions, emit=emit)
             if ecosystem == "npm":
-                return repair_npm_ecosystem(active_additions=active_additions, emit=emit)
+                rebuilt_python = repair_npm_ecosystem(
+                    active_additions=active_additions,
+                    python_additions=python_additions,
+                    emit=emit,
+                )
+                if rebuilt_python:
+                    repaired_dependencies.append("python")
+                return None
             return repair_browser_ecosystem(emit=emit)
 
         task = self._spawn(
             op.id,
-            ecosystem,
+            affected,
+            "repair",
             self._execute_operation(
                 op,
                 ecosystem=ecosystem,
@@ -645,6 +738,8 @@ class RuntimePackagesService:
                 previous_version=None,
                 step_title=label,
                 work=run_repair,
+                lock_ecosystems=affected,
+                repaired_dependencies=repaired_dependencies,
             ),
         )
         return await task if wait else op
