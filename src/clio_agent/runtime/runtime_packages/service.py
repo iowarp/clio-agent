@@ -70,6 +70,14 @@ class PackageImpactConfirmationRequired(RuntimeError):
         self.detail = detail
 
 
+def _package_target_phrase(ecosystem: EcosystemId, name: str, version: str | None = None) -> str:
+    if ecosystem == "browser":
+        return "bundled Chromium"
+    eco_label = "Python" if ecosystem == "python" else "npm"
+    base = f"{eco_label} package {name}"
+    return f"{base} ({version})" if version else base
+
+
 class RuntimePackagesService:
     """Own live inspection, per-ecosystem locking, operations, and ledger updates."""
 
@@ -199,11 +207,13 @@ class RuntimePackagesService:
                         label=step_title,
                         state="running",
                         started_at=started_at,
+                        message=step_title,
                     )
                 ],
             )
             installed_version: str | None = None
             error_text: str | None = None
+            canonical = canonical_name(ecosystem, name)
             try:
                 installed_version = await run_sync(
                     self._run_with_ecosystem_lock_sync,
@@ -216,7 +226,7 @@ class RuntimePackagesService:
                     "Runtime package %s %s:%s failed: %s",
                     action,
                     ecosystem,
-                    name,
+                    canonical,
                     error_text,
                 )
                 final_op = tracker.finish(
@@ -230,7 +240,7 @@ class RuntimePackagesService:
                         id=new_entry_id(),
                         action=action,
                         ecosystem=ecosystem,
-                        name=name,
+                        name=canonical,
                         version=None,
                         previous_version=previous_version,
                         actor=actor,
@@ -241,17 +251,31 @@ class RuntimePackagesService:
                 )
                 return final_op
 
+            recorded_action: HistoryAction = action
+            if (
+                action == "install"
+                and previous_version is not None
+                and installed_version is not None
+                and installed_version != previous_version
+            ):
+                recorded_action = "update"
+
+            done_text = (
+                f"{step_title} completed ({installed_version})"
+                if installed_version and action != "uninstall"
+                else f"{step_title} completed"
+            )
             final_op = tracker.finish(
                 "succeeded",
-                f"{step_title} completed",
+                done_text,
                 logs="\n".join(log_tail[-100:]),
             )
             self.ledger.append(
                 RuntimePackageHistoryEntry(
                     id=new_entry_id(),
-                    action=action,
+                    action=recorded_action,
                     ecosystem=ecosystem,
-                    name=name,
+                    name=canonical,
                     version=installed_version if action != "uninstall" else None,
                     previous_version=previous_version,
                     actor=actor,
@@ -283,7 +307,6 @@ class RuntimePackagesService:
         resolved_actor = actor or Actor(kind="person")
         current, default_spec = await run_sync(self._find_package_sync, ecosystem, name)
         previous_version = current.version if current and current.state == "installed" else None
-        action: HistoryAction = "update" if previous_version else "install"
         restore_spec = (
             default_spec
             if (
@@ -293,16 +316,19 @@ class RuntimePackagesService:
             )
             else None
         )
-        label = f"Install {ecosystem} package {name}" + (f" ({version})" if version else "")
+        canonical = canonical_name(ecosystem, name)
+        label = f"Installing {_package_target_phrase(ecosystem, canonical, version)}"
         op = self._create_operation(action="install", actor=resolved_actor, label=label)
 
         def run_install(emit: Callable[[str, str], None]) -> str | None:
             if ecosystem == "python":
                 return install_python_package(
-                    name, version, restore_default=restore_spec, emit=emit
+                    canonical, version, restore_default=restore_spec, emit=emit
                 )
             if ecosystem == "npm":
-                return install_npm_package(name, version, restore_default=restore_spec, emit=emit)
+                return install_npm_package(
+                    canonical, version, restore_default=restore_spec, emit=emit
+                )
             return install_browser_chromium(emit=emit)
 
         task = self._spawn(
@@ -310,8 +336,8 @@ class RuntimePackagesService:
             self._execute_operation(
                 op,
                 ecosystem=ecosystem,
-                name=name,
-                action=action,
+                name=canonical,
+                action="install",
                 actor=resolved_actor,
                 previous_version=previous_version,
                 step_title=label,
@@ -331,17 +357,18 @@ class RuntimePackagesService:
     ) -> InfrastructureOperation:
         """Validate impact, check confirmation, and start an uninstall operation."""
         name = validate_package_name(ecosystem, raw_name)
+        canonical = canonical_name(ecosystem, name)
         resolved_actor = actor or Actor(kind="person")
-        current, default_spec = await run_sync(self._find_package_sync, ecosystem, name)
+        current, default_spec = await run_sync(self._find_package_sync, ecosystem, canonical)
         if current is None or current.state != "installed":
-            raise PackageNotFoundError(f"{ecosystem} package {name!r} is not installed")
+            raise PackageNotFoundError(f"{ecosystem} package {canonical!r} is not installed")
 
         needs_confirm = default_spec is not None or bool(current.required_by)
         if needs_confirm and not confirm:
             impact_text = (
                 current.impact
                 or (default_spec.impact if default_spec else None)
-                or f"Removing {name} may break tools that depend on it."
+                or f"Removing {canonical} may break tools that depend on it."
             )
             raise PackageImpactConfirmationRequired(
                 RuntimePackageImpactError(
@@ -351,14 +378,14 @@ class RuntimePackagesService:
             )
 
         previous_version = current.version
-        label = f"Uninstall {ecosystem} package {name}"
+        label = f"Uninstalling {_package_target_phrase(ecosystem, canonical)}"
         op = self._create_operation(action="uninstall", actor=resolved_actor, label=label)
 
         def run_uninstall(emit: Callable[[str, str], None]) -> str | None:
             if ecosystem == "python":
-                uninstall_python_package(name, emit=emit)
+                uninstall_python_package(canonical, emit=emit)
             elif ecosystem == "npm":
-                uninstall_npm_package(name, emit=emit)
+                uninstall_npm_package(canonical, emit=emit)
             else:
                 uninstall_browser_chromium(emit=emit)
             return None
@@ -368,7 +395,7 @@ class RuntimePackagesService:
             self._execute_operation(
                 op,
                 ecosystem=ecosystem,
-                name=name,
+                name=canonical,
                 action="uninstall",
                 actor=resolved_actor,
                 previous_version=previous_version,
@@ -388,27 +415,28 @@ class RuntimePackagesService:
     ) -> InfrastructureOperation:
         """Reinstall a pinned default package."""
         name = validate_package_name(ecosystem, raw_name)
+        canonical = canonical_name(ecosystem, name)
         resolved_actor = actor or Actor(kind="person")
-        current, default_spec = await run_sync(self._find_package_sync, ecosystem, name)
+        current, default_spec = await run_sync(self._find_package_sync, ecosystem, canonical)
         if default_spec is None:
             raise PackageNotFoundError(
-                f"{ecosystem} package {name!r} is not a default CLIO package and cannot be restored"
+                f"{ecosystem} package {canonical!r} is not a default CLIO package and cannot be restored"
             )
         previous_version = current.version if current and current.state == "installed" else None
-        label = f"Restore default {ecosystem} package {default_spec.name}"
+        label = f"Restoring default {_package_target_phrase(ecosystem, canonical)}"
         op = self._create_operation(action="restore", actor=resolved_actor, label=label)
 
         def run_restore(emit: Callable[[str, str], None]) -> str | None:
             if ecosystem == "python":
                 return install_python_package(
-                    default_spec.name,
+                    canonical,
                     None,
                     restore_default=default_spec,
                     emit=emit,
                 )
             if ecosystem == "npm":
                 return install_npm_package(
-                    default_spec.name,
+                    canonical,
                     None,
                     restore_default=default_spec,
                     emit=emit,
@@ -420,7 +448,7 @@ class RuntimePackagesService:
             self._execute_operation(
                 op,
                 ecosystem=ecosystem,
-                name=default_spec.name,
+                name=canonical,
                 action="restore",
                 actor=resolved_actor,
                 previous_version=previous_version,

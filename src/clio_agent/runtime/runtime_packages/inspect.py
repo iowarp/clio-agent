@@ -43,6 +43,7 @@ from clio_agent.runtime.runtime_packages.validation import canonical_name
 
 _REQ_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 _SUBPROCESS_TIMEOUT_S = 30.0
+ProvenanceEntry = tuple[PackageOrigin, str | None, Actor | None, list[Actor]]
 
 
 def _dir_size_bytes(root: Path) -> int:
@@ -189,7 +190,7 @@ def _scan_dist_infos(base_dir: Path | None) -> dict[str, dict[str, Any]]:
 
 def inspect_python(
     defaults: dict[tuple[EcosystemId, str], DefaultPackageSpec],
-    provenance: dict[tuple[EcosystemId, str], tuple[PackageOrigin, str | None, Actor | None]],
+    provenance: dict[tuple[EcosystemId, str], ProvenanceEntry],
 ) -> tuple[EcosystemStatus, list[RuntimePackage]]:
     """Inspect CLIO's managed Python venv and persistent additions overlay."""
     env_dir = document_python_env()
@@ -276,11 +277,16 @@ def inspect_python(
         default_spec = defaults.get(("python", key))
         prov = provenance.get(("python", key))
         if prov is not None:
-            origin, installed_at, installed_by = prov
+            origin, installed_at, installed_by, requested_by = prov
         elif default_spec is not None:
-            origin, installed_at, installed_by = "default", None, Actor(kind="default")
+            origin, installed_at, installed_by, requested_by = (
+                "default",
+                None,
+                Actor(kind="default"),
+                [],
+            )
         else:
-            origin, installed_at, installed_by = "unknown", None, None
+            origin, installed_at, installed_by, requested_by = "unknown", None, None, []
 
         req_by = reverse_deps.get(key, [])
         impact = format_required_by_impact(req_by, default_spec.impact if default_spec else None)
@@ -288,9 +294,10 @@ def inspect_python(
         total_size += size
         packages.append(
             RuntimePackage(
-                id=f"python:{info['name']}",
+                id=f"python:{key}",
                 ecosystem="python",
-                name=info["name"],
+                name=key,
+                display_name=info["name"],
                 version=info.get("version") or None,
                 state="installed",
                 size_bytes=size,
@@ -298,6 +305,7 @@ def inspect_python(
                 origin=origin,
                 installed_at=installed_at,
                 installed_by=installed_by,
+                requested_by=requested_by,
                 summary=info.get("summary"),
                 required_by=req_by,
                 impact=impact,
@@ -312,9 +320,10 @@ def inspect_python(
             continue
         packages.append(
             RuntimePackage(
-                id=f"python:{spec.name}",
+                id=f"python:{key}",
                 ecosystem="python",
-                name=spec.name,
+                name=key,
+                display_name=spec.name,
                 version=None,
                 state="missing",
                 size_bytes=0,
@@ -322,6 +331,7 @@ def inspect_python(
                 origin="default",
                 installed_at=None,
                 installed_by=None,
+                requested_by=[],
                 summary=f"Default package (pinned {spec.version})",
                 required_by=reverse_deps.get(key, []),
                 impact=spec.impact,
@@ -434,7 +444,7 @@ def _npm_ls_prefix(
 
 def inspect_npm(
     defaults: dict[tuple[EcosystemId, str], DefaultPackageSpec],
-    provenance: dict[tuple[EcosystemId, str], tuple[PackageOrigin, str | None, Actor | None]],
+    provenance: dict[tuple[EcosystemId, str], ProvenanceEntry],
 ) -> tuple[EcosystemStatus, list[RuntimePackage]]:
     """Inspect CLIO's default document JS packages and CLIO-wide npm additions prefix."""
     node, npm_cli, tool_version = _resolve_node_and_npm()
@@ -472,11 +482,16 @@ def inspect_npm(
         default_spec = defaults.get(("npm", key))
         prov = provenance.get(("npm", key))
         if prov is not None:
-            origin, installed_at, installed_by = prov
+            origin, installed_at, installed_by, requested_by = prov
         elif default_spec is not None:
-            origin, installed_at, installed_by = "default", None, Actor(kind="default")
+            origin, installed_at, installed_by, requested_by = (
+                "default",
+                None,
+                Actor(kind="default"),
+                [],
+            )
         else:
-            origin, installed_at, installed_by = "unknown", None, None
+            origin, installed_at, installed_by, requested_by = "unknown", None, None, []
 
         req_by = reverse_deps.get(key, [])
         impact = format_required_by_impact(req_by, default_spec.impact if default_spec else None)
@@ -484,9 +499,10 @@ def inspect_npm(
         total_size += size
         packages.append(
             RuntimePackage(
-                id=f"npm:{info['name']}",
+                id=f"npm:{key}",
                 ecosystem="npm",
-                name=info["name"],
+                name=key,
+                display_name=info["name"],
                 version=info.get("version"),
                 state="installed",
                 size_bytes=size,
@@ -494,6 +510,7 @@ def inspect_npm(
                 origin=origin,
                 installed_at=installed_at,
                 installed_by=installed_by,
+                requested_by=requested_by,
                 summary=info.get("summary"),
                 required_by=req_by,
                 impact=impact,
@@ -507,9 +524,10 @@ def inspect_npm(
             continue
         packages.append(
             RuntimePackage(
-                id=f"npm:{spec.name}",
+                id=f"npm:{key}",
                 ecosystem="npm",
-                name=spec.name,
+                name=key,
+                display_name=spec.name,
                 version=None,
                 state="missing",
                 size_bytes=0,
@@ -517,6 +535,7 @@ def inspect_npm(
                 origin="default",
                 installed_at=None,
                 installed_by=None,
+                requested_by=[],
                 summary=f"Default package (pinned {spec.version})",
                 required_by=reverse_deps.get(key, []),
                 impact=spec.impact,
@@ -548,7 +567,7 @@ def inspect_npm(
 
 def inspect_browser(
     defaults: dict[tuple[EcosystemId, str], DefaultPackageSpec],
-    provenance: dict[tuple[EcosystemId, str], tuple[PackageOrigin, str | None, Actor | None]],
+    provenance: dict[tuple[EcosystemId, str], ProvenanceEntry],
 ) -> tuple[EcosystemStatus, list[RuntimePackage]]:
     """Inspect CLIO's bundled Playwright Chromium installation."""
     from clio_agent.gact.browser import install as browser_install  # noqa: PLC0415
@@ -569,9 +588,14 @@ def inspect_browser(
 
     prov = provenance.get(("browser", "chromium"))
     if prov is not None:
-        origin, installed_at, installed_by = prov
+        origin, installed_at, installed_by, requested_by = prov
     else:
-        origin, installed_at, installed_by = "default", None, Actor(kind="default")
+        origin, installed_at, installed_by, requested_by = (
+            "default",
+            None,
+            Actor(kind="default"),
+            [],
+        )
 
     spec = defaults.get(("browser", "chromium"))
     impact = spec.impact if spec else BROWSER_CHROMIUM_IMPACT
@@ -580,6 +604,7 @@ def inspect_browser(
         id="browser:chromium",
         ecosystem="browser",
         name="chromium",
+        display_name="Chromium",
         version=revision if is_installed and revision else None,
         state="installed" if is_installed else "missing",
         size_bytes=size_bytes,
@@ -587,6 +612,7 @@ def inspect_browser(
         origin=origin if is_installed else "default",
         installed_at=installed_at if is_installed else None,
         installed_by=installed_by if is_installed else None,
+        requested_by=requested_by if is_installed else [],
         summary=f"Bundled Chromium browser (Playwright {pw_ver})"
         if pw_ver
         else "Bundled Chromium browser",

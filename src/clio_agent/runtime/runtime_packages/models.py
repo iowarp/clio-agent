@@ -53,6 +53,7 @@ class RuntimePackage(BaseModel):
     id: str
     ecosystem: EcosystemId
     name: str
+    display_name: str | None = None
     version: str | None = None
     state: PackageState
     size_bytes: int | None = None
@@ -60,6 +61,7 @@ class RuntimePackage(BaseModel):
     origin: PackageOrigin
     installed_at: str | None = None
     installed_by: Actor | None = None
+    requested_by: list[Actor] = Field(default_factory=list)
     summary: str | None = None
     required_by: list[str] = Field(default_factory=list)
     impact: str | None = None

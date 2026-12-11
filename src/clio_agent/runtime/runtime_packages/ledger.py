@@ -73,7 +73,7 @@ class RuntimePackagesLedger:
                     at=now,
                     action="install",
                     ecosystem=spec.ecosystem,
-                    name=spec.name,
+                    name=canonical_name(spec.ecosystem, spec.name),
                     version=spec.version or None,
                     previous_version=None,
                     actor=actor,
@@ -137,20 +137,42 @@ class RuntimePackagesLedger:
 
     def provenance_map(
         self,
-    ) -> dict[tuple[EcosystemId, str], tuple[PackageOrigin, str | None, Actor | None]]:
-        """Derive current ``(origin, installed_at, installed_by)`` per package from history."""
+        *,
+        default_keys: set[tuple[EcosystemId, str]] | None = None,
+    ) -> dict[tuple[EcosystemId, str], tuple[PackageOrigin, str | None, Actor | None, list[Actor]]]:
+        """Derive ``(origin, installed_at, installed_by, requested_by)`` per package.
+
+        A pinned default (including transitive dependencies of the default stack) keeps
+        ``origin="default"`` and ``installed_by=Actor(kind="default")`` even after a
+        person restores it or explicitly requests installing it; the person's or agent's
+        explicit request is preserved in ``requested_by`` and in the history ledger.
+        """
+        defaults_set = default_keys if default_keys is not None else set(defaults_catalog().keys())
         provenance: dict[
-            tuple[EcosystemId, str], tuple[PackageOrigin, str | None, Actor | None]
+            tuple[EcosystemId, str], tuple[PackageOrigin, str | None, Actor | None, list[Actor]]
         ] = {}
         for entry in self.read_all():
             if entry.outcome != "succeeded":
                 continue
             key = (entry.ecosystem, canonical_name(entry.ecosystem, entry.name))
+            is_default = key in defaults_set
+            prev = provenance.get(key)
+            prev_requesters = list(prev[3]) if prev is not None else []
             if entry.action in {"install", "update"}:
-                origin: PackageOrigin = entry.actor.kind
-                provenance[key] = (origin, entry.at, entry.actor)
+                if is_default:
+                    requesters = prev_requesters
+                    if entry.actor.kind != "default" and not any(
+                        r.kind == entry.actor.kind and r.session_id == entry.actor.session_id
+                        for r in requesters
+                    ):
+                        requesters = [*requesters, entry.actor]
+                    installed_at = prev[1] if prev is not None and prev[1] else entry.at
+                    provenance[key] = ("default", installed_at, Actor(kind="default"), requesters)
+                else:
+                    origin: PackageOrigin = entry.actor.kind
+                    provenance[key] = (origin, entry.at, entry.actor, [])
             elif entry.action == "restore":
-                provenance[key] = ("default", entry.at, entry.actor)
+                provenance[key] = ("default", entry.at, Actor(kind="default"), prev_requesters)
             elif entry.action == "uninstall":
                 provenance.pop(key, None)
         return provenance

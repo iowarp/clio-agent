@@ -35,6 +35,20 @@ class PackageOperationError(RuntimeError):
     """A package tool returned a non-zero exit status or could not run."""
 
 
+def _remove_path(path: Path) -> None:
+    """Remove a file, directory, symlink, or Windows NTFS junction without following links."""
+    if not os.path.lexists(path):
+        return
+    if path.is_symlink():
+        path.unlink()
+    elif hasattr(path, "is_junction") and path.is_junction():
+        path.rmdir()
+    elif path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
 def _stream_command(
     command: list[str],
     *,
@@ -141,17 +155,25 @@ def _remove_dist_from_dir(base_dir: Path, target_key: str) -> bool:
                                 continue
                         except ValueError:
                             continue
-                        if candidate.is_file() or candidate.is_symlink():
-                            candidate.unlink(missing_ok=True)
+                        if os.path.lexists(candidate):
+                            try:
+                                _remove_path(candidate)
+                            except OSError:
+                                pass
             except OSError:
                 pass
-        shutil.rmtree(entry, ignore_errors=True)
+        try:
+            _remove_path(entry)
+        except OSError:
+            pass
         # Clean up empty parent directories left behind in the overlay.
         for child in list(base_dir.iterdir()):
-            if child.is_dir():
+            if child.is_dir() and not child.is_symlink():
+                if hasattr(child, "is_junction") and child.is_junction():
+                    continue
                 try:
                     if not any(child.rglob("*")):
-                        shutil.rmtree(child, ignore_errors=True)
+                        _remove_path(child)
                 except OSError:
                     pass
         removed = True
@@ -344,40 +366,43 @@ def uninstall_npm_package(name: str, *, emit: LogSink) -> None:
     js_work = document_js_workspace()
     removed_any = False
 
-    if (prefix / "node_modules" / Path(*name.split("/"))).exists():
-        cache = npm_cache_dir()
-        cache.mkdir(parents=True, exist_ok=True)
-        env = {
-            **os.environ,
-            "PATH": str(node.parent) + os.pathsep + os.environ.get("PATH", ""),
-            "npm_config_cache": str(cache),
-        }
-        _stream_command(
-            [
-                str(node),
-                str(npm_cli),
-                "uninstall",
-                "--prefix",
-                str(prefix),
-                "--no-audit",
-                "--no-fund",
-                name,
-            ],
-            cwd=prefix,
-            env=env,
-            emit=emit,
-        )
+    prefix_pkg = prefix / "node_modules" / Path(*name.split("/"))
+    if os.path.lexists(prefix_pkg):
+        if prefix_pkg.is_symlink() or (
+            hasattr(prefix_pkg, "is_junction") and prefix_pkg.is_junction()
+        ):
+            _remove_path(prefix_pkg)
+        else:
+            cache = npm_cache_dir()
+            cache.mkdir(parents=True, exist_ok=True)
+            env = {
+                **os.environ,
+                "PATH": str(node.parent) + os.pathsep + os.environ.get("PATH", ""),
+                "npm_config_cache": str(cache),
+            }
+            _stream_command(
+                [
+                    str(node),
+                    str(npm_cli),
+                    "uninstall",
+                    "--prefix",
+                    str(prefix),
+                    "--no-audit",
+                    "--no-fund",
+                    name,
+                ],
+                cwd=prefix,
+                env=env,
+                emit=emit,
+            )
+            if os.path.lexists(prefix_pkg):
+                _remove_path(prefix_pkg)
         removed_any = True
 
     default_dir = js_work / "node_modules" / Path(*name.split("/"))
     if os.path.lexists(default_dir):
         # Remove the package folder or symlink/junction without mutating package.json.
-        if default_dir.is_symlink():
-            default_dir.unlink()
-        elif hasattr(default_dir, "is_junction") and default_dir.is_junction():
-            default_dir.rmdir()
-        else:
-            shutil.rmtree(default_dir)
+        _remove_path(default_dir)
         emit(f"Removed {name} from CLIO's Node.js document stack.", "stdout")
         removed_any = True
 
@@ -404,8 +429,8 @@ def uninstall_browser_chromium(*, emit: LogSink) -> None:
 
     revision = browser_install.chromium_revision()
     folder = browser_install.browsers_root() / f"chromium-{revision}"
-    if not folder.exists():
+    if not os.path.lexists(folder):
         raise PackageOperationError("Bundled Chromium is not installed")
     emit(f"Removing bundled Chromium at {folder}...", "stdout")
-    shutil.rmtree(folder)
+    _remove_path(folder)
     emit("Bundled Chromium removed.", "stdout")
