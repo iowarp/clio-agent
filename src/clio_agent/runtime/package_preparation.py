@@ -39,6 +39,27 @@ REASON_NPM_MISSING = "managed_packages_npm_missing"
 _DONE_STATES = frozenset({"ready", "skipped"})
 _ACTIVE_PREPARATIONS_LOCK = threading.Lock()
 _ACTIVE_PREPARATIONS: dict[Path, int] = {}
+_ACTIVE_RUNTIME_OPS_LOCK = threading.Lock()
+_ACTIVE_RUNTIME_OPS: int = 0
+
+
+def begin_runtime_operation() -> None:
+    """Record an active in-process runtime-packages operation rebuilding the document runtime."""
+    global _ACTIVE_RUNTIME_OPS
+    with _ACTIVE_RUNTIME_OPS_LOCK:
+        _ACTIVE_RUNTIME_OPS += 1
+
+
+def end_runtime_operation() -> None:
+    """Release an in-process runtime-packages operation marker."""
+    global _ACTIVE_RUNTIME_OPS
+    with _ACTIVE_RUNTIME_OPS_LOCK:
+        _ACTIVE_RUNTIME_OPS = max(0, _ACTIVE_RUNTIME_OPS - 1)
+
+
+def _is_runtime_operation_active() -> bool:
+    with _ACTIVE_RUNTIME_OPS_LOCK:
+        return _ACTIVE_RUNTIME_OPS > 0
 
 
 def _is_actively_preparing_in_process(path: Path) -> bool:
@@ -430,7 +451,9 @@ def document_runtime_state(cache_root: Path | None = None) -> DocumentRuntimeSta
     record = current(cache_root)
     python_present = document_python_executable(document_python_env()).is_file()
 
-    if record is not None and record.get("state") == "preparing":
+    if (record is not None and record.get("state") == "preparing") or (
+        cache_root is None and _is_runtime_operation_active()
+    ):
         return DocumentRuntimeState(
             state="preparing",
             reason=REASON_PREPARING,

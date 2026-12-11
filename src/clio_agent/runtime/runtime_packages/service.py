@@ -19,6 +19,7 @@ from clio_agent.gact.infrastructure.operation_events import OperationEventLog
 from clio_agent.gact.infrastructure.operation_models import OperationStep
 from clio_agent.gact.infrastructure.operation_progress import OperationTracker
 from clio_agent.gact.infrastructure.store import InfrastructureStore
+from clio_agent.runtime import package_preparation
 from clio_agent.runtime.runtime_packages.inspect import (
     inspect_browser,
     inspect_npm,
@@ -29,6 +30,8 @@ from clio_agent.runtime.runtime_packages.layout import (
     REQUIRED_BY_IMPACT_KEY,
     DefaultPackageSpec,
     defaults_catalog,
+    document_python_env,
+    document_python_executable,
     ecosystem_lock_path,
 )
 from clio_agent.runtime.runtime_packages.ledger import RuntimePackagesLedger, new_entry_id
@@ -111,6 +114,47 @@ def _operation_progress_key(action: HistoryAction, phase: str) -> str:
     return f"runtime_packages.progress.{action}.{phase}"
 
 
+def _running_step(label: str, key: str, params: dict[str, str], started_at: str) -> OperationStep:
+    return OperationStep(
+        id="step-1",
+        label=label,
+        label_key=key,
+        label_params=dict(params),
+        state="running",
+        started_at=started_at,
+        message=label,
+        message_key=key,
+        message_params=dict(params),
+    )
+
+
+def _affected_ecosystems(ecosystem: EcosystemId, action: HistoryAction) -> tuple[EcosystemId, ...]:
+    if action == "repair":
+        # Python repair rebuilds the managed venv hosting nodejs_wheel (what npm runs on).
+        if ecosystem == "python" or (ecosystem == "npm" and npm_needs_python_repair()):
+            return ("python", "npm")
+        return (ecosystem,)
+    if action in {"install", "restore"} and ecosystem == "npm" and npm_needs_python_repair():
+        return ("python", "npm")
+    return (ecosystem,)
+
+
+def _run_package_install(
+    ecosystem: EcosystemId,
+    canonical: str,
+    version: str | None,
+    restore_default: DefaultPackageSpec | None,
+    emit: Callable[[str, str], None],
+) -> str | None:
+    if ecosystem == "python":
+        return install_python_package(
+            canonical, version, restore_default=restore_default, emit=emit
+        )
+    if ecosystem == "npm":
+        return install_npm_package(canonical, version, restore_default=restore_default, emit=emit)
+    return install_browser_chromium(emit=emit)
+
+
 class RuntimePackagesService:
     """Own live inspection, per-ecosystem locking, operations, and ledger updates."""
 
@@ -129,7 +173,7 @@ class RuntimePackagesService:
         self._locks: defaultdict[EcosystemId, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._tasks: dict[str, asyncio.Task[None]] = {}
         self._active_lock = threading.Lock()
-        self._active_ops: dict[str, tuple[tuple[EcosystemId, ...], HistoryAction]] = {}
+        self._active_ops: dict[str, tuple[tuple[EcosystemId, ...], HistoryAction, bool]] = {}
 
     def _notify_state_change(self) -> None:
         if self._on_state_change is None:
@@ -146,18 +190,25 @@ class RuntimePackagesService:
         action: HistoryAction,
     ) -> None:
         ordered = tuple(sorted(set(ecosystems), key=lambda eco: _LOCK_ORDER[eco]))
+        tracks_doc_runtime = "python" in ordered and (
+            action == "repair" or not document_python_executable(document_python_env()).is_file()
+        )
         with self._active_lock:
-            self._active_ops[op_id] = (ordered, action)
+            self._active_ops[op_id] = (ordered, action, tracks_doc_runtime)
+        if tracks_doc_runtime:
+            package_preparation.begin_runtime_operation()
 
     def _unmark_active(self, op_id: str) -> None:
         with self._active_lock:
-            self._active_ops.pop(op_id, None)
+            entry = self._active_ops.pop(op_id, None)
+        if entry is not None and entry[2]:
+            package_preparation.end_runtime_operation()
 
     def _active_state(self) -> tuple[frozenset[EcosystemId], frozenset[EcosystemId]]:
         with self._active_lock:
             active: set[EcosystemId] = set()
             rebuilding: set[EcosystemId] = set()
-            for ecosystems, action in self._active_ops.values():
+            for ecosystems, action, _ in self._active_ops.values():
                 active.update(ecosystems)
                 if action in _REBUILD_ACTIONS:
                     rebuilding.update(ecosystems)
@@ -259,8 +310,28 @@ class RuntimePackagesService:
         title: str,
         label: str,
         params: dict[str, str],
+        ecosystems: tuple[EcosystemId, ...],
     ) -> InfrastructureOperation:
         initiator = "agent" if actor.kind == "agent" else "person"
+        running_now = not any(self._locks[eco].locked() for eco in ecosystems)
+        extra: dict[str, Any]
+        if running_now:
+            started_at = utc_now()
+            running_key = _operation_progress_key(action, "running")
+            extra = {
+                "state": "running",
+                "progress": label,
+                "progress_key": running_key,
+                "started_at": started_at,
+                "current_step": 0,
+                "steps": [_running_step(label, running_key, params, started_at)],
+            }
+        else:
+            extra = {
+                "state": "queued",
+                "progress": f"Queued: {label}",
+                "progress_key": _operation_progress_key(action, "queued"),
+            }
         row = InfrastructureOperation(
             service_id=SERVICE_ID,
             target_id=TARGET_ID,
@@ -268,13 +339,11 @@ class RuntimePackagesService:
             initiator=initiator,
             session_id=actor.session_id,
             turn_id=actor.turn_id,
-            state="queued",
             title=title,
             title_key=_operation_title_key(action),
             title_params=dict(params),
-            progress=f"Queued: {label}",
-            progress_key=_operation_progress_key(action, "queued"),
             progress_params=dict(params),
+            **extra,
         )
         return self.store.put_operation(row)
 
@@ -322,31 +391,20 @@ class RuntimePackagesService:
         async with AsyncExitStack() as stack:
             for eco in ordered_locks:
                 await stack.enter_async_context(self._locks[eco])
-            started_at = utc_now()
-            running_key = _operation_progress_key(action, "running")
             base_params = dict(op.title_params or _operation_params(action, ecosystem, name))
-            tracker.put(
-                state="running",
-                progress=step_title,
-                progress_key=running_key,
-                progress_params=dict(base_params),
-                started_at=started_at,
-                current_step=0,
-                steps=[
-                    OperationStep(
-                        id="step-1",
-                        label=step_title,
-                        label_key=running_key,
-                        label_params=dict(base_params),
-                        state="running",
-                        started_at=started_at,
-                        message=step_title,
-                        message_key=running_key,
-                        message_params=dict(base_params),
-                    )
-                ],
-            )
-            self._notify_state_change()
+            if tracker.row.state != "running":
+                started_at = utc_now()
+                running_key = _operation_progress_key(action, "running")
+                tracker.put(
+                    state="running",
+                    progress=step_title,
+                    progress_key=running_key,
+                    progress_params=dict(base_params),
+                    started_at=started_at,
+                    current_step=0,
+                    steps=[_running_step(step_title, running_key, base_params, started_at)],
+                )
+                self._notify_state_change()
             installed_version: str | None = None
             error_text: str | None = None
             canonical = canonical_name(ecosystem, name)
@@ -468,6 +526,7 @@ class RuntimePackagesService:
     ) -> asyncio.Task[InfrastructureOperation]:
         eco_tuple = (ecosystems,) if isinstance(ecosystems, str) else ecosystems
         self._mark_active(op_id, eco_tuple, action)
+        self._notify_state_change()
         task: asyncio.Task[InfrastructureOperation] = asyncio.create_task(coro)
         self._tasks[op_id] = task  # type: ignore[assignment]
 
@@ -503,6 +562,7 @@ class RuntimePackagesService:
             else None
         )
         canonical = canonical_name(ecosystem, name)
+        affected = _affected_ecosystems(ecosystem, "install")
         phrase = _package_target_phrase(ecosystem, canonical, version)
         label = f"Installing {phrase}"
         op = self._create_operation(
@@ -511,22 +571,11 @@ class RuntimePackagesService:
             title=f"Install {phrase}",
             label=label,
             params=_operation_params("install", ecosystem, canonical, version),
+            ecosystems=affected,
         )
-
-        def run_install(emit: Callable[[str, str], None]) -> str | None:
-            if ecosystem == "python":
-                return install_python_package(
-                    canonical, version, restore_default=restore_spec, emit=emit
-                )
-            if ecosystem == "npm":
-                return install_npm_package(
-                    canonical, version, restore_default=restore_spec, emit=emit
-                )
-            return install_browser_chromium(emit=emit)
-
         task = self._spawn(
             op.id,
-            ecosystem,
+            affected,
             "install",
             self._execute_operation(
                 op,
@@ -536,7 +585,10 @@ class RuntimePackagesService:
                 actor=resolved_actor,
                 previous_version=previous_version,
                 step_title=label,
-                work=run_install,
+                work=lambda emit: _run_package_install(
+                    ecosystem, canonical, version, restore_spec, emit
+                ),
+                lock_ecosystems=affected,
             ),
         )
         return await task if wait else op
@@ -579,6 +631,7 @@ class RuntimePackagesService:
             )
 
         previous_version = current.version
+        affected: tuple[EcosystemId, ...] = (ecosystem,)
         phrase = _package_target_phrase(ecosystem, canonical)
         label = f"Uninstalling {phrase}"
         op = self._create_operation(
@@ -587,6 +640,7 @@ class RuntimePackagesService:
             title=f"Uninstall {phrase}",
             label=label,
             params=_operation_params("uninstall", ecosystem, canonical),
+            ecosystems=affected,
         )
 
         def run_uninstall(emit: Callable[[str, str], None]) -> str | None:
@@ -633,6 +687,7 @@ class RuntimePackagesService:
                 f"{ecosystem} package {canonical!r} is not a default CLIO package and cannot be restored"
             )
         previous_version = current.version if current and current.state == "installed" else None
+        affected = _affected_ecosystems(ecosystem, "restore")
         phrase = _package_target_phrase(ecosystem, canonical)
         label = f"Restoring default {phrase}"
         op = self._create_operation(
@@ -641,28 +696,11 @@ class RuntimePackagesService:
             title=f"Restore default {phrase}",
             label=label,
             params=_operation_params("restore", ecosystem, canonical),
+            ecosystems=affected,
         )
-
-        def run_restore(emit: Callable[[str, str], None]) -> str | None:
-            if ecosystem == "python":
-                return install_python_package(
-                    canonical,
-                    None,
-                    restore_default=default_spec,
-                    emit=emit,
-                )
-            if ecosystem == "npm":
-                return install_npm_package(
-                    canonical,
-                    None,
-                    restore_default=default_spec,
-                    emit=emit,
-                )
-            return install_browser_chromium(emit=emit)
-
         task = self._spawn(
             op.id,
-            ecosystem,
+            affected,
             "restore",
             self._execute_operation(
                 op,
@@ -672,7 +710,10 @@ class RuntimePackagesService:
                 actor=resolved_actor,
                 previous_version=previous_version,
                 step_title=label,
-                work=run_restore,
+                work=lambda emit: _run_package_install(
+                    ecosystem, canonical, None, default_spec, emit
+                ),
+                lock_ecosystems=affected,
             ),
         )
         return await task if wait else op
@@ -694,8 +735,7 @@ class RuntimePackagesService:
             if ecosystem == "npm"
             else []
         )
-        needs_python = ecosystem == "npm" and npm_needs_python_repair()
-        affected: tuple[EcosystemId, ...] = ("python", "npm") if needs_python else (ecosystem,)
+        affected = _affected_ecosystems(ecosystem, "repair")
         repaired_dependencies: list[EcosystemId] = []
         eco_label = {
             "python": "Python runtime",
@@ -709,6 +749,7 @@ class RuntimePackagesService:
             title=f"Repair {eco_label}",
             label=label,
             params=_operation_params("repair", ecosystem, ecosystem),
+            ecosystems=affected,
         )
 
         def run_repair(emit: Callable[[str, str], None]) -> str | None:
