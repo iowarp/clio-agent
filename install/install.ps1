@@ -1565,18 +1565,27 @@ $ClioFeederScript = {
     }
     $read
 }
-function Start-ClioUnpackers([string]$Dir, $Item, [string[]]$Parts = $null) {
+function Start-ClioUnpackers([string]$Dir, $Item, [string[]]$Parts = $null, [bool]$IncludeDocuments = $true) {
     $parts = $Parts
     if (-not $parts) {
         $site = 'gact-runtime/python/Lib/site-packages'
-        $documents = @('gact-runtime/documents/office', 'gact-runtime/documents/node_modules', 'gact-runtime/documents/office-profile.zip')
-        $parts = @(
-            (@($documents | ForEach-Object { "--include `"$_`"" }) -join ' '),
-            "--include `"$site/[_a-b]*`"",
-            "--include `"$site/[c-k]*`"",
-            "--include `"$site/[l-z]*`"",
-            ((@($documents | ForEach-Object { "--exclude `"$_`"" }) + "--exclude `"$site/[_a-z]*`"") -join ' ')
-        )
+        if ($IncludeDocuments) {
+            $documents = 'gact-runtime/documents/*'
+            $parts = @(
+                "--include `"$documents`"",
+                "--include `"$site/[_a-b]*`"",
+                "--include `"$site/[c-k]*`"",
+                "--include `"$site/[l-z]*`"",
+                "--exclude `"$documents`" --exclude `"$site/[_a-z]*`""
+            )
+        } else {
+            $parts = @(
+                "--include `"$site/[_a-b]*`"",
+                "--include `"$site/[c-k]*`"",
+                "--include `"$site/[l-z]*`"",
+                "--exclude `"$site/[_a-z]*`""
+            )
+        }
     }
     $script:ClioUnpackers = @(foreach ($part in $parts) {
         $info = New-Object Diagnostics.ProcessStartInfo (Join-Path $env:SystemRoot 'System32\tar.exe')
@@ -1804,7 +1813,7 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     $marker = Join-Path (Split-Path -Parent $Venv) 'runtime-access.json'
     Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
     $granted = Grant-ClioRuntimeAccessEarly $Venv $Previous
-    Start-ClioUnpackers $Venv $archive
+    Start-ClioUnpackers $Venv $archive $null (-not $planDefers)
     Start-ClioProviderIndex $Scratch
     $failed = ''
     try {
