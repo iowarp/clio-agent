@@ -216,45 +216,62 @@ def should_defer_optional(args: argparse.Namespace) -> bool:
     )
 
 
+def retry_background_preparation(
+    workspace: Path | None = None,
+    *,
+    cache_root: Path | None = None,
+    python_executable: str | None = None,
+) -> dict[str, Any]:
+    """Retry a failed or interrupted background managed-package preparation."""
+    active = package_preparation.current(cache_root)
+    if active is not None and active.get("state") == "preparing":
+        return {
+            "status": "preparing",
+            "reason": package_preparation.REASON_PREPARING,
+            "pid": active.get("pid"),
+            "already_running": True,
+        }
+    return spawn_background_preparation(
+        workspace,
+        cache_root=cache_root,
+        python_executable=python_executable,
+    )
+
+
 def run_deferred_essentials(
     args: argparse.Namespace,
     emit: Callable[[str], None],
 ) -> None:
-    """Run startup essentials synchronously (including parallel runtime prewarm).
+    """Run only setup work required before first launch; defer everything else to the app.
 
-    Heavy optional packages (Office, document stack, Chromium, deferred provider SDKs)
-    are NOT spawned during install so they never compete with first-launch boot; the
-    server starts them right after ``task_runtime_ready`` via ``server_boot.start_after_ready``.
+    Under ``--defer-optional``, setup only records any requested ``--provider-support``
+    kinds (so the server claims them as ``support_restoring`` from its first catalog read
+    and installs them after ``task_runtime_ready``) and runs store migrations (which
+    fast-skip on a fresh home). Protected execution, default marketplace sync, Office,
+    document tools, Chromium, and runtime prewarm run inside the installed app without
+    blocking setup or first chat.
     """
+    from clio_agent.providers import support_record  # noqa: PLC0415
     from clio_agent.runtime import document_install as di  # noqa: PLC0415
 
-    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-essentials") as essentials:
-        protection_job = essentials.submit(
-            di.prepare_protected_execution,
-            progress=emit,
-            setup_protected_execution=args.setup_protected_execution,
-        )
-        marketplace = essentials.submit(di._prepare_default_marketplace, args, emit)
-        prewarm = essentials.submit(di._prewarm_runtime_files, args)
-        migrations = di._run_store_migrations(args, emit)
-        protection_result = protection_job.result()
-        marketplace_result = marketplace.result()
-        prewarm_result = prewarm.result()
-    maintenance: dict[str, Any] = {
-        "mcp_cache": {"status": "deferred"},
-        "marketplace_snapshots": {"status": "deferred"},
-    }
+    migrations = di._run_store_migrations(args, emit)
     provider_support_arg = (getattr(args, "provider_support", "") or "").strip()
+    recorded_providers: list[str] = []
     if provider_support_arg:
-        pending_file = paths.user_cache_dir() / "pending_provider_support.txt"
-        try:
-            pending_file.parent.mkdir(parents=True, exist_ok=True)
-            pending_file.write_text(provider_support_arg, encoding="utf-8")
-        except OSError:
-            pass
+        for raw_kind in provider_support_arg.split(","):
+            kind = raw_kind.strip()
+            if not kind:
+                continue
+            try:
+                support_record.record_support(kind)
+                recorded_providers.append(kind)
+            except (OSError, ValueError) as exc:
+                trace.event(
+                    "PACKAGES", "record_provider_support failed kind=%s error=%s", kind, exc
+                )
     emit(
-        "CLIO is ready to start; optional document tools, Office and browser support "
-        "will finish in the background once CLIO is open."
+        "CLIO is ready to start; optional document tools, Office, browser and provider "
+        "support will finish in the background once CLIO is open."
     )
     summary = {
         "status": "ready",
@@ -263,53 +280,81 @@ def run_deferred_essentials(
         "optional_packages": {"status": "deferred", "reason": "starts_after_first_launch_ready"},
         "store_migrations": migrations,
         "browser": {"status": "deferred"},
-        "marketplace": marketplace_result,
+        "marketplace": {"status": "deferred", "reason": "starts_at_server_boot"},
         "tool_servers": {"status": "skipped", "reason": "not_requested"},
         "server_python": {"status": "skipped", "reason": "not_requested"},
         "provider_support": (
-            {"status": "deferred", "requested": provider_support_arg}
+            {
+                "status": "deferred",
+                "requested": provider_support_arg,
+                "recorded": recorded_providers,
+            }
             if provider_support_arg
             else {"status": "skipped", "reason": "none_requested"}
         ),
-        "prewarm": prewarm_result,
-        **protection_result,
-        **maintenance,
+        "prewarm": {"status": "deferred", "reason": "skipped_for_fast_launch"},
+        "protected_execution": {"status": "deferred", "reason": "starts_at_server_boot"},
+        "mcp_cache": {"status": "deferred"},
+        "marketplace_snapshots": {"status": "deferred"},
     }
     print(json.dumps(summary), flush=True)
+
+
+_BACKGROUND_RETRY_DELAYS_S = (5.0, 15.0)
 
 
 def run_background_worker(
     args: argparse.Namespace,
     emit: Callable[[str], None],
 ) -> None:
-    """Run only the deferred optional packages (Office, document stack, CLI tools, Chromium, providers)."""
-    from clio_agent.runtime import document_install as di  # noqa: PLC0415
+    """Run deferred optional packages (Office, document stack, CLI tools, Chromium).
 
-    if not (getattr(args, "provider_support", "") or "").strip():
-        pending_file = paths.user_cache_dir() / "pending_provider_support.txt"
-        try:
-            if pending_file.is_file():
-                args.provider_support = pending_file.read_text(encoding="utf-8").strip()
-                pending_file.unlink(missing_ok=True)
-        except OSError:
-            pass
+    Retries transient download/install failures with bounded backoff before settling to
+    ``failed``, so brief network blips recover automatically without blocking first use.
+    """
+    from clio_agent.runtime import document_install as di  # noqa: PLC0415
+    from clio_agent.runtime.document_runtime import DocumentRuntimeError  # noqa: PLC0415
 
     installation_timings: dict[str, float] = {}
+    max_attempts = 1 + len(_BACKGROUND_RETRY_DELAYS_S)
+
+    def _install_with_retry() -> dict[str, Any]:
+        last_exc: Exception | None = None
+        for attempt in range(1, max_attempts + 1):
+            try:
+                return di.install_document_runtime(
+                    args.workspace,
+                    progress=emit,
+                    setup_protected_execution=False,
+                    reuse_installed=True,
+                    reuse_prepared=args.reuse_prepared,
+                    timings=installation_timings,
+                )
+            except (DocumentRuntimeError, OSError) as exc:
+                last_exc = exc
+                if attempt >= max_attempts:
+                    raise
+                delay = _BACKGROUND_RETRY_DELAYS_S[attempt - 1]
+                msg = (
+                    f"Retrying Office and document tools setup "
+                    f"(attempt {attempt + 1} of {max_attempts})..."
+                )
+                emit(msg)
+                trace.event(
+                    "PACKAGES",
+                    "background managed-package attempt=%d failed error=%s; retrying in %.0fs",
+                    attempt,
+                    exc,
+                    delay,
+                )
+                time.sleep(delay)
+        assert last_exc is not None  # pragma: no cover
+        raise last_exc
+
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-bg-packages") as bg:
         browser = bg.submit(prepare_browser, args.reuse_installed, emit)
         providers = bg.submit(di._prepare_provider_support, args, emit)
-        result = di._timed(
-            installation_timings,
-            "seconds",
-            lambda: di.install_document_runtime(
-                args.workspace,
-                progress=emit,
-                setup_protected_execution=False,
-                reuse_installed=True,
-                reuse_prepared=args.reuse_prepared,
-                timings=installation_timings,
-            ),
-        )
+        result = di._timed(installation_timings, "seconds", _install_with_retry)
         browser_result = browser.result()
         providers_result = providers.result()
     maintenance: dict[str, Any] = {

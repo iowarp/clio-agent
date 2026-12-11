@@ -1921,11 +1921,11 @@ function Install-ClioRuntime($Plan, [string]$Scratch, [string]$Previous = '') {
     }
     Initialize-ClioUv (Join-Path $Venv 'bin')
     $runtimePython = Join-Path $Venv 'python\python.exe'
-    # clio-kit installs (for the runtime's Python version, as below) while the
-    # environment is finished: with -PrepareToolServers the managed-package step waits
-    # for it to build the agents' tool servers, so it no longer starts after these steps.
+    # clio-kit is already bundled inside the prebuilt runtime (desktop_mcp_runtime.py runs it
+    # through the runtime interpreter). Only run a separate foreground uv tool install when
+    # -PrepareToolServers was requested or deferred optional packages are disabled.
     $kitUv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($kitUv -and -not $script:KitJob -and -not $script:KitKept) {
+    if ($kitUv -and -not $script:KitJob -and -not $script:KitKept -and (-not $planDefers -or $OptPrepareToolServers)) {
         $script:py = (& $runtimePython -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
         if ($LASTEXITCODE -eq 0 -and $script:py) { $script:KitJob = Start-ClioKitInstall $kitUv.Source $runtimePython }
     }

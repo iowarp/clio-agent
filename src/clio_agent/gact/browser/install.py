@@ -36,6 +36,7 @@ import shutil
 import stat
 import subprocess
 import threading
+import time
 import urllib.request
 import zipfile
 from importlib import metadata
@@ -441,14 +442,38 @@ _DOWNLOAD_LOCK = threading.Lock()
 _download: concurrent.futures.Future[Path] | None = None
 
 
+_BACKGROUND_RETRY_DELAYS_S = (5.0, 15.0)
+
+
 def _download_in_background(task: concurrent.futures.Future[Path]) -> None:
     global _download
     found: Path | None = None
     error: BaseException | None = None
     try:
-        found = ensure_chromium()
-    except (BrowserError, ImportError, OSError, ValueError, subprocess.SubprocessError) as exc:
-        error = exc
+        for attempt in range(len(_BACKGROUND_RETRY_DELAYS_S) + 1):
+            try:
+                found = ensure_chromium()
+                error = None
+                break
+            except (
+                BrowserError,
+                ImportError,
+                OSError,
+                ValueError,
+                subprocess.SubprocessError,
+            ) as exc:
+                error = exc
+                if attempt >= len(_BACKGROUND_RETRY_DELAYS_S):
+                    break
+                delay = _BACKGROUND_RETRY_DELAYS_S[attempt]
+                trace.event(
+                    "BROWSER",
+                    "chromium background download attempt %d failed (%s); retrying in %.0fs",
+                    attempt + 1,
+                    exc,
+                    delay,
+                )
+                time.sleep(delay)
     finally:
         # Forget the task before completing it, so an action that sees it fail starts afresh.
         with _DOWNLOAD_LOCK:

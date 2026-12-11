@@ -89,24 +89,65 @@ def plan_and_start(app: "FastAPI") -> list[RestoreJob]:
     return start_restore(app, plan_boot_restore())
 
 
+def claim_at_boot(app: "FastAPI") -> list[RestoreJob]:
+    """Claim missing recorded provider support synchronously at boot without starting work.
+
+    Runs in-memory so the very first provider catalog read already reports
+    ``support_restoring`` (never ``Needs install``) while the actual ``uv`` install
+    waits until ``task_runtime_ready`` via :func:`run_claimed`.
+    """
+    try:
+        steps = plan_boot_restore()
+    except Exception as exc:  # noqa: BLE001 - startup must continue; the reason is logged typed
+        logger.error(
+            "⚑ PROVIDER-SUPPORT reason=%s detail=%r", PROVIDER_SUPPORT_RESTORE_NOT_PLANNED, exc
+        )
+        return []
+    jobs = RESTORER.claim(steps)
+    app.state.pending_provider_restore_jobs = jobs
+    return jobs
+
+
+def run_claimed(app: "FastAPI") -> None:
+    """Start the background thread for jobs claimed by :func:`claim_at_boot`."""
+    jobs: list[RestoreJob] = list(getattr(app.state, "pending_provider_restore_jobs", ()) or ())
+    app.state.pending_provider_restore_jobs = []
+    if not jobs:
+        return
+    thread = threading.Thread(
+        target=RESTORER.execute,
+        args=(jobs,),
+        kwargs={
+            "install": _install,
+            "update": _update,
+            "on_settled": lambda job: _retire_catalog_evidence(app, job),
+        },
+        name="provider-support-restore",
+        daemon=True,
+    )
+    thread.start()
+    app.state.provider_support_restore_thread = thread
+    logger.info(
+        "provider support restore started for %s",
+        ", ".join(f"{job.provider_kind}:{job.action}" for job in jobs),
+    )
+
+
 def start(app: "FastAPI") -> None:
     """Startup entry: restore recorded provider support this environment lacks.
 
     A planning failure is logged with a typed reason and never blocks startup;
     the providers then report plain ``install_required`` and Install still works.
     """
-    try:
-        jobs = plan_and_start(app)
-    except Exception as exc:  # noqa: BLE001 - startup must continue; the reason is logged typed
-        logger.error(
-            "⚑ PROVIDER-SUPPORT reason=%s detail=%r", PROVIDER_SUPPORT_RESTORE_NOT_PLANNED, exc
-        )
-        return
-    if jobs:
-        logger.info(
-            "provider support restore started for %s",
-            ", ".join(f"{job.provider_kind}:{job.action}" for job in jobs),
-        )
+    claim_at_boot(app)
+    run_claimed(app)
 
 
-__all__ = ["PROVIDER_SUPPORT_RESTORE_NOT_PLANNED", "plan_and_start", "start", "start_restore"]
+__all__ = [
+    "PROVIDER_SUPPORT_RESTORE_NOT_PLANNED",
+    "claim_at_boot",
+    "plan_and_start",
+    "run_claimed",
+    "start",
+    "start_restore",
+]

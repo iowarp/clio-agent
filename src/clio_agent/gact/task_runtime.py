@@ -10,7 +10,6 @@ from typing import Any
 
 from clio_agent.arc.task_types import AssignmentDetails, SubmissionContext, TaskSnapshot
 from clio_agent.gact import boot_timing
-from clio_agent.gact.builtin_boundary import BuiltinBoundary
 from clio_agent.gact.conversations import ConversationOutcome, Conversations, ConversationSegment
 from clio_agent.gact.core_recovery import CoreRecovery
 from clio_agent.gact.external_tasks import ExternalTasks
@@ -446,6 +445,8 @@ async def start(app: Any) -> None:
     native = NativeTools(history, authorize, recovery, admission=conversations.require_admission)
     register_native_storage(native.roots["storage"], native.work["storage"], app, native=native)
     app.state.native_tools = await stack.enter_async_context(native)
+    from clio_agent.gact.builtin_boundary import BuiltinBoundary  # noqa: PLC0415
+
     app.state.builtin_boundary = await stack.enter_async_context(BuiltinBoundary(app, authorize))
     # Native and external work left open is reattached per conversation by the
     # obligations lane (conversation_recovery.restore_session), not at startup.
