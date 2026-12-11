@@ -2045,6 +2045,53 @@ function Find-ClioUserManagedPython([string]$Uv) {
     } catch { } finally { $ErrorActionPreference = $SavedPreference }
     return $null
 }
+function Copy-ClioKitBasePython([string]$RuntimePython) {
+    # Copy the unpacked runtime's standalone CPython (without clio-agent's site-packages)
+    # into $KitPythonDir so clio-kit avoids a network Python download while staying
+    # independent of $Venv across runtime updates, KitKept, and uninstall.ps1.
+    $srcDir = Split-Path -Parent $RuntimePython
+    $ver = (& $RuntimePython -c "import sys; print('%d.%d.%d' % sys.version_info[:3])" 2>$null)
+    if ($LASTEXITCODE -ne 0 -or -not "$ver".Trim()) { return $null }
+    $destDir = Join-Path $KitPythonDir ("cpython-$("$ver".Trim())-windows-x86_64")
+    $destPy = Join-Path $destDir 'python.exe'
+    if (Test-Path -LiteralPath $destPy) { return $destPy }
+    $stage = "$destDir.staging-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    try {
+        New-Item -ItemType Directory -Force -Path $KitPythonDir, $stage | Out-Null
+        $sitePkgs = Join-Path $srcDir 'Lib\site-packages'
+        & robocopy.exe $srcDir $stage /E /NFL /NDL /NJH /NJS /NP /R:1 /W:1 /XD $sitePkgs *> $null
+        if ($LASTEXITCODE -ge 8) { throw "robocopy exited $LASTEXITCODE" }
+        New-Item -ItemType Directory -Force -Path (Join-Path $stage 'Lib\site-packages') | Out-Null
+        if (Test-Path -LiteralPath $destDir) {
+            Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+        } else {
+            [IO.Directory]::Move($stage, $destDir)
+        }
+        if (Test-Path -LiteralPath $destPy) { return $destPy }
+    } catch {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    return $null
+}
+function Test-ClioKitNeedsReinstall($Dirs, [string]$TargetMajorMinor) {
+    if (-not $Dirs -or -not $Dirs.Tool) { return $false }
+    $cfg = Join-Path $Dirs.Tool 'clio-kit\pyvenv.cfg'
+    if (-not (Test-Path -LiteralPath $cfg)) { return $false }
+    $lines = @(Get-Content -LiteralPath $cfg -ErrorAction SilentlyContinue)
+    $verLine = ($lines | Where-Object { $_ -match '^\s*version(?:_info)?\s*=' } | Select-Object -First 1)
+    if ($verLine -and $TargetMajorMinor -and ($verLine -match '=\s*(\d+\.\d+)')) {
+        if ($Matches[1] -ne $TargetMajorMinor) { return $true }
+    }
+    $homeLine = ($lines | Where-Object { $_ -match '^\s*home\s*=' } | Select-Object -First 1)
+    if ($homeLine) {
+        $kitHome = ($homeLine -replace '^\s*home\s*=\s*', '').Trim()
+        $venvKey = [IO.Path]::GetFullPath($Venv).TrimEnd('\') + '\'
+        if ($kitHome -and ([IO.Path]::GetFullPath($kitHome).TrimEnd('\') + '\').StartsWith($venvKey, [StringComparison]::OrdinalIgnoreCase)) {
+            return $true
+        }
+    }
+    return $false
+}
 function Start-ClioKitInstall([string]$Uv, [string]$RuntimePython = $null) {
     $dirs = Get-ClioKitDirs $Uv
     $busy = Get-ClioKitBusy $dirs
@@ -2057,20 +2104,23 @@ function Start-ClioKitInstall([string]$Uv, [string]$RuntimePython = $null) {
         $owned = $true
         $script:KitNewlyOwned = $dirs
     }
-    $useRuntimePython = $RuntimePython -and (Test-Path -LiteralPath $RuntimePython)
     $savedPython = $env:UV_PYTHON_INSTALL_DIR
-    if ($useRuntimePython) {
-        # Reuse the unpacked runtime's own CPython so uv doesn't download a second copy.
-        $script:KitUserPython = $RuntimePython
-    } elseif ($owned -and -not $savedPython) {
-        $script:KitUserPython = Find-ClioUserManagedPython $Uv
-        if (-not $script:KitUserPython) { $env:UV_PYTHON_INSTALL_DIR = $KitPythonDir }
+    $kitPython = $null
+    $script:KitUserPython = Find-ClioUserManagedPython $Uv
+    if ($script:KitUserPython) {
+        $kitPython = $script:KitUserPython
+    } elseif ($RuntimePython -and (Test-Path -LiteralPath $RuntimePython)) {
+        $kitPython = Copy-ClioKitBasePython $RuntimePython
     }
+    if (-not $kitPython -and $owned -and -not $savedPython) {
+        $env:UV_PYTHON_INSTALL_DIR = $KitPythonDir
+    }
+    $forceFlag = if (Test-ClioKitNeedsReinstall $dirs $py) { ' --force' } else { '' }
     Use-ClioKitToolDirs
-    $kitArgs = if ($useRuntimePython) {
-        "tool install --no-python-downloads --python `"$RuntimePython`" `"$ClioKitSpec`""
+    $kitArgs = if ($kitPython) {
+        "tool install$forceFlag --no-python-downloads --python `"$kitPython`" `"$ClioKitSpec`""
     } else {
-        "tool install --python $py `"$ClioKitSpec`""
+        "tool install$forceFlag --python $py `"$ClioKitSpec`""
     }
     try { return Start-ClioBackground $Uv $kitArgs 'kit' }
     finally {
