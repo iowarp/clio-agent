@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request
@@ -48,26 +49,22 @@ from clio_agent.runtime.document_stack.process import watched
 if TYPE_CHECKING:
     from clio_agent.gact.routes.deps import GactDeps
 
+_T = TypeVar("_T")
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-async def _render_while_connected(
-    http: Request,
-    app: FastAPI,
-    session_id: str,
-    record: ArtifactRecord,
-    version: ArtifactVersion,
-) -> RenditionResult:
-    """Render with no time limit; the renderer is stopped if the person goes away."""
+async def run_while_connected(http: Request, work: Callable[[], _T]) -> _T:
+    """Run ``work`` with no time limit; its converter is stopped if the person goes away."""
     stop = threading.Event()
 
-    def render() -> RenditionResult:
+    def run() -> _T:
         with watched(stop.is_set):
-            return render_pdf(app, session_id, record, version)
+            return work()
 
-    task = asyncio.ensure_future(asyncio.to_thread(render))
+    task = asyncio.ensure_future(asyncio.to_thread(run))
     try:
         while not task.done():
             await asyncio.wait({task}, timeout=1.0)
@@ -77,6 +74,34 @@ async def _render_while_connected(
         stop.set()
         raise
     return task.result()
+
+
+async def _render_while_connected(
+    http: Request,
+    app: FastAPI,
+    session_id: str,
+    record: ArtifactRecord,
+    version: ArtifactVersion,
+) -> RenditionResult:
+    return await run_while_connected(http, lambda: render_pdf(app, session_id, record, version))
+
+
+def preparing_error(exc: RenditionPreparingError) -> HTTPException:
+    """The 503 while background Office / document-tool preparation is running."""
+    err = _error(
+        503,
+        "managed_packages_preparing",
+        str(exc),
+        recoverable=True,
+        details=dict(exc.progress),
+    )
+    err.headers = {"Retry-After": "5"}
+    return err
+
+
+def unavailable_error(exc: RenditionUnavailableError) -> HTTPException:
+    """The 501 for a converter that cannot run now, with its typed reason."""
+    return _error(501, "rendition_unavailable", str(exc), reason=exc.reason)
 
 
 def _error(
@@ -241,17 +266,9 @@ def register_document_routes(app: FastAPI, deps: "GactDeps") -> None:
         try:
             result = await _render_while_connected(http, app, session_id, record, version)
         except RenditionPreparingError as exc:
-            err = _error(
-                503,
-                "managed_packages_preparing",
-                str(exc),
-                recoverable=True,
-                details=dict(exc.progress),
-            )
-            err.headers = {"Retry-After": "5"}
-            raise err from exc
+            raise preparing_error(exc) from exc
         except RenditionUnavailableError as exc:
-            raise _error(501, "rendition_unavailable", str(exc)) from exc
+            raise unavailable_error(exc) from exc
         except RenditionError as exc:
             raise _error(422, "rendition_failed", str(exc)) from exc
         return {
