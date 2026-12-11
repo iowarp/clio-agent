@@ -215,17 +215,50 @@ def user_state_dir() -> Path:
     return _root("state")
 
 
+def _dir_writable(path: Path) -> bool:
+    """Return True if ``path`` exists or can be created and written to."""
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / f".write-probe-{os.getpid()}"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
 def host_state_dir(env: Mapping[str, str] | None = None) -> Path:
     """Return host-wide Agent coordination state, shared by managed installs.
 
     CLIO_AGENT_HOME/CLIO_USER_DIR isolate an instance's content, not the one
     Core daemon's fixed RPC endpoint. CLIO_RUNTIME_STATE_DIR remains the explicit
-    complete isolation override at the runtime owner.
+    complete isolation override at the runtime owner, and CLIO_HOST_STATE_DIR
+    overrides this shared root directly.
+
+    On Windows, when CLIO_AGENT_HOME/CLIO_USER_DIR lives on a different drive
+    than the default profile state dir (e.g. an install on ``D:`` while
+    ``LOCALAPPDATA`` is on ``C:``), keep the shared coordination state on that
+    drive (``<drive>\\.clio-agent\\state``) so every CLIO on that drive shares
+    one registry without writing to ``C:``.
     """
-    source = dict(os.environ if env is None else env)
-    source.pop("CLIO_AGENT_HOME", None)
-    source.pop("CLIO_USER_DIR", None)
-    return _root("state", env=source, legacy=False)
+    raw = os.environ if env is None else env
+    explicit = raw.get("CLIO_HOST_STATE_DIR", "").strip()
+    if explicit:
+        return Path(explicit).expanduser()
+    source = dict(raw)
+    home_override = (
+        source.pop("CLIO_AGENT_HOME", "").strip() or source.pop("CLIO_USER_DIR", "").strip()
+    )
+    default = _root("state", env=source, legacy=False)
+    if _platform() == "windows" and home_override:
+        home_path = Path(home_override).expanduser()
+        home_drive = home_path.drive
+        if home_drive and home_drive.lower() != default.drive.lower():
+            shared = Path(f"{home_drive}\\") / ".clio-agent" / "state"
+            if _dir_writable(shared):
+                return shared
+            return home_path / "state"
+    return default
 
 
 def user_cache_dir() -> Path:
@@ -249,10 +282,12 @@ WINDOWS_SHORT_ROOT_TAGS = ("clio-m", "clio-p", "clio-s", "clio-u")
 
 
 def _windows_short_path(long_root: Path, tag: str, env: Mapping[str, str] | None) -> Path:
-    """``%LOCALAPPDATA%\\<tag>\\<hash of long_root>``: one short folder per long root."""
+    """Short folder per long root, staying on ``long_root``'s drive when it differs from LOCALAPPDATA."""
     source = os.environ if env is None else env
     local = source.get("LOCALAPPDATA", "").strip()
     base = Path(local) if local else Path.home() / "AppData" / "Local"
+    if long_root.drive and long_root.drive.lower() != base.drive.lower():
+        base = Path(f"{long_root.drive}\\") / ".clio-s"
     digest = hashlib.sha256(os.path.normcase(str(long_root)).encode("utf-8")).hexdigest()[:10]
     return base / tag / digest
 

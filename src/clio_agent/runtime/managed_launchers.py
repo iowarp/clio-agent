@@ -100,11 +100,93 @@ def ships_launcher(command: str) -> bool:
     return bool(command) and not os.path.dirname(command) and command in _declared_scripts()
 
 
+def _bundled_bin_dirs() -> list[Path]:
+    """The ``bin`` folders of CLIO's bundled runtime (where ``uv`` / ``uvx`` live)."""
+
+    from clio_agent.tools.desktop_mcp_runtime import (  # noqa: PLC0415
+        resolve_bundled_runtime_root,
+    )
+
+    folders: list[Path] = []
+    env_root = os.environ.get("GACT_BUNDLED_RUNTIME_DIR", "").strip()
+    if env_root:
+        candidate = Path(env_root) / "bin"
+        if candidate.is_dir():
+            folders.append(candidate)
+    detected = resolve_bundled_runtime_root()
+    if detected is not None:
+        candidate = detected / "bin"
+        if candidate.is_dir() and candidate not in folders:
+            folders.append(candidate)
+    return folders
+
+
+def _console_script_entry(command: str) -> tuple[str, str] | None:
+    """Return ``(module, attr)`` for a shipped ``console_scripts`` entry point."""
+
+    from importlib.metadata import entry_points  # noqa: PLC0415
+
+    try:
+        eps = entry_points(group="console_scripts")
+    except Exception:  # noqa: BLE001
+        return None
+    for ep in eps:
+        if ep.name == command and ":" in ep.value:
+            module, attr = ep.value.split(":", 1)
+            return module.strip(), attr.strip()
+    return None
+
+
+def _materialize_bundled_shim(command: str) -> str | None:
+    """Write a relocatable launcher shim in CLIO's cache for bundled runtimes.
+
+    ``install/build-gact-runtime.ps1`` deletes ``python/Scripts/*.exe`` because
+    pip-generated launchers embed the CI build path. Materializing a tiny shim
+    under CLIO's own cache directory gives every ``resolve_launcher`` caller a
+    real executable without modifying the sealed runtime or falling back to PATH.
+    """
+
+    from clio_agent import paths  # noqa: PLC0415
+    from clio_agent.tools.desktop_mcp_runtime import (  # noqa: PLC0415
+        resolve_bundled_runtime_root,
+    )
+
+    if resolve_bundled_runtime_root() is None:
+        return None
+    entry = _console_script_entry(command)
+    if entry is None:
+        return None
+    module, attr = entry
+    python_exe = str(Path(sys.executable).resolve())
+    code = f"from {module} import {attr}; raise SystemExit({attr}())"
+    folder = paths.user_cache_dir() / "launchers"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        if os.name == "nt":
+            shim = folder / f"{command}.cmd"
+            content = f'@echo off\r\n"{python_exe}" -c "{code}" %*\r\n'
+        else:
+            shim = folder / command
+            content = f'#!/bin/sh\nexec "{python_exe}" -c "{code}" "$@"\n'
+        if not shim.is_file() or shim.read_text(encoding="utf-8", errors="ignore") != content:
+            tmp = folder / f".{shim.name}.{os.getpid()}.tmp"
+            tmp.write_text(content, encoding="utf-8")
+            if os.name != "nt":
+                tmp.chmod(0o755)
+            os.replace(tmp, shim)
+        return str(shim)
+    except OSError as exc:
+        trace.event("TOOLS", "managed_launcher_shim_failed command=%s error=%s", command, exc)
+        return None
+
+
 def managed_launcher(command: str) -> str | None:
     """The copy of ``command`` CLIO ships, else ``None``.
 
     A scoped installation's ``uv-tools/bin`` comes first (its CLI launchers run that
-    copy), then the scripts folder of CLIO's own environment.
+    copy), then the bundled runtime's ``bin`` folder (``uv``, ``uvx``), then the
+    scripts folder of CLIO's own environment, and finally a relocatable shim when
+    the bundled runtime stripped ``python/Scripts/*.exe``.
     """
 
     if not command or os.path.dirname(command):
@@ -116,13 +198,17 @@ def managed_launcher(command: str) -> str | None:
         found = _first_script(prefix / "uv-tools" / "bin", command)
         if found is not None:
             return found
+    for folder in _bundled_bin_dirs():
+        found = _first_script(folder, command)
+        if found is not None:
+            return found
     if not ships_launcher(command):
         return None
     for folder in _environment_script_dirs():
         found = _first_script(folder, command)
         if found is not None:
             return found
-    return None
+    return _materialize_bundled_shim(command)
 
 
 def resolve_launcher(command: str, path: str | None = None) -> str | None:

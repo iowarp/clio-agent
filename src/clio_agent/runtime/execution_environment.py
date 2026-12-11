@@ -196,9 +196,10 @@ def _clio_tools(
     ``PATH`` or registry: the shell's fence does not grant either.
     """
     from clio_agent.gact.infrastructure.native_service_platform import clio_tool  # noqa: PLC0415
+    from clio_agent.runtime.tool_isolation import apply_tool_isolation  # noqa: PLC0415
 
     python = environment.get("CLIO_EXECUTION_PYTHON") or sys.executable
-    tools = {"CLIO_PYTHON": python}
+    tools: dict[str, str] = {"CLIO_PYTHON": python}
     uv = clio_tool("uv", python)
     if uv:
         tools["CLIO_UV"] = uv
@@ -207,18 +208,28 @@ def _clio_tools(
 
         read_only = active_tool_read_only()
     scratch = Path(environment["TMPDIR"]) if environment.get("TMPDIR") else None
+    uv_cache: Path | None = None
+    uv_python: Path | None = None
     if "UV_CACHE_DIR" not in environment:
         if workspace is not None and not read_only:
-            tools["UV_CACHE_DIR"] = str(shared_uv_cache(workspace))
+            uv_cache = shared_uv_cache(workspace)
         elif scratch is not None:
-            tools["UV_CACHE_DIR"] = str(scratch / "uv-cache")
+            uv_cache = scratch / "uv-cache"
     if "UV_PYTHON_INSTALL_DIR" not in environment:
         if workspace is not None and not read_only:
-            tools["UV_PYTHON_INSTALL_DIR"] = str(shared_uv_python(workspace))
+            uv_python = shared_uv_python(workspace)
         elif scratch is not None:
-            tools["UV_PYTHON_INSTALL_DIR"] = str(scratch / "uv-python")
-    tools["UV_PYTHON_INSTALL_BIN"] = "0"
-    tools["UV_PYTHON_INSTALL_REGISTRY"] = "0"
+            uv_python = scratch / "uv-python"
+    isolated: dict[str, str] = {"PATH": environment.get("PATH") or os.environ.get("PATH", "")}
+    preserve = [k for k in ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR") if k in environment]
+    apply_tool_isolation(
+        isolated,
+        uv_cache=uv_cache,
+        uv_python=uv_python,
+        preserve_keys=preserve,
+        interpreter=python,
+    )
+    tools.update(isolated)
     return tools
 
 

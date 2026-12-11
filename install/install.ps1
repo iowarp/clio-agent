@@ -2334,7 +2334,7 @@ if (Test-Path $VenvPython) {
 
 if (-not $OptSource) {
     $uvCommand = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($uvCommand -and -not $KitJob -and -not $KitKept) { $KitJob = Start-ClioKitInstall $uvCommand.Source }
+    if ($uvCommand -and -not $KitJob -and -not $KitKept) { $KitJob = Start-ClioKitInstall $uvCommand.Source (Join-Path $Venv 'python\python.exe') }
     $tag = Get-ClioReleaseTag $(if ($InstalledClioVersion) { $InstalledClioVersion } else { $ClioVersion })
     $webver = $tag -replace '^v', ''
     $webUrl = "https://github.com/iowarp/clio-agent/releases/download/$tag/clio-web-$webver.zip"
@@ -2489,7 +2489,7 @@ if ($KitJob -or $KitKept -or (Have uv)) {
     if ($KitToolDirs.Count) { Say "clio-kit goes in this installation's own tool folder: $($KitToolDirs.UV_TOOL_DIR)" }
     if (-not $KitJob -and -not $KitKept) {
         $uvCommand = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        $KitJob = Start-ClioKitInstall $uvCommand.Source
+        $KitJob = Start-ClioKitInstall $uvCommand.Source (Join-Path $Venv 'python\python.exe')
     }
     if ($KitKept) {
         Warn $KitKept
