@@ -34,13 +34,14 @@ from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from clio_schemas.a2ui.sidecar import CatalogSidecar
-from clio_schemas.a2ui.validation import catalog_validators
-from jsonschema import Draft202012Validator
 
 from clio_agent.gact.protocol.constants import A2UI_V091
+
+if TYPE_CHECKING:
+    from jsonschema import Draft202012Validator
 
 CatalogSource = Literal["builtin", "plugin"]
 
@@ -134,6 +135,8 @@ def compiled_validators(checksum: str, file: Mapping[str, Any]) -> dict[str, Dra
         cached = _VALIDATOR_CACHE.get(checksum)
     if cached is not None:
         return cached
+    from clio_schemas.a2ui.validation import catalog_validators
+
     compiled = catalog_validators(file)
     with _VALIDATOR_CACHE_LOCK:
         return _VALIDATOR_CACHE.setdefault(checksum, compiled)

@@ -38,7 +38,15 @@ from pathlib import Path
 BUILD_SOURCE_SUFFIXES = frozenset({".c", ".cc", ".cpp", ".h", ".hpp", ".pxd", ".pxi", ".pyx"})
 KEEPS_BUILD_SOURCES = frozenset({"cffi", "iowarp_core"})
 UNREAD_DIST_INFO_FILES = frozenset({"INSTALLER", "REQUESTED"})
-UNREAD_TREES = ("pip", "globus_sdk/testing", "litellm/proxy")
+UNREAD_TREES = (
+    "pip",
+    "globus_sdk/testing",
+    "litellm/proxy",
+    "playwright/driver/types",
+    "playwright/driver/package/lib/vite/traceViewer",
+    "playwright/driver/package/lib/vite/htmlReport",
+    "playwright/driver/package/lib/vite/recorder",
+)
 UNREAD_SUBDIRS = frozenset({"examples", "benchmarks"})
 KEEPS_SUBDIRS = frozenset({"clio_agent", "clio_schemas", "clio_kit", "gepa"})
 # Every service litellm, boto3, s3transfer or botocore's credential chain names

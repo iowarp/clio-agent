@@ -413,7 +413,7 @@ Write-Host "[build-gact-runtime] manifest: $manifest"
 # exceed Windows' legacy path limit.
 Write-Host "[build-gact-runtime] compiling portable startup bytecode"
 $precompiler = Join-Path $checkout 'install/precompile_runtime.py'
-Invoke-Native -Exe $pyBin -Args @('-I', '-B', $precompiler, '--python-root', $pyRoot, '--package', 'clio_agent', '--package', 'clio_kit', '--package', 'clio_schemas', '--stdlib', '--launch-path')
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', $precompiler, '--python-root', $pyRoot, '--stdlib', '--launch-path')
 $compiled = @(Get-ChildItem -LiteralPath $pyRoot -Recurse -File -Filter '*.pyc' -ErrorAction SilentlyContinue).Count
 if ($compiled -eq 0) {
   throw 'build-gact-runtime: bytecode preparation produced no .pyc files'

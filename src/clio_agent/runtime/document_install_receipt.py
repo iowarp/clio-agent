@@ -80,7 +80,11 @@ def _roots(result: dict[str, Any], *, interpreter: bool = True) -> list[Path]:
         javascript / "node_modules",
         javascript / "package.json",
         javascript / "pnpm-lock.yaml",
-        Path(result["javascript"]["pnpm_argv"][1]).parent.parent,
+        *(
+            [Path(result["javascript"]["pnpm_argv"][1]).parent.parent]
+            if result["javascript"].get("pnpm_argv")
+            else []
+        ),
         private_office if office.resolve().is_relative_to(private_office) else office.parent,
         Path(result["native_tools"]["gh"]["path"]),
     ]

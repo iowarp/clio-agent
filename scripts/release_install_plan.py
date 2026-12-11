@@ -118,12 +118,13 @@ def entries(
         plan.append(("office", *_named_asset(office_pack, "Office tree")))
     elif pack is None or key[0] != "Windows":
         plan.append(("office", checksum, name, str(office["MIRROR"]).format(build=build) + name))
-    packages: dict[str, str] = pnpm["PNPM_PACKAGES"]  # type: ignore[assignment]
-    for package in ("pnpm", f"@pnpm/exe.{pnpm_host}"):
-        if package in packages:
-            tarball = f"{package.rsplit('/', 1)[-1]}-{pnpm['PNPM_VERSION']}.tgz"
-            url = f"https://registry.npmjs.org/{package}/-/{tarball}"
-            plan.append(("npm", packages[package], tarball, url))
+    if pack is None:
+        packages: dict[str, str] = pnpm["PNPM_PACKAGES"]  # type: ignore[assignment]
+        for package in ("pnpm", f"@pnpm/exe.{pnpm_host}"):
+            if package in packages:
+                tarball = f"{package.rsplit('/', 1)[-1]}-{pnpm['PNPM_VERSION']}.tgz"
+                url = f"https://registry.npmjs.org/{package}/-/{tarball}"
+                plan.append(("npm", packages[package], tarball, url))
     return plan
 
 
@@ -131,15 +132,13 @@ def browser_entries(manifest: dict[str, object]) -> list[tuple[str, str, str, st
     """``(kind, sha256, name, url, bytes)`` for the browser archives a runtime fetches.
 
     ``manifest`` is the built runtime's ``playwright/driver/clio-node.json``
-    (``install/stage_playwright_node.py``): the Node.js archive Playwright's driver runs on
-    and, where it is pinned, the Chromium archive. The installers fetch them while the
-    runtime archive downloads, so the install's browser step finds them on disk
-    (``clio_agent.gact.browser.driver.installer_archive``).
+    (``install/stage_playwright_node.py``). Playwright's driver reuses the runtime's
+    bundled Node.js (``nodejs-wheel-binaries``), so only the pinned Chromium archive
+    needs prefetching during install.
     """
     found = []
-    for record in (manifest, manifest.get("chromium")):
-        if not isinstance(record, dict):
-            continue
+    record = manifest.get("chromium")
+    if isinstance(record, dict):
         url, sha, size = record.get("url"), record.get("sha256"), record.get("size")
         if not (isinstance(url, str) and url.startswith("https://") and isinstance(sha, str)):
             raise SystemExit("the browser manifest names an archive without its URL or SHA-256")

@@ -113,6 +113,48 @@ def _bundled() -> Path | None:
     return candidate if candidate is not None and candidate.is_file() else None
 
 
+def _managed_document_node() -> Path | None:
+    """Reuse CLIO's single bundled Node.js (``nodejs-wheel-binaries``) when present.
+
+    Avoids shipping or downloading a second 30 MB Node.js copy solely for Playwright's
+    driver. Checks the installed document Python env under ``cache/dr/*/py`` and any
+    pre-laid ``documents/python`` tree beside the runtime.
+    """
+    exe = _executable_name()
+    rel_candidates = (
+        Path("Lib") / "site-packages" / "nodejs_wheel" / exe
+        if sys.platform == "win32"
+        else Path("lib")
+        / f"python{sys.version_info.major}.{sys.version_info.minor}"
+        / "site-packages"
+        / "nodejs_wheel"
+        / "bin"
+        / exe,
+        Path("Lib") / "site-packages" / "nodejs_wheel" / "bin" / exe,
+    )
+    roots: list[Path] = []
+    dr_cache = paths.user_cache_dir() / "dr"
+    if dr_cache.is_dir():
+        try:
+            roots.extend(entry / "py" for entry in sorted(dr_cache.iterdir()) if entry.is_dir())
+        except OSError:
+            pass
+    for base in (
+        Path(sys.prefix),
+        Path(sys.executable).resolve().parent.parent,
+        Path(sys.prefix).parent,
+    ):
+        doc_py = base / "documents" / "python"
+        if doc_py.is_dir():
+            roots.append(doc_py)
+    for root in roots:
+        for rel in rel_candidates:
+            candidate = root / rel
+            if candidate.is_file():
+                return candidate
+    return None
+
+
 def _root(record: dict[str, Any]) -> Path:
     tag = f"node-{record['node_version']}-{str(record['node_sha256'])[:12]}"
     return paths.user_cache_dir() / "browser" / tag
@@ -138,6 +180,9 @@ def node_path() -> Path | None:
     bundled = _bundled()
     if bundled is not None:
         return bundled
+    managed = _managed_document_node()
+    if managed is not None:
+        return managed
     record = manifest()
     return _fetched(record) if record is not None else None
 
@@ -320,6 +365,9 @@ def ensure_node() -> Path | None:
             return Path(chosen)
         if _bundled() is not None:
             return _bundled()
+        managed = _managed_document_node()
+        if managed is not None:
+            return _use(managed)
         record = manifest()
         if record is None:
             return None

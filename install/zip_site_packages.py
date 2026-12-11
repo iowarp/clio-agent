@@ -29,8 +29,19 @@ NATIVE = {".pyd", ".dll", ".exe", ".so", ".lib", ".a", ".dylib"}
 # Read their own files by path, patch import machinery, or are imported by tools
 # that run outside this interpreter's sys.path.
 KEEP = {
-    "babel", "botocore", "certifi", "clio_agent", "clio_schemas", "litellm", "pip",
-    "pkg_resources", "setuptools", "_distutils_hack", "pytz", "uv", "wheel",
+    "babel",
+    "botocore",
+    "certifi",
+    "clio_agent",
+    "clio_schemas",
+    "litellm",
+    "pip",
+    "pkg_resources",
+    "setuptools",
+    "_distutils_hack",
+    "pytz",
+    "uv",
+    "wheel",
 }
 
 
@@ -55,8 +66,7 @@ def _eligible(site: Path, info: Path, files: list[str]) -> list[PurePosixPath] |
     # Console scripts (../../Scripts) stay where they are and import from the zip; the
     # runtime build prunes some recorded files (tests), which are skipped.
     paths = [
-        path for path in paths
-        if ".." not in path.parts and site.joinpath(*path.parts).is_file()
+        path for path in paths if ".." not in path.parts and site.joinpath(*path.parts).is_file()
     ]
     owned = [path for path in paths if not path.parts[0].endswith(".dist-info")]
     if not owned:
@@ -120,7 +130,10 @@ def main() -> None:
     if args.dry_run:
         return
     temporary = archive.with_suffix(".partial")
-    with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
+    # Stored uncompressed so the outer zstd --long runtime archive compresses
+    # across every .py/.pyc file together (cuts ~34 MB on the wire) and
+    # zipimport skips per-module zlib inflation at cold boot.
+    with zipfile.ZipFile(temporary, "w", zipfile.ZIP_STORED) as bundle:
         for info, owned in chosen:
             for path in owned:
                 if "__pycache__" in path.parts:

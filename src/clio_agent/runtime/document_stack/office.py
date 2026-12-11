@@ -501,6 +501,8 @@ def _verify_office(
     # A first launch can be slow: Windows checks thousands of freshly installed files and
     # macOS assesses the freshly copied app once. The probe waits for Office to answer, so
     # a slow start is never reported as a missing or broken Office; stopping the turn ends it.
+    key: str | None = None
+    lock: FileLock | None = None
     if profile_templates is not None:
         profile_templates.mkdir(parents=True, exist_ok=True)
         key = office_profile_key(executable_path)
@@ -540,12 +542,12 @@ def _verify_office(
                 ],
                 cwd=cwd,
             )
-            if profile_templates is not None:
+            if profile_templates is not None and key is not None:
                 _publish_profile(work, profile_templates / key)
         finally:
             _cleanup_profile(temporary)
     finally:
-        if profile_templates is not None:
+        if lock is not None:
             lock.release()
 
 
@@ -626,13 +628,69 @@ def _lay_image(image: Path, staging: Path, source: Callable[[], Path]) -> None:
             raise DocumentError(f"LibreOffice extraction failed: {exc}") from exc
 
 
+def _publish_starter_profile(
+    starter: Path,
+    executable_path: Path,
+    profile_templates: Path,
+) -> bool:
+    """Publish a release-seeded ``office-profile.zip`` directly without re-running LibreOffice."""
+    profile_templates.mkdir(parents=True, exist_ok=True)
+    key = office_profile_key(executable_path)
+    template = profile_templates / key
+    with FileLock(str(profile_templates / f"{key}.lock"), timeout=600):
+        if office_profile_template(executable_path, profile_templates) is not None:
+            return True
+        temporary = tempfile.TemporaryDirectory(prefix="s-", dir=profile_templates)
+        try:
+            work = Path(temporary.name).resolve()
+            inherit_parent_access(work)
+            profile = work / "p"
+            with zipfile.ZipFile(starter) as archive:
+                archive.extractall(profile)
+            settings = profile / "user" / "registrymodifications.xcu"
+            if not settings.is_file() or "MacroSecurityLevel" not in settings.read_text(
+                encoding="utf-8", errors="replace"
+            ):
+                logger.warning("reason=office_profile_starter_unusable: missing MacroSecurityLevel")
+                return False
+            shutil.rmtree(template, ignore_errors=True)
+            for attempt in range(20):
+                try:
+                    profile.rename(template)
+                    return True
+                except OSError as error:
+                    if getattr(error, "winerror", None) not in {5, 32} or attempt == 19:
+                        logger.warning("reason=office_profile_starter_publish_failed: %s", error)
+                        return False
+                    time.sleep(0.1)
+        except (OSError, zipfile.BadZipFile) as error:
+            logger.warning("reason=office_profile_starter_unusable: %s", error)
+            return False
+        finally:
+            _cleanup_profile(temporary)
+    return False
+
+
 def _finish_image(image: Path, root: Path, profile_templates: Path | None) -> None:
     try:
         inherit_parent_access(image)
         candidate = executable(image)
         if candidate is None:
             raise DocumentError("LibreOffice image contains no supported executable")
-        _verify_office(candidate, cwd=image, profile_templates=profile_templates)
+        starter = image / PROFILE_STARTER
+        if (
+            profile_templates is not None
+            and starter.is_file()
+            and _publish_starter_profile(starter, candidate, profile_templates)
+        ):
+            _publish_image(image, root)
+            return
+        _verify_office(
+            candidate,
+            cwd=image,
+            profile_templates=profile_templates,
+            profile_starter=starter if starter.is_file() else None,
+        )
         _publish_image(image, root)
     except (OSError, ValueError, tarfile.TarError) as exc:
         raise DocumentError(f"LibreOffice extraction failed: {exc}") from exc
