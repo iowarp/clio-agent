@@ -1,4 +1,4 @@
-"""Shared stderr capture, redaction, size-bounding, and error-tail surfacing for stdio MCP servers.
+"""Shared stderr capture, redaction, and error-tail surfacing for stdio MCP servers.
 
 Every stdio MCP server CLIO spawns — plugin/marketplace servers (such as clio-relay),
 clio-kit servers, user/workspace ``mcp.yaml`` servers, REST-installed servers, and
@@ -9,12 +9,12 @@ configuration probes — routes its stderr through this single owner module:
 * A lazy inheritable pipe opened when ``RootedStdioTransport.connect()`` spawns the child,
   drained by a daemon thread that redacts every line with :func:`redact_mcp_text` BEFORE
   writing to disk, so credentials never land in log files.
-* A bounded primary log file (``MAX_LOG_BYTES``): once exceeded, earlier output is rotated
-  to ``<stem>.overflow.log`` (itself bounded) while the primary file keeps the preserved
-  head, a marker naming the omitted byte count and overflow path, and the preserved tail.
-* API-ready snapshots (``path``, ``tail``, ``bytes``, ``truncated``) for UI server rows,
-  and verbatim stderr-tail helpers so a server's own failure words reach the agent when a
-  call fails or the server exits.
+* The complete redacted stream for each run is kept whole on disk with no byte cap; disk
+  usage is managed by pruning old runs (``MAX_RUN_FILES_PER_SERVER`` per server), never by
+  cutting a live run.
+* API snapshots (``path``, ``tail``, ``bytes``, ``truncated``) and agent failure notes
+  keep a bounded head + tail excerpt plus the full log path so neither the UI nor the
+  agent context is flooded.
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ import logging
 import os
 import re
 import threading
-from collections import deque
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -36,24 +35,14 @@ from clio_agent.tools.mcp_redaction import redact_mcp_text
 
 logger = logging.getLogger(__name__)
 
-#: Primary per-run log file ceiling before head+tail compaction and overflow rotation.
-MAX_LOG_BYTES = 512 * 1024
-#: Leading bytes kept in the primary log after compaction.
-HEAD_KEEP_BYTES = 64 * 1024
-#: Trailing bytes kept in the primary log after compaction.
-TAIL_KEEP_BYTES = 256 * 1024
-#: Maximum size of the rotated sibling ``.overflow.log`` file.
-MAX_OVERFLOW_BYTES = 2 * 1024 * 1024
 #: Maximum historical per-run log files retained per server name.
 MAX_RUN_FILES_PER_SERVER = 10
 #: Safety flush threshold when a server writes a very long line without a newline.
 _MAX_UNFLUSHED_LINE_BYTES = 16 * 1024
-#: Default number of trailing characters returned in API server rows.
+#: Default number of characters returned in API server rows (head + tail excerpt).
 DEFAULT_API_TAIL_CHARS = 4000
 #: Maximum characters of verbatim stderr appended to a failed tool call or crash error.
 DEFAULT_ERROR_TAIL_CHARS = 2000
-#: Bounded in-memory ring buffer per server for fast, compaction-safe ``read_since`` queries.
-_RING_MAX_CHARS = 32 * 1024
 
 _RUN_ID = f"{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
 _REGISTRY_LOCK = threading.Lock()
@@ -96,16 +85,13 @@ def _merge_redaction_spec(target: dict[str, Any], incoming: dict[str, Any]) -> N
 
 
 def _prune_old_runs(log_dir: Path, safe_name: str, keep: int = MAX_RUN_FILES_PER_SERVER) -> None:
-    """Keep at most ``keep`` per-run primary logs for ``safe_name``, removing older ones."""
+    """Keep at most ``keep`` per-run logs for ``safe_name``, removing older ones."""
     prefix = f"{safe_name}-"
     try:
         candidates = [
             entry
             for entry in log_dir.iterdir()
-            if entry.is_file()
-            and entry.name.startswith(prefix)
-            and entry.name.endswith(".log")
-            and not entry.name.endswith(".overflow.log")
+            if entry.is_file() and entry.name.startswith(prefix) and entry.name.endswith(".log")
         ]
     except OSError:
         return
@@ -115,24 +101,6 @@ def _prune_old_runs(log_dir: Path, safe_name: str, keep: int = MAX_RUN_FILES_PER
     for stale in candidates[keep:]:
         with contextlib.suppress(OSError):
             stale.unlink()
-        overflow = stale.with_name(f"{stale.stem}.overflow.log")
-        with contextlib.suppress(OSError):
-            overflow.unlink()
-
-
-def _trim_head(data: bytes, limit: int) -> bytes:
-    if len(data) <= limit:
-        return data
-    cut = data.rfind(b"\n", 0, limit)
-    return data[: cut + 1] if cut > 0 else data[:limit]
-
-
-def _trim_tail(data: bytes, limit: int) -> bytes:
-    if len(data) <= limit:
-        return data
-    start = len(data) - limit
-    cut = data.find(b"\n", start)
-    return data[cut + 1 :] if cut != -1 and cut + 1 < len(data) else data[start:]
 
 
 class StderrPipe:
@@ -197,7 +165,7 @@ class StderrPipe:
 
 
 class MCPLogSink:
-    """Per-server, per-run redacted and size-bounded stderr log sink."""
+    """Per-server, per-run redacted stderr log sink (full stream on disk, bounded excerpts)."""
 
     def __init__(
         self,
@@ -205,27 +173,13 @@ class MCPLogSink:
         path: Path,
         *,
         redaction_spec: Mapping[str, Any] | None = None,
-        max_bytes: int = MAX_LOG_BYTES,
-        head_bytes: int = HEAD_KEEP_BYTES,
-        tail_bytes: int = TAIL_KEEP_BYTES,
-        max_overflow_bytes: int = MAX_OVERFLOW_BYTES,
     ) -> None:
         self.namespace = namespace
         self.safe_name = _safe_server_name(namespace)
         self.path = path
-        self.overflow_path = path.with_name(f"{path.stem}.overflow.log")
         self._redaction_spec: dict[str, Any] = _extract_redaction_spec(redaction_spec)
-        self._max_bytes = max_bytes
-        self._head_bytes = head_bytes
-        self._tail_bytes = tail_bytes
-        self._max_overflow_bytes = max_overflow_bytes
         self._lock = threading.Lock()
-        self._head_snapshot: bytes | None = None
-        self._omitted_bytes = 0
-        self._truncated = False
-        self._total_chars = 0
-        self._ring: deque[tuple[int, str]] = deque()
-        self._ring_chars = 0
+        self._total_bytes = 0
 
     def update_redaction_spec(self, spec: Any) -> None:
         extracted = _extract_redaction_spec(spec)
@@ -240,113 +194,78 @@ class MCPLogSink:
         return StderrPipe(self)
 
     def current_offset(self) -> int:
-        """Return a monotonic character offset for ``read_since``."""
+        """Return the current append-only byte offset in :attr:`path` for ``read_since``."""
         with self._lock:
-            return self._total_chars
+            return self._total_bytes
 
     def write_bytes(self, raw: bytes) -> None:
-        """Redact ``raw`` UTF-8 stderr bytes and append them to the bounded log file."""
+        """Redact ``raw`` UTF-8 stderr bytes and append the full stream to :attr:`path`."""
         if not raw:
             return
         text = raw.decode("utf-8", errors="replace")
         with self._lock:
             redacted = redact_mcp_text(text, self._redaction_spec)
             encoded = redacted.encode("utf-8", errors="replace")
-            self._append_ring(redacted)
-            self._write_bounded(encoded)
-
-    def _append_ring(self, redacted: str) -> None:
-        self._total_chars += len(redacted)
-        self._ring.append((self._total_chars, redacted))
-        self._ring_chars += len(redacted)
-        while self._ring_chars > _RING_MAX_CHARS and len(self._ring) > 1:
-            _, dropped = self._ring.popleft()
-            self._ring_chars -= len(dropped)
-
-    def _write_bounded(self, encoded: bytes) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            current_size = self.path.stat().st_size if self.path.exists() else 0
-            if current_size + len(encoded) <= self._max_bytes:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            try:
                 with self.path.open("ab") as handle:
                     handle.write(encoded)
                     handle.flush()
-                return
-            self._compact_with(encoded)
-        except OSError as exc:
-            logger.debug("mcp_stderr_write_failed server=%s error=%r", self.namespace, exc)
+                self._total_bytes += len(encoded)
+            except OSError as exc:
+                logger.debug("mcp_stderr_write_failed server=%s error=%r", self.namespace, exc)
 
-    def _append_overflow(self, data: bytes) -> None:
-        if not data:
-            return
-        try:
-            existing = self.overflow_path.read_bytes() if self.overflow_path.exists() else b""
-            combined = existing + data
-            if len(combined) > self._max_overflow_bytes:
-                combined = _trim_tail(combined, self._max_overflow_bytes)
-            self.overflow_path.write_bytes(combined)
-        except OSError as exc:
-            logger.debug("mcp_stderr_overflow_failed server=%s error=%r", self.namespace, exc)
-
-    def _compact_with(self, incoming: bytes) -> None:
-        existing = self.path.read_bytes() if self.path.exists() else b""
-        if self._head_snapshot is None:
-            combined = existing + incoming
-            self._head_snapshot = _trim_head(combined, self._head_bytes)
-            tail = _trim_tail(combined, self._tail_bytes)
-            middle_end = max(len(self._head_snapshot), len(combined) - len(tail))
-            dropped = combined[len(self._head_snapshot) : middle_end]
-        else:
-            # Existing file already has head + marker + previous tail; split at marker end.
-            marker_end = existing.find(b"] ...\n")
-            prev_tail = existing[marker_end + 6 :] if marker_end != -1 else existing
-            combined_tail = prev_tail + incoming
-            tail = _trim_tail(combined_tail, self._tail_bytes)
-            dropped = combined_tail[: max(0, len(combined_tail) - len(tail))]
-        if dropped:
-            self._omitted_bytes += len(dropped)
-            self._append_overflow(dropped)
-        self._truncated = True
-        marker = (
-            f"\n... [clio-agent: omitted {self._omitted_bytes} bytes of stderr; "
-            f"earlier output saved at {self.overflow_path}] ...\n"
-        ).encode("utf-8")
-        self.path.write_bytes(self._head_snapshot + marker + tail)
+    def _read_range_excerpt(self, start_byte: int, max_chars: int) -> tuple[str, bool]:
+        """Read ``[start_byte, EOF)`` from :attr:`path` as a head+tail excerpt within ``max_chars``."""
+        with self._lock:
+            try:
+                if not self.path.exists():
+                    return "", False
+                with self.path.open("rb") as handle:
+                    handle.seek(0, os.SEEK_END)
+                    size = handle.tell()
+                    start = max(0, min(start_byte, size))
+                    span = size - start
+                    if span <= 0:
+                        return "", False
+                    # Small enough to read whole and apply exact character-level head+tail bounding.
+                    if span <= max_chars * 4:
+                        handle.seek(start)
+                        text = handle.read(span).decode("utf-8", errors="replace").strip()
+                        if len(text) <= max_chars:
+                            return text, False
+                        return _bound_excerpt(text, max_chars, log_path=self.path), True
+                    # Large span (>4x budget): O(1) seek for head and tail without loading the whole file.
+                    head_chars = max_chars // 4
+                    tail_chars = max(1, max_chars - head_chars - 96)
+                    head_read = min(span, max(head_chars * 4, 1024))
+                    tail_read = min(span, max(tail_chars * 4, 2048))
+                    handle.seek(start)
+                    head_raw = handle.read(head_read)
+                    handle.seek(max(start, size - tail_read))
+                    tail_raw = handle.read(tail_read)
+            except OSError:
+                return "", False
+        head_text = head_raw.decode("utf-8", errors="replace").lstrip()[:head_chars]
+        tail_text = tail_raw.decode("utf-8", errors="replace").rstrip()[-tail_chars:]
+        omitted_bytes = max(
+            0, span - len(head_text.encode("utf-8")) - len(tail_text.encode("utf-8"))
+        )
+        excerpt = (
+            f"{head_text}\n... [{omitted_bytes} bytes omitted; full log at {self.path}] ...\n"
+            f"{tail_text}"
+        )
+        return excerpt, True
 
     def read_since(self, offset: int, *, max_chars: int = DEFAULT_ERROR_TAIL_CHARS) -> str:
-        """Return redacted stderr written since ``offset``, bounded to ``max_chars``."""
-        with self._lock:
-            parts: list[str] = []
-            for end_pos, chunk in self._ring:
-                start_pos = end_pos - len(chunk)
-                if end_pos <= offset:
-                    continue
-                parts.append(chunk[max(0, offset - start_pos) :])
-            text = "".join(parts).strip()
-        if not text:
-            return ""
-        return _bound_excerpt(text, max_chars)
+        """Return redacted stderr written since byte ``offset``, bounded to ``max_chars``."""
+        excerpt, _ = self._read_range_excerpt(offset, max_chars)
+        return excerpt
 
     def read_tail(self, *, max_chars: int = DEFAULT_API_TAIL_CHARS) -> str:
-        """Return the trailing redacted stderr from memory or disk, bounded to ``max_chars``."""
-        with self._lock:
-            ring_text = "".join(chunk for _, chunk in self._ring).strip()
-            spec = dict(self._redaction_spec)
-        if ring_text:
-            return _bound_excerpt(ring_text, max_chars)
-        try:
-            if not self.path.exists():
-                return ""
-            with self.path.open("rb") as handle:
-                handle.seek(0, os.SEEK_END)
-                size = handle.tell()
-                read_len = min(size, max(max_chars * 4, 16 * 1024))
-                handle.seek(max(0, size - read_len))
-                raw = handle.read(read_len)
-        except OSError:
-            return ""
-        text = redact_mcp_text(raw.decode("utf-8", errors="replace"), spec).strip()
-        return _bound_excerpt(text, max_chars)
+        """Return a bounded head+tail excerpt of the run's redacted stderr."""
+        excerpt, _ = self._read_range_excerpt(0, max_chars)
+        return excerpt
 
     def snapshot(self, *, tail_chars: int = DEFAULT_API_TAIL_CHARS) -> dict[str, Any]:
         """Return the API-ready stderr log metadata for server inventory rows."""
@@ -354,18 +273,16 @@ class MCPLogSink:
             size_bytes = self.path.stat().st_size if self.path.exists() else 0
         except OSError:
             size_bytes = 0
-        row: dict[str, Any] = {
+        excerpt, excerpted = self._read_range_excerpt(0, tail_chars)
+        return {
             "path": str(self.path),
-            "tail": self.read_tail(max_chars=tail_chars),
+            "tail": excerpt,
             "bytes": size_bytes,
-            "truncated": self._truncated,
+            "truncated": excerpted,
         }
-        if self._truncated and self.overflow_path.exists():
-            row["overflow_path"] = str(self.overflow_path)
-        return row
 
 
-def _bound_excerpt(text: str, max_chars: int) -> str:
+def _bound_excerpt(text: str, max_chars: int, *, log_path: Path | None = None) -> str:
     """Keep head + tail of ``text`` when it exceeds ``max_chars``."""
     if len(text) <= max_chars:
         return text
@@ -374,7 +291,8 @@ def _bound_excerpt(text: str, max_chars: int) -> str:
     if tail_len <= 0:
         return text[-max_chars:]
     omitted = len(text) - head_len - tail_len
-    return f"{text[:head_len]}\n... [{omitted} chars omitted] ...\n{text[-tail_len:]}"
+    where = f"; full log at {log_path}" if log_path is not None else ""
+    return f"{text[:head_len]}\n... [{omitted} chars omitted{where}] ...\n{text[-tail_len:]}"
 
 
 def _log_path_for(namespace: str) -> Path:
@@ -609,11 +527,7 @@ def raise_with_stderr(
 __all__ = [
     "DEFAULT_API_TAIL_CHARS",
     "DEFAULT_ERROR_TAIL_CHARS",
-    "HEAD_KEEP_BYTES",
-    "MAX_LOG_BYTES",
-    "MAX_OVERFLOW_BYTES",
     "MAX_RUN_FILES_PER_SERVER",
-    "TAIL_KEEP_BYTES",
     "MCPLogSink",
     "StderrPipe",
     "append_stderr_to_reason",
