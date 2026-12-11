@@ -198,17 +198,44 @@ def ensure_openai_preloaded() -> None:
     with _OPENAI_PRELOAD_LOCK:
         if _OPENAI_PRELOADED:
             return
+        from clio_agent.runtime.blas_threads import single_thread_pool  # noqa: PLC0415
+
+        with single_thread_pool():  # numpy and pyarrow load OpenBLAS; see blas_threads
+            import numpy  # noqa: F401, PLC0415
+            import pyarrow  # noqa: F401, PLC0415
         import openai  # noqa: F401, PLC0415
 
         _OPENAI_PRELOADED = True
 
 
+def start_task_runtime(
+    app: FastAPI,
+    readiness: asyncio.Future[None],
+    runtime_stop: asyncio.Event,
+) -> asyncio.Task[tuple[BaseException, ...]]:
+    """Import and run ``task_runtime.run_lifespan`` asynchronously after ``serving``.
+
+    Importing ``task_runtime`` inside the task rather than synchronously before
+    ``lifespan`` yields lets uvicorn bind and serve ``/v1/health`` immediately.
+    """
+
+    async def _run() -> tuple[BaseException, ...]:
+        import importlib  # noqa: PLC0415
+
+        task_runtime = await asyncio.to_thread(
+            importlib.import_module, "clio_agent.gact.task_runtime"
+        )
+        return await task_runtime.run_lifespan(app, readiness, runtime_stop)
+
+    return asyncio.create_task(_run(), name="clio-task-resources")
+
+
 def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.Task[None]:
     """Start optional background prep only after ``task_runtime_ready`` completes.
 
-    Starting Chromium, Office/document-stack preparation, and ``openai`` preload
-    after the conversation screen is live keeps 100% of CPU, disk, and scanner
-    capacity for first-launch boot on every OS.
+    Starting Chromium, Office/document-stack preparation, provider support restores,
+    and ``openai``/``numpy``/``pyarrow`` preload after the conversation screen is live
+    keeps 100% of CPU, disk, and scanner capacity for first-launch boot on every OS.
     """
 
     async def _run() -> None:
@@ -218,6 +245,9 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
             raise
         except Exception:  # noqa: BLE001
             return
+        from clio_agent.gact import provider_support_boot  # noqa: PLC0415
+
+        provider_support_boot.run_claimed(app)
         start_openapi_warm(app)
         start_browser_prepare(app)
         start_managed_packages_prepare(app)
@@ -425,18 +455,21 @@ async def process_arc_off_loop(app: "FastAPI") -> Any:
 
     from clio_agent.gact.sandbox_setup import prepare_sandbox_before_tools  # noqa: PLC0415
 
-    await prepare_sandbox_before_tools(app)
+    sandbox_wait = asyncio.create_task(prepare_sandbox_before_tools(app))
     task: asyncio.Task[Any] | None = getattr(app.state, "arc_boot_task", None)
     if task is not None and not task.done():
-        return await asyncio.shield(task)
+        arc_result, _ = await asyncio.gather(asyncio.shield(task), sandbox_wait)
+        return arc_result
     arc = getattr(app.state, "arc", None)
     ready = getattr(app.state, "transcript_boot_ready", None)
     if arc is not None and (ready is None or ready.is_set()):
+        await sandbox_wait
         return arc
     if task is None or (task.done() and (task.cancelled() or task.exception() is not None)):
         task = asyncio.get_running_loop().create_task(_construct(app))
         app.state.arc_boot_task = task
-    return await asyncio.shield(task)
+    arc_result, _ = await asyncio.gather(asyncio.shield(task), sandbox_wait)
+    return arc_result
 
 
 def start_openapi_warm(app: "FastAPI") -> None:
@@ -480,7 +513,9 @@ def start(app: "FastAPI") -> None:
         app.state.sessions.expect_store()  # reads wait for the clio-core attach below
     from clio_agent.gact import provider_support_boot  # noqa: PLC0415
 
-    provider_support_boot.start(app)  # recorded provider support a runtime change removed
+    # Claim synchronously so the first provider catalog read shows support_restoring;
+    # the actual install runs in start_after_ready after task_runtime_ready.
+    provider_support_boot.claim_at_boot(app)
     from clio_agent.gact.routes import health_boot  # noqa: PLC0415 - routes import this module
     from clio_agent.gact.routes.system import collect_boot_health_report  # noqa: PLC0415
 

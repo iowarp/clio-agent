@@ -456,6 +456,28 @@ foreach ($docTree in @('documents\python\clio-prelaid.json', 'documents\node_mod
 $sizeAfter = Get-DirSizeMB $Out
 Write-Host "[build-gact-runtime] size after prune:  $sizeAfter MB (was $sizeBefore MB)"
 
+# The one-shot upgrade repair writes a fingerprint marker next to Python.
+# Prepare it in the built image so fresh Windows installs skip the 2,400+ file
+# cold bytecode scan on first launch (matching build-gact-runtime.sh).
+Write-Host "[build-gact-runtime] preparing bundled bytecode marker"
+$markerScript = Join-Path ([System.IO.Path]::GetTempPath()) ("clio-bytecode-marker-" + [System.IO.Path]::GetRandomFileName() + ".py")
+[System.IO.File]::WriteAllText($markerScript, @'
+import sys
+from pathlib import Path
+from clio_agent.gact.runtime_bytecode_repair import repair_bundled_runtime_bytecode
+
+report = repair_bundled_runtime_bytecode()
+if report is not None and (report.errors or report.ambiguous_metadata):
+    raise SystemExit("build-gact-runtime: bundled bytecode verification failed")
+if not (Path(sys.prefix) / ".clio-bytecode-verified").is_file():
+    raise SystemExit("build-gact-runtime: bundled bytecode marker was not prepared")
+'@)
+try {
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', $markerScript)
+} finally {
+  Remove-Item -LiteralPath $markerScript -Force -ErrorAction SilentlyContinue
+}
+
 # --- 5. portability proof on the real object ----------------------------
 # A venv would leave a pyvenv.cfg pinning the build host's interpreter;
 # assert the failure mode is structurally absent, then boot the runtime
