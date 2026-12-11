@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import httpx
 from clio_schemas.connected_resources import ConnectedSource, ResourceOwner, SourceCapabilities
 
-from clio_agent.gact.storage import github_oauth, ndp_oauth
+from clio_agent.gact.storage import github_oauth, ndp_oauth, oauth_application
 from clio_agent.gact.storage.accounts import (
     Entries,
     account_for,
@@ -412,7 +412,9 @@ class StorageAuth:
         """Exchange a callback URL only for the source and user that initiated it."""
         with self._lock:
             pending = self._pending.get(flow_id)
-            if pending is None or pending.expires_at <= time.time():
+            if pending is None:  # never started here, already finished, or lost with a restart
+                raise oauth_application.SignInUnknownError("Sign-in expired; start again")
+            if pending.expires_at <= time.time():
                 self._remove_pending(flow_id)
                 raise ValueError("Sign-in expired; start again")
             source = record.source

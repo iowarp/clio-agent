@@ -96,13 +96,17 @@ def build_prepare_document_runtime_tool(*, execution: bool = False) -> Any:
         except DocumentRuntimeError as exc:
             if execution:
                 raise
-            from clio_agent.runtime.package_preparation import REPAIR_ACTION
+            from clio_agent.runtime.package_preparation import (
+                AGENT_REPAIR_ACTION,
+                REPAIR_COMMAND,
+            )
 
             return {
                 "status": "failed",
                 "error": str(exc),
                 "issue": f"Document runtime is broken and could not be prepared: {exc}",
-                "repair": REPAIR_ACTION,
+                "repair": AGENT_REPAIR_ACTION,
+                "repair_command": REPAIR_COMMAND,
             }
         if execution:
             # Execution discovery probes live packages and tools without

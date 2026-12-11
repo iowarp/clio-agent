@@ -107,6 +107,15 @@ PDF. Previews share the prepared-document cache keyed by source checksum, so the
 same bytes are converted once whether a preview or a conversation asks first.
 While managed packages are still being prepared it answers 501
 `rendition_unavailable` with `details.reason="managed_packages_preparing"`.
+A preview failure (here and on `/renditions`) carries `details.next_action`,
+the plain step the person can take from the app, and `details.technical`, the
+raw cause and terminal repair command for a folded technical-details view. The
+`managed_packages` health row uses the same `next_action` text, defined once in
+`clio_agent.runtime.package_preparation` (`REPAIR_ACTION`, `PREPARING_ACTION`);
+the `python -m clio_agent.runtime.document_install` command appears only in
+the technical text and in `details.repair_command`. Agent tool answers
+(`prepare_document_runtime`, `prepare_document`) keep the full command in their
+`repair` text (`AGENT_REPAIR_ACTION`), because the agent can run it.
 LaTeX sources still need a conversation (422 `rendition_requires_conversation`),
 as do comments.
 
