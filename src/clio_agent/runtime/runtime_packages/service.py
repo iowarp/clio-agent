@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections import defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +25,7 @@ from clio_agent.runtime.runtime_packages.inspect import (
     installed_defaults_on_disk,
 )
 from clio_agent.runtime.runtime_packages.layout import (
+    REQUIRED_BY_IMPACT_KEY,
     DefaultPackageSpec,
     defaults_catalog,
     ecosystem_lock_path,
@@ -44,6 +46,9 @@ from clio_agent.runtime.runtime_packages.operations import (
     install_browser_chromium,
     install_npm_package,
     install_python_package,
+    repair_browser_ecosystem,
+    repair_npm_ecosystem,
+    repair_python_ecosystem,
     uninstall_browser_chromium,
     uninstall_npm_package,
     uninstall_python_package,
@@ -95,6 +100,24 @@ class RuntimePackagesService:
         self.ledger = ledger or RuntimePackagesLedger()
         self._locks: defaultdict[EcosystemId, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._active_lock = threading.Lock()
+        self._active_counts: dict[EcosystemId, int] = {}
+
+    def _mark_active(self, ecosystem: EcosystemId) -> None:
+        with self._active_lock:
+            self._active_counts[ecosystem] = self._active_counts.get(ecosystem, 0) + 1
+
+    def _unmark_active(self, ecosystem: EcosystemId) -> None:
+        with self._active_lock:
+            remaining = self._active_counts.get(ecosystem, 1) - 1
+            if remaining <= 0:
+                self._active_counts.pop(ecosystem, None)
+            else:
+                self._active_counts[ecosystem] = remaining
+
+    def _active_ecosystems(self) -> frozenset[EcosystemId]:
+        with self._active_lock:
+            return frozenset(eco for eco, count in self._active_counts.items() if count > 0)
 
     def _running_operations(self) -> list[dict[str, Any]]:
         return [
@@ -123,10 +146,11 @@ class RuntimePackagesService:
         defaults = defaults_catalog()
         self._sync_defaults_from_disk(defaults)
         provenance = self.ledger.provenance_map(default_keys=set(defaults.keys()))
+        active = self._active_ecosystems()
         with ThreadPoolExecutor(max_workers=3) as pool:
-            py_future = pool.submit(inspect_python, defaults, provenance)
-            npm_future = pool.submit(inspect_npm, defaults, provenance)
-            br_future = pool.submit(inspect_browser, defaults, provenance)
+            py_future = pool.submit(inspect_python, defaults, provenance, active_ecosystems=active)
+            npm_future = pool.submit(inspect_npm, defaults, provenance, active_ecosystems=active)
+            br_future = pool.submit(inspect_browser, defaults, provenance, active_ecosystems=active)
             py_status, py_pkgs = py_future.result()
             npm_status, npm_pkgs = npm_future.result()
             br_status, br_pkgs = br_future.result()
@@ -298,7 +322,7 @@ class RuntimePackagesService:
             # their real disk mtimes before appending this operation's own history entry.
             sync_exclude: set[tuple[EcosystemId, str]] | None = (
                 {(ecosystem, canonical)}
-                if (action == "restore" or ecosystem == "browser")
+                if (action == "restore" or (ecosystem == "browser" and action != "repair"))
                 else None
             )
             await run_sync(lambda: self._sync_defaults_from_disk(exclude=sync_exclude))
@@ -308,7 +332,7 @@ class RuntimePackagesService:
                     action=recorded_action,
                     ecosystem=ecosystem,
                     name=canonical,
-                    version=installed_version if action != "uninstall" else None,
+                    version=installed_version if action not in {"uninstall", "repair"} else None,
                     previous_version=previous_version,
                     actor=actor,
                     outcome="succeeded",
@@ -318,10 +342,21 @@ class RuntimePackagesService:
             )
             return final_op
 
-    def _spawn(self, op_id: str, coro: Any) -> asyncio.Task[InfrastructureOperation]:
+    def _spawn(
+        self,
+        op_id: str,
+        ecosystem: EcosystemId,
+        coro: Any,
+    ) -> asyncio.Task[InfrastructureOperation]:
+        self._mark_active(ecosystem)
         task: asyncio.Task[InfrastructureOperation] = asyncio.create_task(coro)
         self._tasks[op_id] = task  # type: ignore[assignment]
-        task.add_done_callback(lambda _t: self._tasks.pop(op_id, None))
+
+        def _done(_t: asyncio.Task[InfrastructureOperation]) -> None:
+            self._tasks.pop(op_id, None)
+            self._unmark_active(ecosystem)
+
+        task.add_done_callback(_done)
         return task
 
     async def start_install(
@@ -365,6 +400,7 @@ class RuntimePackagesService:
 
         task = self._spawn(
             op.id,
+            ecosystem,
             self._execute_operation(
                 op,
                 ecosystem=ecosystem,
@@ -402,9 +438,15 @@ class RuntimePackagesService:
                 or (default_spec.impact if default_spec else None)
                 or f"Removing {canonical} may break tools that depend on it."
             )
+            impact_key = (
+                current.impact_key
+                or (default_spec.impact_key if default_spec else None)
+                or REQUIRED_BY_IMPACT_KEY
+            )
             raise PackageImpactConfirmationRequired(
                 RuntimePackageImpactError(
                     impact=impact_text,
+                    impact_key=impact_key,
                     required_by=list(current.required_by),
                 )
             )
@@ -424,6 +466,7 @@ class RuntimePackagesService:
 
         task = self._spawn(
             op.id,
+            ecosystem,
             self._execute_operation(
                 op,
                 ecosystem=ecosystem,
@@ -477,6 +520,7 @@ class RuntimePackagesService:
 
         task = self._spawn(
             op.id,
+            ecosystem,
             self._execute_operation(
                 op,
                 ecosystem=ecosystem,
@@ -486,6 +530,50 @@ class RuntimePackagesService:
                 previous_version=previous_version,
                 step_title=label,
                 work=run_restore,
+            ),
+        )
+        return await task if wait else op
+
+    async def start_repair(
+        self,
+        ecosystem: EcosystemId,
+        *,
+        actor: Actor | None = None,
+        wait: bool = False,
+    ) -> InfrastructureOperation:
+        """Rebuild an ecosystem's runtime with all defaults plus active additions."""
+        resolved_actor = actor or Actor(kind="person")
+        defaults = defaults_catalog()
+        active_additions = self.ledger.active_additions(
+            ecosystem, default_keys=set(defaults.keys())
+        )
+        eco_label = {
+            "python": "Python runtime",
+            "npm": "Node.js and npm runtime",
+            "browser": "bundled Chromium",
+        }[ecosystem]
+        label = f"Repairing {eco_label}"
+        op = self._create_operation(action="repair", actor=resolved_actor, label=label)
+
+        def run_repair(emit: Callable[[str, str], None]) -> str | None:
+            if ecosystem == "python":
+                return repair_python_ecosystem(active_additions=active_additions, emit=emit)
+            if ecosystem == "npm":
+                return repair_npm_ecosystem(active_additions=active_additions, emit=emit)
+            return repair_browser_ecosystem(emit=emit)
+
+        task = self._spawn(
+            op.id,
+            ecosystem,
+            self._execute_operation(
+                op,
+                ecosystem=ecosystem,
+                name=ecosystem,
+                action="repair",
+                actor=resolved_actor,
+                previous_version=None,
+                step_title=label,
+                work=run_repair,
             ),
         )
         return await task if wait else op

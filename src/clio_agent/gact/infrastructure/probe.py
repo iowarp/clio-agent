@@ -136,6 +136,7 @@ def _local_facts(target: InfrastructureTarget) -> TargetFacts:
     return TargetFacts(
         target_id=target.id,
         label=target.label,
+        label_key=target.label_key,
         os=_normalize_os(platform.system()),
         arch=_normalize_arch(platform.machine() or os.environ.get("PROCESSOR_ARCHITECTURE", "")),
         accelerator=accelerator,

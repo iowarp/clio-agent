@@ -50,6 +50,7 @@ from clio_agent.runtime.execution_environment import (
 )
 from clio_agent.runtime.package_preparation import (
     document_runtime_cache_root,
+    ensure_recorded,
     record_javascript_failure,
 )
 from clio_agent.runtime.runtime_packages.layout import ensure_python_additions_pth
@@ -280,7 +281,12 @@ def _adopt_prelaid(name: str, target: Path) -> bool:
 
 
 def _python_runtime(
-    cache: Path, uv: str, *, discovery_only: bool = False, defer_probe: bool = False
+    cache: Path,
+    uv: str,
+    *,
+    discovery_only: bool = False,
+    defer_probe: bool = False,
+    force_resync: bool = False,
 ) -> tuple[Path, dict[str, Any]]:
     """The prepared document environment's Python and its probed inventory.
 
@@ -313,7 +319,7 @@ def _python_runtime(
             return {"node": str(node)}
         return _probe(python, discovery_only=True) if discovery_only else _probe(python)
 
-    if repair:
+    if repair and not force_resync:
         try:
             return python, probe()
         except (DocumentRuntimeError, ValueError):
@@ -607,6 +613,7 @@ def prepare_document_runtime(
     progress: Callable[[str], None] | None = None,
     discovery_only: bool = False,
     office_checked: bool = False,
+    force_python_resync: bool = False,
     timings: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Prepare and probe an isolated document runtime without changing Clio's interpreter.
@@ -641,7 +648,10 @@ def prepare_document_runtime(
         )
     cache = document_runtime_cache_root(cache_root) / _fingerprint()
     cache.mkdir(parents=True, exist_ok=True)
-    with FileLock(str(cache / "prepare.lock"), timeout=240):
+    with (
+        FileLock(str(cache / "prepare.lock"), timeout=240),
+        ensure_recorded(cache_root, force=force_python_resync),
+    ):
         if progress is not None:
             progress("Preparing and checking Python document packages...")
         started = time.monotonic()
@@ -649,7 +659,11 @@ def prepare_document_runtime(
         # everything it does, and starting both Python and Node.js cold before that
         # held Node and the full probe back (16.5 s of an installer's 97 s prepare).
         python, inventory = _python_runtime(
-            cache, uv, discovery_only=True, defer_probe=not discovery_only
+            cache,
+            uv,
+            discovery_only=True,
+            defer_probe=not discovery_only,
+            force_resync=force_python_resync,
         )
         lap("python_environment", started)
         javascript: tuple[Path, Path] | DocumentRuntimeError

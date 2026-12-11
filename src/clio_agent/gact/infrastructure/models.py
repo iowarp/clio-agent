@@ -44,6 +44,9 @@ RUNTIME_LABELS: dict[RuntimeName, str] = {
     "apptainer": "Apptainer",
 }
 
+#: Stable i18n key for the built-in local target so clients translate it instead of showing English.
+LOCAL_TARGET_LABEL_KEY = "infrastructure.target.local"
+
 
 def utc_now() -> str:
     """Return a stable UTC timestamp for persisted infrastructure records."""
@@ -109,6 +112,7 @@ class InfrastructureTarget(BaseModel):
 
     id: str
     label: str
+    label_key: str | None = None
     kind: TargetKind
     install_root: str = ""
     storage: HostStorageLocations = Field(default_factory=HostStorageLocations)
@@ -248,6 +252,7 @@ class TargetFacts(BaseModel):
 
     target_id: str
     label: str
+    label_key: str | None = None
     os: str
     arch: str
     accelerator: str = "none"
