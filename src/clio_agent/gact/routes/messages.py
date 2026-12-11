@@ -37,15 +37,10 @@ from fastapi.responses import JSONResponse
 
 from clio_agent.gact import session_warmup
 from clio_agent.gact.events import Event
-from clio_agent.gact.message_submission import accept_message_async
 from clio_agent.gact.message_wire import normalize_thought_ownership
-from clio_agent.gact.messaging import raise_on_reserved_metadata
 from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, transcript_entities
 from clio_agent.gact.routes.response_feedback import register_response_feedback_routes
-from clio_agent.gact.routes.session_a2ui_preservation import preserve_a2ui
-from clio_agent.gact.session_auto_title import title_from_first_message
-from clio_agent.gact.transcript_pages import PageCursorNotFound, read_message_page
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -149,6 +144,10 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
 
             await run_off_loop(withdraw_message_inputs, app, sid, [message_id])
             removed = msgs.pop(i)
+            from clio_agent.gact.routes.session_a2ui_preservation import (  # noqa: PLC0415
+                preserve_a2ui,
+            )
+
             retained = preserve_a2ui(sid, msgs, [removed], "message_delete")
             await run_off_loop(deps.replace_session_messages, app, sid, retained)  # #1334
             if sess is not None:
@@ -388,6 +387,8 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         # markers, ...). Server-side producers (`_stage_resume_turn`, the scheduler,
         # the steer fold) build their metadata internally and never route through
         # this body, so they are unaffected.
+        from clio_agent.gact.messaging import raise_on_reserved_metadata  # noqa: PLC0415
+
         raise_on_reserved_metadata(sid, req.metadata)
         # The whole acceptance decision — provider readiness, model selection,
         # part/resource validation, idempotent replay, and start-vs-steer delivery —
@@ -399,6 +400,9 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         # reference-carrying POST no longer hashes files and folds evidence
         # ledgers on the event loop.
         # #1448: a message naming a pending question IS that question's answer.
+        from clio_agent.gact.message_submission import accept_message_async  # noqa: PLC0415
+        from clio_agent.gact.session_auto_title import title_from_first_message  # noqa: PLC0415
+
         ack, status_code = await accept_message_async(app, deps, sid, req)
         if status_code == 202:
             await join_off_loop(title_from_first_message, app, sid, req.extract_text())
@@ -486,6 +490,11 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         # (gact.transcript_pages): opening a conversation never materializes it.
         page = None
         if limit is not None and (sess.message_count > 0 or has_persisted_ledger):
+            from clio_agent.gact.transcript_pages import (  # noqa: PLC0415
+                PageCursorNotFound,
+                read_message_page,
+            )
+
             try:
                 page = await run_off_loop(
                     read_message_page,

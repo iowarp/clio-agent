@@ -315,6 +315,14 @@ done
 # instead of about 1,100 that every install writes (gact-tui#739).
 "$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/zip_stdlib.py"
 
+# Trim *.dist-info to what importlib.metadata reads (METADATA, entry_points.txt,
+# top_level.txt; keeping RECORD for clio_agent only) and prune non-runtime stubs/docs.
+for site in "$SITE_PKGS" "$DOC_SITE_PKGS"; do
+  [ -d "$site" ] || continue
+  echo "[build-gact-runtime] trimming dist-info and non-runtime stubs in $site"
+  "$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/trim_runtime.py" --site-packages "$site"
+done
+
 # Verify pre-laid document trees survived build-time precompile boots intact.
 for doc_stamp in "documents/python/clio-prelaid.json" "documents/node_modules/clio-prelaid.json"; do
   [ -f "$OUT/$doc_stamp" ] || {
