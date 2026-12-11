@@ -3,9 +3,9 @@
 ``memory_search`` and ``memory_read`` serve every session that has memory. The three
 writes -- ``create_memory``, ``update_memory``, ``forget_memory`` -- run only in a
 root conversation or a fork of one, when the user asks to remember, correct or
-forget something, or states a lasting, non-sensitive fact about themselves (profile)
-or how they want the assistant to work (preferences); they apply at once with
-``source: user`` and skip review. Every write goes through
+forget something, or states a clear lasting fact about themselves, how they work, or
+their recurring machines, collaborators and project conventions; they apply at once
+with ``source: user`` and skip review. Every write goes through
 :class:`~clio_agent.gact.memory.service.MemoryService`.
 
 ``create_memory`` routes the fact with one model call on the session's model: given
@@ -22,6 +22,7 @@ from clio_agent.arc import memory_document as md
 from clio_agent.errors import ClioError
 from clio_agent.gact.memory.policy import MemoryPolicy, active_policy
 from clio_agent.gact.memory.scope import USER_SCOPE, project_scope, record_name
+from clio_agent.gact.memory.secrets import secret_kind
 from clio_agent.gact.memory.service import (
     Author,
     MemoryConflict,
@@ -60,10 +61,22 @@ def _turn_id() -> str:
     return context.active_turn_id() or context.active_session_id()
 
 
-def _note(app: Any, name: str, event: str) -> None:
+def _note(app: Any, name: str, event: str, *, policy: MemoryPolicy | None = None) -> None:
+    if policy is not None and policy.curator:
+        return  # background curation reads must not inflate usage or reset expiry
     from clio_agent.gact.memory.runtime import memory_usage  # noqa: PLC0415
 
     memory_usage(app).note(_turn_id(), document_subject(name), event)  # type: ignore[arg-type]
+
+
+def _refuse_secret(text: str) -> None:
+    kind = secret_kind(text)
+    if kind is not None:
+        raise MemoryToolError(
+            "memory_secret_refused",
+            f"credentials ({kind}) belong in connectors or environment variables, not memory",
+            secret_kind=kind,
+        )
 
 
 def _author(session: Any, tool: str, reason: str) -> Author:
@@ -85,7 +98,7 @@ def _fact_wire(fact: md.Fact) -> dict[str, str]:
 
 def memory_search(query: str, category: str = "", limit: int = 8) -> dict[str, Any]:
     """BM25 over the session's memory: names, descriptions, scores and matching facts."""
-    _app, _session, policy, service = _context()
+    app, _session, policy, service = _context()
     if category and category not in md.CATEGORIES:
         raise MemoryToolError("memory_category_unknown", f"unknown category {category!r}")
     hits = service.search(
@@ -94,6 +107,9 @@ def memory_search(query: str, category: str = "", limit: int = 8) -> dict[str, A
         category=category or None,
         limit=max(1, min(int(limit), _SEARCH_LIMIT)),
     )
+    for hit in hits:
+        if hit.facts:
+            _note(app, hit.name, "read", policy=policy)
     return {
         "tool": "memory_search",
         "query": query,
@@ -117,7 +133,7 @@ def memory_read(name: str) -> dict[str, Any]:
     stored = service.get(name)
     if stored is None:
         raise MemoryToolError("memory_not_found", f"no memory document {name}", name=name)
-    _note(app, name, "read")
+    _note(app, name, "read", policy=policy)
     return {
         "tool": "memory_read",
         "name": name,
@@ -210,6 +226,8 @@ def create_memory(
         raise MemoryToolError("memory_category_unknown", f"unknown category {category!r}")
     if not " ".join(fact.split()):
         raise MemoryToolError("memory_fact_empty", "the fact is empty")
+    _refuse_secret(fact)
+    _refuse_secret(subject)
     target = _write_scope(session, policy, scope)
     if category in md.SINGLETON_CATEGORIES:
         service.ensure_singleton(target, category)
@@ -266,6 +284,9 @@ def update_memory(fact_id: str, fact: str, reason: str = "") -> dict[str, Any]:
     _app, session, policy, service = _context()
     if not policy.may_write:
         raise MemoryToolError("memory_write_root_only", "only the main conversation writes memory")
+    if not " ".join(fact.split()):
+        raise MemoryToolError("memory_fact_empty", "the fact is empty")
+    _refuse_secret(fact)
     for _attempt in range(_CONFLICT_RETRIES):
         stored = _find_fact(service, policy, fact_id)
         old = stored.document.fact(fact_id)

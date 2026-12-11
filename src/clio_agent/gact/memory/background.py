@@ -210,33 +210,28 @@ def _curator_brief(
     candidates: list[dict[str, Any]],
     *,
     allowed_scopes: tuple[str, ...],
+    workspace: dict[str, str] | None = None,
     forgotten: list[str],
     rejected: list[str],
     pending: list[str],
     documents: list[dict[str, Any]],
 ) -> str:
+    payload: dict[str, Any] = {
+        "allowed_scopes": list(allowed_scopes),
+        **({"workspace": workspace} if workspace is not None else {}),
+        "candidates": candidates,
+        "forgotten": forgotten,
+        "rejected": rejected,
+        "pending": pending,
+        "documents": documents,
+    }
     return (
-        "Curate long-term memory from these candidates.\n"
-        "Only use the exact allowed scopes supplied below. A memory document address is "
-        "<scope>/<category>/<slug>, such as user/areas/field-notes or "
-        "project/ws_123/areas/field-notes. For a project scope, include the workspace id "
-        "as the second path component. Categories are profile, preferences, topics, areas, "
-        "people, and environments. The singleton documents are <scope>/profile/profile "
-        "and <scope>/preferences/preferences. Never use a scope itself as a document name.\n"
-        "Use memory_search to find relevant existing documents. Read a listed document "
-        "before changing it; when no relevant document exists, propose a new document "
-        "within an allowed scope without trying to read the scope.\n\n"
-        + json.dumps(
-            {
-                "allowed_scopes": list(allowed_scopes),
-                "candidates": candidates,
-                "forgotten": forgotten,
-                "rejected": rejected,
-                "pending": pending,
-                "documents": documents,
-            },
-            indent=1,
-        )
+        "Curate long-term memory from these candidates. Only use the exact allowed scopes "
+        "below; addresses are <scope>/<category>/<slug> (singletons: <scope>/profile/profile "
+        "and <scope>/preferences/preferences; never read a scope itself). File portable user "
+        "facts under user/... and workspace-specific repo/path/pipeline facts under "
+        "project/<workspace_id>/... when allowed. Search with memory_search and read listed "
+        "documents before changing them.\n\n" + json.dumps(payload, indent=1)
     )
 
 
@@ -309,9 +304,12 @@ def start_curator(
             handle="",
             auto_accept="none",
         )
+    from clio_agent.gact.memory.curator import curator_workspace  # noqa: PLC0415
+
     brief = _curator_brief(
         candidates,
         allowed_scopes=scopes,
+        workspace=curator_workspace(app, workspace_id, scopes),
         forgotten=_forgotten_facts(service, scopes),
         rejected=rejected,
         pending=pending,
