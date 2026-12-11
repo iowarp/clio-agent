@@ -41,11 +41,14 @@ account memory: open the workspace's menu, choose **Edit workspace**, and turn o
 
 ## How memory is created
 
-### When you ask
+### While you talk
 
-Say "remember", "actually it is", or "forget" in a conversation and the agent
-writes memory right away. Only what you state yourself is saved this way, and a fact
-memory already holds is not added a second time.
+When you state something lasting (who you are, how you want work done, a machine
+or account you use, a colleague, a convention for this workspace), or say
+"remember", "actually it is", or "forget", the agent writes memory in that turn.
+Only what you state yourself is saved this way, and a fact memory already holds is
+not added a second time. Passwords, API keys, tokens and private keys are never
+saved to memory, even when you ask.
 
 > **You:** Please remember that I analyze data with Python 3.13.
 >
