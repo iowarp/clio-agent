@@ -150,8 +150,18 @@ def _is_fresh_empty_home() -> bool:
     markers that first boot already records in ~0.15s with ``store_migrations`` status
     ``ready`` (see :mod:`clio_agent.gact.store_migrations`).
     """
-    from clio_agent import paths  # noqa: PLC0415
+    from clio_agent import conf, paths  # noqa: PLC0415
+    from clio_agent.arc.clio_core_config import _default_cte_dir  # noqa: PLC0415
 
+    explicit_store_cfg = conf.resolve(
+        "arc.store_config", env="CLIO_ARC_STORE_CONFIG", default="", cast=conf.as_str
+    ).strip()
+    if explicit_store_cfg:
+        return False
+    if (paths.workspace_core_dir() / "cte.yaml").is_file():
+        return False
+    if _has_entries(_default_cte_dir()) or _has_entries(paths.user_data_dir() / "cte"):
+        return False
     arc_dir = paths.arc_data_dir()
     if _has_entries(arc_dir / "cte") or (arc_dir / "arc.db").is_file():
         return False
@@ -162,7 +172,7 @@ def _is_fresh_empty_home() -> bool:
         except OSError:
             return False
     for root in (paths.user_config_dir(), paths.user_data_dir()):
-        if (root / "sessions.json").is_file():
+        if (root / "sessions.json").is_file() or (root / "workspaces.json").is_file():
             return False
         if _has_entries(root / "messages"):
             return False

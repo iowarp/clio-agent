@@ -144,8 +144,9 @@ def build_sdk_options(
         "setting_sources": [],
         "cwd": cwd,
         # B11: quiet environment (telemetry/update-check network calls skipped at
-        # CLI startup). Merged by the SDK with the inherited process env.
-        "env": dict(QUIET_ENV),
+        # CLI startup) + CLIO-home cache/data/temp dirs so claude never writes
+        # caches to the user's C: profile. Merged by the SDK with inherited env.
+        "env": {**_claude_isolated_env(), **QUIET_ENV},
         # B12: pinned bundled CLI (``None`` restores the SDK's own discovery when
         # this platform's wheel does not vendor one).
         "cli_path": resolve_cli_path(),
@@ -176,6 +177,12 @@ def build_sdk_options(
         if effort is not None:
             kwargs["effort"] = effort
     return ClaudeAgentOptions(**kwargs)
+
+
+def _claude_isolated_env() -> dict[str, str]:
+    from clio_agent.runtime.tool_isolation import claude_env_overrides  # noqa: PLC0415
+
+    return claude_env_overrides()
 
 
 def system_prompt_file(text: str) -> Path:

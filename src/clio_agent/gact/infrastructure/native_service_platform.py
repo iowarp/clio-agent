@@ -74,12 +74,18 @@ def clio_tool(name: str, interpreter: str | None = None) -> str | None:
     and a deployed install's ``<root>/clio-agent/.venv/bin`` -> ``<root>/bin``; the
     launcher's ``CLIO_BIN_DIR``; then ``PATH`` and ``~/.local/bin``.
     """
+    from clio_agent.tools.desktop_mcp_runtime import (  # noqa: PLC0415
+        resolve_bundled_runtime_root,
+    )
+
     executable = f"{name}.exe" if os.name == "nt" else name
     # Not resolved: a venv's interpreter links into uv's Python store.
     python = Path(interpreter or sys.executable).absolute()
     bundled = os.environ.get("GACT_BUNDLED_RUNTIME_DIR", "").strip()
+    bundled_root = resolve_bundled_runtime_root()
     candidates = [
         *([Path(bundled) / "bin" / executable] if bundled else []),
+        *([bundled_root / "bin" / executable] if bundled_root is not None else []),
         python.parent / executable,
         *(parent / "bin" / executable for parent in python.parents[0:4]),
         *(

@@ -121,8 +121,9 @@ def probe_version(path: str) -> str:
             "not installed" (#1577).
     """
     from clio_agent.runtime.progress import run_probe  # noqa: PLC0415
+    from clio_agent.runtime.tool_isolation import claude_process_env  # noqa: PLC0415
 
-    kwargs: dict[str, Any] = {}
+    kwargs: dict[str, Any] = {"env": claude_process_env()}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
