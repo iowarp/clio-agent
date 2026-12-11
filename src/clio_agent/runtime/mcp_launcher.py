@@ -33,8 +33,9 @@ WhichChecker = Callable[[str], str | None]
 # install/install.sh + install/install.ps1 (which run this same ``uv tool install``) and
 # the marketplace plugins that launch ``clio-kit mcp-server <name>``.
 _CLIO_KIT_LAUNCHER = "clio-kit"
+CLIO_KIT_INSTALL_COMMAND = "uv tool install clio-kit==2.14.0"
 _CLIO_KIT_REMEDIATION = (
-    "uv tool install clio-kit==2.14.0, then ensure the directory reported by "
+    f"{CLIO_KIT_INSTALL_COMMAND}, then ensure the directory reported by "
     "`uv tool dir --bin` is on PATH for the clio-agent process."
 )
 
@@ -176,6 +177,9 @@ def probe_mcp_launchers(
         # degrades those sessions, not the whole service. mcp.yaml servers load
         # for every session, so theirs stays required.
         plugin = spec.source.removeprefix("plugin:") if spec.source.startswith("plugin:") else ""
+        details: dict[str, object] = {"reason": "mcp_launcher_missing", "command": spec.command}
+        if spec.command == _CLIO_KIT_LAUNCHER:
+            details["install_command"] = CLIO_KIT_INSTALL_COMMAND
         findings.append(
             IntegrationStatus(
                 name=f"mcp_launcher:{spec.command}",
@@ -191,6 +195,7 @@ def probe_mcp_launchers(
                 ),
                 config_source=spec.source or "plugins+mcp.yaml",
                 next_action=_remediation_for(spec.command),
+                details=details,
                 fallback="none",
                 required=not plugin,
             )

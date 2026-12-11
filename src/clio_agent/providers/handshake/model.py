@@ -358,8 +358,12 @@ class HandshakeReport:
         next_action = ""
         if state == IntegrationState.MISCONFIGURED and self.auth == AuthState.REJECTED:
             next_action = "Provider rejected the credential; refresh or re-enter the API key/token."
+            details["reason"] = "lm_auth_rejected"
+        elif state == IntegrationState.MISCONFIGURED:
+            details["reason"] = "lm_auth_missing"
         elif state == IntegrationState.UNAVAILABLE:
             next_action = "Provider endpoint was unreachable; check the api_base and network."
+            details["reason"] = "lm_endpoint_unreachable"
         return IntegrationStatus(
             name="lm_provider",
             state=state,

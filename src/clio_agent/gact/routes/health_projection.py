@@ -39,6 +39,7 @@ def integration_to_wire(item: IntegrationStatus) -> Integration:
         active = bool(verdict["active"])
         acknowledgement_required = bool(verdict["acknowledgement_required"])
         warning = verdict["warning"]
+    step = health_wording.next_step(item)
     return Integration(
         active=active,
         acknowledgement_required=acknowledgement_required,
@@ -47,8 +48,11 @@ def integration_to_wire(item: IntegrationStatus) -> Integration:
         status=_PROBE_STATE_TO_WIRE.get(item.state.value, "degraded"),
         detail=health_wording.technical_detail(item),
         summary=health_wording.plain_summary(item),
+        summary_key=health_wording.summary_key(item),
         config_source=item.config_source or None,
-        next_action=health_wording.plain_next_action(item),
+        next_action=step.text,
+        next_action_key=step.key,
+        next_action_params=dict(step.params) if step.params else None,
         endpoint=item.endpoint,
         required=item.required,
         reason=_row_reason(item),
