@@ -339,6 +339,16 @@ if (Test-Path $sitePkgs) {
   if (-not (Test-Path -LiteralPath $codexCli)) {
     throw 'build-gact-runtime: packaged Codex provider executable is missing'
   }
+  # Strip pruned companion binaries (codex-exec-server, codex-code-mode-host, duplicate rg)
+  # from dist-info RECORD to match build-gact-runtime.sh.
+  Get-ChildItem -LiteralPath $sitePkgs -Directory -Filter 'openai_codex_cli_bin-*.dist-info' -ErrorAction SilentlyContinue |
+    ForEach-Object {
+      $rec = Join-Path $_.FullName 'RECORD'
+      if (Test-Path -LiteralPath $rec) {
+        $kept = Get-Content -LiteralPath $rec | Where-Object { $_ -notmatch '^codex_cli_bin/bin/(codex-(exec-server|code-mode-host)|rg)\.exe,' }
+        [System.IO.File]::WriteAllLines($rec, [string[]]$kept, (New-Object System.Text.UTF8Encoding $false))
+      }
+    }
   $fenceLauncher = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 't64-arm.exe' } else { 't64.exe' }
   if (-not (Test-Path -LiteralPath (Join-Path $distlibDir $fenceLauncher))) {
     throw "build-gact-runtime: distlib's $fenceLauncher (the fenced shell's ssh launcher) is missing"

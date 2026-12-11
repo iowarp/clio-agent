@@ -76,10 +76,10 @@ try:
     from clio_agent.server_port import configured_port
     print(configured_port())
 except ImportError:
-    print("")
+    print('')
 except ValueError as exc:
-    print(f"!! {exc}; using CLIO_PORT or 17800", file=sys.stderr)
-    print("")
+    print(f'!! {exc}; using CLIO_PORT or 17800', file=sys.stderr)
+    print('')
 '@
     $SavedPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
