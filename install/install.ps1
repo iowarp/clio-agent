@@ -54,6 +54,7 @@ if (-not (Test-Path -LiteralPath variable:script:ClioScopeProbe)) {
 }
 
 $ErrorActionPreference = 'Stop'
+try {
 # CLIO_PORT names the server's API port, but clio-core reads the same name as its RPC
 # port. The installer starts no server, and its migrate step would otherwise put the
 # clio-core daemon and client on the API port and stall until the daemon-start limit.
@@ -118,12 +119,26 @@ function Remove-ClioOfficeTreeFetch {
     Remove-ClioStaging $script:OfficeTreeScratch
     $script:OfficeTreeScratch = $null
 }
-# Run as a file (-File, CI), the installer exits with its status. Run from a URL
-# (`irm ... | iex`, or a script block) it has no file, and `exit` would close the
-# user's PowerShell window and the error with it: it throws or returns instead.
+# Run as a file (-File, CI) or a one-shot `-Command` child process (e.g. CLIO Desktop),
+# the installer exits cleanly with its status. Pasted interactively (`irm ... | iex` at
+# a PowerShell prompt), `exit` would close the user's window and the message with it, so
+# we unwind silently to the top-level catch, set $LASTEXITCODE, and return with no red
+# PowerShell error record or stack trace.
+function Test-ClioNonInteractiveCommand {
+    $argv = [Environment]::GetCommandLineArgs()
+    $hasNoExit = $false
+    $hasCmd = $false
+    foreach ($a in $argv) {
+        if ($a -match '^-{1,2}noexit$') { $hasNoExit = $true }
+        elseif ($a -match '^-{1,2}(c|command|e|ec|encodedcommand)$') { $hasCmd = $true }
+    }
+    return ($hasCmd -and -not $hasNoExit)
+}
+$script:ClioExitCode = 0
 function Exit-Installer ([int]$code) {
-    if ($PSCommandPath) { exit $code }
-    if ($code -ne 0) { throw "CLIO installer stopped (exit $code)" }
+    if ($PSCommandPath -or (Test-ClioNonInteractiveCommand)) { exit $code }
+    $script:ClioExitCode = $code
+    throw '__CLIO_INSTALLER_STOP__'
 }
 function Die  ($m) { Stop-BytecodePrepare; Stop-OfficePrepare; Write-ClioLine "xx $m" Red; Complete-ClioRun $false $m; Exit-Installer 1 }
 # DieWith CODE MESSAGE: Die, keeping the failed command's exit status.
@@ -2584,4 +2599,11 @@ Write-Host "  5. Uninstall:         clio uninstall   (add -Purge to drop config)
 } finally {
     Stop-BytecodePrepare
     Stop-OfficePrepare
+}
+} catch {
+    if ($_.Exception -and $_.Exception.Message -eq '__CLIO_INSTALLER_STOP__') {
+        $global:LASTEXITCODE = $script:ClioExitCode
+        return
+    }
+    throw
 }
