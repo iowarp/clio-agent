@@ -35,12 +35,25 @@ def note_skill(event: str, skill_id: str, plugin: str) -> None:
 
 def attach_turn_memory(state: Any) -> None:
     """Record ``memory_used`` on the answer and apply the turn's usage counters."""
+    from clio_agent import injections  # noqa: PLC0415
+    from clio_agent.gact.memory.snapshot import SOURCE, wants_snapshot  # noqa: PLC0415
+
     usage = getattr(state.app.state, "memory_usage", None)
     if usage is None:
         return
-    read = [s.removeprefix(_MEMORY) for s in usage.reads(state.turn_id) if s.startswith(_MEMORY)]
+    read = list(
+        dict.fromkeys(
+            s.removeprefix(_MEMORY) for s in usage.reads(state.turn_id) if s.startswith(_MEMORY)
+        )
+    )
     session = state.app.state.sessions.get(state.sid)
-    snapshot = ((session.metadata or {}) if session is not None else {}).get("memory_snapshot")
+    snapshot = (
+        ((session.metadata or {}) if session is not None else {}).get("memory_snapshot")
+        if session is not None
+        and wants_snapshot(state.app, session)
+        and injections.active(SOURCE, app=state.app, session_id=state.sid)
+        else None
+    )
     loaded = list(snapshot.get("loaded", [])) if isinstance(snapshot, dict) else []
     if read or loaded:
         state.assistant_metadata["memory_used"] = {"read": read, "loaded": loaded}

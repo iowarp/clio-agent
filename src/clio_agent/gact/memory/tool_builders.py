@@ -28,8 +28,9 @@ def build_memory_search_tool() -> Any:
         title="Search memory",
         representation="row",
         desc=(
-            "Search long-term memory about the user, their projects and how they work. "
-            "Returns matching documents with their description and matching facts."
+            "Search long-term memory by keyword when the document index is not enough to "
+            "pick one document. Returns matching documents with their description and "
+            "matching live facts."
         ),
         args={
             "query": {"type": "string", "description": "Words to look for."},
@@ -51,15 +52,17 @@ def build_memory_read_tool() -> Any:
         name="memory_read",
         title="Read memory",
         representation="row",
-        desc="Read one memory document by name, with every fact and its provenance.",
+        desc=(
+            "Read one memory document in full by its exact name from the ## Memory index "
+            "or a memory_search hit, including fact ids and superseded history."
+        ),
         args={"name": {"type": "string", "description": "Document name from the index or search."}},
         read_only=True,
     )
 
 
 def build_create_memory_tool() -> Any:
-    """``create_memory``: remember a fact the user asked to remember, or stated about
-    themselves or how they want the assistant to work."""
+    """``create_memory``: remember a lasting fact the user asked to remember or stated."""
 
     def create_memory(
         subject: str, fact: str, category: str, scope: str = "user", reason: str = ""
@@ -73,9 +76,11 @@ def build_create_memory_tool() -> Any:
         title="Remember",
         representation="row",
         desc=(
-            "Remember a fact the user asked you to remember, or a lasting fact they stated "
-            "about themselves (profile) or how they want you to work (preferences). It is "
-            "filed under its subject."
+            "Save one lasting fact the user asked you to remember, or directly stated "
+            "about themselves (profile), how they want you to work (preferences), or "
+            "their recurring machines/allocations (environments), collaborators (people), "
+            "ongoing ownership (areas) or domain conventions (topics). Never pass API "
+            "keys, tokens, passwords or private keys."
         ),
         args={
             "subject": {"type": "string", "description": "What the fact is about."},
@@ -83,7 +88,11 @@ def build_create_memory_tool() -> Any:
             "category": {"type": "string", "description": f"One of {_CATEGORIES}."},
             "scope": {
                 "type": "string",
-                "description": "user (about the user everywhere) or project (this workspace).",
+                "description": (
+                    "user (portable across workspaces: identity, preferences, personal "
+                    "allocations, collaborators) or project (specific to this workspace's "
+                    "repo, paths or pipeline)."
+                ),
             },
             "reason": {"type": "string", "description": "What the user asked or stated."},
         },
@@ -103,8 +112,9 @@ def build_update_memory_tool() -> Any:
         title="Correct memory",
         representation="row",
         desc=(
-            "Replace a remembered fact with the corrected one the user gave or stated "
-            "(for example a new role or name)."
+            "Replace a remembered fact by fact_id when the user corrects or updates it "
+            "(read or search the document first if you need the fact_id). Never pass "
+            "secrets or credentials."
         ),
         args={
             "fact_id": {"type": "string", "description": "The id of the fact to replace."},

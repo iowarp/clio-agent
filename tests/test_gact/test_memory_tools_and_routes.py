@@ -568,3 +568,135 @@ def test_routing_reads_the_typed_decision(monkeypatch: pytest.MonkeyPatch) -> No
         assert routing.route_fact(
             fact="Prefers dark mode", subject="ui", category="preferences", documents=docs
         ) == ("dark-mode", "How the user likes interfaces to look")
+
+
+def test_memory_search_credits_turn_reads_and_curator_reads_do_not_inflate_usage(
+    client: TestClient,
+) -> None:
+    """Answering from ``memory_search`` credits ``memory_used.read``, while background
+    curator reads leave usage counters untouched."""
+    from types import SimpleNamespace
+
+    from clio_agent.gact.memory.runtime import memory_usage
+    from clio_agent.gact.memory.turn_use import attach_turn_memory
+    from clio_agent.gact.memory.usage import document_subject
+
+    app = client.app
+    root = _root(app)
+    tokens = _in_session(app, root.id)
+    try:
+        created = memory_tools.create_memory(
+            "detector calibration", "Channel B12 dark-current offset is 142.8 ADU", "areas"
+        )
+        doc_name = created["memory"]["name"]
+        turn_tok = context.set_turn_id("turn_search_only")
+        try:
+            hits = memory_tools.memory_search("B12")
+            assert [row["name"] for row in hits["hits"]] == [doc_name]
+            state = SimpleNamespace(
+                app=app,
+                sid=root.id,
+                turn_id="turn_search_only",
+                assistant_metadata={},
+                error_info=None,
+                cancelled_turn=False,
+            )
+            attach_turn_memory(state)
+            assert state.assistant_metadata["memory_used"]["read"] == [doc_name]
+        finally:
+            context.reset(turn_tok)
+    finally:
+        _leave(tokens)
+
+    curator = app.state.sessions.create(
+        workspace_id="ws_global",
+        title="curator",
+        parent_session_id=root.id,
+        agent={"id": "curator"},
+        metadata={"session_type": "memory_curator", "memory_scopes": ["user"]},
+    )
+    usage = memory_usage(app)
+    curator_tokens = [*_in_session(app, curator.id), context.set_turn_id("turn_curator")]
+    try:
+        memory_tools.memory_search("B12")
+        memory_tools.memory_read(doc_name)
+        assert usage.reads("turn_curator") == ()
+    finally:
+        _leave(curator_tokens)
+    usage.finish("turn_curator", completed=True)
+    # Wait briefly for attach_turn_memory's daemon thread on turn_search_only, if still running.
+    assert usage.get(document_subject(doc_name)).read <= 1
+
+
+def test_credentials_are_refused_in_memory_writes_while_normal_setup_facts_pass(
+    client: TestClient,
+) -> None:
+    """Structured credentials raise ``memory_secret_refused``; ordinary prose mentioning
+    tokens or passwords still writes cleanly."""
+    app = client.app
+    session = _root(app)
+    tokens = _in_session(app, session.id)
+    try:
+        saved = memory_tools.create_memory(
+            "ssh setup",
+            "Password authentication is disabled on Polaris; token limit is 8192.",
+            "environments",
+        )
+        fact_id = saved["fact"]["id"]
+        for sample in (
+            "GitHub token is ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
+            "AWS key is AKIAIOSFODNN7EXAMPLE",
+            "Endpoint is https://admin:SuperSecretPass42@s3.internal.lab:9000",
+            "-----BEGIN OPENSSH PRIVATE KEY-----",
+        ):
+            with pytest.raises(memory_tools.MemoryToolError) as refused:
+                memory_tools.create_memory("creds", sample, "environments")
+            assert refused.value.reason == "memory_secret_refused"
+            with pytest.raises(memory_tools.MemoryToolError) as refused_update:
+                memory_tools.update_memory(fact_id, sample)
+            assert refused_update.value.reason == "memory_secret_refused"
+    finally:
+        _leave(tokens)
+
+
+def test_routing_and_comparison_leave_stateful_conversation_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Side ``dspy.Predict`` calls inside ``create_memory`` must not inherit an active
+    stateful ReAct turn's conversation scope."""
+    import dspy
+
+    from clio_agent.gact.memory import routing
+    from clio_agent.providers.stateful_common import active_stateful_scope, stateful_scope
+
+    monkeypatch.undo()
+    observed_keys: list[str | None] = []
+
+    class ScopeProbeLM(dspy.BaseLM):
+        def __init__(self) -> None:
+            super().__init__(model="dummy/probe")
+            self._answers = iter(
+                [
+                    '{"use_existing": false, "existing": "", "new_name": "polaris", '
+                    '"new_description": "Polaris allocation"}',
+                    '{"held": false, "fact_id": ""}',
+                ]
+            )
+
+        def __call__(self, prompt: Any = None, messages: Any = None, **kwargs: Any) -> list[str]:
+            observed_keys.append(active_stateful_scope())
+            return [next(self._answers)]
+
+    with (
+        stateful_scope("sess_live_turn:main"),
+        dspy.context(lm=ScopeProbeLM(), adapter=dspy.JSONAdapter()),
+    ):
+        assert active_stateful_scope() == "sess_live_turn:main"
+        assert routing.route_fact(
+            fact="Uses Polaris allocation CSC249",
+            subject="polaris",
+            category="environments",
+            documents=[],
+        ) == ("polaris", "Polaris allocation")
+        assert routing.held_fact(fact="Uses Polaris", facts=[("f1", "Uses Perlmutter")]) == ""
+    assert observed_keys == [None, None]

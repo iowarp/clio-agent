@@ -13,6 +13,7 @@ from typing import Any
 
 from clio_agent.gact.memory.policy import active_policy, setting
 from clio_agent.gact.memory.proposals import Evidence, ProposalError, ProposalStore
+from clio_agent.gact.memory.secrets import secret_kind
 
 #: Curator session metadata keys.
 CANDIDATES = "memory_candidates"
@@ -58,6 +59,12 @@ def curator_proposal(
             raise ProposalError(
                 "memory_out_of_scope", f"{name} is outside this run's memory ({', '.join(scopes)})"
             )
+    for text in (*facts, description):
+        if (kind := secret_kind(text)) is not None:
+            raise ProposalError(
+                "memory_secret_refused",
+                f"credentials ({kind}) belong in connectors or environment variables, not memory",
+            )
     cited = [
         Evidence(
             id=ref,
@@ -100,4 +107,17 @@ def curator_proposal(
     }
 
 
-__all__ = ["CANDIDATES", "ORIGIN", "SCOPES", "curator_proposal"]
+def curator_workspace(
+    app: Any, workspace_id: str, scopes: tuple[str, ...]
+) -> dict[str, str] | None:
+    """Workspace identity for the curator brief when project scope is allowed."""
+    if not workspace_id or not any(s.startswith("project/") for s in scopes):
+        return None
+    workspaces = getattr(getattr(app, "state", None), "workspaces", None)
+    ws_obj = workspaces.get(workspace_id) if workspaces is not None else None
+    if ws_obj is None:
+        return None
+    return {"id": workspace_id, "name": str(getattr(ws_obj, "name", "") or "")}
+
+
+__all__ = ["CANDIDATES", "ORIGIN", "SCOPES", "curator_proposal", "curator_workspace"]
