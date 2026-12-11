@@ -259,8 +259,30 @@ async def copilot_start(
     }
 
 
+_SIGNED_OUT_REASON = "CLIO is not signed in to GitHub. Start sign-in to use GitHub Copilot."
+
+
+async def _account_state(app: Any) -> dict[str, Any]:
+    """Whether CLIO is signed in to GitHub, read from local state (``signed_in``/``signed_out``)."""
+    service = _storage(app)
+    signed_in = await asyncio.to_thread(
+        service.auth.account_connected, service.principal, service.store.clio_id, _GITHUB
+    )
+    return {
+        "state": "signed_in" if signed_in else "signed_out",
+        "reason": "" if signed_in else _SIGNED_OUT_REASON,
+        "is_authenticated": signed_in,
+    }
+
+
 async def _poll(app: Any, flow_id: str, presets: list[LMProviderPreset]) -> tuple[str, str]:
-    """``(state, reason)`` for a Copilot sign-in flow (polls GitHub at its own interval)."""
+    """``(state, reason)`` for a Copilot sign-in flow (polls GitHub at its own interval).
+
+    ``unknown`` means this server holds no such flow (never started, already finished,
+    or lost with a restart): that is not a failure, so callers answer with the account.
+    """
+    from clio_agent.gact.storage.oauth_application import SignInUnknownError
+
     service = _storage(app)
     record = _account(service)
     if flow_id.startswith(READY_FLOW_PREFIX):
@@ -269,6 +291,8 @@ async def _poll(app: Any, flow_id: str, presets: list[LMProviderPreset]) -> tupl
         return "failed", "CLIO is no longer signed in to GitHub. Sign in again."
     try:
         approved = await asyncio.to_thread(service.auth.complete, record, flow_id, "")
+    except SignInUnknownError:
+        return "unknown", ""
     except (ValueError, PermissionError) as exc:
         return "failed", str(exc)
     if not approved:
@@ -282,24 +306,18 @@ async def copilot_status(
 ) -> dict[str, Any]:
     """Poll the device code: pending until GitHub reports it approved.
 
-    Without a ``flow_id`` there is no sign-in attempt to poll, so the answer is
-    whether CLIO is signed in to GitHub (``signed_in`` / ``signed_out``), read
-    from local state. A missing attempt is not an expired one.
+    Without a ``flow_id``, or with one this server does not hold (finished, or lost
+    with a restart), there is no sign-in attempt to poll, so the answer is whether
+    CLIO is signed in to GitHub (``signed_in`` / ``signed_out``), read from local
+    state. A missing or unknown attempt is not an expired one; ``failed`` is kept
+    for real failures of a flow the server knows.
     """
     del preset
     if not flow_id:
-        service = _storage(app)
-        signed_in = await asyncio.to_thread(
-            service.auth.account_connected, service.principal, service.store.clio_id, _GITHUB
-        )
-        return {
-            "state": "signed_in" if signed_in else "signed_out",
-            "reason": ""
-            if signed_in
-            else "CLIO is not signed in to GitHub. Start sign-in to use GitHub Copilot.",
-            "is_authenticated": signed_in,
-        }
+        return await _account_state(app)
     state, reason = await _poll(app, flow_id, presets)
+    if state == "unknown":
+        return await _account_state(app)
     return {"state": state, "reason": reason}
 
 
@@ -309,6 +327,10 @@ async def copilot_complete(
     """The device flow has nothing to paste: ``complete`` is one more poll."""
     del preset
     state, reason = await _poll(app, str(body.get("flow_id", "")), presets)
+    if state == "unknown":
+        account = await _account_state(app)
+        state = "complete" if account["is_authenticated"] else "failed"
+        reason = account["reason"]
     if state == "failed":
         raise _error(401, error="github_auth_failed", message=reason)
     return {

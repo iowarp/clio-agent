@@ -254,10 +254,36 @@ def preparing_result(cache_root: Path | None = None) -> dict[str, Any] | None:
     return result
 
 
+#: The next step in a preview failure answer, shown in the document viewer beside its
+#: Retry button: Retry provisions the renderer again on use.
 REPAIR_ACTION = (
-    "Restart CLIO, re-run the installer, or run 'python -m clio_agent.runtime.document_install' "
+    "Select Retry to try again. If it keeps failing, restart CLIO. "
+    "Other CLIO features keep working without it."
+)
+#: The next step on the ``managed_packages`` health row, which has no Retry button:
+#: the retry happens in the document viewer.
+HEALTH_REPAIR_ACTION = (
+    "Open the document again and select Retry. If it keeps failing, restart CLIO. "
+    "Other CLIO features keep working without it."
+)
+#: The one next step while the first-launch install is still running.
+PREPARING_ACTION = "Wait for the installation to finish, then try again; other work is unaffected."
+#: The terminal repair: technical details only, never the primary instruction.
+REPAIR_COMMAND = "python -m clio_agent.runtime.document_install"
+REPAIR_TECHNICAL = f"To repair from a terminal, re-run the installer or run '{REPAIR_COMMAND}'."
+#: The repair in agent tool answers: the agent can run the command, so it stays whole.
+AGENT_REPAIR_ACTION = (
+    f"Restart CLIO, re-run the installer, or run '{REPAIR_COMMAND}' "
     "to repair the document runtime. Other CLIO features continue to work without it."
 )
+
+
+def repair_technical(error: str) -> str:
+    """The folded-away technical text for a broken document runtime: cause, then command."""
+    cause = " ".join(str(error).split())
+    if cause and cause[-1] not in ".!?…":
+        cause += "."
+    return f"{cause} {REPAIR_TECHNICAL}" if cause else REPAIR_TECHNICAL
 
 
 def _error_summary(record: dict[str, Any], *, limit: int = 240) -> str:
@@ -293,7 +319,8 @@ def broken_runtime_notice(cache_root: Path | None = None) -> dict[str, Any] | No
         "reason": str(record.get("reason") or REASON_FAILED),
         "error": str(record.get("error") or ""),
         "issue": summary,
-        "repair": REPAIR_ACTION,
+        "repair": AGENT_REPAIR_ACTION,
+        "repair_command": REPAIR_COMMAND,
     }
 
 
@@ -306,7 +333,8 @@ def record_javascript_failure(inventory: dict[str, Any], error: str) -> None:
         "Python document tools are still available, but JavaScript-based document "
         "tools (Word/PowerPoint/image helpers) cannot run until repaired."
     )
-    inventory["repair"] = REPAIR_ACTION
+    inventory["repair"] = AGENT_REPAIR_ACTION
+    inventory["repair_command"] = REPAIR_COMMAND
 
 
 def probe_managed_packages() -> Any:
@@ -316,6 +344,7 @@ def probe_managed_packages() -> Any:
     record = current()
     state, summary = IntegrationState.SKIPPED, "No package preparation recorded on this computer."
     next_action = "Document tools and Office are prepared on first use or at install."
+    details = dict(record or {})
     if record is not None and record.get("state") == "ready":
         state, summary, next_action = (
             IntegrationState.READY,
@@ -334,20 +363,21 @@ def probe_managed_packages() -> Any:
             summary = f"Getting document tools and Office ready: {phase}"
         else:
             summary = "Office and document tools are getting ready in the background."
-        next_action = "Wait for background setup to finish; other work is unaffected."
+        next_action = PREPARING_ACTION
     elif record is not None:
         notice = broken_runtime_notice()
         state = IntegrationState.DEGRADED
-        summary = (
-            notice["issue"] if notice is not None else "Document runtime setup did not finish."
-        )
-        next_action = REPAIR_ACTION
+        issue = notice["issue"] if notice is not None else "Document runtime setup did not finish."
+        # The summary is the row's folded technical text; the command lives only there.
+        summary = repair_technical(issue)
+        next_action = HEALTH_REPAIR_ACTION
+        details["repair_command"] = REPAIR_COMMAND
     return IntegrationStatus(
         name="managed_packages",
         state=state,
         summary=summary,
         config_source="runtime:document_install",
         next_action=next_action,
-        details=dict(record or {}),
+        details=details,
         required=False,
     )

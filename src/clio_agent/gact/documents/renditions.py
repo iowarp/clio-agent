@@ -59,12 +59,23 @@ class RenditionUnavailableError(RenditionError):
     """No supported local converter is installed, or the managed packages are being prepared.
 
     ``reason`` is the typed cause: ``managed_packages_preparing`` while the first-launch
-    install runs, otherwise ``rendition_unavailable``.
+    install runs, otherwise ``rendition_unavailable``. ``next_action`` is the plain step
+    the ``managed_packages`` health row also gives; ``technical`` holds the raw cause and
+    the terminal repair, for the details a viewer folds away.
     """
 
-    def __init__(self, message: str, *, reason: str = "rendition_unavailable") -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason: str = "rendition_unavailable",
+        next_action: str = "",
+        technical: str = "",
+    ) -> None:
         super().__init__(message)
         self.reason = reason
+        self.next_action = next_action
+        self.technical = technical
 
 
 @dataclass(frozen=True)
@@ -182,10 +193,18 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
     from clio_agent.runtime.document_stack.office import executable as office_executable
     from clio_agent.runtime.document_stack.process import find_native
     from clio_agent.runtime.managed_packages_bg import spawn_background_preparation
-    from clio_agent.runtime.package_preparation import REASON_PREPARING, preparing_result
+    from clio_agent.runtime.package_preparation import (
+        PREPARING_ACTION,
+        REASON_PREPARING,
+        REPAIR_ACTION,
+        preparing_result,
+        repair_technical,
+    )
 
     if (busy := preparing_result()) is not None:
-        raise RenditionPreparingError(busy["message"], progress=busy)
+        raise RenditionPreparingError(
+            busy["message"], progress={**busy, "next_action": PREPARING_ACTION}
+        )
     managed_root = office_runtime_root()
     if office_executable(managed_root) is None and find_native("soffice") is None:
         # Office is not yet installed; start non-blocking background preparation instead of
@@ -205,11 +224,17 @@ def _convert_to_pdf(source: Path, output_dir: Path) -> tuple[Path, str]:
                     "(first time only). Try again in a moment."
                 ),
             }
-            raise RenditionPreparingError(busy["message"], progress=busy)
+            raise RenditionPreparingError(
+                busy["message"], progress={**busy, "next_action": PREPARING_ACTION}
+            )
     try:
         soffice = prepare_office_runtime()
     except DocumentError as exc:
-        raise RenditionUnavailableError(str(exc)) from exc
+        raise RenditionUnavailableError(
+            "This document can't be previewed right now: the Office renderer could not be set up.",
+            next_action=REPAIR_ACTION,
+            technical=repair_technical(str(exc)),
+        ) from exc
     try:
         return office_convert(
             source,
