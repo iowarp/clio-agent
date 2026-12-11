@@ -42,6 +42,8 @@ def _wrapper_name() -> str:
 def staged_runtime_path() -> str | None:
     """The staged runtime wrapper when the pinned bundle is complete, or ``None``.
 
+    Checks the per-user cache first (so an in-place SDK update takes precedence) and
+    then the runtime-bundled ``<runtime>/copilot-runtime`` staged at build time.
     ``python -m copilot download-runtime`` stages the wrapper, ``runtime.node`` and the
     assets marker but not the ``copilot`` alias ``get_cached_cli_path`` also requires,
     so completeness is the SDK's own bundle rule for the wrapper it spawns.
@@ -57,12 +59,35 @@ def staged_runtime_path() -> str | None:
     if not CLI_VERSION:
         return None
     try:
-        pair_dir = get_cache_dir(CLI_VERSION) / "prebuilds" / get_runtime_platform()
+        platform_name = get_runtime_platform()
     except RuntimeError:
         return None
-    if not _runtime_bundle_is_complete(pair_dir, _wrapper_name()):
-        return None
-    return str(pair_dir / _wrapper_name())
+    wrapper = _wrapper_name()
+    candidates: list[Path] = []
+    try:
+        candidates.append(get_cache_dir(CLI_VERSION) / "prebuilds" / platform_name)
+    except RuntimeError:
+        pass
+    bundled_roots: list[Path] = []
+    for root in (
+        Path(sys.prefix) / "copilot-runtime",
+        Path(sys.executable).resolve().parent.parent / "copilot-runtime",
+        Path(sys.prefix).parent / "copilot-runtime",
+    ):
+        if root not in bundled_roots:
+            bundled_roots.append(root)
+    for bundled_root in bundled_roots:
+        candidates.extend(
+            (
+                bundled_root / "prebuilds" / platform_name,
+                bundled_root / CLI_VERSION / "prebuilds" / platform_name,
+                bundled_root / "cli" / CLI_VERSION / "prebuilds" / platform_name,
+            )
+        )
+    for pair_dir in candidates:
+        if _runtime_bundle_is_complete(pair_dir, wrapper):
+            return str(pair_dir / wrapper)
+    return None
 
 
 def pinned_runtime_version() -> str:

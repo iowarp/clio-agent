@@ -113,7 +113,7 @@ trap '[ -z "$CLEANUP_CHECKOUT" ] || rm -rf "$(dirname "$CLEANUP_CHECKOUT")"' EXI
 # hardcoded clio-kit==2.10.6 (click>=8.3.3) broke against the locked click.
 # scripts/check_bundle_matches_lock.py BUNDLE_EXTRAS must equal this list
 # (tests/test_scripts/test_check_bundle_matches_lock.py enforces it).
-BUNDLE_EXTRAS="argonne desktop flowcept"
+BUNDLE_EXTRAS="argonne copilot desktop flowcept"
 CONSTRAINTS="$OUT/.lock-constraints.txt"
 EXPORT_EXTRA_ARGS=""
 for extra in $BUNDLE_EXTRAS; do EXPORT_EXTRA_ARGS="$EXPORT_EXTRA_ARGS --extra $extra"; done
@@ -245,11 +245,22 @@ find "$OUT/python" -type f -name '*.exe' -delete
 # no-opped on macOS — the exact silent-fallback class this repo bans).
 find "$OUT/python" -type l ! -exec test -e {} ';' -delete
 
+# Stage the pinned GitHub Copilot runtime inside the archive so first Copilot turns
+# never wait 60+ s to download github-copilot-* at first use.
+echo "[build-gact-runtime] staging bundled GitHub Copilot runtime"
+COPILOT_CLI_EXTRACT_DIR="$OUT/copilot-runtime" "$OUT/$PYBIN_REL" -I -B -m copilot download-runtime
+"$OUT/$PYBIN_REL" -I -B -c 'from clio_agent.providers.copilot.runtime import staged_runtime_path; p = staged_runtime_path(); assert p, "bundled copilot-runtime not detected"; print(f"[build-gact-runtime] bundled copilot runtime OK: {p}")'
+
 echo "[build-gact-runtime] preparing locked document wheels"
 DOCUMENT_STACK="$(find "$OUT/python" -path '*/site-packages/clio_agent/runtime/document_stack' -type d -print -quit)"
 test -n "$DOCUMENT_STACK"
 "$OUT/$PYBIN_REL" -I -B "$CHECKOUT/install/build_document_wheels.py" \
   --stack "$DOCUMENT_STACK" --out "$OUT/document-wheels" --uv "$(command -v uv)"
+
+echo "[build-gact-runtime] laying out the document environment and Node packages"
+"$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/build_document_env.py" \
+  --runtime "$OUT" --uv "$(command -v uv)" --drop-wheels
+"$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/prune_documents.py" --runtime "$OUT"
 
 # The pinned default marketplace, installed here once: an install adopts this store
 # instead of fetching, reading and importing ~3,500 files on the person's machine
@@ -292,9 +303,26 @@ if [ "${COMPILED:-0}" -eq 0 ]; then
 fi
 echo "[build-gact-runtime] prepared $COMPILED bytecode files"
 
+# Pure-Python distributions import from one zip (with bytecode) instead of thousands
+# of separate files; native and path-reading packages stay extracted.
+DOC_SITE_PKGS="$(echo "$OUT"/documents/python/lib/python*/site-packages)"
+for site in "$SITE_PKGS" "$DOC_SITE_PKGS"; do
+  [ -d "$site" ] || continue
+  echo "[build-gact-runtime] zipping pure-Python packages in $site"
+  "$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/zip_site_packages.py" --site-packages "$site"
+done
+
 # The standard library's pure-Python modules import from pythonXY.zip, one file
 # instead of about 1,100 that every install writes (gact-tui#739).
 "$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/zip_stdlib.py"
+
+# Verify pre-laid document trees survived build-time precompile boots intact.
+for doc_stamp in "documents/python/clio-prelaid.json" "documents/node_modules/clio-prelaid.json"; do
+  [ -f "$OUT/$doc_stamp" ] || {
+    echo "build-gact-runtime: pre-laid document tree missing ($doc_stamp)" >&2
+    exit 1
+  }
+done
 
 SIZE_AFTER="$(dir_size_mb "$OUT")"
 echo "[build-gact-runtime] size after prune:  ${SIZE_AFTER} MB (was ${SIZE_BEFORE} MB)"
@@ -318,7 +346,8 @@ PY
 # A venv would leave a pyvenv.cfg pinning the build host's interpreter;
 # assert the failure mode is structurally absent, then boot the runtime
 # FROM A RELOCATED COPY — the invariant the old script never proved.
-if find "$OUT" -name pyvenv.cfg | grep -q .; then
+# documents/python is the relocatable document venv; prepare rewrites its home.
+if find "$OUT/python" -name pyvenv.cfg | grep -q .; then
   echo "build-gact-runtime: pyvenv.cfg found — runtime is venv-shaped, not portable" >&2
   exit 1
 fi

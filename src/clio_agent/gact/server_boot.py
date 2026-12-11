@@ -218,6 +218,7 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
             raise
         except Exception:  # noqa: BLE001
             return
+        start_openapi_warm(app)
         start_browser_prepare(app)
         start_managed_packages_prepare(app)
         await asyncio.to_thread(ensure_openai_preloaded)
@@ -484,7 +485,6 @@ def start(app: "FastAPI") -> None:
     from clio_agent.gact.routes.system import collect_boot_health_report  # noqa: PLC0415
 
     health_boot.start_boot_collection(app, collect_boot_health_report)
-    start_openapi_warm(app)
     from clio_agent.gact import session_scratch_sweep  # noqa: PLC0415
 
     session_scratch_sweep.start(app)  # stale per-session scratch folders (TD56)

@@ -46,6 +46,7 @@ from clio_agent import paths
 from clio_agent.gact.browser import driver
 from clio_agent.gact.browser.settings import BrowserError
 from clio_agent.runtime import package_preparation, trace
+from clio_agent.runtime.install_lock import tool_install_lock
 
 __all__ = [
     "REASON_INSTALL_FAILED",
@@ -314,18 +315,19 @@ def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> Non
 def ensure_chromium() -> Path:
     """The Chromium executable, downloading it on the first call.
 
+    Cross-process safe via ``tool_install_lock``: if another process (such as the
+    installer or a concurrent boot hook) is already downloading Chromium into the
+    same cache root, this caller waits for that single install to finish and reuses
+    its result instead of racing or failing with ``browser_runtime_preparing``.
+
     Raises:
-        BrowserError: ``browser_runtime_preparing`` while another process downloads it,
-            ``browser_runtime_install_failed`` when the download fails.
+        BrowserError: ``browser_runtime_install_failed`` when the download fails.
     """
     root = browsers_root()
-    with _LOCK:
+    with tool_install_lock(root, thread_lock=_LOCK, name=".chromium.lock"):
         found = chromium_executable(root)
         if found is not None:
             return found
-        other = preparing_answer()
-        if other is not None:
-            raise BrowserError(REASON_PREPARING, other["message"], status=other["status"])
         node, cli = _driver()
         trace.event("BROWSER", "chromium install starting root=%s", root)
         with package_preparation.preparing(root):
