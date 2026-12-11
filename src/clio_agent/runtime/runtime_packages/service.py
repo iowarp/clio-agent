@@ -85,6 +85,28 @@ def _package_target_phrase(ecosystem: EcosystemId, name: str, version: str | Non
     return f"{base} ({version})" if version else base
 
 
+def _operation_params(
+    action: HistoryAction,
+    ecosystem: EcosystemId,
+    name: str,
+    version: str | None = None,
+) -> dict[str, str]:
+    params: dict[str, str] = {"ecosystem": ecosystem}
+    if action != "repair":
+        params["name"] = name
+    if version:
+        params["version"] = version
+    return params
+
+
+def _operation_title_key(action: HistoryAction) -> str:
+    return f"infrastructure.operation.runtime_packages.{action}.title"
+
+
+def _operation_progress_key(action: HistoryAction, phase: str) -> str:
+    return f"runtime_packages.progress.{action}.{phase}"
+
+
 class RuntimePackagesService:
     """Own live inspection, per-ecosystem locking, operations, and ledger updates."""
 
@@ -194,7 +216,9 @@ class RuntimePackagesService:
         *,
         action: HistoryAction,
         actor: Actor,
+        title: str,
         label: str,
+        params: dict[str, str],
     ) -> InfrastructureOperation:
         initiator = "agent" if actor.kind == "agent" else "person"
         row = InfrastructureOperation(
@@ -205,7 +229,12 @@ class RuntimePackagesService:
             session_id=actor.session_id,
             turn_id=actor.turn_id,
             state="queued",
+            title=title,
+            title_key=_operation_title_key(action),
+            title_params=dict(params),
             progress=f"Queued: {label}",
+            progress_key=_operation_progress_key(action, "queued"),
+            progress_params=dict(params),
         )
         return self.store.put_operation(row)
 
@@ -243,18 +272,26 @@ class RuntimePackagesService:
 
         async with self._locks[ecosystem]:
             started_at = utc_now()
+            running_key = _operation_progress_key(action, "running")
+            base_params = dict(op.title_params or _operation_params(action, ecosystem, name))
             tracker.put(
                 state="running",
                 progress=step_title,
+                progress_key=running_key,
+                progress_params=dict(base_params),
                 started_at=started_at,
                 current_step=0,
                 steps=[
                     OperationStep(
                         id="step-1",
                         label=step_title,
+                        label_key=running_key,
+                        label_params=dict(base_params),
                         state="running",
                         started_at=started_at,
                         message=step_title,
+                        message_key=running_key,
+                        message_params=dict(base_params),
                     )
                 ],
             )
@@ -279,6 +316,8 @@ class RuntimePackagesService:
                 final_op = tracker.finish(
                     "failed",
                     f"{step_title} failed",
+                    progress_key=_operation_progress_key(action, "failed"),
+                    progress_params=dict(base_params),
                     error=error_text,
                     logs="\n".join(log_tail[-100:]),
                 )
@@ -312,9 +351,14 @@ class RuntimePackagesService:
                 if installed_version and action != "uninstall"
                 else f"{step_title} completed"
             )
+            done_params = dict(base_params)
+            if installed_version and action not in {"uninstall", "repair"}:
+                done_params["version"] = installed_version
             final_op = tracker.finish(
                 "succeeded",
                 done_text,
+                progress_key=_operation_progress_key(action, "succeeded"),
+                progress_params=done_params,
                 logs="\n".join(log_tail[-100:]),
             )
             # If this operation bootstrapped a fresh runtime env (e.g. installing a Python
@@ -384,8 +428,15 @@ class RuntimePackagesService:
             else None
         )
         canonical = canonical_name(ecosystem, name)
-        label = f"Installing {_package_target_phrase(ecosystem, canonical, version)}"
-        op = self._create_operation(action="install", actor=resolved_actor, label=label)
+        phrase = _package_target_phrase(ecosystem, canonical, version)
+        label = f"Installing {phrase}"
+        op = self._create_operation(
+            action="install",
+            actor=resolved_actor,
+            title=f"Install {phrase}",
+            label=label,
+            params=_operation_params("install", ecosystem, canonical, version),
+        )
 
         def run_install(emit: Callable[[str, str], None]) -> str | None:
             if ecosystem == "python":
@@ -452,8 +503,15 @@ class RuntimePackagesService:
             )
 
         previous_version = current.version
-        label = f"Uninstalling {_package_target_phrase(ecosystem, canonical)}"
-        op = self._create_operation(action="uninstall", actor=resolved_actor, label=label)
+        phrase = _package_target_phrase(ecosystem, canonical)
+        label = f"Uninstalling {phrase}"
+        op = self._create_operation(
+            action="uninstall",
+            actor=resolved_actor,
+            title=f"Uninstall {phrase}",
+            label=label,
+            params=_operation_params("uninstall", ecosystem, canonical),
+        )
 
         def run_uninstall(emit: Callable[[str, str], None]) -> str | None:
             if ecosystem == "python":
@@ -498,8 +556,15 @@ class RuntimePackagesService:
                 f"{ecosystem} package {canonical!r} is not a default CLIO package and cannot be restored"
             )
         previous_version = current.version if current and current.state == "installed" else None
-        label = f"Restoring default {_package_target_phrase(ecosystem, canonical)}"
-        op = self._create_operation(action="restore", actor=resolved_actor, label=label)
+        phrase = _package_target_phrase(ecosystem, canonical)
+        label = f"Restoring default {phrase}"
+        op = self._create_operation(
+            action="restore",
+            actor=resolved_actor,
+            title=f"Restore default {phrase}",
+            label=label,
+            params=_operation_params("restore", ecosystem, canonical),
+        )
 
         def run_restore(emit: Callable[[str, str], None]) -> str | None:
             if ecosystem == "python":
@@ -553,7 +618,13 @@ class RuntimePackagesService:
             "browser": "bundled Chromium",
         }[ecosystem]
         label = f"Repairing {eco_label}"
-        op = self._create_operation(action="repair", actor=resolved_actor, label=label)
+        op = self._create_operation(
+            action="repair",
+            actor=resolved_actor,
+            title=f"Repair {eco_label}",
+            label=label,
+            params=_operation_params("repair", ecosystem, ecosystem),
+        )
 
         def run_repair(emit: Callable[[str, str], None]) -> str | None:
             if ecosystem == "python":

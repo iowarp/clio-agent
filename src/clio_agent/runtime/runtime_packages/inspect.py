@@ -480,16 +480,11 @@ def inspect_npm(
     installed: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
 
-    if node is not None and npm_cli is not None:
-        base_pkgs, base_err = _scan_npm_prefix(js_work)
-        if base_err:
-            errors.append(base_err)
-        installed.update(base_pkgs)
-
-        extra_pkgs, extra_err = _scan_npm_prefix(prefix)
-        if extra_err:
-            errors.append(extra_err)
-        installed.update(extra_pkgs)
+    for root in (js_work, prefix):
+        pkgs, scan_err = _scan_npm_prefix(root)
+        if scan_err:
+            errors.append(scan_err)
+        installed.update(pkgs)
 
     reverse_deps: dict[str, list[str]] = defaultdict(list)
     for key, info in installed.items():
@@ -588,10 +583,12 @@ def inspect_npm(
     elif "npm" in active_ecosystems or "python" in active_ecosystems:
         state = "preparing"
         reason = package_preparation.REASON_PREPARING
-    elif doc_state.state == "ready":
-        # Managed Python exists, but managed Node.js/npm is absent -> needs repair.
+    elif doc_state.state == "needs_repair":
         state = "needs_repair"
-        reason = package_preparation.REASON_PYTHON_MISSING
+        reason = package_preparation.REASON_NPM_DEPENDS_ON_PYTHON
+    elif doc_state.state == "ready":
+        state = "needs_repair"
+        reason = package_preparation.REASON_NPM_MISSING
     else:
         state = doc_state.state
         reason = doc_state.reason
