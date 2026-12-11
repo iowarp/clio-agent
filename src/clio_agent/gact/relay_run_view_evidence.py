@@ -1,0 +1,490 @@
+"""State, descriptor extraction, and typed frame evidence for relay run views."""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+from clio_agent.gact.native_work import now
+
+__all__ = [
+    "RelayRunViews",
+    "RunViewEntry",
+    "_entry_evidence",
+    "_entry_line",
+    "_extract_outputs",
+    "_extract_progress_info",
+    "_extract_pvserver_from_served_addresses",
+    "_extract_pvserver_from_structured",
+    "_extract_timesteps_from_view_result",
+    "_update_frame_evidence",
+    "relay_run_views",
+    "view_evidence",
+    "view_evidence_line",
+]
+
+_POLL_INTERVAL_S = 10.0
+_RELAY_SVC_META = "ai.iowarp.relay/service"
+
+
+@dataclass
+class RunViewEntry:
+    """Tracked state for one declared view output of a relay operation."""
+
+    operation_id: str
+    handle: str
+    session_id: str
+    relay_server: str
+    site: str
+    kind: str
+    output_name: str
+    descriptor: dict[str, Any] = field(default_factory=dict)
+    status: str = "pending"  # pending | opening | open | failed
+    tool_name: str = ""
+    app_instance_id: str = ""
+    pvserver: str | None = None
+    failure_reason: str = ""
+    failure_detail: str = ""
+    first_frame_seen: bool = False
+    first_frame_at: str | None = None
+    later_frame_seen: bool = False
+    frame_count: int = 0
+    last_frame_at: str | None = None
+    last_frame_epoch: float | None = None
+    last_revision: int | None = None
+    last_visible_steps: int | None = None
+    last_observed_at: str | None = None
+    opened_at: str | None = None
+    opened_epoch: float | None = None
+    created_epoch: float = field(default_factory=time.time)
+    notified_open: bool = False
+    notified_failure_key: str = ""
+    notified_first_frame: bool = False
+    notified_later_frame: bool = False
+
+
+class RelayRunViews:
+    """Per-app registry of launch-time run views and their frame evidence."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._entries: dict[tuple[str, str], RunViewEntry] = {}
+        self._by_handle: dict[str, set[tuple[str, str]]] = {}
+        self._last_checked: dict[str, float] = {}
+        self._in_flight: set[str] = set()
+        self._served_pvservers: dict[str, str] = {}
+
+    def note_pvserver(self, *, session_id: str, site: str, operation_id: str, address: str) -> None:
+        if not address:
+            return
+        with self._lock:
+            if operation_id:
+                self._served_pvservers[f"op:{operation_id}"] = address
+            if session_id and site:
+                self._served_pvservers[f"ss:{session_id}:{site}"] = address
+            if site:
+                self._served_pvservers[f"site:{site}"] = address
+
+    def known_pvserver(self, *, session_id: str, site: str, operation_id: str) -> str | None:
+        with self._lock:
+            for key in (
+                f"op:{operation_id}" if operation_id else "",
+                f"ss:{session_id}:{site}" if session_id and site else "",
+                f"site:{site}" if site else "",
+            ):
+                if key and key in self._served_pvservers:
+                    return self._served_pvservers[key]
+        return None
+
+    def get_or_create(
+        self,
+        *,
+        operation_id: str,
+        handle: str,
+        session_id: str,
+        relay_server: str,
+        site: str,
+        kind: str,
+        output_name: str,
+        descriptor: dict[str, Any],
+    ) -> RunViewEntry:
+        key = (operation_id, output_name)
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                entry = RunViewEntry(
+                    operation_id=operation_id,
+                    handle=handle,
+                    session_id=session_id,
+                    relay_server=relay_server,
+                    site=site,
+                    kind=kind,
+                    output_name=output_name,
+                    descriptor=dict(descriptor),
+                )
+                self._entries[key] = entry
+            else:
+                if handle:
+                    entry.handle = handle
+                if descriptor:
+                    entry.descriptor = dict(descriptor)
+            if handle:
+                self._by_handle.setdefault(handle, set()).add(key)
+            return entry
+
+    def entries_for_handle(self, handle: str) -> list[RunViewEntry]:
+        with self._lock:
+            keys = list(self._by_handle.get(handle, ()))
+            return [self._entries[k] for k in keys if k in self._entries]
+
+    def entries_for_operation(self, operation_id: str) -> list[RunViewEntry]:
+        with self._lock:
+            return [e for (op, _), e in self._entries.items() if op == operation_id]
+
+    def begin_check(self, operation_id: str, *, force: bool = False) -> bool:
+        now_t = time.monotonic()
+        with self._lock:
+            if operation_id in self._in_flight:
+                return False
+            last = self._last_checked.get(operation_id, 0.0)
+            if not force and (now_t - last) < _POLL_INTERVAL_S:
+                return False
+            self._in_flight.add(operation_id)
+            self._last_checked[operation_id] = now_t
+            return True
+
+    def end_check(self, operation_id: str) -> None:
+        with self._lock:
+            self._in_flight.discard(operation_id)
+
+
+def relay_run_views(app_or_history: Any) -> RelayRunViews:
+    """Return the per-app ``RelayRunViews`` manager, creating it on first use."""
+
+    state = getattr(app_or_history, "state", None)
+    if state is not None:
+        mgr = getattr(state, "relay_run_views", None)
+        if not isinstance(mgr, RelayRunViews):
+            mgr = RelayRunViews()
+            state.relay_run_views = mgr
+        history = getattr(state, "task_history", None)
+        if history is not None and getattr(history, "_relay_run_views", None) is not mgr:
+            history._relay_run_views = mgr
+        return mgr
+    mgr = getattr(app_or_history, "_relay_run_views", None)
+    if isinstance(mgr, RelayRunViews):
+        return mgr
+    return RelayRunViews()
+
+
+def _parse_iso_epoch(raw: str | None) -> float | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.timestamp()
+
+
+def _format_duration(seconds: float) -> str:
+    sec = max(0, int(round(seconds)))
+    if sec < 60:
+        return f"{sec}s"
+    mins, rem = divmod(sec, 60)
+    if mins < 60:
+        return f"{mins}m{rem:02d}s"
+    hours, mins = divmod(mins, 60)
+    return f"{hours}h{mins:02d}m"
+
+
+def _entry_evidence(entry: RunViewEntry, *, now_epoch: float | None = None) -> dict[str, Any]:
+    now_s = time.time() if now_epoch is None else now_epoch
+    since_last = (
+        round(max(0.0, now_s - entry.last_frame_epoch), 1)
+        if entry.last_frame_epoch is not None
+        else None
+    )
+    anchor = entry.opened_epoch or entry.created_epoch
+    empty_for = (
+        round(max(0.0, now_s - anchor), 1) if not entry.first_frame_seen and anchor else None
+    )
+    return {
+        "operation_id": entry.operation_id,
+        "output": entry.output_name,
+        "status": entry.status,
+        "tool": entry.tool_name or None,
+        "app_instance_id": entry.app_instance_id or None,
+        "pvserver": entry.pvserver,
+        "path": entry.descriptor.get("path"),
+        "has_first_frame": entry.first_frame_seen,
+        "has_later_frame": entry.later_frame_seen,
+        "frame_count": entry.frame_count,
+        "last_frame_at": entry.last_frame_at,
+        "seconds_since_last_frame": since_last,
+        "elapsed_without_frame_s": empty_for,
+        "failure_reason": entry.failure_reason or None,
+        "failure_detail": entry.failure_detail or None,
+    }
+
+
+def _entry_line(entry: RunViewEntry, *, now_epoch: float | None = None) -> str:
+    ev = _entry_evidence(entry, now_epoch=now_epoch)
+    name = entry.output_name or "view"
+    if entry.status == "failed":
+        reason = entry.failure_reason or "failed"
+        detail = f": {entry.failure_detail}" if entry.failure_detail else ""
+        return f"view {name}: failed ({reason}{detail})"
+    where_parts: list[str] = []
+    if entry.app_instance_id:
+        where_parts.append(f"app_instance_id={entry.app_instance_id}")
+    if entry.pvserver:
+        where_parts.append(f"pvserver={entry.pvserver}")
+    where = f" ({', '.join(where_parts)})" if where_parts else ""
+    first = "yes" if ev["has_first_frame"] else "no"
+    later = "yes" if ev["has_later_frame"] else "no"
+    if ev["seconds_since_last_frame"] is not None:
+        age = _format_duration(ev["seconds_since_last_frame"])
+    elif ev["elapsed_without_frame_s"] is not None:
+        age = f"none (empty for {_format_duration(ev['elapsed_without_frame_s'])})"
+    else:
+        age = "none"
+    return (
+        f"view {name}: {entry.status}{where} | "
+        f"first_frame={first}, later_frame={later}, frames={ev['frame_count']}, "
+        f"time_since_last_frame={age}"
+    )
+
+
+def view_evidence(app: Any, handle: str) -> list[dict[str, Any]]:
+    """Typed view + frame evidence for all declared views of ``handle``."""
+
+    if app is None or not handle:
+        return []
+    entries = relay_run_views(app).entries_for_handle(handle)
+    if not entries:
+        return []
+    now_s = time.time()
+    return [_entry_evidence(entry, now_epoch=now_s) for entry in entries]
+
+
+def view_evidence_line(app: Any, handle: str) -> str:
+    """Compact one-line summary of view + frame evidence for ``handle``."""
+
+    if app is None or not handle:
+        return ""
+    entries = relay_run_views(app).entries_for_handle(handle)
+    if not entries:
+        return ""
+    now_s = time.time()
+    return "; ".join(_entry_line(entry, now_epoch=now_s) for entry in entries)
+
+
+def _extract_pvserver_from_structured(structured: Mapping[str, Any]) -> str | None:
+    result = structured.get("result")
+    if not isinstance(result, Mapping):
+        return None
+    endpoint = result.get("endpoint")
+    if not isinstance(endpoint, Mapping):
+        return None
+    ports = endpoint.get("ports")
+    if not isinstance(ports, list):
+        return None
+    raw_meta = structured.get("_meta")
+    service_hint = (
+        str(raw_meta.get(_RELAY_SVC_META, "")) if isinstance(raw_meta, Mapping) else ""
+    ).lower()
+    fallback: str | None = None
+    for port in ports:
+        if not isinstance(port, Mapping):
+            continue
+        addr = str(port.get("address") or "").strip()
+        if not addr:
+            host = str(port.get("host") or "").strip()
+            pnum = port.get("port")
+            if host and pnum:
+                addr = f"{host}:{pnum}"
+        if not addr:
+            continue
+        name = str(port.get("name") or "").lower()
+        proto = str(port.get("protocol") or "").lower()
+        if "pvserver" in name or "paraview" in name or "pvserver" in proto:
+            return addr
+        if fallback is None and ("paraview" in service_hint or "pvserver" in service_hint):
+            fallback = addr
+    return fallback
+
+
+def _extract_pvserver_from_served_addresses(app: Any, *, site: str) -> str | None:
+    store = getattr(getattr(app, "state", None), "mcp_app_served_addresses", None)
+    if not isinstance(store, Mapping):
+        return None
+    for entry in store.values():
+        svc = str(getattr(entry, "service", "") or "").lower()
+        if "pvserver" not in svc and "paraview" not in svc:
+            continue
+        ports = getattr(entry, "ports", None)
+        if isinstance(ports, Mapping):
+            for pname, addr in ports.items():
+                if addr and ("pvserver" in str(pname).lower() or "paraview" in str(pname).lower()):
+                    return str(addr)
+            for addr in ports.values():
+                if addr:
+                    return str(addr)
+    del site
+    return None
+
+
+def _extract_outputs(structured: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Merge ``outputs`` and ``result.progress.outputs``, preferring newer revisions."""
+
+    by_key: dict[str, Mapping[str, Any]] = {}
+    sources: list[Any] = [structured.get("outputs")]
+    result = structured.get("result")
+    if isinstance(result, Mapping):
+        progress = result.get("progress")
+        if isinstance(progress, Mapping):
+            sources.append(progress.get("outputs"))
+    for seq in sources:
+        if not isinstance(seq, list):
+            continue
+        for item in seq:
+            if not isinstance(item, Mapping):
+                continue
+            key = str(item.get("name") or item.get("path") or "").strip()
+            if not key:
+                continue
+            prev = by_key.get(key)
+            if prev is None:
+                by_key[key] = item
+                continue
+            prev_raw = prev.get("metadata")
+            prev_meta = prev_raw if isinstance(prev_raw, Mapping) else {}
+            cur_raw = item.get("metadata")
+            cur_meta = cur_raw if isinstance(cur_raw, Mapping) else {}
+            prev_rev = prev_meta.get("revision") or 0
+            cur_rev = cur_meta.get("revision") or 0
+            if (isinstance(cur_rev, int) and isinstance(prev_rev, int) and cur_rev >= prev_rev) or (
+                "view" in cur_meta and "view" not in prev_meta
+            ):
+                by_key[key] = item
+    return list(by_key.values())
+
+
+def _extract_progress_info(structured: Mapping[str, Any]) -> tuple[int | None, str | None]:
+    """Return ``(visible_steps, latest_pace_at)`` from ``result.progress``."""
+
+    result = structured.get("result")
+    if not isinstance(result, Mapping):
+        return None, None
+    progress = result.get("progress")
+    if not isinstance(progress, Mapping):
+        return None, None
+    data = progress.get("data")
+    if not isinstance(data, Mapping):
+        return None, None
+    vis = data.get("visible_steps")
+    visible_steps = vis if isinstance(vis, int) and not isinstance(vis, bool) else None
+    pace = data.get("pace")
+    pace_at = str(pace.get("to_at") or "").strip() or None if isinstance(pace, Mapping) else None
+    return visible_steps, pace_at
+
+
+def _extract_timesteps_from_view_result(wire: Mapping[str, Any]) -> int:
+    structured = wire.get("structuredContent")
+    if not isinstance(structured, Mapping):
+        return 0
+    for key in ("timesteps", "time_steps", "steps"):
+        val = structured.get(key)
+        if isinstance(val, list):
+            return len(val)
+        if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+            return val
+    frame = structured.get("frame")
+    if isinstance(frame, Mapping):
+        steps = frame.get("timesteps") or frame.get("steps")
+        if isinstance(steps, list):
+            return len(steps)
+        if isinstance(steps, int) and not isinstance(steps, bool) and steps > 0:
+            return steps
+        if frame.get("step") is not None or frame.get("time") is not None:
+            return 1
+    return 0
+
+
+def _update_frame_evidence(
+    entry: RunViewEntry,
+    *,
+    output: Mapping[str, Any] | None = None,
+    visible_steps: int | None = None,
+    pace_at: str | None = None,
+    view_timesteps: int = 0,
+) -> tuple[bool, bool]:
+    """Update frame counters on ``entry``. Returns ``(first_arrived, later_arrived)``."""
+
+    was_first = entry.first_frame_seen
+    was_later = entry.later_frame_seen
+    now_iso = now()
+    now_epoch = time.time()
+
+    raw_meta = output.get("metadata") if isinstance(output, Mapping) else None
+    meta: Mapping[str, Any] = raw_meta if isinstance(raw_meta, Mapping) else {}
+    revision = meta.get("revision")
+    revision = revision if isinstance(revision, int) and not isinstance(revision, bool) else None
+    observed_at = str(meta.get("observed_at") or "").strip() or None
+    size = output.get("size") if isinstance(output, Mapping) else None
+    has_bytes = isinstance(size, int) and not isinstance(size, bool) and size > 0
+
+    candidates = [entry.frame_count]
+    if visible_steps is not None and visible_steps > 0:
+        candidates.append(visible_steps)
+    if revision is not None and revision > 0:
+        candidates.append(revision)
+    if view_timesteps > 0:
+        candidates.append(view_timesteps)
+    if has_bytes and candidates == [0]:
+        candidates.append(1)
+
+    new_count = max(candidates)
+    if (
+        observed_at
+        and entry.last_observed_at
+        and observed_at != entry.last_observed_at
+        and new_count <= entry.frame_count
+        and entry.first_frame_seen
+    ):
+        new_count = max(new_count, entry.frame_count + 1)
+
+    frame_advanced = new_count > entry.frame_count
+    if frame_advanced:
+        entry.frame_count = new_count
+        ts = observed_at or pace_at or now_iso
+        entry.last_frame_at = ts
+        entry.last_frame_epoch = _parse_iso_epoch(ts) or now_epoch
+    elif observed_at and observed_at != entry.last_observed_at and entry.first_frame_seen:
+        entry.last_frame_at = observed_at
+        entry.last_frame_epoch = _parse_iso_epoch(observed_at) or now_epoch
+
+    if revision is not None:
+        entry.last_revision = revision
+    if visible_steps is not None:
+        entry.last_visible_steps = visible_steps
+    if observed_at is not None:
+        entry.last_observed_at = observed_at
+
+    if entry.frame_count >= 1 and not entry.first_frame_seen:
+        entry.first_frame_seen = True
+        entry.first_frame_at = entry.last_frame_at or now_iso
+    if entry.frame_count >= 2 and not entry.later_frame_seen:
+        entry.later_frame_seen = True
+
+    return (not was_first and entry.first_frame_seen), (not was_later and entry.later_frame_seen)

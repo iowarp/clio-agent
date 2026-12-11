@@ -41,16 +41,25 @@ def open_tasks_injection(app: Any, session_id: str) -> str:
     ]
     if not tasks:
         return ""
-    rows = [
-        {
+    from clio_agent.gact.relay_run_views import view_evidence, view_evidence_line  # noqa: PLC0415
+
+    rows = []
+    for task in sorted(tasks, key=lambda task: (task.created_at, task.handle)):
+        msg = task.progress.message or ""
+        ev_line = view_evidence_line(app, task.handle)
+        if ev_line:
+            msg = f"{msg} | {ev_line}" if msg else ev_line
+        row: dict[str, Any] = {
             "kind": task.kind,
             "handle": task.handle,
             "label": task.label,
             "status": task.status,
-            "message": task.progress.message,
+            "message": msg,
         }
-        for task in sorted(tasks, key=lambda task: (task.created_at, task.handle))
-    ]
+        ev = view_evidence(app, task.handle)
+        if ev:
+            row["views"] = ev
+        rows.append(row)
     from clio_agent import injections  # noqa: PLC0415
 
     return (
@@ -98,7 +107,13 @@ def _publish(history: Any, current: TaskSnapshot) -> None:
                 for item in history.pending_mail(recipient)
             ):
                 continue
-            content = history.write_content(current.owner.session_id, current.progress.message)
+            from clio_agent.gact.relay_run_views import view_evidence_line  # noqa: PLC0415
+
+            ev_line = view_evidence_line(history, current.handle)
+            body = current.progress.message
+            if ev_line:
+                body = f"{body}\n{ev_line}" if body else ev_line
+            content = history.write_content(current.owner.session_id, body)
             history.record_mail(
                 MailItem(
                     id=identity,

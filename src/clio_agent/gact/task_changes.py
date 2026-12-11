@@ -210,16 +210,26 @@ def _publish(history: Any, current: TaskSnapshot, found: list[dict[str, Any]]) -
             if history.mail_item(recipient, identity) is not None:
                 continue
             if content is None:
-                content = history.write_content(
-                    current.owner.session_id,
-                    {
-                        "handle": current.handle,
-                        "status": current.status,
-                        "message": "Task changed: " + "; ".join(map(_sentence, found)) + ".",
-                        "changes": found,
-                        "details": current.progress.message,
-                    },
+                from clio_agent.gact.relay_run_views import (  # noqa: PLC0415
+                    view_evidence,
+                    view_evidence_line,
                 )
+
+                ev = view_evidence(history, current.handle)
+                ev_line = view_evidence_line(history, current.handle)
+                details = current.progress.message or ""
+                if ev_line:
+                    details = f"{details}\n{ev_line}" if details else ev_line
+                payload: dict[str, Any] = {
+                    "handle": current.handle,
+                    "status": current.status,
+                    "message": "Task changed: " + "; ".join(map(_sentence, found)) + ".",
+                    "changes": found,
+                    "details": details,
+                }
+                if ev:
+                    payload["views"] = ev
+                content = history.write_content(current.owner.session_id, payload)
             history.record_mail(
                 MailItem(
                     id=identity,

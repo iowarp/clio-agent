@@ -21,7 +21,6 @@ job via the relay MCP server or recorded task output.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -356,6 +355,12 @@ def _normalize_job_dict(
     if not operation_id:
         return None
     job_id = _str(raw.get("job_id")) or _str(raw.get("scheduler_job_id"))
+    if not job_id and isinstance(raw.get("components"), list):
+        for comp in raw["components"]:
+            if isinstance(comp, Mapping):
+                job_id = _str(comp.get("scheduler_job_id")) or _str(comp.get("job_id"))
+                if job_id:
+                    break
     site_obj = raw.get("site")
     if isinstance(site_obj, Mapping):
         site_id = _str(site_obj.get("id")) or _str(site_obj.get("name")) or ""
@@ -420,18 +425,31 @@ def _normalize_job_dict(
 
 def _jobs_from_task_history(app: FastAPI) -> list[dict[str, Any]]:
     history = getattr(app.state, "task_history", None)
-    store = getattr(app.state, "store", None)
+    sessions = getattr(app.state, "sessions", None)
     if history is None:
         return []
     jobs: list[dict[str, Any]] = []
     with history.read_view():
-        # Page recent tasks (active + recent completed) across all sessions.
-        try:
-            page = history.query_tasks(limit=200, order="newest")
-            tasks = list(getattr(page, "tasks", page) or ())
-        except Exception:  # noqa: BLE001
-            tasks = []
-        for task in tasks:
+        # Collect all active MCP tasks plus recent sessions' MCP tasks (including ended).
+        handles: set[str] = set(history.task_handles(kind="MCP"))
+        if sessions is not None and hasattr(sessions, "ids"):
+            for sid in list(sessions.ids())[:50]:
+                if len(handles) >= 200:
+                    break
+                try:
+                    handles.update(history.task_handles(kind="MCP", session_id=sid))
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "compute task history session scan failed session=%s error=%r", sid, exc
+                    )
+        for handle in handles:
+            try:
+                task = history.task_snapshot(handle)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("compute task snapshot read failed handle=%s error=%r", handle, exc)
+                continue
+            if task is None:
+                continue
             meta = getattr(task, "metadata", None)
             if not isinstance(meta, Mapping):
                 continue
@@ -441,8 +459,8 @@ def _jobs_from_task_history(app: FastAPI) -> list[dict[str, Any]]:
             sid = str(getattr(getattr(task, "owner", None), "session_id", "") or "")
             session_title = ""
             workspace_id = ""
-            if store is not None and sid and hasattr(store, "get_session"):
-                session = store.get_session(sid)
+            if sessions is not None and sid and hasattr(sessions, "get"):
+                session = sessions.get(sid)
                 if session is not None:
                     session_title = str(getattr(session, "title", "") or "").strip()
                     workspace_id = str(getattr(session, "workspace_id", "") or "")
@@ -459,97 +477,26 @@ def _jobs_from_task_history(app: FastAPI) -> list[dict[str, Any]]:
     return jobs
 
 
-def _extract_jobs_from_mcp_result(raw: Any) -> list[dict[str, Any]]:
-    """Extract normalized job dicts from a relay MCP tool result (generic, no per-site code)."""
-
-    from clio_agent.gact.server_actions import is_error_result  # noqa: PLC0415
-
-    if is_error_result(raw):
-        return []
-    payload: Any = _structured(raw)
-    if payload is None:
-        # Try parsing JSON from text content blocks.
-        content = getattr(raw, "content", None)
-        if content is None and isinstance(raw, Mapping):
-            content = raw.get("content")
-        if isinstance(content, list):
-            for block in content:
-                text = (
-                    getattr(block, "text", None)
-                    if not isinstance(block, Mapping)
-                    else block.get("text")
-                )
-                if isinstance(text, str) and text.strip().startswith(("{", "[")):
-                    try:
-                        payload = json.loads(text)
-                        break
-                    except json.JSONDecodeError:
-                        continue
-    items: list[Mapping[str, Any]] = []
-    if isinstance(payload, list):
-        items = [item for item in payload if isinstance(item, Mapping)]
-    elif isinstance(payload, Mapping):
-        if isinstance(payload.get(JOB_META_KEY), Mapping):
-            items.append(payload[JOB_META_KEY])
-        for key in ("jobs", "operations", "items", "active_jobs", "recent_jobs"):
-            seq = payload.get(key)
-            if isinstance(seq, list):
-                items.extend(item for item in seq if isinstance(item, Mapping))
-        if not items and ("operation_id" in payload or "job_id" in payload):
-            items.append(payload)
-    out: list[dict[str, Any]] = []
-    for item in items:
-        normalized = _normalize_job_dict(item)
-        if normalized is not None:
-            out.append(normalized)
-    return out
-
-
 async def _query_relay_jobs_live(
-    app: FastAPI, *, site: str | None, timeout_s: float
+    app: FastAPI,
+    *,
+    site: str | None,
+    timeout_s: float,
+    site_ids: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], str | None]:
-    from clio_agent.gact.mcp_apps import _run_bound  # noqa: PLC0415
-    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
-    from clio_agent.gact.plugin_pages import declared_pages, plugin_pages  # noqa: PLC0415
-    from clio_agent.gact.plugin_tabs import PluginTabError, _prepare_server  # noqa: PLC0415
-    from clio_agent.gact.runtime.tool_permission_layers import person_answered  # noqa: PLC0415
-    from clio_agent.gact.server_actions import _listed_name, server_tools  # noqa: PLC0415
+    from clio_agent.gact.routes._compute_relay import query_relay_jobs_live  # noqa: PLC0415
 
-    pages = await run_off_loop(declared_pages, app)
-    row = next((page for page in pages if page["plugin"] == RELAY_PLUGIN), None)
-    if row is None:
-        return [], None
-
-    namespace = str(row["server"])
-
-    def _call(executor: Any) -> Any:
-        _prepare_server(executor, namespace)
-        tools_by_name = {_listed_name(tool): tool for tool in server_tools(executor, namespace)}
-        # Prefer dedicated job-list tools if relay declares one, else generic describe/status.
-        for candidate in ("jobs", "list_jobs", "job_list", "describe", "status"):
-            if candidate in tools_by_name:
-                full = f"{namespace}_{candidate}"
-                args: dict[str, Any] = {}
-                if site:
-                    args["site"] = site
-                with person_answered(full):
-                    return executor.call_tool_result(full, args)
-        return None
-
-    try:
-        context = await plugin_pages(app).context(row["plugin"], row["page"], create=True)
-        raw = await asyncio.wait_for(_run_bound(app, context, _call), timeout=timeout_s)
-    except TimeoutError:
-        return [], "Timed out waiting for cluster job status"
-    except PluginTabError as exc:
-        return [], str(exc)
-    except Exception as exc:  # noqa: BLE001
-        logger.info("compute live jobs query failed: %r", exc)
-        return [], str(exc)
-
-    if raw is None:
-        return [], None
-    return _extract_jobs_from_mcp_result(raw), None
+    return await query_relay_jobs_live(
+        app,
+        relay_plugin=RELAY_PLUGIN,
+        job_meta_key=JOB_META_KEY,
+        structured_fn=_structured,
+        str_fn=_str,
+        normalize_job_fn=_normalize_job_dict,
+        site=site,
+        timeout_s=timeout_s,
+        site_ids=site_ids,
+    )
 
 
 def _merge_jobs(
@@ -720,9 +667,14 @@ def register_compute_routes(app: FastAPI) -> None:
         live_error: str | None = None
         if live:
             sites_info = await run_off_loop(_read_sites, app)
-            if sites_info.get("sites") or sites_info.get("server_ready") or recorded:
+            known_sites = [
+                str(s.get("id") or s.get("name") or "")
+                for s in (sites_info.get("sites") or [])
+                if isinstance(s, Mapping) and (s.get("id") or s.get("name"))
+            ]
+            if known_sites or sites_info.get("server_ready") or recorded:
                 live_jobs, live_error = await _query_relay_jobs_live(
-                    app, site=site, timeout_s=timeout_s
+                    app, site=site, timeout_s=timeout_s, site_ids=known_sites
                 )
         merged = _merge_jobs(recorded, live_jobs, site)
         return {

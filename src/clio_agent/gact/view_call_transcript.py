@@ -79,10 +79,10 @@ def hold(app: Any, sid: str, part: Part) -> bool:
 
 
 @contextmanager
-def collecting(app: Any, sid: str) -> Iterator[None]:
+def collecting(app: Any, sid: str, *, always_record: bool = False) -> Iterator[None]:
     """Run one view call; write the rows it held as their own message when it ends."""
 
-    call = _ViewCall()
+    call = _ViewCall(held=True if always_record else None)
     token = _CALL.set(call)
     try:
         yield
