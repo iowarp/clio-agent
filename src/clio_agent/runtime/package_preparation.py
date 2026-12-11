@@ -21,8 +21,9 @@ import threading
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from clio_agent import paths
 
@@ -34,6 +35,14 @@ REASON_NOT_PREPARED = "managed_packages_not_prepared"
 REASON_PYTHON_MISSING = "managed_packages_python_missing"
 
 _DONE_STATES = frozenset({"ready", "skipped"})
+_ACTIVE_PREPARATIONS_LOCK = threading.Lock()
+_ACTIVE_PREPARATIONS: dict[Path, int] = {}
+
+
+def _is_actively_preparing_in_process(path: Path) -> bool:
+    key = path.resolve()
+    with _ACTIVE_PREPARATIONS_LOCK:
+        return _ACTIVE_PREPARATIONS.get(key, 0) > 0
 
 
 def document_runtime_cache_root(cache_root: Path | None = None) -> Path:
@@ -172,6 +181,7 @@ def preparing(
 ) -> Iterator[PreparationProgress]:
     """Record a full package preparation from start to its outcome."""
     path = state_path(cache_root)
+    key = path.resolve()
     started = time.time()
     tracker = PreparationProgress(
         path,
@@ -180,22 +190,61 @@ def preparing(
         started_at=started,
         components=components,
     )
+    with _ACTIVE_PREPARATIONS_LOCK:
+        _ACTIVE_PREPARATIONS[key] = _ACTIVE_PREPARATIONS.get(key, 0) + 1
     tracker.flush()
     try:
-        yield tracker
-    except BaseException as error:
-        _write(
-            path,
-            {
-                "state": "failed",
-                "reason": REASON_FAILED,
-                "error": f"{type(error).__name__}: {error}"[-2000:],
-                "started_at": started,
-                "finished_at": time.time(),
-            },
-        )
-        raise
-    _write(path, {"state": "ready", "started_at": started, "finished_at": time.time()})
+        try:
+            yield tracker
+        except BaseException as error:
+            _write(
+                path,
+                {
+                    "state": "failed",
+                    "reason": REASON_FAILED,
+                    "error": f"{type(error).__name__}: {error}"[-2000:],
+                    "started_at": started,
+                    "finished_at": time.time(),
+                },
+            )
+            raise
+        _write(path, {"state": "ready", "started_at": started, "finished_at": time.time()})
+    finally:
+        with _ACTIVE_PREPARATIONS_LOCK:
+            remaining = _ACTIVE_PREPARATIONS.get(key, 1) - 1
+            if remaining <= 0:
+                _ACTIVE_PREPARATIONS.pop(key, None)
+            else:
+                _ACTIVE_PREPARATIONS[key] = remaining
+
+
+@contextmanager
+def ensure_recorded(
+    cache_root: Path | None = None,
+    *,
+    force: bool = False,
+) -> Iterator[None]:
+    """Shared preparation-record guard used by every document-runtime prep path.
+
+    - If an outer :func:`preparing` scope is already active in this process (for example
+      ``document_install.prepare_managed_packages``), yields without overwriting its
+      multi-component progress or writing ``ready`` prematurely.
+    - Otherwise, when ``force`` is True or no ``ready`` record exists yet, runs inside
+      :func:`preparing` so ``cache/dr/preparation.json`` transitions ``preparing`` -> ``ready``
+      (or ``failed`` on error).
+    - When a ``ready`` record already exists and ``force`` is False, yields without
+      flashing ``preparing``.
+    """
+    path = state_path(cache_root)
+    if _is_actively_preparing_in_process(path):
+        yield
+        return
+    record = current(cache_root)
+    if force or record is None or record.get("state") != "ready":
+        with preparing(cache_root):
+            yield
+        return
+    yield
 
 
 def current(cache_root: Path | None = None) -> dict[str, Any] | None:
@@ -274,9 +323,11 @@ HEALTH_REPAIR_ACTION = (
 HEALTH_REPAIR_ACTION_KEY = "health.next.documents_retry"
 #: The next step when document tools were previously prepared but the managed Python env is gone.
 HEALTH_PYTHON_MISSING_REPAIR_ACTION = (
-    "Restart CLIO to rebuild the document tools, or open a document and select Retry."
+    "Repair document tools from Runtime packages, or restart CLIO."
 )
 HEALTH_PYTHON_MISSING_REPAIR_ACTION_KEY = "health.next.documents_repair"
+#: HTTP endpoint for repairing the managed Python document runtime.
+HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT = "/v1/runtime/packages/python/repair"
 #: The one next step while the first-launch install is still running.
 PREPARING_ACTION = "Wait for the installation to finish, then try again; other work is unaffected."
 PREPARING_ACTION_KEY = "health.next.documents_wait"
@@ -349,24 +400,86 @@ def record_javascript_failure(inventory: dict[str, Any], error: str) -> None:
     inventory["repair_command"] = REPAIR_COMMAND
 
 
-def probe_managed_packages() -> Any:
-    """The ``managed_packages`` doctor row (not required: the agent runs without it)."""
+DocumentRuntimeStateValue = Literal["ready", "preparing", "failed", "missing", "needs_repair"]
+
+
+@dataclass(frozen=True)
+class DocumentRuntimeState:
+    """Single source of truth for managed document runtime state.
+
+    Shared by ``/v1/health`` (:func:`probe_managed_packages`) and ``/v1/runtime/packages``
+    (:mod:`clio_agent.runtime.runtime_packages.inspect`) so both endpoints always agree.
+    """
+
+    state: DocumentRuntimeStateValue
+    reason: str | None
+    python_present: bool
+    record: dict[str, Any] | None
+    error: str | None = None
+
+
+def document_runtime_state(cache_root: Path | None = None) -> DocumentRuntimeState:
+    """Classify the managed document runtime from its preparation record and live Python env."""
     from clio_agent.runtime.runtime_packages.layout import (  # noqa: PLC0415
         document_python_env,
         document_python_executable,
     )
-    from clio_agent.runtime.status import IntegrationState, IntegrationStatus  # noqa: PLC0415
 
-    record = current()
+    record = current(cache_root)
     python_present = document_python_executable(document_python_env()).is_file()
-    details = dict(record or {})
-    details["python_env_present"] = python_present
 
     if record is not None and record.get("state") == "preparing":
+        return DocumentRuntimeState(
+            state="preparing",
+            reason=REASON_PREPARING,
+            python_present=python_present,
+            record=record,
+        )
+    if record is not None and record.get("state") != "ready":
+        return DocumentRuntimeState(
+            state="failed",
+            reason=str(record.get("reason") or REASON_FAILED),
+            python_present=python_present,
+            record=record,
+            error=_error_summary(record) or None,
+        )
+    if python_present:
+        return DocumentRuntimeState(
+            state="ready",
+            reason=None,
+            python_present=True,
+            record=record,
+        )
+    if record is not None and record.get("state") == "ready":
+        return DocumentRuntimeState(
+            state="needs_repair",
+            reason=REASON_PYTHON_MISSING,
+            python_present=False,
+            record=record,
+        )
+    return DocumentRuntimeState(
+        state="missing",
+        reason=REASON_NOT_PREPARED,
+        python_present=False,
+        record=record,
+    )
+
+
+def probe_managed_packages() -> Any:
+    """The ``managed_packages`` doctor row (not required: the agent runs without it)."""
+    from clio_agent.runtime.status import IntegrationState, IntegrationStatus  # noqa: PLC0415
+
+    runtime_state = document_runtime_state()
+    record = runtime_state.record
+    details = dict(record or {})
+    details["python_env_present"] = runtime_state.python_present
+    endpoint: str | None = None
+
+    if runtime_state.state == "preparing":
         state = IntegrationState.DEGRADED
-        phase = str(record.get("phase") or "").strip()
-        completed = record.get("completed_count")
-        total = record.get("total_count")
+        phase = str((record or {}).get("phase") or "").strip()
+        completed = (record or {}).get("completed_count")
+        total = (record or {}).get("total_count")
         if isinstance(completed, int) and isinstance(total, int) and total > 0:
             prefix = f"Getting document tools and Office ready ({completed} of {total} ready)"
             summary = f"{prefix}: {phase}" if phase else f"{prefix}."
@@ -375,7 +488,7 @@ def probe_managed_packages() -> Any:
         else:
             summary = "Office and document tools are getting ready in the background."
         next_action = PREPARING_ACTION
-    elif record is not None and record.get("state") != "ready":
+    elif runtime_state.state == "failed":
         notice = broken_runtime_notice()
         state = IntegrationState.DEGRADED
         issue = notice["issue"] if notice is not None else "Document runtime setup did not finish."
@@ -383,13 +496,15 @@ def probe_managed_packages() -> Any:
         summary = repair_technical(issue)
         next_action = HEALTH_REPAIR_ACTION
         details["repair_command"] = REPAIR_COMMAND
-    elif python_present:
+        details["repair_endpoint"] = HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT
+        endpoint = HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT
+    elif runtime_state.state == "ready":
         state, summary, next_action = (
             IntegrationState.READY,
             "Document tools and Office are installed.",
             "None.",
         )
-    elif record is not None and record.get("state") == "ready":
+    elif runtime_state.state == "needs_repair":
         state = IntegrationState.DEGRADED
         summary = (
             "Office and document tools need repair: the managed Python environment is missing."
@@ -397,6 +512,8 @@ def probe_managed_packages() -> Any:
         next_action = HEALTH_PYTHON_MISSING_REPAIR_ACTION
         details["reason"] = REASON_PYTHON_MISSING
         details["repair_command"] = REPAIR_COMMAND
+        details["repair_endpoint"] = HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT
+        endpoint = HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT
     else:
         state = IntegrationState.SKIPPED
         summary = "Office and document tools have not been prepared yet."
@@ -408,6 +525,7 @@ def probe_managed_packages() -> Any:
         summary=summary,
         config_source="runtime:document_install",
         next_action=next_action,
+        endpoint=endpoint,
         details=details,
         required=False,
     )

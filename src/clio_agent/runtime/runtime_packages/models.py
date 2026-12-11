@@ -8,11 +8,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 EcosystemId = Literal["python", "npm", "browser"]
-EcosystemState = Literal["ready", "preparing", "failed", "missing"]
+EcosystemState = Literal["ready", "preparing", "failed", "missing", "needs_repair"]
 PackageState = Literal["installed", "missing"]
 PackageOrigin = Literal["default", "agent", "person", "unknown"]
 ActorKind = Literal["default", "agent", "person"]
-HistoryAction = Literal["install", "uninstall", "restore", "update"]
+HistoryAction = Literal["install", "uninstall", "restore", "update", "repair"]
 HistoryOutcome = Literal["succeeded", "failed"]
 
 
@@ -39,6 +39,7 @@ class EcosystemStatus(BaseModel):
 
     id: EcosystemId
     state: EcosystemState
+    reason: str | None = None
     location: str
     tool_version: str | None = None
     size_bytes: int = 0
@@ -65,6 +66,7 @@ class RuntimePackage(BaseModel):
     summary: str | None = None
     required_by: list[str] = Field(default_factory=list)
     impact: str | None = None
+    impact_key: str | None = None
     removable: bool = True
     restorable: bool = False
 
@@ -96,6 +98,7 @@ class RuntimePackageImpactError(BaseModel):
 
     error: Literal["runtime_package_impact"] = "runtime_package_impact"
     impact: str
+    impact_key: str | None = None
     required_by: list[str] = Field(default_factory=list)
 
 

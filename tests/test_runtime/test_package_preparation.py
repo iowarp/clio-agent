@@ -59,6 +59,7 @@ def test_the_health_row_reports_preparation(
     missing = prep.probe_managed_packages()
     assert missing.state is IntegrationState.DEGRADED
     assert missing.details["reason"] == prep.REASON_PYTHON_MISSING
+    assert missing.endpoint == prep.HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT
 
     # Once the managed Python executable exists on disk -> ready.
     fake_py.parent.mkdir(parents=True, exist_ok=True)
