@@ -234,8 +234,8 @@ def run_deferred_essentials(
         protection_result = protection_job.result()
         marketplace_result = marketplace.result()
     maintenance: dict[str, Any] = {
-        "mcp_cache": di.prune_after_install(),
-        "marketplace_snapshots": di.collect_snapshots_after_install(),
+        "mcp_cache": {"status": "deferred"},
+        "marketplace_snapshots": {"status": "deferred"},
     }
     provider_support_arg = (getattr(args, "provider_support", "") or "").strip()
     optional_bg = spawn_background_preparation(
@@ -296,6 +296,10 @@ def run_background_worker(
         browser_result = browser.result()
         providers_result = providers.result()
         prewarm_result = prewarm.result()
+    maintenance: dict[str, Any] = {
+        "mcp_cache": di.prune_after_install(),
+        "marketplace_snapshots": di.collect_snapshots_after_install(),
+    }
     summary = {
         "status": result["status"],
         "runtime_id": result["runtime_id"],
@@ -304,5 +308,6 @@ def run_background_worker(
         "browser": browser_result,
         "provider_support": providers_result,
         "prewarm": prewarm_result,
+        **maintenance,
     }
     print(json.dumps(summary), flush=True)
