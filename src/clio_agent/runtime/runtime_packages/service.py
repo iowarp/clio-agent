@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections import defaultdict
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from anyio.to_thread import run_sync
@@ -20,6 +21,7 @@ from clio_agent.runtime.runtime_packages.inspect import (
     inspect_browser,
     inspect_npm,
     inspect_python,
+    installed_defaults_on_disk,
 )
 from clio_agent.runtime.runtime_packages.layout import (
     DefaultPackageSpec,
@@ -101,13 +103,33 @@ class RuntimePackagesService:
             if op.service_id == SERVICE_ID and op.state in {"queued", "running"}
         ]
 
+    def _sync_defaults_from_disk(
+        self,
+        defaults: dict[tuple[EcosystemId, str], DefaultPackageSpec] | None = None,
+        *,
+        exclude: set[tuple[EcosystemId, str]] | None = None,
+    ) -> None:
+        catalog = defaults if defaults is not None else defaults_catalog()
+        seen = self.ledger.seen_keys()
+        skip = seen | (exclude or set())
+        if len(skip) >= len(catalog) and all(key in skip for key in catalog):
+            return
+        on_disk = installed_defaults_on_disk(catalog, skip_keys=skip)
+        if on_disk:
+            self.ledger.sync_installed_defaults(on_disk, exclude=exclude)
+
     def list_packages_sync(self) -> RuntimePackagesResponse:
-        """Read live state for all three ecosystems and merge ledger provenance."""
+        """Read live state for all three ecosystems in parallel and merge ledger provenance."""
         defaults = defaults_catalog()
-        provenance = self.ledger.provenance_map()
-        py_status, py_pkgs = inspect_python(defaults, provenance)
-        npm_status, npm_pkgs = inspect_npm(defaults, provenance)
-        br_status, br_pkgs = inspect_browser(defaults, provenance)
+        self._sync_defaults_from_disk(defaults)
+        provenance = self.ledger.provenance_map(default_keys=set(defaults.keys()))
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            py_future = pool.submit(inspect_python, defaults, provenance)
+            npm_future = pool.submit(inspect_npm, defaults, provenance)
+            br_future = pool.submit(inspect_browser, defaults, provenance)
+            py_status, py_pkgs = py_future.result()
+            npm_status, npm_pkgs = npm_future.result()
+            br_status, br_pkgs = br_future.result()
         return RuntimePackagesResponse(
             ecosystems=[py_status, npm_status, br_status],
             packages=[*py_pkgs, *npm_pkgs, *br_pkgs],
@@ -122,6 +144,7 @@ class RuntimePackagesService:
         self, *, limit: int = 50, before: str | None = None
     ) -> RuntimePackageHistoryResponse:
         """Return paginated newest-first history entries."""
+        self._sync_defaults_from_disk()
         return self.ledger.history(limit=limit, before=before)
 
     def _find_package_sync(
@@ -270,6 +293,15 @@ class RuntimePackagesService:
                 done_text,
                 logs="\n".join(log_tail[-100:]),
             )
+            # If this operation bootstrapped a fresh runtime env (e.g. installing a Python
+            # or npm package before first prep), record the newly-prepared defaults with
+            # their real disk mtimes before appending this operation's own history entry.
+            sync_exclude: set[tuple[EcosystemId, str]] | None = (
+                {(ecosystem, canonical)}
+                if (action == "restore" or ecosystem == "browser")
+                else None
+            )
+            await run_sync(lambda: self._sync_defaults_from_disk(exclude=sync_exclude))
             self.ledger.append(
                 RuntimePackageHistoryEntry(
                     id=new_entry_id(),

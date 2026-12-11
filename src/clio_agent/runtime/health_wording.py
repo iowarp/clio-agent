@@ -261,6 +261,12 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
                 "managed_packages_preparing": (
                     "Office and document tools are getting ready in the background."
                 ),
+                "managed_packages_not_prepared": (
+                    "Document tools aren't set up yet; they are installed the first time you use them."
+                ),
+                "managed_packages_python_missing": (
+                    "Document tools need repair because their Python environment is missing."
+                ),
             },
         ),
         "child_reaper": _row(

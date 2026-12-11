@@ -12,8 +12,10 @@ import email
 import json
 import os
 import re
+import stat
 import subprocess
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -25,11 +27,8 @@ from clio_agent.runtime.runtime_packages.layout import (
     document_js_workspace,
     document_python_env,
     document_python_executable,
-    format_required_by_impact,
     npm_additions_dir,
-    npm_cache_dir,
     python_additions_dir,
-    uv_cache_dir,
     venv_site_packages,
 )
 from clio_agent.runtime.runtime_packages.models import (
@@ -44,6 +43,38 @@ from clio_agent.runtime.runtime_packages.validation import canonical_name
 _REQ_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 _SUBPROCESS_TIMEOUT_S = 30.0
 ProvenanceEntry = tuple[PackageOrigin, str | None, Actor | None, list[Actor]]
+_UV_VERSION_CACHE: dict[tuple[str, int], str | None] = {}
+
+
+def _iso_from_mtime(mtime: float) -> str:
+    return datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _uv_version(uv: str) -> str | None:
+    """Return ``uv --version`` keyed by binary path and mtime so static binary info isn't re-spawned."""
+    try:
+        mtime_ns = os.stat(uv).st_mtime_ns
+    except OSError:
+        mtime_ns = 0
+    cache_key = (uv, mtime_ns)
+    if cache_key in _UV_VERSION_CACHE:
+        return _UV_VERSION_CACHE[cache_key]
+    rc, out, _ = _run_quick([uv, "--version"])
+    ver = out.strip() if rc == 0 and out.strip() else None
+    _UV_VERSION_CACHE[cache_key] = ver
+    return ver
+
+
+def _npm_version(npm_cli: Path) -> str | None:
+    """Read managed npm's version directly from its ``package.json`` without spawning Node."""
+    pkg_json = npm_cli.parent.parent / "package.json"
+    try:
+        meta = json.loads(pkg_json.read_text(encoding="utf-8", errors="replace"))
+        if isinstance(meta, dict) and meta.get("version"):
+            return f"npm {meta['version']}"
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def _dir_size_bytes(root: Path) -> int:
@@ -135,6 +166,13 @@ def _dist_info_metadata(dist_info: Path, base_dir: Path) -> dict[str, Any] | Non
             requires.append(canonical_name("python", match.group(1)))
 
     size_bytes = _record_size_bytes(dist_info, base_dir)
+    installed_at: str | None = None
+    record_file = dist_info / "RECORD"
+    try:
+        st = record_file.stat() if record_file.is_file() else dist_info.stat()
+        installed_at = _iso_from_mtime(st.st_mtime)
+    except OSError:
+        installed_at = None
     return {
         "name": name,
         "version": version or None,
@@ -142,6 +180,7 @@ def _dist_info_metadata(dist_info: Path, base_dir: Path) -> dict[str, Any] | Non
         "requires": requires,
         "size_bytes": size_bytes,
         "location": str(base_dir),
+        "installed_at": installed_at,
     }
 
 
@@ -156,14 +195,13 @@ def _record_size_bytes(dist_info: Path, base_dir: Path) -> int:
             for row in csv.reader(stream):
                 if not row or not row[0]:
                     continue
-                rel = row[0]
                 if len(row) >= 3 and row[2].isdigit():
                     total += int(row[2])
                     continue
-                candidate = base_dir / rel
                 try:
-                    if candidate.is_file() and not candidate.is_symlink():
-                        total += candidate.stat().st_size
+                    st = os.lstat(base_dir / row[0])
+                    if stat.S_ISREG(st.st_mode):
+                        total += st.st_size
                 except OSError:
                     continue
     except OSError:
@@ -199,57 +237,21 @@ def inspect_python(
     from clio_agent.runtime.document_runtime import _document_uv  # noqa: PLC0415
 
     uv = _document_uv()
-    tool_version: str | None = None
+    tool_version = _uv_version(uv) if uv else None
     error: str | None = None
-
-    if uv:
-        rc, out, _ = _run_quick([uv, "--version"])
-        if rc == 0 and out.strip():
-            tool_version = out.strip()
 
     installed: dict[str, dict[str, Any]] = {}
     site_packages = venv_site_packages(env_dir)
-    base_meta = _scan_dist_infos(site_packages)
-    overlay_meta = _scan_dist_infos(additions)
-
     if python.is_file():
-        if uv:
-            rc, out, err = _run_quick(
-                [uv, "pip", "list", "--format", "json", "--python", str(python)],
-                env={**os.environ, "UV_CACHE_DIR": str(uv_cache_dir())},
-            )
-            if rc == 0:
-                try:
-                    rows = json.loads(out)
-                except ValueError as exc:
-                    error = f"Could not parse uv pip list output: {exc}"
-                    rows = []
-                for row in rows:
-                    if not isinstance(row, dict) or not row.get("name"):
-                        continue
-                    name = str(row["name"])
-                    key = canonical_name("python", name)
-                    meta = base_meta.get(key) or {}
-                    installed[key] = {
-                        "name": meta.get("name", name),
-                        "version": str(row.get("version") or meta.get("version") or ""),
-                        "summary": meta.get("summary"),
-                        "requires": meta.get("requires", []),
-                        "size_bytes": meta.get("size_bytes", 0),
-                        "location": meta.get("location", str(site_packages or env_dir)),
-                    }
-            else:
-                error = (err or out).strip()[:400] or "uv pip list failed"
-                installed.update(base_meta)
-        else:
-            installed.update(base_meta)
+        installed.update(_scan_dist_infos(site_packages))
+
+    overlay_meta = _scan_dist_infos(additions)
 
     # Merge additions overlay (takes precedence for display when installed as an addition).
     for key, info in overlay_meta.items():
         if key not in installed:
             installed[key] = info
         else:
-            # Keep overlay version/location if it overrides a base package.
             installed[key] = {
                 **installed[key],
                 "version": info.get("version") or installed[key].get("version"),
@@ -281,15 +283,20 @@ def inspect_python(
         elif default_spec is not None:
             origin, installed_at, installed_by, requested_by = (
                 "default",
-                None,
+                info.get("installed_at"),
                 Actor(kind="default"),
                 [],
             )
         else:
-            origin, installed_at, installed_by, requested_by = "unknown", None, None, []
+            origin, installed_at, installed_by, requested_by = (
+                "unknown",
+                info.get("installed_at"),
+                None,
+                [],
+            )
 
         req_by = reverse_deps.get(key, [])
-        impact = format_required_by_impact(req_by, default_spec.impact if default_spec else None)
+        impact = default_spec.impact if default_spec else None
         size = int(info.get("size_bytes") or 0)
         total_size += size
         packages.append(
@@ -361,7 +368,7 @@ def inspect_python(
 
 
 def _resolve_node_and_npm() -> tuple[Path | None, Path | None, str | None]:
-    """Locate CLIO's managed Node.js and npm-cli.js without mutating anything if Node is absent."""
+    """Locate CLIO's managed Node.js and npm-cli.js without spawning Node."""
     env_dir = document_python_env()
     from clio_agent.runtime.document_runtime import _managed_node  # noqa: PLC0415
 
@@ -375,62 +382,71 @@ def _resolve_node_and_npm() -> tuple[Path | None, Path | None, str | None]:
         return node, None, None
     if not npm_cli.is_file():
         return node, None, None
-    rc, out, _ = _run_quick([str(node), str(npm_cli), "--version"])
-    ver = f"npm {out.strip()}" if rc == 0 and out.strip() else None
-    return node, npm_cli, ver
+    return node, npm_cli, _npm_version(npm_cli)
 
 
-def _npm_ls_prefix(
-    node: Path, npm_cli: Path, prefix: Path
-) -> tuple[dict[str, dict[str, Any]], str | None]:
-    """Run ``npm ls --json --depth=0`` on ``prefix`` and read local ``package.json`` metadata."""
+def _top_level_npm_names(prefix: Path, modules_dir: Path) -> list[str]:
+    """Return top-level npm package names (``--depth=0`` semantics) directly from disk."""
+    root_pkg = prefix / "package.json"
+    if root_pkg.is_file():
+        try:
+            parsed = json.loads(root_pkg.read_text(encoding="utf-8", errors="replace"))
+            if isinstance(parsed, dict) and isinstance(parsed.get("dependencies"), dict):
+                return [str(name) for name in parsed["dependencies"]]
+        except (OSError, ValueError):
+            pass
+
+    names: list[str] = []
+    try:
+        with os.scandir(modules_dir) as entries:
+            for entry in entries:
+                if entry.name.startswith("."):
+                    continue
+                if entry.name.startswith("@"):
+                    try:
+                        with os.scandir(entry.path) as scoped:
+                            for sub in scoped:
+                                if not sub.name.startswith("."):
+                                    names.append(f"{entry.name}/{sub.name}")
+                    except OSError:
+                        continue
+                else:
+                    names.append(entry.name)
+    except OSError:
+        return []
+    return names
+
+
+def _scan_npm_prefix(prefix: Path) -> tuple[dict[str, dict[str, Any]], str | None]:
+    """Read live ``--depth=0`` npm packages directly from ``package.json`` + ``node_modules``."""
     modules_dir = prefix / "node_modules"
     if not modules_dir.is_dir():
         return {}, None
-    env = {
-        **os.environ,
-        "PATH": str(node.parent) + os.pathsep + os.environ.get("PATH", ""),
-        "npm_config_cache": str(npm_cache_dir()),
-    }
-    rc, out, err = _run_quick(
-        [str(node), str(npm_cli), "ls", "--json", "--depth=0", "--prefix", str(prefix)],
-        cwd=prefix,
-        env=env,
-        accepted_exit_codes=(0, 1),
-    )
-    error: str | None = None
-    deps: dict[str, Any] = {}
-    if out.strip():
-        try:
-            parsed = json.loads(out)
-            if isinstance(parsed, dict) and isinstance(parsed.get("dependencies"), dict):
-                deps = parsed["dependencies"]
-        except ValueError as exc:
-            error = f"Could not parse npm ls output: {exc}"
-    elif rc not in (0, 1):
-        error = err.strip()[:400] or "npm ls failed"
 
     result: dict[str, dict[str, Any]] = {}
-    for name, raw in deps.items():
-        if not isinstance(raw, dict) or raw.get("missing"):
-            continue
+    for name in _top_level_npm_names(prefix, modules_dir):
         pkg_dir = modules_dir / Path(*name.split("/"))
         pkg_json_path = pkg_dir / "package.json"
         if not pkg_json_path.is_file():
             continue
         summary: str | None = None
         requires: list[str] = []
-        version = str(raw.get("version") or "")
+        version = ""
         try:
             meta = json.loads(pkg_json_path.read_text(encoding="utf-8", errors="replace"))
             if isinstance(meta, dict):
                 summary = (str(meta.get("description") or "").strip()) or None
-                if not version and meta.get("version"):
+                if meta.get("version"):
                     version = str(meta["version"])
                 if isinstance(meta.get("dependencies"), dict):
                     requires = [canonical_name("npm", str(dep)) for dep in meta["dependencies"]]
         except (OSError, ValueError):
             pass
+        installed_at: str | None = None
+        try:
+            installed_at = _iso_from_mtime(os.lstat(pkg_dir).st_mtime)
+        except OSError:
+            installed_at = None
         result[canonical_name("npm", name)] = {
             "name": name,
             "version": version or None,
@@ -438,8 +454,9 @@ def _npm_ls_prefix(
             "requires": requires,
             "size_bytes": _dir_size_bytes(pkg_dir),
             "location": str(pkg_dir),
+            "installed_at": installed_at,
         }
-    return result, error
+    return result, None
 
 
 def inspect_npm(
@@ -454,12 +471,12 @@ def inspect_npm(
     errors: list[str] = []
 
     if node is not None and npm_cli is not None:
-        base_pkgs, base_err = _npm_ls_prefix(node, npm_cli, js_work)
+        base_pkgs, base_err = _scan_npm_prefix(js_work)
         if base_err:
             errors.append(base_err)
         installed.update(base_pkgs)
 
-        extra_pkgs, extra_err = _npm_ls_prefix(node, npm_cli, prefix)
+        extra_pkgs, extra_err = _scan_npm_prefix(prefix)
         if extra_err:
             errors.append(extra_err)
         installed.update(extra_pkgs)
@@ -486,15 +503,20 @@ def inspect_npm(
         elif default_spec is not None:
             origin, installed_at, installed_by, requested_by = (
                 "default",
-                None,
+                info.get("installed_at"),
                 Actor(kind="default"),
                 [],
             )
         else:
-            origin, installed_at, installed_by, requested_by = "unknown", None, None, []
+            origin, installed_at, installed_by, requested_by = (
+                "unknown",
+                info.get("installed_at"),
+                None,
+                [],
+            )
 
         req_by = reverse_deps.get(key, [])
-        impact = format_required_by_impact(req_by, default_spec.impact if default_spec else None)
+        impact = default_spec.impact if default_spec else None
         size = int(info.get("size_bytes") or 0)
         total_size += size
         packages.append(
@@ -585,6 +607,14 @@ def inspect_browser(
     executable = browser_install.chromium_executable()
     is_installed = executable is not None
     size_bytes = _dir_size_bytes(folder) if is_installed and folder.is_dir() else 0
+    disk_installed_at: str | None = None
+    if is_installed and folder.is_dir():
+        marker = folder / "INSTALLATION_COMPLETE"
+        try:
+            st = marker.stat() if marker.is_file() else folder.stat()
+            disk_installed_at = _iso_from_mtime(st.st_mtime)
+        except OSError:
+            disk_installed_at = None
 
     prov = provenance.get(("browser", "chromium"))
     if prov is not None:
@@ -592,7 +622,7 @@ def inspect_browser(
     else:
         origin, installed_at, installed_by, requested_by = (
             "default",
-            None,
+            disk_installed_at,
             Actor(kind="default"),
             [],
         )
@@ -640,3 +670,107 @@ def inspect_browser(
         error=error,
     )
     return status, [pkg]
+
+
+def installed_defaults_on_disk(
+    defaults: dict[tuple[EcosystemId, str], DefaultPackageSpec],
+    *,
+    skip_keys: set[tuple[EcosystemId, str]] | None = None,
+) -> dict[tuple[EcosystemId, str], tuple[str | None, str]]:
+    """Return ``(version, installed_at_iso)`` for pinned defaults actually installed on disk.
+
+    Skips keys already present in ``skip_keys`` so steady-state reads do zero disk I/O.
+    """
+    skip = skip_keys or set()
+    needed = [key for key in defaults if key not in skip]
+    if not needed:
+        return {}
+
+    found: dict[tuple[EcosystemId, str], tuple[str | None, str]] = {}
+
+    need_py = {key for eco, key in needed if eco == "python"}
+    if need_py:
+        env_dir = document_python_env()
+        if document_python_executable(env_dir).is_file():
+            site_packages = venv_site_packages(env_dir)
+            if site_packages is not None and site_packages.is_dir():
+                try:
+                    with os.scandir(site_packages) as entries:
+                        for entry in entries:
+                            if not entry.name.endswith(".dist-info") or not entry.is_dir():
+                                continue
+                            # Dist-info directory names are "<name>-<version>.dist-info".
+                            stem = entry.name[: -len(".dist-info")]
+                            raw_name, _, raw_ver = stem.rpartition("-")
+                            if not raw_name:
+                                continue
+                            key = canonical_name("python", raw_name)
+                            if key not in need_py:
+                                continue
+                            dist_path = Path(entry.path)
+                            record_file = dist_path / "RECORD"
+                            try:
+                                st = (
+                                    record_file.stat()
+                                    if record_file.is_file()
+                                    else dist_path.stat()
+                                )
+                                ts = _iso_from_mtime(st.st_mtime)
+                            except OSError:
+                                continue
+                            spec = defaults.get(("python", key))
+                            found[("python", key)] = (
+                                raw_ver or (spec.version if spec else None),
+                                ts,
+                            )
+                except OSError:
+                    pass
+
+    need_npm = {key for eco, key in needed if eco == "npm"}
+    if need_npm:
+        for base in (document_js_workspace(), npm_additions_dir()):
+            modules_dir = base / "node_modules"
+            if not modules_dir.is_dir():
+                continue
+            for key in list(need_npm):
+                if ("npm", key) in found:
+                    continue
+                spec = defaults[("npm", key)]
+                pkg_dir = modules_dir / Path(*spec.name.split("/"))
+                pkg_json_path = pkg_dir / "package.json"
+                if not pkg_json_path.is_file():
+                    continue
+                version: str | None = spec.version or None
+                try:
+                    meta = json.loads(pkg_json_path.read_text(encoding="utf-8", errors="replace"))
+                    if isinstance(meta, dict) and meta.get("version"):
+                        version = str(meta["version"])
+                except (OSError, ValueError):
+                    pass
+                try:
+                    ts = _iso_from_mtime(os.lstat(pkg_dir).st_mtime)
+                except OSError:
+                    continue
+                found[("npm", key)] = (version, ts)
+
+    if ("browser", "chromium") in needed:
+        from clio_agent.gact.browser import install as browser_install  # noqa: PLC0415
+
+        if browser_install.chromium_executable() is not None:
+            try:
+                revision = browser_install.chromium_revision()
+            except Exception:
+                revision = ""
+            folder = (
+                browser_install.browsers_root() / f"chromium-{revision}"
+                if revision
+                else browser_install.browsers_root()
+            )
+            marker = folder / "INSTALLATION_COMPLETE"
+            try:
+                st = marker.stat() if marker.is_file() else folder.stat()
+                found[("browser", "chromium")] = (revision or None, _iso_from_mtime(st.st_mtime))
+            except OSError:
+                pass
+
+    return found

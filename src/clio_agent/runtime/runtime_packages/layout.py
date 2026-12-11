@@ -8,6 +8,7 @@ import sys
 import sysconfig
 import tomllib
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from clio_agent import paths
@@ -170,9 +171,8 @@ def _direct_python_default_names(stack: Path) -> set[str]:
     return names
 
 
-def defaults_catalog() -> dict[tuple[EcosystemId, str], DefaultPackageSpec]:
-    """Return every pinned default across Python, npm, and browser, keyed by ``(eco, canonical)``."""
-    stack = document_stack_root()
+@lru_cache(maxsize=2)
+def _cached_defaults_catalog(stack: Path) -> dict[tuple[EcosystemId, str], DefaultPackageSpec]:
     direct_py = _direct_python_default_names(stack)
     catalog: dict[tuple[EcosystemId, str], DefaultPackageSpec] = {}
 
@@ -224,16 +224,6 @@ def defaults_catalog() -> dict[tuple[EcosystemId, str], DefaultPackageSpec]:
     return catalog
 
 
-def format_required_by_impact(
-    required_by: list[str], default_impact: str | None = None
-) -> str | None:
-    """Compose a plain-word impact sentence from default impact and reverse dependencies."""
-    parts: list[str] = []
-    if default_impact:
-        parts.append(default_impact)
-    if required_by:
-        shown = ", ".join(required_by[:3])
-        extra = len(required_by) - 3
-        names = f"{shown} and {extra} more" if extra > 0 else shown
-        parts.append(f"Required by {names}; removing it may break them.")
-    return " ".join(parts) if parts else None
+def defaults_catalog() -> dict[tuple[EcosystemId, str], DefaultPackageSpec]:
+    """Return every pinned default across Python, npm, and browser, keyed by ``(eco, canonical)``."""
+    return dict(_cached_defaults_catalog(document_stack_root()))
