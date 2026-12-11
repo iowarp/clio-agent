@@ -85,7 +85,8 @@ def _error(
     message: str,
     *,
     recoverable: bool | None = None,
-    **details: Any,
+    details: dict[str, Any] | None = None,
+    **extra: Any,
 ) -> HTTPException:
     return HTTPException(
         status_code=status_code,
@@ -93,7 +94,7 @@ def _error(
             "error": {
                 "error": code,
                 "message": message,
-                "details": details,
+                "details": {**(details or {}), **extra},
                 "recoverable": status_code < 500 if recoverable is None else recoverable,
             }
         },
@@ -245,7 +246,7 @@ def register_document_routes(app: FastAPI, deps: "GactDeps") -> None:
                 "managed_packages_preparing",
                 str(exc),
                 recoverable=True,
-                **exc.progress,
+                details=dict(exc.progress),
             )
             err.headers = {"Retry-After": "5"}
             raise err from exc
