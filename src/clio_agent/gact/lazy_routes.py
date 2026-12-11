@@ -1,0 +1,361 @@
+"""Lazy route mounting and PEP 562 re-export table for ``clio_agent.gact.app``.
+
+Startup only needs the core chat surface (``/v1/health``, ``/v1/capabilities``,
+``/v1/providers``, ``/v1/workspaces``, ``/v1/sessions``, ``/v1/sessions/{sid}/messages``,
+``/v1/sessions/{sid}/events``, ``/v1/lifecycle``, ``/v1/system/sandbox``,
+``/v1/permissions``). Importing the remaining 18+ route modules eagerly pulls in
+``paramiko``, ``httpx``, artifact/storage/MCP/trace/schedule stacks and adds
+several seconds to cold startup before uvicorn can even bind.
+
+``install_lazy_routes`` defers those imports until either:
+- the first HTTP request targeting a deferred route arrives (mounted on the
+  spot by :class:`LazyRoutesMiddleware`, so no caller ever sees a 404), or
+- :func:`ensure_mounted` is called right after ``serving`` in background boot.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import logging
+import threading
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from starlette.types import ASGIApp, Receive, Scope, Send
+
+logger = logging.getLogger(__name__)
+
+# Routes eagerly mounted during build_app() for immediate window/composer/chat startup.
+_EAGER_PREFIXES: tuple[str, ...] = (
+    "/v1/health",
+    "/v1/capabilities",
+    "/v1/lifecycle",
+    "/v1/server/",
+    "/v1/desktop/",
+    "/v1/system/sandbox",
+    "/v1/workspaces",
+    "/v1/session-defaults",
+    "/v1/sessions",
+    "/v1/messages",
+    "/v1/providers",
+    "/v1/shared",
+    "/v1/capability-gaps",
+    "/v1/metrics",
+    "/v1/memory/stats",
+)
+
+# Sub-paths under /v1/sessions/{sid}/... or /v1/providers/... that belong to deferred routes.
+_DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
+    "/artifacts",
+    "/context",
+    "/diffs",
+    "/schedules",
+    "/trace",
+    "/provenance",
+    "/agent",
+    "/agent-tasks",
+    "/async-processes",
+    "/a2ui",
+    "/composer",
+    "/models/refresh",
+    "/mcp",
+    "/tasks",
+    "/browser",
+)
+
+# PEP 562 lazy re-exports for clio_agent.gact.app (preserves all import seams
+# without paying import time at server startup).
+LAZY_APP_REEXPORTS: dict[str, tuple[str, str]] = {
+    # gact/_params.py
+    "_gact_turn_timeout_s": ("clio_agent.gact._params", "_gact_turn_timeout_s"),
+    "_semantic_trace_detail_level": ("clio_agent.gact._params", "_semantic_trace_detail_level"),
+    "_user_agent_bool_param": ("clio_agent.gact._params", "_user_agent_bool_param"),
+    "_user_agent_float_param": ("clio_agent.gact._params", "_user_agent_float_param"),
+    "_user_agent_int_param": ("clio_agent.gact._params", "_user_agent_int_param"),
+    "_user_agent_param": ("clio_agent.gact._params", "_user_agent_param"),
+    # gact/agents/*
+    "_resolution": ("clio_agent.gact.agents", "resolution"),
+    "_active_base_agent_tool_executor": (
+        "clio_agent.gact.agents.builders",
+        "_active_base_agent_tool_executor",
+    ),
+    "_dynamic_agent_lm_config": ("clio_agent.gact.agents.builders", "_dynamic_agent_lm_config"),
+    "_tool_user_agent_max_iters": (
+        "clio_agent.gact.agents.builders",
+        "_tool_user_agent_max_iters",
+    ),
+    "_prompt_render_context": ("clio_agent.gact.agents.composition", "_prompt_render_context"),
+    "_runtime_active_workspace_context": (
+        "clio_agent.gact.agents.composition",
+        "_runtime_active_workspace_context",
+    ),
+    "SessionAgentUnavailable": ("clio_agent.gact.agents.resolution", "SessionAgentUnavailable"),
+    "_runtime_workspace_catalog_cwd": (
+        "clio_agent.gact.agents.resolution",
+        "_runtime_workspace_catalog_cwd",
+    ),
+    "resolve_session_agent": ("clio_agent.gact.agents.resolution", "resolve_session_agent"),
+    "session_resolution": ("clio_agent.gact.agents.resolution", "session_resolution"),
+    # gact/cancellation_attempts.py
+    "_cancellation_attempt_summary": (
+        "clio_agent.gact.cancellation_attempts",
+        "_cancellation_attempt_summary",
+    ),
+    "_enrich_cancellation_error_info": (
+        "clio_agent.gact.cancellation_attempts",
+        "_enrich_cancellation_error_info",
+    ),
+    # gact/delegation.py
+    "_coerce_expert_handoff_rows": (
+        "clio_agent.gact.delegation",
+        "_coerce_expert_handoff_rows",
+    ),
+    "_compact_exact_evidence_index": (
+        "clio_agent.gact.delegation",
+        "_compact_exact_evidence_index",
+    ),
+    "_expert_handoff_fields": ("clio_agent.gact.delegation", "_expert_handoff_fields"),
+    "_json_objects_from_text": ("clio_agent.gact.delegation", "_json_objects_from_text"),
+    "_merge_workflow_state_from_value": (
+        "clio_agent.gact.delegation",
+        "_merge_workflow_state_from_value",
+    ),
+    "_prediction_workflow_state": (
+        "clio_agent.gact.delegation",
+        "_prediction_workflow_state",
+    ),
+    "_workflow_state_from_handoff_rows": (
+        "clio_agent.gact.delegation",
+        "_workflow_state_from_handoff_rows",
+    ),
+    "_workflow_state_from_outputs": (
+        "clio_agent.gact.delegation",
+        "_workflow_state_from_outputs",
+    ),
+    "_workflow_state_payload": ("clio_agent.gact.delegation", "_workflow_state_payload"),
+    # gact/enrichment.py
+    "_BINARY_CONTEXT_INSPECTORS": ("clio_agent.gact.enrichment", "_BINARY_CONTEXT_INSPECTORS"),
+    "_context_file_access_error": ("clio_agent.gact.enrichment", "_context_file_access_error"),
+    "_context_file_turn_provenance": (
+        "clio_agent.gact.enrichment",
+        "_context_file_turn_provenance",
+    ),
+    "_enrich_with_context_files": ("clio_agent.gact.enrichment", "_enrich_with_context_files"),
+    "_estimate_context_tokens": ("clio_agent.gact.enrichment", "_estimate_context_tokens"),
+    "_finalize_context_frame": ("clio_agent.gact.enrichment", "_finalize_context_frame"),
+    "_message_text_for_frame": ("clio_agent.gact.enrichment", "_message_text_for_frame"),
+    "_record_context_frame": ("clio_agent.gact.enrichment", "_record_context_frame"),
+    # gact/evidence.py
+    "_bounded_tool_call_result": ("clio_agent.gact.evidence", "_bounded_tool_call_result"),
+    "_dynamic_agent_runtime_provenance": (
+        "clio_agent.gact.evidence",
+        "_dynamic_agent_runtime_provenance",
+    ),
+    "_is_bounded_tool_result": ("clio_agent.gact.evidence", "_is_bounded_tool_result"),
+    "_tool_result_is_error": ("clio_agent.gact.evidence", "_tool_result_is_error"),
+    "_tool_result_preview": ("clio_agent.gact.evidence", "_tool_result_preview"),
+    # gact/messaging.py
+    "_agent_accepts_images": ("clio_agent.gact.messaging", "_agent_accepts_images"),
+    "_ask_user_options_from_action": (
+        "clio_agent.gact.messaging",
+        "_ask_user_options_from_action",
+    ),
+    "_ask_user_resume_text": ("clio_agent.gact.messaging", "_ask_user_resume_text"),
+    "_coerce_ask_user_action": ("clio_agent.gact.messaging", "_coerce_ask_user_action"),
+    "_dspy_images_from_parts": ("clio_agent.gact.messaging", "_dspy_images_from_parts"),
+    "_format_subagent_input": ("clio_agent.gact.messaging", "_format_subagent_input"),
+    "_image_part_summaries": ("clio_agent.gact.messaging", "_image_part_summaries"),
+    "_prediction_summary": ("clio_agent.gact.messaging", "_prediction_summary"),
+    "_user_message_parts": ("clio_agent.gact.messaging", "_user_message_parts"),
+    # gact/providers/*
+    "_is_placeholder_api_key": ("clio_agent.gact.providers.auth", "_is_placeholder_api_key"),
+    "_refresh_argonne_lm_token": (
+        "clio_agent.gact.providers.auth",
+        "_refresh_argonne_lm_token",
+    ),
+    "_resolve_argonne_runtime_api_key": (
+        "clio_agent.gact.providers.auth",
+        "_resolve_argonne_runtime_api_key",
+    ),
+    "_active_lm_model_ref": ("clio_agent.gact.providers.config", "_active_lm_model_ref"),
+    "_active_lm_supports_vision": (
+        "clio_agent.gact.providers.config",
+        "_active_lm_supports_vision",
+    ),
+    "_current_lm_model_id": ("clio_agent.gact.providers.config", "_current_lm_model_id"),
+    "_effective_lm_config": ("clio_agent.gact.providers.config", "_effective_lm_config"),
+    "_image_part_error": ("clio_agent.gact.providers.config", "_image_part_error"),
+    "_model_ref_dict": ("clio_agent.gact.providers.config", "_model_ref_dict"),
+    "_model_ref_is_empty": ("clio_agent.gact.providers.config", "_model_ref_is_empty"),
+    "_model_ref_matches_active": (
+        "clio_agent.gact.providers.config",
+        "_model_ref_matches_active",
+    ),
+    "_provider_runtime_kind": ("clio_agent.gact.providers.config", "_provider_runtime_kind"),
+    "_unsupported_model_ref_error": (
+        "clio_agent.gact.providers.config",
+        "_unsupported_model_ref_error",
+    ),
+    "_clear_session_model_refs": (
+        "clio_agent.gact.providers.config",
+        "clear_session_model_refs",
+    ),
+    "_lm_studio_api_root": ("clio_agent.gact.providers.lmstudio", "_lm_studio_api_root"),
+    "_lm_studio_headers": ("clio_agent.gact.providers.lmstudio", "_lm_studio_headers"),
+    "_release_owned_lm_studio_instance": (
+        "clio_agent.gact.providers.lmstudio",
+        "_release_owned_lm_studio_instance",
+    ),
+}
+
+
+def resolve_lazy_reexport(name: str) -> Any:
+    """Resolve one PEP 562 lazy re-export for ``clio_agent.gact.app``."""
+    spec = LAZY_APP_REEXPORTS.get(name)
+    if spec is None:
+        raise AttributeError(name)
+    mod_name, attr_name = spec
+    mod = importlib.import_module(mod_name)
+    return getattr(mod, attr_name)
+
+
+def _needs_deferred_routes(path: str) -> bool:
+    if not path.startswith("/v1/"):
+        return False
+    if any(marker in path for marker in _DEFERRED_SUBPATH_MARKERS):
+        return True
+    return not path.startswith(_EAGER_PREFIXES)
+
+
+class DeferredRoutes:
+    """Owns one-shot lazy registration of non-chat GACT route modules."""
+
+    def __init__(self, app: FastAPI, deps: Any, session_store_path: Path) -> None:
+        self._app = app
+        self._deps = deps
+        self._session_store_path = session_store_path
+        self._data_dir = session_store_path.parent
+        self._lock = threading.Lock()
+        self.mounted = False
+
+    def mount_all(self) -> None:
+        if self.mounted:
+            return
+        with self._lock:
+            if self.mounted:
+                return
+            app = self._app
+            deps = self._deps
+
+            from clio_agent.gact import composer_runtime  # noqa: PLC0415
+            from clio_agent.gact.browser.live import register_browser_routes  # noqa: PLC0415
+            from clio_agent.gact.mcp_apps import (  # noqa: PLC0415
+                install_mcp_app_runtime,
+                register_mcp_app_routes,
+            )
+            from clio_agent.gact.routes import artifact_workspace  # noqa: PLC0415
+            from clio_agent.gact.routes.a2ui import register_a2ui_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.catalog import register_catalog_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.commands import register_command_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.connected_storage import (  # noqa: PLC0415
+                register_connected_storage_routes,
+            )
+            from clio_agent.gact.routes.context import register_context_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.diffs import register_diffs_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.infrastructure import (  # noqa: PLC0415
+                register_infrastructure_routes,
+            )
+            from clio_agent.gact.routes.interactions import (  # noqa: PLC0415
+                register_permission_and_interaction_routes,
+            )
+            from clio_agent.gact.routes.mcp import register_mcp_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.memory import register_memory_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.plugins import register_plugin_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.prompts import register_prompts_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.provenance import (  # noqa: PLC0415
+                register_provenance_routes,
+            )
+            from clio_agent.gact.routes.provider_models_refresh import (  # noqa: PLC0415
+                register_provider_models_refresh_routes,
+            )
+            from clio_agent.gact.routes.schedules import register_schedules_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.session_recall import (  # noqa: PLC0415
+                register_session_recall_routes,
+            )
+            from clio_agent.gact.routes.tasks import register_task_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.trace import register_trace_routes  # noqa: PLC0415
+
+            composer_runtime.initialize_composer_state(app, self._session_store_path)
+            install_mcp_app_runtime(app)
+            register_task_routes(app)
+            register_browser_routes(app)
+            composer_runtime.register_composer_routes(app, deps)
+            register_a2ui_routes(app, deps)
+            artifact_workspace.register_artifact_workspace_routes(app, deps)
+            register_plugin_routes(app, deps)
+            register_mcp_routes(app, deps)
+            register_mcp_app_routes(app, deps)
+            register_prompts_routes(app, deps)
+            register_context_routes(app, deps)
+            register_trace_routes(app, deps)
+            register_provenance_routes(app, deps)
+            register_diffs_routes(app, deps)
+            register_session_recall_routes(app, deps)
+            register_memory_routes(app)
+            register_schedules_routes(app, deps)
+            register_infrastructure_routes(app, self._data_dir)
+            register_connected_storage_routes(app)
+            register_catalog_routes(app, deps)
+            register_command_routes(app, deps)
+            register_provider_models_refresh_routes(app, deps)
+            register_permission_and_interaction_routes(app, deps)
+
+            # Keep any catch-all web UI static mount (path="/") at the very end so
+            # every /v1 route matches before the static SPA handler.
+            routes = app.router.routes
+            tail = [r for r in routes if getattr(r, "path", None) in {"/", "/{path:path}"}]
+            if tail:
+                head = [r for r in routes if r not in tail]
+                routes[:] = head + tail
+            app.openapi_schema = None
+            self.mounted = True
+
+
+class LazyRoutesMiddleware:
+    """Mount deferred routes on demand before forwarding a request to one."""
+
+    def __init__(self, app: ASGIApp, deferred: DeferredRoutes) -> None:
+        self.app = app
+        self._deferred = deferred
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in {"http", "websocket"}:
+            path = str(scope.get("path") or "")
+            if scope["type"] == "http" and scope.get("method") == "OPTIONS" and "/service/" in path:
+                from clio_agent.gact.mcp_app_service_proxy import (  # noqa: PLC0415
+                    ServicePreflightMiddleware,
+                )
+
+                await ServicePreflightMiddleware(self.app)(scope, receive, send)
+                return
+            if not self._deferred.mounted and _needs_deferred_routes(path):
+                await asyncio.to_thread(self._deferred.mount_all)
+        await self.app(scope, receive, send)
+
+
+def install_lazy_routes(app: FastAPI, deps: Any, session_store_path: Path) -> DeferredRoutes:
+    """Attach deferred non-chat route registration + on-demand middleware."""
+    deferred = DeferredRoutes(app, deps, session_store_path)
+    app.state.deferred_routes = deferred
+    app.add_middleware(LazyRoutesMiddleware, deferred=deferred)
+    return deferred
+
+
+def ensure_mounted(app: Any) -> None:
+    """Synchronously mount deferred routes if installed and not yet mounted."""
+    deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
+    if isinstance(deferred, DeferredRoutes) and not deferred.mounted:
+        deferred.mount_all()

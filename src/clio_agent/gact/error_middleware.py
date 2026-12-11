@@ -86,8 +86,8 @@ def unhandled_error_envelope(exc: BaseException) -> ErrorEnvelope:
     )
 
 
-# Readable before the task runtime is up: readiness, identity, shutdown, and the sandbox
-# verdict the launcher and UI must show (and have acknowledged) at start-up.
+# Readable before the task runtime is up: readiness, identity, shutdown, the sandbox
+# verdict, and the composer's provider/workspace lists so the UI shell opens at once.
 _AVAILABLE_WHILE_STARTING = frozenset(
     {
         "/v1/health",
@@ -95,19 +95,27 @@ _AVAILABLE_WHILE_STARTING = frozenset(
         "/v1/server/shutdown",
         "/v1/desktop/shutdown",
         "/v1/system/sandbox",
+        "/v1/providers",
+        "/v1/workspaces",
     }
 )
 STARTUP_RETRY_AFTER_S = 1
 # ``/v1/health`` answers (``overall_status: ready``) before the task runtime is up, so a
-# script that waits for health and then picks the model would hit a 503 for the next
-# several seconds. That one write waits for the start instead, up to this bound.
-_WAITS_FOR_START = frozenset({("PUT", "/v1/providers/lm")})
+# client or person submitting a first turn right after the window opens waits cleanly on
+# the start instead of hitting a 503.
+_WAITS_FOR_START = frozenset({("PUT", "/v1/providers/lm"), ("POST", "/v1/sessions")})
 STARTUP_WRITE_WAIT_S = 30.0
+
+
+def _waits_for_startup(method: str, path: str) -> bool:
+    if (method, path) in _WAITS_FOR_START:
+        return True
+    return method == "POST" and path.startswith("/v1/sessions/") and path.endswith("/messages")
 
 
 async def _settled_start(starting: asyncio.Future[None], method: str, path: str) -> bool:
     """Wait, bounded, for the task runtime start before one write; ``True`` once done."""
-    if not starting.done() and (method, path) in _WAITS_FOR_START:
+    if not starting.done() and _waits_for_startup(method, path):
         await asyncio.wait({starting}, timeout=STARTUP_WRITE_WAIT_S)
     return starting.done()
 

@@ -245,8 +245,14 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
             raise
         except Exception:  # noqa: BLE001
             return
-        from clio_agent.gact import provider_support_boot  # noqa: PLC0415
+        from clio_agent.gact import lazy_routes, provider_support_boot  # noqa: PLC0415
+        from clio_agent.runtime import bundled_archives  # noqa: PLC0415
 
+        await asyncio.to_thread(lazy_routes.ensure_mounted, app)
+        app.state.bundled_archives_task = asyncio.get_running_loop().create_task(
+            asyncio.to_thread(bundled_archives.extract_all_bundled_archives),
+            name="clio-bundled-archives",
+        )
         provider_support_boot.run_claimed(app)
         start_openapi_warm(app)
         start_browser_prepare(app)

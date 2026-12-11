@@ -57,7 +57,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from clio_agent import conf
 from clio_agent.arc import loop_guard
-from clio_agent.gact import boot_timing, composer_runtime, host_semantics_boot, server_boot
+from clio_agent.gact import boot_timing, host_semantics_boot, lazy_routes, server_boot
 from clio_agent.gact.auth import configure_bearer_auth
 from clio_agent.gact.cors import describe_cors_policy as _describe_cors_policy
 from clio_agent.gact.cors import gact_cors_policy as _gact_cors_policy
@@ -185,172 +185,19 @@ from clio_agent.gact import (  # noqa: E402
     desktop_lifecycle,
     provenance_wiring,
 )
-from clio_agent.gact._params import (  # noqa: E402,F401
-    _gact_turn_timeout_s,
-    _semantic_trace_detail_level,
-    _user_agent_bool_param,
-    _user_agent_float_param,
-    _user_agent_int_param,
-    _user_agent_param,
-)
-from clio_agent.gact.agents import resolution as _resolution  # noqa: E402, F401
-
-# gact/agents/builders.py -- the resolved-agent module builder.
-from clio_agent.gact.agents.builders import (  # noqa: E402,F401
-    _active_base_agent_tool_executor,
-    _dynamic_agent_lm_config,
-    _tool_user_agent_max_iters,
-)
-from clio_agent.gact.agents.composition import (  # noqa: E402, F401
-    _prompt_render_context,
-    _runtime_active_workspace_context,
-)
-from clio_agent.gact.agents.resolution import (  # noqa: E402, F401
-    SessionAgentUnavailable,
-    _runtime_workspace_catalog_cwd,
-    resolve_session_agent,
-    session_resolution,
-)
-from clio_agent.gact.cancellation_attempts import (  # noqa: E402,F401
-    _cancellation_attempt_summary,
-    _enrich_cancellation_error_info,
-)
-
-# gact/delegation.py -- delegation + workflow-state derivation cluster.
-from clio_agent.gact.delegation import (  # noqa: E402,F401
-    _coerce_expert_handoff_rows,
-    _compact_exact_evidence_index,
-    _expert_handoff_fields,
-    _json_objects_from_text,
-    _merge_workflow_state_from_value,
-    _prediction_workflow_state,
-    _workflow_state_from_handoff_rows,
-    _workflow_state_from_outputs,
-    _workflow_state_payload,
-)
-
-# Per-turn context enrichment + context-frame provenance now live in
-# clio_agent.gact.enrichment (#714 decomposition): context-file injection +
-# its structured access error and binary-inspector hook, explicit memory-search
-# enrichment, context-frame record/finalize + their token-accounting leaves,
-# and the turn provenance projection. Re-exported here so existing
-# ``from clio_agent.gact.app import <name>`` callers (the turn engine, tests) +
-# test_import_seams stay green.
-from clio_agent.gact.enrichment import (  # noqa: E402,F401
-    _BINARY_CONTEXT_INSPECTORS,
-    _context_file_access_error,
-    _context_file_turn_provenance,
-    _enrich_with_context_files,
-    _estimate_context_tokens,
-    _finalize_context_frame,
-    _message_text_for_frame,
-    _record_context_frame,
-)
-
-# gact/evidence.py -- evidence-grounding + tool-result / trajectory-evidence.
-from clio_agent.gact.evidence import (  # noqa: E402,F401
-    _bounded_tool_call_result,
-    _dynamic_agent_runtime_provenance,
-    _is_bounded_tool_result,
-    _tool_result_is_error,
-    _tool_result_preview,
-)
-from clio_agent.gact.mcp_apps import (  # noqa: E402
-    cleanup_all_mcp_apps,
-    install_mcp_app_runtime,
-    register_mcp_app_routes,
-)
-
-# gact/messaging.py -- message / multimodal + ask-user + trace-summary helpers.
-from clio_agent.gact.messaging import (  # noqa: E402,F401
-    _agent_accepts_images,
-    _ask_user_options_from_action,
-    _ask_user_resume_text,
-    _coerce_ask_user_action,
-    _dspy_images_from_parts,
-    _format_subagent_input,
-    _image_part_summaries,
-    _prediction_summary,
-    _user_message_parts,
-)
-
-# Provider / LM-bind helpers moved to gact/providers/ (#714 decomposition step 6).
-# Re-exported here so existing ``from clio_agent.gact.app import <name>`` callers +
-# the import-seam guardrail (``_refresh_argonne_lm_token`` pinned) stay green; the
-# write-side ``PUT /v1/providers/lm`` bind closures still live in the provider route
-# handler below and move with the route extraction (step 7).
-from clio_agent.gact.providers.auth import (  # noqa: E402,F401
-    _is_placeholder_api_key,
-    _refresh_argonne_lm_token,
-    _resolve_argonne_runtime_api_key,
-)
-from clio_agent.gact.providers.config import (  # noqa: E402,F401
-    _active_lm_model_ref,
-    _active_lm_supports_vision,
-    _current_lm_model_id,
-    _effective_lm_config,
-    _image_part_error,
-    _model_ref_dict,
-    _model_ref_is_empty,
-    _model_ref_matches_active,
-    _provider_runtime_kind,
-    _unsupported_model_ref_error,
-)
-from clio_agent.gact.providers.config import (  # noqa: E402
-    clear_session_model_refs as _clear_session_model_refs,
-)
-from clio_agent.gact.providers.lmstudio import (  # noqa: E402,F401
-    _lm_studio_api_root,
-    _lm_studio_headers,
-    _release_owned_lm_studio_instance,
-)
-from clio_agent.gact.routes import artifact_workspace  # noqa: E402
-from clio_agent.gact.routes.a2ui import register_a2ui_routes  # noqa: E402
-from clio_agent.gact.routes.catalog import register_catalog_routes  # noqa: E402
-from clio_agent.gact.routes.commands import register_command_routes  # noqa: E402
-from clio_agent.gact.routes.connected_storage import register_connected_storage_routes  # noqa: E402
-from clio_agent.gact.routes.context import (  # noqa: E402
-    register_context_routes,
-)
 from clio_agent.gact.routes.deps import GactDeps  # noqa: E402
-from clio_agent.gact.routes.diffs import (  # noqa: E402
-    register_diffs_routes,
-)
-from clio_agent.gact.routes.infrastructure import register_infrastructure_routes  # noqa: E402
-from clio_agent.gact.routes.interactions import (  # noqa: E402
-    register_permission_and_interaction_routes,
-)
 from clio_agent.gact.routes.lifecycle import register_lifecycle_routes  # noqa: E402
-from clio_agent.gact.routes.mcp import (  # noqa: E402
-    register_mcp_routes,
-)
-from clio_agent.gact.routes.memory import register_memory_routes  # noqa: E402
 from clio_agent.gact.routes.messages import (  # noqa: E402
     register_messages_routes,
 )
 from clio_agent.gact.routes.misc import (  # noqa: E402
     register_misc_routes,
 )
-from clio_agent.gact.routes.plugins import register_plugin_routes  # noqa: E402
-from clio_agent.gact.routes.prompts import (  # noqa: E402
-    register_prompts_routes,
-)
-from clio_agent.gact.routes.provenance import register_provenance_routes  # noqa: E402
-from clio_agent.gact.routes.provider_models_refresh import (
-    register_provider_models_refresh_routes,  # noqa: E402
-)
 from clio_agent.gact.routes.providers import register_providers_routes  # noqa: E402
 from clio_agent.gact.routes.sandbox_setup import register_sandbox_setup_routes  # noqa: E402
-from clio_agent.gact.routes.schedules import (  # noqa: E402
-    register_schedules_routes,
-)
 from clio_agent.gact.routes.session_defaults import register_session_defaults_routes  # noqa: E402
-from clio_agent.gact.routes.session_recall import (  # noqa: E402
-    register_session_recall_routes,
-)
 from clio_agent.gact.routes.sessions import register_sessions_routes  # noqa: E402
 from clio_agent.gact.routes.system import register_system_routes  # noqa: E402
-from clio_agent.gact.routes.trace import register_trace_routes  # noqa: E402
 from clio_agent.gact.routes.workspaces import (  # noqa: E402
     register_workspaces_routes,
 )
@@ -499,7 +346,6 @@ _turn_start_background_user_turn = _start_background_user_turn
 from typing import Protocol
 
 from clio_agent.gact import agent_initialization
-from clio_agent.gact.browser.live import register_browser_routes
 from clio_agent.gact.catalog import (  # noqa: E402, F401
     _tool_owner_for_catalog,
     _tool_tags_for_catalog,
@@ -627,6 +473,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Core attachment remains in server_boot.process_arc_off_loop.
     # The direct Codex provider owns one durable credential file,
     # not a spawned CLI's scratch home, so there is nothing here for it to reap.
+    # Start clio-core attach and boot health off-loop BEFORE prepare_protection so
+    # clio-run.exe startup overlaps with sandbox/egress/plugin checks.
+    server_boot.start(app)
     await server_boot.prepare_protection(app, windows=sys.platform == "win32")
     server_boot.wire_egress_policy(app)  # before any agent path can spawn a fenced child
     server_boot.start_plugin_sync(app)  # the shipped default marketplace, off the loop
@@ -640,7 +489,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Collect the capabilities snapshot now, so the first probe already finds it.
     capabilities_snapshot.start(app)
-    server_boot.start(app)  # clio-core attach + first doctor pass, both off-loop (typed rows)
 
     readiness: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     app.state.task_runtime_start = readiness
@@ -684,6 +532,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         reprobe_task = getattr(app.state, "provider_catalog_reprobe_task", None)
         browser_task = getattr(app.state, "browser_prepare_task", None)
         managed_packages_task = getattr(app.state, "managed_packages_prepare_task", None)
+        bundled_archives_task = getattr(app.state, "bundled_archives_task", None)
         await server_boot.stop_producers(
             task,
             post_ready_task,
@@ -693,6 +542,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             reprobe_task,
             browser_task,
             managed_packages_task,
+            bundled_archives_task,
         )
 
         # Settle turns and task owners while their durable stores are still alive.
@@ -708,15 +558,22 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         # every retained record while the exact originating MCP transports are
         # still alive. A failure is logged and retained; the child server's own
         # close_all lifespan remains the final process-level backstop below.
-        try:
-            await cleanup_all_mcp_apps(app)
-        except RuntimeError:
-            logger.exception(
-                "one or more MCP Apps failed explicit host cleanup; "
-                "child transport shutdown will run the server cleanup backstop"
-            )
+        if getattr(app.state, "mcp_apps", None) is not None:
+            from clio_agent.gact.mcp_apps import cleanup_all_mcp_apps  # noqa: PLC0415
+
+            try:
+                await cleanup_all_mcp_apps(app)
+            except RuntimeError:
+                logger.exception(
+                    "one or more MCP Apps failed explicit host cleanup; "
+                    "child transport shutdown will run the server cleanup backstop"
+                )
         await asyncio.to_thread(close_all_processes)  # kernels and browsers (BR23)
         try:
+            from clio_agent.gact.providers.lmstudio import (  # noqa: PLC0415
+                _release_owned_lm_studio_instance,
+            )
+
             loop = asyncio.get_running_loop()
             await loop.run_in_executor(
                 None,
@@ -978,6 +835,8 @@ def build_app(
         if session_store_path.parent == paths.server_state_dir()
         else session_store_path.parent
     )
+    from clio_agent.gact._params import _semantic_trace_detail_level  # noqa: PLC0415
+
     app.state.semantic_trace_detail_level = _semantic_trace_detail_level()
     app.state.semantic_trace_backend = build_trace_backend(trace_root / "semantic_traces")
     provenance_wiring.wire_artifact_provenance(app, trace_root / "artifact_provenance")
@@ -1001,7 +860,6 @@ def build_app(
     # Transcript store (the ``transcript.file`` switch, resolved once): the messages/
     # file copy + its index, restart reconciliation, metrics seed, resident set.
     boot_transcript_store(app, session_store_path.parent)
-    composer_runtime.initialize_composer_state(app, session_store_path)
     # cooperative cancellation flags. POST /cancel
     # adds a sid; the POST-message handler checks + clears after the
     # agent returns. Set (not dict) because the flag's presence IS
@@ -1112,10 +970,6 @@ def build_app(
     # and fall back to these factories.
     app.state.make_permission_gate = lambda: _make_permission_gate(app)
     app.state.make_tool_observer = lambda: _make_tool_observer(app)
-    # MCP Apps receives the full FastMCP result through a separate private
-    # observer. It is intentionally not folded into ``tool_observer`` because
-    # that observer writes result evidence into durable traces.
-    install_mcp_app_runtime(app)
     # #735 unified-concurrency seam: install the STATELESS tool-runtime resolver
     # once (idempotent). It dispatches on the live turn's ``active_app()`` so N
     # apps in one process each read THEIR OWN ``app.state.pending_*`` hooks — no
@@ -1319,6 +1173,13 @@ def build_app(
         session_id: str = "",
         workspace_id: str = "",
     ) -> dict[str, str]:
+        from clio_agent.gact.agents import resolution as _resolution  # noqa: PLC0415
+        from clio_agent.gact.agents.composition import _prompt_render_context  # noqa: PLC0415
+        from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+            SessionAgentUnavailable,
+            session_resolution,
+        )
+
         context = _prompt_render_context(app)
         if not session_id:
             return context
@@ -1421,8 +1282,43 @@ def build_app(
 
     def _resolve_session_agent_bound(agent_id: str, *, session_id: str) -> AgentDef | None:
         """Bind ``app`` for the session-agent resolver seam ``deps`` carries."""
+        from clio_agent.gact.agents.resolution import resolve_session_agent  # noqa: PLC0415
 
         return resolve_session_agent(app, agent_id, session_id=session_id)
+
+    def _lazy_cancellation_attempt_summary(*args: Any, **kwargs: Any) -> Any:
+        from clio_agent.gact.cancellation_attempts import (  # noqa: PLC0415
+            _cancellation_attempt_summary,
+        )
+
+        return _cancellation_attempt_summary(*args, **kwargs)
+
+    def _lazy_active_lm_model_ref(*args: Any, **kwargs: Any) -> Any:
+        from clio_agent.gact.providers.config import _active_lm_model_ref  # noqa: PLC0415
+
+        return _active_lm_model_ref(*args, **kwargs)
+
+    def _lazy_unsupported_model_ref_error(*args: Any, **kwargs: Any) -> Any:
+        from clio_agent.gact.providers.config import (  # noqa: PLC0415
+            _unsupported_model_ref_error,
+        )
+
+        return _unsupported_model_ref_error(*args, **kwargs)
+
+    def _lazy_ask_user_resume_text(*args: Any, **kwargs: Any) -> Any:
+        from clio_agent.gact.messaging import _ask_user_resume_text  # noqa: PLC0415
+
+        return _ask_user_resume_text(*args, **kwargs)
+
+    def _lazy_compact_exact_evidence_index(*args: Any, **kwargs: Any) -> Any:
+        from clio_agent.gact.delegation import _compact_exact_evidence_index  # noqa: PLC0415
+
+        return _compact_exact_evidence_index(*args, **kwargs)
+
+    def _lazy_clear_session_model_refs(*args: Any, **kwargs: Any) -> Any:
+        from clio_agent.gact.providers.config import clear_session_model_refs  # noqa: PLC0415
+
+        return clear_session_model_refs(*args, **kwargs)
 
     # Cross-concern seam (#714): built once and threaded to every extracted
     # ``register_<concern>_routes(app, deps)`` factory so moved handlers reach
@@ -1441,163 +1337,36 @@ def build_app(
         delete_session_context_files=_delete_session_context_files,
         release_session_arc=_release_session_arc,
         replace_session_messages=_replace_session_messages,
-        cancellation_attempt_summary=_cancellation_attempt_summary,
-        active_lm_model_ref=_active_lm_model_ref,
-        unsupported_model_ref_error=_unsupported_model_ref_error,
+        cancellation_attempt_summary=_lazy_cancellation_attempt_summary,
+        active_lm_model_ref=_lazy_active_lm_model_ref,
+        unsupported_model_ref_error=_lazy_unsupported_model_ref_error,
         agent_not_available_error=agent_initialization.agent_not_available_error,
-        ask_user_resume_text=_ask_user_resume_text,
-        compact_exact_evidence_index=_compact_exact_evidence_index,
+        ask_user_resume_text=_lazy_ask_user_resume_text,
+        compact_exact_evidence_index=_lazy_compact_exact_evidence_index,
         install_tool_runtime_hooks=_install_tool_runtime_hooks,
-        clear_session_model_refs=_clear_session_model_refs,
+        clear_session_model_refs=_lazy_clear_session_model_refs,
     )
     # The lifespan and the runner use the same bound conversation operations
     # as HTTP routes; they must not reconstruct a second dispatch surface.
     app.state.gact_deps = deps
 
-    # ---- /v1/sessions/* lifecycle + ask-user/retry -------------------
-    # Session CRUD/delete, rollback (undo/rewind), fork, export/import,
-    # compaction, cancel, the user-question ledger and the turn-retry routes
-    # are owned by routes/sessions.py. The fork/answer/retry routes drive a
-    # background turn through ``deps.start_background_user_turn``; the ledger
-    # replace + delete cascade, model-ref errors, evidence
-    # index and resume text travel on ``deps``.
+    # Eager core routes needed for window open, composer, and first chat.
     register_sessions_routes(app, deps)
     register_session_defaults_routes(app)
-
-    # ---- /v1/sessions/{sid}/messages + /v1/messages (BBB9/BBB10/BBB27) ---
-    # The session message ledger -- the turn-entry POST, the list/get reads,
-    # substring search and both message-delete routes -- is owned by
-    # routes/messages.py. The turn-entry POST kicks a background turn through
-    # ``deps.start_background_user_turn``; the destructive-action guard, ledger
-    # replace, active-model ref + override error and the agent-not-available
-    # error travel on ``deps``.
     register_messages_routes(app, deps)
-    from clio_agent.gact.routes.tasks import register_task_routes
-
-    register_task_routes(app)
-    register_browser_routes(app)  # the shared tab: pages, live view, allowing a host
-    composer_runtime.register_composer_routes(app, deps)
-    register_a2ui_routes(app, deps)
+    register_workspaces_routes(app, deps)
+    register_system_routes(app, deps)
+    register_sandbox_setup_routes(app)
+    register_lifecycle_routes(app)
+    register_misc_routes(app, deps)
+    register_providers_routes(app, deps)
     host_semantics_boot.install(app)  # HS1 server surfaces, HS3 plugin tab routes
 
-    # ---- /v1/agent-tasks + /v1/sessions/{sid}/agent-tasks (#948 S2 / #950) ----
-    # The AgentTask projection read + cancel routes, over
-    # ``app.state.agent_task_registry`` (rebuilt at boot from agent-task sessions).
-    # ---- /v1/sessions/{sid}/async-processes (#1205) ----
-    # Session-scoped union of spawned AgentTask rows and durable MCP TaskRecord
-    # rows, kind-discriminated, for the tray's single fetch.
-
-    # ---- /v1/artifacts + /v1/{sessions,workspaces}/{id}/artifacts (#966 S2/#968) ----
-    artifact_workspace.register_artifact_workspace_routes(app, deps)
-
-    # ---- /v1/workspaces -------------------------
-    # Workspace store CRUD + file listing/reading are owned by
-    # routes/workspaces.py; registered here so they bind to the same app.
-    register_workspaces_routes(app, deps)
-
-    # ---- /v1/plugins/* + /v1/agents/* + /v1/sessions/{sid}/agent ------
-    # Installed plugins and marketplaces (install/trust/update/uninstall/check),
-    # agents and user agents, resolution previews and the session's pinned
-    # agent are owned by routes/plugins.py.
-    register_plugin_routes(app, deps)
-
-    # ---- /v1/mcp/servers (#13) ---------------------------------------
-    # MCP server registry + dispatch (list/detail/install/call/reconnect/
-    # uninstall + tools/resources/prompts + handshake) are owned by
-    # routes/mcp.py; the uninstall route reaches the destructive-action guard
-    # through ``deps``.
-    register_mcp_routes(app, deps)
-
-    # ---- MCP Apps 2026-01-26 -----------------------------------------
-    # Capability-bound app instance/resource/tool/message routes. Resource
-    # reads and app-originated tool calls remain pinned to the exact MCP
-    # namespace that produced the originating result.
-    register_mcp_app_routes(app, deps)
-
-    # ---- /v1/prompts (CLIO prompt-management vendor surface) ---------
-    # Prompt registry browse/render/validate/save/reload are owned by
-    # routes/prompts.py; the request-scoped registry/overlay/render-context
-    # builders travel on ``deps``.
-    register_prompts_routes(app, deps)
-
-    # ---- /v1/sessions/{sid}/context/* (ARC live-context plane) -------
-    # Session context compartment policy + the live ARC context-plane routes
-    # (state/ops/compact/search) are owned by routes/context.py; the
-    # state-assembly + ARC-unavailable helpers they share live there.
-    register_context_routes(app, deps)
-    register_trace_routes(app, deps)
-    register_provenance_routes(app, deps)
-
-    # ---- /v1/sessions/{sid}/diffs/* + /context/files + /context/frames ---
-    # Pending/applied file-diff list/apply/reject plus the context-file
-    # attach/detach/list ledger and per-turn context frames are owned by
-    # routes/diffs.py; the diff-to-disk commit + ledger flush + destructive-
-    # action guard travel on ``deps``.
-    register_diffs_routes(app, deps)
-
-    # ---- /v1/session-recall/* (past sessions) and /v1/memory/* (long-term memory) ----
-    register_session_recall_routes(app, deps)
-    register_memory_routes(app)
-
-    # ---- /v1/sessions/{sid}/schedules + /v1/schedules/{id} (#21) -----
-    # Scheduled-turn CRUD (list/add/delete) is owned by routes/schedules.py; the
-    # delete route reaches the destructive-action guard through ``deps`` and the
-    # scheduler tick task owns the actual firing of due schedules.
-    register_schedules_routes(app, deps)
-
-    # ---- /v1/health + /v1/capabilities + /v1/capability-gaps + /v1/metrics ----
-    # + /v1/memory/stats: the read-only system/observability surface is owned by
-    # routes/system.py. The static capability/metrics catalogs it projects live in
-    # runtime/capabilities.py (shared with the message-turn streaming path here);
-    # the wire/limit constants live in runtime/constants.py. It needs no
-    # cross-concern seam from ``deps``.
-    register_system_routes(app, deps)
-    register_sandbox_setup_routes(app)  # /v1/system/sandbox (+/setup) -- routes/sandbox_setup.py
-    register_lifecycle_routes(app)
-    register_infrastructure_routes(app, session_store_path.parent)
-    register_connected_storage_routes(app)
-    # ---- /v1/sessions/{sid}/tasks + /v1/tasks/{tid} + memory/events + share ----
-    # + /v1/shared/{token} + /v1/sessions/{sid}/events SSE: the misc session-
-    # adjacent surfaces are owned by routes/misc.py; the task-delete route reaches
-    # the direct-destructive-action guard through ``deps``.
-    register_misc_routes(app, deps)
-
-    # ---- /v1/catalog/tools + /v1/tools, then /v1/commands + dispatch -----
-    # The tool catalog is routes/catalog.py; the command table and its dispatch are
-    # routes/commands.py (the table itself is runtime/command_table.py).
-    register_catalog_routes(app, deps)
-    register_command_routes(app, deps)
-
-    # ---- /v1/providers (#15) + /v1/providers/lm ---
-    # The LM-provider catalog (list/detail/auth/models/handshake) and the runtime
-    # LM-bind routes (get/put/wait LM config) are owned by routes/providers.py. The
-    # write-side bind hot-swaps the live agent's LMs and mutates
-    # ``dspy.settings.main_thread_config`` + ``os.environ`` (snapshot/restore on
-    # failure); it reaches the agent-rebuild hooks (install-tool-runtime-hooks /
-    # clear-session-model-refs) through ``deps``.
-    register_providers_routes(app, deps)
-    register_provider_models_refresh_routes(app, deps)  # POST .../models/refresh (#1211)
-
-    # ---- /v1/catalog/tools + /v1/tools + /v1/tools/{tool_id} ----------
-    # The built-in tool catalog and the unified live catalog (bundled gateway +
-    # installed third-party MCP servers) are owned by routes/catalog.py and
-    # registered below via register_catalog_routes(app, deps).
-
-    # ---- /v1/permissions (BBB23) + /v1/policies (SPEC §6.11.b) --------
-    # Permission-request ledger CRUD (list/resolve) + declarative permission-
-    # policy CRUD (list/replace) are owned by routes/permissions.py; the
-    # resolution-derived-policy + validation/persistence data layer lives in
-    # runtime/permission_policies.py (shared with the build_app startup load).
-    register_permission_and_interaction_routes(app, deps)
-    # Restore durable question history before legacy/native pending snapshots;
-    # Recovery mutates live state, so it belongs in app assembly.
-
-    # ---- DELETE /v1/sessions/{sid}/messages/{id} + /v1/messages/{id} -
-    # Both message-delete routes (session-scoped + the global, optionally
-    # session-hinted variant gact-tui historically hit) are owned by
-    # routes/messages.py and registered below via register_messages_routes(
-    # app, deps); the destructive-action guard + ledger replace travel on
-    # ``deps`` and both publish message.deleted for SSE subscribers.
+    # Non-chat route modules (connected storage, artifacts, MCP, prompts, trace,
+    # provenance, diffs, schedules, catalog, commands, browser, composer, a2ui,
+    # tasks, plugins, memory, recall, infrastructure) mount lazily on first
+    # request or right after serving so startup only imports what chat needs.
+    lazy_routes.install_lazy_routes(app, deps, session_store_path)
 
     install_typed_error_handlers(app)
 
@@ -1632,6 +1401,8 @@ def __getattr__(name: str):
         if _lazy_app is None:
             _lazy_app = build_app()
         return _lazy_app
+    if name in lazy_routes.LAZY_APP_REEXPORTS:
+        return lazy_routes.resolve_lazy_reexport(name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

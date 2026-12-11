@@ -87,6 +87,20 @@ def staged_runtime_path() -> str | None:
     for pair_dir in candidates:
         if _runtime_bundle_is_complete(pair_dir, wrapper):
             return str(pair_dir / wrapper)
+    from clio_agent.runtime.bundled_archives import ensure_bundled_archive  # noqa: PLC0415
+
+    try:
+        extracted = ensure_bundled_archive("copilot-runtime")
+    except Exception:  # noqa: BLE001
+        extracted = None
+    if extracted is not None:
+        for pair_dir in (
+            extracted / "prebuilds" / platform_name,
+            extracted / CLI_VERSION / "prebuilds" / platform_name,
+            extracted / "cli" / CLI_VERSION / "prebuilds" / platform_name,
+        ):
+            if _runtime_bundle_is_complete(pair_dir, wrapper):
+                return str(pair_dir / wrapper)
     return None
 
 

@@ -361,6 +361,11 @@ def probe_managed_packages() -> Any:
     python_present = document_python_executable(document_python_env()).is_file()
     details = dict(record or {})
     details["python_env_present"] = python_present
+    from clio_agent.runtime.bundled_archives import bundled_archives_status  # noqa: PLC0415
+
+    archives = bundled_archives_status()
+    if archives.get("total_count", 0) > 0:
+        details["bundled_archives"] = archives
 
     if record is not None and record.get("state") == "preparing":
         state = IntegrationState.DEGRADED
