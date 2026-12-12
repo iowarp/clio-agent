@@ -389,3 +389,68 @@ def test_a_call_is_read_from_its_structured_result_not_its_text_preview(
     assert call["result_sha256"] == hashlib.sha256(canonical.encode()).hexdigest()
     parsed = json.loads(call["result_text"])
     assert _field(parsed, "readings[0].seconds") == _field(parsed, "readings.0.seconds") == 14.86
+
+
+@pytest.mark.asyncio
+async def test_first_observation_moves_planned_experiment_to_running_without_mutating(
+    arc: ARCMemory, tmp_path: Path
+) -> None:
+    app, owner, root, log = await _study(arc, tmp_path)
+    sid = root.owner.session_id
+    _record_call(app, sid, "call_1", "measure", {"v": 1})
+    _record_call(app, sid, "call_2", "measure", {"v": 2})
+
+    def work() -> dict[str, Any]:
+        q = _run(log, sid, "question", {"statement": "Q"}, None, "q")
+        h = _run(
+            log,
+            sid,
+            "hypothesis",
+            {"claim": "H", "refuting_prediction": "P"},
+            {"question": q["id"]},
+            "h",
+        )
+        exp = _run(log, sid, "experiment", {"method": "M"}, {"hypothesis": h["id"]}, "e")
+        before = {row["id"]: row for row in log.effective(q["id"])}
+        assert before[exp["id"]]["status"] == "planned"
+
+        obs1 = _run(
+            log,
+            sid,
+            "observation",
+            {"from_calls": ["call_1"], "result": "first"},
+            {"experiment": exp["id"]},
+            "o1",
+        )
+        after_first = {row["id"]: row for row in log.effective(q["id"])}
+        assert after_first[exp["id"]]["status"] == "running"
+        assert after_first[exp["id"]]["status_reason"] == f"first observation {obs1['id']} recorded"
+
+        # Original experiment entry stays append-only with its initial status;
+        # the transition is recorded as a separate status entry.
+        raw = log.study_entries(q["id"])
+        raw_exp = next(row for row in raw if row["id"] == exp["id"])
+        assert raw_exp["status"] == "planned"
+        status_rows = [
+            row for row in raw if row["type"] == "status" and row["fields"]["entry"] == exp["id"]
+        ]
+        assert len(status_rows) == 1
+        assert status_rows[0]["fields"]["status"] == "running"
+
+        # A later status set by the agent is preserved even if another observation lands.
+        log.set_status(sid, exp["id"], "done", "all runs completed", "s_done")
+        _run(
+            log,
+            sid,
+            "observation",
+            {"from_calls": ["call_2"], "result": "late"},
+            {"experiment": exp["id"]},
+            "o2",
+        )
+        after_done = {row["id"]: row for row in log.effective(q["id"])}
+        assert after_done[exp["id"]]["status"] == "done"
+        assert after_done[exp["id"]]["status_reason"] == "all runs completed"
+        return {"study": q["id"], "experiment": exp["id"]}
+
+    await asyncio.to_thread(work)
+    await owner.recovery.drain()
