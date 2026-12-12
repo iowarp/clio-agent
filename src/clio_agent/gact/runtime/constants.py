@@ -19,7 +19,6 @@ invariant). ``app.py`` re-exports them so existing
 from __future__ import annotations
 
 from importlib import metadata
-from pathlib import Path
 
 import clio_agent
 from clio_agent import conf
@@ -37,36 +36,18 @@ def _installed_clio_agent_version() -> str:
 
 
 def _git_head_sha() -> str | None:
-    """Return the short HEAD SHA when running from a git checkout, else ``None``.
+    """Return the short HEAD SHA for a source checkout/worktree or non-release bundle, else ``None``.
 
-    Resolves ``.git/HEAD`` (and its ref, incl. ``packed-refs``) by reading files
-    rather than shelling out. Any missing-repo/parse error yields ``None`` so the
-    caller falls back to the plain semver.
+    Reuses :func:`clio_agent.gact.infrastructure.controller_source.controller_commit`
+    so plain checkouts, git worktrees (``.git`` file with ``gitdir:``), and
+    bundled runtimes (``GACT_BUNDLED_RUNTIME_DIR/runtime.json``) all resolve
+    through one path.
     """
 
-    try:
-        git_dir = Path(clio_agent.__file__).resolve().parent.parent.parent / ".git"
-        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
-        if head.startswith("ref:"):
-            ref = head.split(" ", 1)[1].strip()
-            ref_file = git_dir / ref
-            if ref_file.exists():
-                sha = ref_file.read_text(encoding="utf-8").strip()
-            else:  # ref lives in packed-refs
-                packed = (git_dir / "packed-refs").read_text(encoding="utf-8")
-                sha = next(
-                    line.split(" ", 1)[0]
-                    for line in packed.splitlines()
-                    if line.rstrip().endswith(ref)
-                )
-        else:  # detached HEAD holds the SHA directly
-            sha = head
-        return sha[:8] or None
-    except (OSError, IndexError, StopIteration, ValueError):
-        # Not a git checkout / unreadable or malformed HEAD refs: the documented
-        # fallback is the plain semver, so returning None here is expected
-        # behaviour, not a swallowed error (narrow except keeps it non-blind).
-        return None
+    from clio_agent.gact.infrastructure.controller_source import controller_commit  # noqa: PLC0415
+
+    commit = controller_commit()
+    return commit[:8] if commit else None
 
 
 def _backend_version() -> str:

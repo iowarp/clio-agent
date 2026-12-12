@@ -57,6 +57,19 @@ def _retire_catalog_evidence(app: "FastAPI", job: RestoreJob) -> None:
             loop.call_soon_threadsafe(invalidate_provider, app, provider_id)
         else:
             invalidate_provider(app, provider_id)
+    if (
+        job.state == "done"
+        and getattr(app.state, "agent", None) is None
+        and loop is not None
+        and not loop.is_closed()
+    ):
+        from clio_agent.gact.providers.auto_default import (  # noqa: PLC0415
+            select_first_ready_provider_if_unconfigured,
+        )
+
+        loop.call_soon_threadsafe(
+            loop.create_task, select_first_ready_provider_if_unconfigured(app)
+        )
 
 
 def start_restore(app: "FastAPI", steps: list[RestoreStep]) -> list[RestoreJob]:

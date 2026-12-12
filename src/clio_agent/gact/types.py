@@ -110,6 +110,8 @@ class VersionInfo(BaseModel):
     python: str
     gact_contract: str
     marketplace: Optional[MarketplaceVersion] = None
+    source_commit: Optional[str] = None
+    source_branch: Optional[str] = None
 
 
 class Capabilities(BaseModel):

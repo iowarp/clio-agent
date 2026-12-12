@@ -317,6 +317,36 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
     return task
 
 
+def _prepare_copilot_runtime_early() -> None:
+    """Extract or stage the Copilot runtime in parallel with boot, before first chat.
+
+    On a bundled Windows install, ``copilot-runtime.tar`` lives beside the
+    runtime and extracts in <0.5 s; doing it here (rather than waiting for
+    ``start_after_ready``) ensures ``select_first_ready_provider_if_unconfigured``
+    sees Copilot Ready on a clean home. On an unbundled/dev clean home where the
+    user is already signed in via ``gh``, stage the runtime binary now so the
+    first message never 503s with ``copilot_no_runtime``.
+    """
+    try:
+        from clio_agent.runtime.bundled_archives import ensure_bundled_archive  # noqa: PLC0415
+
+        ensure_bundled_archive("copilot-runtime")
+    except Exception:  # noqa: BLE001 - best-effort; catalog still probes honestly
+        logger.debug("early copilot-runtime archive extract skipped", exc_info=True)
+    try:
+        from clio_agent.providers.copilot.auth import (
+            signed_in as copilot_signed_in,  # noqa: PLC0415
+        )
+        from clio_agent.providers.copilot.runtime import staged_runtime_path  # noqa: PLC0415
+
+        if staged_runtime_path() is None and copilot_signed_in():
+            from clio_agent.providers.dependencies import ensure_provider_support  # noqa: PLC0415
+
+            ensure_provider_support("copilot")
+    except Exception:  # noqa: BLE001 - best-effort; catalog still probes honestly
+        logger.debug("early copilot-runtime support stage skipped", exc_info=True)
+
+
 def start_provider_catalog(app: FastAPI) -> asyncio.Task | None:
     """Refresh provider discovery off the request path when enabled for this server."""
     if not getattr(app.state, "refresh_provider_catalog_on_startup", False):
@@ -329,6 +359,7 @@ def start_provider_catalog(app: FastAPI) -> asyncio.Task | None:
     )
 
     async def _run() -> None:
+        await asyncio.to_thread(_prepare_copilot_runtime_early)
         await refresh_subscription_catalogs_at_startup()
         try:
             await select_first_ready_provider_if_unconfigured(app)

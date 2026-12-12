@@ -114,6 +114,17 @@ async def ensure_host_agent(app: "FastAPI", sid: str, req: "PostMessageRequest")
 
     if app.state.agent is not None:
         return
+    # On a clean home, startup provider discovery (including early copilot-runtime
+    # extraction/staging and auto-default LM binding) runs concurrently with boot.
+    # Wait briefly for it before rejecting a first message as agent_not_available.
+    startup_catalog = getattr(app.state, "provider_catalog_startup_task", None)
+    if startup_catalog is not None and not startup_catalog.done():
+        try:
+            await asyncio.wait_for(asyncio.shield(startup_catalog), timeout=30.0)
+        except Exception:  # noqa: BLE001 - fall through to normal host selection / 503
+            pass
+    if app.state.agent is not None:
+        return
     ref = selected_ref(app, sid, req)
     if ref is None:
         return

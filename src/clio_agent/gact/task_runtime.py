@@ -87,10 +87,13 @@ async def start(app: Any) -> None:
     from clio_agent.gact.server_boot import process_arc_off_loop
 
     session_store: SessionStore = app.state.sessions
-    arc, _ = await asyncio.gather(
-        process_arc_off_loop(app),
+    # Warm Tier-1 chat-core routes off-loop without gating task_runtime_ready;
+    # LazyRoutesMiddleware also mounts on demand if a request arrives first.
+    app.state.chat_core_mount_task = asyncio.create_task(
         asyncio.to_thread(lazy_routes.ensure_chat_core_mounted, app),
+        name="clio-mount-chat-core",
     )
+    arc = await process_arc_off_loop(app)
     if arc is None:
         raise RuntimeError("Durable tasks require clio-core; History mode cannot accept them")
     history = getattr(app.state, "task_history", None)
