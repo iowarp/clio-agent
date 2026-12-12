@@ -405,11 +405,95 @@ def tracking_write(app: "FastAPI", session_id: str, message: Any = None) -> Iter
         yield
 
 
+@dataclass(frozen=True)
+class _StreamedA2UIMessage:
+    """Minimal message stub carrying only A2UI-family parts from a chunk scan."""
+
+    id: str
+    turn_id: str
+    created_at: str
+    parts: list[Any]
+
+
+def scan_a2ui_messages_from_lane(arc: Any, session_id: str) -> list[_StreamedA2UIMessage]:
+    """Scan ``MESSAGE_PART_SCOPE`` one chunk at a time, retaining only A2UI parts.
+
+    Keeps peak memory O(1 chunk) instead of materializing multi-gigabyte legacy
+    transcripts in memory when rebuilding an absent A2UI index.
+    """
+    from clio_agent.arc.lane_chunking import lane_scopes  # noqa: PLC0415
+    from clio_agent.arc.lane_generations import current_base  # noqa: PLC0415
+    from clio_agent.gact.part_atoms import (  # noqa: PLC0415
+        MESSAGE_PART_SCOPE,
+        retracted_part_ids,
+    )
+    from clio_agent.gact.transcript_pages import _read_chunk  # noqa: PLC0415
+    from clio_agent.gact.types import Part  # noqa: PLC0415
+
+    store = getattr(arc, "_segments", None)
+    if store is None:
+        return []
+
+    ordered_keys: list[str] = []
+    meta_by_msg: dict[str, tuple[str, str]] = {}
+    parts_by_msg: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    retract_atoms: list[dict[str, Any]] = []
+
+    with store._lock_for(session_id, MESSAGE_PART_SCOPE):
+        base = current_base(store, session_id, MESSAGE_PART_SCOPE)
+        scopes = lane_scopes(store, session_id, base)
+        for scope in scopes:
+            chunk = _read_chunk(store, session_id, scope)
+            for seg in chunk:
+                if seg.status != "live" or not isinstance(seg.content, dict):
+                    continue
+                atom = seg.content
+                kind = atom.get("kind")
+                if kind == "retract":
+                    retract_atoms.append(atom)
+                    continue
+                part = atom.get("part")
+                if not isinstance(part, dict) or part.get("type") not in A2UI_PART_TYPES:
+                    continue
+                msg_id = str(atom.get("message_id") or "")
+                if msg_id not in parts_by_msg:
+                    ordered_keys.append(msg_id)
+                    parts_by_msg[msg_id] = []
+                    meta_by_msg[msg_id] = (
+                        str(atom.get("turn_id") or ""),
+                        str(atom.get("created_at") or ""),
+                    )
+                parts_by_msg[msg_id].append((seg.logical_time, part))
+
+    retracted = retracted_part_ids(retract_atoms) if retract_atoms else set()
+    out: list[_StreamedA2UIMessage] = []
+    for msg_id in ordered_keys:
+        raw_parts = sorted(parts_by_msg[msg_id], key=lambda item: item[0])
+        live_parts: list[Any] = []
+        for _, pdict in raw_parts:
+            pid = str(pdict.get("id") or "")
+            if pid and pid in retracted:
+                continue
+            live_parts.append(Part.model_validate(pdict))
+        if live_parts:
+            turn_id, created_at = meta_by_msg[msg_id]
+            out.append(
+                _StreamedA2UIMessage(
+                    id=msg_id,
+                    turn_id=turn_id,
+                    created_at=created_at,
+                    parts=live_parts,
+                )
+            )
+    return out
+
+
 __all__ = [
     "A2UI_PART_TYPES",
     "INDEX_DIRNAME",
     "INDEX_VERSION",
     "A2UISurfaceIndex",
+    "scan_a2ui_messages_from_lane",
     "surface_index",
     "tracking_write",
 ]
