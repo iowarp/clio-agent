@@ -469,9 +469,9 @@ foreach ($docTree in @('documents\python\clio-prelaid.json', 'documents\node_mod
   }
 }
 
-# Pack optional trees (copilot-runtime, git, documents) into single uncompressed
-# tar bundles under optional/*.tar so install copy moves a handful of files
-# instead of thousands; CLIO extracts them locally after first launch.
+# Pack optional trees (git, documents) into single uncompressed tar bundles
+# under optional/*.tar so install copy moves a handful of files instead of
+# thousands while keeping copilot-runtime ready in the foreground for first chat.
 Write-Host "[build-gact-runtime] packing optional runtime bundles"
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'pack_optional_bundles.py'), '--runtime', $Out)
 

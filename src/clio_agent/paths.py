@@ -247,7 +247,10 @@ def host_state_dir(env: Mapping[str, str] | None = None) -> Path:
         return Path(explicit).expanduser()
     source = dict(raw)
     home_override = (
-        source.pop("CLIO_AGENT_HOME", "").strip() or source.pop("CLIO_USER_DIR", "").strip()
+        source.pop("CLIO_AGENT_HOME", "").strip()
+        or source.pop("CLIO_USER_DIR", "").strip()
+        or source.get("CLIO_AGENT_STATE_DIR", "").strip()
+        or source.get("CLIO_AGENT_DATA_DIR", "").strip()
     )
     default = _root("state", env=source, legacy=False)
     if _platform() == "windows" and home_override:

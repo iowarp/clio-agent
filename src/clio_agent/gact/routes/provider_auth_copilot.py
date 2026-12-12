@@ -100,6 +100,12 @@ def install_copilot_token_source(service: Any) -> None:
     link = GitHubLink.of(service)
 
     def token() -> tuple[str, int]:
+        # Prefer CLIO's linked GitHub vault account; when not linked yet, reuse the
+        # machine's gh CLI sign-in that Desktop setup detected.
+        if not service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB):
+            cli_tok = auth.gh_cli_token()
+            if cli_tok:
+                return cli_tok, 86400
         # The one GitHub link; an unusable one raises its typed reason (a PermissionError).
         return link.credential(COPILOT, refresh_within=auth.TOKEN_REFRESH_LEAD_S)
 
@@ -123,15 +129,17 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
     state, never the network.
     """
     from clio_agent.providers import model_discovery  # noqa: PLC0415
+    from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
     from clio_agent.providers.copilot.errors import COPILOT_SIGNED_OUT_MESSAGE  # noqa: PLC0415
     from clio_agent.providers.support_restore import missing_support_status  # noqa: PLC0415
 
     if importlib.util.find_spec("copilot") is None:
         return (*missing_support_status("copilot"), False, "")
     service = getattr(app.state, "connected_storage", None)
-    if service is None or not service.auth.account_connected(
+    vault_connected = service is not None and service.auth.account_connected(
         service.principal, service.store.clio_id, _GITHUB
-    ):
+    )
+    if not vault_connected and not copilot_auth.gh_cli_token():
         return "auth_required", COPILOT_SIGNED_OUT_MESSAGE, False, ""
     startup_check = getattr(app.state, "provider_catalog_startup_task", None)
     if not ignore_startup and startup_check is not None and not startup_check.done():
