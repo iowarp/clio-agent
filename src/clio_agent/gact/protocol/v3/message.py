@@ -688,9 +688,9 @@ def transcript_entities(
     transcript_parts: list[tuple[str, int, Any]] = []
 
     for message in messages:
-        projected = message_to_v3(message)
-        projected_messages.append(projected)
         wire = message.to_wire() if hasattr(message, "to_wire") else dict(message)
+        projected = message_to_v3(wire)
+        projected_messages.append(projected)
         context = _TranscriptProjection(
             session_id=session_id,
             wire=wire,

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from clio_agent.arc.task_types import (
@@ -199,6 +202,7 @@ def register_task_routes(app: FastAPI) -> None:
         message_before: str | None = None,
         relation: str = "tree",
         order: Literal["oldest", "newest"] = "oldest",
+        updated_since: str | None = None,
     ) -> dict[str, Any]:
         try:
             return await run_off_loop(
@@ -220,6 +224,7 @@ def register_task_routes(app: FastAPI) -> None:
                 # The runs list's "active" means queued, running or waiting, not merely open.
                 underway_only=active_only,
                 order=order,
+                updated_since=updated_since,
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
@@ -367,21 +372,47 @@ def register_task_routes(app: FastAPI) -> None:
 
         return await app.state.task_history.io.run(project)
 
-    @app.get("/v1/sessions/{sid}/async-processes")
+    @app.get("/v1/sessions/{sid}/async-processes", response_model=dict[str, Any])
     async def processes(
         sid: str,
+        request: Request,
         cursor: str | None = None,
         limit: int = 50,
         active_only: bool = False,
         include_descendants: bool = True,
-    ) -> dict[str, Any]:
+        order: Literal["oldest", "newest"] = "oldest",
+        updated_since: str | None = None,
+    ) -> Response:
         """Project retained work; the Work pane explicitly requests direct children."""
+        rev = app.state.task_history.revision
+        sig = hashlib.sha256(
+            json.dumps(
+                [
+                    rev,
+                    sid,
+                    cursor,
+                    limit,
+                    active_only,
+                    include_descendants,
+                    order,
+                    updated_since,
+                ],
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()[:16]
+        etag = f'"rev-{rev}-{sig}"'
+        if_none_match = request.headers.get("if-none-match")
+        if if_none_match and any(tag.strip() in {etag, "*"} for tag in if_none_match.split(",")):
+            return Response(status_code=304, headers={"ETag": etag})
+
         page = await tasks(
             sid,
             cursor=cursor,
             limit=limit,
             active_only=active_only,
             relation="tree" if include_descendants else "direct",
+            order=order,
+            updated_since=updated_since,
         )
 
         def project() -> dict[str, Any]:
@@ -390,7 +421,26 @@ def register_task_routes(app: FastAPI) -> None:
                 **{key: value for key, value in page.items() if key != "tasks"},
             }
 
-        return await app.state.task_history.io.run(project)
+        body = await app.state.task_history.io.run(project)
+        body_rev = body.get("revision", rev)
+        if body_rev != rev:
+            sig = hashlib.sha256(
+                json.dumps(
+                    [
+                        body_rev,
+                        sid,
+                        cursor,
+                        limit,
+                        active_only,
+                        include_descendants,
+                        order,
+                        updated_since,
+                    ],
+                    sort_keys=True,
+                ).encode()
+            ).hexdigest()[:16]
+            etag = f'"rev-{body_rev}-{sig}"'
+        return JSONResponse(content=body, headers={"ETag": etag})
 
     @app.get("/v1/sessions/{sid}/agent-tasks")
     async def agent_tasks(
