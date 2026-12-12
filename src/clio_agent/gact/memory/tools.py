@@ -16,6 +16,8 @@ other facts (that is the background pass's job).
 
 from __future__ import annotations
 
+import re
+from dataclasses import replace
 from typing import Any
 
 from clio_agent.arc import memory_document as md
@@ -33,6 +35,7 @@ from clio_agent.gact.memory.usage import document_subject
 
 _SEARCH_LIMIT = 20
 _CONFLICT_RETRIES = 3
+_MSG_ID_RE = re.compile(r"[A-Za-z0-9_.:+-]+\Z")
 
 
 class MemoryToolError(ClioError):
@@ -93,11 +96,31 @@ def _in_scope(policy: MemoryPolicy, name: str) -> None:
 
 
 def _fact_wire(fact: md.Fact) -> dict[str, str]:
-    return {"id": fact.id, "text": fact.text, "source": fact.source, "at": fact.at}
+    wire = {"id": fact.id, "text": fact.text, "source": fact.source, "at": fact.at}
+    if fact.message:
+        wire["message"] = fact.message
+    return wire
+
+
+def _latest_user_message_id(app: Any, session_id: str) -> str:
+    """The active user message id in ``session_id`` so explicit writes carry a citation."""
+    messages = getattr(getattr(app, "state", None), "messages", None)
+    getter = getattr(messages, "get", None)
+    if not callable(getter):
+        return ""
+    for message in reversed(list(getter(session_id) or ())):
+        if getattr(message, "role", "") != "user":
+            continue
+        if (getattr(message, "metadata", None) or {}).get("synthetic"):
+            continue
+        candidate = str(getattr(message, "id", "") or "").strip()
+        if candidate and _MSG_ID_RE.match(candidate):
+            return candidate
+    return ""
 
 
 def memory_search(query: str, category: str = "", limit: int = 8) -> dict[str, Any]:
-    """BM25 over the session's memory: names, descriptions, scores and matching facts."""
+    """BM25 over the session's memory: names, descriptions, scores and expanded live facts."""
     app, _session, policy, service = _context()
     if category and category not in md.CATEGORIES:
         raise MemoryToolError("memory_category_unknown", f"unknown category {category!r}")
@@ -108,7 +131,7 @@ def memory_search(query: str, category: str = "", limit: int = 8) -> dict[str, A
         limit=max(1, min(int(limit), _SEARCH_LIMIT)),
     )
     for hit in hits:
-        if hit.facts:
+        if hit.facts or hit.live_facts:
             _note(app, hit.name, "read", policy=policy)
     return {
         "tool": "memory_search",
@@ -118,8 +141,12 @@ def memory_search(query: str, category: str = "", limit: int = 8) -> dict[str, A
                 "name": hit.name,
                 "category": hit.category,
                 "description": hit.description,
+                "tier": hit.tier,
                 "score": round(hit.score, 4),
                 "facts": [_fact_wire(fact) for fact in hit.facts],
+                "live_facts": [_fact_wire(fact) for fact in (hit.live_facts or hit.facts)],
+                "total_live_facts": hit.total_live_facts or len(hit.live_facts or hit.facts),
+                "truncated": (hit.total_live_facts or 0) > len(hit.live_facts or hit.facts),
             }
             for hit in hits
         ],
@@ -190,12 +217,13 @@ def _already_held(current: StoredDocument | None, fact: str) -> dict[str, Any] |
     }
 
 
-def _new_fact(session: Any, text: str, taken: set[str]) -> md.Fact:
+def _new_fact(app: Any, session: Any, text: str, taken: set[str]) -> md.Fact:
     return md.Fact(
         id=md.new_fact_id(taken),
         text=" ".join(text.split()),
         source="user",
         session=session.id,
+        message=_latest_user_message_id(app, session.id),
         at=md.today(),
     )
 
@@ -211,15 +239,22 @@ def _notice(action: str, stored: StoredDocument, fact_id: str = "") -> dict[str,
         "name": str(stored.name),
         "category": stored.name.category,
         "description": stored.document.description,
+        "tier": md.document_tier(stored.document),
+        "pinned": stored.document.pinned,
         "fact_id": fact_id,
     }
 
 
 def create_memory(
-    subject: str, fact: str, category: str, scope: str = "user", reason: str = ""
+    subject: str,
+    fact: str,
+    category: str,
+    scope: str = "user",
+    reason: str = "",
+    pinned: bool | None = None,
 ) -> dict[str, Any]:
     """Remember a fact the user asked to remember or stated about themselves."""
-    _app, session, policy, service = _context()
+    app, session, policy, service = _context()
     if not policy.may_write:
         raise MemoryToolError("memory_write_root_only", "only the main conversation writes memory")
     if category not in md.CATEGORIES:
@@ -236,11 +271,20 @@ def create_memory(
         index = [s for s in service.documents((target,)) if s.name.category == category]
         slug, description = _route(fact, subject, category, index)
     address = record_name(target, category, slug)
-    if (known := _already_held(service.get(address), fact)) is not None:
+    current_doc = service.get(address)
+    if (known := _already_held(current_doc, fact)) is not None:
+        if pinned is not None and current_doc is not None and current_doc.document.pinned != pinned:
+            updated_pin = service.set_pinned(
+                address,
+                pinned,
+                expected_sha=current_doc.sha,
+                author=_author(session, "create_memory", reason),
+            )
+            known["memory"] = _notice("already_remembered", updated_pin, known["fact"]["id"])
         return known
     for _attempt in range(_CONFLICT_RETRIES):
         current = service.get(address)
-        new = _new_fact(session, fact, _all_fact_ids(service, target))
+        new = _new_fact(app, session, fact, _all_fact_ids(service, target))
         base = (
             current.document
             if current
@@ -249,8 +293,11 @@ def create_memory(
                 description=" ".join((description or subject or slug).split()),
                 category=category,  # type: ignore[arg-type]
                 updated=md.now_stamp(),
+                pinned=pinned,
             )
         )
+        if pinned is not None and base.pinned != pinned:
+            base = replace(base, pinned=pinned)
         document = md.with_fact(base, new, updated=md.now_stamp())
         try:
             stored = service.write(
@@ -281,7 +328,7 @@ def _find_fact(service: MemoryService, policy: MemoryPolicy, fact_id: str) -> St
 
 def update_memory(fact_id: str, fact: str, reason: str = "") -> dict[str, Any]:
     """Supersede a fact with a corrected one (the old one stays, struck through)."""
-    _app, session, policy, service = _context()
+    app, session, policy, service = _context()
     if not policy.may_write:
         raise MemoryToolError("memory_write_root_only", "only the main conversation writes memory")
     if not " ".join(fact.split()):
@@ -292,7 +339,7 @@ def update_memory(fact_id: str, fact: str, reason: str = "") -> dict[str, Any]:
         old = stored.document.fact(fact_id)
         if old is None or not old.live:
             raise MemoryToolError("memory_fact_superseded", f"fact {fact_id} was already replaced")
-        new = _new_fact(session, fact, _all_fact_ids(service, stored.name.scope))
+        new = _new_fact(app, session, fact, _all_fact_ids(service, stored.name.scope))
         document = md.superseding(stored.document, fact_id, new, updated=md.now_stamp())
         try:
             written = service.write(

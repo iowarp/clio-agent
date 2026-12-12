@@ -21,23 +21,36 @@ _LOCK = threading.Lock()
 
 
 def _make_change_publisher(app: Any) -> MemoryChangeSink:
-    """Route ``memory.changed`` to ``/v1/sessions/{sid}/events`` when a session caused
-    the write, and to ``/v1/events`` (:data:`GLOBAL_EVENT_STREAM`) otherwise.
+    """Publish every ``memory.changed`` on ``/v1/events`` (:data:`GLOBAL_EVENT_STREAM`),
+    and also on ``/v1/sessions/{sid}/events`` when an active session caused the write.
+
+    Both streams carry the same ``event_id`` and ``origin`` so clients listening on
+    ``/v1/events`` (such as ``/settings/memory`` with the session stream closed) see
+    account-wide curator/tool updates while active session views suppress duplicates.
     """
 
     def _publish(change: MemoryChange) -> None:
         bus = getattr(app.state, "bus", None)
         if bus is None:
             return
+        payload = change.to_payload()
         sid = change.session_id
         sessions = getattr(app.state, "sessions", None)
         if sid and sessions is not None and sessions.get(sid) is None:
             sid = ""
+        if sid:
+            bus.publish(
+                Event(
+                    type=MEMORY_CHANGED_EVENT,
+                    session_id=sid,
+                    payload=dict(payload),
+                )
+            )
         bus.publish(
             Event(
                 type=MEMORY_CHANGED_EVENT,
-                session_id=sid or GLOBAL_EVENT_STREAM,
-                payload=change.to_payload(),
+                session_id=GLOBAL_EVENT_STREAM,
+                payload=dict(payload),
             )
         )
 

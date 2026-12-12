@@ -30,11 +30,15 @@ from clio_agent.arc.memory_document import (
     SINGLETON_CATEGORIES,
     Fact,
     MemoryDocument,
+    MemoryTier,
+    default_tier_for_category,
+    document_tier,
     forgetting,
     now_stamp,
     parse,
     search_text,
     serialize,
+    with_pinned,
     without_fact,
 )
 from clio_agent.arc.store_protocol import ARCStore
@@ -55,7 +59,7 @@ from clio_agent.gact.memory.scope import (
     record_name,
     scopes_name_re,
 )
-from clio_agent.gact.memory.store import DOCUMENTS, VERSIONS
+from clio_agent.gact.memory.store import CATALOG, DOCUMENTS, VERSIONS
 
 if TYPE_CHECKING:
     from clio_agent.gact.memory.proposals import Proposal
@@ -116,13 +120,16 @@ class StoredDocument:
 
 @dataclass(frozen=True)
 class SearchHit:
-    """A document BM25 ranked for a query, with its facts that share query words."""
+    """A document BM25 ranked for a query, with matching facts and expanded live facts."""
 
     name: str
     category: str
     description: str
     score: float
     facts: tuple[Fact, ...]
+    tier: MemoryTier = "index"
+    live_facts: tuple[Fact, ...] = ()
+    total_live_facts: int = 0
 
 
 @dataclass(frozen=True)
@@ -151,6 +158,7 @@ class MemoryService:
         self._store = store
         self._on_change = on_change
         self._locks: dict[str, threading.Lock] = {}
+        self._catalog_locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
 
     def _emit(self, change: MemoryChange | None) -> None:
@@ -179,6 +187,57 @@ class MemoryService:
         with self._guard:
             return self._locks.setdefault(name, threading.Lock())
 
+    def _catalog_lock(self, scope: str) -> threading.Lock:
+        with self._guard:
+            return self._catalog_locks.setdefault(scope, threading.Lock())
+
+    def _read_catalog_entries(self, scope: str) -> dict[str, dict[str, str]] | None:
+        raw = self._store.get(CATALOG, scope)
+        if raw is None:
+            return None
+        try:
+            payload = json.loads(raw)
+        except Exception:
+            return None
+        entries = payload.get("entries") if isinstance(payload, dict) else None
+        return entries if isinstance(entries, dict) else None
+
+    def _write_catalog_entries(self, scope: str, entries: dict[str, dict[str, str]]) -> None:
+        body = json.dumps({"v": 1, "entries": entries}, sort_keys=True).encode("utf-8")
+        self._store.put(CATALOG, scope, body)
+
+    def _scan_scope_entries(self, scope: str) -> dict[str, dict[str, str]]:
+        prefix = scope + "/"
+        names = sorted(
+            name
+            for name in self._store.scan_names(DOCUMENTS, prefix)
+            if name.count("/") == prefix.count("/") + 1
+        )
+        entries: dict[str, dict[str, str]] = {}
+        for name in names:
+            raw = self._store.get(DOCUMENTS, name)
+            if raw is None:
+                continue
+            text = raw.decode("utf-8")
+            entries[name] = {"text": text, "sha": text_sha(text)}
+        return entries
+
+    def _upsert_catalog_entry(self, scope: str, key: str, text: str, sha: str) -> None:
+        with self._catalog_lock(scope):
+            entries = self._read_catalog_entries(scope)
+            if entries is None:
+                entries = self._scan_scope_entries(scope)
+            entries[key] = {"text": text, "sha": sha}
+            self._write_catalog_entries(scope, entries)
+
+    def _delete_catalog_entry(self, scope: str, key: str) -> None:
+        with self._catalog_lock(scope):
+            entries = self._read_catalog_entries(scope)
+            if entries is None:
+                entries = self._scan_scope_entries(scope)
+            entries.pop(key, None)
+            self._write_catalog_entries(scope, entries)
+
     # ---- reads ----
 
     def get(self, name: str | RecordName) -> StoredDocument | None:
@@ -198,19 +257,24 @@ class MemoryService:
         return stored
 
     def documents(self, scopes: tuple[str, ...]) -> list[StoredDocument]:
-        """Every document of ``scopes``, in scope order then name order."""
+        """Every document of ``scopes``, in scope order then name order (1 catalog read/scope)."""
         out: list[StoredDocument] = []
-        for scope in scopes:
-            prefix = check_scope(scope) + "/"
-            names = sorted(
-                name
-                for name in self._store.scan_names(DOCUMENTS, prefix)
-                if name.count("/") == prefix.count("/") + 1
-            )
-            for name in names:
-                stored = self.get(name)
-                if stored is not None:
-                    out.append(stored)
+        for raw_scope in scopes:
+            scope = check_scope(raw_scope)
+            entries = self._read_catalog_entries(scope)
+            if entries is None:
+                with self._catalog_lock(scope):
+                    entries = self._read_catalog_entries(scope)
+                    if entries is None:
+                        entries = self._scan_scope_entries(scope)
+                        self._write_catalog_entries(scope, entries)
+            for name in sorted(entries):
+                row = entries[name]
+                if not isinstance(row, dict) or not isinstance(row.get("text"), str):
+                    continue
+                text = row["text"]
+                sha = str(row.get("sha") or text_sha(text))
+                out.append(StoredDocument(parse_record_name(name), parse(text), text, sha))
         return out
 
     def search(
@@ -237,6 +301,8 @@ class MemoryService:
                 continue
             live = stored.document.live_facts
             matching = tuple(fact for fact in live if wanted & _words(fact.text)) or live
+            non_matching = tuple(fact for fact in live if fact not in matching)
+            expanded = (*matching, *non_matching)[:12]
             hits.append(
                 SearchHit(
                     name=name,
@@ -244,6 +310,9 @@ class MemoryService:
                     description=stored.document.description,
                     score=score,
                     facts=matching[:12],
+                    tier=document_tier(stored.document),
+                    live_facts=expanded,
+                    total_live_facts=len(live),
                 )
             )
         return hits
@@ -328,8 +397,10 @@ class MemoryService:
                 name=key, data=text.encode("utf-8"), search_text=search_text(document)
             )
             self._store.put_many(DOCUMENTS, [record])
+            sha = text_sha(text)
+            self._upsert_catalog_entry(address.scope, key, text, sha)
             prior_doc = current.document if current is not None else None
-        stored = StoredDocument(address, document, text, text_sha(text))
+        stored = StoredDocument(address, document, text, sha)
         if _emit:
             self._emit(
                 build_write_change(
@@ -371,6 +442,7 @@ class MemoryService:
                 raise MemoryConflict(key, expected=expected_sha, current=current_sha)
             self._record_version(key, current.text, author)
             self._store.delete(DOCUMENTS, key)
+            self._delete_catalog_entry(address.scope, key)
             prior_doc = current.document
         if _emit:
             self._emit(
@@ -459,6 +531,29 @@ class MemoryService:
         self.forget(stored.name.scope, removed, author=author)
         return written, removed
 
+    def set_pinned(
+        self,
+        name: str | RecordName,
+        pinned: bool | None,
+        *,
+        expected_sha: str,
+        author: Author,
+    ) -> StoredDocument:
+        """Move ``name`` into Core (``True``), Index (``False``), or category default (``None``)."""
+        stored = self.require(name)
+        if stored.sha != expected_sha:
+            raise MemoryConflict(str(stored.name), expected=expected_sha, current=stored.sha)
+        if stored.document.pinned == pinned:
+            return stored
+        updated_doc = with_pinned(stored.document, pinned, updated=now_stamp())
+        return self.write(
+            stored.name,
+            updated_doc,
+            expected_sha=expected_sha,
+            author=author,
+            _action_override="updated",
+        )
+
     def forget(self, scope: str, fact_ids: tuple[str, ...], *, author: Author) -> None:
         """Add ``fact_ids`` to the forgotten list of ``scope``'s profile."""
         stored = self.ensure_singleton(scope, "profile")
@@ -483,6 +578,11 @@ def stored_to_wire(stored: StoredDocument) -> dict[str, Any]:
         "slug": stored.name.slug,
         "description": doc.description,
         "aliases": list(doc.aliases),
+        "pinned": doc.pinned,
+        "tier": document_tier(doc),
+        "default_tier": default_tier_for_category(stored.name.category),
+        "live_fact_count": len(doc.live_facts),
+        "tokens_estimated": (len(stored.text) + 3) // 4,
         "updated": doc.updated,
         "sha": stored.sha,
         "text": stored.text,

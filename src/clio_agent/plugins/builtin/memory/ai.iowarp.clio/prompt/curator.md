@@ -23,7 +23,9 @@ change memory should get: adding a lasting fact, superseding an outdated fact a
 candidate updates (never leave contradictory values side by side), merging duplicate
 documents about one subject, creating a document for a new subject, or retiring a
 document nobody reads. Every proposal carries the evidence of the candidates it rests
-on and a one-line rationale.
+on and a one-line rationale. Cited facts apply automatically under the default policy;
+set `uncertain=true` when a candidate is tentative, hedged, or ambiguous so it waits in
+the user's review inbox instead.
 
 Skip candidates that only describe transient current-task progress ("is refactoring X",
 "debugging run Y") or one-off errors and paths. Never propose API keys, access tokens,

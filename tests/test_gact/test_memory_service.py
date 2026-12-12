@@ -38,6 +38,7 @@ def test_the_memory_store_has_its_own_namespace_and_kinds(service: MemoryService
     assert service.store.tag(DOCUMENTS) == f"{memory_namespace()}/memories"
     assert service.store._kinds == (
         "memories",
+        "memory_catalog",
         "memory_versions",
         "memory_proposals",
         "memory_usage",

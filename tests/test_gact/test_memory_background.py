@@ -339,14 +339,108 @@ def test_transcript_cache_tracks_the_current_minimum_user_turns(
     )
     app.state.sessions.update(
         session.id,
-        metadata_patch={background.CHECKED: background._checked(session, "too_few_new_messages")},
-    )
-    monkeypatch.setattr(
-        background,
-        "setting",
-        lambda key, default: 0 if key == "memory.idle_minutes" else original_setting(key, default),
+        metadata_patch={
+            background.CHECKED: background._checked(session, "too_few_new_messages", minimum=3)
+        },
     )
     assert background.skip_reason(app, app.state.sessions.get(session.id), datetime.now(UTC)) == ""
+
+
+def test_cited_environment_facts_apply_while_uncertain_ones_stay_in_inbox(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from clio_agent.gact.memory.creation_runs import load_run_rows, public_run
+    from clio_agent.gact.memory.curator import curator_proposal
+
+    app = client.app
+    session = app.state.sessions.create(workspace_id="ws_global", title="One-turn HPC")
+    u1 = _say(app, session.id, 1, "user", "Check our Ares SLURM partition.")
+    a2 = _say(app, session.id, 2, "assistant", "Checked.", tool="Partition compute_zen4 is default")
+    old = (datetime.now(UTC) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    app.state.sessions.get(session.id).last_interaction_at = old  # noqa: SLF001
+    app.state.sessions.reindex([session.id])
+
+    def extract(_items: Any, *, session_id: str, **_: Any) -> tuple[list[Candidate], dict]:
+        return [
+            Candidate(
+                "c1",
+                "Default Ares SLURM partition is compute_zen4",
+                "environments",
+                "ares",
+                session_id,
+                (a2,),
+                "tool",
+                uncertain=False,
+            ),
+            Candidate(
+                "c2",
+                "Scratch retention might be 14 days",
+                "environments",
+                "ares",
+                session_id,
+                (u1,),
+                "user",
+                uncertain=True,
+            ),
+        ], {
+            "model": {
+                "provider_id": "copilot",
+                "model_id": "claude-haiku-4.5",
+                "source": "auto_fast",
+            },
+            "returned": 2,
+            "kept": 2,
+            "dropped": {"sensitive": 0, "uncited": 0},
+            "usage": {
+                "input_tokens": 1000,
+                "output_tokens": 200,
+                "cost_usd": None,
+                "cost_known": False,
+            },
+        }
+
+    monkeypatch.setattr("clio_agent.gact.memory.extract.extract_candidates", extract)
+    now = datetime.now(UTC)
+    assert background.eligible(app, app.state.sessions.get(session.id), now)
+    background.memory_tick(app, now)
+    run = app.state.sessions.get(session.id).metadata[background.IN_FLIGHT]
+    curator = app.state.sessions.get(run["session"])
+
+    tokens = [context.set_app(app), context.set_session_id(curator.id)]
+    try:
+        cited = curator_proposal(
+            target="user/environments/ares",
+            change="add",
+            evidence=["c1"],
+            rationale="cited from sinfo output",
+            facts=["Default Ares SLURM partition is compute_zen4"],
+            replaces=[],
+            merge_from=[],
+            description="Ares cluster configuration",
+        )
+        tentative = curator_proposal(
+            target="user/environments/ares",
+            change="add",
+            evidence=["c2"],
+            rationale="tentative retention guess",
+            facts=["Scratch retention might be 14 days"],
+            replaces=[],
+            merge_from=[],
+            description="Ares cluster configuration",
+        )
+    finally:
+        for token in reversed(tokens):
+            context.reset(token)
+
+    assert cited["status"] == "accepted"
+    assert tentative["status"] == "pending"
+    service = memory_service(app)
+    live = [f.text for f in service.require("user/environments/ares").document.live_facts]
+    assert live == ["Default Ares SLURM partition is compute_zen4"]
+    rows, _ = load_run_rows(service.store)
+    projected = public_run(next(r for r in rows if r["id"] == run["run_id"]))
+    assert projected["estimated_cost_usd"] is not None and projected["estimated_cost_usd"] > 0
+    assert projected["stage_usage"]["extract"]["input_tokens"] == 1000
 
 
 def test_no_candidate_import_counts_extractor_usage_and_marks_curator_zero(
@@ -552,6 +646,76 @@ def test_zero_idle_delay_makes_one_completed_user_turn_eligible(
         lambda key, default: 0 if key == "memory.idle_minutes" else original_setting(key, default),
     )
     assert background.eligible(app, app.state.sessions.get(session.id), datetime.now(UTC))
+
+
+def test_memory_tick_binds_app_and_caches_account_fast_for_event_loop(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from clio_agent.gact.fleet.entries import FleetEntry
+    from clio_agent.gact.memory import models
+
+    app = client.app
+    app.state.provider_catalog = None
+    if hasattr(app.state, "_memory_account_fast_cache"):
+        delattr(app.state, "_memory_account_fast_cache")
+    monkeypatch.setattr(
+        models,
+        "fleet_settings",
+        lambda: {"fast": None, "judges": {"memory_extract": None, "memory_consolidate": None}},
+    )
+    monkeypatch.setattr(
+        "clio_agent.gact.providers.config._active_lm_model_ref",
+        lambda _app: {"provider_id": "copilot", "model_id": "gpt-6.2-sol"},
+    )
+    monkeypatch.setattr(
+        "clio_agent.gact.provider_catalog.discover_provider",
+        lambda _preset: asyncio.sleep(0, result={"id": "copilot"}),
+    )
+    monkeypatch.setattr(
+        "clio_agent.gact.fleet.entries.project_fleet",
+        lambda _cat: (
+            [],
+            [
+                FleetEntry(
+                    account="copilot",
+                    model="claude-haiku-5.5",
+                    tool_calling=True,
+                    available=True,
+                )
+            ],
+        ),
+    )
+
+    seen_extract_model: list[dict[str, str]] = []
+
+    def fake_extract(_items: Any, **_kwargs: Any) -> tuple[list[Candidate], dict[str, Any]]:
+        ident = models.memory_model_identity("memory_extract")
+        seen_extract_model.append(ident)
+        return [], {"model": ident, "returned": 0, "kept": 0, "dropped": {}}
+
+    monkeypatch.setattr("clio_agent.gact.memory.extract.extract_candidates", fake_extract)
+    _idle_conversation(app)
+    assert context.active_app() is None
+    background.memory_tick(app, datetime.now(UTC))
+    assert context.active_app() is None
+    assert seen_extract_model == [
+        {"provider_id": "copilot", "model_id": "claude-haiku-5.5", "source": "account_fast"}
+    ]
+
+    async def _on_event_loop() -> dict[str, str]:
+        tok = context.set_app(app)
+        try:
+            return models.memory_model_identity("memory_consolidate")
+        finally:
+            context.reset(tok)
+
+    assert asyncio.run(_on_event_loop()) == {
+        "provider_id": "copilot",
+        "model_id": "claude-haiku-5.5",
+        "source": "account_fast",
+    }
 
 
 def test_run_history_keeps_legacy_last_pass_when_a_new_pass_is_in_flight(
@@ -963,3 +1127,51 @@ def test_the_curator_is_told_what_already_waits_for_review(client: TestClient) -
     staged = owner.mail.stage(owner.caller(run["session"]))
     brief = "\n".join(str(text) for _source, text in staged.injections)
     assert '"pending": [\n  "user/people/dana-reyes: The user\'s manager is Dana Reyes."' in brief
+
+
+def test_copilot_fast_model_pricing_resolves_for_extract_and_curator() -> None:
+    """Copilot model ids resolve via ``github_copilot/`` in LiteLLM's cost map."""
+    from clio_agent.gact.memory.creation_runs import public_run
+    from clio_agent.gact.usage import _price_table_match
+
+    assert _price_table_match("copilot/claude-haiku-5.5") is not None
+    assert _price_table_match("claude-haiku-5.5") is not None
+    projected = public_run(
+        {
+            "id": "mcr_copilot_haiku_price",
+            "origin": "session:sess_test",
+            "state": "completed",
+            "models": {
+                "extract": {
+                    "provider_id": "copilot",
+                    "model_id": "claude-haiku-5.5",
+                    "source": "account_fast",
+                },
+                "curator": {
+                    "provider_id": "copilot",
+                    "model_id": "claude-haiku-5.5",
+                    "source": "account_fast",
+                },
+            },
+            "_extract_usage": {
+                "input_tokens": 1884,
+                "output_tokens": 608,
+                "input_known": True,
+                "output_known": True,
+                "cost_usd": None,
+                "cost_known": False,
+            },
+            "_curator_usage": {
+                "input_tokens": 67552,
+                "output_tokens": 1170,
+                "input_known": True,
+                "output_known": True,
+                "cost_usd": None,
+                "cost_known": False,
+            },
+        }
+    )
+    assert projected["stage_usage"]["extract"]["estimated_cost_usd"] is not None
+    assert projected["stage_usage"]["curator"]["estimated_cost_usd"] is not None
+    assert projected["estimated_cost_usd"] is not None
+    assert 0.0 < projected["estimated_cost_usd"] < 0.02

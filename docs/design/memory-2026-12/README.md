@@ -33,29 +33,26 @@ Mapping to CLIO:
 1. **"The tool deferral is the main reason homes hold 0 memories"** is wrong. The asynchronous gate and the inbox are (section 1).
 2. **Section 5.1 says no system waits before extracting.** This is wrong: Codex waits until a thread has been idle for 6 h and skips short sessions. What makes CLIO's gate a problem is not that it waits. It is the 3-message minimum together with holding output in the inbox.
 3. **The per-turn "steward" running on every turn** is not something these systems ship. Mem0 does this; none of the four do.
-4. **Structured facts with vector search in clio-core.** None of the four ships this: they all keep Markdown files or summaries. That makes it a CLIO design question, not established practice. clio-core is CLIO's core, developed by another team. If we choose it, it goes to that team as a design request with the evidence below, and clio-agent builds its side to use it.
-   - Memory loads one document per call, one at a time (`2N + 1` calls on the first turn).
-   - Search is keyword-only (BM25).
-   - When a memory request and a model change each started a clio-core client at the same moment, the clio-core daemon exited (seen once on Windows; no logs kept). The study cites clio-core#722 for this, but #722 is a different, closed bug.
-
-   These three are reported, not fixed, in clio-core#1534, a sub-issue of the clio-agent parent request clio-core#1335 (reviewed in the weekly meeting). Batching the reads is clio-agent's side and depends on the multi-get binding in clio-core#1337.
-5. **L0-L4 injection layers** are only partly grounded:
-   - Capping what is injected is common practice (Claude's 200 lines or 25 KB; Codex injects only the summary).
+4. **The `clio-core` boundary: physical store + BM25, with creation, search and retrieval in `clio-agent`.** None of the four shipping systems uses a structured/vector memory database: they keep Markdown files or summaries, and `clio-core` serves the exact same role for CLIO as the physical store plus BM25 index. All creation, search expansion and retrieval structure therefore live in `clio-agent` on top of today's `clio-core` API, without requesting schema or vector-index changes in `clio-core`:
+   - `clio-agent` maintains a per-scope `memory_catalog` entry in `clio-core` (`service.py`), reducing `MemoryService.documents(scopes)` from `2N + 1` sequential RPCs to **1 catalog read per scope** (and zero per-document `usage.get()` RPCs during snapshot assembly).
+   - `memory_search` uses `clio-core`'s BM25 index and expands matching documents directly with their `live_facts` and tier metadata so a single search call suffices without a mandatory follow-up `memory_read`.
+   - Note on earlier daemon exit: when a memory request and a model change each started a `clio-core` client at the same moment, `clio-run` exited once on Windows (tracked in `clio-core#1534` under `clio-core#1335`; the study cited `clio-core#722`, which is an unrelated closed bug).
+5. **System-prompt Core + summarized Index (skills-style progressive disclosure):**
+   - Capping what is injected in the system prompt is common practice (Claude's 200 lines / 25 KB; Codex injects only the summary; skills list descriptions and load bodies on demand).
    - Memory for subagents is grounded in Claude Code.
-   - The specific layers and token budgets are the study's own invention.
-6. **The event contract.** The study proposes four event names, each carrying a diff, sources and undo. What is being built is a single `memory.changed` event with an `action` field (created, updated, refined, merged, forgotten, proposed), already consumed by gact-tui. The study's richer fields could become optional fields of that event later.
+   - Instead of five synthetic `L0-L4` layers, CLIO places a two-part `## Memory` block in `self.system_prompt` (alongside `skills_context`, pinned for the session's life and shared with subagents): a token-budgeted **Core memory** block (`memory.core_max_tokens = 1500`) plus a newest-first **summarized Index** (`memory.index_max_tokens = 2000`) expanded on demand via `memory_search` or `memory_read`.
+6. **The event contract.** The study proposes four event names, each carrying a diff, sources and undo. What ships on `develop` (`17a375c8d`) is a single `memory.changed` event with an `action` field (`created`, `updated`, `deleted`, `forgotten`, `restored`, `proposed`, `accepted`, `rejected`), emitted from `MemoryService` and `ProposalStore`. Every mutation path — explicit `create_memory`, auto-applied curator proposals, and Core/Index pin changes — routes through `MemoryService` / `ProposalStore` so `memory.changed` fires uniformly.
 
-## 4. Revised recommendation, by path
+## 4. Approved architecture & implementation, by path
 
-Nothing is dispatched; this is the menu to decide on.
-
-1. **Asynchronous (the main fix; Codex is the reference):**
-   - Let short chats qualify: drop the 3-message minimum and keep an idle wait.
-   - Apply cited facts instead of holding them in the inbox.
-   - Optionally use a cheaper extraction model. One pass on gpt-6.2-sol cost about $0.12.
-2. **Explicit (secondary; Claude and Gemini are the reference):** list `create_memory` directly instead of behind `search_tools`.
-3. **Shared:**
-   - Cap the memory index so the newest documents are kept. Today `snapshot.py:42` sorts by `last_read`, so brand-new documents are dropped first once there are 100 or more.
-   - Give subagents memory.
-   - Finish `memory.changed`.
-4. **clio-core (decision, then a request to its team):** structured facts and better search, with the evidence in correction 4.
+1. **Asynchronous (`background.py`, `extract.py`, `proposals.py`, `models.py`, `creation_runs.py`):**
+   - **Short chats qualify:** `MIN_USER_MESSAGES = 1` while keeping the `memory.idle_minutes` (default 30 min) idle gate.
+   - **Cited facts apply automatically:** `memory.auto_accept` defaults to `"cited"`. Facts carrying non-import message/tool citations apply directly through `ProposalStore` -> `MemoryService` (emitting `memory.changed`), while genuinely uncertain candidates (`uncertain=True`) and non-user-stated writes to `profile` / `preferences` stay in the review inbox (`status="pending"`).
+   - **Configurable cheap extraction model & per-pass cost:** `memory.extract_model` (`provider/model` override) or automatic fast-model catalog discovery (`fast_model_family` on the active provider, e.g. `haiku` / `mini` / `flash`) runs stage-1 extraction cheaply, and each creation run reports `estimated_cost_usd` and per-stage `stage_usage`.
+2. **Explicit (`deferred_tools.py`, `builtin.py`, `tools.py`, `use.md`):**
+   - `create_memory` is listed directly in the root agent's initial toolset (`defer=False`, `_NEVER_DEFER`) instead of hidden behind `search_tools`, stamps the active user `message` citation automatically, and supports optional `pinned` placement.
+3. **System-prompt Core + Index & Subagent Sharing (`snapshot.py`, `builders.py`, `turn_start_offloop.py`, `routes/memory_documents.py`):**
+   - **Core memory (`memory.core_max_tokens = 1500`):** Global always-loaded block in `self.system_prompt` holding `profile` and `preferences` by default plus any document pinned by the user (`pinned: true`; `pinned: false` demotes out of Core). Core documents exceeding the remaining Core token budget spill into the top of the Index (`core_overflow`) rather than dropping silently.
+   - **Summarized Index (`memory.index_max_tokens = 2000`):** One-line summaries of all other documents sorted **newest-first** (`updated` descending, no 100-item count ceiling), expandable on demand via `memory_search` (which returns expanded `live_facts`) or `memory_read`. When older documents exceed the Index token budget, the tail states the exact omitted count, scopes, and `memory_search` / `memory_read` path.
+   - **Shared with subagents:** Delegated subagent sessions inherit their parent session's pinned `## Memory` block when scopes match.
+   - **`clio-core` as physical store + BM25:** No `clio-core` changes; `clio-agent` stores per-scope `memory_catalog` entries for `O(1)` scope reads and uses `clio-core` BM25 for search.
