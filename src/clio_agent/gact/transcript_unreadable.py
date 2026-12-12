@@ -90,16 +90,16 @@ def install_unreadable_transcript_handler(app: "FastAPI") -> None:
     from fastapi import Request  # noqa: PLC0415
     from fastapi.responses import JSONResponse  # noqa: PLC0415
 
-    from clio_agent.gact.store_format_boot import conversation_message  # noqa: PLC0415
     from clio_agent.gact.types import ErrorEnvelope, ErrorInfo  # noqa: PLC0415
-
-    messages = {
-        TRANSCRIPT_CORRUPT: "This conversation's stored messages are damaged and cannot be read.",
-        STORE_FORMAT_OLD: conversation_message(),
-    }
 
     @app.exception_handler(LedgerReadError)
     async def _messages_unavailable(request: Request, exc: LedgerReadError) -> JSONResponse:
+        from clio_agent.gact.store_format_boot import conversation_message  # noqa: PLC0415
+
+        messages = {
+            TRANSCRIPT_CORRUPT: "This conversation's stored messages are damaged and cannot be read.",
+            STORE_FORMAT_OLD: conversation_message(),
+        }
         corrupt = exc.cause in messages  # retrying will not help
         info = ErrorInfo(
             error=MESSAGES_UNAVAILABLE,

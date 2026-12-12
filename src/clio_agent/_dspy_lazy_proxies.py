@@ -44,6 +44,11 @@ class _LoadProxiesAfterDspy(importlib.abc.MetaPathFinder):
         exec_module = loader.exec_module
 
         def exec_then_load(module: ModuleType) -> None:
+            # Materialize ``openai`` before DSPy executes so DSPy's lazy_import
+            # never exposes an unloaded _LazyModule proxy in sys.modules["openai"]
+            # to a concurrent thread importing ``litellm`` or ``openai``.
+            if "openai" not in sys.modules:
+                importlib.import_module("openai")
             exec_module(module)
             load_proxies()
 
