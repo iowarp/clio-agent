@@ -363,28 +363,23 @@ from clio_agent.gact.streaming import (  # noqa: E402,F401
     _stream_fallback_reasons,
 )
 
-# gact/tool_observer.py -- tool-observer + live-assistant transcript cluster.
-# Re-exported here so existing ``from clio_agent.gact.app import <name>`` callers
-# + test seams stay green; build_app's app.state.make_tool_observer seam and the
-# GactDeps(install_tool_runtime_hooks) seam import these from the new module so
-# the seams keep working post-decomposition (#714).
-from clio_agent.gact.tool_observer import (  # noqa: E402,F401
-    _OBSERVER_CALL_IDS,
-    _OBSERVER_CALL_T0,
-    _agent_tool_owner,
-    _append_live_assistant_part,
-    _append_live_assistant_part_once,
-    _emit_live_tool_route_context,
-    _ensure_live_assistant_message,
-    _install_tool_runtime_hooks,
-    _make_tool_observer,
-    _merge_tool_call_rows,
-    _normalize_tool_call_row,
-    _tool_call_event_key,
-    _tool_call_has_result_evidence,
-    _tool_call_name_args_key,
-    _tool_calls_from_handoff_rows,
-)
+# gact/tool_observer.py -- lazily re-exported via lazy_routes.LAZY_APP_REEXPORTS so
+# ``import clio_agent.gact.app`` never pulls in tool_observer / artifacts.ingest_edges
+# before uvicorn binds.
+
+
+def _lazy_make_tool_observer(app: FastAPI) -> Any:
+    from clio_agent.gact.tool_observer import _make_tool_observer  # noqa: PLC0415
+
+    return _make_tool_observer(app)
+
+
+def _lazy_install_tool_runtime_hooks(app: FastAPI) -> None:
+    from clio_agent.gact.tool_observer import _install_tool_runtime_hooks  # noqa: PLC0415
+
+    _install_tool_runtime_hooks(app)
+
+
 from clio_agent.gact.transcript import TurnTranscriptRegistry
 from clio_agent.gact.transcript_file import boot_transcript_store
 from clio_agent.gact.types import (
@@ -688,7 +683,7 @@ async def _construct_agent_async(app: "FastAPI") -> None:
     # know an agent exists to gate. See build_app for why these aren't
     # installed at construction time.
     try:
-        _install_tool_runtime_hooks(app)
+        _lazy_install_tool_runtime_hooks(app)
     except Exception as exc:  # noqa: BLE001 - logged reason=tool_runtime_hooks_install_failed + state flag set (see below)
         # HIGHEST-SEVERITY silent fallback (#772): a failed install leaves the
         # server running WITHOUT a permission gate or tool observer — tools would
@@ -951,7 +946,7 @@ def build_app(
     # already-installed app.state.pending_permission_gate/pending_tool_observer
     # and fall back to these factories.
     app.state.make_permission_gate = lambda: _make_permission_gate(app)
-    app.state.make_tool_observer = lambda: _make_tool_observer(app)
+    app.state.make_tool_observer = lambda: _lazy_make_tool_observer(app)
     # #735 unified-concurrency seam: install the STATELESS tool-runtime resolver
     # once (idempotent). It dispatches on the live turn's ``active_app()`` so N
     # apps in one process each read THEIR OWN ``app.state.pending_*`` hooks — no
@@ -965,7 +960,7 @@ def build_app(
     # resolve_tool_runtime folds it into ToolRuntimeHooks (acyclic edge preserved).
     if agent is not None:
         try:
-            _install_tool_runtime_hooks(app)
+            _lazy_install_tool_runtime_hooks(app)
         except Exception as exc:  # noqa: BLE001 - logged reason=tool_runtime_hooks_install_failed + state flag set (see below)
             # HIGHEST-SEVERITY silent fallback (#772): see the sibling handler in
             # _finish_agent_init. A swallowed install failure = an ungated,
@@ -986,7 +981,7 @@ def build_app(
         app.state.tool_hooks_installed = None
         app.state.pending_cancellation_checker = _make_cancellation_checker(app)
         app.state.pending_permission_gate = _make_permission_gate(app)
-        app.state.pending_tool_observer = _make_tool_observer(app)
+        app.state.pending_tool_observer = None
         # P2.3: synthesize/modify interceptor + PostToolUse producer, so a turn driven
         # before _construct_agent_async runs still has them wired.
         from clio_agent.gact.hooks import make_post_tool_hook, pre_tool_interceptor  # noqa: PLC0415
@@ -1325,7 +1320,7 @@ def build_app(
         agent_not_available_error=agent_initialization.agent_not_available_error,
         ask_user_resume_text=_lazy_ask_user_resume_text,
         compact_exact_evidence_index=_lazy_compact_exact_evidence_index,
-        install_tool_runtime_hooks=_install_tool_runtime_hooks,
+        install_tool_runtime_hooks=_lazy_install_tool_runtime_hooks,
         clear_session_model_refs=_lazy_clear_session_model_refs,
     )
     # The lifespan and the runner use the same bound conversation operations

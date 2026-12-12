@@ -267,6 +267,10 @@ class SessionStore:
         self._records = SessionRecords()
         if store is not None:
             self._records.bind(store)
+        elif path is not None:
+            from clio_agent.gact.session_boot_cache import BOOT_CACHE_FILENAME  # noqa: PLC0415
+
+            self._records.set_boot_cache(path.with_name(BOOT_CACHE_FILENAME))
         # Rows load on first use. The LRU bounds what stays resident; the weak map
         # keeps one object per session while any caller still holds it, so an
         # update is never applied to a stale copy of a row someone is reading.

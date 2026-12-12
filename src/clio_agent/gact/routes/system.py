@@ -358,6 +358,21 @@ async def shared_health_report(app: FastAPI) -> RuntimeReport:
     collection.
     """
 
+    cached = getattr(app.state, "boot_doctor_cached_report", None)
+    cached_until = float(getattr(app.state, "boot_doctor_cached_until", 0.0) or 0.0)
+    if cached is not None and time.monotonic() < cached_until:
+        from clio_agent.runtime.clio_core_health import (  # noqa: PLC0415
+            probe_clio_core_attach,
+            probe_clio_core_daemon_replacement,
+        )
+
+        live_rows = [*probe_clio_core_attach(), *probe_clio_core_daemon_replacement()]
+        live_names = {row.name for row in live_rows}
+        merged = [row for row in cached.integrations if row.name not in live_names] + live_rows
+        return RuntimeReport(integrations=merged)
+    if cached is not None:
+        app.state.boot_doctor_cached_report = None
+
     return await _health_results(app).get(_health_key(app), lambda: collect_health_report(app))
 
 

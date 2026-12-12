@@ -232,6 +232,43 @@ LAZY_APP_REEXPORTS: dict[str, tuple[str, str]] = {
         "clio_agent.gact.providers.lmstudio",
         "_release_owned_lm_studio_instance",
     ),
+    # gact/tool_observer.py
+    "_OBSERVER_CALL_IDS": ("clio_agent.gact.tool_observer", "_OBSERVER_CALL_IDS"),
+    "_OBSERVER_CALL_T0": ("clio_agent.gact.tool_observer", "_OBSERVER_CALL_T0"),
+    "_agent_tool_owner": ("clio_agent.gact.tool_observer", "_agent_tool_owner"),
+    "_append_live_assistant_part": (
+        "clio_agent.gact.tool_observer",
+        "_append_live_assistant_part",
+    ),
+    "_append_live_assistant_part_once": (
+        "clio_agent.gact.tool_observer",
+        "_append_live_assistant_part_once",
+    ),
+    "_emit_live_tool_route_context": (
+        "clio_agent.gact.tool_observer",
+        "_emit_live_tool_route_context",
+    ),
+    "_ensure_live_assistant_message": (
+        "clio_agent.gact.tool_observer",
+        "_ensure_live_assistant_message",
+    ),
+    "_install_tool_runtime_hooks": (
+        "clio_agent.gact.tool_observer",
+        "_install_tool_runtime_hooks",
+    ),
+    "_make_tool_observer": ("clio_agent.gact.tool_observer", "_make_tool_observer"),
+    "_merge_tool_call_rows": ("clio_agent.gact.tool_observer", "_merge_tool_call_rows"),
+    "_normalize_tool_call_row": ("clio_agent.gact.tool_observer", "_normalize_tool_call_row"),
+    "_tool_call_event_key": ("clio_agent.gact.tool_observer", "_tool_call_event_key"),
+    "_tool_call_has_result_evidence": (
+        "clio_agent.gact.tool_observer",
+        "_tool_call_has_result_evidence",
+    ),
+    "_tool_call_name_args_key": ("clio_agent.gact.tool_observer", "_tool_call_name_args_key"),
+    "_tool_calls_from_handoff_rows": (
+        "clio_agent.gact.tool_observer",
+        "_tool_calls_from_handoff_rows",
+    ),
 }
 
 
@@ -325,7 +362,9 @@ class DeferredRoutes:
                 register_workspaces_routes,
             )
 
-            # Remove the lightweight boot health shim before registering the full /v1/health.
+            # Register the full /v1/health route before dropping the boot shim so a
+            # concurrent GET /v1/health never hits a gap and returns 404.
+            register_system_routes(app, deps)
             app.router.routes[:] = [
                 r for r in app.router.routes if getattr(r, "name", None) != "_clio_boot_health"
             ]
@@ -334,7 +373,6 @@ class DeferredRoutes:
             register_session_defaults_routes(app)
             register_messages_routes(app, deps)
             register_workspaces_routes(app, deps)
-            register_system_routes(app, deps)
             register_misc_routes(app, deps)
             register_providers_routes(app, deps)
             self._keep_spa_last()

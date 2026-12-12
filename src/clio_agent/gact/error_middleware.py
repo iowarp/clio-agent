@@ -99,6 +99,18 @@ _AVAILABLE_WHILE_STARTING = frozenset(
         "/v1/workspaces",
     }
 )
+
+
+def _available_while_starting(app: object, method: str, path: str) -> bool:
+    if path in _AVAILABLE_WHILE_STARTING:
+        return True
+    if method == "GET" and path == "/v1/sessions":
+        sessions = getattr(getattr(app, "state", None), "sessions", None)
+        index = getattr(sessions, "index", None)
+        return bool(index is not None and getattr(index, "readable", False))
+    return False
+
+
 STARTUP_RETRY_AFTER_S = 1
 # ``/v1/health`` answers (``overall_status: ready``) before the task runtime is up, so a
 # client or person submitting a first turn right after the window opens waits cleanly on
@@ -178,14 +190,15 @@ class EnvelopeErrorMiddleware:
         app = scope.get("app")
         starting = getattr(getattr(app, "state", None), "task_runtime_start", None)
         path = str(scope.get("path") or "")
+        method = str(scope.get("method") or "")
         # Only the API waits for the task runtime: the web UI's shell and assets load at
         # once, so it can show the startup state instead of a raw JSON 503.
         if (
             starting is not None
             and path.startswith("/v1/")
-            and path not in _AVAILABLE_WHILE_STARTING
+            and not _available_while_starting(app, method, path)
         ):
-            done = await _settled_start(starting, str(scope.get("method") or ""), path)
+            done = await _settled_start(starting, method, path)
             failed = done and (starting.cancelled() or starting.exception() is not None)
             if failed or not done:
                 await _startup_refusal(app, failed)(scope, receive, send)
