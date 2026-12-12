@@ -72,8 +72,9 @@ def start_boot_collection(app: "FastAPI", collect: Callable[["FastAPI"], Runtime
             arc_boot = getattr(app.state, "arc_boot_runner", None)
             if arc_boot is not None:
                 await asyncio.shield(arc_boot)
-            from clio_agent.gact import boot_timing  # noqa: PLC0415
+            from clio_agent.gact import boot_timing, first_chat_gate  # noqa: PLC0415
 
+            await first_chat_gate.wait_for_background_slot(app)
             report = await boot_timing.timed(
                 app, "first_doctor_pass", asyncio.to_thread(collect, app)
             )
