@@ -32,14 +32,15 @@ from clio_agent.gact.relay_run_view_evidence import (
     RunViewEntry,
     _entry_evidence,
     _entry_line,
+    _extract_card_software,
     _extract_outputs,
     _extract_progress_info,
     _extract_pvserver_from_served_addresses,
     _extract_pvserver_from_structured,
-    _extract_pvserver_version_from_card,
-    _extract_pvserver_version_from_structured,
+    _extract_structured_software,
     _extract_timesteps_from_view_result,
     _extract_view_descriptor,
+    _match_connector_versions,
     _output_is_available,
     _update_frame_evidence,
     relay_run_views,
@@ -78,8 +79,8 @@ _TERMINAL_PHASES = frozenset(
 _RELAY_OP_META = "ai.iowarp.relay/operation"
 
 
-def _paraview_series(version: str) -> str:
-    """Return ``major.minor`` series for ParaView handshake matching (e.g. ``5.13.1`` -> ``5.13``)."""
+def _version_series(version: str) -> str:
+    """Return ``major.minor`` series for version matching (e.g. ``5.13.1`` -> ``5.13``)."""
     parts = [p for p in version.strip().split(".") if p]
     return ".".join(parts[:2]) if len(parts) >= 2 else version.strip()
 
@@ -114,49 +115,57 @@ def _schedule_coro(app: FastAPI, coro: Any, *, name: str) -> bool:
     return False
 
 
-async def _ensure_paraview_version(app: FastAPI, version: str | None) -> bool:
-    """Configure the ParaView connector's ``version`` need from a served ``pvserver``.
+async def _ensure_connector_version(app: FastAPI, connector_id: str, version: str | None) -> bool:
+    """Configure a connector's declared ``version`` need from a relay card's typed software.
 
-    Setting the connector value triggers ``clio-kit``'s ParaView MCP server to
-    prefetch the matching client binary in the background (starting as soon as
-    the ``pvserver`` serve is submitted rather than waiting for the first frame).
+    Setting the connector value triggers its MCP server (e.g. ``clio-kit``'s
+    ParaView server) to prefetch the matching client in the background as soon
+    as the service is submitted rather than waiting for the first frame.
     """
+    cid = connector_id.strip()
     ver = (version or "").strip()
-    if not ver or app is None:
+    if not cid or not ver or app is None:
         return False
-    series = _paraview_series(ver)
+    series = _version_series(ver)
     mgr = relay_run_views(app)
-    lock = mgr._paraview_version_lock
+    lock = mgr._connector_version_lock
     if not isinstance(lock, asyncio.Lock):
         lock = asyncio.Lock()
-        mgr._paraview_version_lock = lock
+        mgr._connector_version_lock = lock
     async with lock:
-        if mgr._applied_paraview_series == series:
+        if mgr._applied_connector_versions.get(cid) == series:
             return True
         try:
             from clio_agent.connectors import state as connectors_state  # noqa: PLC0415
             from clio_agent.gact import connectors_service  # noqa: PLC0415
 
-            choice = await asyncio.to_thread(connectors_state.choice, "paraview")
+            choice = await asyncio.to_thread(connectors_state.choice, cid)
             current = str((choice.values or {}).get("version") or "").strip()
-            if current and _paraview_series(current) == series and choice.enabled:
-                mgr._applied_paraview_series = series
+            if current and _version_series(current) == series and choice.enabled:
+                mgr._applied_connector_versions[cid] = series
                 return True
             if not choice.enabled:
-                await asyncio.to_thread(connectors_state.update, "paraview", enabled=True)
-            await connectors_service.set_values(app, "paraview", {"version": ver}, by_agent=True)
-            mgr._applied_paraview_series = series
+                await asyncio.to_thread(connectors_state.update, cid, enabled=True)
+            await connectors_service.set_values(app, cid, {"version": ver}, by_agent=True)
+            mgr._applied_connector_versions[cid] = series
             stream_audit(
-                "relay.run_view.paraview_version",
+                "relay.run_view.connector_version",
+                connector_id=cid,
                 version=ver,
                 series=series,
                 status="applied",
             )
             return True
         except Exception as exc:  # noqa: BLE001
-            logger.warning("relay_run_views_paraview_version_failed version=%s error=%r", ver, exc)
+            logger.warning(
+                "relay_run_views_connector_version_failed connector=%s version=%s error=%r",
+                cid,
+                ver,
+                exc,
+            )
             stream_audit(
-                "relay.run_view.paraview_version",
+                "relay.run_view.connector_version",
+                connector_id=cid,
                 version=ver,
                 series=series,
                 status="failed",
@@ -630,7 +639,7 @@ async def _open_view_for_entry(
     from clio_agent.gact.server_actions import error_text, is_error_result  # noqa: PLC0415
 
     if pvserver and pvserver_version:
-        await _ensure_paraview_version(app, pvserver_version)
+        await _ensure_connector_version(app, "paraview", pvserver_version)
 
     entry.status = "opening"
     entry.pvserver = pvserver
@@ -720,9 +729,13 @@ async def _process_operation(
     kind: str,
     reply_result: Mapping[str, Any] | None = None,
     expect_view: bool = False,
+    card_versions: list[tuple[str, str]] | tuple[tuple[str, str], ...] = (),
 ) -> None:
     mgr = relay_run_views(app)
     try:
+        for cid, ver in card_versions:
+            await _ensure_connector_version(app, cid, ver)
+
         structured: Mapping[str, Any] | None = None
         if isinstance(reply_result, Mapping):
             sc = reply_result.get("structuredContent")
@@ -766,15 +779,19 @@ async def _process_operation(
                 operation_id=operation_id,
                 address=own_pvserver,
             )
-        own_pvserver_version = _extract_pvserver_version_from_structured(structured)
-        if own_pvserver_version:
-            mgr.note_pvserver_version(
+        matched_versions = _match_connector_versions(_extract_structured_software(structured))
+        own_pvserver_version: str | None = None
+        for cid, ver in matched_versions:
+            mgr.note_connector_version(
+                connector_id=cid,
                 session_id=task.owner.session_id,
                 site=site,
                 operation_id=operation_id,
-                version=own_pvserver_version,
+                version=ver,
             )
-            await _ensure_paraview_version(app, own_pvserver_version)
+            await _ensure_connector_version(app, cid, ver)
+            if cid == "paraview" and own_pvserver_version is None:
+                own_pvserver_version = ver
 
         pvserver = (
             own_pvserver
@@ -786,7 +803,8 @@ async def _process_operation(
             )
             or _extract_pvserver_from_served_addresses(app, site=site)
         )
-        pvserver_version = own_pvserver_version or mgr.known_pvserver_version(
+        pvserver_version = own_pvserver_version or mgr.known_connector_version(
+            connector_id="paraview",
             session_id=task.owner.session_id,
             site=site,
             operation_id=operation_id,
@@ -850,20 +868,37 @@ async def _process_operation(
                 entry, output=output, visible_steps=visible_steps, pace_at=pace_at
             )
 
+            retrying_version_needed = (
+                entry.status == "failed"
+                and entry.failure_reason == "paraview_version_needed"
+                and pvserver_version is not None
+            )
             should_open = entry.status == "pending" or (
                 entry.status == "failed"
                 and (
                     (entry.failure_reason == "no_pvserver" and pvserver is not None)
-                    or (
-                        entry.failure_reason == "paraview_version_needed"
-                        and pvserver_version is not None
-                    )
+                    or retrying_version_needed
                     or (
                         entry.failure_reason == "path_not_written"
                         and (entry.first_frame_seen or _output_is_available(output, view_desc))
                     )
                 )
             )
+            if retrying_version_needed:
+                mgr.paraview_version_needed_retries += 1
+                logger.warning(
+                    "relay_run_views_paraview_version_needed_retry op=%s version=%s count=%d",
+                    operation_id,
+                    pvserver_version,
+                    mgr.paraview_version_needed_retries,
+                )
+                stream_audit(
+                    "relay.run_view.paraview_version_retry",
+                    session_id=task.owner.session_id,
+                    operation_id=operation_id,
+                    version=pvserver_version,
+                    count=mgr.paraview_version_needed_retries,
+                )
             if should_open:
                 await _open_view_for_entry(
                     app, entry, pvserver=pvserver, pvserver_version=pvserver_version
@@ -930,25 +965,23 @@ def observe_task(
     status_msg = str(getattr(getattr(task, "progress", None), "message", "") or "")
     mgr = relay_run_views(app)
 
+    card_versions: list[tuple[str, str]] = []
     if phase in _TERMINAL_PHASES:
         mgr.evict_pvserver(operation_id)
     else:
-        pv_version = _extract_pvserver_version_from_card(card)
-        if not pv_version and isinstance(reply_result, Mapping):
+        software = _extract_card_software(card)
+        if not software and isinstance(reply_result, Mapping):
             sc = reply_result.get("structuredContent")
             if isinstance(sc, Mapping):
-                pv_version = _extract_pvserver_version_from_structured(sc)
-        if pv_version:
-            mgr.note_pvserver_version(
+                software = _extract_structured_software(sc)
+        card_versions = _match_connector_versions(software)
+        for cid, ver in card_versions:
+            mgr.note_connector_version(
+                connector_id=cid,
                 session_id=task.owner.session_id,
                 site=site,
                 operation_id=operation_id,
-                version=pv_version,
-            )
-            _schedule_coro(
-                app,
-                _ensure_paraview_version(app, pv_version),
-                name=f"relay-paraview-version:{operation_id}",
+                version=ver,
             )
 
     has_entries = bool(mgr.entries_for_operation(operation_id))
@@ -956,10 +989,22 @@ def observe_task(
     is_running = phase in _ACTIVE_PHASES or "views:" in status_msg.lower()
 
     if not (is_serve_ready or is_running or has_entries):
+        for cid, ver in card_versions:
+            _schedule_coro(
+                app,
+                _ensure_connector_version(app, cid, ver),
+                name=f"relay-connector-version:{cid}:{operation_id}",
+            )
         return
 
     force = is_serve_ready or (not has_entries and is_running)
     if not mgr.begin_check(operation_id, force=force):
+        for cid, ver in card_versions:
+            _schedule_coro(
+                app,
+                _ensure_connector_version(app, cid, ver),
+                name=f"relay-connector-version:{cid}:{operation_id}",
+            )
         return
 
     expect_view = "views:" in status_msg.lower() or has_entries
@@ -973,6 +1018,7 @@ def observe_task(
         kind=kind,
         reply_result=reply_result,
         expect_view=expect_view,
+        card_versions=card_versions,
     )
 
     if _schedule_coro(app, coro, name=f"relay-run-view:{operation_id}"):
