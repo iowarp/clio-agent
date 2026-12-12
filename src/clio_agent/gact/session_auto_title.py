@@ -27,7 +27,7 @@ import dspy
 
 from clio_agent import conf
 from clio_agent.gact.events import Event
-from clio_agent.gact.off_loop import join_off_loop
+from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.types import Session
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -42,6 +42,8 @@ FAST_TITLE_MIN_CHARS = 120
 FAST_TITLE_HEAD_CHARS = 1200
 FAST_TITLE_TAIL_CHARS = 600
 FAST_TITLE_TIMEOUT_S = 15.0
+FAST_TITLE_BRINGUP_YIELD_S = 2.5
+FAST_TITLE_DISPATCH_GRACE_S = 0.25
 
 _PLACEHOLDER_TITLES = frozenset({"", "new conversation", "untitled session", "untitled"})
 _WHITESPACE = re.compile(r"\s+")
@@ -218,17 +220,39 @@ def _session_provider_id(app: "FastAPI", session_id: str) -> str:
     return str(_active_lm_model_ref(app).get("provider_id") or "").strip()
 
 
-async def resolve_fast_title_model(app: "FastAPI", session_id: str) -> tuple[str, str] | None:
-    """Resolve ``(provider_id, model_id)`` for fast naming, or ``None`` if unavailable."""
+def _resolve_cached_fast_title_model(
+    app: "FastAPI", session_id: str
+) -> tuple[str, tuple[str, str] | None, bool]:
+    """Read fleet config and cached catalog entries off the event loop.
+
+    Returns ``(account, choice, has_provider_entries)``.
+    """
     from clio_agent.gact.fleet.child_model import fleet_entries  # noqa: PLC0415
-    from clio_agent.gact.fleet.entries import project_fleet  # noqa: PLC0415
     from clio_agent.gact.fleet.fast_model import configured_fast  # noqa: PLC0415
 
     explicit = configured_fast()
     if explicit and explicit.get("provider_id") and explicit.get("model_id"):
-        return str(explicit["provider_id"]), str(explicit["model_id"])
+        return "", (str(explicit["provider_id"]), str(explicit["model_id"])), True
 
     account = _session_provider_id(app, session_id)
+    if not account:
+        return "", None, False
+
+    entries = fleet_entries(app, needed=False)
+    choice = pick_fast_title_model(entries, account)
+    has_provider_entries = any(e.account == account and e.available for e in entries)
+    return account, choice, has_provider_entries
+
+
+async def resolve_fast_title_model(app: "FastAPI", session_id: str) -> tuple[str, str] | None:
+    """Resolve ``(provider_id, model_id)`` for fast naming, or ``None`` if unavailable."""
+    from clio_agent.gact.fleet.entries import project_fleet  # noqa: PLC0415
+
+    account, choice, has_provider_entries = await run_off_loop(
+        _resolve_cached_fast_title_model, app, session_id
+    )
+    if choice is not None:
+        return choice
     if not account:
         logger.info(
             "session fast-title skipped reason=session_auto_title_no_provider session_id=%s",
@@ -236,12 +260,7 @@ async def resolve_fast_title_model(app: "FastAPI", session_id: str) -> tuple[str
         )
         return None
 
-    entries = fleet_entries(app, needed=False)
-    choice = pick_fast_title_model(entries, account)
-    if choice is not None:
-        return choice
-
-    if not any(e.account == account and e.available for e in entries):
+    if not has_provider_entries:
         from clio_agent.gact.provider_catalog_snapshot import read_catalog  # noqa: PLC0415
 
         try:
@@ -249,7 +268,7 @@ async def resolve_fast_title_model(app: "FastAPI", session_id: str) -> tuple[str
                 read_catalog(app, provider_id=account),
                 timeout=FAST_TITLE_TIMEOUT_S,
             )
-            entries = project_fleet(catalog)[1]
+            entries = await run_off_loop(lambda: project_fleet(catalog)[1])
             choice = pick_fast_title_model(entries, account)
         except (TimeoutError, OSError, ValueError) as exc:
             logger.warning(
@@ -309,9 +328,36 @@ def _apply_generated_title(
     return True
 
 
+async def _yield_for_turn_bringup(app: "FastAPI", session_id: str) -> None:
+    """Let the main turn finish local bring-up and dispatch its LM request first.
+
+    Running fast-title's config/catalog resolution, DSPy call, and provider
+    session open on top of the main turn's local bring-up contends for the
+    Python GIL, worker threads, and provider subprocess startup. Yielding until
+    ``finish_bringup`` (with a small bounded ceiling) lets the main turn put its
+    prompt on the wire uncontested while fast-title still finishes in parallel
+    during the remote model's time-to-first-token wait.
+    """
+    from clio_agent.gact.runtime import bringup_timing  # noqa: PLC0415
+
+    deadline = time.monotonic() + FAST_TITLE_BRINGUP_YIELD_S
+    # Yield briefly so the HTTP 202 response flushes and ``begin_turn`` opens the timer.
+    await asyncio.sleep(0.05)
+    while time.monotonic() < deadline:
+        timer = bringup_timing.timer_for_session(app, session_id)
+        finished = getattr(timer, "is_finished", None)
+        if finished is None or (finished() if callable(finished) else bool(finished)):
+            break
+        await asyncio.sleep(0.05)
+    remaining = deadline - time.monotonic()
+    if remaining > 0:
+        await asyncio.sleep(min(FAST_TITLE_DISPATCH_GRACE_S, remaining))
+
+
 async def _run_fast_title(app: "FastAPI", session_id: str, text: str, immediate_title: str) -> None:
     from clio_agent.gact.fleet_settings import ModelRouteUnavailable  # noqa: PLC0415
 
+    await _yield_for_turn_bringup(app, session_id)
     started = time.monotonic()
     choice = await resolve_fast_title_model(app, session_id)
     if choice is None:
@@ -320,7 +366,7 @@ async def _run_fast_title(app: "FastAPI", session_id: str, text: str, immediate_
     excerpt = excerpt_for_title(text)
     try:
         raw = await asyncio.wait_for(
-            asyncio.to_thread(_generate_title_sync, provider_id, model_id, excerpt),
+            run_off_loop(_generate_title_sync, provider_id, model_id, excerpt),
             timeout=FAST_TITLE_TIMEOUT_S,
         )
     except TimeoutError:
