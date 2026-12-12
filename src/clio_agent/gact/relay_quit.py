@@ -145,7 +145,9 @@ def _call_shutdown(namespace: str, timeout_s: float):
         if SHUTDOWN_TOOL not in {_listed_name(tool) for tool in server_tools(executor, namespace)}:
             raise _Unsupported(f"server {namespace!r} has no {SHUTDOWN_TOOL!r} tool")
         full = f"{namespace}_{SHUTDOWN_TOOL}"
-        with person_answered(full):
+        from clio_agent.tools.tool_observation import quiet_harness_call  # noqa: PLC0415
+
+        with person_answered(full), quiet_harness_call():
             return executor.call_tool_result(full, {"all": True, "timeout_s": timeout_s})
 
     return call

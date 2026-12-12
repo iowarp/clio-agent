@@ -73,8 +73,11 @@ async def _cleanup_record(app: "FastAPI", record: "MCPAppRecord") -> None:
     cleanup_tool, cleanup_args = record.cleanup
 
     def cleanup(executor: Any) -> Any:
+        from clio_agent.tools.tool_observation import quiet_harness_call  # noqa: PLC0415
+
         full_name = mcp_apps._resolve_app_tool(executor, record, cleanup_tool)
-        return executor.call_tool_result(full_name, cleanup_args)
+        with quiet_harness_call():
+            return executor.call_tool_result(full_name, cleanup_args)
 
     result = await mcp_apps._run_bound(app, record.session_id, cleanup, record=record)
     if mcp_apps.call_tool_result_to_wire(result).get("isError") is True:

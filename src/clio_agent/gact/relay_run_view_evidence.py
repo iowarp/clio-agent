@@ -16,6 +16,7 @@ from clio_agent.gact.native_work import now
 __all__ = [
     "RelayRunViews",
     "RunViewEntry",
+    "_card_view_outputs",
     "_entry_evidence",
     "_entry_line",
     "_extract_card_software",
@@ -26,8 +27,10 @@ __all__ = [
     "_extract_structured_software",
     "_extract_timesteps_from_view_result",
     "_extract_view_descriptor",
+    "_follow_signal",
     "_format_run_view_notice_payload",
     "_match_connector_versions",
+    "_output_frame_signals",
     "_output_is_available",
     "_update_frame_evidence",
     "relay_run_views",
@@ -35,7 +38,7 @@ __all__ = [
     "view_evidence_line",
 ]
 
-_POLL_INTERVAL_S = 10.0
+_MAX_TRANSIENT_RETRIES = 5
 _RELAY_SVC_META = "ai.iowarp.relay/service"
 _VIEW_SCHEMA = "clio.view-descriptor.v1"
 _AVAILABLE_OUTPUT_STATES = frozenset(
@@ -75,6 +78,7 @@ class RunViewEntry:
     last_size: int | None = None
     last_visible_steps: int | None = None
     last_observed_at: str | None = None
+    last_mtime: str | None = None
     opened_at: str | None = None
     opened_epoch: float | None = None
     created_epoch: float = field(default_factory=time.time)
@@ -92,7 +96,7 @@ class RelayRunViews:
         self._lock = threading.RLock()
         self._entries: dict[tuple[str, str], RunViewEntry] = {}
         self._by_handle: dict[str, set[tuple[str, str]]] = {}
-        self._last_checked: dict[str, float] = {}
+        self._last_status_sig: dict[str, Any] = {}
         self._in_flight: set[str] = set()
         self._served_pvservers: dict[str, tuple[str, str]] = {}
         self._connector_versions: dict[str, tuple[str, str]] = {}
@@ -102,10 +106,12 @@ class RelayRunViews:
         self._retry_tasks: dict[str, Any] = {}
         self.paraview_version_needed_retries: int = 0
 
-    def next_retry_delay(self, operation_id: str) -> float:
+    def next_retry_delay(self, operation_id: str) -> float | None:
         delays = (10.0, 20.0, 30.0, 45.0, 60.0)
         with self._lock:
             n = self._retry_counts.get(operation_id, 0)
+            if n >= _MAX_TRANSIENT_RETRIES:
+                return None
             self._retry_counts[operation_id] = n + 1
         return delays[min(n, len(delays) - 1)]
 
@@ -288,16 +294,19 @@ class RelayRunViews:
         with self._lock:
             return [e for (op, _), e in self._entries.items() if op == operation_id]
 
-    def begin_check(self, operation_id: str, *, force: bool = False) -> bool:
-        now_t = time.monotonic()
+    def begin_check(
+        self, operation_id: str, *, status_sig: Any = None, force: bool = False
+    ) -> bool:
+        """Allow a check only on a typed status change (or explicit ``force``), never on a timer."""
         with self._lock:
             if operation_id in self._in_flight:
                 return False
-            last = self._last_checked.get(operation_id, 0.0)
-            if not force and (now_t - last) < _POLL_INTERVAL_S:
-                return False
+            has_seen = operation_id in self._last_status_sig
+            if not force and has_seen:
+                if status_sig is None or self._last_status_sig[operation_id] == status_sig:
+                    return False
             self._in_flight.add(operation_id)
-            self._last_checked[operation_id] = now_t
+            self._last_status_sig[operation_id] = status_sig
             return True
 
     def end_check(self, operation_id: str) -> None:
@@ -882,9 +891,79 @@ def _output_size(output: Mapping[str, Any]) -> int | None:
     return None
 
 
+def _card_view_outputs(card: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+    """Return declared view/output records carried on a relay job card, or ``None`` if absent."""
+    if not isinstance(card, Mapping):
+        return None
+    for key in ("views", "outputs"):
+        raw = card.get(key)
+        if isinstance(raw, list):
+            return [dict(item) for item in raw if isinstance(item, Mapping)]
+    return None
+
+
+def _follow_signal(descriptor: Mapping[str, Any]) -> str:
+    """Return the descriptor's ``follow.signal`` (default ``reader-time-steps`` per v1 schema)."""
+    follow = descriptor.get("follow")
+    if isinstance(follow, Mapping):
+        sig = str(follow.get("signal") or "").strip().lower()
+        if sig in {"reader-time-steps", "file-count", "mtime"}:
+            return sig
+    return "reader-time-steps"
+
+
+def _nonneg_int(value: Any) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def _output_frame_signals(
+    output: Mapping[str, Any], descriptor: Mapping[str, Any]
+) -> tuple[int | None, str | None]:
+    """Read explicit typed frame count and mtime from ``output`` honoring ``follow.signal``.
+
+    Never treats ``observed_at``, raw byte ``size``, or generic JARVIS ``revision`` as a frame.
+    """
+    raw_meta = output.get("metadata")
+    meta: Mapping[str, Any] = raw_meta if isinstance(raw_meta, Mapping) else {}
+    signal = _follow_signal(descriptor)
+
+    if signal == "file-count":
+        count_keys = ("frame_count", "frames", "file_count")
+    elif signal == "mtime":
+        count_keys = ("frame_count", "frames")
+    else:
+        count_keys = ("frame_count", "frames", "timesteps", "step_count")
+
+    reported_count: int | None = None
+    for container in (output, meta):
+        for key in count_keys:
+            val = _nonneg_int(container.get(key))
+            if val is not None:
+                reported_count = val if reported_count is None else max(reported_count, val)
+
+    reported_mtime: str | None = None
+    if signal == "mtime":
+        for container in (output, meta):
+            for key in ("mtime_ns", "mtime"):
+                raw_m = container.get(key)
+                if raw_m is not None and not isinstance(raw_m, bool):
+                    text = str(raw_m).strip()
+                    if text:
+                        reported_mtime = text
+                        break
+            if reported_mtime is not None:
+                break
+
+    return reported_count, reported_mtime
+
+
 def _output_is_available(output: Mapping[str, Any], descriptor: Mapping[str, Any]) -> bool:
     """Return True only when ``output`` itself carries positive evidence of a readable frame."""
-    del descriptor
+    reported_count, _ = _output_frame_signals(output, descriptor)
+    if reported_count is not None:
+        return reported_count > 0
     state = _output_state(output)
     if state in _AVAILABLE_OUTPUT_STATES:
         return True
@@ -911,11 +990,11 @@ def _update_frame_evidence(
     pace_at: str | None = None,
     view_timesteps: int = 0,
 ) -> tuple[bool, bool]:
-    """Update frame counters on ``entry`` from this output's own evidence.
+    """Update frame counters on ``entry`` from real frame signals per ``follow.signal``.
 
-    Run-level progress steps (``visible_steps`` / ``pace_at``) are ignored as
-    frame evidence because a run's solver steps are not an individual output's
-    written frames. Returns ``(first_arrived, later_arrived)``.
+    Run-level solver progress (``visible_steps`` / ``pace_at``), JARVIS ``observed_at``
+    timestamps, raw byte ``size`` growth, and generic artifact ``revision`` ticks are NOT
+    counted as view frames. Returns ``(first_arrived, later_arrived)``.
     """
     del visible_steps, pace_at
     was_first = entry.first_frame_seen
@@ -931,40 +1010,31 @@ def _update_frame_evidence(
 
     raw_meta = output.get("metadata") if isinstance(output, Mapping) else None
     meta: Mapping[str, Any] = raw_meta if isinstance(raw_meta, Mapping) else {}
-    raw_rev = meta.get("revision")
-    revision = raw_rev if isinstance(raw_rev, int) and not isinstance(raw_rev, bool) else None
     observed_at = str(meta.get("observed_at") or "").strip() or None
-    size = _output_size(output) if isinstance(output, Mapping) else None
+    state = _output_state(output) if isinstance(output, Mapping) else ""
+    is_growing = bool(entry.descriptor.get("growing"))
+    signal = _follow_signal(entry.descriptor)
+    reported_count, reported_mtime = (
+        _output_frame_signals(output, entry.descriptor)
+        if isinstance(output, Mapping)
+        else (None, None)
+    )
 
     new_count = entry.frame_count
-    if output_ready:
-        if entry.frame_count == 0:
-            new_count = 1
-        else:
-            changed = (
-                (
-                    revision is not None
-                    and entry.last_revision is not None
-                    and revision > entry.last_revision
-                )
-                or (size is not None and entry.last_size is not None and size != entry.last_size)
-                or (
-                    observed_at is not None
-                    and entry.last_observed_at is not None
-                    and observed_at != entry.last_observed_at
-                )
-            )
-            if changed:
+    explicit = max(view_timesteps, reported_count or 0)
+    if explicit > 0:
+        new_count = max(new_count, explicit)
+    elif output_ready:
+        if signal == "mtime" and reported_mtime is not None:
+            if entry.frame_count == 0:
+                new_count = 1
+            elif entry.last_mtime is not None and reported_mtime != entry.last_mtime:
                 new_count = entry.frame_count + 1
-        if revision is not None:
-            entry.last_revision = revision
-        if size is not None:
-            entry.last_size = size
-        if observed_at is not None:
-            entry.last_observed_at = observed_at
+        elif entry.frame_count == 0 and (not is_growing or state in _AVAILABLE_OUTPUT_STATES):
+            new_count = 1
 
-    if view_timesteps > 0:
-        new_count = max(new_count, view_timesteps)
+    if reported_mtime is not None:
+        entry.last_mtime = reported_mtime
 
     if new_count > entry.frame_count:
         entry.frame_count = new_count
