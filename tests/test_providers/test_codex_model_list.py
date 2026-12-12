@@ -117,6 +117,28 @@ def test_old_client_version_is_gated_out_of_gpt_6() -> None:
     assert listing.default_model == "gpt-5.6-sol"
 
 
+def test_0177_client_version_unlocks_gpt_63_astra_and_filters_client_modes() -> None:
+    """0.177.3 unlocks gpt-6.3-astra (audio modality, persistent mode) as the default."""
+
+    from clio_agent.providers.capabilities.dialects.codex import build_thinking_spec
+
+    listing = parse_model_list(_recorded("models_client_0.177.3.json"), client_version="0.177.3")
+
+    assert listing.default_model == "gpt-6.3-astra"
+    astra = listing.models[0]
+    assert astra.id == "gpt-6.3-astra"
+    assert astra.input_modalities == ["text", "image", "audio"]
+    assert "persistent" in astra.reasoning_efforts
+    spec = build_thinking_spec(
+        {
+            "supported_reasoning_efforts": astra.reasoning_efforts,
+            "default_reasoning_effort": astra.default_reasoning_effort,
+        }
+    )
+    assert spec.value is not None
+    assert spec.value.levels == ("low", "medium", "high", "xhigh", "max")
+
+
 def test_malformed_and_empty_lists_are_typed() -> None:
     with pytest.raises(CodexModelListError) as malformed:
         parse_model_list({"data": []}, client_version="1")
