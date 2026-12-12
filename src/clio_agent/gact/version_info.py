@@ -83,16 +83,30 @@ def build_version_info(*, include_marketplace: bool = True) -> VersionInfo:
         unreadable marketplace source row types as ``marketplace=None``.
     """
 
+    from clio_agent.gact.infrastructure.controller_source import (  # noqa: PLC0415
+        controller_branch,
+        controller_commit,
+    )
+
     marketplace = None
     try:
         if include_marketplace:
             marketplace = _marketplace_version()
     except Exception:  # noqa: BLE001 - marketplace pin is best-effort, never fatal
         logger.warning("version_info_marketplace_build_failed", exc_info=True)
+    source_commit = None
+    source_branch = None
+    try:
+        source_commit = controller_commit()
+        source_branch = controller_branch()
+    except Exception:  # noqa: BLE001 - version probe must never break capabilities
+        logger.warning("version_info_source_read_failed", exc_info=True)
     return VersionInfo(
         clio_agent=_typed(str(getattr(clio_agent, "__version__", "") or "")),
         backend_build=_typed(str(GACT_BACKEND_VERSION or "")),
         python=_typed(platform.python_version()),
         gact_contract=_typed(str(CONTRACT_VERSION or "")),
         marketplace=marketplace,
+        source_commit=source_commit,
+        source_branch=source_branch,
     )
