@@ -47,9 +47,9 @@ def _dspy():
     """
     global _dspy_cache  # noqa: PLW0603
     if _dspy_cache is None:
-        import dspy  # noqa: PLC0415
+        from clio_agent.gact.server_boot import ensure_dspy_preloaded  # noqa: PLC0415
 
-        _dspy_cache = dspy
+        _dspy_cache = ensure_dspy_preloaded()
     return _dspy_cache
 
 

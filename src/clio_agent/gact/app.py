@@ -606,8 +606,7 @@ async def _construct_agent_async(app: "FastAPI") -> None:
     # dependency must not leave a server that advertises provider readiness while
     # every turn returns the vague ``not_configured`` state.
     def _preload_agent_modules() -> tuple[Any, Any, Any]:
-        server_boot.ensure_mcp_sdk_preloaded()
-        import dspy  # noqa: PLC0415
+        dspy = server_boot.ensure_agent_sdk_preloaded()
 
         from clio_agent.agent import ClioAgent  # noqa: PLC0415
         from clio_agent.config import load_config_from_env  # noqa: PLC0415

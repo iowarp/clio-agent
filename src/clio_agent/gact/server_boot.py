@@ -301,6 +301,52 @@ def ensure_mcp_sdk_preloaded() -> None:
         _MCP_SDK_PRELOADED = True
 
 
+_DSPY_PRELOAD_LOCK = threading.Lock()
+_DSPY_PRELOADED = False
+
+
+def ensure_dspy_preloaded() -> Any:
+    """Import ``dspy`` and ``dspy.lm15`` once under a single-flight lock.
+
+    ``dspy/__init__.py`` eagerly executes ``from dspy import lm15 as lm15``
+    while holding Python's ``_ModuleLock('dspy')``. When another boot worker
+    concurrently imports a submodule directly (such as
+    ``from dspy.lm15 import ...`` in ``providers.codex.credentials`` during
+    startup provider discovery), Python acquires ``_ModuleLock('dspy.lm15')``
+    before importing the parent ``dspy`` package, inverting lock order and
+    raising ``_DeadlockError: deadlock detected by _ModuleLock('dspy.lm15')``.
+    Serializing the first import under a normal lock completes the package
+    graph top-down once before any concurrent worker touches it.
+    """
+    global _DSPY_PRELOADED  # noqa: PLW0603
+    if _DSPY_PRELOADED:
+        import dspy  # noqa: PLC0415
+
+        return dspy
+    with _DSPY_PRELOAD_LOCK:
+        if not _DSPY_PRELOADED:
+            import dspy  # noqa: PLC0415
+            import dspy.lm15  # noqa: F401, PLC0415
+
+            _DSPY_PRELOADED = True
+            return dspy
+    import dspy  # noqa: PLC0415
+
+    return dspy
+
+
+def ensure_agent_sdk_preloaded() -> Any:
+    """Serialize the heavy SDK imports required to construct ``ClioAgent``.
+
+    Always loads ``mcp``/``fastmcp`` before ``dspy`` so every agent-build entry
+    point (boot construction, auto-default provider selection, session host,
+    tool host, and ``PUT /v1/providers/lm``) uses one defined order and never
+    races package ``_ModuleLock`` graphs.
+    """
+    ensure_mcp_sdk_preloaded()
+    return ensure_dspy_preloaded()
+
+
 async def await_task_runtime_ready(app: FastAPI) -> bool:
     """Wait for ``app.state.task_runtime_start``; return ``False`` if startup failed."""
     starting = getattr(app.state, "task_runtime_start", None)

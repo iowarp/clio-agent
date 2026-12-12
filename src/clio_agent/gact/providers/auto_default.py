@@ -81,6 +81,9 @@ def _first_overlay_model(provider_id: str) -> str:
 def _apply_auto_default_sync(app: "FastAPI", arc: object, provider_id: str, model: str) -> None:
     import copy as _copy  # noqa: PLC0415
 
+    from clio_agent.gact.server_boot import ensure_agent_sdk_preloaded  # noqa: PLC0415
+
+    ensure_agent_sdk_preloaded()
     from clio_agent.agent import ClioAgent  # noqa: PLC0415
     from clio_agent.config import (  # noqa: PLC0415
         LMProviderConfig,
