@@ -16,14 +16,15 @@ __all__ = [
     "RunViewEntry",
     "_entry_evidence",
     "_entry_line",
+    "_extract_card_software",
     "_extract_outputs",
     "_extract_progress_info",
     "_extract_pvserver_from_served_addresses",
     "_extract_pvserver_from_structured",
-    "_extract_pvserver_version_from_card",
-    "_extract_pvserver_version_from_structured",
+    "_extract_structured_software",
     "_extract_timesteps_from_view_result",
     "_extract_view_descriptor",
+    "_match_connector_versions",
     "_output_is_available",
     "_update_frame_evidence",
     "relay_run_views",
@@ -84,29 +85,38 @@ class RelayRunViews:
         self._last_checked: dict[str, float] = {}
         self._in_flight: set[str] = set()
         self._served_pvservers: dict[str, tuple[str, str]] = {}
-        self._pvserver_versions: dict[str, tuple[str, str]] = {}
-        self._applied_paraview_series: str = ""
-        self._paraview_version_lock: Any = None
+        self._connector_versions: dict[str, tuple[str, str]] = {}
+        self._applied_connector_versions: dict[str, str] = {}
+        self._connector_version_lock: Any = None
+        self.paraview_version_needed_retries: int = 0
 
-    def note_pvserver_version(
-        self, *, session_id: str, site: str, operation_id: str, version: str
+    def note_connector_version(
+        self,
+        *,
+        connector_id: str,
+        session_id: str,
+        site: str,
+        operation_id: str,
+        version: str,
     ) -> None:
-        """Remember the ParaView version reported by a ``pvserver`` service."""
+        """Remember a connector's software version reported by a relay service card."""
+        cid = connector_id.strip()
         ver = version.strip()
-        if not ver:
+        if not cid or not ver:
             return
         record = (ver, operation_id)
         with self._lock:
             if operation_id:
-                self._pvserver_versions[f"op:{operation_id}"] = record
+                self._connector_versions[f"{cid}:op:{operation_id}"] = record
             if session_id and site:
-                self._pvserver_versions[f"ss:{session_id}:{site}"] = record
+                self._connector_versions[f"{cid}:ss:{session_id}:{site}"] = record
             if site:
-                self._pvserver_versions[f"site:{site}"] = record
+                self._connector_versions[f"{cid}:site:{site}"] = record
 
-    def known_pvserver_version(
+    def known_connector_version(
         self,
         *,
+        connector_id: str,
         session_id: str,
         site: str,
         operation_id: str,
@@ -116,19 +126,22 @@ class RelayRunViews:
             is_operation_terminal,
         )
 
+        cid = connector_id.strip()
+        if not cid:
+            return None
         with self._lock:
             candidates = [
-                (key, self._pvserver_versions[key])
+                (key, self._connector_versions[key])
                 for key in (
-                    f"op:{operation_id}" if operation_id else "",
-                    f"ss:{session_id}:{site}" if session_id and site else "",
-                    f"site:{site}" if site else "",
+                    f"{cid}:op:{operation_id}" if operation_id else "",
+                    f"{cid}:ss:{session_id}:{site}" if session_id and site else "",
+                    f"{cid}:site:{site}" if site else "",
                 )
-                if key and key in self._pvserver_versions
+                if key and key in self._connector_versions
             ]
-        for _key, (version, pv_op_id) in candidates:
-            if pv_op_id and is_operation_terminal(app, pv_op_id):
-                self.evict_pvserver(pv_op_id)
+        for _key, (version, svc_op_id) in candidates:
+            if svc_op_id and is_operation_terminal(app, svc_op_id):
+                self.evict_pvserver(svc_op_id)
                 continue
             return version
         return None
@@ -156,10 +169,10 @@ class RelayRunViews:
             for k in dead_keys:
                 self._served_pvservers.pop(k, None)
             dead_ver_keys = [
-                k for k, (_, op_id) in self._pvserver_versions.items() if op_id == operation_id
+                k for k, (_, op_id) in self._connector_versions.items() if op_id == operation_id
             ]
             for k in dead_ver_keys:
-                self._pvserver_versions.pop(k, None)
+                self._connector_versions.pop(k, None)
 
     def known_pvserver(
         self,
@@ -385,58 +398,89 @@ def view_evidence_line(app: Any, handle: str) -> str:
     return "; ".join(_entry_line(entry, now_epoch=now_s) for entry in entries)
 
 
-def _is_pvserver_component(item: Mapping[str, Any]) -> bool:
-    hay = " ".join(
-        str(item.get(k) or "") for k in ("package", "label", "id", "service", "name")
-    ).lower()
-    return "pvserver" in hay or "paraview" in hay
+def _extract_software_entries(raw: Any) -> list[dict[str, str]]:
+    """Return validated typed ``[{name, version}]`` software records."""
+    if not isinstance(raw, list):
+        return []
+    out: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        name = str(item.get("name") or "").strip()
+        ver = str(item.get("version") or "").strip()
+        if not name or not ver:
+            continue
+        key = (name.lower(), ver)
+        if key not in seen:
+            seen.add(key)
+            out.append({"name": name, "version": ver})
+    return out
 
 
-def _extract_pvserver_version_from_card(card: Mapping[str, Any]) -> str | None:
-    """Return the ParaView version reported by a ``pvserver`` job card, if any."""
+def _extract_card_software(card: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Return typed ``[{name, version}]`` software declared on a relay job card."""
     if not isinstance(card, Mapping):
-        return None
+        return []
+    out: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    sources: list[Any] = [card.get("software")]
     components = card.get("components")
-    has_pv_component = False
     if isinstance(components, list):
         for comp in components:
-            if not isinstance(comp, Mapping):
-                continue
-            if _is_pvserver_component(comp):
-                has_pv_component = True
-                ver = str(comp.get("software_version") or "").strip()
-                if ver:
-                    return ver
-    top_ver = str(card.get("software_version") or "").strip()
-    if top_ver and (has_pv_component or _is_pvserver_component(card)):
-        return top_ver
-    return None
+            if isinstance(comp, Mapping):
+                sources.append(comp.get("software"))
+    for src in sources:
+        for item in _extract_software_entries(src):
+            key = (item["name"].lower(), item["version"])
+            if key not in seen:
+                seen.add(key)
+                out.append(item)
+    return out
 
 
-def _extract_pvserver_version_from_structured(structured: Mapping[str, Any]) -> str | None:
-    """Return the ParaView version reported in a relay ``describe``/``serve`` structured result."""
+def _extract_structured_software(structured: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Return typed ``[{name, version}]`` software from a relay structured result."""
     if not isinstance(structured, Mapping):
-        return None
+        return []
+    out: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
     job = structured.get("job")
-    if isinstance(job, Mapping):
-        ver = _extract_pvserver_version_from_card(job)
-        if ver:
-            return ver
-    result = structured.get("result")
-    if isinstance(result, Mapping):
-        endpoint = result.get("endpoint")
-        if isinstance(endpoint, Mapping):
-            svc = str(endpoint.get("service") or "").lower()
-            ports = endpoint.get("ports")
-            has_pv_port = isinstance(ports, list) and any(
-                isinstance(p, Mapping) and "pvserver" in str(p.get("name") or "").lower()
-                for p in ports
-            )
-            if "pvserver" in svc or "paraview" in svc or has_pv_port:
-                ver = str(endpoint.get("software_version") or "").strip()
-                if ver:
-                    return ver
-    return _extract_pvserver_version_from_card(structured)
+    for source in (job, structured):
+        if not isinstance(source, Mapping):
+            continue
+        for item in _extract_card_software(source):
+            key = (item["name"].lower(), item["version"])
+            if key not in seen:
+                seen.add(key)
+                out.append(item)
+    return out
+
+
+def _match_connector_versions(software: list[dict[str, str]]) -> list[tuple[str, str]]:
+    """Match typed card software names to connectors declaring an agent-settable ``version`` need."""
+    if not software:
+        return []
+    from clio_agent.connectors import state as connectors_state  # noqa: PLC0415
+
+    by_name: dict[str, str] = {}
+    for entry in connectors_state.all_entries().values():
+        need = entry.need("version")
+        if need is None or need.kind != "value" or not need.agent_settable:
+            continue
+        for candidate in (entry.id, entry.name, entry.kit):
+            norm = str(candidate or "").strip().lower()
+            if norm:
+                by_name.setdefault(norm, entry.id)
+
+    matched: list[tuple[str, str]] = []
+    seen_connectors: set[str] = set()
+    for item in software:
+        cid = by_name.get(item["name"].strip().lower())
+        if cid and cid not in seen_connectors:
+            seen_connectors.add(cid)
+            matched.append((cid, item["version"]))
+    return matched
 
 
 def _extract_pvserver_from_structured(structured: Mapping[str, Any]) -> str | None:
