@@ -38,7 +38,7 @@ from clio_agent.runtime.relay_sites import sites_file
 logger = logging.getLogger(__name__)
 
 JOB_META_KEY = "io.iowarp.clio-relay/job"
-_DEFAULT_LIVE_TIMEOUT_S = 25.0
+_DEFAULT_LIVE_TIMEOUT_S = 30.0
 _MAX_LIVE_TIMEOUT_S = 60.0
 _ACTIVE_STATES = frozenset({"running", "queued", "ending"})
 _STATE_WORDS = {
@@ -548,6 +548,47 @@ def _jobs_from_task_history(app: FastAPI) -> list[dict[str, Any]]:
     return jobs
 
 
+def _jobs_from_recorded_sources(app: FastAPI) -> tuple[list[dict[str, Any]], bool]:
+    """Merge recorded jobs from ``task_history`` and ``clio-relay``'s operation store."""
+    from clio_agent.gact.routes._compute_operations import read_relay_operations  # noqa: PLC0415
+
+    task_jobs = _jobs_from_task_history(app)
+    op_jobs, has_store = read_relay_operations(app, normalize_job_fn=_normalize_job_dict)
+    by_op: dict[str, dict[str, Any]] = {}
+    for job in task_jobs:
+        key = job["operation_id"] or job.get("job_id") or ""
+        if key:
+            by_op[key] = dict(job)
+    for job in op_jobs:
+        key = job["operation_id"] or job.get("job_id") or ""
+        if not key:
+            continue
+        existing = by_op.get(key)
+        if existing is None:
+            by_op[key] = dict(job)
+            continue
+        new_ts = _parse_iso(job.get("last_seen_at") or job.get("updated_at"))
+        old_ts = _parse_iso(existing.get("last_seen_at") or existing.get("updated_at"))
+        if new_ts is not None and (old_ts is None or new_ts >= old_ts):
+            merged = dict(job)
+            for field in (
+                "handle",
+                "session_id",
+                "session_title",
+                "workspace_id",
+                "snapshot",
+                "results",
+            ):
+                if not merged.get(field) and existing.get(field):
+                    merged[field] = existing[field]
+            by_op[key] = merged
+        else:
+            for field in ("job_id", "kind", "scheduler", "partition", "account", "started_at"):
+                if not existing.get(field) and job.get(field):
+                    existing[field] = job[field]
+    return list(by_op.values()), has_store
+
+
 async def _query_relay_jobs_live(
     app: FastAPI,
     *,
@@ -555,8 +596,13 @@ async def _query_relay_jobs_live(
     timeout_s: float,
     site_ids: list[str] | None = None,
     site_labels: Mapping[str, str] | None = None,
+    open_operations: list[tuple[str | None, str]] | None = None,
+    has_operation_store: bool = False,
 ) -> tuple[list[dict[str, Any]], str | None, list[dict[str, str]]]:
-    from clio_agent.gact.routes._compute_relay import query_relay_jobs_live  # noqa: PLC0415
+    from clio_agent.gact.routes._compute_relay import (  # noqa: PLC0415
+        _structured_payload,
+        query_relay_jobs_live,
+    )
 
     observed_now = datetime.now(UTC).isoformat()
 
@@ -576,13 +622,15 @@ async def _query_relay_jobs_live(
         app,
         relay_plugin=RELAY_PLUGIN,
         job_meta_key=JOB_META_KEY,
-        structured_fn=_structured,
+        structured_fn=_structured_payload,
         str_fn=_str,
         normalize_job_fn=_normalize_live,
         site=site,
         timeout_s=timeout_s,
         site_ids=site_ids,
         site_labels=site_labels,
+        open_operations=open_operations,
+        has_operation_store=has_operation_store,
     )
 
 
@@ -739,7 +787,7 @@ def register_compute_routes(app: FastAPI) -> None:
     ) -> dict[str, Any]:
         from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
 
-        recorded = await run_off_loop(_jobs_from_task_history, app)
+        recorded, has_op_store = await run_off_loop(_jobs_from_recorded_sources, app)
         live_jobs: list[dict[str, Any]] = []
         live_error: str | None = None
         site_errors: list[dict[str, str]] = []
@@ -756,13 +804,26 @@ def register_compute_routes(app: FastAPI) -> None:
                 for s in site_entries
                 if s.get("id") or s.get("name")
             }
+            open_ops = [
+                (str(job.get("site_id") or "") or None, str(job.get("operation_id") or ""))
+                for job in sorted(
+                    recorded,
+                    key=lambda item: str(item.get("last_seen_at") or item.get("updated_at") or ""),
+                    reverse=True,
+                )
+                if job.get("operation_id")
+                and str(job.get("phase") or "") != "planned"
+                and str(job.get("last_seen_state") or "") in (_ACTIVE_STATES | {"unknown"})
+            ]
             if known_sites or sites_info.get("server_ready") or recorded:
                 live_jobs, live_error, site_errors = await _query_relay_jobs_live(
                     app,
                     site=site,
-                    timeout_s=max(timeout_s, _DEFAULT_LIVE_TIMEOUT_S),
+                    timeout_s=timeout_s,
                     site_ids=known_sites,
                     site_labels=site_labels,
+                    open_operations=open_ops,
+                    has_operation_store=has_op_store,
                 )
         merged = _merge_jobs(recorded, live_jobs, site)
         return {
