@@ -22,7 +22,7 @@ Everything that needs no site, on one Linux node. Done 2026-12-10.
 | clio-agent | same | `ddb6a5cc` (the plan names `86094c0`) | this commit |
 | gact-tui | same | `6502857f` (the plan names `1e1690f2`) | `0c897c39` |
 | clio-schemas | same | `e76b951` (not in the plan; PP3 needs it) | `07b8024` |
-| clio-jarvis | same, **local only** | `691f573` | `4dfac85`, not pushed (see Blocked) |
+| clio-jarvis | same | `691f573` | `4dfac85`, pushed 2026-12-12 (see Blocked) |
 
 The session branch sat on `main` in every repository and held no work; it was restarted from
 `origin/develop`. clio-relay is not touched in stage 1.
@@ -70,7 +70,7 @@ The session branch sat on `main` in every repository and held no work; it was re
 | SV1 to SV3 | A wrapper page; context reported at most ten times a second; Kitware's segmentation application as shipped | `view.html`, `engine/` | XQ4, XQ13 | done |
 | SV3-D1 | **Carried on trame-slicer, no fork.** (a) A script's edits are grouped into one undo step (`_ScriptGroup`). (b) A slice view follows a page resize (`ResizeSliceNode` after `update_size`, which raises no event). (c) `capture_view` draws at 800 by 800 with its own fit and restores the view. These use private attributes (`_view_node`, `_logic`, `_slicer_app`, `_load_files_logic`) | `engine/scene.py`, `engine/main.py` | `test_a_capture_leaves_the_view_as_it_was`; XQ7; live capture read by the agent | open: three upstream issues to file (owner); pins hold meanwhile |
 | SP1 to SP3 | One free script tool, undo-grouped and state-scoped, `script_error` leaves the scene; the plugin follows the connector; memory guidance in the skill | `server.py`, `plugins/slicer3d` | XQ5 to XQ8, XQ10 | done |
-| SR1, SR3 | A `slicer3d` service package in clio-jarvis running the same engine files (pinned by hash), token made on the node and reported as protected endpoint data | clio-jarvis `clio_jarvis/slicer3d` | 136 passed, 12 skipped; XQ25 | passed (local); not pushed |
+| SR1, SR3 | A `slicer3d` service package in clio-jarvis running the same engine files (pinned by hash), token made on the node and reported as protected endpoint data | clio-jarvis `clio_jarvis/slicer3d` | 136 passed, 12 skipped; XQ25 | passed (local) |
 | SR1-D1 | The contract schema gains `protection.token`; `jarvis ppl install` needs `+allow_local` with no scheduler; a plain `jarvis ppl stop` does not find the engine, the documented snapshot form does | clio-jarvis README | XQ25 | done; `+submit` not exercised (stage 2) |
 | ME1 to ME3 | `ftetwild`: marching cubes, `pytetwild`, node order fixed, `.vtu` and flat `.inp`, a report with volume, cavities, quality, time and memory | `plugins/ftetwild` | plugin tests; XQ16 | done |
 | ME2-D1 | The mesher runs in a temporary working directory (it writes scratch files beside itself) | `f0297e1` | plugin tests | done |
@@ -184,7 +184,7 @@ of it goes with the container.
 
 | What | Why | Effect |
 | --- | --- | --- |
-| clio-jarvis push and draft PR | Attaching `iowarp/clio-jarvis` with push access was declined in this session | The package and its tests are committed locally only (`4dfac85` on `691f573`); the three commits must be re-applied from a session that can push. XQ25 passed against the local checkout |
+| clio-jarvis push and draft PR | Resolved 2026-12-12. The Claude GitHub App on the organization did not include `iowarp/clio-jarvis`, so pushes from the build session were refused until the owner added it | The branch is pushed and the draft PR is iowarp/clio-jarvis#2. XQ25 passed against the local checkout, which is the pushed commit |
 | Answering CLIO's permission prompts for the agent | Declined in this session as approving another agent's actions | Live runs used `ai-review`; one escalation was declined, and the "Add CalculiX to this conversation?" card in Factorio was left unanswered, so XQ24 ran in the standard agent with `calculix` added at creation, as the plan has it |
 | An hourly "continue" task | Declined in this session | None: the work ran in one sitting |
 
@@ -202,7 +202,7 @@ environment, `CLIO_DEFAULT_MARKETPLACE` and `CLIO_UI_DIR` pointing at the checko
 
 ## What stage 2 needs to know
 
-- Start from the pushed branches; re-apply clio-jarvis from this ledger's description or a patch.
+- Start from the pushed branches, clio-jarvis included.
 - The engine needs EGL on the node (`libegl1` and a Mesa driver, or a GPU's); the package's
   install does not add system libraries.
 - `jarvis ppl install` needed `+allow_local` here; `+submit` and a scheduler were not exercised.

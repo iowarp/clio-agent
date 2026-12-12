@@ -43,7 +43,7 @@ Everything that needs no site was built, on one Linux node (4 cores, 15 GB, no G
 | Connector entry, raster overlay (server), this plan, the ledger | clio-agent | `catalogs/connectors/slicer3d.yaml`; a second integer variable in the raster query |
 | Raster overlay (drawing) | gact-tui | `overlay` on the raster viewport; a slider and the view bind to one coordinate path |
 | Raster overlay (prop) | clio-schemas | `overlay` on `clio.raster-viewport.v1`, version 0.9.5 |
-| `slicer3d` service package | clio-jarvis | `clio_jarvis/slicer3d`, running the same engine files, pinned by hash. **Not pushed** (below) |
+| `slicer3d` service package | clio-jarvis | `clio_jarvis/slicer3d`, running the same engine files, pinned by hash |
 
 ### Stage 1: how it went
 
@@ -64,13 +64,13 @@ Branch `claude/admiring-archimedes-dmpilo` in every repository, from the `develo
 | 3 | clio-agent-marketplace | iowarp/clio-agent-marketplace#160 | `8b641df` |
 | 4 | clio-agent | iowarp/clio-agent#2414 | this branch |
 | 5 | gact-tui | iowarp/gact-tui#1386 | `0c897c3` |
-| 6 | clio-jarvis | none | `4dfac85` on `691f573`, as a patch file only |
+| 6 | clio-jarvis | iowarp/clio-jarvis#2 | `4dfac85` |
 
 Nothing is released or pinned across repositories. Stage 1 ran on sibling checkouts: clio-kit and clio-schemas installed editable into clio-agent's environment, `CLIO_DEFAULT_MARKETPLACE` and `CLIO_UI_DIR` pointing at the marketplace and gact-tui checkouts. Stage 2 sets up the same way until the PRs merge.
 
 ### Open after stage 1
 
-1. **clio-jarvis is not on GitHub.** The build session was not given push access to that repository. Its three commits exist as `clio-jarvis-stage1.patch`, which the owner holds. Stage 2 applies it first (`git am` on clio-jarvis `develop` at `691f573`), runs the package's tests, pushes the branch and opens the draft PR. XQ28 needs it.
+1. **clio-jarvis was pushed two days late.** The build session had no push access to that repository until 2026-12-12, so its branch and draft PR (iowarp/clio-jarvis#2) date from then. Nothing in it changed in between. XQ28 needs it.
 2. **A core gap in clio-agent, worked around in the server** (ledger F1): a view opened by a tool that runs as an MCP task gets no service route, and the result with the port and token reaches the model. `open_view` is a plain call because of it. If stage 2 makes any view-opening call a task, XQ31 (the token is in no transcript) fails.
 3. **Three behaviours are carried on trame-slicer without a fork** (ledger SV3-D1), using private attributes. The upstream issues are not filed. Do not move the pin before they are.
 
