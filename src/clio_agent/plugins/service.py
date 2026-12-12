@@ -214,6 +214,21 @@ class PluginService:
             self._background_sync_active or self.ready_error is not None
         )
 
+    @staticmethod
+    def is_bootstrap_standard(resolution: Resolution) -> bool:
+        """Whether ``resolution`` was pinned to the temporary built-in ``clio/standard``."""
+        agent = resolution.agent
+        return (
+            str(agent.get("ref") or "") == DEFAULT_AGENT
+            and str(agent.get("spec_checksum") or "") == _BootstrapStandardAgent.spec().checksum
+        )
+
+    def has_installed_default_agent(self) -> bool:
+        """Whether the full default marketplace ``clio/standard`` is now installed."""
+        if self._background_sync_active or self.ready_error is not None:
+            return False
+        return DEFAULT_AGENT in self.store.agent_specs()
+
     def ready(self) -> None:
         """Install or refresh the default marketplace once (idempotent, thread-safe).
 

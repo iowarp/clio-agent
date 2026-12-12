@@ -67,11 +67,15 @@ def default_marketplace_rows(app: Any) -> list[IntegrationStatus]:
             IntegrationStatus(
                 name="default_marketplace",
                 state=IntegrationState.DEGRADED,
-                summary="Installing default marketplace plugins in the background; "
-                "chat is ready with built-in plugins.",
+                summary="Setting up additional skills and tools in the background; "
+                "you can chat now.",
                 config_source="plugin store (default marketplace)",
                 next_action="",
-                details={"status": "syncing", "background": True},
+                details={
+                    "reason": "default_marketplace_syncing",
+                    "status": "syncing",
+                    "background": True,
+                },
             )
         ]
     error = getattr(service, "ready_error", None)
@@ -80,10 +84,10 @@ def default_marketplace_rows(app: Any) -> list[IntegrationStatus]:
             IntegrationStatus(
                 name="default_marketplace",
                 state=IntegrationState.DEGRADED,
-                summary="Default marketplace plugins could not be installed; "
-                f"chat continues with built-in plugins: {error.get('message', '')}",
+                summary="Additional skills and tools could not be set up yet; "
+                f"you can keep chatting: {error.get('message', '')}",
                 config_source=str(error.get("source", "")),
-                next_action="Fix the cause above, then retry the install (POST "
+                next_action="Fix the cause above, then retry the setup (POST "
                 f"{DEFAULT_MARKETPLACE_RETRY_PATH}); restarting CLIO retries it too.",
                 details=dict(error),
             )
@@ -92,7 +96,7 @@ def default_marketplace_rows(app: Any) -> list[IntegrationStatus]:
         IntegrationStatus(
             name="default_marketplace",
             state=IntegrationState.READY,
-            summary="CLIO's default agents are installed.",
+            summary="Skills and tools are ready.",
             config_source="plugin store (default marketplace)",
             next_action="",
         )
