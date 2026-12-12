@@ -124,7 +124,7 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
         await asyncio.to_thread(plugins.ready)
         for attempt, delay in enumerate(_MARKETPLACE_RETRY_BACKOFF_S, start=2):
             if getattr(plugins, "ready_error", None) is None:
-                return
+                break
             logger.warning(
                 "default marketplace sync failed; retrying in %.1fs (attempt %d/%d): %s",
                 delay,
@@ -134,6 +134,15 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
             )
             await asyncio.sleep(delay)
             await asyncio.to_thread(plugins.retry_ready)
+        if getattr(plugins, "ready_error", None) is None:
+            from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+                upgrade_bootstrap_sessions,
+            )
+
+            try:
+                await asyncio.to_thread(upgrade_bootstrap_sessions, app)
+            except Exception:  # noqa: BLE001 - never swallow background upgrade errors
+                logger.exception("bootstrap_session_upgrade_failed reason=unexpected_error")
 
     task = asyncio.create_task(
         boot_timing.timed(

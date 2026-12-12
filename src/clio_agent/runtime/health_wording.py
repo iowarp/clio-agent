@@ -295,8 +295,13 @@ ROWS: Mapping[str, RowWording] = MappingProxyType(
             skipped="Another CLIO is using your conversation data.",
         ),
         "default_marketplace": _row(
-            "CLIO's default agents are installed.",
-            "CLIO's default agents aren't installed.",
+            "Skills and tools are ready.",
+            "Additional skills and tools couldn't be set up yet; you can keep chatting.",
+            reasons={
+                "default_marketplace_syncing": (
+                    "Setting up additional skills and tools in the background; you can chat now."
+                ),
+            },
         ),
     }
 )
