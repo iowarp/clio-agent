@@ -23,13 +23,14 @@ from clio_agent.providers.capabilities.records import Fact, ThinkingSpec, unknow
 #: Codex ``ReasoningEffort`` values -> clio thinking levels. ``max`` is
 #: reported by newer models and maps onto itself like ``xhigh``.
 #:
-#: ``ultra`` is deliberately absent, so it is never offered. The catalog lists
-#: it ("Maximum reasoning with automatic task delegation"), but it is a Codex
-#: client mode, not a wire effort: the Responses backend refuses it ("Supported
-#: values are: 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', and
-#: 'max'", live 2026-11-12), and the Codex CLI sends the model's
-#: ``multi_agent_reasoning_effort`` (``xhigh`` for gpt-6.1-sol) and delegates
-#: to subagents itself. CLIO has no such mode to run behind the name.
+#: ``ultra`` and ``persistent`` are deliberately absent, so neither is ever
+#: offered. Both are Codex client modes, not wire efforts: ``ultra`` ("Maximum
+#: reasoning with automatic task delegation") is refused by the Responses
+#: backend ("Supported values are: 'none', 'minimal', 'low', 'medium', 'high',
+#: 'xhigh', and 'max'", live 2026-11-12), and ``persistent`` ("Keep working on
+#: long-running tasks", introduced in Codex 0.177 for ``gpt-6.3-astra``) drives
+#: Codex's client-side root turn deadline loop rather than a wire effort. CLIO
+#: has no such client modes to run behind those names.
 CODEX_TO_LEVEL: dict[str, str] = {
     "none": "off",
     "minimal": "minimal",
