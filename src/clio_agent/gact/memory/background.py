@@ -732,9 +732,12 @@ def _start_failed(error: Exception, read_to: str) -> BackgroundPassError:
     ``read_to`` makes the next ticks skip the same transcript (``last_pass_failed``)
     until the conversation has new messages, instead of retrying it every minute.
     """
-    from clio_agent.gact.memory.creation_runs import failure_reason  # noqa: PLC0415
+    from clio_agent.gact.memory.creation_runs import (  # noqa: PLC0415
+        failure_detail,
+        failure_reason,
+    )
 
-    return BackgroundPassError(failure_reason(error), str(error)[:500], read_to=read_to)
+    return BackgroundPassError(failure_reason(error), failure_detail(error), read_to=read_to)
 
 
 __all__ = [
