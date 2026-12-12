@@ -1,9 +1,11 @@
 """Pack optional runtime trees into single uncompressed ``.tar`` bundles.
 
 Runs at the end of ``install/build-gact-runtime.ps1`` and
-``install/build-gact-runtime.sh`` so ``documents/``, ``git/``, and
-``copilot-runtime/`` ship as single files under ``<runtime>/optional/*.tar``
-instead of thousands of loose files copied during installation.
+``install/build-gact-runtime.sh`` so ``documents/`` and ``git/`` ship as
+single files under ``<runtime>/optional/*.tar`` instead of thousands of loose
+files copied during installation. ``copilot-runtime/`` stays unpacked in the
+foreground so the bundled default provider is ready for the first chat without
+on-demand extraction.
 
 The outer runtime archive is zstd-compressed, so storing these inner bundles
 uncompressed preserves overall wire compression while letting CLIO extract them
@@ -22,7 +24,7 @@ import sys
 import tarfile
 from pathlib import Path
 
-BUNDLES: tuple[str, ...] = ("copilot-runtime", "git", "documents")
+BUNDLES: tuple[str, ...] = ("git", "documents")
 OPTIONAL_DIR = "optional"
 
 

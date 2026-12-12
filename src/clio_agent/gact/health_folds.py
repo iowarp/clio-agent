@@ -52,24 +52,36 @@ def agent_rows(app: Any) -> list[IntegrationStatus]:
 
 
 def default_marketplace_rows(app: Any) -> list[IntegrationStatus]:
-    """Whether the shipped default agents are installed (none before boot installed them).
+    """Status of the shipped default marketplace (syncs in the background).
 
-    Without the default marketplace no conversation can start with the default agent
-    (``agent 'clio/standard' is not installed``), so a failed install is a degraded,
-    required row carrying its typed reason, never a server that reports itself ready.
+    The first chat runs immediately on the built-in ``clio/standard`` agent while
+    marketplace plugins install in the background. While syncing, this row exposes
+    live progress; on failure, it reports ``degraded`` with the retry endpoint.
     """
     service = getattr(app.state, "plugin_service", None)
     task = getattr(app.state, "plugin_sync_task", None)
-    if service is None or task is None or not task.done():
+    if service is None or task is None:
         return []
+    if not task.done():
+        return [
+            IntegrationStatus(
+                name="default_marketplace",
+                state=IntegrationState.DEGRADED,
+                summary="Installing default marketplace plugins in the background; "
+                "chat is ready with built-in plugins.",
+                config_source="plugin store (default marketplace)",
+                next_action="",
+                details={"status": "syncing", "background": True},
+            )
+        ]
     error = getattr(service, "ready_error", None)
     if error:
         return [
             IntegrationStatus(
                 name="default_marketplace",
                 state=IntegrationState.DEGRADED,
-                summary="CLIO's default agents are not installed, so conversations cannot "
-                f"start with them: {error.get('message', '')}",
+                summary="Default marketplace plugins could not be installed; "
+                f"chat continues with built-in plugins: {error.get('message', '')}",
                 config_source=str(error.get("source", "")),
                 next_action="Fix the cause above, then retry the install (POST "
                 f"{DEFAULT_MARKETPLACE_RETRY_PATH}); restarting CLIO retries it too.",

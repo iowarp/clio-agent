@@ -33,13 +33,38 @@ from clio_agent.plugins.store import (
     StoreError,
     UserAgent,
 )
-from clio_agent.sdk.agent import AgentSpec
+from clio_agent.sdk.agent import (
+    BUILDER_PLUGIN,
+    CORE_PLUGIN,
+    GUIDE_PLUGIN,
+    MEMORY_PLUGIN,
+    Agent,
+    AgentSpec,
+)
 from clio_agent.sdk.versions import PluginRef
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_MARKETPLACE = "clio"
 DEFAULT_AGENT = "clio/standard"
+
+
+class _BootstrapStandardAgent(Agent):
+    """Built-in fallback for ``clio/standard`` while the default marketplace syncs."""
+
+    id = "standard"
+    version = "1.0.0"
+    name = "CLIO"
+    role = "a general research assistant"
+    description = "CLIO general assistant (built-in plugins while marketplace plugins sync in the background)."
+    flow = "react"
+    plugins = [CORE_PLUGIN, MEMORY_PLUGIN, GUIDE_PLUGIN, BUILDER_PLUGIN]
+
+
+def _bootstrap_standard_entry() -> AgentEntry:
+    return AgentEntry(DEFAULT_AGENT, DEFAULT_MARKETPLACE, _BootstrapStandardAgent.spec())
+
+
 DEFAULT_MARKETPLACE_URL = "https://github.com/iowarp/clio-agent-marketplace.git"
 DEFAULT_MARKETPLACE_BRANCH = "main"
 # Shipped starting point and offline floor: installed when nothing is installed or the
@@ -168,7 +193,26 @@ class PluginService:
         )
         self._ready_lock = threading.Lock()
         self._ready = False
+        self._background_sync_active = False
         self.ready_error: dict[str, Any] | None = None
+
+    def mark_background_sync_started(self) -> None:
+        """Record that server boot is running :meth:`ready` in the background.
+
+        While active, catalog/agent reads serve installed and built-in plugins
+        immediately instead of blocking the first chat on marketplace sync.
+        """
+        self._background_sync_active = True
+
+    def _ensure_ready_for_read(self) -> None:
+        if self._ready or self._background_sync_active or self.ready_error is not None:
+            return
+        self.ready()
+
+    def _use_bootstrap_standard(self) -> bool:
+        return self._install_default and (
+            self._background_sync_active or self.ready_error is not None
+        )
 
     def ready(self) -> None:
         """Install or refresh the default marketplace once (idempotent, thread-safe).
@@ -182,43 +226,46 @@ class PluginService:
         with self._ready_lock:
             if self._ready:
                 return
-            for result in self.store.reread_installed():
-                if result.get("error"):
-                    logger.error(
-                        "installed marketplace re-read failed reason=%s marketplace=%s: %s",
-                        result["error"],
-                        result["marketplace"],
-                        result.get("message", ""),
-                    )
-                else:
-                    # An upgrade whose reader reads its snapshot differently (``follows``).
-                    logger.info(
-                        "installed marketplace re-read reason=reader_changed marketplace=%s "
-                        "plugins=%d diagnostics=%d",
-                        result["marketplace"],
-                        len(result.get("plugins") or []),
-                        len(result.get("diagnostics") or []),
-                    )
-            self._migrate_authored()
-            if not self._install_default:
-                self._ready = True
-                return
             try:
-                self.ensure_default_marketplace()
-                self.ready_error = None
-            except (OSError, ValueError, RuntimeError) as exc:
-                self.ready_error = {
-                    "reason": "default_marketplace_unavailable",
-                    "source": default_marketplace_source(),
-                    "message": str(exc),
-                }
-                logger.error(
-                    "default marketplace install failed reason=default_marketplace_unavailable "
-                    "source=%s error=%r",
-                    default_marketplace_source(),
-                    exc,
-                )
-            self._ready = True
+                for result in self.store.reread_installed():
+                    if result.get("error"):
+                        logger.error(
+                            "installed marketplace re-read failed reason=%s marketplace=%s: %s",
+                            result["error"],
+                            result["marketplace"],
+                            result.get("message", ""),
+                        )
+                    else:
+                        # An upgrade whose reader reads its snapshot differently (``follows``).
+                        logger.info(
+                            "installed marketplace re-read reason=reader_changed marketplace=%s "
+                            "plugins=%d diagnostics=%d",
+                            result["marketplace"],
+                            len(result.get("plugins") or []),
+                            len(result.get("diagnostics") or []),
+                        )
+                self._migrate_authored()
+                if not self._install_default:
+                    self._ready = True
+                    return
+                try:
+                    self.ensure_default_marketplace()
+                    self.ready_error = None
+                except (OSError, ValueError, RuntimeError) as exc:
+                    self.ready_error = {
+                        "reason": "default_marketplace_unavailable",
+                        "source": default_marketplace_source(),
+                        "message": str(exc),
+                    }
+                    logger.error(
+                        "default marketplace install failed reason=default_marketplace_unavailable "
+                        "source=%s error=%r",
+                        default_marketplace_source(),
+                        exc,
+                    )
+                self._ready = True
+            finally:
+                self._background_sync_active = False
 
     def retry_ready(self) -> None:
         """Run :meth:`ready` again after its default-marketplace install failed.
@@ -250,7 +297,7 @@ class PluginService:
 
     # ---------------------------------------------------------------- catalog
     def catalog(self, extra: list[PluginRecord] | None = None) -> Catalog:
-        self.ready()
+        self._ensure_ready_for_read()
         records = self.store.records()
         # Every enabled connector's carrier is a plugin the person can add (CN9 *Amended*).
         from clio_agent.connectors.follow import carriers  # noqa: PLC0415
@@ -371,8 +418,10 @@ class PluginService:
 
     # ----------------------------------------------------------------- agents
     def agents(self) -> list[AgentEntry]:
-        self.ready()
+        self._ensure_ready_for_read()
         specs = self.store.agent_specs()
+        if DEFAULT_AGENT not in specs and self._use_bootstrap_standard():
+            specs[DEFAULT_AGENT] = _bootstrap_standard_entry().spec
         out = [AgentEntry(ref, ref.split("/", 1)[0], spec) for ref, spec in sorted(specs.items())]
         for ref, user_agent in sorted(self.store.user_agents().items()):
             try:
@@ -385,7 +434,7 @@ class PluginService:
     def lookup(self, ref: str, *, _seen: frozenset[str] = frozenset()) -> AgentEntry:
         """Find an agent by ``market/id``, ``id`` or ``user/id``, honoring ``@range``."""
 
-        self.ready()
+        self._ensure_ready_for_read()
         text = str(ref or "").strip() or DEFAULT_AGENT
         name, _, version_range = text.partition("@")
         if name.startswith(f"{USER_MARKETPLACE}/"):
@@ -406,6 +455,8 @@ class PluginService:
                 if len(preferred) != 1:
                     raise AgentNotFound(text, reason="agent_ambiguous")
                 matches = preferred
+        if not matches and name in (DEFAULT_AGENT, "standard") and self._use_bootstrap_standard():
+            matches = [(DEFAULT_AGENT, _bootstrap_standard_entry().spec)]
         if not matches:
             raise AgentNotFound(text)
         key, spec = matches[0]
