@@ -35,7 +35,6 @@ from clio_agent.gact.relay_run_view_evidence import (
     _extract_card_software,
     _extract_execution_dir,
     _extract_outputs,
-    _extract_progress_info,
     _extract_pvserver_from_card,
     _extract_pvserver_from_structured,
     _extract_pvserver_link_state,
@@ -89,6 +88,7 @@ _RETRYABLE_REASONS = frozenset(
         "pvserver_join_failed",
         "viewer_busy",
         "describe_timeout",
+        "open_view_timeout",
     }
 )
 
@@ -275,11 +275,24 @@ def _classify_open_error(detail: str) -> str:
         )
     ):
         return "path_not_written"
-    if any(tok in low for tok in ("pvserver", "connection refused", "connect failed", "timed out")):
+    if any(tok in low for tok in ("pvserver", "connection refused", "connect failed")):
         return "no_pvserver"
+    if any(tok in low for tok in ("timed out", "timeout")):
+        return "open_view_timeout"
     if any(tok in low for tok in ("unknown reader", "no reader", "reader not found")):
         return "reader_missing"
     return "tool_error"
+
+
+def _describe_view_target(entry: RunViewEntry, *, pvserver: str | None) -> str:
+    """Return a plain-language target description for view open errors and timeouts."""
+    path = str(entry.descriptor.get("path") or "").strip()
+    parts = [f"output {entry.output_name!r}"]
+    if path:
+        parts.append(f"at {path}")
+    if pvserver:
+        parts.append(f"via pvserver {pvserver}")
+    return " ".join(parts)
 
 
 def _prepare_namespace(executor: Any, namespace: str) -> bool:
@@ -707,7 +720,8 @@ async def _describe_operation(
         )
     except Exception as exc:  # noqa: BLE001
         logger.debug("relay_run_views describe failed op=%s error=%r", operation_id, exc)
-        return None, "describe_failed", f"Could not describe operation {operation_id}: {exc}"
+        exc_text = str(exc).strip() or type(exc).__name__
+        return None, "describe_failed", f"Could not describe operation {operation_id}: {exc_text}"
     if raw is None:
         return (
             None,
@@ -779,16 +793,44 @@ async def _open_view_for_entry(
             with person_answered(tool_name):
                 return executor.call_tool_result(tool_name, args), "", ""
 
+    started_at = time.monotonic()
+    target_desc = _describe_view_target(entry, pvserver=pvserver)
     try:
         raw, reason, detail = await asyncio.wait_for(
             _run_bound(app, entry.session_id, _call), timeout=_OPEN_VIEW_TIMEOUT_S
         )
-    except Exception as exc:  # noqa: BLE001
+    except TimeoutError as exc:
+        elapsed_s = time.monotonic() - started_at
+        waited_s = elapsed_s if elapsed_s >= 1.0 else _OPEN_VIEW_TIMEOUT_S
+        if chosen_tool:
+            entry.tool_name = chosen_tool[0]
+        tool_label = chosen_tool[0] if chosen_tool else "view tool"
+        exc_text = str(exc).strip()
+        extra = f": {exc_text}" if exc_text else ""
         entry.status = "failed"
-        entry.failure_reason = "executor_unavailable"
-        entry.failure_detail = f"Could not invoke view tool: {exc}"
+        entry.failure_reason = "open_view_timeout"
+        entry.failure_detail = (
+            f"Timed out after {waited_s:.0f}s waiting for {tool_label} to open "
+            f"{target_desc}{extra}."
+        )
         await _publish_failure_notice(app, entry)
         return
+    except Exception as exc:  # noqa: BLE001
+        if chosen_tool:
+            entry.tool_name = chosen_tool[0]
+        exc_text = str(exc).strip() or type(exc).__name__
+        entry.status = "failed"
+        if chosen_tool:
+            entry.failure_reason = _classify_open_error(exc_text)
+            entry.failure_detail = f"{chosen_tool[0]} failed opening {target_desc}: {exc_text}"
+        else:
+            entry.failure_reason = "executor_unavailable"
+            entry.failure_detail = f"Could not invoke view tool for {target_desc}: {exc_text}"
+        await _publish_failure_notice(app, entry)
+        return
+
+    if chosen_tool:
+        entry.tool_name = chosen_tool[0]
 
     if reason:
         entry.status = "failed"
@@ -798,7 +840,13 @@ async def _open_view_for_entry(
         return
 
     if is_error_result(raw):
-        detail_text = error_text(raw) or "View tool returned an error"
+        tool_label = chosen_tool[0] if chosen_tool else "view tool"
+        raw_text = (error_text(raw) or "").strip()
+        detail_text = (
+            raw_text
+            if raw_text
+            else f"{tool_label} returned an error opening {target_desc} (no error text)."
+        )
         entry.status = "failed"
         entry.failure_reason = _classify_open_error(detail_text)
         entry.failure_detail = detail_text
@@ -929,7 +977,6 @@ async def _process_operation(
         )
 
         execution_dir = _extract_execution_dir(structured)
-        visible_steps, pace_at = _extract_progress_info(structured)
         outputs = _extract_outputs(structured)
 
         # Open already-available outputs (e.g. t0 / initial snapshot) before
@@ -982,12 +1029,12 @@ async def _process_operation(
                 output_name=out_name,
                 descriptor=view_desc,
             )
-            first_arrived, later_arrived = _update_frame_evidence(
-                entry, output=output, visible_steps=visible_steps, pace_at=pace_at
-            )
+            first_arrived, later_arrived = _update_frame_evidence(entry, output=output)
 
             has_data = entry.first_frame_seen or _output_is_available(output, view_desc)
-            link_waiting = bool(pvserver_link_state and pvserver_link_state != "up" and not pvserver)
+            link_waiting = bool(
+                pvserver_link_state and pvserver_link_state != "up" and not pvserver
+            )
             if (not has_data or link_waiting) and entry.status in {"pending", "waiting_for_frame"}:
                 entry.status = "waiting_for_frame"
                 if not entry.notified_waiting:
@@ -1008,7 +1055,12 @@ async def _process_operation(
                         (entry.failure_reason == "no_pvserver" and pvserver is not None)
                         or retrying_version_needed
                         or entry.failure_reason
-                        in {"path_not_written", "pvserver_join_failed", "viewer_busy"}
+                        in {
+                            "path_not_written",
+                            "pvserver_join_failed",
+                            "viewer_busy",
+                            "open_view_timeout",
+                        }
                     )
                 )
             if retrying_version_needed:
