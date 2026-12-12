@@ -139,6 +139,17 @@ def main() -> None:
         f"= {dist_removed + other_removed} files",
         flush=True,
     )
+    if not args.dry_run:
+        # Pre-write .clio-bytecode-verified for freshly built runtimes so launch
+        # never rescans thousands of .pyc files when the installed set is unchanged.
+        import hashlib  # noqa: PLC0415
+
+        python_prefix = site.parents[1] if len(site.parents) >= 2 else site.parent
+        names = sorted(entry.name for entry in site.glob("*.dist-info"))
+        fp = hashlib.sha256("\n".join(names).encode("utf-8")).hexdigest()
+        marker = python_prefix / ".clio-bytecode-verified"
+        marker.write_text(f"{fp}\n", encoding="utf-8")
+        print(f"[trim-runtime] wrote {marker.name} ({len(names)} distributions)", flush=True)
 
 
 if __name__ == "__main__":

@@ -287,7 +287,6 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
         start_browser_prepare(app)
         start_managed_packages_prepare(app)
         await asyncio.to_thread(lazy_routes.ensure_mounted, app)
-        start_openapi_warm(app)
         await asyncio.to_thread(ensure_openai_preloaded)
 
     task = asyncio.create_task(_run(), name="clio-post-ready-prepare")

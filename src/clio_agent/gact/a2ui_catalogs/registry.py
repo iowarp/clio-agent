@@ -100,10 +100,17 @@ class CatalogEntry:
     source: CatalogSource
     root_path: Path
     checksum: str
-    validators: dict[str, Draft202012Validator]
     install_checksum: str = ""
     name: str = ""
     catalog_file_path: Path = Path()
+    _validators: dict[str, Draft202012Validator] | None = None
+
+    @property
+    def validators(self) -> dict[str, Draft202012Validator]:
+        """Return compiled per-component validators, compiling lazily on first use."""
+        if self._validators is not None:
+            return self._validators
+        return compiled_validators(self.checksum, self.file)
 
 
 class CatalogResolver(Protocol):
@@ -172,7 +179,6 @@ def make_entry(
         install_checksum=install_checksum,
         root_path=root_path,
         checksum=checksum,
-        validators=compiled_validators(checksum, file),
         name=name,
     )
 

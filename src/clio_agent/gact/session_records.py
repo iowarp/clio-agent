@@ -333,8 +333,49 @@ class SessionRecords:
         #: Rows whose extension columns were not loaded (indexed before they existed,
         #: or their bucket rewritten by an older CLIO): the column migration fills them.
         self._unfilled: set[str] = set()
+        self._boot_cache_path: Optional[Path] = None
+        self._boot_cache_loaded = False
+        self._boot_bodies: dict[str, str] = {}
 
     # ---- binding ------------------------------------------------------------
+
+    def set_boot_cache(self, path: Optional[Path]) -> None:
+        """Load the read-through boot cache from ``path`` so warm reads succeed before bind."""
+        self._boot_cache_path = path
+        if path is None or self._bound.is_set():
+            return
+        from clio_agent.gact.session_boot_cache import load_boot_cache  # noqa: PLC0415
+
+        loaded = load_boot_cache(path)
+        if loaded is None:
+            return
+        rows, bodies = loaded
+        with self._lock:
+            if self._bound.is_set():
+                return
+            for row in rows:
+                self._index(row)
+            self._boot_bodies = dict(bodies)
+            self._boot_cache_loaded = True
+
+    def _persist_boot_cache(self, *, populate_bodies: bool = False) -> None:
+        path = self._boot_cache_path
+        if path is None or not self._bound.is_set():
+            return
+        with self._lock:
+            rows = list(self._columns.values())
+            row_ids = [row.id for row in rows]
+            bodies = dict(self._boot_bodies)
+        if populate_bodies:
+            missing = [sid for sid in row_ids if sid not in bodies]
+            if missing:
+                fetched = self.bodies_for(missing)
+                bodies.update(fetched)
+                with self._lock:
+                    self._boot_bodies.update(fetched)
+        from clio_agent.gact.session_boot_cache import save_boot_cache  # noqa: PLC0415
+
+        save_boot_cache(path, rows, {sid: bodies[sid] for sid in row_ids if sid in bodies})
 
     @property
     def bound(self) -> bool:
@@ -344,7 +385,12 @@ class SessionRecords:
     @property
     def readable(self) -> bool:
         """Whether a read returns now instead of waiting for the store to attach."""
-        return not self._expected or self._bound.is_set() or self._refused is not None
+        return (
+            not self._expected
+            or self._bound.is_set()
+            or self._boot_cache_loaded
+            or self._refused is not None
+        )
 
     def expect_store(self) -> None:
         """Announce that a clio-core store will be bound: reads wait for it."""
@@ -371,6 +417,15 @@ class SessionRecords:
             if self._bound.is_set() and self._bound_to is store:
                 return
             carried = dict(self._memory.data)
+            if self._boot_cache_loaded:
+                self._columns.clear()
+                self._recent.clear()
+                self._created.clear()
+                self._children.clear()
+                self._buckets.clear()
+                self._unfilled.clear()
+                self._boot_bodies.clear()
+                self._boot_cache_loaded = False
             prefix = home_namespace.session_record_prefix()
             scoped = homes.PrefixedStore(store, prefix) if prefix else store
             self._writer = _Writer(scoped)
@@ -405,12 +460,26 @@ class SessionRecords:
                 self._writer.submit(changes)
                 self._memory.data.clear()
             self._bound.set()
+        if self._boot_cache_path is not None:
+            threading.Thread(
+                target=self._persist_boot_cache,
+                kwargs={"populate_bodies": True},
+                name="clio-session-boot-cache",
+                daemon=True,
+            ).start()
 
     def _load(self, base: Optional[bytes], extension: Optional[bytes]) -> None:
         rows, unfilled = decode_bucket(base, extension)
         for row in rows:
             self._index(row)
         self._unfilled |= unfilled
+
+    def _ready_for_read(self) -> None:
+        if self._refused is not None:
+            raise SessionRecordsNotReadyError(self._refused[1], self._refused[0])
+        if self._boot_cache_loaded and not self._bound.is_set():
+            return
+        self._ready()
 
     def _ready(self) -> None:
         if not self._expected or self._bound.is_set():
@@ -478,7 +547,11 @@ class SessionRecords:
                     bodies.pop(bucket)  # only extension columns moved: index/<nn> stands
                 changes.update(bodies)
             ticket = self._writer.submit(changes)
+            if self._boot_cache_path is not None and self._bound.is_set():
+                self._boot_bodies[columns.id] = body
         self._settle(ticket)
+        if self._boot_cache_path is not None and self._bound.is_set():
+            self._persist_boot_cache()
 
     def reindex(self, rows: Iterable[RecordColumns], attempted: Iterable[str] = ()) -> int:
         """Rewrite the index columns of stored sessions (records untouched); returns
@@ -527,7 +600,7 @@ class SessionRecords:
     def totals(self) -> dict[str, Any]:
         """Session counts by status and the summed counters, from the index alone."""
 
-        self._ready()
+        self._ready_for_read()
         with self._lock:
             rows = list(self._columns.values())
         by_status: dict[str, int] = {}
@@ -548,9 +621,12 @@ class SessionRecords:
         self._ready()
         with self._lock:
             self._unindex(session_id)
+            self._boot_bodies.pop(session_id, None)
             bucket = bucket_of(session_id)
             ticket = self._writer.submit({_ROW + session_id: None, **self._bucket_bodies(bucket)})
         self._settle(ticket)
+        if self._boot_cache_path is not None and self._bound.is_set():
+            self._persist_boot_cache()
 
     def _settle(self, ticket: int) -> None:
         # In memory the write is done at once. Off the server loop the write is
@@ -567,7 +643,9 @@ class SessionRecords:
     def body(self, session_id: str) -> Optional[str]:
         """One session's stored record, or ``None``."""
 
-        self._ready()
+        self._ready_for_read()
+        if self._boot_cache_loaded and not self._bound.is_set():
+            return self._boot_bodies.get(session_id)
         if session_id not in self._columns:
             return None
         name = _ROW + session_id
@@ -584,6 +662,9 @@ class SessionRecords:
         """
 
         wanted = list(dict.fromkeys(ids))
+        if self._boot_cache_loaded and not self._bound.is_set():
+            self._ready_for_read()
+            return {sid: self._boot_bodies[sid] for sid in wanted if sid in self._boot_bodies}
         if len(wanted) <= 1 or self._writer.store is self._memory:
             pairs = [(sid, self.body(sid)) for sid in wanted]
         else:
@@ -593,18 +674,18 @@ class SessionRecords:
 
     def ids(self) -> list[str]:
         """Every session id (no record is read)."""
-        self._ready()
+        self._ready_for_read()
         with self._lock:
             return list(self._columns)
 
     def count(self) -> int:
         """How many sessions exist."""
-        self._ready()
+        self._ready_for_read()
         return len(self._columns)
 
     def child_ids_by_parent(self) -> dict[str, list[str]]:
         """``{parent_session_id: [child ids]}`` (newest created first) from the index."""
-        self._ready()
+        self._ready_for_read()
         with self._lock:
             return {
                 parent: [
@@ -618,13 +699,13 @@ class SessionRecords:
 
     def most_recent_id(self) -> Optional[str]:
         """The newest created session's id."""
-        self._ready()
+        self._ready_for_read()
         with self._lock:
             return self._created[-1][1] if self._created else None
 
     def without_interaction_time(self) -> list[str]:
         """Ids of sessions written before ``last_interaction_at`` existed, still lacking it."""
-        self._ready()
+        self._ready_for_read()
         with self._lock:
             return sorted(sid for sid, row in self._columns.items() if not row.interaction_known)
 
@@ -633,7 +714,7 @@ class SessionRecords:
     def select(self, query: PageQuery) -> list[str]:
         """Every session id matching ``query``, newest created first (no paging)."""
 
-        self._ready()
+        self._ready_for_read()
         with self._lock:
             if query.ids is not None:
                 rows = [self._columns[sid] for sid in query.ids if sid in self._columns]
@@ -645,7 +726,7 @@ class SessionRecords:
     def page(self, query: PageQuery) -> tuple[list[str], Optional[str], int]:
         """One page of ids newest-interaction first, the next cursor, and the total."""
 
-        self._ready()
+        self._ready_for_read()
         start = decode_cursor(query.cursor) if query.cursor else None
         limit = max(1, int(query.limit))
         with self._lock:
@@ -671,7 +752,7 @@ class SessionRecords:
     def ancestors(self, ids: Iterable[str]) -> list[str]:
         """``ids`` and every ancestor of them (unknown ids dropped)."""
 
-        self._ready()
+        self._ready_for_read()
         seen: dict[str, None] = {}
         with self._lock:
             for start in ids:

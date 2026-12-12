@@ -39,9 +39,15 @@ def resolve_tool_runtime() -> ToolRuntimeHooks | None:
     state = getattr(app, "state", None) if app is not None else None
     if state is None:
         return None
+    tool_observer = getattr(state, "pending_tool_observer", None)
+    if tool_observer is None:
+        factory = getattr(state, "make_tool_observer", None)
+        if callable(factory):
+            tool_observer = factory()
+            state.pending_tool_observer = tool_observer
     return ToolRuntimeHooks(
         permission_gate=with_connector_setup(app, getattr(state, "pending_permission_gate", None)),
-        tool_observer=getattr(state, "pending_tool_observer", None),
+        tool_observer=tool_observer,
         tool_interceptor=getattr(state, "pending_tool_interceptor", None),
         cancellation_checker=getattr(state, "pending_cancellation_checker", None),
         mcp_app_observer=getattr(state, "pending_mcp_app_observer", None),

@@ -831,10 +831,29 @@ def run_serve(
     sys.dont_write_bytecode = True
     # Pre-zipped runtimes already ship compiled bytecode in clio-pure.zip; avoid
     # importing document_install (and its document/office graph) on every serve.
-    if not any(p.endswith("clio-pure.zip") for p in sys.path):
-        from clio_agent.runtime.document_install import prewarm_runtime_if_cold  # noqa: PLC0415
+    if sys.platform == "win32" and not any(p.endswith("clio-pure.zip") for p in sys.path):
+        import hashlib  # noqa: PLC0415
+        import os  # noqa: PLC0415
+        from pathlib import Path  # noqa: PLC0415
 
-        prewarm_runtime_if_cold()
+        from clio_agent import paths  # noqa: PLC0415
+
+        _prefix = os.path.normcase(os.path.realpath(sys.prefix))
+        _runtime_json = Path(_prefix).parent / "runtime.json"
+        _stamp = ""
+        try:
+            _st = _runtime_json.stat()
+            _stamp = f":{_st.st_mtime_ns}:{_st.st_size}"
+        except OSError:
+            pass
+        _key = hashlib.sha256(f"{_prefix}{_stamp}".encode()).hexdigest()[:16]
+        _marker = paths.user_cache_dir() / f"runtime-prewarm-{_key}.stamp"
+        if not _marker.is_file():
+            from clio_agent.runtime.document_install import (  # noqa: PLC0415
+                prewarm_runtime_if_cold,
+            )
+
+            prewarm_runtime_if_cold()
     from clio_agent.gact.app import run_server
 
     run_server(host=host, port=port, cors_origins=cors_origins)
