@@ -352,16 +352,29 @@ def register_boot_health_route(app: FastAPI) -> None:
 
     @app.get("/v1/health", name="_clio_boot_health")
     async def _boot_health() -> dict[str, Any]:
-        readiness = str(getattr(app.state, "readiness", "starting") or "starting")
-        return {
-            "status": "ok" if readiness == "ready" else "starting",
-            "overall_status": "healthy" if readiness == "ready" else "degraded",
+        from clio_agent.gact import boot_timing  # noqa: PLC0415
+
+        readiness, pending = boot_timing.readiness(app)
+        failure = boot_timing.startup_failure(app)
+        payload: dict[str, Any] = {
+            "status": (
+                "ok" if readiness == "ready" else ("error" if readiness == "failed" else "starting")
+            ),
+            "overall_status": (
+                "healthy"
+                if readiness == "ready"
+                else ("unhealthy" if readiness == "failed" else "degraded")
+            ),
             "readiness": readiness,
+            "starting": pending,
             "version": __version__,
             "api_version": GACT_BACKEND_VERSION,
             "contract_version": CONTRACT_VERSION,
             "integrations": [],
         }
+        if failure is not None:
+            payload["startup_failure"] = failure
+        return payload
 
     @app.get("/v1/sessions", name="_clio_boot_sessions")
     async def _boot_sessions(
@@ -523,6 +536,9 @@ class DeferredRoutes:
         with self._lock:
             if self.chat_mounted:
                 return
+            from clio_agent.gact import server_boot  # noqa: PLC0415
+
+            server_boot.ensure_mcp_sdk_preloaded()
             app = self._app
             deps = self._deps
 
@@ -556,6 +572,9 @@ class DeferredRoutes:
     def _mount_group_locked(self, group: str) -> None:
         if group in self._mounted_groups:
             return
+        from clio_agent.gact import server_boot  # noqa: PLC0415
+
+        server_boot.ensure_mcp_sdk_preloaded()
         from clio_agent.gact.lazy_routes_tier2 import (  # noqa: PLC0415
             ALL_TIER2_GROUPS,
             mount_tier2_group,

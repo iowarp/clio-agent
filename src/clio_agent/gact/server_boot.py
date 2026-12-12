@@ -268,6 +268,54 @@ def ensure_litellm_preloaded() -> None:
         _LITELLM_PRELOADED = True
 
 
+_MCP_SDK_PRELOAD_LOCK = threading.Lock()
+_MCP_SDK_PRELOADED = False
+
+
+def ensure_mcp_sdk_preloaded() -> None:
+    """Import ``mcp``, ``mcp.client`` submodules, and ``fastmcp`` once under a lock.
+
+    ``mcp`` 2.x eagerly imports ``mcp.client`` and its submodules from package
+    ``__init__`` files (including ``mcp.client.auth``). When two boot worker
+    threads concurrently enter different ``mcp.client.*`` or ``fastmcp`` entry
+    points, Python's per-module ``_ModuleLock`` raises ``_DeadlockError``.
+    Serializing the first import under a normal lock completes the package
+    graph once before any concurrent worker touches it.
+    """
+    global _MCP_SDK_PRELOADED  # noqa: PLW0603
+    if _MCP_SDK_PRELOADED:
+        return
+    with _MCP_SDK_PRELOAD_LOCK:
+        if _MCP_SDK_PRELOADED:
+            return
+        import fastmcp  # noqa: F401, PLC0415
+        import fastmcp.client.client  # noqa: F401, PLC0415
+        import mcp  # noqa: F401, PLC0415
+        import mcp.client  # noqa: F401, PLC0415
+        import mcp.client._probe  # noqa: F401, PLC0415
+        import mcp.client.auth  # noqa: F401, PLC0415
+        import mcp.client.auth.oauth2  # noqa: F401, PLC0415
+        import mcp.client.session  # noqa: F401, PLC0415
+        import mcp.client.stdio  # noqa: F401, PLC0415
+
+        _MCP_SDK_PRELOADED = True
+
+
+async def await_task_runtime_ready(app: FastAPI) -> bool:
+    """Wait for ``app.state.task_runtime_start``; return ``False`` if startup failed."""
+    starting = getattr(app.state, "task_runtime_start", None)
+    if starting is None:
+        return True
+    try:
+        await asyncio.shield(starting)
+    except asyncio.CancelledError:
+        raise
+    except BaseException:  # noqa: BLE001 - startup_failure is already recorded on readiness
+        logger.warning("agent startup stopped before post-ready hooks because task runtime failed")
+        return False
+    return True
+
+
 def start_task_runtime(
     app: FastAPI,
     readiness: asyncio.Future[None],
@@ -277,16 +325,43 @@ def start_task_runtime(
 
     Importing ``task_runtime`` inside the task rather than synchronously before
     ``lifespan`` yields lets uvicorn bind and serve ``/v1/health`` immediately.
+    Any failure before ``run_lifespan`` settles ``readiness`` so waiters never
+    hang forever and ``/v1/health`` + API refusals report the failure in plain
+    words.
     """
     app.state.task_runtime_readiness = readiness
 
     async def _run() -> tuple[BaseException, ...]:
         import importlib  # noqa: PLC0415
 
-        task_runtime = await asyncio.to_thread(
-            importlib.import_module, "clio_agent.gact.task_runtime"
-        )
-        return await task_runtime.run_lifespan(app, readiness, runtime_stop)
+        from clio_agent.gact import boot_timing  # noqa: PLC0415
+
+        def _load_task_runtime() -> Any:
+            ensure_mcp_sdk_preloaded()
+            return importlib.import_module("clio_agent.gact.task_runtime")
+
+        try:
+            task_runtime = await boot_timing.timed(
+                app,
+                "task_runtime_import",
+                asyncio.to_thread(_load_task_runtime),
+            )
+            return await task_runtime.run_lifespan(app, readiness, runtime_stop)
+        except asyncio.CancelledError:
+            if not readiness.done():
+                readiness.cancel()
+            raise
+        except BaseException as error:  # noqa: BLE001 - settle readiness so startup never hangs
+            logger.exception("Task runtime unavailable reason=task_runtime_import_failed")
+            if not readiness.done():
+                readiness.set_exception(error)
+                readiness.exception()
+            return (error,)
+        finally:
+            if not readiness.done():
+                unsettled = RuntimeError("Task runtime exited before reporting readiness")
+                readiness.set_exception(unsettled)
+                readiness.exception()
 
     return asyncio.create_task(_run(), name="clio-task-resources")
 
