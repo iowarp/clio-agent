@@ -36,6 +36,8 @@ from clio_agent.gact.relay_run_view_evidence import (
     _extract_progress_info,
     _extract_pvserver_from_served_addresses,
     _extract_pvserver_from_structured,
+    _extract_pvserver_version_from_card,
+    _extract_pvserver_version_from_structured,
     _extract_timesteps_from_view_result,
     _extract_view_descriptor,
     _output_is_available,
@@ -68,9 +70,99 @@ RELAY_RUN_VIEW_FAILED = "relay.run_view.failed"
 
 _VIEW_SCHEMA = "clio.view-descriptor.v1"
 _DESCRIBE_TIMEOUT_S = 20.0
-_OPEN_VIEW_TIMEOUT_S = 60.0
+_OPEN_VIEW_TIMEOUT_S = 300.0
 _ACTIVE_PHASES = frozenset({"running", "ready", "starting", "serving"})
+_TERMINAL_PHASES = frozenset(
+    {"cancelled", "canceled", "completed", "complete", "failed", "stopped", "ended"}
+)
 _RELAY_OP_META = "ai.iowarp.relay/operation"
+
+
+def _paraview_series(version: str) -> str:
+    """Return ``major.minor`` series for ParaView handshake matching (e.g. ``5.13.1`` -> ``5.13``)."""
+    parts = [p for p in version.strip().split(".") if p]
+    return ".".join(parts[:2]) if len(parts) >= 2 else version.strip()
+
+
+def _schedule_coro(app: FastAPI, coro: Any, *, name: str) -> bool:
+    """Schedule ``coro`` on the running loop or the app's captured event loop."""
+    try:
+        running_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        running_loop = None
+
+    if running_loop is not None and not running_loop.is_closed():
+        running_loop.create_task(coro, name=name)
+        return True
+
+    app_loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)
+    if isinstance(app_loop, asyncio.AbstractEventLoop) and not app_loop.is_closed():
+        fut = asyncio.run_coroutine_threadsafe(coro, app_loop)
+
+        def _log_future_error(done_fut: Any) -> None:
+            try:
+                exc = done_fut.exception()
+            except Exception:  # noqa: BLE001
+                return
+            if exc is not None:
+                logger.warning("relay_run_views_task_failed name=%s error=%r", name, exc)
+
+        fut.add_done_callback(_log_future_error)
+        return True
+
+    coro.close()
+    return False
+
+
+async def _ensure_paraview_version(app: FastAPI, version: str | None) -> bool:
+    """Configure the ParaView connector's ``version`` need from a served ``pvserver``.
+
+    Setting the connector value triggers ``clio-kit``'s ParaView MCP server to
+    prefetch the matching client binary in the background (starting as soon as
+    the ``pvserver`` serve is submitted rather than waiting for the first frame).
+    """
+    ver = (version or "").strip()
+    if not ver or app is None:
+        return False
+    series = _paraview_series(ver)
+    mgr = relay_run_views(app)
+    lock = mgr._paraview_version_lock
+    if not isinstance(lock, asyncio.Lock):
+        lock = asyncio.Lock()
+        mgr._paraview_version_lock = lock
+    async with lock:
+        if mgr._applied_paraview_series == series:
+            return True
+        try:
+            from clio_agent.connectors import state as connectors_state  # noqa: PLC0415
+            from clio_agent.gact import connectors_service  # noqa: PLC0415
+
+            choice = await asyncio.to_thread(connectors_state.choice, "paraview")
+            current = str((choice.values or {}).get("version") or "").strip()
+            if current and _paraview_series(current) == series and choice.enabled:
+                mgr._applied_paraview_series = series
+                return True
+            if not choice.enabled:
+                await asyncio.to_thread(connectors_state.update, "paraview", enabled=True)
+            await connectors_service.set_values(app, "paraview", {"version": ver}, by_agent=True)
+            mgr._applied_paraview_series = series
+            stream_audit(
+                "relay.run_view.paraview_version",
+                version=ver,
+                series=series,
+                status="applied",
+            )
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("relay_run_views_paraview_version_failed version=%s error=%r", ver, exc)
+            stream_audit(
+                "relay.run_view.paraview_version",
+                version=ver,
+                series=series,
+                status="failed",
+                error=str(exc),
+            )
+            return False
 
 
 def _extract_site(raw_site: Any) -> tuple[str, str]:
@@ -85,6 +177,8 @@ def _extract_site(raw_site: Any) -> tuple[str, str]:
 
 def _classify_open_error(detail: str) -> str:
     low = detail.lower()
+    if "paraview_version_needed" in low:
+        return "paraview_version_needed"
     if any(
         tok in low
         for tok in (
@@ -520,7 +614,13 @@ async def _describe_operation(
     )
 
 
-async def _open_view_for_entry(app: FastAPI, entry: RunViewEntry, *, pvserver: str | None) -> None:
+async def _open_view_for_entry(
+    app: FastAPI,
+    entry: RunViewEntry,
+    *,
+    pvserver: str | None,
+    pvserver_version: str | None = None,
+) -> None:
     from clio_agent.gact.mcp_apps import (  # noqa: PLC0415
         _registry,
         _run_bound,
@@ -528,6 +628,9 @@ async def _open_view_for_entry(app: FastAPI, entry: RunViewEntry, *, pvserver: s
     )
     from clio_agent.gact.runtime.tool_permission_layers import person_answered  # noqa: PLC0415
     from clio_agent.gact.server_actions import error_text, is_error_result  # noqa: PLC0415
+
+    if pvserver and pvserver_version:
+        await _ensure_paraview_version(app, pvserver_version)
 
     entry.status = "opening"
     entry.pvserver = pvserver
@@ -663,6 +766,15 @@ async def _process_operation(
                 operation_id=operation_id,
                 address=own_pvserver,
             )
+        own_pvserver_version = _extract_pvserver_version_from_structured(structured)
+        if own_pvserver_version:
+            mgr.note_pvserver_version(
+                session_id=task.owner.session_id,
+                site=site,
+                operation_id=operation_id,
+                version=own_pvserver_version,
+            )
+            await _ensure_paraview_version(app, own_pvserver_version)
 
         pvserver = (
             own_pvserver
@@ -673,6 +785,12 @@ async def _process_operation(
                 app=app,
             )
             or _extract_pvserver_from_served_addresses(app, site=site)
+        )
+        pvserver_version = own_pvserver_version or mgr.known_pvserver_version(
+            session_id=task.owner.session_id,
+            site=site,
+            operation_id=operation_id,
+            app=app,
         )
 
         visible_steps, pace_at = _extract_progress_info(structured)
@@ -737,13 +855,19 @@ async def _process_operation(
                 and (
                     (entry.failure_reason == "no_pvserver" and pvserver is not None)
                     or (
+                        entry.failure_reason == "paraview_version_needed"
+                        and pvserver_version is not None
+                    )
+                    or (
                         entry.failure_reason == "path_not_written"
                         and (entry.first_frame_seen or _output_is_available(output, view_desc))
                     )
                 )
             )
             if should_open:
-                await _open_view_for_entry(app, entry, pvserver=pvserver)
+                await _open_view_for_entry(
+                    app, entry, pvserver=pvserver, pvserver_version=pvserver_version
+                )
 
             if first_arrived and not entry.notified_first_frame:
                 entry.notified_first_frame = True
@@ -806,8 +930,26 @@ def observe_task(
     status_msg = str(getattr(getattr(task, "progress", None), "message", "") or "")
     mgr = relay_run_views(app)
 
-    if phase in {"cancelled", "canceled", "completed", "complete", "failed", "stopped", "ended"}:
+    if phase in _TERMINAL_PHASES:
         mgr.evict_pvserver(operation_id)
+    else:
+        pv_version = _extract_pvserver_version_from_card(card)
+        if not pv_version and isinstance(reply_result, Mapping):
+            sc = reply_result.get("structuredContent")
+            if isinstance(sc, Mapping):
+                pv_version = _extract_pvserver_version_from_structured(sc)
+        if pv_version:
+            mgr.note_pvserver_version(
+                session_id=task.owner.session_id,
+                site=site,
+                operation_id=operation_id,
+                version=pv_version,
+            )
+            _schedule_coro(
+                app,
+                _ensure_paraview_version(app, pv_version),
+                name=f"relay-paraview-version:{operation_id}",
+            )
 
     has_entries = bool(mgr.entries_for_operation(operation_id))
     is_serve_ready = isinstance(reply_result, Mapping) and task.status == "completed"
@@ -833,31 +975,9 @@ def observe_task(
         expect_view=expect_view,
     )
 
-    try:
-        running_loop = asyncio.get_running_loop()
-    except RuntimeError:
-        running_loop = None
-
-    if running_loop is not None and not running_loop.is_closed():
-        running_loop.create_task(coro, name=f"relay-run-view:{operation_id}")
+    if _schedule_coro(app, coro, name=f"relay-run-view:{operation_id}"):
         return
 
-    app_loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)
-    if isinstance(app_loop, asyncio.AbstractEventLoop) and not app_loop.is_closed():
-        fut = asyncio.run_coroutine_threadsafe(coro, app_loop)
-
-        def _log_future_error(done_fut: Any) -> None:
-            try:
-                exc = done_fut.exception()
-            except Exception:  # noqa: BLE001
-                return
-            if exc is not None:
-                logger.warning("relay_run_views_task_failed op=%s error=%r", operation_id, exc)
-
-        fut.add_done_callback(_log_future_error)
-        return
-
-    coro.close()
     mgr.end_check(operation_id)
     if expect_view:
         entry = mgr.get_or_create(
