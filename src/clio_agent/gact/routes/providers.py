@@ -78,7 +78,7 @@ from clio_agent.gact.routes.provider_auth import supports_logout
 from clio_agent.gact.routes.provider_auth_copilot import copilot_readiness
 from clio_agent.gact.routes.provider_catalog_routes import register_provider_catalog_routes
 from clio_agent.gact.runtime.globals import _set_app_arc
-from clio_agent.gact.server_boot import process_arc_off_loop
+from clio_agent.gact.server_boot import ensure_agent_sdk_preloaded, process_arc_off_loop
 from clio_agent.gact.shared_result import SharedResults
 from clio_agent.gact.types import (
     ErrorEnvelope,
@@ -660,9 +660,12 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                 # win over a from-scratch rebuild.
                 agent = _copy.copy(existing)
             else:
+                arc, _ = await asyncio.gather(
+                    process_arc_off_loop(app),
+                    asyncio.to_thread(ensure_agent_sdk_preloaded),
+                )
                 from clio_agent.agent import ClioAgent  # noqa: PLC0415
 
-                arc = await process_arc_off_loop(app)
                 agent = await asyncio.to_thread(
                     ClioAgent, verbose=False, arc=arc, provider_config=cfg
                 )

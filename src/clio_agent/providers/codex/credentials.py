@@ -195,6 +195,9 @@ def direct_auth_headers(store: CodexCredentialStore | None = None) -> dict[str, 
         }
     if not codex_cli_signed_in():
         raise CodexCredentialMissingError()
+    from clio_agent.gact.server_boot import ensure_dspy_preloaded  # noqa: PLC0415
+
+    ensure_dspy_preloaded()
     from dspy.lm15 import Message, OpenAICodexLM, Request
 
     wire = OpenAICodexLM.from_codex_cli(auth_path=codex_cli_auth_path())
