@@ -141,9 +141,6 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
     )
     if not vault_connected and not copilot_auth.gh_cli_token():
         return "auth_required", COPILOT_SIGNED_OUT_MESSAGE, False, ""
-    startup_check = getattr(app.state, "provider_catalog_startup_task", None)
-    if not ignore_startup and startup_check is not None and not startup_check.done():
-        return "auth_check_required", "GitHub Copilot models are being checked", False, ""
     try:
         overlay = model_discovery.overlay_models_wire("copilot", "copilot")
     except model_discovery.OverlayMalformedError as exc:
@@ -155,6 +152,9 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
             True,
             str(overlay.get("default_model") or ""),
         )
+    startup_check = getattr(app.state, "provider_catalog_startup_task", None)
+    if not ignore_startup and startup_check is not None and not startup_check.done():
+        return "auth_check_required", "GitHub Copilot models are being checked", False, ""
     return (
         "auth_check_required",
         "Signed in to GitHub. Check the provider to verify Copilot access.",

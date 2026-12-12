@@ -434,6 +434,7 @@ def start_provider_catalog(app: FastAPI) -> asyncio.Task | None:
     """Refresh provider discovery off the request path when enabled for this server."""
     if not getattr(app.state, "refresh_provider_catalog_on_startup", False):
         return None
+    from clio_agent.gact import boot_timing  # noqa: PLC0415
     from clio_agent.gact.providers.auto_default import (  # noqa: PLC0415
         select_first_ready_provider_if_unconfigured,
     )
@@ -441,13 +442,24 @@ def start_provider_catalog(app: FastAPI) -> asyncio.Task | None:
         refresh_subscription_catalogs_at_startup,
     )
 
-    async def _run() -> None:
-        await asyncio.to_thread(_prepare_copilot_runtime_early)
-        await refresh_subscription_catalogs_at_startup()
+    async def _try_auto_default(_rec: dict[str, Any] | None = None) -> None:
         try:
-            await select_first_ready_provider_if_unconfigured(app)
+            await boot_timing.timed(
+                app, "auto_default_lm", select_first_ready_provider_if_unconfigured(app)
+            )
         except Exception:  # noqa: BLE001 - never swallow background startup failures silently
             logger.exception("auto_default_lm_startup_error reason=unexpected_error")
+
+    async def _run() -> None:
+        await boot_timing.timed(
+            app, "copilot_runtime_early", asyncio.to_thread(_prepare_copilot_runtime_early)
+        )
+        await boot_timing.timed(
+            app,
+            "provider_catalog_startup",
+            refresh_subscription_catalogs_at_startup(on_provider_ready=_try_auto_default),
+        )
+        await _try_auto_default()
 
     task = asyncio.create_task(_run())
     app.state.provider_catalog_startup_task = task
