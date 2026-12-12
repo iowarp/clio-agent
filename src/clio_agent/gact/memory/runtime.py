@@ -12,10 +12,36 @@ import threading
 from typing import Any
 
 from clio_agent.errors import ClioError
+from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event
+from clio_agent.gact.memory.events import MEMORY_CHANGED_EVENT, MemoryChange, MemoryChangeSink
 from clio_agent.gact.memory.service import MemoryService
 from clio_agent.gact.memory.usage import UsageCounters
 
 _LOCK = threading.Lock()
+
+
+def _make_change_publisher(app: Any) -> MemoryChangeSink:
+    """Route ``memory.changed`` to ``/v1/sessions/{sid}/events`` when a session caused
+    the write, and to ``/v1/events`` (:data:`GLOBAL_EVENT_STREAM`) otherwise.
+    """
+
+    def _publish(change: MemoryChange) -> None:
+        bus = getattr(app.state, "bus", None)
+        if bus is None:
+            return
+        sid = change.session_id
+        sessions = getattr(app.state, "sessions", None)
+        if sid and sessions is not None and sessions.get(sid) is None:
+            sid = ""
+        bus.publish(
+            Event(
+                type=MEMORY_CHANGED_EVENT,
+                session_id=sid or GLOBAL_EVENT_STREAM,
+                payload=change.to_payload(),
+            )
+        )
+
+    return _publish
 
 
 class MemoryUnavailable(ClioError):
@@ -48,7 +74,7 @@ def memory_service(app: Any) -> MemoryService:
 
         if process_arc(app) is None:
             raise MemoryUnavailable("history_mode")
-        service = MemoryService(open_memory_store())
+        service = MemoryService(open_memory_store(), on_change=_make_change_publisher(app))
         app.state.memory_usage = UsageCounters(service.store)
         app.state.memory_service = service
         return service

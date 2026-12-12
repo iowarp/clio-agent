@@ -291,6 +291,10 @@ class ProposalStore:
         self._put(proposal)
         if auto_accept == "all" or (auto_accept == "user_stated" and proposal.sources == ["user"]):
             return self.accept(proposal.id, decided_by="auto_accept")
+        self._service.emit_proposal(
+            proposal,
+            existing_description=current.document.description if current else "",
+        )
         return proposal
 
     def accept(
@@ -323,17 +327,30 @@ class ProposalStore:
                 proposal.target, expected=base_sha, current=before.sha if before else ""
             )
         if document is None:
-            self._service.remove(proposal.target, expected_sha=base_sha, author=author)
+            self._service.remove(
+                proposal.target,
+                expected_sha=base_sha,
+                author=author,
+                _proposal=proposal,
+                _decided_by=decided_by,
+            )
             applied_text = ""
         else:
             written = self._service.write(
-                proposal.target, document, expected_sha=base_sha or None, author=author
+                proposal.target,
+                document,
+                expected_sha=base_sha or None,
+                author=author,
+                _proposal=proposal,
+                _decided_by=decided_by,
             )
             applied_text = written.text
         for name in proposal.merge_from if proposal.change == "merge" else []:
+            if name == proposal.target:
+                continue
             other = self._service.get(name)
             if other is not None:
-                self._service.remove(name, expected_sha=other.sha, author=author)
+                self._service.remove(name, expected_sha=other.sha, author=author, _emit=False)
         proposal.status = "accepted"
         proposal.applied_before_text = before.text if before else ""
         proposal.applied_text = applied_text
