@@ -156,9 +156,6 @@ def warm_session_servers(agent: Any, *, retry_failed: bool = True) -> dict[str, 
         known and provisioned but not started, ``ready`` was started to list it.
     """
 
-    import contextvars  # noqa: PLC0415
-    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
-
     from clio_agent.gact import mcp_background_prepare as background  # noqa: PLC0415
     from clio_agent.gact import mcp_readiness  # noqa: PLC0415
     from clio_agent.tools import mcp_prepare  # noqa: PLC0415
@@ -199,23 +196,17 @@ def warm_session_servers(agent: Any, *, retry_failed: bool = True) -> dict[str, 
     ]
     report = {ns: _failed(ns) for ns in namespaces if ns not in known and not retry_failed}
     report = {ns: reason for ns, reason in report.items() if reason}
-    unlisted = {ns: specs[ns] for ns in namespaces if ns not in known and ns not in report}
-    with ThreadPoolExecutor(
-        max_workers=max(1, len(known)), thread_name_prefix="clio-provision-ahead"
-    ) as pool:
-        provisions = {
-            ns: pool.submit(contextvars.copy_context().run, _provision_ahead, ns, specs[ns])
-            for ns in known
-        }
-        mounted, failures = mcp_readiness.mount_namespaces_for_session(
-            executor, unlisted, connect=True
-        )
-        report.update({ns: future.result() for ns, future in provisions.items()})
+    to_prepare = {
+        ns: specs[ns] for ns in namespaces if ns not in report and (retry_failed or not _failed(ns))
+    }
+    mounted, failures = mcp_readiness.mount_namespaces_for_session(
+        executor, to_prepare, connect=True
+    )
     report.update(dict.fromkeys(mounted, READY))
     report.update(failures)
     setattr(executor, _WARMED_ATTR, frozenset(namespaces))
     executor._clio_warmed_server_set = server_set
-    return {ns: report[ns] for ns in namespaces}
+    return {ns: report[ns] for ns in namespaces if ns in report}
 
 
 def _provision_ahead(namespace: str, spec: Any) -> str:
