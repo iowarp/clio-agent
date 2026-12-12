@@ -37,6 +37,8 @@ from clio_agent.gact.relay_run_view_evidence import (
     _extract_pvserver_from_served_addresses,
     _extract_pvserver_from_structured,
     _extract_timesteps_from_view_result,
+    _extract_view_descriptor,
+    _output_is_available,
     _update_frame_evidence,
     relay_run_views,
     view_evidence,
@@ -71,6 +73,16 @@ _ACTIVE_PHASES = frozenset({"running", "ready", "starting", "serving"})
 _RELAY_OP_META = "ai.iowarp.relay/operation"
 
 
+def _extract_site(raw_site: Any) -> tuple[str, str]:
+    """Extract ``(site_id, site_label)`` from a relay site string or ``{id, label}`` object."""
+    if isinstance(raw_site, Mapping):
+        site_id = str(raw_site.get("id") or raw_site.get("name") or "").strip()
+        site_label = str(raw_site.get("label") or raw_site.get("name") or site_id).strip()
+        return site_id, site_label
+    text = str(raw_site or "").strip()
+    return text, text
+
+
 def _classify_open_error(detail: str) -> str:
     low = detail.lower()
     if any(
@@ -83,6 +95,10 @@ def _classify_open_error(detail: str) -> str:
             "empty",
             "cannot find",
             "path not",
+            "source_not_ready",
+            "not ready",
+            "no timesteps",
+            "no data yet",
         )
     ):
         return "path_not_written"
@@ -137,6 +153,7 @@ def _select_view_tool(
     *,
     pvserver: str | None,
     site: str,
+    site_label: str = "",
     operation_id: str,
     output_name: str,
 ) -> tuple[str | None, dict[str, Any], str, str]:
@@ -238,12 +255,13 @@ def _select_view_tool(
     if open_view_tool:
         is_local = site.lower() in {"", "local", "localhost"} or os.path.exists(path)
         if not is_local:
+            display_site = site_label or site
             return (
                 None,
                 {},
                 "no_pvserver",
-                f"Run {operation_id} on site {site!r} declared view {output_name!r} at {path}, "
-                "but no pvserver is served for this run or site.",
+                f"Run {operation_id} on site {display_site!r} declared view {output_name!r} at "
+                f"{path}, but no pvserver is served for this run or site.",
             )
         args = {"path": path, "growing": growing}
         if "view" in open_view_props:
@@ -342,6 +360,38 @@ def _record_person_failure_message(app: FastAPI, entry: RunViewEntry) -> None:
         logger.debug("relay_run_view_person_notice_failed op=%s", entry.operation_id)
 
 
+def _publish_failure_notice_sync(app: FastAPI, entry: RunViewEntry) -> None:
+    """Synchronous failure publication used when no event loop is available."""
+
+    key = f"{entry.failure_reason}:{entry.failure_detail}"
+    if entry.notified_failure_key == key:
+        return
+    entry.notified_failure_key = key
+    ev = _entry_evidence(entry)
+    stream_audit(
+        RELAY_RUN_VIEW_FAILED,
+        session_id=entry.session_id,
+        operation_id=entry.operation_id,
+        output=entry.output_name,
+        reason=entry.failure_reason,
+        detail=entry.failure_detail,
+    )
+    bus = getattr(app.state, "bus", None)
+    if bus is not None:
+        bus.publish(Event(type=RELAY_RUN_VIEW_FAILED, session_id=entry.session_id, payload=ev))
+    _record_person_failure_message(app, entry)
+    _mail_view_change(
+        app,
+        entry,
+        change_kind="run_view",
+        message=(
+            f"Run view for {entry.operation_id} ({entry.output_name}) could not be opened "
+            f"[{entry.failure_reason}]: {entry.failure_detail}"
+        ),
+        extra={"to": "failed", "reason": entry.failure_reason, "detail": entry.failure_detail},
+    )
+
+
 async def _publish_failure_notice(app: FastAPI, entry: RunViewEntry) -> None:
     """Tell the person and the agent plainly why a declared view could not be opened."""
 
@@ -414,10 +464,15 @@ async def _publish_opened_notice(app: FastAPI, entry: RunViewEntry) -> None:
 
 async def _describe_operation(
     app: FastAPI, session_id: str, relay_server: str, operation_id: str
-) -> Mapping[str, Any] | None:
+) -> tuple[Mapping[str, Any] | None, str, str]:
     from clio_agent.gact.mcp_apps import _run_bound, call_tool_result_to_wire  # noqa: PLC0415
     from clio_agent.gact.runtime.tool_permission_layers import person_answered  # noqa: PLC0415
-    from clio_agent.gact.server_actions import _listed_name, server_tools  # noqa: PLC0415
+    from clio_agent.gact.server_actions import (  # noqa: PLC0415
+        _listed_name,
+        error_text,
+        is_error_result,
+        server_tools,
+    )
 
     def _call(executor: Any) -> Any:
         tools_by_name = {_listed_name(t): t for t in server_tools(executor, relay_server)}
@@ -433,14 +488,36 @@ async def _describe_operation(
         raw = await asyncio.wait_for(
             _run_bound(app, session_id, _call), timeout=_DESCRIBE_TIMEOUT_S
         )
+    except TimeoutError:
+        return (
+            None,
+            "describe_timeout",
+            f"Timed out describing operation {operation_id} after {_DESCRIBE_TIMEOUT_S:.0f}s.",
+        )
     except Exception as exc:  # noqa: BLE001
         logger.debug("relay_run_views describe failed op=%s error=%r", operation_id, exc)
-        return None
+        return None, "describe_failed", f"Could not describe operation {operation_id}: {exc}"
     if raw is None:
-        return None
+        return (
+            None,
+            "describe_unavailable",
+            f"Relay server {relay_server!r} has no describe tool for operation {operation_id}.",
+        )
     wire = call_tool_result_to_wire(raw)
     structured = wire.get("structuredContent")
-    return structured if isinstance(structured, Mapping) else None
+    if isinstance(structured, Mapping):
+        return structured, "", ""
+    if is_error_result(raw):
+        return (
+            None,
+            "describe_failed",
+            error_text(raw) or f"describe(job={operation_id!r}) returned an error.",
+        )
+    return (
+        None,
+        "describe_empty",
+        f"describe(job={operation_id!r}) returned no structured operation data.",
+    )
 
 
 async def _open_view_for_entry(app: FastAPI, entry: RunViewEntry, *, pvserver: str | None) -> None:
@@ -469,6 +546,7 @@ async def _open_view_for_entry(app: FastAPI, entry: RunViewEntry, *, pvserver: s
             entry.descriptor,
             pvserver=pvserver,
             site=entry.site,
+            site_label=entry.site_label,
             operation_id=entry.operation_id,
             output_name=entry.output_name,
         )
@@ -535,8 +613,10 @@ async def _process_operation(
     *,
     operation_id: str,
     site: str,
+    site_label: str = "",
     kind: str,
     reply_result: Mapping[str, Any] | None = None,
+    expect_view: bool = False,
 ) -> None:
     mgr = relay_run_views(app)
     try:
@@ -545,12 +625,35 @@ async def _process_operation(
             sc = reply_result.get("structuredContent")
             if isinstance(sc, Mapping):
                 structured = sc
+        describe_reason = ""
+        describe_detail = ""
         if structured is None:
-            structured = await _describe_operation(
+            structured, describe_reason, describe_detail = await _describe_operation(
                 app, task.owner.session_id, relay_server, operation_id
             )
         if structured is None:
+            if expect_view or describe_reason:
+                entry = mgr.get_or_create(
+                    operation_id=operation_id,
+                    handle=task.handle,
+                    session_id=task.owner.session_id,
+                    relay_server=relay_server,
+                    site=site,
+                    site_label=site_label,
+                    kind=kind,
+                    output_name="view",
+                    descriptor={},
+                )
+                entry.status = "failed"
+                entry.failure_reason = describe_reason or "describe_failed"
+                entry.failure_detail = (
+                    describe_detail or f"Could not inspect run {operation_id} for views."
+                )
+                await _publish_failure_notice(app, entry)
             return
+
+        if not site:
+            site, site_label = _extract_site(structured.get("site"))
 
         own_pvserver = _extract_pvserver_from_structured(structured)
         if own_pvserver:
@@ -564,27 +667,43 @@ async def _process_operation(
         pvserver = (
             own_pvserver
             or mgr.known_pvserver(
-                session_id=task.owner.session_id, site=site, operation_id=operation_id
+                session_id=task.owner.session_id,
+                site=site,
+                operation_id=operation_id,
+                app=app,
             )
             or _extract_pvserver_from_served_addresses(app, site=site)
         )
 
         visible_steps, pace_at = _extract_progress_info(structured)
         outputs = _extract_outputs(structured)
-        for output in outputs:
+
+        # Open already-available outputs (e.g. t0 / initial snapshot) before
+        # still-producing growing outputs so the earliest frame appears at launch,
+        # then growing outputs follow as frames arrive.
+        def _output_open_priority(item: Mapping[str, Any]) -> tuple[int, int]:
+            desc = _extract_view_descriptor(item)
+            if desc is None:
+                return (2, 0)
+            avail = _output_is_available(item, desc)
+            growing = bool(desc.get("growing"))
+            return (0 if avail else 1, 1 if growing else 0)
+
+        for output in sorted(outputs, key=_output_open_priority):
             out_name = str(output.get("name") or output.get("path") or "view").strip()
             raw_meta = output.get("metadata")
             meta = raw_meta if isinstance(raw_meta, Mapping) else {}
-            view_desc = meta.get("view")
+            view_desc = _extract_view_descriptor(output)
             problems = meta.get("view_problems")
 
-            if isinstance(problems, list) and problems and not isinstance(view_desc, Mapping):
+            if isinstance(problems, list) and problems and view_desc is None:
                 entry = mgr.get_or_create(
                     operation_id=operation_id,
                     handle=task.handle,
                     session_id=task.owner.session_id,
                     relay_server=relay_server,
                     site=site,
+                    site_label=site_label,
                     kind=kind,
                     output_name=out_name,
                     descriptor={"path": str(output.get("path") or "")},
@@ -595,9 +714,7 @@ async def _process_operation(
                 await _publish_failure_notice(app, entry)
                 continue
 
-            if not isinstance(view_desc, Mapping):
-                continue
-            if view_desc.get("schema") and view_desc.get("schema") != _VIEW_SCHEMA:
+            if view_desc is None:
                 continue
 
             entry = mgr.get_or_create(
@@ -606,9 +723,10 @@ async def _process_operation(
                 session_id=task.owner.session_id,
                 relay_server=relay_server,
                 site=site,
+                site_label=site_label,
                 kind=kind,
                 output_name=out_name,
-                descriptor=dict(view_desc),
+                descriptor=view_desc,
             )
             first_arrived, later_arrived = _update_frame_evidence(
                 entry, output=output, visible_steps=visible_steps, pace_at=pace_at
@@ -618,7 +736,10 @@ async def _process_operation(
                 entry.status == "failed"
                 and (
                     (entry.failure_reason == "no_pvserver" and pvserver is not None)
-                    or (entry.failure_reason == "path_not_written" and entry.first_frame_seen)
+                    or (
+                        entry.failure_reason == "path_not_written"
+                        and (entry.first_frame_seen or _output_is_available(output, view_desc))
+                    )
                 )
             )
             if should_open:
@@ -679,11 +800,14 @@ def observe_task(
 
         mcp_app_served_address.note(app, relay_server, reply_result)
 
-    site = str(card.get("site") or "").strip()
+    site, site_label = _extract_site(card.get("site"))
     kind = str(card.get("kind") or task.tool or "run").strip().lower()
     phase = str(card.get("phase") or card.get("state") or task.status or "").strip().lower()
     status_msg = str(getattr(getattr(task, "progress", None), "message", "") or "")
     mgr = relay_run_views(app)
+
+    if phase in {"cancelled", "canceled", "completed", "complete", "failed", "stopped", "ended"}:
+        mgr.evict_pvserver(operation_id)
 
     has_entries = bool(mgr.entries_for_operation(operation_id))
     is_serve_ready = isinstance(reply_result, Mapping) and task.status == "completed"
@@ -696,21 +820,60 @@ def observe_task(
     if not mgr.begin_check(operation_id, force=force):
         return
 
+    expect_view = "views:" in status_msg.lower() or has_entries
+    coro = _process_operation(
+        app,
+        relay_server,
+        task,
+        operation_id=operation_id,
+        site=site,
+        site_label=site_label,
+        kind=kind,
+        reply_result=reply_result,
+        expect_view=expect_view,
+    )
+
     try:
-        loop = asyncio.get_running_loop()
+        running_loop = asyncio.get_running_loop()
     except RuntimeError:
-        mgr.end_check(operation_id)
+        running_loop = None
+
+    if running_loop is not None and not running_loop.is_closed():
+        running_loop.create_task(coro, name=f"relay-run-view:{operation_id}")
         return
 
-    loop.create_task(
-        _process_operation(
-            app,
-            relay_server,
-            task,
+    app_loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)
+    if isinstance(app_loop, asyncio.AbstractEventLoop) and not app_loop.is_closed():
+        fut = asyncio.run_coroutine_threadsafe(coro, app_loop)
+
+        def _log_future_error(done_fut: Any) -> None:
+            try:
+                exc = done_fut.exception()
+            except Exception:  # noqa: BLE001
+                return
+            if exc is not None:
+                logger.warning("relay_run_views_task_failed op=%s error=%r", operation_id, exc)
+
+        fut.add_done_callback(_log_future_error)
+        return
+
+    coro.close()
+    mgr.end_check(operation_id)
+    if expect_view:
+        entry = mgr.get_or_create(
             operation_id=operation_id,
+            handle=task.handle,
+            session_id=task.owner.session_id,
+            relay_server=relay_server,
             site=site,
+            site_label=site_label,
             kind=kind,
-            reply_result=reply_result,
-        ),
-        name=f"relay-run-view:{operation_id}",
-    )
+            output_name="view",
+            descriptor={},
+        )
+        entry.status = "failed"
+        entry.failure_reason = "event_loop_unavailable"
+        entry.failure_detail = (
+            f"Cannot schedule run view check for {operation_id}: server event loop is not running."
+        )
+        _publish_failure_notice_sync(app, entry)

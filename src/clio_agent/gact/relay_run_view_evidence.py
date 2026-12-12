@@ -21,6 +21,8 @@ __all__ = [
     "_extract_pvserver_from_served_addresses",
     "_extract_pvserver_from_structured",
     "_extract_timesteps_from_view_result",
+    "_extract_view_descriptor",
+    "_output_is_available",
     "_update_frame_evidence",
     "relay_run_views",
     "view_evidence",
@@ -29,6 +31,8 @@ __all__ = [
 
 _POLL_INTERVAL_S = 10.0
 _RELAY_SVC_META = "ai.iowarp.relay/service"
+_VIEW_SCHEMA = "clio.view-descriptor.v1"
+_AVAILABLE_OUTPUT_STATES = frozenset({"available", "ready", "complete", "completed", "written"})
 
 
 @dataclass
@@ -42,6 +46,7 @@ class RunViewEntry:
     site: str
     kind: str
     output_name: str
+    site_label: str = ""
     descriptor: dict[str, Any] = field(default_factory=dict)
     status: str = "pending"  # pending | opening | open | failed
     tool_name: str = ""
@@ -76,28 +81,58 @@ class RelayRunViews:
         self._by_handle: dict[str, set[tuple[str, str]]] = {}
         self._last_checked: dict[str, float] = {}
         self._in_flight: set[str] = set()
-        self._served_pvservers: dict[str, str] = {}
+        self._served_pvservers: dict[str, tuple[str, str]] = {}
 
     def note_pvserver(self, *, session_id: str, site: str, operation_id: str, address: str) -> None:
         if not address:
             return
+        record = (address, operation_id)
         with self._lock:
             if operation_id:
-                self._served_pvservers[f"op:{operation_id}"] = address
+                self._served_pvservers[f"op:{operation_id}"] = record
             if session_id and site:
-                self._served_pvservers[f"ss:{session_id}:{site}"] = address
+                self._served_pvservers[f"ss:{session_id}:{site}"] = record
             if site:
-                self._served_pvservers[f"site:{site}"] = address
+                self._served_pvservers[f"site:{site}"] = record
 
-    def known_pvserver(self, *, session_id: str, site: str, operation_id: str) -> str | None:
+    def evict_pvserver(self, operation_id: str) -> None:
+        """Forget any cached pvserver address belonging to ``operation_id``."""
+        if not operation_id:
+            return
         with self._lock:
-            for key in (
-                f"op:{operation_id}" if operation_id else "",
-                f"ss:{session_id}:{site}" if session_id and site else "",
-                f"site:{site}" if site else "",
-            ):
-                if key and key in self._served_pvservers:
-                    return self._served_pvservers[key]
+            dead_keys = [
+                k for k, (_, op_id) in self._served_pvservers.items() if op_id == operation_id
+            ]
+            for k in dead_keys:
+                self._served_pvservers.pop(k, None)
+
+    def known_pvserver(
+        self,
+        *,
+        session_id: str,
+        site: str,
+        operation_id: str,
+        app: Any = None,
+    ) -> str | None:
+        from clio_agent.gact.routes._compute_operations import (  # noqa: PLC0415
+            is_operation_terminal,
+        )
+
+        with self._lock:
+            candidates = [
+                (key, self._served_pvservers[key])
+                for key in (
+                    f"op:{operation_id}" if operation_id else "",
+                    f"ss:{session_id}:{site}" if session_id and site else "",
+                    f"site:{site}" if site else "",
+                )
+                if key and key in self._served_pvservers
+            ]
+        for _key, (address, pv_op_id) in candidates:
+            if pv_op_id and is_operation_terminal(app, pv_op_id):
+                self.evict_pvserver(pv_op_id)
+                continue
+            return address
         return None
 
     def get_or_create(
@@ -111,6 +146,7 @@ class RelayRunViews:
         kind: str,
         output_name: str,
         descriptor: dict[str, Any],
+        site_label: str = "",
     ) -> RunViewEntry:
         key = (operation_id, output_name)
         with self._lock:
@@ -122,6 +158,7 @@ class RelayRunViews:
                     session_id=session_id,
                     relay_server=relay_server,
                     site=site,
+                    site_label=site_label or site,
                     kind=kind,
                     output_name=output_name,
                     descriptor=dict(descriptor),
@@ -130,6 +167,10 @@ class RelayRunViews:
             else:
                 if handle:
                     entry.handle = handle
+                if site and not entry.site:
+                    entry.site = site
+                if site_label and not entry.site_label:
+                    entry.site_label = site_label
                 if descriptor:
                     entry.descriptor = dict(descriptor)
             if handle:
@@ -325,22 +366,54 @@ def _extract_pvserver_from_structured(structured: Mapping[str, Any]) -> str | No
 
 
 def _extract_pvserver_from_served_addresses(app: Any, *, site: str) -> str | None:
+    from clio_agent.gact.routes._compute_operations import (  # noqa: PLC0415
+        _read_json_retry,
+        is_operation_terminal,
+        operation_store_dirs,
+    )
+
+    if site:
+        try:
+            for directory in operation_store_dirs(app):
+                for path in sorted(
+                    directory.glob("op_*.json"),
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )[:30]:
+                    doc = _read_json_retry(path)
+                    if not isinstance(doc, Mapping):
+                        continue
+                    if str(doc.get("kind") or "").lower() != "serve":
+                        continue
+                    if str(doc.get("state") or "").lower() != "running":
+                        continue
+                    if str(doc.get("site") or "").strip().lower() != site.strip().lower():
+                        continue
+                    found = _extract_pvserver_from_structured(doc)
+                    if found:
+                        return found
+        except Exception:  # noqa: BLE001
+            pass
+
     store = getattr(getattr(app, "state", None), "mcp_app_served_addresses", None)
-    if not isinstance(store, Mapping):
-        return None
-    for entry in store.values():
-        svc = str(getattr(entry, "service", "") or "").lower()
-        if "pvserver" not in svc and "paraview" not in svc:
-            continue
-        ports = getattr(entry, "ports", None)
-        if isinstance(ports, Mapping):
-            for pname, addr in ports.items():
-                if addr and ("pvserver" in str(pname).lower() or "paraview" in str(pname).lower()):
-                    return str(addr)
-            for addr in ports.values():
-                if addr:
-                    return str(addr)
-    del site
+    if isinstance(store, Mapping):
+        for key, entry in store.items():
+            svc = str(getattr(entry, "service", "") or "").lower()
+            if "pvserver" not in svc and "paraview" not in svc:
+                continue
+            entry_op_id = str(getattr(entry, "operation_id", "") or key or "").strip()
+            if entry_op_id.startswith("op_") and is_operation_terminal(app, entry_op_id):
+                continue
+            ports = getattr(entry, "ports", None)
+            if isinstance(ports, Mapping):
+                for pname, addr in ports.items():
+                    if addr and (
+                        "pvserver" in str(pname).lower() or "paraview" in str(pname).lower()
+                    ):
+                        return str(addr)
+                for addr in ports.values():
+                    if addr:
+                        return str(addr)
     return None
 
 
@@ -421,6 +494,55 @@ def _extract_timesteps_from_view_result(wire: Mapping[str, Any]) -> int:
     return 0
 
 
+def _extract_view_descriptor(output: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Extract a ``clio.view-descriptor.v1`` descriptor from a relay output.
+
+    Supports both ``output.metadata.view`` (the canonical relay schema) and a
+    published view-bearing output that carries ``path`` plus ``reader`` directly
+    (e.g. an ``initial`` snapshot output).
+    """
+    raw_meta = output.get("metadata")
+    meta = raw_meta if isinstance(raw_meta, Mapping) else {}
+    view_desc = meta.get("view")
+    if isinstance(view_desc, Mapping):
+        if view_desc.get("schema") and view_desc.get("schema") != _VIEW_SCHEMA:
+            return None
+        return dict(view_desc)
+    path = str(output.get("path") or "").strip()
+    reader = str(output.get("reader") or meta.get("reader") or "").strip()
+    if path and reader:
+        fmt = str(output.get("format") or meta.get("format") or "").strip()
+        growing = output.get("growing")
+        if growing is None:
+            growing = meta.get("growing")
+        return {
+            "schema": _VIEW_SCHEMA,
+            "path": path,
+            "reader": reader,
+            "format": fmt,
+            "growing": bool(growing) if isinstance(growing, bool) else False,
+        }
+    return None
+
+
+def _output_is_available(output: Mapping[str, Any], descriptor: Mapping[str, Any]) -> bool:
+    """Return True when ``output`` already has at least one readable frame/file."""
+    state = str(output.get("state") or "").strip().lower()
+    if state in _AVAILABLE_OUTPUT_STATES:
+        return True
+    raw_meta = output.get("metadata")
+    meta = raw_meta if isinstance(raw_meta, Mapping) else {}
+    rev = meta.get("revision")
+    if isinstance(rev, int) and not isinstance(rev, bool) and rev >= 1:
+        return True
+    size = output.get("size")
+    if isinstance(size, int) and not isinstance(size, bool) and size > 0:
+        return True
+    if descriptor.get("growing") is False and state not in {"producing", "pending", "missing"}:
+        return True
+    return False
+
+
 def _update_frame_evidence(
     entry: RunViewEntry,
     *,
@@ -443,6 +565,10 @@ def _update_frame_evidence(
     observed_at = str(meta.get("observed_at") or "").strip() or None
     size = output.get("size") if isinstance(output, Mapping) else None
     has_bytes = isinstance(size, int) and not isinstance(size, bool) and size > 0
+    out_state = (
+        str(output.get("state") or "").strip().lower() if isinstance(output, Mapping) else ""
+    )
+    is_available = out_state in _AVAILABLE_OUTPUT_STATES
 
     candidates = [entry.frame_count]
     if visible_steps is not None and visible_steps > 0:
@@ -451,7 +577,7 @@ def _update_frame_evidence(
         candidates.append(revision)
     if view_timesteps > 0:
         candidates.append(view_timesteps)
-    if has_bytes and candidates == [0]:
+    if (has_bytes or is_available) and candidates == [0]:
         candidates.append(1)
 
     new_count = max(candidates)
