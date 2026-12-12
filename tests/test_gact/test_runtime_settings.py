@@ -183,17 +183,22 @@ def test_memory_settings_expose_opt_in_modes_and_zero_duration_choices(
     monkeypatch.chdir(tmp_path)
     conf.reload()
     rows = {row.key: row for row in get_runtime_settings().settings}
-    assert rows["memory.auto_accept"].value == "user_stated"
+    assert rows["memory.auto_accept"].value == "cited"
     assert {choice["value"] for choice in rows["memory.auto_accept"].choices} == {
+        "cited",
         "user_stated",
         "all",
         "none",
     }
     assert {choice["label"] for choice in rows["memory.auto_accept"].choices} == {
+        "Cited facts (hold uncertain in inbox)",
         "Facts I state directly",
         "All new and updated memories",
         "Review every change",
     }
+    assert rows["memory.extract_model"].value == ""
+    assert rows["memory.core_max_tokens"].value == 1500
+    assert rows["memory.index_max_tokens"].value == 2000
     idle = rows["memory.idle_minutes"]
     expiry = rows["memory.expiry_days"]
     assert idle.title == "Create memories"

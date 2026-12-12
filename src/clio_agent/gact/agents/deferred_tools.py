@@ -86,9 +86,11 @@ _NEVER_DEFER: Sequence[str] = (
     "fs_*",
     "shell_*",
     # The memory injection points at these by name whenever memory is on (the only
-    # time they exist); deferred, the model called memory_read blind (X2, path= for name=).
+    # time they exist); deferred, the model called memory_read blind (X2, path= for name=)
+    # and skipped explicit saves when the user asked to remember something.
     "memory_search",
     "memory_read",
+    "create_memory",
     # Present only in a workflow editor's call, whose input names them; deferred, every
     # editor spent its first step loading them and one then lost the task (2026-11-19).
     "workflow_add_step",

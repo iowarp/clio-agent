@@ -58,6 +58,13 @@ class CandidateFact(BaseModel):
     sensitive: bool = Field(
         description="True for health, finances, beliefs, sexuality or similar personal matters."
     )
+    uncertain: bool = Field(
+        default=False,
+        description=(
+            "True only when the statement is tentative, hedged, or ambiguous and should wait "
+            "for user confirmation before becoming memory."
+        ),
+    )
     evidence: list[str] = Field(description="Ids of the transcript items the fact comes from.")
 
 
@@ -143,10 +150,11 @@ class Candidate:
     session: str
     messages: tuple[str, ...]
     source: str
+    uncertain: bool = False
 
     def to_record(self) -> dict[str, Any]:
         """The JSON shape pinned on the curator session."""
-        return {
+        row: dict[str, Any] = {
             "id": self.id,
             "fact": self.fact,
             "category": self.category,
@@ -155,6 +163,9 @@ class Candidate:
             "messages": list(self.messages),
             "source": self.source,
         }
+        if self.uncertain:
+            row["uncertain"] = True
+        return row
 
 
 def extract_candidates(
@@ -231,6 +242,7 @@ def extract_candidates(
                 session=session_id,
                 messages=tuple(dict.fromkeys(item.message_id for item in cited)),
                 source=source,
+                uncertain=bool(getattr(candidate, "uncertain", False)),
             )
         )
     report = {

@@ -266,6 +266,44 @@ def _legacy_session_row(session: Any, state: dict[str, Any], *, current: bool) -
     }
 
 
+def _estimated_stage_cost(usage: dict[str, Any], model: Any) -> float | None:
+    """Reported USD cost when known, else list-price estimate from measured tokens."""
+    if usage["cost_known"]:
+        return round(float(usage["cost_usd"] or 0.0), 8)
+    if not (usage["input_known"] and usage["output_known"]):
+        return None
+    inp = int(usage["input_tokens"] or 0)
+    out = int(usage["output_tokens"] or 0)
+    if inp == 0 and out == 0:
+        return 0.0
+    if not isinstance(model, dict):
+        return None
+    provider_id = str(model.get("provider_id") or "").strip()
+    model_id = str(model.get("model_id") or "").strip()
+    if not model_id:
+        return None
+    from clio_agent.gact.usage import _estimate_cost_usd, _price_table_match  # noqa: PLC0415
+
+    candidates = [f"{provider_id}/{model_id}"] if provider_id else []
+    candidates.append(model_id)
+    if "/" in model_id:
+        candidates.append(model_id.split("/", 1)[-1])
+    for candidate in candidates:
+        if _price_table_match(candidate) is not None:
+            return round(_estimate_cost_usd(candidate, inp, out), 8)
+    return None
+
+
+def _stage_usage_view(usage: dict[str, Any], model: Any) -> dict[str, Any]:
+    return {
+        "input_tokens": usage["input_tokens"] if usage["input_known"] else None,
+        "output_tokens": usage["output_tokens"] if usage["output_known"] else None,
+        "cost_usd": round(float(usage["cost_usd"] or 0.0), 8) if usage["cost_known"] else None,
+        "cost_known": bool(usage["cost_known"]),
+        "estimated_cost_usd": _estimated_stage_cost(usage, model),
+    }
+
+
 def public_run(row: dict[str, Any]) -> dict[str, Any]:
     """Project private bookkeeping into the stable API row; no fact text is stored."""
     extract_usage = _normalize_usage(row.get("_extract_usage"))
@@ -287,6 +325,22 @@ def public_run(row: dict[str, Any]) -> dict[str, Any]:
     )
     raw_models = row.get("models")
     models = raw_models if isinstance(raw_models, dict) else {}
+    extract_stage = _stage_usage_view(extract_usage, models.get("extract"))
+    curator_stage = _stage_usage_view(curator_usage, models.get("curator"))
+    estimated_cost = (
+        cost
+        if cost_known
+        else (
+            round(
+                float(extract_stage["estimated_cost_usd"])
+                + float(curator_stage["estimated_cost_usd"]),
+                8,
+            )
+            if extract_stage["estimated_cost_usd"] is not None
+            and curator_stage["estimated_cost_usd"] is not None
+            else None
+        )
+    )
     extract = row.get("extract")
     return {
         "id": str(row.get("id") or ""),
@@ -314,9 +368,54 @@ def public_run(row: dict[str, Any]) -> dict[str, Any]:
             "cost_usd": cost,
             "cost_known": cost_known,
         },
+        "estimated_cost_usd": estimated_cost,
+        "stage_usage": {"extract": extract_stage, "curator": curator_stage},
         "extract": extract if isinstance(extract, dict) else None,
         "proposal_counts": _counts(row.get("proposal_counts")),
         "targets": _strings(row.get("targets")),
+    }
+
+
+def run_cost_summary(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Compact cost-per-pass summary stored on ``memory_last_pass`` and logged."""
+    if row is None:
+        return None
+    public = public_run(row)
+    return {
+        "models": public.get("models"),
+        "usage": public.get("usage"),
+        "estimated_cost_usd": public.get("estimated_cost_usd"),
+        "stage_usage": public.get("stage_usage"),
+    }
+
+
+def session_curator_usage(session: Any) -> dict[str, Any]:
+    """The curator's existing session rollup; preserve unknown cost as unknown."""
+    if session is None:
+        return {
+            "input_tokens": None,
+            "output_tokens": None,
+            "input_known": False,
+            "output_known": False,
+            "cost_usd": None,
+            "cost_known": False,
+        }
+    known = bool(getattr(session, "cost_known", False))
+    by_model = getattr(session, "usage_by_model", None) or {}
+    tokens_known = bool(by_model) or bool(
+        getattr(session, "tokens_input", 0) or getattr(session, "tokens_output", 0)
+    )
+    return {
+        "input_tokens": max(0, int(getattr(session, "tokens_input", 0) or 0))
+        if tokens_known
+        else None,
+        "output_tokens": max(0, int(getattr(session, "tokens_output", 0) or 0))
+        if tokens_known
+        else None,
+        "input_known": tokens_known,
+        "output_known": tokens_known,
+        "cost_usd": float(getattr(session, "cost_usd", 0) or 0) if known else None,
+        "cost_known": known,
     }
 
 

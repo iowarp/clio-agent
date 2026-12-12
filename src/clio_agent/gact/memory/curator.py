@@ -31,6 +31,7 @@ def curator_proposal(
     replaces: list[str],
     merge_from: list[str],
     description: str,
+    uncertain: bool = False,
 ) -> dict[str, Any]:
     """Record one proposal from the active curator session.
 
@@ -75,6 +76,9 @@ def curator_proposal(
         )
         for ref in evidence
     ]
+    effective_uncertain = bool(uncertain) or any(
+        bool(candidates[ref].get("uncertain")) for ref in evidence
+    )
     store = ProposalStore(memory_service(app))
     proposal = store.propose(
         target=target,
@@ -87,7 +91,8 @@ def curator_proposal(
         rationale=rationale,
         origin=str(metadata.get(ORIGIN, "")),
         handle=context.active_assignment_handle() or session.id,
-        auto_accept=str(setting("memory.auto_accept", "user_stated")),
+        auto_accept=str(setting("memory.auto_accept", "cited")),
+        uncertain=effective_uncertain,
     )
     from clio_agent.gact.memory.change_preview import fact_changes, snapshot_label  # noqa: PLC0415
 

@@ -57,6 +57,8 @@ class MemoryChange:
             "action": self.action,
             "origin": self.origin,
         }
+        if self.session_id:
+            payload["session_id"] = self.session_id
         if self.name or self.action != "proposed":
             payload["name"] = self.name
         if self.description:
@@ -156,7 +158,12 @@ def build_write_change(
         if not prior_live and not next_live:
             return None
         same_facts = [(f.id, f.text) for f in prior_live] == [(f.id, f.text) for f in next_live]
-        if same_facts and prior_doc is not None and prior_doc.description == next_doc.description:
+        if (
+            same_facts
+            and prior_doc is not None
+            and prior_doc.description == next_doc.description
+            and prior_doc.pinned == next_doc.pinned
+        ):
             return None
 
     origin, session_id = resolve_origin_and_session(
