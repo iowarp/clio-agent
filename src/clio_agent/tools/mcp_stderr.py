@@ -44,7 +44,7 @@ _MAX_UNFLUSHED_LINE_BYTES = 16 * 1024
 #: Default number of characters returned in API server rows (head + tail excerpt).
 DEFAULT_API_TAIL_CHARS = 4000
 #: Maximum characters of verbatim stderr appended to a failed tool call or crash error.
-DEFAULT_ERROR_TAIL_CHARS = 2000
+DEFAULT_ERROR_TAIL_CHARS = 800
 
 _PROCESS_RUN_ID = f"{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
 _RUN_ID_RE = re.compile(r"^\d{8}-\d{6}-\d+(?:-\d+)?$")

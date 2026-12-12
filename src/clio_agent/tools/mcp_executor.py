@@ -517,6 +517,11 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                     )
                     watch = server_changes.begin(pool_owner, name, self._mcp_tools.get(name))
                     stderr_offset = mcp_stderr.current_offset(namespace)
+
+                    def _mark_connected_stderr() -> None:
+                        nonlocal stderr_offset
+                        stderr_offset = mcp_stderr.current_offset(namespace)
+
                     try:
                         result = await app.state.external_tasks.call(
                             server,
@@ -527,6 +532,7 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                             progress_handler=progress_handler,
                             pool_owner=pool_owner,
                             stopped_under=stopped_under,
+                            on_connected=_mark_connected_stderr,
                         )
                     except Exception as error:
                         self._namespace_call_failed(namespace if proxy is not None else None, error)
