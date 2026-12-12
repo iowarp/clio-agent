@@ -10,6 +10,8 @@ from typing import Any
 
 from fastapi import FastAPI
 
+from clio_agent.tools.tool_observation import quiet_harness_call
+
 logger = logging.getLogger(__name__)
 
 
@@ -235,7 +237,7 @@ async def query_relay_jobs_live(
             if candidate in tools_by_name:
                 full = f"{target_ns}_{candidate}"
                 args: dict[str, Any] = {"site": site} if site else {}
-                with person_answered(full):
+                with person_answered(full), quiet_harness_call():
                     res = executor.call_tool_result(full, args)
                 if is_error_result(res):
                     return [], [(site, error_text(res))]
@@ -255,7 +257,7 @@ async def query_relay_jobs_live(
                     if site_key and site_key in failed_sites:
                         continue
                     try:
-                        with person_answered(full):
+                        with person_answered(full), quiet_harness_call():
                             res = executor.call_tool_result(full, {"job": op_id})
                         structured = structured_fn(res)
                         has_payload = isinstance(structured, Mapping) and (
@@ -276,7 +278,7 @@ async def query_relay_jobs_live(
                             failed_sites.add(site_key)
                 return raws, errors
             if site:
-                with person_answered(full):
+                with person_answered(full), quiet_harness_call():
                     res = executor.call_tool_result(full, {"site": site})
                 if is_error_result(res):
                     return [], [(site, error_text(res))]
@@ -285,7 +287,7 @@ async def query_relay_jobs_live(
             raws = []
             errors = []
             if not targets:
-                with person_answered(full):
+                with person_answered(full), quiet_harness_call():
                     overview = executor.call_tool_result(full, {})
                 if is_error_result(overview):
                     return [], [(None, error_text(overview))]
@@ -295,7 +297,7 @@ async def query_relay_jobs_live(
                 )
             for target_site in targets:
                 try:
-                    with person_answered(full):
+                    with person_answered(full), quiet_harness_call():
                         res = executor.call_tool_result(full, {"site": target_site})
                     if is_error_result(res):
                         errors.append((target_site, error_text(res)))
@@ -388,7 +390,7 @@ async def cancel_relay_job(
                     args["job_id"] = job_id
                 if site:
                     args["site"] = site
-                with person_answered(full):
+                with person_answered(full), quiet_harness_call():
                     return executor.call_tool_result(full, args)
         return None
 

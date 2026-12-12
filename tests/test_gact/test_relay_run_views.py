@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -136,16 +137,34 @@ def test_update_frame_evidence_ignores_run_steps_and_producing_revisions() -> No
     assert (first, later) == (False, False)
     assert entry.frame_count == 1
 
-    # Subsequent available poll with higher revision advances to frame 2 (later frame)
+    # Subsequent poll with only higher revision / observed_at / byte size does NOT fabricate frame 2
     first, later = ev._update_frame_evidence(
         entry,
         output={
             "name": "live-output",
-            "size": None,
+            "size": 8192,
             "metadata": {
                 "state": "available",
                 "revision": 25,
                 "observed_at": "2026-12-12T15:07:21+00:00",
+            },
+        },
+    )
+    assert (first, later) == (False, False)
+    assert entry.frame_count == 1
+    assert not entry.later_frame_seen
+
+    # Real frame count (explicit timesteps / frame_count or reader view_timesteps) advances to frame 2
+    first, later = ev._update_frame_evidence(
+        entry,
+        output={
+            "name": "live-output",
+            "size": 16384,
+            "metadata": {
+                "state": "available",
+                "revision": 26,
+                "observed_at": "2026-12-12T15:08:00+00:00",
+                "timesteps": 2,
             },
         },
     )
@@ -201,3 +220,160 @@ def test_open_view_timeout_and_empty_exception_report_plain_reasons(monkeypatch:
     assert entry2.failure_reason == "executor_unavailable"
     assert "RuntimeError" in entry2.failure_detail
     assert entry2.failure_detail.strip().endswith("RuntimeError")
+
+
+def test_quiet_harness_call_suppresses_observer_but_preserves_result_sink() -> None:
+    from clio_agent.tools import tool_observation
+
+    seen: list[tuple[str, str]] = []
+
+    def observer(
+        name: str,
+        args: Mapping[str, Any],
+        phase: str | None,
+        error: str | None = None,
+        result: Any = None,
+    ) -> str:
+        del args, error, result
+        seen.append((name, str(phase)))
+        return "handle"
+
+    sink: list[tuple[str | None, Any]] = []
+    token = tool_observation.RESULT_SINK.set(sink)
+    try:
+        with tool_observation.quiet_harness_call():
+            tool_observation.notify_tool_observer(
+                observer, "relay_describe", {"job": "op_1"}, "started"
+            )
+            tool_observation.notify_tool_observer(
+                observer, "relay_describe", {"job": "op_1"}, "completed", None, {"ok": True}
+            )
+    finally:
+        tool_observation.RESULT_SINK.reset(token)
+
+    assert seen == []
+    assert sink == [(None, {"ok": True})]
+
+
+def test_begin_check_gates_on_typed_status_change_not_timer() -> None:
+    mgr = ev.RelayRunViews()
+    sig1 = ("running", "running", "", (("qe", "running"),), None, "ok", "", None)
+    sig2 = ("running", "running", "", (("qe", "done"),), None, "ok", "", None)
+
+    assert mgr.begin_check("op_1", status_sig=sig1) is True
+    mgr.end_check("op_1")
+    # Unchanged status never triggers another check
+    assert mgr.begin_check("op_1", status_sig=sig1) is False
+    assert mgr.begin_check("op_1", status_sig=sig1) is False
+    # Typed status change triggers one check
+    assert mgr.begin_check("op_1", status_sig=sig2) is True
+    mgr.end_check("op_1")
+    assert mgr.begin_check("op_1", status_sig=sig2) is False
+
+
+def test_follow_signal_file_count_and_mtime_frame_evidence() -> None:
+    fc_entry = _make_entry()
+    fc_entry.descriptor = {
+        "schema": "clio.view-descriptor.v1",
+        "path": "/work/frames",
+        "reader": "paraview",
+        "growing": True,
+        "follow": {"signal": "file-count"},
+    }
+    # Producing growing output with bytes but no file_count does not count as a frame
+    assert ev._update_frame_evidence(
+        fc_entry,
+        output={"name": "frames", "size": 4096, "metadata": {"state": "producing", "revision": 5}},
+    ) == (False, False)
+    assert fc_entry.frame_count == 0
+    # Real file_count advances first and later frames
+    assert ev._update_frame_evidence(
+        fc_entry,
+        output={"name": "frames", "metadata": {"state": "producing", "file_count": 1}},
+    ) == (True, False)
+    assert ev._update_frame_evidence(
+        fc_entry,
+        output={"name": "frames", "metadata": {"state": "producing", "file_count": 3}},
+    ) == (False, True)
+    assert fc_entry.frame_count == 3
+
+    mt_entry = _make_entry()
+    mt_entry.descriptor = {
+        "schema": "clio.view-descriptor.v1",
+        "path": "/work/live.vtu",
+        "reader": "paraview",
+        "growing": True,
+        "follow": {"signal": "mtime"},
+    }
+    assert ev._update_frame_evidence(
+        mt_entry,
+        output={"name": "live", "size": 100, "metadata": {"state": "producing", "mtime_ns": 1000}},
+    ) == (True, False)
+    # Same mtime with different observed_at does not count as a new frame
+    assert ev._update_frame_evidence(
+        mt_entry,
+        output={
+            "name": "live",
+            "size": 200,
+            "metadata": {
+                "state": "producing",
+                "mtime_ns": 1000,
+                "observed_at": "2026-12-12T16:00:00Z",
+            },
+        },
+    ) == (False, False)
+    # New mtime advances frame count
+    assert ev._update_frame_evidence(
+        mt_entry,
+        output={"name": "live", "size": 200, "metadata": {"state": "producing", "mtime_ns": 2000}},
+    ) == (False, True)
+    assert mt_entry.frame_count == 2
+
+
+def test_task_changes_emits_typed_view_frame_change_from_card() -> None:
+    from clio_agent.arc.task_types import TaskOwner, TaskSnapshot
+    from clio_agent.gact.task_changes import changes
+    from clio_agent.tools.mcp_extension_registry import RELAY_JOB_META
+
+    def _snap(frame_count: int) -> TaskSnapshot:
+        return TaskSnapshot(
+            handle="mcp:relay:op_1",
+            kind="MCP",
+            label="QE Copper",
+            status="running",
+            owner=TaskOwner(session_id="sess_1", human_id="human_1", assignment_id="asgn_1"),
+            invocation_id="inv_1",
+            tool="relay_run",
+            created_at="2026-12-12T15:00:00Z",
+            updated_at="2026-12-12T15:01:00Z",
+            metadata={
+                RELAY_JOB_META: {
+                    "operation_id": "op_1",
+                    "phase": "running",
+                    "views": [
+                        {
+                            "name": "ionic-live",
+                            "path": "/work/ionic.pvd",
+                            "metadata": {
+                                "state": "producing",
+                                "frame_count": frame_count,
+                                "view": {
+                                    "schema": "clio.view-descriptor.v1",
+                                    "path": "/work/ionic.pvd",
+                                    "reader": "paraview",
+                                    "growing": True,
+                                },
+                            },
+                        }
+                    ],
+                }
+            },
+        )
+
+    assert changes(_snap(0), _snap(0)) == []
+    found = changes(_snap(0), _snap(1))
+    assert len(found) == 1
+    assert found[0]["field"] == "view_frame"
+    assert found[0]["view"] == "ionic-live"
+    assert found[0]["from"] == 0
+    assert found[0]["to"] == 1

@@ -30,6 +30,7 @@ from clio_agent.gact.native_work import now
 from clio_agent.gact.relay_run_view_evidence import (
     RelayRunViews,
     RunViewEntry,
+    _card_view_outputs,
     _entry_evidence,
     _entry_line,
     _extract_card_software,
@@ -43,6 +44,7 @@ from clio_agent.gact.relay_run_view_evidence import (
     _extract_view_descriptor,
     _format_run_view_notice_payload,
     _match_connector_versions,
+    _output_frame_signals,
     _output_is_available,
     _update_frame_evidence,
     relay_run_views,
@@ -51,6 +53,7 @@ from clio_agent.gact.relay_run_view_evidence import (
 )
 from clio_agent.runtime.stream_audit import stream_audit
 from clio_agent.tools.mcp_extension_registry import RELAY_JOB_META
+from clio_agent.tools.tool_observation import quiet_harness_call
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -113,6 +116,8 @@ def _schedule_backoff_retry(
         return
     mgr = relay_run_views(app)
     delay_s = mgr.next_retry_delay(operation_id)
+    if delay_s is None:
+        return
 
     async def _delayed() -> None:
         try:
@@ -705,7 +710,7 @@ async def _describe_operation(
         if "describe" not in tools_by_name:
             return None
         full = f"{relay_server}_describe"
-        with person_answered(full):
+        with person_answered(full), quiet_harness_call():
             return executor.call_tool_result(full, {"job": operation_id})
 
     try:
@@ -790,7 +795,7 @@ async def _open_view_for_entry(
         from clio_agent.gact import view_call_transcript  # noqa: PLC0415
 
         with view_call_transcript.collecting(app, entry.session_id, always_record=True):
-            with person_answered(tool_name):
+            with person_answered(tool_name), quiet_harness_call():
                 return executor.call_tool_result(tool_name, args), "", ""
 
     started_at = time.monotonic()
@@ -874,6 +879,66 @@ async def _open_view_for_entry(
     await _publish_opened_notice(app, entry)
 
 
+def _task_status_signature(task: TaskSnapshot, card: Mapping[str, Any]) -> tuple[Any, ...]:
+    """Typed status signature of an observed relay task (never wall-clock timestamps).
+
+    Used to gate fallback ``describe`` calls so they fire only on a real status change
+    (or a card-carried view/frame change) instead of polling on a timer.
+    """
+    phase = str(card.get("phase") or card.get("state") or "").strip().lower()
+    outcome = str(card.get("outcome") or "").strip().lower()
+    comps_raw = card.get("components")
+    comps = tuple(
+        sorted(
+            (str(item.get("id") or ""), str(item.get("state") or ""))
+            for item in (comps_raw if isinstance(comps_raw, list) else ())
+            if isinstance(item, Mapping)
+        )
+    )
+    cp = card.get("checkpoint")
+    cp_latest = cp.get("latest") if isinstance(cp, Mapping) else None
+    cp_key = (
+        (
+            cp.get("count") if isinstance(cp, Mapping) else None,
+            cp_latest.get("revision") if isinstance(cp_latest, Mapping) else None,
+            cp_latest.get("written_at") if isinstance(cp_latest, Mapping) else None,
+            cp_latest.get("path") if isinstance(cp_latest, Mapping) else None,
+        )
+        if isinstance(cp, Mapping)
+        else None
+    )
+    health = card.get("health")
+    health_state = str(health.get("state") or "") if isinstance(health, Mapping) else ""
+    link = card.get("link")
+    link_state = str(link.get("state") or "") if isinstance(link, Mapping) else ""
+    card_outs = _card_view_outputs(card)
+    views_key: tuple[Any, ...] | None = None
+    if card_outs is not None:
+        sig_items: list[tuple[Any, ...]] = []
+        for item in card_outs:
+            desc = _extract_view_descriptor(item)
+            if desc is None:
+                continue
+            name = str(item.get("name") or item.get("path") or "view").strip()
+            cnt, mtime = _output_frame_signals(item, desc)
+            state = (
+                str(
+                    item.get("state")
+                    or (
+                        item.get("metadata", {}).get("state")
+                        if isinstance(item.get("metadata"), Mapping)
+                        else ""
+                    )
+                    or ""
+                )
+                .strip()
+                .lower()
+            )
+            sig_items.append((name, state, cnt, mtime))
+        views_key = tuple(sorted(sig_items))
+    return (task.status, phase, outcome, comps, cp_key, health_state, link_state, views_key)
+
+
 async def _process_operation(
     app: FastAPI,
     relay_server: str,
@@ -884,6 +949,8 @@ async def _process_operation(
     site_label: str = "",
     kind: str,
     reply_result: Mapping[str, Any] | None = None,
+    card: Mapping[str, Any] | None = None,
+    card_outputs: list[dict[str, Any]] | None = None,
     expect_view: bool = False,
     card_versions: list[tuple[str, str]] | tuple[tuple[str, str], ...] = (),
 ) -> None:
@@ -897,6 +964,8 @@ async def _process_operation(
             sc = reply_result.get("structuredContent")
             if isinstance(sc, Mapping):
                 structured = sc
+        if structured is None and card_outputs is not None:
+            structured = {"job": dict(card or {}), "outputs": card_outputs}
         describe_reason = ""
         describe_detail = ""
         if structured is None:
@@ -1085,34 +1154,35 @@ async def _process_operation(
 
             if first_arrived and not entry.notified_first_frame:
                 entry.notified_first_frame = True
-                await asyncio.to_thread(
-                    _mail_view_change,
-                    app,
-                    entry,
-                    change_kind="run_view_frame",
-                    message=(
-                        f"First frame written for {entry.operation_id} ({entry.output_name}): "
-                        f"{_entry_line(entry)}"
-                    ),
-                    extra={"to": "first_frame", "frame_count": entry.frame_count},
-                )
+                if card_outputs is None:
+                    await asyncio.to_thread(
+                        _mail_view_change,
+                        app,
+                        entry,
+                        change_kind="run_view_frame",
+                        message=(
+                            f"First frame written for {entry.operation_id} ({entry.output_name}): "
+                            f"{_entry_line(entry)}"
+                        ),
+                        extra={"to": "first_frame", "frame_count": entry.frame_count},
+                    )
             if later_arrived and not entry.notified_later_frame:
                 entry.notified_later_frame = True
-                await asyncio.to_thread(
-                    _mail_view_change,
-                    app,
-                    entry,
-                    change_kind="run_view_frame",
-                    message=(
-                        f"Later frame written for {entry.operation_id} ({entry.output_name}): "
-                        f"{_entry_line(entry)}"
-                    ),
-                    extra={"to": "later_frame", "frame_count": entry.frame_count},
-                )
+                if card_outputs is None:
+                    await asyncio.to_thread(
+                        _mail_view_change,
+                        app,
+                        entry,
+                        change_kind="run_view_frame",
+                        message=(
+                            f"Later frame written for {entry.operation_id} ({entry.output_name}): "
+                            f"{_entry_line(entry)}"
+                        ),
+                        extra={"to": "later_frame", "frame_count": entry.frame_count},
+                    )
 
         needs_retry = any(
-            e.status == "waiting_for_frame"
-            or (e.status == "failed" and e.failure_reason in _RETRYABLE_REASONS)
+            e.status == "failed" and e.failure_reason in _RETRYABLE_REASONS
             for e in mgr.entries_for_operation(operation_id)
         )
         if needs_retry:
@@ -1197,10 +1267,11 @@ def observe_task(
             )
 
     has_entries = bool(mgr.entries_for_operation(operation_id))
+    card_outputs = _card_view_outputs(card)
     is_serve_ready = isinstance(reply_result, Mapping) and task.status == "completed"
     is_running = phase in _ACTIVE_PHASES or "views:" in status_msg.lower()
 
-    if not (is_serve_ready or is_running or has_entries):
+    if not (is_serve_ready or is_running or has_entries or card_outputs):
         for cid, ver in card_versions:
             _schedule_coro(
                 app,
@@ -1209,8 +1280,8 @@ def observe_task(
             )
         return
 
-    force = is_serve_ready or (not has_entries and is_running)
-    if not mgr.begin_check(operation_id, force=force):
+    status_sig = _task_status_signature(task, card)
+    if not mgr.begin_check(operation_id, status_sig=status_sig, force=is_serve_ready):
         for cid, ver in card_versions:
             _schedule_coro(
                 app,
@@ -1219,7 +1290,7 @@ def observe_task(
             )
         return
 
-    expect_view = "views:" in status_msg.lower() or has_entries
+    expect_view = "views:" in status_msg.lower() or has_entries or bool(card_outputs)
     coro = _process_operation(
         app,
         relay_server,
@@ -1229,6 +1300,8 @@ def observe_task(
         site_label=site_label,
         kind=kind,
         reply_result=reply_result,
+        card=card,
+        card_outputs=card_outputs,
         expect_view=expect_view,
         card_versions=card_versions,
     )

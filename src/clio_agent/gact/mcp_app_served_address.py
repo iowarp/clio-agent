@@ -338,7 +338,10 @@ def _describe(
             f"The {server} service that serves this view's address is not connected, "
             "so its current address cannot be asked for."
         )
-    wire = to_wire(executor.call_tool_result(name, {"job": operation}))
+    from clio_agent.tools.tool_observation import quiet_harness_call  # noqa: PLC0415
+
+    with quiet_harness_call():
+        wire = to_wire(executor.call_tool_result(name, {"job": operation}))
     found = served_ports(wire)
     if wire.get("isError") is True or found is None:
         said = _text(wire)

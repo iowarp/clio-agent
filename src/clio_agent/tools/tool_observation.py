@@ -34,6 +34,22 @@ REFUSED_BY: ContextVar[str] = ContextVar("clio_refused_by", default="")
 #: (a write's change record and previous content), which must see it whole. Set only for
 #: the observer call.
 WHOLE_RESULT: ContextVar[Any | None] = ContextVar("clio_whole_result", default=None)
+#: True while the harness itself performs a background MCP call (e.g. a relay read,
+#: view-open, cleanup, or Compute-page query) that is NOT an agent action. The agent's
+#: tool observer is skipped so no conversation tool row or last-turn attribution is
+#: emitted, while permission checks and ``RESULT_SINK`` / ``mcp_app_observer`` stay live.
+HARNESS_QUIET_CALL: ContextVar[bool] = ContextVar("clio_harness_quiet_call", default=False)
+
+
+@contextmanager
+def quiet_harness_call() -> Iterator[None]:
+    """Run a harness-internal MCP call without attributing it to the agent's transcript."""
+
+    token = HARNESS_QUIET_CALL.set(True)
+    try:
+        yield
+    finally:
+        HARNESS_QUIET_CALL.reset(token)
 
 
 class RefusedCallError(PermissionError):
@@ -145,7 +161,7 @@ def notify_tool_observer(
     sink = RESULT_SINK.get() if phase == "completed" else None
     if sink is not None:
         sink.append((error, result))
-    if observer is None:
+    if observer is None or HARNESS_QUIET_CALL.get():
         return None
     # The record keeps a bounded copy: no content of a view-only call (MC-F3), and a
     # large result as its head and a file (GG-F3). The caller keeps the whole result.
@@ -246,6 +262,7 @@ def observer_progress_handler(
 
 
 __all__ = [
+    "HARNESS_QUIET_CALL",
     "LegacyToolObserver",
     "ToolObserver",
     "call_identity_scope",
@@ -255,4 +272,5 @@ __all__ = [
     "notify_tool_observer",
     "observer_progress_handler",
     "peek_call_identity",
+    "quiet_harness_call",
 ]

@@ -744,7 +744,9 @@ async def _pull_relay_results(
                     args["path"] = body.path
                 elif candidate == "describe":
                     args["operation_id"] = operation_id
-                with person_answered(full):
+                from clio_agent.tools.tool_observation import quiet_harness_call  # noqa: PLC0415
+
+                with person_answered(full), quiet_harness_call():
                     return executor.call_tool_result(full, args)
         return None
 
