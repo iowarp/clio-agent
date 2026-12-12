@@ -600,18 +600,27 @@ async def _construct_agent_async(app: "FastAPI") -> None:
     """
 
     loop = asyncio.get_running_loop()
+
     # Construction starts before the executor build: ARC initialization imports
     # production dependencies too. Keep the entire startup boundary typed. A missing
     # dependency must not leave a server that advertises provider readiness while
     # every turn returns the vague ``not_configured`` state.
+    def _preload_agent_modules() -> tuple[Any, Any, Any]:
+        import dspy  # noqa: PLC0415
+
+        from clio_agent.agent import ClioAgent  # noqa: PLC0415
+        from clio_agent.config import load_config_from_env  # noqa: PLC0415
+
+        return dspy, ClioAgent, load_config_from_env
+
     try:
         # The ONE per-process ARC, injected so the agent never mints its own (no per-build
-        # ARC churn / trace ⊋ ARC split). Run clio-core attach in parallel with pre-importing
-        # openai/dspy proxies off the event loop; litellm is deferred to lm/factory.py so
-        # native SDK providers (copilot, claude_code, codex) never pay litellm's boot cost.
-        arc, _ = await asyncio.gather(
+        # ARC churn / trace ⊋ ARC split). Overlap clio-core attach with importing dspy and
+        # ClioAgent off-loop; openai/numpy/litellm stay lazy so native SDK providers
+        # (copilot, claude_code, codex) never pay their 3.5-29 s import cost at boot.
+        arc, (dspy, ClioAgent, load_config_from_env) = await asyncio.gather(
             server_boot.process_arc_off_loop(app),
-            asyncio.to_thread(server_boot.ensure_openai_preloaded),
+            asyncio.to_thread(_preload_agent_modules),
         )
     except Exception as exc:  # noqa: BLE001
         from clio_agent.gact.agent_initialization import record_init_failure  # noqa: PLC0415
@@ -620,24 +629,7 @@ async def _construct_agent_async(app: "FastAPI") -> None:
         return
 
     def _build() -> Any:
-        import dspy  # noqa: PLC0415
-
-        from clio_agent.agent import ClioAgent  # noqa: PLC0415
-        from clio_agent.config import (  # noqa: PLC0415
-            create_chat_adapter,
-            create_lm,
-            load_config_from_env,
-        )
-
         cfg = load_config_from_env()
-        # Boot-time process-global dspy default: a HARMLESS ambient fallback only
-        # (design §6). It is never rewritten on a per-expert path; the main agent
-        # and every expert select their LM per-call via ``dspy.context``. Kept so
-        # any un-wrapped ambient caller still has a valid LM.
-        dspy.configure(
-            lm=create_lm(cfg),
-            adapter=create_chat_adapter(cfg),
-        )
         # Drop the boot env-handoff (design §9 step 9): hand the ONE boot config to
         # ClioAgent instead of letting it read the environment a SECOND time. The
         # main agent binds ``_main_lm`` / ``_dspy_adapter`` off
@@ -645,6 +637,10 @@ async def _construct_agent_async(app: "FastAPI") -> None:
         # sanctioned env-credential read, design §6), so a GACT booted purely from
         # ``CLIO_LM_*`` still authenticates.
         agent = ClioAgent(verbose=False, arc=arc, provider_config=cfg)
+        # Boot-time process-global dspy default: reuse the LM/adapter ClioAgent just
+        # built instead of constructing them twice. Harmless ambient fallback only
+        # (design §6); main agent and experts select their LM per-call via dspy.context.
+        dspy.configure(lm=agent._main_lm, adapter=agent._dspy_adapter)
         agent_initialization.update_provider_profile(app, agent)
         return agent
 

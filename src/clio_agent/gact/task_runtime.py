@@ -464,28 +464,27 @@ async def start(app: Any) -> None:
     app.state.task_resource_stack = stack
 
     async def _init_native_tools() -> None:
-        from clio_agent.gact.builtin_boundary import BuiltinBoundary  # noqa: PLC0415
-        from clio_agent.gact.lazy_routes import ensure_mounted  # noqa: PLC0415
-        from clio_agent.gact.native_storage import register_native_storage  # noqa: PLC0415
-        from clio_agent.gact.native_tools import NativeTools  # noqa: PLC0415
-        from clio_agent.gact.server_boot import ensure_openai_preloaded  # noqa: PLC0415
+        def _build() -> tuple[Any, Any]:
+            from clio_agent.gact.builtin_boundary import BuiltinBoundary  # noqa: PLC0415
+            from clio_agent.gact.lazy_routes import ensure_group_mounted  # noqa: PLC0415
+            from clio_agent.gact.native_storage import register_native_storage  # noqa: PLC0415
+            from clio_agent.gact.native_tools import NativeTools  # noqa: PLC0415
 
-        await asyncio.to_thread(ensure_openai_preloaded)
-        await asyncio.to_thread(ensure_mounted, app)
-        native = await asyncio.to_thread(
-            NativeTools, history, authorize, recovery, admission=conversations.require_admission
-        )
-        await asyncio.to_thread(
-            register_native_storage,
-            native.roots["storage"],
-            native.work["storage"],
-            app,
-            native=native,
-        )
+            ensure_group_mounted(app, "connected_storage")
+            native = NativeTools(
+                history, authorize, recovery, admission=conversations.require_admission
+            )
+            register_native_storage(
+                native.roots["storage"],
+                native.work["storage"],
+                app,
+                native=native,
+            )
+            return native, BuiltinBoundary(app, authorize)
+
+        native, boundary = await asyncio.to_thread(_build)
         app.state.native_tools = await stack.enter_async_context(native)
-        app.state.builtin_boundary = await stack.enter_async_context(
-            BuiltinBoundary(app, authorize)
-        )
+        app.state.builtin_boundary = await stack.enter_async_context(boundary)
 
     native_tools_task = asyncio.create_task(
         boot_timing.timed(app, "native_tools", _init_native_tools()),
