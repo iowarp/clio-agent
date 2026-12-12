@@ -216,7 +216,18 @@ def test_session_vs_global_sse_routing_and_v3_envelope(
     assert v3_session["entity_id"] == v3_session["payload"]["event_id"]
     assert v3_session["payload"]["action"] == "created"
     assert v3_session["payload"]["origin"] == "tool_call"
+    assert v3_session["payload"]["session_id"] == session.id
     assert v3_session["payload"]["name"] == doc_name
+
+    initial_global = [
+        ev
+        for ev in app.state.bus.session_events_since("__global__", cursor=1)
+        if ev.type == MEMORY_CHANGED_EVENT
+    ]
+    assert len(initial_global) == 1
+    assert initial_global[0].payload["event_id"] == session_events[0].payload["event_id"]
+    assert initial_global[0].payload["origin"] == "tool_call"
+    assert initial_global[0].payload["session_id"] == session.id
 
     before_global = app.state.bus.latest_event_id("__global__")
     doc_resp = client.get(f"/v1/memory/documents/{doc_name}")
@@ -240,11 +251,47 @@ def test_session_vs_global_sse_routing_and_v3_envelope(
     assert payload["fact_id"] == fact_id
     assert payload["fact_text"] == "Polaris debug queue allows 4 nodes"
 
-    # Non-session writes stay on /v1/events and must not fan out to session feeds.
+    # Curator refine with origin="session:<sid>" reaches BOTH the session stream and /v1/events
+    # with the same event_id and origin="curator" so /settings/memory updates when the session
+    # stream is closed.
+    before_refine_global = app.state.bus.latest_event_id("__global__")
+    from clio_agent.gact.memory.runtime import memory_service  # noqa: PLC0415
+
+    proposals = ProposalStore(memory_service(app))
+    refined = proposals.propose(
+        target=doc_name,
+        change="supersede",
+        facts=["Polaris debug queue allows 8 nodes"],
+        replaces=[fact_id],
+        merge_from=[],
+        description="",
+        evidence=[
+            Evidence("c1", session.id, ("m1",), "user", "Polaris debug queue allows 8 nodes")
+        ],
+        rationale="User updated node cap.",
+        origin=f"session:{session.id}",
+        handle="task_refine",
+        auto_accept="cited",
+    )
+    assert refined.status == "accepted"
+
+    refine_snap = client.get("/v1/events", params={"cursor": before_refine_global})
+    assert refine_snap.status_code == 200
+    refine_global = [
+        ev for ev in refine_snap.json()["events"] if ev["type"] == MEMORY_CHANGED_EVENT
+    ]
+    assert len(refine_global) == 1
+    assert refine_global[0]["payload"]["action"] == "refined"
+    assert refine_global[0]["payload"]["origin"] == "curator"
+    assert refine_global[0]["payload"]["session_id"] == session.id
+    assert refine_global[0]["payload"]["proposal_id"] == refined.id
+
+    # Non-session writes stay on /v1/events and must not fan out to session feeds;
+    # session feeds carry only the tool_call create + curator refine.
     session_events_after = [
         ev
         for ev in app.state.bus.session_events_since(session.id, cursor=1)
         if ev.type == MEMORY_CHANGED_EVENT
     ]
-    assert len(session_events_after) == 1
-    assert session_events_after[0].payload["origin"] == "tool_call"
+    assert [ev.payload["origin"] for ev in session_events_after] == ["tool_call", "curator"]
+    assert session_events_after[-1].payload["event_id"] == refine_global[0]["payload"]["event_id"]

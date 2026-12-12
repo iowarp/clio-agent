@@ -49,6 +49,7 @@ from clio_agent.gact.agents.tool_recording import (
 from clio_agent.gact.agents.tool_recording import (
     recording_tool as _recording_tool,
 )
+from clio_agent.gact.memory.snapshot import system_prompt_memory
 from clio_agent.gact.plan_reasoning import TURN_PLAN_EFFORT_KEY
 from clio_agent.gact.runtime.context_tokens import _resolve_expert_context_window
 from clio_agent.gact.runtime.globals import (
@@ -691,6 +692,7 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
             skills_context = (
                 skill_rt.prompt_block if self.kind == "react" else skill_rt.bodies_block
             )
+            memory_context = system_prompt_memory(agent_def)
             with _build_phase("build.prompt"):
                 agent_prompt = final_agent_prompt(
                     agent_def,
@@ -699,13 +701,8 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                     provider=str(getattr(self.config, "provider", "") or ""),
                     model=str(getattr(self.config, "model", "") or ""),
                 )
-            # The same text for every session of this agent: the session's own facts
-            # (workspace, roots, machine, scratch) ride the conversation as the
-            # ``session_facts`` injection (gact/working_state.py), so the cached system
-            # prompt is shared across sessions.
-            self.system_prompt = "\n\n".join(
-                part for part in (agent_prompt, deferred_entry, skills_context) if part
-            )
+            parts = (agent_prompt, deferred_entry, skills_context, memory_context)
+            self.system_prompt = "\n\n".join(part for part in parts if part)
 
         def forward(
             self,

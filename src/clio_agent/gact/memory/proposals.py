@@ -82,15 +82,46 @@ class Proposal:
     notes: list[str] = field(default_factory=list)
     applied_before_text: str = ""
     applied_text: str | None = None
+    uncertain: bool = False
 
     @property
     def needs_review(self) -> bool:
-        """Whether any source keeps it out of auto-accept."""
-        return self.status == "pending" and bool(REVIEW_SOURCES & set(self.sources))
+        """Whether this proposal is waiting for user review in the inbox."""
+        return self.status == "pending"
 
 
 def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _should_auto_accept(
+    proposal: Proposal,
+    evidence: list[Evidence],
+    target_category: str,
+    auto_accept: str,
+) -> bool:
+    """Whether ``proposal`` applies immediately instead of waiting in the inbox."""
+    if proposal.uncertain or auto_accept == "none":
+        return False
+    if auto_accept == "all":
+        return True
+    if auto_accept == "user_stated":
+        return proposal.sources == ["user"]
+    if auto_accept == "cited":
+        if proposal.change == "retire":
+            return False
+        has_citations = bool(evidence) and all(
+            bool(item.session and item.messages) for item in evidence
+        )
+        if not has_citations or not proposal.sources:
+            return False
+        if not set(proposal.sources) <= {"user", "tool"}:
+            return False
+        # Tool outputs cannot silently write core behavioral singletons (profile/preferences).
+        if target_category in md.SINGLETON_CATEGORIES and "tool" in proposal.sources:
+            return False
+        return True
+    return False
 
 
 def stamp_source(roles: list[str]) -> md.Source:
@@ -252,6 +283,7 @@ class ProposalStore:
         origin: str,
         handle: str,
         auto_accept: str,
+        uncertain: bool = False,
     ) -> Proposal:
         """Record a proposal (idempotent per run, target and change) and auto-apply it
         when the rule allows.
@@ -261,7 +293,7 @@ class ProposalStore:
         """
         if change not in CHANGES:
             raise ProposalError("memory_proposal_invalid", f"change must be one of {CHANGES}")
-        parse_record_name(target)
+        address = parse_record_name(target)
         body = json.dumps(
             [handle or origin, target, change, facts, replaces, merge_from], sort_keys=True
         )
@@ -283,13 +315,14 @@ class ProposalStore:
             origin=origin,
             handle=handle,
             created_at=_now(),
+            uncertain=bool(uncertain),
         )
         document, _base = apply_change(self._service, proposal, evidence)
         current = self._service.get(target)
         proposal.base_text = current.text if current else ""
         proposal.proposed_text = md.serialize(document) if document is not None else ""
         self._put(proposal)
-        if auto_accept == "all" or (auto_accept == "user_stated" and proposal.sources == ["user"]):
+        if _should_auto_accept(proposal, evidence, address.category, auto_accept):
             return self.accept(proposal.id, decided_by="auto_accept")
         self._service.emit_proposal(
             proposal,

@@ -28,9 +28,9 @@ def build_memory_search_tool() -> Any:
         title="Search memory",
         representation="row",
         desc=(
-            "Search long-term memory by keyword when the document index is not enough to "
-            "pick one document. Returns matching documents with their description and "
-            "matching live facts."
+            "Search long-term memory by keyword to expand summarized ## Memory index entries "
+            "or find older documents beyond the index budget. Returns matching documents with "
+            "their description, matching facts, and expanded live_facts."
         ),
         args={
             "query": {"type": "string", "description": "Words to look for."},
@@ -65,9 +65,14 @@ def build_create_memory_tool() -> Any:
     """``create_memory``: remember a lasting fact the user asked to remember or stated."""
 
     def create_memory(
-        subject: str, fact: str, category: str, scope: str = "user", reason: str = ""
+        subject: str,
+        fact: str,
+        category: str,
+        scope: str = "user",
+        reason: str = "",
+        pinned: bool | None = None,
     ) -> dict[str, Any]:
-        return memory_tools.create_memory(subject, fact, category, scope, reason)
+        return memory_tools.create_memory(subject, fact, category, scope, reason, pinned=pinned)
 
     return _native(
         create_memory,
@@ -95,6 +100,14 @@ def build_create_memory_tool() -> Any:
                 ),
             },
             "reason": {"type": "string", "description": "What the user asked or stated."},
+            "pinned": {
+                "type": ["boolean", "null"],
+                "description": (
+                    "Optional: true to pin this document into always-loaded Core memory, "
+                    "false to place it in the on-demand Index, or omit for the category "
+                    "default (profile and preferences load in Core; others list in Index)."
+                ),
+            },
         },
     )
 
@@ -158,6 +171,7 @@ def build_propose_memory_change_tool() -> Any:
         replaces: list[str] | None = None,
         merge_from: list[str] | None = None,
         description: str = "",
+        uncertain: bool = False,
     ) -> dict[str, Any]:
         return proposals.propose_from_curator(
             target=target,
@@ -168,6 +182,7 @@ def build_propose_memory_change_tool() -> Any:
             replaces=list(replaces or []),
             merge_from=list(merge_from or []),
             description=description,
+            uncertain=uncertain,
         )
 
     return _native(
@@ -222,6 +237,13 @@ def build_propose_memory_change_tool() -> Any:
                 "description": (
                     "For a new document: one line naming its subject, without the "
                     "facts' values (those change; they live in the facts)."
+                ),
+            },
+            "uncertain": {
+                "type": "boolean",
+                "description": (
+                    "True when the candidate is tentative, hedged, or ambiguous so it "
+                    "waits in the user's review inbox instead of auto-applying."
                 ),
             },
         },

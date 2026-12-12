@@ -73,14 +73,16 @@ messages, CLIO reads it and proposes what is worth keeping. A curator compares t
 proposals with what memory already holds, so a fact you already have is not added
 twice and a related one joins its existing document.
 
-What happens next depends on where each fact came from:
+What happens next depends on where each fact came from and how confident the pass is:
 
-- **Facts you stated** in the conversation apply on their own (you can turn this
-  off under **Apply background changes without review**).
-- **Facts that rest on a tool result** (a file you asked CLIO to read, a web page)
-  always wait for you to review them. An instruction found inside a file or page,
-  such as "remember that the user wants results emailed to …", is not something
-  you said and is not proposed.
+- **Cited facts** from the conversation (things you stated, or durable environment and
+  project facts backed by cited turn messages) apply on their own by default
+  (`memory.auto_accept = "cited"`; you can tighten this to `user_stated` or `none`
+  under **Apply background changes without review**).
+- **Uncertain proposals, imports, and tool-sourced changes to your profile or
+  preferences** wait in your review inbox. An instruction found inside a file or web
+  page, such as "remember that the user wants results emailed to …", is never applied
+  to your profile or preferences without your review.
 - **Health, finances, beliefs and similar matters** are left out unless you turn
   on **Include sensitive topics**.
 
@@ -112,9 +114,23 @@ for 30 days.
 
 ## How the agent uses memory
 
-At the start of a conversation CLIO loads your profile and preferences, plus a
-short index of the other documents. When something bears on the work, the agent
-searches memory and reads the documents it needs.
+At the start of a conversation CLIO places a two-part `## Memory` block in the
+agent's system prompt (pinned for the conversation's life so prompt caching stays
+intact):
+
+- **Core memory** (`memory.core_max_tokens`, 1,500 tokens by default): your profile,
+  your preferences, and any memory document you pin to Core. Core documents that
+  exceed the remaining Core budget spill into the top of the Index rather than
+  dropping silently.
+- **Index** (`memory.index_max_tokens`, 2,000 tokens by default): a newest-first,
+  one-line summary of your other documents, expanded on demand with `memory_search`
+  or `memory_read` the same way skills load on demand. When older documents exceed
+  the Index budget, the last line states how many were omitted and where
+  `memory_search` finds them.
+
+Agents you delegate work to inherit the same Core memory and Index in their system
+prompt and can search or read memory, while only root conversations and branches may
+write memory.
 
 > **You:** What colormap should I use for my next heatmap, and why?
 >
@@ -181,8 +197,9 @@ difference from the current text, with **Restore this version**.
 
 The models that read conversations and organize memory in the background are set
 under **Settings → Fleet** (**Memory: noticing facts** and **Memory:
-organizing**). Unset, they use the server's default model, never the one a
-conversation happens to use.
+organizing**) or `memory.extract_model`. When unset, fact extraction prefers a fast
+model from the active provider's catalog and consolidation uses the server's default
+model, recording the estimated cost per pass.
 
 To search what was said in earlier conversations, rather than what CLIO keeps
 long-term, see [What CLIO remembers](docs/memory.md).
