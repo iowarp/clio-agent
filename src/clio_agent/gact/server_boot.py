@@ -103,21 +103,43 @@ def unwire_egress_policy(app: FastAPI) -> None:
     clear_egress_hooks(gate, recorder)
 
 
-def start_plugin_sync(app: FastAPI) -> asyncio.Task:
-    """Install or refresh the shipped default marketplace off the loop, as a timed step.
+_MARKETPLACE_RETRY_BACKOFF_S: tuple[float, ...] = (2.0, 5.0)
 
-    A turn that resolves before it finishes waits on the same lock (PluginService.ready).
-    A failed install is recorded on ``ready_error`` (it does not raise): the step's
-    outcome names it instead of reporting ok.
+
+def start_plugin_sync(app: FastAPI) -> asyncio.Task:
+    """Install or refresh the shipped default marketplace in the background.
+
+    Does not hold ``/v1/health`` readiness or the first chat: ``PluginService``
+    serves installed and built-in plugins immediately while this task syncs
+    marketplace plugins off the event loop, with bounded automatic retries on
+    transient failure and visible status on ``/v1/health``.
     """
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 
     plugins = app.state.plugin_service
+    if hasattr(plugins, "mark_background_sync_started"):
+        plugins.mark_background_sync_started()
+
+    async def _run_with_retries() -> None:
+        await asyncio.to_thread(plugins.ready)
+        for attempt, delay in enumerate(_MARKETPLACE_RETRY_BACKOFF_S, start=2):
+            if getattr(plugins, "ready_error", None) is None:
+                return
+            logger.warning(
+                "default marketplace sync failed; retrying in %.1fs (attempt %d/%d): %s",
+                delay,
+                attempt,
+                len(_MARKETPLACE_RETRY_BACKOFF_S) + 1,
+                plugins.ready_error.get("message", ""),
+            )
+            await asyncio.sleep(delay)
+            await asyncio.to_thread(plugins.retry_ready)
+
     task = asyncio.create_task(
         boot_timing.timed(
             app,
             "marketplace",
-            asyncio.to_thread(plugins.ready),
+            _run_with_retries(),
             lambda _: (plugins.ready_error or {}).get("reason", "ok"),
         )
     )
@@ -490,6 +512,8 @@ def start_openapi_warm(app: "FastAPI") -> None:
     async def _warm() -> None:
         from clio_agent.gact import boot_timing  # noqa: PLC0415
 
+        # Yield the GIL during the first-chat window; a reader before this still builds on demand.
+        await asyncio.sleep(15.0)
         try:
             await boot_timing.timed(app, "openapi_schema", asyncio.to_thread(app.openapi))
         except Exception as exc:  # noqa: BLE001 - the first reader builds it instead

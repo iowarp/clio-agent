@@ -339,9 +339,9 @@ for doc_stamp in "documents/python/clio-prelaid.json" "documents/node_modules/cl
   }
 done
 
-# Pack optional trees (copilot-runtime, git, documents) into single uncompressed
-# tar bundles under optional/*.tar so install copy moves a handful of files
-# instead of thousands; CLIO extracts them locally after first launch.
+# Pack optional trees (git, documents) into single uncompressed tar bundles
+# under optional/*.tar so install copy moves a handful of files instead of
+# thousands while keeping copilot-runtime ready in the foreground for first chat.
 echo "[build-gact-runtime] packing optional runtime bundles"
 "$OUT/$PYBIN_REL" -I -B "$SCRIPT_DIR/pack_optional_bundles.py" --runtime "$OUT"
 
