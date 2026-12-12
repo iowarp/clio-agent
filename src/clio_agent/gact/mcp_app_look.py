@@ -140,9 +140,9 @@ class ViewLooks:
         with self._lock:
             holders = self._holders.setdefault(key, {})
             holders.pop(holder, None)
+            self._claimed.add(key)
             if shown:
                 holders[holder] = self._clock()
-                self._claimed.add(key)
             elif not holder:
                 holders.clear()
             return self._current(key)

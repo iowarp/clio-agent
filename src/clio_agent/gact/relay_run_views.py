@@ -865,8 +865,12 @@ async def _open_view_for_entry(
         if getattr(rec, "app_instance_id", None) not in before_ids
     ]
     opened_rec = after_records[-1] if after_records else None
+    previous_app_id = entry.app_instance_id
+    new_app_id = getattr(opened_rec, "app_instance_id", "") if opened_rec else ""
+    if previous_app_id and new_app_id and previous_app_id != new_app_id:
+        registry.remove(previous_app_id, reason="replaced")
     entry.tool_name = chosen_tool[0] if chosen_tool else ""
-    entry.app_instance_id = getattr(opened_rec, "app_instance_id", "") if opened_rec else ""
+    entry.app_instance_id = new_app_id
     entry.status = "open"
     entry.failure_reason = ""
     entry.failure_detail = ""
@@ -1234,10 +1238,19 @@ def observe_task(
     status_msg = str(getattr(getattr(task, "progress", None), "message", "") or "")
     mgr = relay_run_views(app)
 
+    is_serve_ready = (
+        isinstance(reply_result, Mapping) and task.status == "completed" and kind == "serve"
+    )
     card_versions: list[tuple[str, str]] = []
     if phase in _TERMINAL_PHASES:
         mgr.evict_pvserver(operation_id)
         mgr.cancel_retry(operation_id)
+        if not is_serve_ready:
+            from clio_agent.gact.mcp_app_context import (  # noqa: PLC0415
+                retire_views_for_operation,
+            )
+
+            retire_views_for_operation(app, task.owner.session_id, operation_id)
     else:
         direct_pvserver = _extract_pvserver_from_card(card)
         if not direct_pvserver and isinstance(reply_result, Mapping):
@@ -1268,7 +1281,6 @@ def observe_task(
 
     has_entries = bool(mgr.entries_for_operation(operation_id))
     card_outputs = _card_view_outputs(card)
-    is_serve_ready = isinstance(reply_result, Mapping) and task.status == "completed"
     is_running = phase in _ACTIVE_PHASES or "views:" in status_msg.lower()
 
     if not (is_serve_ready or is_running or has_entries or card_outputs):

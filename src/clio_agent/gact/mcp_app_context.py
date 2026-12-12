@@ -37,6 +37,7 @@ __all__ = [
     "forget_app_context",
     "forget_closed_app",
     "provenance",
+    "retire_views_for_operation",
     "stored_app_context",
     "store_app_context",
 ]
@@ -125,6 +126,123 @@ def provenance(entry: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _linked_operations(app: Any, sid: str, record: Any) -> set[str]:
+    """Relay operation IDs attached to ``record`` via run views or served addresses."""
+    from clio_agent.gact.mcp_app_link import served_operations  # noqa: PLC0415
+
+    ops: set[str] = set()
+    for item in served_operations(app, record):
+        op = str(item.get("operation") or "").strip()
+        if op:
+            ops.add(op)
+    mgr = getattr(getattr(app, "state", None), "relay_run_views", None)
+    entries = getattr(mgr, "_entries", None)
+    if isinstance(entries, Mapping):
+        for entry in entries.values():
+            if (
+                getattr(entry, "session_id", "") == sid
+                and getattr(entry, "app_instance_id", "") == record.app_instance_id
+            ):
+                op = str(getattr(entry, "operation_id", "") or "").strip()
+                if op:
+                    ops.add(op)
+    return ops
+
+
+def _operation_ended(app: Any, operation_id: str) -> bool:
+    """Whether ``operation_id`` has reached a terminal state."""
+    from clio_agent.gact.routes._compute_operations import is_operation_terminal  # noqa: PLC0415
+
+    if is_operation_terminal(app, operation_id):
+        return True
+    history = getattr(getattr(app, "state", None), "task_history", None)
+    snapshots = getattr(history, "all_snapshots", None)
+    if callable(snapshots):
+        items = snapshots()
+        if not isinstance(items, (list, tuple)):
+            return False
+        for snap in items:
+            meta = getattr(snap, "metadata", None)
+            card = meta.get("ai.iowarp.relay/job") if isinstance(meta, Mapping) else None
+            if not isinstance(card, Mapping):
+                continue
+            card_op = str(card.get("operation_id") or "")
+            if card_op != operation_id:
+                continue
+            kind = str(card.get("kind") or getattr(snap, "tool", "") or "").strip().lower()
+            status = str(getattr(snap, "status", "") or "").strip().lower()
+            if kind == "serve" and status == "completed":
+                continue
+            if getattr(snap, "terminal_at", None) is not None:
+                return True
+    return False
+
+
+def retire_views_for_operation(app: Any, sid: str, operation_id: str) -> list[str]:
+    """Retire open MCP App views in ``sid`` whose only linked run is ``operation_id``."""
+    from clio_agent.gact.mcp_apps import _registry  # noqa: PLC0415
+
+    if not operation_id:
+        return []
+    registry = _registry(app)
+    retired: list[str] = []
+    for record in list(registry.records_for_session(sid)):
+        ops = _linked_operations(app, sid, record)
+        if operation_id not in ops:
+            continue
+        other_live = any(op != operation_id and not _operation_ended(app, op) for op in ops)
+        if not other_live:
+            registry.remove(record.app_instance_id, reason="run_ended")
+            retired.append(record.app_instance_id)
+    return retired
+
+
+def _retire_ended_run_views(app: Any, sid: str, records: list[Any]) -> list[Any]:
+    """Retire any record whose linked relay run(s) have all ended; return the rest."""
+    from clio_agent.gact.mcp_apps import _registry  # noqa: PLC0415
+
+    registry = _registry(app)
+    live: list[Any] = []
+    for record in records:
+        ops = _linked_operations(app, sid, record)
+        if ops and all(_operation_ended(app, op) for op in ops):
+            registry.remove(record.app_instance_id, reason="run_ended")
+            continue
+        live.append(record)
+    return live
+
+
+def view_kept_alive(app: Any, record: Any) -> bool:
+    """Whether ``record`` must not be TTL-evicted while idle.
+
+    An open view on a live run, a view backed by a live service (e.g. a running
+    ParaView server) whose run has not ended, or a view currently held on screen
+    by a UI surface stays resolvable until its run ends, its server stops, it is
+    replaced, or the person closes it. Never acquires the registry lock.
+    """
+    from clio_agent.gact.mcp_app_look import look_table  # noqa: PLC0415
+
+    sid = getattr(record, "session_id", "")
+    app_id = getattr(record, "app_instance_id", "")
+    if sid and app_id and look_table(app).shown(sid, app_id):
+        return True
+    ops = _linked_operations(app, sid, record) if sid else set()
+    if ops:
+        return any(not _operation_ended(app, op) for op in ops)
+    service = getattr(record, "service", None)
+    return service is not None and getattr(service, "refusal", None) is None
+
+
+def _join_unique(items: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in items:
+        if item and item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
+
+
 def app_context_block(
     app: Any,
     sid: str,
@@ -132,11 +250,13 @@ def app_context_block(
     server: str,
     tool: str,
     context: Any = None,
+    views: list[dict[str, str]] | None = None,
     tools: list[str] | None = None,
     shown: bool = False,
     state_keys: str = "",
 ) -> str:
-    """The one block a live app adds to model text (``clio.reminder.mcp_app_context``).
+    """The one block a live app (or server's live views) adds to model text
+    (``clio.reminder.mcp_app_context``).
 
     ``shown``: a surface holds the view, so ``look_at_view`` can see it (CM1).
     """
@@ -148,6 +268,7 @@ def app_context_block(
             "server": server or "server",
             "tool": tool or "a tool",
             "context": json.dumps(context, sort_keys=True, default=str) if context else "",
+            "views": views or [],
             "tools": ", ".join(tools or ()),
             "shown": "yes" if shown else "",
             "state_keys": state_keys,
@@ -159,8 +280,13 @@ def app_context_block(
 
 
 def app_context_injection(app: Any, sid: str) -> str:
-    """The turn's block for every live app on screen, or that reported context or offers
-    tools."""
+    """The turn's block for live apps currently open in the UI, grouped by server.
+
+    A view that a UI surface claimed and later unloaded (tab closed, replaced, or lease
+    lapsed) is omitted; views whose server stopped or linked relay run ended are retired.
+    Per-server boilerplate (state keys, tools, ``look_at_view`` hint) is emitted once per
+    server while each view's own reported context is kept whole.
+    """
     from clio_agent.gact.mcp_app_look import look_table  # noqa: PLC0415
     from clio_agent.gact.mcp_app_state_keys import record_state_words  # noqa: PLC0415
     from clio_agent.gact.mcp_app_tools import offered_names_by_app  # noqa: PLC0415
@@ -169,25 +295,67 @@ def app_context_injection(app: Any, sid: str) -> str:
     records = _registry(app).records_for_session(sid)
     if not records:
         return ""
+    records = _retire_ended_run_views(app, sid, records)
+    if not records:
+        return ""
     rows = _entries(app, sid)
     tools = offered_names_by_app(app, sid)
-    blocks = []
+    looks = look_table(app)
+    by_server: dict[str, list[tuple[Any, Any, list[str], bool]]] = {}
     for record in sorted(records, key=lambda r: r.created_at):
         entry = rows.get(record.app_instance_id) or {}
         names = tools.get(record.app_instance_id, [])
-        shown = look_table(app).shown(sid, record.app_instance_id)
+        shown = looks.shown(sid, record.app_instance_id)
+        if looks.claimed(sid, record.app_instance_id) and not shown:
+            continue
         if not entry.get("context") and not names and not shown:
             continue
-        block = app_context_block(
-            app,
-            sid,
-            server=record.source_namespace or "",
-            tool=record.tool_name,
-            context=entry.get("context"),
-            tools=names,
-            shown=shown,
-            state_keys=record_state_words(app, sid, record),
-        )
+        server = record.source_namespace or ""
+        by_server.setdefault(server, []).append((record, entry.get("context"), names, shown))
+
+    blocks: list[str] = []
+    for server, group in by_server.items():
+        if len(group) == 1:
+            record, ctx, names, shown = group[0]
+            block = app_context_block(
+                app,
+                sid,
+                server=server,
+                tool=record.tool_name,
+                context=ctx,
+                tools=names,
+                shown=shown,
+                state_keys=record_state_words(app, sid, record),
+            )
+        else:
+            view_rows = [
+                {
+                    "tool": record.tool_name or "a tool",
+                    "context": json.dumps(ctx, sort_keys=True, default=str) if ctx else "",
+                }
+                for record, ctx, _names, _shown in group
+            ]
+            merged_tools = _join_unique(
+                [name for _rec, _ctx, names, _shown in group for name in names]
+            )
+            merged_keys = _join_unique(
+                [
+                    part.strip()
+                    for record, _ctx, _names, _shown in group
+                    for part in record_state_words(app, sid, record).split(",")
+                    if part.strip()
+                ]
+            )
+            block = app_context_block(
+                app,
+                sid,
+                server=server,
+                tool=group[0][0].tool_name,
+                views=view_rows,
+                tools=merged_tools,
+                shown=any(shown for _rec, _ctx, _names, shown in group),
+                state_keys=", ".join(merged_keys),
+            )
         if block:
             blocks.append(block)
     return "\n\n".join(blocks)

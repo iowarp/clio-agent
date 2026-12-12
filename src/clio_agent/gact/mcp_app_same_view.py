@@ -51,6 +51,39 @@ def same_view(records: Iterable[MCPAppRecord], candidate: MCPAppRecord) -> MCPAp
     return None
 
 
+def replaced_views(records: Iterable[MCPAppRecord], candidate: MCPAppRecord) -> list[MCPAppRecord]:
+    """Earlier live records for the same declared view that ``candidate`` replaces.
+
+    When ``same_view`` did not fold ``candidate`` in (for example, the view reopened on a
+    new service port or token), any earlier live record with the same session, server,
+    tool, resource URI, and non-empty ``reopen_arguments`` is superseded.
+    """
+
+    if not candidate.reopen_arguments:
+        return []
+    return [
+        record
+        for record in records
+        if record.app_instance_id != candidate.app_instance_id
+        and record.session_id == candidate.session_id
+        and record.source_namespace == candidate.source_namespace
+        and record.tool_name == candidate.tool_name
+        and record.resource_uri == candidate.resource_uri
+        and record.reopen_arguments == candidate.reopen_arguments
+    ]
+
+
+def retire_replaced(
+    records: dict[str, MCPAppRecord],
+    candidate: MCPAppRecord,
+    on_closed: Any,
+) -> None:
+    """Pop and close any live records superseded by ``candidate``."""
+
+    for old in replaced_views(records.values(), candidate):
+        on_closed(records.pop(old.app_instance_id, None), "replaced")
+
+
 def adopt(record: MCPAppRecord, candidate: MCPAppRecord) -> None:
     """The live app takes the newer call's input and result."""
 
@@ -76,4 +109,11 @@ def publish_shown(app: Any, record: MCPAppRecord) -> None:
     )
 
 
-__all__ = ["APP_SHOWN_EVENT", "adopt", "publish_shown", "same_view"]
+__all__ = [
+    "APP_SHOWN_EVENT",
+    "adopt",
+    "publish_shown",
+    "replaced_views",
+    "retire_replaced",
+    "same_view",
+]

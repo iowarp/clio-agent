@@ -78,6 +78,11 @@ def register_mcp_app_routes(app: FastAPI, deps: GactDeps) -> None:
         try:
             return _registry(app).get(sid, app_id, data_ref)
         except KeyError as exc:
+            from clio_agent.gact.mcp_app_cleanup import closed_view_error  # noqa: PLC0415
+
+            closed = closed_view_error(app, sid, app_id, data_ref)
+            if closed is not None:
+                raise closed from exc
             raise _not_found() from exc
 
     register_mcp_app_service_routes(app, resolve)
