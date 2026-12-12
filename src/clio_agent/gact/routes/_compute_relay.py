@@ -13,11 +13,47 @@ from fastapi import FastAPI
 logger = logging.getLogger(__name__)
 
 
+def _structured_payload(raw: Any) -> Mapping[str, Any] | None:
+    """Return the structured MCP payload without unwrapping a relay operation view's ``result``."""
+
+    structured = getattr(raw, "structured_content", None)
+    if structured is None and isinstance(raw, Mapping):
+        structured = raw.get("structuredContent") or raw.get("structured_content")
+    if isinstance(structured, Mapping):
+        # FastMCP wraps bare-model returns in {"result": <payload>}, whereas relay
+        # operation views carry both top-level operation_id/job and a nested "result"
+        # dict (charge/plan/endpoint). Only unwrap when the outer dict is a pure wrapper.
+        if (
+            isinstance(structured.get("result"), Mapping)
+            and "operation_id" not in structured
+            and "job" not in structured
+            and "jobs" not in structured
+            and "sites" not in structured
+            and "refusal" not in structured
+            and "last_known" not in structured
+        ):
+            structured = structured["result"]
+        return structured
+    return None
+
+
 def _payload_refusal(payload: Any) -> str | None:
-    """Return a plain refusal reason when a relay describe(site=...) could not reach the site."""
+    """Return a plain refusal reason when relay could not reach a site or observe a job."""
 
     if not isinstance(payload, Mapping):
         return None
+    last_known = payload.get("last_known")
+    if not isinstance(last_known, Mapping):
+        job_val = payload.get("job")
+        if isinstance(job_val, Mapping):
+            last_known = job_val.get("last_known")
+    if isinstance(last_known, Mapping) and (
+        last_known.get("current") is False or last_known.get("why") or last_known.get("reason")
+    ):
+        why = last_known.get("why") or last_known.get("message") or last_known.get("reason")
+        if isinstance(why, str) and why.strip():
+            return why.strip()
+        return "Site unreachable"
     refusal = payload.get("refusal")
     if isinstance(refusal, Mapping):
         msg = refusal.get("message") or refusal.get("detail") or refusal.get("code")
@@ -43,8 +79,6 @@ def extract_jobs_from_mcp_result(
 
     from clio_agent.gact.server_actions import is_error_result  # noqa: PLC0415
 
-    if is_error_result(raw):
-        return [], None
     payload: Any = structured_fn(raw)
     if payload is None:
         content = getattr(raw, "content", None)
@@ -63,6 +97,16 @@ def extract_jobs_from_mcp_result(
                         break
                     except json.JSONDecodeError:
                         continue
+    # Relay marks failed-job describe(job=...) results with isError=True even when the
+    # structured job snapshot was fetched cleanly; only bail when no job payload is present.
+    has_job_payload = isinstance(payload, Mapping) and (
+        isinstance(payload.get("job"), Mapping)
+        or isinstance(payload.get(job_meta_key), Mapping)
+        or "operation_id" in payload
+        or "job_id" in payload
+    )
+    if is_error_result(raw) and not has_job_payload:
+        return [], None
     refusal = _payload_refusal(payload)
     state_source = "recorded" if refusal is not None else "live"
     items: list[Mapping[str, Any]] = []
@@ -71,6 +115,8 @@ def extract_jobs_from_mcp_result(
     elif isinstance(payload, Mapping):
         if isinstance(payload.get(job_meta_key), Mapping):
             items.append(payload[job_meta_key])
+        if isinstance(payload.get("job"), Mapping):
+            items.append(payload["job"])
         for key in ("jobs", "operations", "items", "active_jobs", "recent_jobs"):
             seq = payload.get(key)
             if isinstance(seq, list):
@@ -120,6 +166,8 @@ async def query_relay_jobs_live(
     timeout_s: float,
     site_ids: list[str] | None = None,
     site_labels: Mapping[str, str] | None = None,
+    open_operations: list[tuple[str | None, str]] | None = None,
+    has_operation_store: bool = False,
 ) -> tuple[list[dict[str, Any]], str | None, list[dict[str, str]]]:
     """Query the live relay MCP server for active/recent jobs."""
 
@@ -134,6 +182,17 @@ async def query_relay_jobs_live(
         is_error_result,
         server_tools,
     )
+
+    # When relay's durable operation store is present and there are no open operations
+    # to refresh, every known job is already terminal or planned; skip spawning relay
+    # and avoid heavy describe(site=...) hardware/package discovery.
+    ops_to_refresh = [
+        (op_site, op_id)
+        for op_site, op_id in (open_operations or [])
+        if op_id and (not site or (op_site or "").lower() == site.lower())
+    ]
+    if has_operation_store and not ops_to_refresh:
+        return [], None, []
 
     label_map = {k.lower(): v for k, v in (site_labels or {}).items() if k and v}
 
@@ -185,6 +244,37 @@ async def query_relay_jobs_live(
             if candidate not in tools_by_name:
                 continue
             full = f"{target_ns}_{candidate}"
+            # Prefer lightweight per-job describe(job=...) over heavy describe(site=...),
+            # which also runs remote package listing and full site resource-graph discovery.
+            if candidate == "describe" and ops_to_refresh:
+                raws: list[tuple[str | None, Any]] = []
+                errors: list[tuple[str | None, str]] = []
+                failed_sites: set[str] = set()
+                for op_site, op_id in ops_to_refresh[:20]:
+                    site_key = (op_site or "").lower()
+                    if site_key and site_key in failed_sites:
+                        continue
+                    try:
+                        with person_answered(full):
+                            res = executor.call_tool_result(full, {"job": op_id})
+                        structured = structured_fn(res)
+                        has_payload = isinstance(structured, Mapping) and (
+                            isinstance(structured.get("job"), Mapping)
+                            or "operation_id" in structured
+                        )
+                        if is_error_result(res) and not has_payload:
+                            errors.append((op_site, error_text(res)))
+                            if site_key:
+                                failed_sites.add(site_key)
+                        else:
+                            raws.append((op_site, res))
+                            if _payload_refusal(structured) is not None and site_key:
+                                failed_sites.add(site_key)
+                    except Exception as exc:  # noqa: BLE001
+                        errors.append((op_site, str(exc)))
+                        if site_key:
+                            failed_sites.add(site_key)
+                return raws, errors
             if site:
                 with person_answered(full):
                     res = executor.call_tool_result(full, {"site": site})
@@ -192,8 +282,8 @@ async def query_relay_jobs_live(
                     return [], [(site, error_text(res))]
                 return [(site, res)], []
             targets = [s for s in (site_ids or []) if s]
-            raws: list[tuple[str | None, Any]] = []
-            errors: list[tuple[str | None, str]] = []
+            raws = []
+            errors = []
             if not targets:
                 with person_answered(full):
                     overview = executor.call_tool_result(full, {})
