@@ -192,18 +192,42 @@ def managed_launcher(command: str) -> str | None:
     if not command or os.path.dirname(command):
         return None
     from clio_agent.runtime.installation_tools import installation_prefix  # noqa: PLC0415
+    from clio_agent.tools.desktop_mcp_runtime import (  # noqa: PLC0415
+        resolve_bundled_runtime_root,
+    )
 
+    bundled_root = resolve_bundled_runtime_root()
+    if bundled_root is not None:
+        # An installed/bundled Desktop always uses its own bundled bin/ tools
+        # (e.g. bundled uv/uvx) and never falls back to a dev venv or PATH.
+        for folder in _bundled_bin_dirs():
+            found = _first_script(folder, command)
+            if found is not None:
+                return found
     prefix = installation_prefix()
     if prefix is not None:
         found = _first_script(prefix / "uv-tools" / "bin", command)
         if found is not None:
             return found
-    for folder in _bundled_bin_dirs():
-        found = _first_script(folder, command)
-        if found is not None:
-            return found
+    if bundled_root is None:
+        for folder in _bundled_bin_dirs():
+            found = _first_script(folder, command)
+            if found is not None:
+                return found
     if not ships_launcher(command):
         return None
+    if bundled_root is not None:
+        # Keep bundled runtimes isolated from ambient dev venv script dirs.
+        resolved_root = bundled_root.resolve()
+        for folder in _environment_script_dirs():
+            try:
+                folder.resolve().relative_to(resolved_root)
+            except ValueError:
+                continue
+            found = _first_script(folder, command)
+            if found is not None:
+                return found
+        return _materialize_bundled_shim(command)
     for folder in _environment_script_dirs():
         found = _first_script(folder, command)
         if found is not None:

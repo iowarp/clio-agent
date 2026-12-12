@@ -121,9 +121,6 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
         plugins.mark_background_sync_started()
 
     async def _run_with_retries() -> None:
-        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
-
-        await first_chat_gate.wait_for_background_slot(app)
         await asyncio.to_thread(plugins.ready)
         for attempt, delay in enumerate(_MARKETPLACE_RETRY_BACKOFF_S, start=2):
             if getattr(plugins, "ready_error", None) is None:
@@ -147,14 +144,18 @@ def start_plugin_sync(app: FastAPI) -> asyncio.Task:
             except Exception:  # noqa: BLE001 - never swallow background upgrade errors
                 logger.exception("bootstrap_session_upgrade_failed reason=unexpected_error")
 
-    task = asyncio.create_task(
-        boot_timing.timed(
+    async def _deferred_marketplace() -> None:
+        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+        await first_chat_gate.wait_for_background_slot(app)
+        await boot_timing.timed(
             app,
             "marketplace",
             _run_with_retries(),
             lambda _: (plugins.ready_error or {}).get("reason", "ok"),
         )
-    )
+
+    task = asyncio.create_task(_deferred_marketplace(), name="clio-marketplace-sync")
     app.state.plugin_sync_task = task
     return task
 
@@ -367,19 +368,11 @@ def start_provider_catalog(app: FastAPI) -> asyncio.Task | None:
 
     async def _run() -> None:
         await asyncio.to_thread(_prepare_copilot_runtime_early)
+        await refresh_subscription_catalogs_at_startup()
         try:
             await select_first_ready_provider_if_unconfigured(app)
         except Exception:  # noqa: BLE001 - never swallow background startup failures silently
             logger.exception("auto_default_lm_startup_error reason=unexpected_error")
-        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
-
-        await first_chat_gate.wait_for_background_slot(app)
-        await refresh_subscription_catalogs_at_startup()
-        if getattr(app.state, "agent", None) is None:
-            try:
-                await select_first_ready_provider_if_unconfigured(app)
-            except Exception:  # noqa: BLE001 - never swallow background startup failures silently
-                logger.exception("auto_default_lm_startup_error reason=unexpected_error")
 
     task = asyncio.create_task(_run())
     app.state.provider_catalog_startup_task = task
