@@ -272,10 +272,13 @@ _SIGNED_OUT_REASON = "CLIO is not signed in to GitHub. Start sign-in to use GitH
 
 async def _account_state(app: Any) -> dict[str, Any]:
     """Whether CLIO is signed in to GitHub, read from local state (``signed_in``/``signed_out``)."""
+    from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
+
     service = _storage(app)
-    signed_in = await asyncio.to_thread(
+    vault_connected = await asyncio.to_thread(
         service.auth.account_connected, service.principal, service.store.clio_id, _GITHUB
     )
+    signed_in = vault_connected or bool(await asyncio.to_thread(copilot_auth.gh_cli_token))
     return {
         "state": "signed_in" if signed_in else "signed_out",
         "reason": "" if signed_in else _SIGNED_OUT_REASON,
