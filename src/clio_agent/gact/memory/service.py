@@ -19,10 +19,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import threading
 from dataclasses import asdict, dataclass, replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from clio_agent.arc.batch_put import PutRecord
 from clio_agent.arc.memory_document import (
@@ -38,6 +39,15 @@ from clio_agent.arc.memory_document import (
 )
 from clio_agent.arc.store_protocol import ARCStore
 from clio_agent.errors import ClioError
+from clio_agent.gact.memory.events import (
+    MemoryChange,
+    MemoryChangeAction,
+    MemoryChangeOrigin,
+    MemoryChangeSink,
+    build_proposed_change,
+    build_remove_change,
+    build_write_change,
+)
 from clio_agent.gact.memory.scope import (
     RecordName,
     check_scope,
@@ -47,7 +57,12 @@ from clio_agent.gact.memory.scope import (
 )
 from clio_agent.gact.memory.store import DOCUMENTS, VERSIONS
 
-AuthorKind = Literal["tool_call", "proposal", "user_edit", "import", "restore"]
+if TYPE_CHECKING:
+    from clio_agent.gact.memory.proposals import Proposal
+
+logger = logging.getLogger(__name__)
+
+AuthorKind = Literal["tool_call", "post_turn", "proposal", "user_edit", "import", "restore"]
 _WORD = re.compile(r"[a-z0-9]+")
 _PROFILE_DESCRIPTIONS = {
     "profile": "Who the user is: stable facts for months",
@@ -132,10 +147,28 @@ def _words(text: str) -> set[str]:
 class MemoryService:
     """Reads, searches and the single locked write path of long-term memory."""
 
-    def __init__(self, store: ARCStore) -> None:
+    def __init__(self, store: ARCStore, *, on_change: MemoryChangeSink | None = None) -> None:
         self._store = store
+        self._on_change = on_change
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
+
+    def _emit(self, change: MemoryChange | None) -> None:
+        if change is None or self._on_change is None:
+            return
+        try:
+            self._on_change(change)
+        except Exception:
+            logger.exception(
+                "memory.changed listener failed event_id=%s name=%s action=%s",
+                change.event_id,
+                change.name,
+                change.action,
+            )
+
+    def emit_proposal(self, proposal: Proposal, *, existing_description: str = "") -> None:
+        """Emit ``memory.changed`` for a newly stored pending inbox proposal."""
+        self._emit(build_proposed_change(proposal, existing_description=existing_description))
 
     @property
     def store(self) -> ARCStore:
@@ -257,6 +290,12 @@ class MemoryService:
         *,
         expected_sha: str | None,
         author: Author,
+        _proposal: Proposal | None = None,
+        _decided_by: str = "",
+        _action_override: MemoryChangeAction | None = None,
+        _origin_override: MemoryChangeOrigin | None = None,
+        _fact_override: Fact | None = None,
+        _emit: bool = True,
     ) -> StoredDocument:
         """Replace (or create) ``name`` with ``document``.
 
@@ -289,22 +328,61 @@ class MemoryService:
                 name=key, data=text.encode("utf-8"), search_text=search_text(document)
             )
             self._store.put_many(DOCUMENTS, [record])
-        return StoredDocument(address, document, text, text_sha(text))
+            prior_doc = current.document if current is not None else None
+        stored = StoredDocument(address, document, text, text_sha(text))
+        if _emit:
+            self._emit(
+                build_write_change(
+                    address,
+                    prior_doc,
+                    document,
+                    author=author,
+                    proposal=_proposal,
+                    decided_by=_decided_by,
+                    action_override=_action_override,
+                    origin_override=_origin_override,
+                    fact_override=_fact_override,
+                )
+            )
+        return stored
 
-    def remove(self, name: str | RecordName, *, expected_sha: str, author: Author) -> None:
+    def remove(
+        self,
+        name: str | RecordName,
+        *,
+        expected_sha: str,
+        author: Author,
+        _proposal: Proposal | None = None,
+        _decided_by: str = "",
+        _fact_override: Fact | None = None,
+        _emit: bool = True,
+    ) -> None:
         """Archive ``name``: its text becomes the last version and it leaves ``memories``.
 
         Raises:
             MemoryConflict: The stored document is not the one the caller read.
         """
-        key = str(name)
+        address = name if isinstance(name, RecordName) else parse_record_name(name)
+        key = str(address)
         with self._lock(key):
-            current = self.get(name)
+            current = self.get(address)
             current_sha = current.sha if current else None
             if current is None or expected_sha != current_sha:
                 raise MemoryConflict(key, expected=expected_sha, current=current_sha)
             self._record_version(key, current.text, author)
             self._store.delete(DOCUMENTS, key)
+            prior_doc = current.document
+        if _emit:
+            self._emit(
+                build_remove_change(
+                    address,
+                    prior_doc,
+                    author=author,
+                    proposal=_proposal,
+                    decided_by=_decided_by,
+                    fact_override=_fact_override,
+                )
+            )
 
     def restore(self, name: str | RecordName, n: int, *, author: Author) -> StoredDocument:
         """Make version ``n``'s text current again (itself a new version).
@@ -322,6 +400,7 @@ class MemoryService:
             parse(version.text),
             expected_sha=current.sha if current else None,
             author=author,
+            _origin_override="restore",
         )
 
     def ensure_singleton(self, scope: str, category: str) -> StoredDocument:
@@ -338,7 +417,11 @@ class MemoryService:
         )
         try:
             return self.write(
-                address, empty, expected_sha=None, author=Author("user_edit", "created")
+                address,
+                empty,
+                expected_sha=None,
+                author=Author("user_edit", "created"),
+                _emit=False,
             )
         except MemoryConflict:
             return self.require(address)  # created concurrently
@@ -354,12 +437,25 @@ class MemoryService:
         Raises:
             MemoryConflict: The stored document is not the one the caller read.
         """
+        target = stored.document.fact(fact_id)
         document, removed = without_fact(stored.document, fact_id, updated=now_stamp())
         written: StoredDocument | None = None
         if document.facts or stored.name.category in SINGLETON_CATEGORIES:
-            written = self.write(stored.name, document, expected_sha=expected_sha, author=author)
+            written = self.write(
+                stored.name,
+                document,
+                expected_sha=expected_sha,
+                author=author,
+                _action_override="forgotten",
+                _fact_override=target,
+            )
         else:
-            self.remove(stored.name, expected_sha=expected_sha, author=author)
+            self.remove(
+                stored.name,
+                expected_sha=expected_sha,
+                author=author,
+                _fact_override=target,
+            )
         self.forget(stored.name.scope, removed, author=author)
         return written, removed
 
@@ -373,6 +469,7 @@ class MemoryService:
                 replace(updated, updated=now_stamp()),
                 expected_sha=stored.sha,
                 author=author,
+                _emit=False,
             )
 
 
