@@ -119,7 +119,8 @@ async def query_relay_jobs_live(
     site: str | None,
     timeout_s: float,
     site_ids: list[str] | None = None,
-) -> tuple[list[dict[str, Any]], str | None]:
+    site_labels: Mapping[str, str] | None = None,
+) -> tuple[list[dict[str, Any]], str | None, list[dict[str, str]]]:
     """Query the live relay MCP server for active/recent jobs."""
 
     from clio_agent.gact.mcp_apps import _run_bound  # noqa: PLC0415
@@ -134,13 +135,28 @@ async def query_relay_jobs_live(
         server_tools,
     )
 
+    label_map = {k.lower(): v for k, v in (site_labels or {}).items() if k and v}
+
+    def _label_for(sid: str | None) -> str:
+        if not sid:
+            return ""
+        return label_map.get(sid.lower(), sid)
+
+    def _site_error_entry(sid: str | None, message: str) -> dict[str, str]:
+        clean_id = (sid or "").strip()
+        return {
+            "site_id": clean_id,
+            "site_label": _label_for(clean_id),
+            "error": message.strip(),
+        }
+
     pages = await run_off_loop(declared_pages, app)
     row = next((page for page in pages if page["plugin"] == relay_plugin), None)
     if row is None:
-        return [], None
+        return [], None, []
     namespace = str(row["server"])
 
-    def _call(executor: Any) -> tuple[list[tuple[str | None, Any]], list[str]]:
+    def _call(executor: Any) -> tuple[list[tuple[str | None, Any]], list[tuple[str | None, str]]]:
         target_ns = namespace
         if not target_ns:
             candidates: list[str] = []
@@ -163,7 +179,7 @@ async def query_relay_jobs_live(
                 with person_answered(full):
                     res = executor.call_tool_result(full, args)
                 if is_error_result(res):
-                    return [], [error_text(res)]
+                    return [], [(site, error_text(res))]
                 return [(site, res)], []
         for candidate in ("describe", "status"):
             if candidate not in tools_by_name:
@@ -173,16 +189,16 @@ async def query_relay_jobs_live(
                 with person_answered(full):
                     res = executor.call_tool_result(full, {"site": site})
                 if is_error_result(res):
-                    return [], [f"{site}: {error_text(res)}"]
+                    return [], [(site, error_text(res))]
                 return [(site, res)], []
             targets = [s for s in (site_ids or []) if s]
             raws: list[tuple[str | None, Any]] = []
-            errors: list[str] = []
+            errors: list[tuple[str | None, str]] = []
             if not targets:
                 with person_answered(full):
                     overview = executor.call_tool_result(full, {})
                 if is_error_result(overview):
-                    return [], [error_text(overview)]
+                    return [], [(None, error_text(overview))]
                 raws.append((None, overview))
                 targets = extract_site_ids_from_mcp_result(
                     overview, structured_fn=structured_fn, str_fn=str_fn
@@ -192,26 +208,38 @@ async def query_relay_jobs_live(
                     with person_answered(full):
                         res = executor.call_tool_result(full, {"site": target_site})
                     if is_error_result(res):
-                        errors.append(f"{target_site}: {error_text(res)}")
+                        errors.append((target_site, error_text(res)))
                     else:
                         raws.append((target_site, res))
                 except Exception as exc:  # noqa: BLE001
-                    errors.append(f"{target_site}: {exc}")
+                    errors.append((target_site, str(exc)))
             return raws, errors
         return [], []
 
+    def _fallback_site_errors(message: str) -> list[dict[str, str]]:
+        targets = [site] if site else [s for s in (site_ids or []) if s]
+        if targets:
+            return [_site_error_entry(t, message) for t in targets]
+        return [_site_error_entry(None, message)]
+
     try:
         context = await plugin_pages(app).context(row["plugin"], row["page"], create=True)
-        raws, errors = await asyncio.wait_for(_run_bound(app, context, _call), timeout=timeout_s)
+        raws, raw_errors = await asyncio.wait_for(
+            _run_bound(app, context, _call), timeout=timeout_s
+        )
     except TimeoutError:
-        return [], "Timed out waiting for cluster job status"
+        msg = "Timed out waiting for cluster job status"
+        return [], msg, _fallback_site_errors(msg)
     except PluginTabError as exc:
-        return [], str(exc)
+        msg = str(exc)
+        return [], msg, _fallback_site_errors(msg)
     except Exception as exc:  # noqa: BLE001
         logger.info("compute live jobs query failed: %r", exc)
-        return [], str(exc)
+        msg = str(exc)
+        return [], msg, _fallback_site_errors(msg)
 
     extracted: list[dict[str, Any]] = []
+    site_errors: list[dict[str, str]] = [_site_error_entry(sid, err) for sid, err in raw_errors]
     for target_site, raw in raws:
         jobs_found, refusal = extract_jobs_from_mcp_result(
             raw,
@@ -222,9 +250,14 @@ async def query_relay_jobs_live(
         )
         extracted.extend(jobs_found)
         if refusal:
-            errors.append(f"{target_site}: {refusal}" if target_site else refusal)
-    error_msg = "; ".join(errors) if errors else None
-    return extracted, error_msg
+            site_errors.append(_site_error_entry(target_site, refusal))
+    error_parts = [
+        f"{entry['site_label']}: {entry['error']}" if entry["site_label"] else entry["error"]
+        for entry in site_errors
+        if entry["error"]
+    ]
+    error_msg = "; ".join(error_parts) if error_parts else None
+    return extracted, error_msg, site_errors
 
 
 async def cancel_relay_job(
