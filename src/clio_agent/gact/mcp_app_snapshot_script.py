@@ -231,6 +231,50 @@ const clioViewSnapshot = (() => {
     return { left, top, width: right - left, height: bottom - top };
   }
 
+  function radiusPx(token, size) {
+    if (!token) return 0;
+    const n = parseFloat(token);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return token.endsWith('%') ? (n / 100) * size : n;
+  }
+
+  function cornerRadii(style, box) {
+    const props = [
+      style.borderTopLeftRadius,
+      style.borderTopRightRadius,
+      style.borderBottomRightRadius,
+      style.borderBottomLeftRadius,
+    ];
+    const out = [];
+    let any = false;
+    for (const raw of props) {
+      const parts = String(raw || '').trim().split(/\s+/);
+      const rx = radiusPx(parts[0], box.width);
+      const ry = radiusPx(parts[1] || parts[0], box.height);
+      if (rx > 0 && ry > 0) any = true;
+      out.push({ x: rx, y: ry });
+    }
+    if (!any) return null;
+    const scale = Math.min(
+      1,
+      box.width / Math.max(box.width, out[0].x + out[1].x, out[3].x + out[2].x),
+      box.height / Math.max(box.height, out[0].y + out[3].y, out[1].y + out[2].y),
+    );
+    if (scale < 1) {
+      for (const c of out) { c.x *= scale; c.y *= scale; }
+    }
+    return out;
+  }
+
+  function borderSide(style, side) {
+    const bs = style[`border${side}Style`];
+    if (!bs || bs === 'none' || bs === 'hidden') return null;
+    const w = parseFloat(style[`border${side}Width`]) || 0;
+    const color = style[`border${side}Color`];
+    if (w < 0.5 || clear(color)) return null;
+    return { w, color };
+  }
+
   function paintBackgrounds(context, frames, media) {
     let count = 0;
     for (const { win, x, y } of frames) {
@@ -249,13 +293,81 @@ const clioViewSnapshot = (() => {
         const element = all[i];
         if (media.has(element) || element.closest('svg')) continue;
         const style = win.getComputedStyle(element);
-        if (style.visibility === 'hidden' || clear(style.backgroundColor)) continue;
+        if (style.visibility === 'hidden') continue;
+        const hasBg = !clear(style.backgroundColor);
+        const top = borderSide(style, 'Top');
+        const right = borderSide(style, 'Right');
+        const bottom = borderSide(style, 'Bottom');
+        const left = borderSide(style, 'Left');
+        const hasBorder = Boolean(top || right || bottom || left);
+        if (!hasBg && !hasBorder) continue;
         const box = element.getBoundingClientRect();
         if (box.width < 1 || box.height < 1) continue;
         const seen = shown(element, box, win);
         if (!seen) continue;
-        context.fillStyle = style.backgroundColor;
-        context.fillRect(x + seen.left, y + seen.top, seen.width, seen.height);
+        const radii = cornerRadii(style, box);
+        if (!radii && !hasBorder) {
+          context.fillStyle = style.backgroundColor;
+          context.fillRect(x + seen.left, y + seen.top, seen.width, seen.height);
+          count += 1;
+          continue;
+        }
+        context.save();
+        context.beginPath();
+        context.rect(x + seen.left, y + seen.top, seen.width, seen.height);
+        context.clip();
+        if (radii && context.roundRect) {
+          context.beginPath();
+          context.roundRect(x + box.left, y + box.top, box.width, box.height, radii);
+          context.clip();
+        }
+        if (hasBg) {
+          context.fillStyle = style.backgroundColor;
+          context.fillRect(x + seen.left, y + seen.top, seen.width, seen.height);
+        }
+        if (hasBorder) {
+          const uniform = top && right && bottom && left
+            && Math.abs(top.w - right.w) < 0.05 && Math.abs(top.w - bottom.w) < 0.05
+            && Math.abs(top.w - left.w) < 0.05
+            && top.color === right.color && top.color === bottom.color && top.color === left.color;
+          if (uniform) {
+            const bw = top.w;
+            if (box.width <= bw || box.height <= bw) {
+              context.fillStyle = top.color;
+              context.fillRect(x + box.left, y + box.top, box.width, box.height);
+            } else {
+              const half = bw / 2;
+              context.beginPath();
+              if (radii && context.roundRect) {
+                const inner = radii.map((c) => ({ x: Math.max(0, c.x - half), y: Math.max(0, c.y - half) }));
+                context.roundRect(x + box.left + half, y + box.top + half, box.width - bw, box.height - bw, inner);
+              } else {
+                context.rect(x + box.left + half, y + box.top + half, box.width - bw, box.height - bw);
+              }
+              context.lineWidth = bw;
+              context.strokeStyle = top.color;
+              context.stroke();
+            }
+          } else {
+            if (top) {
+              context.fillStyle = top.color;
+              context.fillRect(x + box.left, y + box.top, box.width, top.w);
+            }
+            if (bottom) {
+              context.fillStyle = bottom.color;
+              context.fillRect(x + box.left, y + box.bottom - bottom.w, box.width, bottom.w);
+            }
+            if (left) {
+              context.fillStyle = left.color;
+              context.fillRect(x + box.left, y + box.top, left.w, box.height);
+            }
+            if (right) {
+              context.fillStyle = right.color;
+              context.fillRect(x + box.right - right.w, y + box.top, right.w, box.height);
+            }
+          }
+        }
+        context.restore();
         count += 1;
       }
       context.restore();
