@@ -6,11 +6,16 @@ from collections.abc import Mapping
 from typing import Any
 
 from clio_agent.gact.evidence import _bounded_tool_call_result, _tool_result_preview
+from clio_agent.tools.mcp_result_projection import (
+    head_tail_preview,
+    transcript_tool_result_chars,
+)
 
 
 def completed_tool_text(result: Any, error: str | None) -> str:
-    """Describe recorded failure or retain the existing bounded result preview."""
-    return error or (_tool_result_preview(result) if result is not None else "completed")
+    """Describe recorded failure or retain a head+tail bounded result preview."""
+    raw = error or (_tool_result_preview(result) if result is not None else "completed")
+    return head_tail_preview(raw, transcript_tool_result_chars())
 
 
 #: Unsuccessful completions that are not failures of the tool: it was refused before it
@@ -33,6 +38,21 @@ def completed_tool_outcome(error: str | None, result: Any, *, refused: bool) -> 
     if "because the agent service is shutting down" in error:  # foreground_cancellation
         return "cancelled"
     return None
+
+
+def bound_tools_called_row(name: str, row: dict[str, Any]) -> dict[str, Any]:
+    """Ensure ``args`` and result fields on one ``tools_called`` metadata row are bounded."""
+    from clio_agent.gact.agents.tool_instrumentation import (  # noqa: PLC0415
+        bounded_tool_call_input,
+    )
+
+    raw_args = row.get("args")
+    if isinstance(raw_args, Mapping):
+        row["args"] = bounded_tool_call_input(name, raw_args)
+    for result_key in ("result", "observation", "output", "response"):
+        if row.get(result_key) not in (None, "", [], {}):
+            row[result_key] = _bounded_tool_call_result(row[result_key])
+    return row
 
 
 def completed_tool_metadata(

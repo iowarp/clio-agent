@@ -11,7 +11,7 @@ clio-core: the call's ``tool.call.completed`` event keeps it (:func:`whole_struc
 and the live bus does not serve that event unless the call failed.
 
 Config: ``limits.tool_structured_bytes`` / ``CLIO_TOOL_STRUCTURED_BYTES`` (default
-262144 bytes of compact JSON).
+32768 bytes of compact JSON).
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ def tool_structured_bytes() -> int:
     return conf.resolve(
         "limits.tool_structured_bytes",
         env="CLIO_TOOL_STRUCTURED_BYTES",
-        default=262_144,
+        default=32_768,
         cast=conf.as_int,
     )
 

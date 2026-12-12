@@ -44,12 +44,14 @@ def test_an_oversize_result_goes_to_a_file_and_the_agent_is_told(tmp_path: Path)
     assert len(result) <= 2_000
     assert result.startswith("[clio: result_spilled] This result is ")
     assert f"{len(rows):,} characters" in result
-    head = result.split("\n\n", 1)[1]
-    assert head
+    sample = result.split("\n\n", 1)[1]
+    assert sample
     assert told == [("result_spilled", result)]
     assert len(told[0][1]) <= 2_000
-    assert "row-00499" not in told[0][1]
+    assert "row-00000" in sample and "row-00499" in sample and "row-00250" not in sample
+    head, tail = sample.split("\n... (", 1)[0], sample.rsplit(") ...\n", 1)[1]
     assert rows.startswith(head) and head.endswith(",") is False  # ends on a whole line
+    assert rows.endswith(tail) and tail.startswith("row-")  # starts on a whole line
     spilled = _spilled_path(result)
     assert spilled.read_text(encoding="utf-8") == rows
     from clio_agent.paths import workspace_state_dir
@@ -89,7 +91,8 @@ def test_the_note_names_the_read_that_continues_a_text_result(tmp_path: Path) ->
     with tool_workspace_context(str(tmp_path)), injections.collect():
         result = bounded_model_tool_result(rows)
     path = _spilled_path(result)
-    shown = result.split("\n\n", 1)[1].splitlines()
+    sample = result.split("\n\n", 1)[1]
+    shown = sample.split("\n... (", 1)[0].splitlines()
     following = len(shown) + 1
     assert f'fs_read_file(path="{path}", offset={following})' in result
     # The named offset is the first line the agent was not shown.
@@ -152,7 +155,9 @@ def test_a_large_result_gets_a_small_sample_its_size_and_how_to_explore_it(
     with tool_workspace_context(str(tmp_path)), injections.collect():
         result = bounded_model_tool_result(rows)
     note, sample = result.split("\n\n", 1)
-    assert len(sample) <= 800 and rows.startswith(sample)
+    head = sample.split("\n... (", 1)[0]
+    tail = sample.rsplit(") ...\n", 1)[1]
+    assert len(sample) <= 800 and rows.startswith(head) and rows.endswith(tail)
     assert f"about {len(rows) // 4:,} tokens ({len(rows):,} characters)" in note
     assert "Explore it rather than reading it whole" in note
     assert "not the whole result" in note

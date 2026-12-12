@@ -414,7 +414,7 @@ limits.tool_result_chars: 12000
 # larger payloads show an envelope with reason
 # structured_content_over_wire_cap. The call's tool.call.completed event in
 # clio-core keeps the whole value.
-limits.tool_structured_bytes: 262144
+limits.tool_structured_bytes: 32768
 
 # CLIO_TRANSCRIPT_PAGE_CHARS  (int)  <- src/clio_agent/gact/protocol/v3/tool_reference.py
 # Size bound (characters of projected rows) on one paged GACT 0.3 transcript

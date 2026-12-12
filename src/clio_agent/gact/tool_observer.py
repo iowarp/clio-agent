@@ -54,6 +54,7 @@ from clio_agent.gact.tool_call_merge import (
 )
 from clio_agent.gact.tool_completion_delivery import terminal_tool_delivery
 from clio_agent.gact.tool_observer_parts import (
+    bound_tools_called_row,
     completed_tool_metadata,
     completed_tool_outcome,
     completed_tool_text,
@@ -636,7 +637,7 @@ def _make_tool_observer(app: "FastAPI"):
                     {
                         "name": name,
                         "call_id": call_id,
-                        "args": dict(args),
+                        "args": bounded_tool_call_input(name, args),
                         "ok": ok,
                         **call_timing_fields,
                         "cached": False,
@@ -688,10 +689,7 @@ def _make_tool_observer(app: "FastAPI"):
                             is_error=not ok,
                             **call_timing_fields,
                             cached=False,
-                            # #1190: the structured copy is a TOP-LEVEL part field (the UI
-                            # render ladder's contract) — ONE home, never mirrored into
-                            # ``metadata``. Wire-only: the model's observation is the
-                            # separate ``model_text`` built at the execution boundary.
+                            # #1190: top-level wire structured copy (not mirrored into metadata).
                             structured_content=structured_content,
                             presentation=presentation,
                             content_blocks=content_blocks_for_wire(result),  # #1188
@@ -766,7 +764,7 @@ def _sanitize_tools_called_metadata(rows: list[dict[str, Any]]) -> list[dict[str
         if not name or name in _INTERNAL_METADATA_TOOL_NAMES:
             dropped_internal += 1
             continue
-        row = dict(raw_row)
+        row = bound_tools_called_row(name, dict(raw_row))
         key = _tool_metadata_name_args_key(row)
         existing_index = by_key.get(key)
         if existing_index is None:
