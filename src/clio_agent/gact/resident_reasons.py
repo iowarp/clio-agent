@@ -81,6 +81,17 @@ _RESIDENT_LEDGER_REASON_DEFINITIONS: dict[str, dict[str, Any]] = {
             "agent sees changes."
         ),
     },
+    "active_ledger_shed": {
+        "category": "resident_ledger",
+        "policy": "pinned_working_set",
+        "recovery_actions": ["increase_active_session_ledger_bytes"],
+        "description": (
+            "An active session's cached full message list exceeded the per-session "
+            "ledger working-set budget and was shed from memory. clio-core holds "
+            "the canonical transcript; paged reads serve directly from the lane "
+            "without re-materializing the whole history."
+        ),
+    },
     "rehydrate": {
         "category": "resident_ledger",
         "policy": "lazy_materialize",

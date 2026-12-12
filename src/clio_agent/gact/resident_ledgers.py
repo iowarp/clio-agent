@@ -33,7 +33,11 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from clio_agent import conf
 from clio_agent.arc.segment_cache import transient_reads
-from clio_agent.gact.arc_working_set import SessionScopes, bound_working_sets
+from clio_agent.gact.arc_working_set import (
+    SessionScopes,
+    bound_working_sets,
+    shed_oversized_active_ledgers,
+)
 from clio_agent.gact.messages import LedgerReadError
 from clio_agent.gact.resident_reasons import caller_outside, resident_ledger_reason_payload
 from clio_agent.gact.resident_reasons import (
@@ -74,6 +78,7 @@ class ResidentLedgerConfig:
     idle_ttl_s: float = 60.0
     sweep_interval_s: float = 15.0
     active_session_arc_bytes: int = 64 * 1024 * 1024
+    active_session_ledger_bytes: int = 64 * 1024 * 1024
 
     @classmethod
     def from_conf(cls) -> "ResidentLedgerConfig":
@@ -104,6 +109,11 @@ class ResidentLedgerConfig:
                 "gact.resident_ledgers.active_session_arc_bytes",
                 "CLIO_RESIDENT_LEDGERS_ACTIVE_ARC_BYTES",
                 cls.active_session_arc_bytes,
+            ),
+            active_session_ledger_bytes=_resolve_positive_int(
+                "gact.resident_ledgers.active_session_ledger_bytes",
+                "CLIO_RESIDENT_LEDGERS_ACTIVE_LEDGER_BYTES",
+                cls.active_session_ledger_bytes,
             ),
         )
 
@@ -480,6 +490,17 @@ class ResidentLedgerSet(MutableMapping[str, list["Message"]]):
         for sid, reason in victims:
             self._evict(sid, reason)
             arc_scopes.pop(sid, None)
+        if shed:
+            shed_oversized_active_ledgers(
+                self._lock,
+                self._resident,
+                now=self._clock(),
+                grace_s=self._cfg.sweep_interval_s,
+                budget_bytes=self._cfg.active_session_ledger_bytes,
+                protect=protect,
+                on_drop=self._subtract_bytes,
+                audit=self._audit,
+            )
         if shed and self.shed_scope is not None and arc_scopes:
             bound_working_sets(
                 arc_scopes,
@@ -522,6 +543,9 @@ class ResidentLedgerSet(MutableMapping[str, list["Message"]]):
             self._total_bytes + self._arc_bytes > self._cfg.max_bytes
             or count > self._cfg.max_sessions
         )
+
+    def _subtract_bytes(self, nbytes: int) -> None:
+        self._total_bytes -= nbytes
 
     def _pick_victims(
         self, sizes: dict[str, int], ages: dict[str, float], protect: str
