@@ -43,6 +43,7 @@ _EAGER_PREFIXES: tuple[str, ...] = (
 # Tier-1 chat-core route prefixes (mounted on first chat/workspace/provider/system
 # call or immediately after serving, before Tier-2 non-chat routes).
 _CHAT_CORE_PREFIXES: tuple[str, ...] = (
+    "/v1/events",
     "/v1/workspaces",
     "/v1/capabilities",
     "/v1/capability-gaps",
