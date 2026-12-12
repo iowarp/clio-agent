@@ -637,28 +637,43 @@ def has_explicit_model_override(env: Mapping[str, str] | None = None) -> bool:
 # Each line is a plain re-export whose name is imported for side-effect (so
 # ``config.<name>`` and the monkeypatch seams keep resolving); ``# noqa: E402,
 # F401`` marks the intentional after-code, imported-but-unused re-export.
-from clio_agent.lm.adapters import (
-    _ContextOverflowError,  # noqa: E402, F401
-    _fix_guided_schema,  # noqa: E402, F401
-    _guided_output_enabled,  # noqa: E402, F401
-    _signature_strict_response_format,  # noqa: E402, F401
-    _strict_guided_json_adapter_cls,  # noqa: E402, F401
-    create_chat_adapter,  # noqa: E402, F401
-)
-from clio_agent.lm.factory import (
-    _construct_lm,  # noqa: E402, F401
-    _is_argonne_sophia,  # noqa: E402, F401
-    _resolve_lm_studio_model_if_needed,  # noqa: E402, F401
-    _resolve_model_name,  # noqa: E402, F401
-    create_lm,  # noqa: E402, F401
-)
-from clio_agent.lm.request_builder import build_request_kwargs  # noqa: E402, F401
-from clio_agent.providers.lmstudio_discovery import (
-    LMStudioDiscoveryError,  # noqa: E402, F401
-    _openai_compatible_api_base,  # noqa: E402, F401
-    list_lm_studio_models,  # noqa: E402, F401
-    select_models_for_agents,  # noqa: E402, F401
-)
+_LAZY_CONFIG_REEXPORTS: dict[str, tuple[str, str]] = {
+    name: (mod, name)
+    for mod, names in (
+        (
+            "clio_agent.lm.adapters",
+            "_ContextOverflowError _fix_guided_schema _guided_output_enabled "
+            "_signature_strict_response_format _strict_guided_json_adapter_cls create_chat_adapter",
+        ),
+        (
+            "clio_agent.lm.factory",
+            "_construct_lm _is_argonne_sophia _resolve_lm_studio_model_if_needed "
+            "_resolve_model_name create_lm",
+        ),
+        ("clio_agent.lm.request_builder", "build_request_kwargs"),
+        (
+            "clio_agent.providers.lmstudio_discovery",
+            "LMStudioDiscoveryError _openai_compatible_api_base "
+            "list_lm_studio_models select_models_for_agents",
+        ),
+    )
+    for name in names.split()
+}
+
+
+def __getattr__(name: str) -> Any:
+    target = _LAZY_CONFIG_REEXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    import importlib  # noqa: PLC0415
+
+    value = getattr(importlib.import_module(target[0]), target[1])
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_LAZY_CONFIG_REEXPORTS))
 
 
 def setup_dspy(model: Optional[str] = None, verbose: bool = True) -> dspy.LM:
@@ -681,6 +696,9 @@ def setup_dspy(model: Optional[str] = None, verbose: bool = True) -> dspy.LM:
         >>> # Use with model override
         >>> lm = setup_dspy(model="mistral:7b")
     """
+    from clio_agent.lm.adapters import create_chat_adapter  # noqa: PLC0415
+    from clio_agent.lm.factory import create_lm  # noqa: PLC0415
+
     try:
         config = load_config_from_env()
         if model:

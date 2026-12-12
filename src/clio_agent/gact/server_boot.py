@@ -231,15 +231,37 @@ def ensure_openai_preloaded() -> None:
             return
         from clio_agent.runtime.blas_threads import single_thread_pool  # noqa: PLC0415
 
-        with single_thread_pool():  # numpy and pyarrow load OpenBLAS; see blas_threads
+        with single_thread_pool():  # numpy loads OpenBLAS; see blas_threads
             import numpy  # noqa: F401, PLC0415
-            import pyarrow  # noqa: F401, PLC0415
         import openai  # noqa: F401, PLC0415
 
         from clio_agent._dspy_lazy_proxies import load_proxies  # noqa: PLC0415
 
         load_proxies()
         _OPENAI_PRELOADED = True
+
+
+_LITELLM_PRELOAD_LOCK = threading.Lock()
+_LITELLM_PRELOADED = False
+
+
+def ensure_litellm_preloaded() -> None:
+    """Import ``litellm`` once behind a lock, only when a LiteLLM provider needs it.
+
+    Native SDK providers (``copilot``, ``claude_code``, ``codex``) never use
+    ``litellm``, so deferring its ~2-8s import out of ``_construct_agent_async``
+    keeps it off the boot readiness gate and lets ``install_lazy_cl100k`` run first.
+    """
+    global _LITELLM_PRELOADED  # noqa: PLW0603
+    if _LITELLM_PRELOADED:
+        return
+    with _LITELLM_PRELOAD_LOCK:
+        if _LITELLM_PRELOADED:
+            return
+        ensure_openai_preloaded()
+        import litellm  # noqa: F401, PLC0415
+
+        _LITELLM_PRELOADED = True
 
 
 def start_task_runtime(

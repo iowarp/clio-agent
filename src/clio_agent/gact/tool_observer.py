@@ -225,6 +225,10 @@ def _install_tool_runtime_hooks(app: "FastAPI") -> None:
 
     interceptor = getattr(app.state, "pending_tool_interceptor", None) or pre_tool_interceptor
     post_tool = getattr(app.state, "pending_post_tool", None) or make_post_tool_hook(app)
+    from clio_agent.gact.runtime.app_state import resolve_tool_runtime  # noqa: PLC0415
+    from clio_agent.tools.execution import set_tool_runtime_resolver  # noqa: PLC0415
+
+    set_tool_runtime_resolver(resolve_tool_runtime)
     app.state.pending_cancellation_checker = checker
     app.state.pending_permission_gate = gate
     app.state.pending_tool_interceptor = interceptor
@@ -828,12 +832,8 @@ def _handoff_part_metadata(row: Mapping[str, Any]) -> dict[str, Any]:
     cleaned.pop("tools_called", None)
     children = cleaned.get("children")
     if isinstance(children, list):
-        display_children: list[Any] = []
-        for child in children:
-            if isinstance(child, Mapping):
-                child_clean = _handoff_part_metadata(child)
-                display_children.append(child_clean)
-            else:
-                display_children.append(child)
-        cleaned["children"] = display_children
+        cleaned["children"] = [
+            _handoff_part_metadata(child) if isinstance(child, Mapping) else child
+            for child in children
+        ]
     return cleaned

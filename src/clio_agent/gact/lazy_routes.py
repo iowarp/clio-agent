@@ -328,12 +328,10 @@ def register_boot_health_route(app: FastAPI) -> None:
     from fastapi.responses import JSONResponse  # noqa: PLC0415
 
     from clio_agent import __version__  # noqa: PLC0415
-    from clio_agent.gact.protocol_v3 import (  # noqa: PLC0415
-        capabilities_to_v3,
-        project_for_request,
-        session_to_v3,
-        workspace_to_v3,
-    )
+    from clio_agent.gact.protocol.v3 import project_for_request  # noqa: PLC0415
+    from clio_agent.gact.protocol.v3.capabilities import capabilities_to_v3  # noqa: PLC0415
+    from clio_agent.gact.protocol.v3.session import session_to_v3  # noqa: PLC0415
+    from clio_agent.gact.protocol.v3.workspace import workspace_to_v3  # noqa: PLC0415
     from clio_agent.gact.runtime.constants import (  # noqa: PLC0415
         CONTRACT_VERSION,
         GACT_BACKEND_VERSION,
@@ -526,9 +524,6 @@ class DeferredRoutes:
             app = self._app
             deps = self._deps
 
-            from clio_agent.gact.server_boot import ensure_openai_preloaded  # noqa: PLC0415
-
-            ensure_openai_preloaded()
             from clio_agent.gact.routes.messages import register_messages_routes  # noqa: PLC0415
             from clio_agent.gact.routes.misc import register_misc_routes  # noqa: PLC0415
             from clio_agent.gact.routes.providers import register_providers_routes  # noqa: PLC0415
@@ -566,7 +561,7 @@ class DeferredRoutes:
             app = self._app
             deps = self._deps
 
-            from clio_agent.gact import composer_runtime  # noqa: PLC0415
+            from clio_agent.gact import composer_runtime, host_semantics_boot  # noqa: PLC0415
             from clio_agent.gact.browser.live import register_browser_routes  # noqa: PLC0415
             from clio_agent.gact.mcp_apps import (  # noqa: PLC0415
                 install_mcp_app_runtime,
@@ -623,6 +618,7 @@ class DeferredRoutes:
             )
 
             composer_runtime.initialize_composer_state(app, self._session_store_path)
+            host_semantics_boot.install(app)  # HS1 server surfaces, HS3 plugin tab routes
             install_mcp_app_runtime(app)
             register_sandbox_setup_routes(app)
             register_session_export_routes(app)

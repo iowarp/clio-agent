@@ -56,7 +56,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from clio_agent import conf
-from clio_agent.gact import boot_timing, host_semantics_boot, lazy_routes, server_boot
+from clio_agent.gact import boot_timing, lazy_routes, server_boot
 from clio_agent.gact.auth import configure_bearer_auth
 from clio_agent.gact.cors import describe_cors_policy as _describe_cors_policy
 from clio_agent.gact.cors import gact_cors_policy as _gact_cors_policy
@@ -606,15 +606,13 @@ async def _construct_agent_async(app: "FastAPI") -> None:
     # every turn returns the vague ``not_configured`` state.
     try:
         # The ONE per-process ARC, injected so the agent never mints its own (no per-build
-        # ARC churn / trace ⊋ ARC split). Built on a worker thread (server_boot): a clio-core
-        # attach can take tens of seconds and must never block /v1/health on this loop.
-        arc = await server_boot.process_arc_off_loop(app)
-        # Pre-import the heavy LM stack ON THIS THREAD before any builder thread
-        # runs: the deferred init here and a concurrent provider bind otherwise
-        # import openai/litellm simultaneously on two executor threads (avoiding
-        # DSPy's lazy-loader partial namespace / missing openai.Omit).
-        server_boot.ensure_openai_preloaded()
-        import litellm  # noqa: F401, PLC0415
+        # ARC churn / trace ⊋ ARC split). Run clio-core attach in parallel with pre-importing
+        # openai/dspy proxies off the event loop; litellm is deferred to lm/factory.py so
+        # native SDK providers (copilot, claude_code, codex) never pay litellm's boot cost.
+        arc, _ = await asyncio.gather(
+            server_boot.process_arc_off_loop(app),
+            asyncio.to_thread(server_boot.ensure_openai_preloaded),
+        )
     except Exception as exc:  # noqa: BLE001
         from clio_agent.gact.agent_initialization import record_init_failure  # noqa: PLC0415
 
@@ -950,17 +948,11 @@ def build_app(
     # and fall back to these factories.
     app.state.make_permission_gate = lambda: _make_permission_gate(app)
     app.state.make_tool_observer = lambda: _lazy_make_tool_observer(app)
-    # #735 unified-concurrency seam: install the STATELESS tool-runtime resolver
-    # once (idempotent). It dispatches on the live turn's ``active_app()`` so N
-    # apps in one process each read THEIR OWN ``app.state.pending_*`` hooks — no
-    # shared process-global on the in-turn path. Installed unconditionally (both
-    # the eager-agent and deferred-construction branches below run turns).
-    from clio_agent.gact.runtime.app_state import resolve_tool_runtime  # noqa: PLC0415
-    from clio_agent.tools.execution import set_tool_runtime_resolver  # noqa: PLC0415
-
-    set_tool_runtime_resolver(resolve_tool_runtime)
-    # #1035: install the injected loop-inbox drain (both boot branches run turns);
-    # resolve_tool_runtime folds it into ToolRuntimeHooks (acyclic edge preserved).
+    # #735 unified-concurrency seam: the STATELESS tool-runtime resolver is
+    # installed inside ``_install_tool_runtime_hooks`` (eagerly below when
+    # ``agent is not None``, or once ``_construct_agent_async`` finishes when
+    # ``agent is None``) so ``build_app()`` never imports ``tools.execution``
+    # before uvicorn binds.
     if agent is not None:
         try:
             _lazy_install_tool_runtime_hooks(app)
@@ -1330,13 +1322,12 @@ def build_app(
     # as HTTP routes; they must not reconstruct a second dispatch surface.
     app.state.gact_deps = deps
 
-    # Minimal routes mounted before uvicorn binds: /v1/health boot shim and
-    # /v1/lifecycle. Tier-1 chat/workspace/provider/system routes and Tier-2
-    # non-chat routes mount on demand (LazyRoutesMiddleware) or right after
-    # BOOT mark=serving.
+    # Minimal routes mounted before uvicorn binds: /v1/health + Tier-0 boot
+    # shims and /v1/lifecycle. Tier-1 chat/workspace/provider/system routes and
+    # Tier-2 non-chat + host-semantics routes mount on demand
+    # (LazyRoutesMiddleware) or right after BOOT mark=serving.
     lazy_routes.register_boot_health_route(app)
     register_lifecycle_routes(app)
-    host_semantics_boot.install(app)  # HS1 server surfaces, HS3 plugin tab routes
 
     lazy_routes.install_lazy_routes(app, deps, session_store_path)
 
