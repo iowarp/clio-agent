@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import suppress
 from pathlib import Path
 
 from clio_agent.platform_paths import (
+    remove_tree,
     rename_extended,
-    rmtree_extended,
     win_extended_path,
 )
 
@@ -19,12 +21,22 @@ from .package_files import ignored_package_names
 from .sources import FetchedSource, fetch
 
 
+def _mark_readonly(path: str) -> None:
+    """Clear write bits on a shared immutable inode so in-place writes fail with PermissionError."""
+    mode = stat.S_IMODE(os.stat(path).st_mode)
+    readonly = mode & ~0o222
+    if readonly != mode:
+        os.chmod(path, readonly)
+
+
 def _link_or_copy(src: str, dst: str) -> None:
-    """Hard-link an immutable cached file on the same volume; fall back to ``copy2``."""
+    """Hard-link an immutable cached file on the same volume (read-only); fall back to ``copy2``."""
     try:
         os.link(src, dst)
     except OSError:
         shutil.copy2(src, dst)
+    else:
+        _mark_readonly(dst)
 
 
 def _copy_tree(source: Path, target: Path, *, link_immutable: bool = False) -> None:
@@ -33,8 +45,8 @@ def _copy_tree(source: Path, target: Path, *, link_immutable: bool = False) -> N
     Each copy stages in its own folder, so concurrent installs of the same content never
     share one; the first to finish names it, and the others find it there and drop theirs.
     When ``link_immutable`` is true (a commit-pinned tree inside ``sources/``), files are
-    hard-linked on the same filesystem so zero bytes are rewritten and Windows Defender
-    does not re-scan every file.
+    hard-linked read-only on the same filesystem so zero bytes are rewritten, Windows
+    Defender does not re-scan every file, and any accidental in-place write fails loudly.
     """
 
     if target.exists():
@@ -48,7 +60,8 @@ def _copy_tree(source: Path, target: Path, *, link_immutable: bool = False) -> N
         )
         rename_extended(staging, target)
     except OSError:
-        rmtree_extended(staging, ignore_errors=True)
+        with suppress(OSError):
+            remove_tree(staging)
         if not target.is_dir():
             raise
         # Another install of the same content finished first: its copy is identical.
