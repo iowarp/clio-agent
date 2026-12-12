@@ -28,6 +28,38 @@ _CACHE_VERSION = 1
 _COLUMN_FIELDS = tuple(f.name for f in dataclasses.fields(RecordColumns))
 
 
+def is_fresh_home(cache_path: Path) -> bool:
+    """Return True when the CLIO home has no persisted sessions or ARC/CTE store yet.
+
+    A freshly created home cannot contain any sessions, so ``GET /v1/sessions``
+    can answer ``200 OK`` with an empty list before ``clio-core`` finishes binding
+    instead of returning ``503``. An existing home that predates the boot cache
+    still has either ``sessions.json`` or a non-empty ARC/CTE data directory and
+    continues waiting for ``bind()`` so it never flashes a false empty list.
+    """
+    if cache_path.exists():
+        return False
+    if cache_path.with_name("sessions.json").exists():
+        return False
+    from clio_agent import paths  # noqa: PLC0415
+
+    arc_dir = paths.arc_data_dir()
+    if arc_dir.exists():
+        try:
+            if any(arc_dir.iterdir()):
+                return False
+        except OSError:
+            return False
+    cte_dir = paths.user_data_dir() / "cte"
+    if cte_dir.exists():
+        try:
+            if any(cte_dir.iterdir()):
+                return False
+        except OSError:
+            return False
+    return True
+
+
 def load_boot_cache(path: Path) -> tuple[list[RecordColumns], dict[str, str]] | None:
     """Load cached session columns and bodies from ``path``, or ``None`` if absent/invalid."""
     try:

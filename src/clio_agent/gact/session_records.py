@@ -344,10 +344,19 @@ class SessionRecords:
         self._boot_cache_path = path
         if path is None or self._bound.is_set():
             return
-        from clio_agent.gact.session_boot_cache import load_boot_cache  # noqa: PLC0415
+        from clio_agent.gact.session_boot_cache import (  # noqa: PLC0415
+            is_fresh_home,
+            load_boot_cache,
+        )
 
         loaded = load_boot_cache(path)
         if loaded is None:
+            if not is_fresh_home(path):
+                return
+            with self._lock:
+                if self._bound.is_set():
+                    return
+                self._boot_cache_loaded = True
             return
         rows, bodies = loaded
         with self._lock:

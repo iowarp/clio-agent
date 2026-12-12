@@ -495,7 +495,7 @@ def register_boot_health_route(app: FastAPI) -> None:
 
 
 class DeferredRoutes:
-    """Owns two-tier lazy registration of chat-core (Tier 1) and non-chat (Tier 2) routes."""
+    """Owns two-tier lazy registration of chat-core (Tier 1) and per-prefix Tier-2 routes."""
 
     def __init__(self, app: FastAPI, deps: Any, session_store_path: Path) -> None:
         self._app = app
@@ -503,6 +503,7 @@ class DeferredRoutes:
         self._session_store_path = session_store_path
         self._data_dir = session_store_path.parent
         self._lock = threading.Lock()
+        self._mounted_groups: set[str] = set()
         self.chat_mounted = False
         self.mounted = False
 
@@ -551,104 +552,52 @@ class DeferredRoutes:
             self._keep_spa_last()
             self.chat_mounted = True
 
+    def _mount_group_locked(self, group: str) -> None:
+        if group in self._mounted_groups:
+            return
+        from clio_agent.gact.lazy_routes_tier2 import (  # noqa: PLC0415
+            ALL_TIER2_GROUPS,
+            mount_tier2_group,
+        )
+
+        mount_tier2_group(group, self._app, self._deps, self._session_store_path, self._data_dir)
+        self._mounted_groups.add(group)
+        if len(self._mounted_groups) >= len(ALL_TIER2_GROUPS):
+            self.mounted = True
+
+    def mount_group(self, group: str) -> None:
+        """Mount one Tier-2 route group without importing unrelated Tier-2 modules."""
+        if group in self._mounted_groups:
+            return
+        with self._lock:
+            if group in self._mounted_groups:
+                return
+            self._mount_group_locked(group)
+            self._keep_spa_last()
+
+    def mount_for_path(self, path: str) -> None:
+        """Mount only the Tier-2 route group(s) needed by ``path``."""
+        self.mount_chat_core()
+        from clio_agent.gact.lazy_routes_tier2 import tier2_groups_for_path  # noqa: PLC0415
+
+        groups = tier2_groups_for_path(path)
+        if not groups:
+            self.mount_all()
+            return
+        for group in groups:
+            self.mount_group(group)
+
     def mount_all(self) -> None:
         self.mount_chat_core()
         if self.mounted:
             return
+        from clio_agent.gact.lazy_routes_tier2 import ALL_TIER2_GROUPS  # noqa: PLC0415
+
         with self._lock:
             if self.mounted:
                 return
-            app = self._app
-            deps = self._deps
-
-            from clio_agent.gact import composer_runtime, host_semantics_boot  # noqa: PLC0415
-            from clio_agent.gact.browser.live import register_browser_routes  # noqa: PLC0415
-            from clio_agent.gact.mcp_apps import (  # noqa: PLC0415
-                install_mcp_app_runtime,
-                register_mcp_app_routes,
-            )
-            from clio_agent.gact.routes import artifact_workspace  # noqa: PLC0415
-            from clio_agent.gact.routes.a2ui import register_a2ui_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.catalog import register_catalog_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.commands import register_command_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.connected_storage import (  # noqa: PLC0415
-                register_connected_storage_routes,
-            )
-            from clio_agent.gact.routes.context import register_context_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.dashboard_reports import (  # noqa: PLC0415
-                register_dashboard_report_routes,
-            )
-            from clio_agent.gact.routes.diffs import register_diffs_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.infrastructure import (  # noqa: PLC0415
-                register_infrastructure_routes,
-            )
-            from clio_agent.gact.routes.interactions import (  # noqa: PLC0415
-                register_permission_and_interaction_routes,
-            )
-            from clio_agent.gact.routes.mcp import register_mcp_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.memory import register_memory_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.plugins import register_plugin_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.prompts import register_prompts_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.provenance import (  # noqa: PLC0415
-                register_provenance_routes,
-            )
-            from clio_agent.gact.routes.provider_models_refresh import (  # noqa: PLC0415
-                register_provider_models_refresh_routes,
-            )
-            from clio_agent.gact.routes.sandbox_setup import (  # noqa: PLC0415
-                register_sandbox_setup_routes,
-            )
-            from clio_agent.gact.routes.schedules import register_schedules_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.session_export import (  # noqa: PLC0415
-                register_session_export_routes,
-            )
-            from clio_agent.gact.routes.session_fork import (  # noqa: PLC0415
-                register_session_fork_route,
-            )
-            from clio_agent.gact.routes.session_move import (  # noqa: PLC0415
-                register_session_move_route,
-            )
-            from clio_agent.gact.routes.session_recall import (  # noqa: PLC0415
-                register_session_recall_routes,
-            )
-            from clio_agent.gact.routes.tasks import register_task_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.trace import register_trace_routes  # noqa: PLC0415
-            from clio_agent.gact.routes.turn_retry import (  # noqa: PLC0415
-                register_turn_retry_routes,
-            )
-
-            composer_runtime.initialize_composer_state(app, self._session_store_path)
-            host_semantics_boot.install(app)  # HS1 server surfaces, HS3 plugin tab routes
-            install_mcp_app_runtime(app)
-            register_sandbox_setup_routes(app)
-            register_session_export_routes(app)
-            register_dashboard_report_routes(app)
-            register_session_fork_route(app)
-            register_session_move_route(app)
-            register_turn_retry_routes(app, deps)
-            register_task_routes(app)
-            register_browser_routes(app)
-            composer_runtime.register_composer_routes(app, deps)
-            register_a2ui_routes(app, deps)
-            artifact_workspace.register_artifact_workspace_routes(app, deps)
-            register_plugin_routes(app, deps)
-            register_mcp_routes(app, deps)
-            register_mcp_app_routes(app, deps)
-            register_prompts_routes(app, deps)
-            register_context_routes(app, deps)
-            register_trace_routes(app, deps)
-            register_provenance_routes(app, deps)
-            register_diffs_routes(app, deps)
-            register_session_recall_routes(app, deps)
-            register_memory_routes(app)
-            register_schedules_routes(app, deps)
-            register_infrastructure_routes(app, self._data_dir)
-            register_catalog_routes(app, deps)
-            register_command_routes(app, deps)
-            register_connected_storage_routes(app)
-            register_provider_models_refresh_routes(app, deps)
-            register_permission_and_interaction_routes(app, deps)
-
+            for group in ALL_TIER2_GROUPS:
+                self._mount_group_locked(group)
             self._keep_spa_last()
             self.mounted = True
 
@@ -677,7 +626,7 @@ class LazyRoutesMiddleware:
                 if tier == 1 and not self._deferred.chat_mounted:
                     await asyncio.to_thread(self._deferred.mount_chat_core)
                 elif tier == 2:
-                    await asyncio.to_thread(self._deferred.mount_all)
+                    await asyncio.to_thread(self._deferred.mount_for_path, path)
             if scope.get("method") not in {"GET", "HEAD", "OPTIONS"} and path.startswith(
                 "/v1/providers"
             ):
@@ -709,6 +658,13 @@ def ensure_chat_core_mounted(app: Any) -> None:
     deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
     if isinstance(deferred, DeferredRoutes) and not deferred.chat_mounted:
         deferred.mount_chat_core()
+
+
+def ensure_group_mounted(app: Any, group: str) -> None:
+    """Synchronously mount a single Tier-2 route group without loading other groups."""
+    deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
+    if isinstance(deferred, DeferredRoutes):
+        deferred.mount_group(group)
 
 
 def ensure_mounted(app: Any) -> None:
