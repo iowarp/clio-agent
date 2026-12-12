@@ -450,7 +450,10 @@ REMEDIES: Mapping[str, Mapping[str, Remedy | Variant]] = MappingProxyType(
         },
         "store_migrations": {"unavailable": RUN_MIGRATE, "degraded": NOTHING},
         "arc_store_format": {"store_in_use": NOTHING},
-        "default_marketplace": {"degraded": RETRY_DEFAULT_AGENTS},
+        "default_marketplace": {
+            "default_marketplace_syncing": NOTHING,
+            "degraded": RETRY_DEFAULT_AGENTS,
+        },
     }
 )
 

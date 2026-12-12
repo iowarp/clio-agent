@@ -187,6 +187,53 @@ def pinned_resolution(app: Any, digest: str, ref: str = "") -> Resolution:
     return pinned
 
 
+def _upgrade_bootstrap_session(app: Any, session_id: str, previous: str) -> Resolution:
+    """Promote a session pinned to the temporary bootstrap agent to full ``clio/standard``."""
+    from clio_agent.gact import plugin_tabs, session_warmup  # noqa: PLC0415
+    from clio_agent.gact.agents import prompt_basis  # noqa: PLC0415
+    from clio_agent.runtime import trace  # noqa: PLC0415
+
+    resolution = pin_session_agent(app, session_id)
+    prompt_basis.settle_basis(app, session_id, promote_loaded=False)
+    session_warmup.start_session_warmup(app, session_id, trigger="marketplace_synced")
+    plugin_tabs.session_agent_changed(app, session_id)
+    trace.event(
+        "PLUGINS",
+        "bootstrap_standard_upgraded session=%s from=%s to=%s skills=%d",
+        session_id,
+        previous,
+        resolution.digest,
+        len(resolution.skills),
+    )
+    return resolution
+
+
+def upgrade_bootstrap_sessions(app: Any) -> list[str]:
+    """Promote every session pinned to the bootstrap fallback once the marketplace lands."""
+    svc = plugin_service(app)
+    if not svc.has_installed_default_agent():
+        return []
+    sessions_store = getattr(app.state, "sessions", None)
+    if sessions_store is None:
+        return []
+    upgraded: list[str] = []
+    for sid in sessions_store.ids():
+        if not sid:
+            continue
+        metadata = _session_metadata(app, sid)
+        digest = str(metadata.get(AGENT_RESOLUTION_KEY) or "")
+        if not digest or metadata.get(SUBAGENT_KEY):
+            continue
+        try:
+            current = pinned_resolution(app, digest, str(metadata.get(AGENT_REF_KEY) or ""))
+        except SessionAgentUnavailable:
+            continue
+        if svc.is_bootstrap_standard(current):
+            _upgrade_bootstrap_session(app, sid, digest)
+            upgraded.append(sid)
+    return upgraded
+
+
 def session_resolution(app: Any, session_id: str) -> Resolution:
     """The resolution pinned to ``session_id``; pins one at first use."""
 
@@ -196,6 +243,13 @@ def session_resolution(app: Any, session_id: str) -> Resolution:
         return pin_session_agent(app, session_id)
     ref = str(metadata.get(AGENT_REF_KEY) or "")
     resolution = pinned_resolution(app, digest, ref)
+    svc = plugin_service(app)
+    if (
+        not metadata.get(SUBAGENT_KEY)
+        and svc.is_bootstrap_standard(resolution)
+        and svc.has_installed_default_agent()
+    ):
+        return _upgrade_bootstrap_session(app, session_id, digest)
     from clio_agent.connectors.follow import drifted  # noqa: PLC0415
 
     if not metadata.get(SUBAGENT_KEY) and drifted(resolution):
