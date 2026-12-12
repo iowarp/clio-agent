@@ -236,6 +236,9 @@ def ensure_openai_preloaded() -> None:
             import pyarrow  # noqa: F401, PLC0415
         import openai  # noqa: F401, PLC0415
 
+        from clio_agent._dspy_lazy_proxies import load_proxies  # noqa: PLC0415
+
+        load_proxies()
         _OPENAI_PRELOADED = True
 
 
@@ -286,8 +289,8 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
         provider_support_boot.run_claimed(app)
         start_browser_prepare(app)
         start_managed_packages_prepare(app)
-        await asyncio.to_thread(lazy_routes.ensure_mounted, app)
         await asyncio.to_thread(ensure_openai_preloaded)
+        await asyncio.to_thread(lazy_routes.ensure_mounted, app)
 
     task = asyncio.create_task(_run(), name="clio-post-ready-prepare")
     app.state.post_ready_prepare_task = task

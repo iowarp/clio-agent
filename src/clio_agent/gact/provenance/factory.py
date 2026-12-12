@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent import conf
-from clio_agent.gact.infrastructure.service_paths import this_host_counterpart
 from clio_agent.gact.provenance.deferred import DeferredProvider
 from clio_agent.gact.provenance.dispatcher import ProvenanceDispatcher
 from clio_agent.gact.provenance.flowcept import FlowceptProviderConfig
@@ -150,6 +149,8 @@ def _on_this_host(config: FlowceptProviderConfig) -> FlowceptProviderConfig:
     Flowcept is often installed on this node only after CLIO booted, under this
     host's deployment directory, while the saved path names an earlier node's.
     """
+    from clio_agent.gact.infrastructure.service_paths import this_host_counterpart
+
     settings_path = this_host_counterpart(config.settings_path, live_service=True)
     if settings_path == config.settings_path:
         return config
@@ -157,6 +158,8 @@ def _on_this_host(config: FlowceptProviderConfig) -> FlowceptProviderConfig:
 
 
 def _flowcept_config() -> FlowceptProviderConfig:
+    from clio_agent.gact.infrastructure.service_paths import this_host_counterpart
+
     return FlowceptProviderConfig(
         settings_path=this_host_counterpart(
             conf.resolve(

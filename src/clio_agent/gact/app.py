@@ -63,7 +63,10 @@ from clio_agent.gact.cors import gact_cors_policy as _gact_cors_policy
 from clio_agent.gact.error_middleware import install_error_envelope, install_typed_error_handlers
 from clio_agent.gact.protocol.json_charset import install_json_charset
 from clio_agent.gact.protocol.negotiation import install_protocol_negotiation
-from clio_agent.gact.runtime.rework_state import initialize_a2ui_store, initialize_session_defaults
+from clio_agent.gact.runtime.rework_state import (
+    initialize_session_defaults,
+    install_lazy_a2ui_store,
+)
 from clio_agent.gact.semantic_events import (
     SemanticEventSink,
     build_trace_backend,
@@ -806,7 +809,7 @@ def build_app(
     # per-session pub/sub. POST /messages
     # publishes; /v1/sessions/{sid}/events subscribers consume.
     app.state.bus = EventBus()
-    initialize_a2ui_store(app, session_store_path.parent)
+    install_lazy_a2ui_store(app, session_store_path.parent)
     trace_root = (
         paths.user_state_dir() / "traces"
         if session_store_path.parent == paths.server_state_dir()

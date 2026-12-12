@@ -22,6 +22,8 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from fastapi import Request
+
 if TYPE_CHECKING:
     from fastapi import FastAPI
     from starlette.types import ASGIApp, Receive, Scope, Send
@@ -65,6 +67,7 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/move",
     "/retry",
     "/schedules",
+    "/sources",
     "/trace",
     "/provenance",
     "/agent",
@@ -282,9 +285,24 @@ def resolve_lazy_reexport(name: str) -> Any:
     return getattr(mod, attr_name)
 
 
-def _route_tier(path: str) -> int:
+_BOOT_READ_EXACT_PATHS: frozenset[str] = frozenset(
+    {
+        "/v1/sessions",
+        "/v1/workspaces",
+        "/v1/capabilities",
+    }
+)
+
+
+def _route_tier(path: str, method: str = "GET", query_string: bytes = b"") -> int:
     """Return 0 (eager), 1 (chat-core), or 2 (non-chat deferred) for ``path``."""
     if not path.startswith("/v1/"):
+        return 0
+    if method == "GET" and path in _BOOT_READ_EXACT_PATHS:
+        if path == "/v1/sessions" and (
+            b"family_of=" in query_string or b"waiting_on_person=" in query_string
+        ):
+            return 1
         return 0
     if any(marker in path for marker in _DEFERRED_SUBPATH_MARKERS):
         return 2
@@ -295,13 +313,43 @@ def _route_tier(path: str) -> int:
     return 2
 
 
+_BOOT_SHIM_NAMES: frozenset[str] = frozenset(
+    {
+        "_clio_boot_health",
+        "_clio_boot_sessions",
+        "_clio_boot_workspaces",
+        "_clio_boot_capabilities",
+    }
+)
+
+
 def register_boot_health_route(app: FastAPI) -> None:
-    """Register a lightweight ``GET /v1/health`` handler active until chat-core mounts."""
+    """Register lightweight Tier-0 boot routes active until chat-core mounts."""
+    from fastapi.responses import JSONResponse  # noqa: PLC0415
+
     from clio_agent import __version__  # noqa: PLC0415
+    from clio_agent.gact.protocol_v3 import (  # noqa: PLC0415
+        capabilities_to_v3,
+        project_for_request,
+        session_to_v3,
+        workspace_to_v3,
+    )
     from clio_agent.gact.runtime.constants import (  # noqa: PLC0415
         CONTRACT_VERSION,
         GACT_BACKEND_VERSION,
     )
+    from clio_agent.gact.session_records import PageQuery  # noqa: PLC0415
+    from clio_agent.gact.types import (  # noqa: PLC0415
+        AuthInfo,
+        BackendInfo,
+        Capabilities,
+        CapabilityFlags,
+        ListSessionsResponse,
+        ListWorkspacesResponse,
+        TransportFlags,
+        Workspace,
+    )
+    from clio_agent.gact.version_info import build_version_info  # noqa: PLC0415
 
     @app.get("/v1/health", name="_clio_boot_health")
     async def _boot_health() -> dict[str, Any]:
@@ -315,6 +363,137 @@ def register_boot_health_route(app: FastAPI) -> None:
             "contract_version": CONTRACT_VERSION,
             "integrations": [],
         }
+
+    @app.get("/v1/sessions", name="_clio_boot_sessions")
+    async def _boot_sessions(
+        request: Request,
+        workspace_id: str | None = None,
+        include_all_workspaces: bool = False,
+        archived: bool | None = None,
+        parent_session_id: str | None = None,
+        kinds: str | None = None,
+        ids: str | None = None,
+        q: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> Any:
+        store = app.state.sessions
+        all_workspaces = include_all_workspaces or bool(ids)
+        effective_workspace_id = workspace_id or (None if all_workspaces else "ws_default")
+        parsed_kinds = (
+            frozenset(part.strip() for part in kinds.split(",") if part.strip()) if kinds else None
+        )
+        query = PageQuery(
+            workspace_id=effective_workspace_id,
+            archived=bool(archived),
+            kinds=parsed_kinds,
+            parent_session_id=parent_session_id or None,
+            ids=frozenset(part for part in (ids or "").split(",") if part) if ids else None,
+            search=(q or "").strip() or None,
+            limit=limit or 50,
+            cursor=cursor,
+        )
+        from clio_agent.gact.routes.session_rows import rows_to_wire
+
+        next_cursor: str | None = None
+        total: int | None = None
+        if limit is not None or cursor is not None:
+            rows, next_cursor, total = store.page(query)
+        else:
+            rows = store.select(query)
+        return project_for_request(
+            request,
+            v3=lambda: JSONResponse(
+                content={
+                    "sessions": [session_to_v3(row) for row in rows],
+                    "next_cursor": next_cursor,
+                    "total": total,
+                }
+            ),
+            v2=lambda: ListSessionsResponse(
+                sessions=rows_to_wire(rows), next_cursor=next_cursor, total=total
+            ),
+        )
+
+    @app.get("/v1/workspaces", name="_clio_boot_workspaces")
+    async def _boot_workspaces(request: Request) -> Any:
+        rows = app.state.workspaces.list()
+        return project_for_request(
+            request,
+            v3=lambda: JSONResponse(
+                content={"workspaces": [workspace_to_v3(r.to_wire()) for r in rows]}
+            ),
+            v2=lambda: ListWorkspacesResponse(workspaces=[Workspace(**r.to_wire()) for r in rows]),
+        )
+
+    @app.get("/v1/capabilities", name="_clio_boot_capabilities")
+    async def _boot_capabilities(request: Request) -> Any:
+        bearer_enabled = bool(getattr(app.state, "bearer_token", None))
+        versions = build_version_info(include_marketplace=False)
+        response = Capabilities(
+            contract_version=CONTRACT_VERSION,
+            versions=versions,
+            backend=BackendInfo(
+                name="clio-agent-gact",
+                version=GACT_BACKEND_VERSION,
+                vendor="iowarp",
+                homepage="https://github.com/iowarp/clio-agent",
+            ),
+            capabilities=CapabilityFlags(
+                sessions=True,
+                workspaces=True,
+                metrics=True,
+                session_branching=True,
+                search_messages=True,
+                cost_tracking=True,
+                files=True,
+                diffs=True,
+                permissions=True,
+                subagents=True,
+                session_export=True,
+                session_summary=False,
+                attachments_upload=False,
+                multimodal_image_parts=True,
+                mcp=True,
+                providers=True,
+                commands=True,
+                thinking_blocks=True,
+                session_tasks=True,
+                plan_mode=True,
+                edit_modes=True,
+                agent_write=False,
+                hooks=True,
+                scheduled_sessions=True,
+                session_sharing=True,
+                skills_extraction=False,
+                agent_routing=True,
+                memory=True,
+                x_clio_message_delivery=True,
+                x_clio_pending_steers=True,
+                x_clio_queued_messages=True,
+                x_clio_hdf5_viewer=True,
+                x_clio_session_move=True,
+            ),
+            transports=TransportFlags(events_sse=True, events_websocket=False),
+            auth=AuthInfo(
+                schemes=["trust_socket", "bearer"] if bearer_enabled else ["trust_socket"],
+                current="bearer" if bearer_enabled else "trust_socket",
+            ),
+        )
+        return project_for_request(
+            request,
+            v3=lambda: JSONResponse(
+                content=capabilities_to_v3(
+                    app,
+                    response.capabilities,
+                    replay_retention=app.state.bus.history_capacity,
+                    a2ui_capabilities={},
+                    versions=versions,
+                    input_degradations=[],
+                )
+            ),
+            v2=lambda: response,
+        )
 
 
 class DeferredRoutes:
@@ -347,9 +526,9 @@ class DeferredRoutes:
             app = self._app
             deps = self._deps
 
-            from clio_agent.gact.routes.connected_storage import (  # noqa: PLC0415
-                register_connected_storage_routes,
-            )
+            from clio_agent.gact.server_boot import ensure_openai_preloaded  # noqa: PLC0415
+
+            ensure_openai_preloaded()
             from clio_agent.gact.routes.messages import register_messages_routes  # noqa: PLC0415
             from clio_agent.gact.routes.misc import register_misc_routes  # noqa: PLC0415
             from clio_agent.gact.routes.providers import register_providers_routes  # noqa: PLC0415
@@ -362,19 +541,18 @@ class DeferredRoutes:
                 register_workspaces_routes,
             )
 
-            # Register the full /v1/health route before dropping the boot shim so a
-            # concurrent GET /v1/health never hits a gap and returns 404.
+            # Register the full chat-core routes before dropping the Tier-0 boot
+            # shims so concurrent probes never hit a 404 gap.
             register_system_routes(app, deps)
-            app.router.routes[:] = [
-                r for r in app.router.routes if getattr(r, "name", None) != "_clio_boot_health"
-            ]
-            register_connected_storage_routes(app)
             register_sessions_routes(app, deps)
             register_session_defaults_routes(app)
             register_messages_routes(app, deps)
             register_workspaces_routes(app, deps)
             register_misc_routes(app, deps)
             register_providers_routes(app, deps)
+            app.router.routes[:] = [
+                r for r in app.router.routes if getattr(r, "name", None) not in _BOOT_SHIM_NAMES
+            ]
             self._keep_spa_last()
             self.chat_mounted = True
 
@@ -398,6 +576,9 @@ class DeferredRoutes:
             from clio_agent.gact.routes.a2ui import register_a2ui_routes  # noqa: PLC0415
             from clio_agent.gact.routes.catalog import register_catalog_routes  # noqa: PLC0415
             from clio_agent.gact.routes.commands import register_command_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.connected_storage import (  # noqa: PLC0415
+                register_connected_storage_routes,
+            )
             from clio_agent.gact.routes.context import register_context_routes  # noqa: PLC0415
             from clio_agent.gact.routes.dashboard_reports import (  # noqa: PLC0415
                 register_dashboard_report_routes,
@@ -468,6 +649,7 @@ class DeferredRoutes:
             register_infrastructure_routes(app, self._data_dir)
             register_catalog_routes(app, deps)
             register_command_routes(app, deps)
+            register_connected_storage_routes(app)
             register_provider_models_refresh_routes(app, deps)
             register_permission_and_interaction_routes(app, deps)
 
@@ -493,7 +675,9 @@ class LazyRoutesMiddleware:
                 await ServicePreflightMiddleware(self.app)(scope, receive, send)
                 return
             if not self._deferred.mounted:
-                tier = _route_tier(path)
+                method = str(scope.get("method") or "GET")
+                query_string = bytes(scope.get("query_string") or b"")
+                tier = _route_tier(path, method, query_string)
                 if tier == 1 and not self._deferred.chat_mounted:
                     await asyncio.to_thread(self._deferred.mount_chat_core)
                 elif tier == 2:

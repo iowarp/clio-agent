@@ -530,9 +530,19 @@ class BuiltinBoundary:
         original = copy.copy(tool)
 
         def owner() -> tuple[BuiltinBoundary, asyncio.AbstractEventLoop]:
-            boundary = getattr(
-                getattr(context.active_app(), "state", None), "builtin_boundary", None
-            )
+            app = context.active_app()
+            boundary = getattr(getattr(app, "state", None), "builtin_boundary", None)
+            if boundary is None:
+                task = getattr(getattr(app, "state", None), "native_tools_task", None)
+                if task is not None and not task.done():
+                    from clio_agent.gact.task_runtime import (  # noqa: PLC0415
+                        ensure_native_tools_ready,
+                    )
+
+                    asyncio.run_coroutine_threadsafe(
+                        ensure_native_tools_ready(app), task.get_loop()
+                    ).result(timeout=30.0)
+                    boundary = getattr(getattr(app, "state", None), "builtin_boundary", None)
             if boundary is None or boundary._loop is None:
                 raise RuntimeError("Built-in MCP transport is not ready")
             return boundary, boundary._loop
@@ -572,6 +582,19 @@ async def submit_native_tool(name: str, arguments: dict[str, Any]) -> Any:
     app = context.active_app()
     if app is None:
         raise ValueError("Native tasks require the product application")
+    if getattr(app.state, "builtin_boundary", None) is None:
+        task = getattr(app.state, "native_tools_task", None)
+        if task is not None and not task.done():
+            from clio_agent.gact.task_runtime import ensure_native_tools_ready  # noqa: PLC0415
+
+            if asyncio.get_running_loop() is task.get_loop():
+                await ensure_native_tools_ready(app)
+            else:
+                await asyncio.wrap_future(
+                    asyncio.run_coroutine_threadsafe(
+                        ensure_native_tools_ready(app), task.get_loop()
+                    )
+                )
     boundary = app.state.builtin_boundary
     coroutine = boundary.native_call(name, arguments, contextvars.copy_context())
     if asyncio.get_running_loop() is boundary._loop:
