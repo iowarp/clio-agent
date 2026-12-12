@@ -97,17 +97,29 @@ _CONNECT_TIMEOUT_S = 10.0
 
 def _envelope(status: int, reason: str, message: str, request: Request | None = None) -> Response:
     """The proxy's own error: JSON for a fetch, a readable page for a page load."""
+    cors = (
+        {
+            name.decode("latin-1"): value.decode("latin-1")
+            for name, value in _cors_headers(request.headers.get("origin"))
+        }
+        if request is not None
+        else {}
+    )
     if request is not None and _is_navigation(request):
         return HTMLResponse(
             service_error_page(message, reason),
             status_code=status,
-            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+            headers={
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                **cors,
+            },
         )
     body = ErrorEnvelope(error=ErrorInfo(error=reason, message=message, recoverable=False))
     return JSONResponse(
         status_code=status,
         content=body.model_dump(exclude_none=True),
-        headers={"Cache-Control": "no-store"},
+        headers={"Cache-Control": "no-store", **cors},
     )
 
 
