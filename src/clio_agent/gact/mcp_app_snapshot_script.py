@@ -64,12 +64,14 @@ const clioViewSnapshot = (() => {
   }
   const up = (el) => el.parentElement || (el.parentNode && el.parentNode.host) || null;
 
-  // Every window of the view this document may read, with its offset in the view.
+  // Every visible window of the view this document may read, with its offset in the view.
   function windows(win, x, y, out, skipped) {
     out.push({ win, x, y });
-    for (const element of win.document.querySelectorAll('iframe, frame')) {
+    for (const element of deepAll(win.document, 'iframe, frame')) {
       const box = element.getBoundingClientRect();
-      if (!box.width || !box.height) continue;
+      if (box.width < 1 || box.height < 1) continue;
+      if (box.right <= 0 || box.bottom <= 0 || box.left >= win.innerWidth || box.top >= win.innerHeight) continue;
+      if (!shown(element, box, win)) continue;
       let child;
       try {
         child = element.contentWindow;
@@ -196,13 +198,24 @@ const clioViewSnapshot = (() => {
     return '';
   }
 
+  function visible(element, win) {
+    if (element.checkVisibility &&
+      !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const own = win.getComputedStyle(element);
+    if (own.visibility === 'hidden' || own.visibility === 'collapse' || Number(own.opacity) === 0) return false;
+    for (let el = up(element); el; el = up(el)) {
+      const style = win.getComputedStyle(el);
+      if (style.display === 'none' || Number(style.opacity) === 0) return false;
+    }
+    return true;
+  }
+
   // HTML is drawn approximately: boxes with a background, and text that sits on one line.
   // What of an element's box the person sees: nothing when it or an ancestor is hidden or
   // fully transparent, else the box cut by every ancestor that clips its overflow and
   // contains it (a collapsed panel with its content still laid out inside shows nothing).
   function shown(element, box, win) {
-    if (element.checkVisibility &&
-      !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
+    if (!visible(element, win)) return null;
     let left = box.left, top = box.top, right = box.right, bottom = box.bottom;
     let mode = win.getComputedStyle(element).position;
     for (let el = up(element); el && mode !== 'fixed'; el = up(el)) {
