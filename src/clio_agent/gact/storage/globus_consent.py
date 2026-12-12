@@ -1,7 +1,5 @@
 """Collection-scoped Globus consent requests, without credentials or arbitrary scopes."""
 
-from globus_sdk.scopes import Scope
-
 from clio_agent.gact.storage.models import SourceRecord
 
 TRANSFER_SCOPE = "urn:globus:auth:scope:transfer.api.globus.org:all"
@@ -19,6 +17,8 @@ def collection_scopes(record: SourceRecord, requested: list[str]) -> list[str]:
     """Accept Transfer dependencies and HTTPS scopes for the approved source only."""
     if record.source.provider != "globus" or not requested or len(requested) > 8:
         raise ValueError("Invalid Globus collection consent request")
+    from globus_sdk.scopes import Scope  # noqa: PLC0415 - lazy so boot never extracts site-extras
+
     allowed = {
         f"https://auth.globus.org/scopes/{identifier}/data_access"
         for identifier in (

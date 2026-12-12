@@ -237,9 +237,9 @@ def host_state_dir(env: Mapping[str, str] | None = None) -> Path:
 
     On Windows, when CLIO_AGENT_HOME/CLIO_USER_DIR lives on a different drive
     than the default profile state dir (e.g. an install on ``D:`` while
-    ``LOCALAPPDATA`` is on ``C:``), keep the shared coordination state on that
-    drive (``<drive>\\.clio-agent\\state``) so every CLIO on that drive shares
-    one registry without writing to ``C:``.
+    ``LOCALAPPDATA`` is on ``C:``), keep the coordination state inside that
+    CLIO home (``<home>\\state``) rather than writing to ``C:`` or the drive
+    root (``<drive>\\.clio-agent``).
     """
     raw = os.environ if env is None else env
     explicit = raw.get("CLIO_HOST_STATE_DIR", "").strip()
@@ -257,9 +257,6 @@ def host_state_dir(env: Mapping[str, str] | None = None) -> Path:
         home_path = Path(home_override).expanduser()
         home_drive = home_path.drive
         if home_drive and home_drive.lower() != default.drive.lower():
-            shared = Path(f"{home_drive}\\") / ".clio-agent" / "state"
-            if _dir_writable(shared):
-                return shared
             return home_path / "state"
     return default
 

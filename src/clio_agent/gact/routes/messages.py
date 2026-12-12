@@ -380,6 +380,12 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         streaming UX, and no way to surface progress to the user.
         """
 
+        # Hold optional background installs behind this first user message even
+        # while model discovery or agent startup finishes before the turn spawns.
+        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+        first_chat_gate.note_message_submitted(app)
+
         # #1057 B2 (BLOCKER): reject — never strip — any client metadata that
         # collides with an internal turn-control key. A smuggled ``hook_defer_resume``
         # bypasses the UserPromptSubmit hook; the rest are equivalent escalation

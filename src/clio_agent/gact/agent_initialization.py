@@ -93,10 +93,25 @@ def mark_agent_ready(app: Any, agent: Any, *, boot: bool = False) -> None:
         from clio_agent.gact.workspace_warmup import start_launch_warmup  # noqa: PLC0415
 
         start_deferred_warmups(app)  # conversations opened while the agent was starting
-        start_launch_warmup(app)  # the default agent's servers, listed before any turn
-        # Page servers start now, not when the app first lists its pages, so a page
-        # opened right after a restart finds its server running.
-        plugin_prebuild.schedule_once(app)
+        if getattr(app.state, "server_boot", False) and loop is not None and loop.is_running():
+            # Keep launch MCP warmups and page-server ``uv sync`` prebuilds
+            # behind the first chat so they never compete with the first reply.
+            async def _run_deferred_agent_prep() -> None:
+                from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+                await first_chat_gate.wait_for_background_slot(app)
+                start_launch_warmup(app)
+                plugin_prebuild.schedule_once(app)
+
+            app.state.deferred_agent_prep_task = loop.create_task(
+                _run_deferred_agent_prep(),
+                name="clio-deferred-agent-prep",
+            )
+        else:
+            start_launch_warmup(app)  # the default agent's servers, listed before any turn
+            # Page servers start now, not when the app first lists its pages, so a page
+            # opened right after a restart finds its server running.
+            plugin_prebuild.schedule_once(app)
 
     loop = getattr(app.state, "mcp_app_loop", None)
     if loop is not None and loop.is_running():
