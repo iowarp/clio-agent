@@ -298,13 +298,18 @@ def short_root_budget(role: ShortRootRole) -> int:
     return min(limits[name] - room for name, room in role.limits if name in limits)
 
 
-def _base_dir(kind: str) -> Path | None:
+def _base_dir(kind: str, target: Path | None = None) -> Path | None:
     windows = _host_os() == "windows"
     if kind == POSIX_TMP:
         return Path("/tmp") if not windows and Path("/tmp").is_dir() else None
     if kind == LOCAL_APP_DATA:
-        local = os.environ.get("LOCALAPPDATA", "").strip() if windows else ""
-        return Path(local) if local else None
+        if not windows:
+            return None
+        local = os.environ.get("LOCALAPPDATA", "").strip()
+        base = Path(local) if local else Path.home() / "AppData" / "Local"
+        if target is not None and target.drive and target.drive.lower() != base.drive.lower():
+            return Path(f"{target.drive}\\") / ".clio-s"
+        return base if local else None
     return Path(tempfile.gettempdir())
 
 
@@ -313,7 +318,7 @@ def _short_path(target: Path, role: ShortRootRole) -> Path:
 
     digest = hashlib.sha256(os.path.normcase(str(target)).encode("utf-8")).hexdigest()[:16]
     owner = os.getuid() if hasattr(os, "getuid") else "w"
-    bases = [base for kind in role.bases if (base := _base_dir(kind)) is not None]
+    bases = [base for kind in role.bases if (base := _base_dir(kind, target)) is not None]
     shorts = [base / f"clio-{owner}-{digest}" for base in bases or [Path(tempfile.gettempdir())]]
     budget = short_root_budget(role)
     return next((short for short in shorts if len(str(short)) <= budget), shorts[0])
