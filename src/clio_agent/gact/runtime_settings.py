@@ -195,6 +195,15 @@ _DEFINITIONS = (
         "Restart the connected CLIO service for this change to take effect.",
     ),
     SettingDefinition(
+        "sessions.fast_auto_title",
+        "CLIO_SESSIONS_FAST_AUTO_TITLE",
+        "Generate conversation titles",
+        "Run a fast model in parallel to name new conversations from long first messages.",
+        "Memory & history",
+        True,
+        "Applies to new conversations started after the change.",
+    ),
+    SettingDefinition(
         "memory.enabled",
         "CLIO_MEMORY_ENABLED",
         "Use memory",

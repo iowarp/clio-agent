@@ -693,6 +693,7 @@ class SessionStore:
         sid: str,
         *,
         title: Optional[str] = None,
+        expected_title: Optional[str] = None,
         status: Optional[str] = None,
         message_count: Optional[int] = None,
         add_tokens_input: int = 0,
@@ -737,6 +738,8 @@ class SessionStore:
                     raise ValueError("Unknown server-owned approval profile")
                 sess.approval_profile = approval_profile
             if title is not None:
+                if expected_title is not None and sess.title != expected_title:
+                    return None
                 sess.title = title
             if status is not None:
                 # Every other closed vocabulary below is guarded; ``status`` was
