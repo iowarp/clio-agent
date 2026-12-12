@@ -407,11 +407,17 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         # ledgers on the event loop.
         # #1448: a message naming a pending question IS that question's answer.
         from clio_agent.gact.message_submission import accept_message_async  # noqa: PLC0415
-        from clio_agent.gact.session_auto_title import title_from_first_message  # noqa: PLC0415
+        from clio_agent.gact.session_auto_title import (  # noqa: PLC0415
+            schedule_fast_title,
+            title_from_first_message,
+        )
 
         ack, status_code = await accept_message_async(app, deps, sid, req)
         if status_code == 202:
-            await join_off_loop(title_from_first_message, app, sid, req.extract_text())
+            text = req.extract_text()
+            immediate = await join_off_loop(title_from_first_message, app, sid, text)
+            if immediate:
+                schedule_fast_title(app, sid, text, immediate)
         del background_tasks
         response.status_code = status_code
         return ack
