@@ -32,9 +32,7 @@ import hashlib
 import json
 import logging
 import os
-import shutil
 import uuid
-from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -43,9 +41,6 @@ from filelock import FileLock
 
 from clio_agent.platform_paths import (
     _replace_with_backoff,
-    rename_extended,
-    rmtree_extended,
-    win_extended_path,
 )
 from clio_agent.plugins import marketplace_updates
 from clio_agent.plugins.builtin_records import BUILTIN_MARKETPLACE, builtin_records
@@ -66,7 +61,7 @@ from clio_agent.plugins.marketplace import (
     probe_marketplace,
     read_marketplace,
 )
-from clio_agent.plugins.package_files import ignored_package_names, outside_link, source_stamp
+from clio_agent.plugins.package_files import outside_link, source_stamp
 from clio_agent.plugins.records import Diagnostic, PluginRecord
 from clio_agent.plugins.sources import (
     FetchedSource,
@@ -103,94 +98,7 @@ def _now() -> str:
     return _dt.datetime.now(_dt.UTC).isoformat()
 
 
-def _copy_tree(source: Path, target: Path) -> None:
-    """Copy ``source`` to the content-addressed ``target``, once, however many install it.
-
-    Each copy stages in its own folder, so concurrent installs of the same content never
-    share one; the first to finish names it, and the others find it there and drop theirs.
-    """
-
-    if target.exists():
-        return
-    staging = target.with_name(f"{target.name}.partial-{uuid.uuid4().hex[:12]}")
-    try:
-        _copy_files(win_extended_path(source.absolute()), win_extended_path(staging.absolute()))
-        rename_extended(staging, target)
-    except OSError:
-        rmtree_extended(staging, ignore_errors=True)
-        if not target.is_dir():
-            raise
-        # Another install of the same content finished first: its copy is identical.
-
-
-def _copy_files(source: str, target: str) -> None:
-    """``shutil.copytree(source, target, ignore=ignored_package_names)``, files copied in parallel.
-
-    The same tree and metadata (symlinks followed, ``copy2`` times kept, directory stats
-    last). Each file copy waits on the disk, so overlapping them is what makes a marketplace
-    of thousands of small files quick on a network or scanned file system.
-    """
-
-    files: list[tuple[str, str]] = []
-    directories: list[tuple[str, str]] = []
-    for directory, subdirs, names in os.walk(source, followlinks=True, onerror=_raise):
-        ignored = ignored_package_names(directory, [*subdirs, *names])
-        subdirs[:] = [name for name in subdirs if name not in ignored]
-        relative = os.path.relpath(directory, source)
-        destination = target if relative == os.curdir else os.path.join(target, relative)
-        os.makedirs(destination)
-        directories.append((directory, destination))
-        files.extend(
-            (os.path.join(directory, name), os.path.join(destination, name))
-            for name in names
-            if name not in ignored
-        )
-    if files:
-        workers = min(32, (os.cpu_count() or 1) * 4, len(files))
-        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="clio-snapshot") as pool:
-            for future in [pool.submit(shutil.copy2, src, dst) for src, dst in files]:
-                future.result()
-    for directory, destination in reversed(directories):
-        shutil.copystat(directory, destination)
-
-
-def _raise(error: OSError) -> None:
-    raise error
-
-
-class _Prefetch:
-    """A marketplace's pinned git plugins, fetched in parallel while its snapshot is made.
-
-    Started from the marketplace's index, before the copy and the read; each fetch is the
-    one :meth:`PluginStore._git_plugins` would make, and a pin not started here is fetched
-    there as before.
-    """
-
-    def __init__(self, pins: list[GitPin], cache: Path) -> None:
-        self._cache = cache
-        wanted = list(dict.fromkeys((pin.url, pin.commit) for pin in pins))
-        self._pool = (
-            ThreadPoolExecutor(
-                max_workers=min(16, len(wanted)), thread_name_prefix="clio-plugin-fetch"
-            )
-            if wanted
-            else None
-        )
-        self._futures: dict[tuple[str, str], Future[FetchedSource]] = {
-            key: self._pool.submit(fetch, key[0], cache=cache, commit=key[1], declared=True)
-            for key in wanted
-            if self._pool is not None
-        }
-
-    def get(self, pin: GitPin) -> FetchedSource:
-        future = self._futures.get((pin.url, pin.commit))
-        if future is None:
-            return fetch(pin.url, cache=self._cache, commit=pin.commit, declared=True)
-        return future.result()
-
-    def close(self) -> None:
-        if self._pool is not None:
-            self._pool.shutdown(wait=True, cancel_futures=True)
+from .snapshot import _copy_tree, _Prefetch  # noqa: E402, F401 - re-exported for callers/tests
 
 
 @dataclass
@@ -348,7 +256,7 @@ class PluginStore:
         digest = hashlib.sha256(f"{exec_digest}{text_digest}".encode()).hexdigest()[:16]
         target = self.root / "snapshots" / market / digest
         target.parent.mkdir(parents=True, exist_ok=True)
-        _copy_tree(source, target)
+        _copy_tree(source, target, link_immutable=within(self.root / "sources", source))
         carry_digests(source, target)
         return target
 
@@ -473,25 +381,30 @@ class PluginStore:
             previous = state["marketplaces"].get(market) or {}
             if not default:
                 self._check_name_free(state, market, fetched.url, parent)
-            entry = marketplace_updates.build_marketplace_entry(
-                fetched,
-                probe,
-                previous,
-                market=market,
-                source=source,
-                ref=ref,
-                commit=commit,
-                tracking=tracking,
-                snapshot=snapshot,
-                source_stamp=stamp,
-                default=default,
-                parent=parent,
-                cache_name=self._cache_name(fetched),
-            )
+        entry = marketplace_updates.build_marketplace_entry(
+            fetched,
+            probe,
+            previous,
+            market=market,
+            source=source,
+            ref=ref,
+            commit=commit,
+            tracking=tracking,
+            snapshot=snapshot,
+            source_stamp=stamp,
+            default=default,
+            parent=parent,
+            cache_name=self._cache_name(fetched),
+        )
+        # Prepare (read, hash, snapshot git plugins, import trusted plugins/agents)
+        # outside state.lock so foreground turns and /v1/health never stall on sync.
+        prepared = self._prepare_apply(market, snapshot, entry, approve=default, prefetch=prefetch)
+        with self.lock:
+            state = self.read_state()
+            if not default:
+                self._check_name_free(state, market, fetched.url, parent)
             state["marketplaces"][market] = entry
-            summary = self._apply(
-                state, market, snapshot, entry, approve=default, prefetch=prefetch
-            )
+            summary = self._commit_apply(state, market, entry, prepared)
             self._write_state(state)
         for pin in summary.pop("federated_pins", []):
             try:
@@ -550,6 +463,109 @@ class PluginStore:
                 records.append(import_claude_plugin(snapshot, entry=pin.entry, marketplace=market))
         return records, diagnostics, cached
 
+    def _prepare_apply(
+        self,
+        market: str,
+        snapshot: Path,
+        entry: dict[str, Any],
+        *,
+        approve: bool = False,
+        prefetch: _Prefetch | None = None,
+        only: frozenset[str] = frozenset(),
+    ) -> dict[str, Any]:
+        """Read ``snapshot`` and load trusted content without holding ``self.lock``."""
+
+        trusted = bool(entry["trusted"])
+        approve = trusted and approve
+        digests: dict[str, str] = dict(entry["trusted_digests"])
+        if approve and not only:
+            digests.clear()
+        contents = self._read(snapshot, trusted=False, name=market)
+        git_records, git_diags, git_cached = self._git_plugins(
+            contents.git_plugins, market, prefetch
+        )
+        diagnostics = [*contents.diagnostics, *git_diags]
+        records: list[PluginRecord] = []
+        held: list[str] = []
+        pending_updates: dict[str, dict[str, Any]] = {}
+        for record in [*contents.plugins, *git_records]:
+            if approve and (not only or record.id in only):
+                digests[record.id] = record.executable_digest
+            known = digests.get(record.id)
+            if trusted and known == record.executable_digest:
+                record = self._load_trusted(record, market, diagnostics)
+            elif trusted and record.has_executable_parts:
+                held.append(record.id)
+                if known:
+                    pending_updates[f"{market}/{record.id}"] = record.to_dict()
+                    continue
+            records.append(record)
+        agent_specs = self._prepare_agents(market, snapshot, entry, digests, approve, diagnostics)
+        return {
+            "trusted": trusted,
+            "digests": digests,
+            "git_cached": git_cached,
+            "diagnostics": diagnostics,
+            "records": records,
+            "held": held,
+            "pending_updates": pending_updates,
+            "agent_specs": agent_specs,
+            "federated": list(contents.federated),
+        }
+
+    @staticmethod
+    def _commit_apply(
+        state: dict[str, Any],
+        market: str,
+        entry: dict[str, Any],
+        prepared: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Merge a prepared apply into ``state`` (fast, in-memory, under ``self.lock``)."""
+
+        entry["trusted_digests"] = prepared["digests"]
+        entry["fetch_cache"] = sorted({*(entry.get("fetch_cache") or []), *prepared["git_cached"]})
+        records: list[PluginRecord] = prepared["records"]
+        held: list[str] = prepared["held"]
+        for key, value in prepared["pending_updates"].items():
+            state["pending"][key] = value
+        for key in [k for k in state["plugins"] if k.split("/", 1)[0] == market]:
+            if key.split("/", 1)[1] not in {record.id for record in records} | set(held):
+                del state["plugins"][key]
+        held_now = {f"{market}/{rid}" for rid in held}
+        for key in [k for k in state["pending"] if k.split("/", 1)[0] == market]:
+            if key not in held_now:
+                del state["pending"][key]
+        for record in records:
+            state["plugins"][f"{market}/{record.id}"] = record.to_dict()
+        agent_specs = prepared["agent_specs"]
+        agents: list[str] | None
+        if agent_specs is None:
+            agents = None
+        else:
+            for key in [k for k in state["agents"] if k.split("/", 1)[0] == market]:
+                del state["agents"][key]
+            for spec in agent_specs:
+                state["agents"][f"{market}/{spec.id}"] = spec.to_dict()
+            agents = [spec.id for spec in agent_specs]
+        diagnostics: list[Diagnostic] = prepared["diagnostics"]
+        federated = prepared["federated"]
+        entry["diagnostics"] = [row.to_dict() for row in diagnostics]
+        # Read by this reader: the next start does not re-read it (B4, nothing rescanned).
+        entry["reader"] = READER_VERSION
+        entry["federated"] = [
+            {"name": pin.name, "url": pin.url, "commit": pin.commit} for pin in federated
+        ]
+        return {
+            "marketplace": market,
+            "format": entry["format"],
+            "trusted": prepared["trusted"],
+            "plugins": [record.id for record in records if record.id not in held],
+            "pending_trust": held + (["agents"] if agents is None else []),
+            "agents": agents or [],
+            "diagnostics": [row.to_dict() for row in diagnostics],
+            "federated_pins": list(federated),
+        }
+
     def _apply(
         self,
         state: dict[str, Any],
@@ -561,71 +577,12 @@ class PluginStore:
         prefetch: _Prefetch | None = None,
         only: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
-        """Apply ``snapshot`` as ``market``'s content (``only``: approve just these plugins).
+        """Apply ``snapshot`` as ``market``'s content (``only``: approve just these plugins)."""
 
-        Everything is read first without importing any Python. Only then do the
-        executable digests decide what may run: a trusted marketplace's plugin
-        (and its ``agents/`` folder) is imported when its digest is the one that was
-        trusted, or when ``approve`` (the trust step, or the shipped default) trusts
-        the content as it is now. Changed or new executable content is held for the
-        trust step without having run.
-        """
-
-        trusted = bool(entry["trusted"])
-        approve = trusted and approve
-        digests: dict[str, str] = entry["trusted_digests"]
-        if approve and not only:
-            digests.clear()
-        # The detected layout decides how to read it: a Claude Code marketplace, a
-        # single Claude Code plugin, a folder of skills, or an Agent Plugins tree.
-        contents = self._read(snapshot, trusted=False, name=market)
-        git_records, git_diags, git_cached = self._git_plugins(
-            contents.git_plugins, market, prefetch
+        prepared = self._prepare_apply(
+            market, snapshot, entry, approve=approve, prefetch=prefetch, only=only
         )
-        entry["fetch_cache"] = sorted({*(entry.get("fetch_cache") or []), *git_cached})
-        diagnostics = [*contents.diagnostics, *git_diags]
-        records: list[PluginRecord] = []
-        held: list[str] = []
-        for record in [*contents.plugins, *git_records]:
-            if approve and (not only or record.id in only):
-                digests[record.id] = record.executable_digest
-            known = digests.get(record.id)
-            if trusted and known == record.executable_digest:
-                record = self._load_trusted(record, market, diagnostics)
-            elif trusted and record.has_executable_parts:
-                # Text needs no trust step: only executable parts wait for it.
-                held.append(record.id)
-                if known:
-                    # Executable parts changed since trust: hold the update, keep the old record.
-                    state["pending"][f"{market}/{record.id}"] = record.to_dict()
-                    continue
-            records.append(record)
-        for key in [k for k in state["plugins"] if k.split("/", 1)[0] == market]:
-            if key.split("/", 1)[1] not in {record.id for record in records} | set(held):
-                del state["plugins"][key]
-        held_now = {f"{market}/{rid}" for rid in held}
-        for key in [k for k in state["pending"] if k.split("/", 1)[0] == market]:
-            if key not in held_now:
-                del state["pending"][key]
-        for record in records:
-            state["plugins"][f"{market}/{record.id}"] = record.to_dict()
-        agents = self._agents(state, market, snapshot, entry, approve, diagnostics)
-        entry["diagnostics"] = [row.to_dict() for row in diagnostics]
-        # Read by this reader: the next start does not re-read it (B4, nothing rescanned).
-        entry["reader"] = READER_VERSION
-        entry["federated"] = [
-            {"name": pin.name, "url": pin.url, "commit": pin.commit} for pin in contents.federated
-        ]
-        return {
-            "marketplace": market,
-            "format": entry["format"],
-            "trusted": trusted,
-            "plugins": [record.id for record in records if record.id not in held],
-            "pending_trust": held + (["agents"] if agents is None else []),
-            "agents": agents or [],
-            "diagnostics": [row.to_dict() for row in diagnostics],
-            "federated_pins": list(contents.federated),
-        }
+        return self._commit_apply(state, market, entry, prepared)
 
     @staticmethod
     def _load_trusted(
@@ -640,34 +597,28 @@ class PluginStore:
             return record
 
     @staticmethod
-    def _agents(
-        state: dict[str, Any],
+    def _prepare_agents(
         market: str,
         snapshot: Path,
         entry: dict[str, Any],
+        digests: dict[str, str],
         approve: bool,
         diagnostics: list[Diagnostic],
-    ) -> list[str] | None:
+    ) -> list[Any] | None:
         """Import the marketplace's ``agents/`` when trusted as it is. ``None`` = held."""
 
         folder = snapshot / "agents"
         digest = tree_digests(folder)[0] if folder.is_dir() else ""
-        digests: dict[str, str] = entry["trusted_digests"]
         if approve and digest:
             digests[AGENTS_DIGEST] = digest
-        keys = [k for k in state["agents"] if k.split("/", 1)[0] == market]
         if digest and entry["trusted"] and digests.get(AGENTS_DIGEST) != digest:
             return None  # changed since trust: the trusted agents stay until the trust step
-        for key in keys:
-            del state["agents"][key]
         if not digest or not entry["trusted"] or entry["format"] == "claude-code":
             return []
         diagnostics[:] = [d for d in diagnostics if d.code != "marketplace_untrusted"]
         specs, agent_diags = load_agent_specs(snapshot, market)
         diagnostics.extend(agent_diags)
-        for spec in specs:
-            state["agents"][f"{market}/{spec.id}"] = spec.to_dict()
-        return [spec.id for spec in specs]
+        return list(specs)
 
     def trust(
         self,

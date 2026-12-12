@@ -457,7 +457,7 @@ def _unpack(bundle: tarfile.TarFile, staging: Path) -> None:
         else:
             rest.append(member)
     if files:
-        workers = min(32, (os.cpu_count() or 1) * 4, len(files))
+        workers = min(8, max(2, os.cpu_count() or 2), len(files))
         slots = threading.BoundedSemaphore(workers * 4)
 
         def write(path: str, data: bytes, filtered: tarfile.TarInfo) -> None:
