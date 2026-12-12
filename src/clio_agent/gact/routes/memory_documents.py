@@ -347,12 +347,16 @@ def register_memory_document_routes(app: FastAPI) -> None:
             run_id = "mcr_manual_" + uuid4().hex
             started = md.now_stamp()
             from clio_agent.gact.memory.creation_runs import (  # noqa: PLC0415
-                begin_run,
                 known_zero_usage,
+                tracked_run,
                 update_run,
             )
 
-            begin_run(
+            zero_usage = {
+                "_extract_usage": known_zero_usage(),
+                "_curator_usage": known_zero_usage(),
+            }
+            with tracked_run(
                 service.store,
                 run_id=run_id,
                 origin="manual",
@@ -362,8 +366,9 @@ def register_memory_document_routes(app: FastAPI) -> None:
                     else ""
                 ),
                 started_at=started,
-            )
-            try:
+                targets=(str(address),),
+                on_error_patch=zero_usage,
+            ):
                 current = service.get(address)
                 if body.category in md.SINGLETON_CATEGORIES:
                     from clio_agent.gact.memory.service import MemoryConflict  # noqa: PLC0415
@@ -384,9 +389,7 @@ def register_memory_document_routes(app: FastAPI) -> None:
                                     "state": "completed",
                                     "reason": "already_present",
                                     "completed_at": md.now_stamp(),
-                                    "targets": [str(address)],
-                                    "_extract_usage": known_zero_usage(),
-                                    "_curator_usage": known_zero_usage(),
+                                    **zero_usage,
                                 },
                             )
                             return stored_to_wire(current) if current is not None else {}
@@ -443,32 +446,17 @@ def register_memory_document_routes(app: FastAPI) -> None:
                         expected_sha=None,
                         author=_page_author("create"),
                     )
-            except ClioError as error:
                 update_run(
                     service.store,
                     run_id,
                     {
-                        "state": "failed",
-                        "reason": error.error_type,
+                        "state": "completed",
+                        "reason": "created_by_user",
                         "completed_at": md.now_stamp(),
-                        "_extract_usage": known_zero_usage(),
-                        "_curator_usage": known_zero_usage(),
+                        **zero_usage,
                     },
                 )
-                raise
-            update_run(
-                service.store,
-                run_id,
-                {
-                    "state": "completed",
-                    "reason": "created_by_user",
-                    "completed_at": started,
-                    "targets": [str(address)],
-                    "_extract_usage": known_zero_usage(),
-                    "_curator_usage": known_zero_usage(),
-                },
-            )
-            return stored_to_wire(stored)
+                return stored_to_wire(stored)
 
         return await run_memory(app, work)
 

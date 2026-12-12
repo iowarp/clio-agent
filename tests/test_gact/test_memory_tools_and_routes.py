@@ -278,7 +278,10 @@ def test_manual_memory_creation_is_user_authored_and_logged_without_a_model(
         "cost_known": True,
     }
     assert manual["proposal_counts"] == {"accepted": 0, "pending": 0, "rejected": 0}
-    assert any(row["state"] == "failed" for row in manual_rows)
+    failed = next(row for row in manual_rows if row["state"] == "failed")
+    assert failed["reason"] == "memory_conflict"
+    assert failed["targets"] == ["user/topics/writing-style"]
+    assert failed["completed_at"]
     assert "background" in runs and runs["next_cursor"] is None
 
     workspace = client.app.state.workspaces.create(name="memory-project")
@@ -299,6 +302,38 @@ def test_manual_memory_creation_is_user_authored_and_logged_without_a_model(
         if row["targets"] == [f"project/{workspace.id}/topics/cluster-plan"]
     )
     assert linked["workspace_id"] == workspace.id
+
+
+def test_manual_memory_creation_unexpected_exception_records_failed_run_with_subject(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from clio_agent.gact.memory.runtime import memory_service
+
+    service = memory_service(client.app)
+
+    def _boom(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("boom during write")
+
+    monkeypatch.setattr(service, "write", _boom)
+    with pytest.raises(RuntimeError, match="boom during write"):
+        client.post(
+            "/v1/memory/documents",
+            json={
+                "scope": "user",
+                "category": "topics",
+                "slug": "broken-entry",
+                "facts": ["Should fail cleanly"],
+            },
+        )
+    runs = client.get("/v1/memory/creation-runs").json()["runs"]
+    row = next(
+        item
+        for item in runs
+        if item["origin"] == "manual" and item["targets"] == ["user/topics/broken-entry"]
+    )
+    assert row["state"] == "failed"
+    assert row["reason"] == "RuntimeError"
+    assert row["completed_at"]
 
 
 def test_manual_memory_creation_rejects_empty_or_duplicate_facts(client: TestClient) -> None:

@@ -375,10 +375,10 @@ def start_curator(
 
 def _start_pass(app: Any, session: Any) -> None:
     from clio_agent.gact.memory.creation_runs import (  # noqa: PLC0415
-        begin_run,
         creation_run_id,
         known_zero_usage,
         record_extract,
+        tracked_run,
         update_run,
     )
     from clio_agent.gact.memory.extract import extract_candidates, transcript_items  # noqa: PLC0415
@@ -393,114 +393,96 @@ def _start_pass(app: Any, session: Any) -> None:
     origin = f"session:{session.id}"
     run_key = f"{session.id}:{last}"
     run_id = creation_run_id(origin, run_key)
-    begin_run(
+    with tracked_run(
         service.store,
         run_id=run_id,
         origin=origin,
         source_session=session.id,
         workspace_id=session.workspace_id,
-    )
-    try:
-        candidates, report = extract_candidates(
-            items,
-            session_id=session.id,
-            forgotten=_forgotten_facts(service, policy.scopes),
-            include_sensitive=bool(setting("memory.sensitive", False)),
-        )
-    except Exception as error:
-        update_run(
-            service.store,
-            run_id,
-            {
-                "state": "failed",
-                "reason": _failure_reason(error),
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            },
-        )
-        raise _start_failed(error, last) from error
-    record_extract(service.store, run_id, report)
-    current = app.state.sessions.get(session.id)
-    runner = getattr(app.state, "turn_runner", None)
-    latest = _transcript(app, session.id)
-    if (
-        current is None
-        or (runner is not None and runner.busy(session.id))
-        or current.status not in ("idle", "error", "cancelled")
-        or len(latest) != len(messages)
-        or (latest and latest[-1].id != last)
     ):
-        update_run(
-            service.store,
-            run_id,
-            {
-                "state": "skipped",
-                "reason": "conversation_changed_during_extract",
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "_curator_usage": known_zero_usage(),
-            },
-        )
-        return
-    logger.info("memory pass session=%s extract=%s", session.id, report)
-    if not candidates:  # nothing worth keeping: the pass is done, and says so
-        from clio_agent.gact.memory.creation_runs import run_cost_summary  # noqa: PLC0415
+        try:
+            candidates, report = extract_candidates(
+                items,
+                session_id=session.id,
+                forgotten=_forgotten_facts(service, policy.scopes),
+                include_sensitive=bool(setting("memory.sensitive", False)),
+            )
+        except Exception as error:
+            raise _start_failed(error, last) from error
+        record_extract(service.store, run_id, report)
+        current = app.state.sessions.get(session.id)
+        runner = getattr(app.state, "turn_runner", None)
+        latest = _transcript(app, session.id)
+        if (
+            current is None
+            or (runner is not None and runner.busy(session.id))
+            or current.status not in ("idle", "error", "cancelled")
+            or len(latest) != len(messages)
+            or (latest and latest[-1].id != last)
+        ):
+            update_run(
+                service.store,
+                run_id,
+                {
+                    "state": "skipped",
+                    "reason": "conversation_changed_during_extract",
+                    "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "_curator_usage": known_zero_usage(),
+                },
+            )
+            return
+        logger.info("memory pass session=%s extract=%s", session.id, report)
+        if not candidates:  # nothing worth keeping: the pass is done, and says so
+            from clio_agent.gact.memory.creation_runs import run_cost_summary  # noqa: PLC0415
 
-        stored_row = update_run(
-            service.store,
-            run_id,
-            {
-                "state": "completed",
-                "reason": "no_candidates",
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "_curator_usage": known_zero_usage(),
-            },
-        )
-        cost_summary = run_cost_summary(stored_row)
-        empty = {
-            "read_to": last,
-            "extract": report,
-            **({"cost": cost_summary} if cost_summary is not None else {}),
-        }
-        patch = collect_patch(empty, "no_candidates", datetime.now(UTC))
-        app.state.sessions.update(session.id, metadata_patch={**patch, WATERMARK: last})
-        logger.info(
-            "memory pass completed session=%s reason=no_candidates cost=%s",
-            session.id,
-            cost_summary,
-        )
-        return
-    try:
-        run = start_curator(
-            app,
-            origin=origin,
-            source_session=session,
-            workspace_id=session.workspace_id,
-            scopes=policy.scopes,
-            candidates=[candidate.to_record() for candidate in candidates],
-            run_key=run_key,
-        )
-    except Exception as error:
-        update_run(
-            service.store,
-            run_id,
-            {
-                "state": "failed",
-                "reason": _failure_reason(error),
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            },
-        )
-        raise _start_failed(error, last) from error
-    app.state.sessions.update(
-        session.id,
-        metadata_patch={
-            IN_FLIGHT: {
-                **run,
-                "run_id": run_id,
-                "origin": origin,
+            stored_row = update_run(
+                service.store,
+                run_id,
+                {
+                    "state": "completed",
+                    "reason": "no_candidates",
+                    "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "_curator_usage": known_zero_usage(),
+                },
+            )
+            cost_summary = run_cost_summary(stored_row)
+            empty = {
                 "read_to": last,
                 "extract": report,
+                **({"cost": cost_summary} if cost_summary is not None else {}),
             }
-        },
-    )
+            patch = collect_patch(empty, "no_candidates", datetime.now(UTC))
+            app.state.sessions.update(session.id, metadata_patch={**patch, WATERMARK: last})
+            logger.info(
+                "memory pass completed session=%s reason=no_candidates cost=%s",
+                session.id,
+                cost_summary,
+            )
+            return
+        try:
+            run = start_curator(
+                app,
+                origin=origin,
+                source_session=session,
+                workspace_id=session.workspace_id,
+                scopes=policy.scopes,
+                candidates=[candidate.to_record() for candidate in candidates],
+                run_key=run_key,
+            )
+        except Exception as error:
+            raise _start_failed(error, last) from error
+        app.state.sessions.update(
+            session.id,
+            metadata_patch={
+                IN_FLIGHT: {
+                    **run,
+                    "run_id": run_id,
+                    "origin": origin,
+                    "read_to": last,
+                    "extract": report,
+                }
+            },
+        )
 
 
 def collect_patch(run: dict[str, Any], status: str, now: datetime) -> dict[str, Any]:
@@ -693,26 +675,12 @@ def import_pasted_text(app: Any, text: str, *, scope: str, import_id: str) -> di
             gact_context.reset(app_token)
 
 
-def _mark_run_failed(store: Any, run_id: str, error: Exception) -> None:
-    from clio_agent.gact.memory.creation_runs import update_run  # noqa: PLC0415
-
-    update_run(
-        store,
-        run_id,
-        {
-            "state": "failed",
-            "reason": _failure_reason(error),
-            "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        },
-    )
-
-
 def _import_pasted_text_bound(app: Any, text: str, *, scope: str, import_id: str) -> dict[str, Any]:
     from clio_agent.gact.memory.creation_runs import (  # noqa: PLC0415
-        begin_run,
         creation_run_id,
         known_zero_usage,
         record_extract,
+        tracked_run,
         update_run,
     )
     from clio_agent.gact.memory.extract import extract_candidates, pasted_items  # noqa: PLC0415
@@ -725,8 +693,7 @@ def _import_pasted_text_bound(app: Any, text: str, *, scope: str, import_id: str
     workspace = target.split("/", 1)[1] if target.startswith("project/") else GLOBAL_WORKSPACE_ID
     origin = f"import:{import_id}"
     run_id = creation_run_id(origin, import_id)
-    begin_run(service.store, run_id=run_id, origin=origin, workspace_id=workspace)
-    try:
+    with tracked_run(service.store, run_id=run_id, origin=origin, workspace_id=workspace):
         candidates, report = extract_candidates(
             pasted_items(text, import_id=import_id),
             session_id=import_id,
@@ -734,23 +701,19 @@ def _import_pasted_text_bound(app: Any, text: str, *, scope: str, import_id: str
             include_sensitive=bool(setting("memory.sensitive", False)),
             imported=True,
         )
-    except Exception as error:
-        _mark_run_failed(service.store, run_id, error)
-        raise
-    record_extract(service.store, run_id, report)
-    if not candidates:
-        update_run(
-            service.store,
-            run_id,
-            {
-                "state": "completed",
-                "reason": "no_candidates",
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "_curator_usage": known_zero_usage(),
-            },
-        )
-        return {"import_id": import_id, "candidates": 0, "extract": report, "run_id": run_id}
-    try:
+        record_extract(service.store, run_id, report)
+        if not candidates:
+            update_run(
+                service.store,
+                run_id,
+                {
+                    "state": "completed",
+                    "reason": "no_candidates",
+                    "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "_curator_usage": known_zero_usage(),
+                },
+            )
+            return {"import_id": import_id, "candidates": 0, "extract": report, "run_id": run_id}
         run = start_curator(
             app,
             origin=origin,
@@ -760,10 +723,7 @@ def _import_pasted_text_bound(app: Any, text: str, *, scope: str, import_id: str
             candidates=[candidate.to_record() for candidate in candidates],
             run_key=import_id,
         )
-    except Exception as error:
-        _mark_run_failed(service.store, run_id, error)
-        raise
-    return {"import_id": import_id, "candidates": len(candidates), "extract": report, **run}
+        return {"import_id": import_id, "candidates": len(candidates), "extract": report, **run}
 
 
 def _start_failed(error: Exception, read_to: str) -> BackgroundPassError:
@@ -772,12 +732,9 @@ def _start_failed(error: Exception, read_to: str) -> BackgroundPassError:
     ``read_to`` makes the next ticks skip the same transcript (``last_pass_failed``)
     until the conversation has new messages, instead of retrying it every minute.
     """
-    return BackgroundPassError(_failure_reason(error), str(error)[:500], read_to=read_to)
+    from clio_agent.gact.memory.creation_runs import failure_reason  # noqa: PLC0415
 
-
-def _failure_reason(error: Exception) -> str:
-    """Expose a typed failure code or exception class, never transcript/error text."""
-    return str(getattr(error, "error_type", "") or type(error).__name__)
+    return BackgroundPassError(failure_reason(error), str(error)[:500], read_to=read_to)
 
 
 __all__ = [
