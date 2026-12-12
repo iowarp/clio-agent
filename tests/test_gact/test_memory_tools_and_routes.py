@@ -280,6 +280,7 @@ def test_manual_memory_creation_is_user_authored_and_logged_without_a_model(
     assert manual["proposal_counts"] == {"accepted": 0, "pending": 0, "rejected": 0}
     failed = next(row for row in manual_rows if row["state"] == "failed")
     assert failed["reason"] == "memory_conflict"
+    assert "user/topics/writing-style" in failed["detail"]
     assert failed["targets"] == ["user/topics/writing-style"]
     assert failed["completed_at"]
     assert "background" in runs and runs["next_cursor"] is None
@@ -333,7 +334,15 @@ def test_manual_memory_creation_unexpected_exception_records_failed_run_with_sub
     )
     assert row["state"] == "failed"
     assert row["reason"] == "RuntimeError"
+    assert row["detail"] == "boom during write"
     assert row["completed_at"]
+
+    from clio_agent.gact.memory.creation_runs import failure_detail
+
+    long_detail = failure_detail(RuntimeError("START-" + ("x" * 700) + "-END"))
+    assert len(long_detail) <= 500
+    assert long_detail.startswith("START-") and long_detail.endswith("-END")
+    assert "…" in long_detail
 
 
 def test_manual_memory_creation_rejects_empty_or_duplicate_facts(client: TestClient) -> None:

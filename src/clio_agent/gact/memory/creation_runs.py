@@ -15,6 +15,7 @@ from clio_agent.arc.store_protocol import ARCStore
 from clio_agent.gact.memory.store import CREATION_RUNS
 
 _LOCK = threading.RLock()
+_DETAIL_LIMIT = 500
 
 
 def failed_memory_tool_count(messages: Iterable[Any]) -> int:
@@ -72,6 +73,7 @@ def begin_run(
             "handle": "",
             "state": "extracting",
             "reason": "",
+            "detail": "",
             "started_at": started_at or _stamp(),
             "completed_at": "",
             "models": {"extract": None, "curator": None},
@@ -86,8 +88,25 @@ def begin_run(
 
 
 def failure_reason(error: BaseException) -> str:
-    """Return a typed failure code or exception class, never transcript/error text."""
+    """Return a typed failure code or exception class."""
     return str(getattr(error, "error_type", "") or type(error).__name__)
+
+
+def _bound_detail(text: str, *, limit: int = _DETAIL_LIMIT) -> str:
+    normalized = " ".join(text.split())
+    if not normalized or len(normalized) <= limit:
+        return normalized
+    if limit <= 1:
+        return "…"
+    keep = limit - 1
+    head = keep // 2
+    tail = keep - head
+    return f"{normalized[:head].rstrip()}…{normalized[-tail:].lstrip()}"
+
+
+def failure_detail(error: BaseException, *, limit: int = _DETAIL_LIMIT) -> str:
+    """Return the error's message bounded to head and tail with ``…`` when cut."""
+    return _bound_detail(str(error), limit=limit)
 
 
 def fail_run(
@@ -101,6 +120,7 @@ def fail_run(
     update: dict[str, Any] = {
         "state": "failed",
         "reason": failure_reason(error),
+        "detail": failure_detail(error),
         "completed_at": _stamp(),
     }
     if patch:
@@ -317,6 +337,7 @@ def _legacy_session_row(session: Any, state: dict[str, Any], *, current: bool) -
         "handle": str(state.get("handle") or ""),
         "state": "running" if current else ("completed" if no_candidates else status),
         "reason": "no_candidates" if no_candidates else str(state.get("reason") or ""),
+        "detail": "" if current or no_candidates else _bound_detail(str(state.get("error") or "")),
         "started_at": "",
         "completed_at": "" if current else str(state.get("at") or ""),
         "models": {"extract": _model(report.get("model")), "curator": None},
@@ -413,6 +434,7 @@ def public_run(row: dict[str, Any]) -> dict[str, Any]:
         "handle": str(row.get("handle") or ""),
         "state": str(row.get("state") or "unknown"),
         "reason": str(row.get("reason") or ""),
+        "detail": str(row.get("detail") or ""),
         "started_at": str(row.get("started_at") or ""),
         "completed_at": str(row.get("completed_at") or ""),
         "models": {"extract": models.get("extract"), "curator": models.get("curator")},
@@ -593,6 +615,7 @@ __all__ = [
     "begin_run",
     "creation_run_id",
     "fail_run",
+    "failure_detail",
     "failure_reason",
     "list_run_rows",
     "load_run_rows",
