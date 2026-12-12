@@ -554,7 +554,8 @@ async def _query_relay_jobs_live(
     site: str | None,
     timeout_s: float,
     site_ids: list[str] | None = None,
-) -> tuple[list[dict[str, Any]], str | None]:
+    site_labels: Mapping[str, str] | None = None,
+) -> tuple[list[dict[str, Any]], str | None, list[dict[str, str]]]:
     from clio_agent.gact.routes._compute_relay import query_relay_jobs_live  # noqa: PLC0415
 
     observed_now = datetime.now(UTC).isoformat()
@@ -581,6 +582,7 @@ async def _query_relay_jobs_live(
         site=site,
         timeout_s=timeout_s,
         site_ids=site_ids,
+        site_labels=site_labels,
     )
 
 
@@ -740,25 +742,34 @@ def register_compute_routes(app: FastAPI) -> None:
         recorded = await run_off_loop(_jobs_from_task_history, app)
         live_jobs: list[dict[str, Any]] = []
         live_error: str | None = None
+        site_errors: list[dict[str, str]] = []
         if live:
             sites_info = await run_off_loop(_read_sites, app)
+            site_entries = [s for s in (sites_info.get("sites") or []) if isinstance(s, Mapping)]
             known_sites = [
                 str(s.get("id") or s.get("name") or "")
-                for s in (sites_info.get("sites") or [])
-                if isinstance(s, Mapping) and (s.get("id") or s.get("name"))
+                for s in site_entries
+                if s.get("id") or s.get("name")
             ]
+            site_labels = {
+                str(s.get("id") or s.get("name") or ""): str(s.get("name") or s.get("id") or "")
+                for s in site_entries
+                if s.get("id") or s.get("name")
+            }
             if known_sites or sites_info.get("server_ready") or recorded:
-                live_jobs, live_error = await _query_relay_jobs_live(
+                live_jobs, live_error, site_errors = await _query_relay_jobs_live(
                     app,
                     site=site,
                     timeout_s=max(timeout_s, _DEFAULT_LIVE_TIMEOUT_S),
                     site_ids=known_sites,
+                    site_labels=site_labels,
                 )
         merged = _merge_jobs(recorded, live_jobs, site)
         return {
             "site": site,
             "live": live,
             "live_error": live_error,
+            "site_errors": site_errors,
             "jobs": merged,
         }
 
