@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from clio_agent.providers.catalog import Provider, iter_providers
@@ -33,8 +35,16 @@ logger = logging.getLogger(__name__)
 REFRESH_PER_PROVIDER_DEADLINE_S = 90.0
 
 
-async def refresh_subscription_catalogs_at_startup() -> None:
-    """Populate the subscription catalogs (Codex, Claude Code, Copilot) once, off boot."""
+async def refresh_subscription_catalogs_at_startup(
+    *,
+    on_provider_ready: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+) -> None:
+    """Populate the subscription catalogs (Codex, Claude Code, Copilot) once, off boot.
+
+    Runs subscription provider probes concurrently with online catalog fetches so
+    Copilot readiness and first-chat auto-defaulting never wait on GitHub raw
+    catalog downloads or unrelated providers.
+    """
 
     from clio_agent.providers.catalog import get_provider  # noqa: PLC0415
     from clio_agent.providers.model_discovery.claude_code_catalog import (  # noqa: PLC0415
@@ -42,24 +52,35 @@ async def refresh_subscription_catalogs_at_startup() -> None:
         refresh_claude_code_candidates,
     )
 
-    await asyncio.to_thread(refresh_online_catalogs)
     presets = [
         preset
-        for provider_id in ("codex", "claude_code", "copilot")
+        for provider_id in ("copilot", "codex", "claude_code")
         if (preset := get_provider(provider_id)) is not None and is_provider_configured(preset)
     ]
-    if not any(preset.provider_kind == "claude_code" for preset in presets):
-        try:
-            await asyncio.to_thread(refresh_claude_code_candidates)
-        except ClaudeCodeCatalogError as exc:
-            logger.warning("Claude Code model catalog unavailable at startup: %s", exc)
-    if presets:
-        results = await refresh_all(presets=presets)
+
+    async def _run_online() -> None:
+        await asyncio.to_thread(refresh_online_catalogs)
+        if not any(preset.provider_kind == "claude_code" for preset in presets):
+            try:
+                await asyncio.to_thread(refresh_claude_code_candidates)
+            except ClaudeCodeCatalogError as exc:
+                logger.warning("Claude Code model catalog unavailable at startup: %s", exc)
+
+    async def _run_presets() -> None:
+        if not presets:
+            return
+        results = await refresh_all(
+            presets=presets,
+            ensure_support=False,
+            on_result=on_provider_ready,
+        )
         for result in results:
             if failure := result.get("failed_reason"):
                 logger.warning(
                     "%s model discovery failed at startup: %s", result["provider"], failure
                 )
+
+    await asyncio.gather(_run_presets(), _run_online())
 
 
 def refresh_online_catalogs() -> dict[str, str]:
@@ -81,19 +102,32 @@ def refresh_online_catalogs() -> dict[str, str]:
         load_model_overlay_catalog,
     )
 
+    def _fetch_overlay() -> tuple[str, str | None]:
+        try:
+            load_model_overlay_catalog()
+            return ("model-overlay", None)
+        except ModelOverlayCatalogError as exc:
+            return ("model-overlay", str(exc))
+
+    def _fetch_limits() -> tuple[str, str | None]:
+        return ("model-limits", model_limits_db.refresh_model_limits_seed())
+
+    def _fetch_litellm() -> tuple[str, str | None]:
+        try:
+            # Disk only: hot paths read the disk cache; nothing at startup needs the parsed
+            # map (~10 MB resident), so the first real lookup loads and memoises it.
+            litellm_catalog._catalog().refresh_disk_cache()
+            return ("litellm-model-cost-map", None)
+        except FetchedCatalogUnavailable as exc:
+            return ("litellm-model-cost-map", str(exc))
+
     failures: dict[str, str] = {}
-    try:
-        load_model_overlay_catalog()
-    except ModelOverlayCatalogError as exc:
-        failures["model-overlay"] = str(exc)
-    if limits_failure := model_limits_db.refresh_model_limits_seed():
-        failures["model-limits"] = limits_failure
-    try:
-        # Disk only: hot paths read the disk cache; nothing at startup needs the parsed
-        # map (~10 MB resident), so the first real lookup loads and memoises it.
-        litellm_catalog._catalog().refresh_disk_cache()
-    except FetchedCatalogUnavailable as exc:
-        failures["litellm-model-cost-map"] = str(exc)
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-catalog") as pool:
+        futs = [pool.submit(fn) for fn in (_fetch_overlay, _fetch_limits, _fetch_litellm)]
+        for fut in futs:
+            name, failure = fut.result()
+            if failure:
+                failures[name] = failure
     for name, failure in failures.items():
         logger.warning("online catalog unavailable at startup name=%s: %s", name, failure)
     return failures
@@ -163,7 +197,11 @@ def is_provider_configured(preset: Provider) -> bool:
 
 
 async def refresh_all(
-    presets: list[Provider] | None = None, *, only_configured: bool = True
+    presets: list[Provider] | None = None,
+    *,
+    only_configured: bool = True,
+    ensure_support: bool = True,
+    on_result: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
 ) -> list[dict[str, Any]]:
     """Probe providers concurrently; merge each result into the overlay.
 
@@ -201,7 +239,7 @@ async def refresh_all(
         if preset.provider_kind == "codex":
             return await asyncio.to_thread(discover_codex)
         if preset.provider_kind == "copilot":
-            if explicit_presets:
+            if explicit_presets and ensure_support:
                 from clio_agent.providers.dependencies import (  # noqa: PLC0415
                     ensure_copilot_support,
                 )
@@ -209,7 +247,7 @@ async def refresh_all(
                 await asyncio.to_thread(ensure_copilot_support)
             return await asyncio.to_thread(discover_copilot)
         if preset.provider_kind == "claude_code":
-            if explicit_presets:
+            if explicit_presets and ensure_support:
                 from clio_agent.providers.dependencies import (  # noqa: PLC0415
                     ensure_claude_code_support,
                 )
@@ -240,29 +278,36 @@ async def refresh_all(
                 failed_reason=f"discovery crashed: {reason}",
             )
 
-    results = await asyncio.gather(*(_one(p) for p in all_presets))
     recorded: list[dict[str, Any]] = []
-    for r in results:
+    tasks = [asyncio.create_task(_one(p)) for p in all_presets]
+    for fut in asyncio.as_completed(tasks):
+        r = await fut
         try:
-            recorded.append(record_refresh(r))
+            rec = record_refresh(r)
         except OverlayMalformedError as exc:
             reason = describe_exception(exc)
             logger.warning(
                 "record_refresh failed for provider=%s: overlay malformed: %s", r.provider, reason
             )
-            recorded.append(
-                {
-                    "provider": r.provider,
-                    "discovered": [],
-                    "source": r.source,
-                    "default_model": "",
-                    "generated_at": r.generated_at,
-                    "added": [],
-                    "removed": [],
-                    "unchanged": [],
-                    "failed_reason": f"overlay_malformed: {reason}",
-                }
-            )
+            rec = {
+                "provider": r.provider,
+                "discovered": [],
+                "source": r.source,
+                "default_model": "",
+                "generated_at": r.generated_at,
+                "added": [],
+                "removed": [],
+                "unchanged": [],
+                "failed_reason": f"overlay_malformed: {reason}",
+            }
+        recorded.append(rec)
+        if on_result is not None and not rec.get("failed_reason"):
+            try:
+                await on_result(rec)
+            except Exception:  # noqa: BLE001 - callback failure must not abort other providers
+                logger.exception(
+                    "provider_refresh_callback_failed provider=%s", rec.get("provider", "")
+                )
     return recorded
 
 

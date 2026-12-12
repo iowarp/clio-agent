@@ -104,16 +104,18 @@ async def wait_for_background_slot(
     if event.is_set():
         return str(getattr(app.state, "first_chat_gate_released", "released"))
 
-    # Wait for task_runtime readiness first (if exposed) so the idle clock starts
-    # only once the user can actually send a message.
-    readiness = getattr(app.state, "task_runtime_readiness", None)
-    if readiness is not None and not readiness.done():
-        try:
-            await asyncio.shield(readiness)
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # noqa: BLE001
-            pass
+    # Wait for task_runtime readiness and startup provider discovery first so the
+    # idle clock starts only once the user can actually send a message, and heavy
+    # background installs never starve cold Copilot discovery on a clean home.
+    for attr in ("task_runtime_readiness", "provider_catalog_startup_task"):
+        dep = getattr(app.state, attr, None)
+        if dep is not None and not dep.done():
+            try:
+                await asyncio.shield(dep)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                pass
 
     if event.is_set():
         return str(getattr(app.state, "first_chat_gate_released", "released"))
