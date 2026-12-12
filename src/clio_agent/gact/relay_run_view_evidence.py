@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import threading
 import time
 from collections.abc import Mapping
@@ -24,6 +26,7 @@ __all__ = [
     "_extract_structured_software",
     "_extract_timesteps_from_view_result",
     "_extract_view_descriptor",
+    "_format_run_view_notice_payload",
     "_match_connector_versions",
     "_output_is_available",
     "_update_frame_evidence",
@@ -51,7 +54,7 @@ class RunViewEntry:
     output_name: str
     site_label: str = ""
     descriptor: dict[str, Any] = field(default_factory=dict)
-    status: str = "pending"  # pending | opening | open | failed
+    status: str = "pending"  # pending | waiting_for_frame | opening | open | failed
     tool_name: str = ""
     app_instance_id: str = ""
     pvserver: str | None = None
@@ -70,6 +73,7 @@ class RunViewEntry:
     opened_epoch: float | None = None
     created_epoch: float = field(default_factory=time.time)
     notified_open: bool = False
+    notified_waiting: bool = False
     notified_failure_key: str = ""
     notified_first_frame: bool = False
     notified_later_frame: bool = False
@@ -88,7 +92,34 @@ class RelayRunViews:
         self._connector_versions: dict[str, tuple[str, str]] = {}
         self._applied_connector_versions: dict[str, str] = {}
         self._connector_version_lock: Any = None
+        self._retry_counts: dict[str, int] = {}
+        self._retry_tasks: dict[str, Any] = {}
         self.paraview_version_needed_retries: int = 0
+
+    def next_retry_delay(self, operation_id: str) -> float:
+        delays = (10.0, 20.0, 30.0, 45.0, 60.0)
+        with self._lock:
+            n = self._retry_counts.get(operation_id, 0)
+            self._retry_counts[operation_id] = n + 1
+        return delays[min(n, len(delays) - 1)]
+
+    def set_retry_task(self, operation_id: str, task_handle: Any) -> None:
+        with self._lock:
+            old = self._retry_tasks.get(operation_id)
+            self._retry_tasks[operation_id] = task_handle
+        if old is not None and old is not task_handle:
+            cancel = getattr(old, "cancel", None)
+            if callable(cancel):
+                cancel()
+
+    def cancel_retry(self, operation_id: str) -> None:
+        with self._lock:
+            old = self._retry_tasks.pop(operation_id, None)
+            self._retry_counts.pop(operation_id, None)
+        if old is not None:
+            cancel = getattr(old, "cancel", None)
+            if callable(cancel):
+                cancel()
 
     def note_connector_version(
         self,
@@ -155,8 +186,6 @@ class RelayRunViews:
                 self._served_pvservers[f"op:{operation_id}"] = record
             if session_id and site:
                 self._served_pvservers[f"ss:{session_id}:{site}"] = record
-            if site:
-                self._served_pvservers[f"site:{site}"] = record
 
     def evict_pvserver(self, operation_id: str) -> None:
         """Forget any cached pvserver address or version belonging to ``operation_id``."""
@@ -192,7 +221,6 @@ class RelayRunViews:
                 for key in (
                     f"op:{operation_id}" if operation_id else "",
                     f"ss:{session_id}:{site}" if session_id and site else "",
-                    f"site:{site}" if site else "",
                 )
                 if key and key in self._served_pvservers
             ]
@@ -483,20 +511,35 @@ def _match_connector_versions(software: list[dict[str, str]]) -> list[tuple[str,
     return matched
 
 
-def _extract_pvserver_from_structured(structured: Mapping[str, Any]) -> str | None:
+def _extract_pvserver_link_state(structured: Mapping[str, Any]) -> str | None:
+    """Return ``result.endpoint.link.state`` when present on a relay structured result."""
     result = structured.get("result")
     if not isinstance(result, Mapping):
         return None
     endpoint = result.get("endpoint")
     if not isinstance(endpoint, Mapping):
         return None
+    link = endpoint.get("link")
+    if not isinstance(link, Mapping):
+        return None
+    state = str(link.get("state") or "").strip().lower()
+    return state or None
+
+
+def _extract_pvserver_from_endpoint(
+    endpoint: Mapping[str, Any],
+    *,
+    service_hint: str = "",
+) -> str | None:
+    link = endpoint.get("link")
+    if isinstance(link, Mapping):
+        link_state = str(link.get("state") or "").strip().lower()
+        if link_state and link_state != "up":
+            return None
     ports = endpoint.get("ports")
     if not isinstance(ports, list):
         return None
-    raw_meta = structured.get("_meta")
-    service_hint = (
-        str(raw_meta.get(_RELAY_SVC_META, "")) if isinstance(raw_meta, Mapping) else ""
-    ).lower()
+    hint = service_hint.lower()
     fallback: str | None = None
     for port in ports:
         if not isinstance(port, Mapping):
@@ -513,9 +556,51 @@ def _extract_pvserver_from_structured(structured: Mapping[str, Any]) -> str | No
         proto = str(port.get("protocol") or "").lower()
         if "pvserver" in name or "paraview" in name or "pvserver" in proto:
             return addr
-        if fallback is None and ("paraview" in service_hint or "pvserver" in service_hint):
+        if fallback is None and ("paraview" in hint or "pvserver" in hint):
             fallback = addr
     return fallback
+
+
+def _extract_pvserver_from_card(card: Mapping[str, Any]) -> str | None:
+    """Extract a ready pvserver address directly from a relay job card (no describe needed)."""
+    if not isinstance(card, Mapping):
+        return None
+    hint_parts = [
+        str(card.get("service") or ""),
+        str(card.get("package") or ""),
+        str(card.get("name") or ""),
+    ]
+    comps = card.get("components")
+    if isinstance(comps, list):
+        for comp in comps:
+            if isinstance(comp, Mapping):
+                hint_parts.append(str(comp.get("package") or comp.get("component") or ""))
+    hint = " ".join(hint_parts).lower()
+    endpoint = card.get("endpoint")
+    if isinstance(endpoint, Mapping):
+        found = _extract_pvserver_from_endpoint(endpoint, service_hint=hint)
+        if found:
+            return found
+    ports = card.get("ports")
+    if isinstance(ports, list):
+        found = _extract_pvserver_from_endpoint({"ports": ports}, service_hint=hint)
+        if found:
+            return found
+    return None
+
+
+def _extract_pvserver_from_structured(structured: Mapping[str, Any]) -> str | None:
+    result = structured.get("result")
+    if not isinstance(result, Mapping):
+        return None
+    endpoint = result.get("endpoint")
+    if not isinstance(endpoint, Mapping):
+        return None
+    raw_meta = structured.get("_meta")
+    service_hint = (
+        str(raw_meta.get(_RELAY_SVC_META, "")) if isinstance(raw_meta, Mapping) else ""
+    ).lower()
+    return _extract_pvserver_from_endpoint(endpoint, service_hint=service_hint)
 
 
 def _extract_pvserver_from_served_addresses(app: Any, *, site: str) -> str | None:
@@ -647,7 +732,90 @@ def _extract_timesteps_from_view_result(wire: Mapping[str, Any]) -> int:
     return 0
 
 
-def _extract_view_descriptor(output: Mapping[str, Any]) -> dict[str, Any] | None:
+_POSIX_ROOT_DIRS = frozenset(
+    {
+        "mnt",
+        "home",
+        "tmp",
+        "var",
+        "opt",
+        "usr",
+        "etc",
+        "srv",
+        "data",
+        "scratch",
+        "work",
+        "project",
+        "projects",
+        "users",
+        "gpfs",
+        "lus",
+        "p",
+        "cfs",
+        "grand",
+        "eagle",
+        "global",
+        "pscratch",
+    }
+)
+
+
+def _extract_execution_dir(structured: Mapping[str, Any]) -> str | None:
+    """Extract the run's remote execution directory from a relay structured result."""
+    result = structured.get("result")
+    if isinstance(result, Mapping):
+        progress = result.get("progress")
+        if isinstance(progress, Mapping):
+            data = progress.get("data")
+            if isinstance(data, Mapping):
+                ex = str(data.get("execution") or "").strip()
+                if ex:
+                    return ex
+        ex = str(result.get("execution") or "").strip()
+        if ex:
+            return ex
+    job = structured.get("job")
+    if isinstance(job, Mapping):
+        ex = str(job.get("execution") or "").strip()
+        if ex:
+            return ex
+    return None
+
+
+def _resolve_descriptor_path(
+    descriptor: dict[str, Any],
+    *,
+    execution: str | None = None,
+    output_path: str | None = None,
+) -> dict[str, Any]:
+    """Ensure ``descriptor['path']`` includes the run's execution directory."""
+    raw = str(descriptor.get("path") or "").strip()
+    if not raw or not execution or not execution.startswith("/"):
+        return descriptor
+    base = execution.rstrip("/")
+    if not raw.startswith("/"):
+        return {**descriptor, "path": f"{base}/{raw}"}
+    if not raw.startswith(base + "/") and raw != base:
+        stripped = raw.lstrip("/")
+        first = stripped.split("/", 1)[0].lower()
+        matches_output = bool(
+            output_path
+            and output_path.startswith(base + "/")
+            and (
+                output_path == f"{base}/{stripped}"
+                or output_path.rstrip("/").endswith(stripped.rsplit("/", 1)[0].rstrip("/"))
+            )
+        )
+        if matches_output or (first and first not in _POSIX_ROOT_DIRS):
+            return {**descriptor, "path": f"{base}/{stripped}"}
+    return descriptor
+
+
+def _extract_view_descriptor(
+    output: Mapping[str, Any],
+    *,
+    execution: str | None = None,
+) -> dict[str, Any] | None:
     """Extract a ``clio.view-descriptor.v1`` descriptor from a relay output.
 
     Supports both ``output.metadata.view`` (the canonical relay schema) and a
@@ -656,25 +824,32 @@ def _extract_view_descriptor(output: Mapping[str, Any]) -> dict[str, Any] | None
     """
     raw_meta = output.get("metadata")
     meta = raw_meta if isinstance(raw_meta, Mapping) else {}
+    output_path = str(output.get("path") or "").strip() or None
     view_desc = meta.get("view")
     if isinstance(view_desc, Mapping):
         if view_desc.get("schema") and view_desc.get("schema") != _VIEW_SCHEMA:
             return None
-        return dict(view_desc)
-    path = str(output.get("path") or "").strip()
+        return _resolve_descriptor_path(
+            dict(view_desc), execution=execution, output_path=output_path
+        )
+    path = output_path or ""
     reader = str(output.get("reader") or meta.get("reader") or "").strip()
     if path and reader:
         fmt = str(output.get("format") or meta.get("format") or "").strip()
         growing = output.get("growing")
         if growing is None:
             growing = meta.get("growing")
-        return {
-            "schema": _VIEW_SCHEMA,
-            "path": path,
-            "reader": reader,
-            "format": fmt,
-            "growing": bool(growing) if isinstance(growing, bool) else False,
-        }
+        return _resolve_descriptor_path(
+            {
+                "schema": _VIEW_SCHEMA,
+                "path": path,
+                "reader": reader,
+                "format": fmt,
+                "growing": bool(growing) if isinstance(growing, bool) else False,
+            },
+            execution=execution,
+            output_path=output_path,
+        )
     return None
 
 
@@ -767,3 +942,41 @@ def _update_frame_evidence(
         entry.later_frame_seen = True
 
     return (not was_first and entry.first_frame_seen), (not was_later and entry.later_frame_seen)
+
+
+_STDERR_SPLIT_RE = re.compile(r"\n?Server stderr \(([^)]+)\):\n", re.DOTALL)
+
+
+def _format_run_view_notice_payload(
+    entry: RunViewEntry, *, state: str
+) -> tuple[str, dict[str, Any]]:
+    """Build structured injection text + metadata for a run-view notice."""
+    payload: dict[str, Any] = {
+        "state": state,
+        "operation_id": entry.operation_id,
+        "output": entry.output_name,
+    }
+    if state == "waiting_for_frame":
+        path = str(entry.descriptor.get("path") or "").strip()
+        if path:
+            payload["path"] = path
+    else:
+        payload["reason"] = entry.failure_reason or "failed"
+        match = _STDERR_SPLIT_RE.search(entry.failure_detail)
+        if match:
+            payload["app_error"] = entry.failure_detail[: match.start()].strip()
+            payload["log_path"] = match.group(1).strip()
+            stderr_body = entry.failure_detail[match.end() :].strip()
+            if stderr_body:
+                payload["stderr"] = stderr_body
+        else:
+            payload["app_error"] = entry.failure_detail.strip()
+    text = f"[clio: relay_run_view]\n{json.dumps(payload, ensure_ascii=False)}"
+    meta = {
+        "origin": "relay_run_view",
+        "operation_id": entry.operation_id,
+        "output": entry.output_name,
+        "state": state,
+        "reason": entry.failure_reason or state,
+    }
+    return text, meta

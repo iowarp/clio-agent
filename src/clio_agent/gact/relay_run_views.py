@@ -33,13 +33,16 @@ from clio_agent.gact.relay_run_view_evidence import (
     _entry_evidence,
     _entry_line,
     _extract_card_software,
+    _extract_execution_dir,
     _extract_outputs,
     _extract_progress_info,
-    _extract_pvserver_from_served_addresses,
+    _extract_pvserver_from_card,
     _extract_pvserver_from_structured,
+    _extract_pvserver_link_state,
     _extract_structured_software,
     _extract_timesteps_from_view_result,
     _extract_view_descriptor,
+    _format_run_view_notice_payload,
     _match_connector_versions,
     _output_is_available,
     _update_frame_evidence,
@@ -56,6 +59,7 @@ if TYPE_CHECKING:
 __all__ = [
     "RELAY_RUN_VIEW_FAILED",
     "RELAY_RUN_VIEW_OPENED",
+    "RELAY_RUN_VIEW_WAITING",
     "RelayRunViews",
     "RunViewEntry",
     "observe_task",
@@ -67,16 +71,78 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 RELAY_RUN_VIEW_OPENED = "relay.run_view.opened"
+RELAY_RUN_VIEW_WAITING = "relay.run_view.waiting"
 RELAY_RUN_VIEW_FAILED = "relay.run_view.failed"
 
 _VIEW_SCHEMA = "clio.view-descriptor.v1"
-_DESCRIBE_TIMEOUT_S = 20.0
+_DESCRIBE_TIMEOUT_S = 45.0
 _OPEN_VIEW_TIMEOUT_S = 300.0
 _ACTIVE_PHASES = frozenset({"running", "ready", "starting", "serving"})
 _TERMINAL_PHASES = frozenset(
     {"cancelled", "canceled", "completed", "complete", "failed", "stopped", "ended"}
 )
 _RELAY_OP_META = "ai.iowarp.relay/operation"
+_RETRYABLE_REASONS = frozenset(
+    {
+        "no_pvserver",
+        "path_not_written",
+        "pvserver_join_failed",
+        "viewer_busy",
+        "describe_timeout",
+    }
+)
+
+
+def _schedule_backoff_retry(
+    app: FastAPI,
+    relay_server: str,
+    task: TaskSnapshot,
+    *,
+    operation_id: str,
+    site: str,
+    site_label: str,
+    kind: str,
+    expect_view: bool,
+    card_versions: list[tuple[str, str]] | tuple[tuple[str, str], ...],
+) -> None:
+    """Retry opening a declared view with backoff while the run is still active."""
+    from clio_agent.gact.routes._compute_operations import is_operation_terminal  # noqa: PLC0415
+
+    if is_operation_terminal(app, operation_id):
+        relay_run_views(app).cancel_retry(operation_id)
+        return
+    mgr = relay_run_views(app)
+    delay_s = mgr.next_retry_delay(operation_id)
+
+    async def _delayed() -> None:
+        try:
+            await asyncio.sleep(delay_s)
+        except asyncio.CancelledError:
+            return
+        if is_operation_terminal(app, operation_id):
+            mgr.cancel_retry(operation_id)
+            return
+        if not mgr.begin_check(operation_id, force=True):
+            return
+        await _process_operation(
+            app,
+            relay_server,
+            task,
+            operation_id=operation_id,
+            site=site,
+            site_label=site_label,
+            kind=kind,
+            expect_view=expect_view,
+            card_versions=card_versions,
+        )
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)
+    if isinstance(loop, asyncio.AbstractEventLoop) and not loop.is_closed():
+        t = loop.create_task(_delayed(), name=f"relay-run-views-retry:{operation_id}")
+        mgr.set_retry_task(operation_id, t)
 
 
 def _version_series(version: str) -> str:
@@ -188,6 +254,10 @@ def _classify_open_error(detail: str) -> str:
     low = detail.lower()
     if "paraview_version_needed" in low:
         return "paraview_version_needed"
+    if "mcp_namespace_instance_held" in low:
+        return "viewer_busy"
+    if "pvserver_join_failed" in low:
+        return "pvserver_join_failed"
     if any(
         tok in low
         for tok in (
@@ -364,7 +434,8 @@ def _select_view_tool(
                 {},
                 "no_pvserver",
                 f"Run {operation_id} on site {display_site!r} declared view {output_name!r} at "
-                f"{path}, but no pvserver is served for this run or site.",
+                f"{path}, which needs a pvserver served for this run in this session (none is "
+                "serving yet).",
             )
         args = {"path": path, "growing": growing}
         if "view" in open_view_props:
@@ -425,31 +496,38 @@ def _mail_view_change(
         )
 
 
-def _record_person_failure_message(app: FastAPI, entry: RunViewEntry) -> None:
-    """Show the plain failure reason in the person's session (no silent failure)."""
+def _record_person_notice(app: FastAPI, entry: RunViewEntry, *, state: str) -> None:
+    """Emit a run-view notice through the shared harness injection path (never raw assistant prose)."""
 
     try:
         from clio_agent.gact.runtime.globals import _iso_from_epoch  # noqa: PLC0415
         from clio_agent.gact.session_store import _append_session_message  # noqa: PLC0415
+        from clio_agent.gact.tool_observer import (  # noqa: PLC0415
+            _append_live_assistant_part,
+            _session_turn_transcript,
+        )
         from clio_agent.gact.types import Message, Part  # noqa: PLC0415
 
-        ts = _iso_from_epoch(time.time())
-        text = (
-            f"Run view for {entry.operation_id} ({entry.output_name}) could not be opened "
-            f"[{entry.failure_reason}]: {entry.failure_detail}"
+        text, meta = _format_run_view_notice_payload(entry, state=state)
+        part = Part(
+            id=f"part_runview_{uuid.uuid4().hex[:8]}",
+            type="injection",
+            source="relay_run_view",
+            text=text,
+            metadata={"actor": "algorithm", **meta},
         )
+        if _session_turn_transcript(app, entry.session_id) is not None:
+            _append_live_assistant_part(app, entry.session_id, part)
+            return
+        ts = _iso_from_epoch(time.time())
         message = Message(
             id=f"msg_runview_{uuid.uuid4().hex[:12]}",
             session_id=entry.session_id,
-            role="assistant",
+            role="system",
             created_at=ts,
             updated_at=ts,
-            parts=[Part(id=f"part_runview_{uuid.uuid4().hex[:8]}", type="text", text=text)],
-            metadata={
-                "origin": "relay_run_view",
-                "operation_id": entry.operation_id,
-                "reason": entry.failure_reason,
-            },
+            parts=[part],
+            metadata={"system_injection": True, **meta},
         )
         _append_session_message(app, entry.session_id, message)
         bus = getattr(app.state, "bus", None)
@@ -461,6 +539,36 @@ def _record_person_failure_message(app: FastAPI, entry: RunViewEntry) -> None:
             )
     except Exception:  # noqa: BLE001
         logger.debug("relay_run_view_person_notice_failed op=%s", entry.operation_id)
+
+
+async def _publish_waiting_notice(app: FastAPI, entry: RunViewEntry) -> None:
+    """Record that a declared view has no frames yet and is waiting to open."""
+
+    ev = _entry_evidence(entry)
+    stream_audit(
+        RELAY_RUN_VIEW_WAITING,
+        session_id=entry.session_id,
+        operation_id=entry.operation_id,
+        output=entry.output_name,
+        path=str(entry.descriptor.get("path") or ""),
+    )
+    bus = getattr(app.state, "bus", None)
+    if bus is not None:
+        bus.publish(Event(type=RELAY_RUN_VIEW_WAITING, session_id=entry.session_id, payload=ev))
+    await asyncio.to_thread(_record_person_notice, app, entry, state="waiting_for_frame")
+    path = str(entry.descriptor.get("path") or "").strip()
+    path_note = f" at {path}" if path else ""
+    await asyncio.to_thread(
+        _mail_view_change,
+        app,
+        entry,
+        change_kind="run_view_waiting",
+        message=(
+            f"Run view for {entry.operation_id} ({entry.output_name}) is waiting for its "
+            f"first frame (no frames written yet{path_note})."
+        ),
+        extra={"to": "waiting_for_frame", "path": path},
+    )
 
 
 def _publish_failure_notice_sync(app: FastAPI, entry: RunViewEntry) -> None:
@@ -482,7 +590,7 @@ def _publish_failure_notice_sync(app: FastAPI, entry: RunViewEntry) -> None:
     bus = getattr(app.state, "bus", None)
     if bus is not None:
         bus.publish(Event(type=RELAY_RUN_VIEW_FAILED, session_id=entry.session_id, payload=ev))
-    _record_person_failure_message(app, entry)
+    _record_person_notice(app, entry, state="failed")
     _mail_view_change(
         app,
         entry,
@@ -514,7 +622,7 @@ async def _publish_failure_notice(app: FastAPI, entry: RunViewEntry) -> None:
     bus = getattr(app.state, "bus", None)
     if bus is not None:
         bus.publish(Event(type=RELAY_RUN_VIEW_FAILED, session_id=entry.session_id, payload=ev))
-    await asyncio.to_thread(_record_person_failure_message, app, entry)
+    await asyncio.to_thread(_record_person_notice, app, entry, state="failed")
     await asyncio.to_thread(
         _mail_view_change,
         app,
@@ -766,6 +874,18 @@ async def _process_operation(
                     describe_detail or f"Could not inspect run {operation_id} for views."
                 )
                 await _publish_failure_notice(app, entry)
+            if describe_reason == "describe_timeout":
+                _schedule_backoff_retry(
+                    app,
+                    relay_server,
+                    task,
+                    operation_id=operation_id,
+                    site=site,
+                    site_label=site_label,
+                    kind=kind,
+                    expect_view=expect_view,
+                    card_versions=card_versions,
+                )
             return
 
         if not site:
@@ -793,15 +913,12 @@ async def _process_operation(
             if cid == "paraview" and own_pvserver_version is None:
                 own_pvserver_version = ver
 
-        pvserver = (
-            own_pvserver
-            or mgr.known_pvserver(
-                session_id=task.owner.session_id,
-                site=site,
-                operation_id=operation_id,
-                app=app,
-            )
-            or _extract_pvserver_from_served_addresses(app, site=site)
+        pvserver_link_state = _extract_pvserver_link_state(structured)
+        pvserver = own_pvserver or mgr.known_pvserver(
+            session_id=task.owner.session_id,
+            site=site,
+            operation_id=operation_id,
+            app=app,
         )
         pvserver_version = own_pvserver_version or mgr.known_connector_version(
             connector_id="paraview",
@@ -811,6 +928,7 @@ async def _process_operation(
             app=app,
         )
 
+        execution_dir = _extract_execution_dir(structured)
         visible_steps, pace_at = _extract_progress_info(structured)
         outputs = _extract_outputs(structured)
 
@@ -818,7 +936,7 @@ async def _process_operation(
         # still-producing growing outputs so the earliest frame appears at launch,
         # then growing outputs follow as frames arrive.
         def _output_open_priority(item: Mapping[str, Any]) -> tuple[int, int]:
-            desc = _extract_view_descriptor(item)
+            desc = _extract_view_descriptor(item, execution=execution_dir)
             if desc is None:
                 return (2, 0)
             avail = _output_is_available(item, desc)
@@ -829,7 +947,7 @@ async def _process_operation(
             out_name = str(output.get("name") or output.get("path") or "view").strip()
             raw_meta = output.get("metadata")
             meta = raw_meta if isinstance(raw_meta, Mapping) else {}
-            view_desc = _extract_view_descriptor(output)
+            view_desc = _extract_view_descriptor(output, execution=execution_dir)
             problems = meta.get("view_problems")
 
             if isinstance(problems, list) and problems and view_desc is None:
@@ -868,22 +986,31 @@ async def _process_operation(
                 entry, output=output, visible_steps=visible_steps, pace_at=pace_at
             )
 
-            retrying_version_needed = (
-                entry.status == "failed"
-                and entry.failure_reason == "paraview_version_needed"
-                and pvserver_version is not None
-            )
-            should_open = entry.status == "pending" or (
-                entry.status == "failed"
-                and (
-                    (entry.failure_reason == "no_pvserver" and pvserver is not None)
-                    or retrying_version_needed
-                    or (
-                        entry.failure_reason == "path_not_written"
-                        and (entry.first_frame_seen or _output_is_available(output, view_desc))
+            has_data = entry.first_frame_seen or _output_is_available(output, view_desc)
+            link_waiting = bool(pvserver_link_state and pvserver_link_state != "up" and not pvserver)
+            if (not has_data or link_waiting) and entry.status in {"pending", "waiting_for_frame"}:
+                entry.status = "waiting_for_frame"
+                if not entry.notified_waiting:
+                    entry.notified_waiting = True
+                    await _publish_waiting_notice(app, entry)
+                should_open = False
+                retrying_version_needed = False
+            else:
+                retrying_version_needed = (
+                    entry.status == "failed"
+                    and entry.failure_reason == "paraview_version_needed"
+                    and pvserver_version is not None
+                )
+                should_open = (entry.status in {"pending", "waiting_for_frame"} and has_data) or (
+                    entry.status == "failed"
+                    and has_data
+                    and (
+                        (entry.failure_reason == "no_pvserver" and pvserver is not None)
+                        or retrying_version_needed
+                        or entry.failure_reason
+                        in {"path_not_written", "pvserver_join_failed", "viewer_busy"}
                     )
                 )
-            )
             if retrying_version_needed:
                 mgr.paraview_version_needed_retries += 1
                 logger.warning(
@@ -930,6 +1057,26 @@ async def _process_operation(
                     ),
                     extra={"to": "later_frame", "frame_count": entry.frame_count},
                 )
+
+        needs_retry = any(
+            e.status == "waiting_for_frame"
+            or (e.status == "failed" and e.failure_reason in _RETRYABLE_REASONS)
+            for e in mgr.entries_for_operation(operation_id)
+        )
+        if needs_retry:
+            _schedule_backoff_retry(
+                app,
+                relay_server,
+                task,
+                operation_id=operation_id,
+                site=site,
+                site_label=site_label,
+                kind=kind,
+                expect_view=expect_view,
+                card_versions=card_versions,
+            )
+        else:
+            mgr.cancel_retry(operation_id)
     finally:
         mgr.end_check(operation_id)
 
@@ -968,7 +1115,20 @@ def observe_task(
     card_versions: list[tuple[str, str]] = []
     if phase in _TERMINAL_PHASES:
         mgr.evict_pvserver(operation_id)
+        mgr.cancel_retry(operation_id)
     else:
+        direct_pvserver = _extract_pvserver_from_card(card)
+        if not direct_pvserver and isinstance(reply_result, Mapping):
+            sc = reply_result.get("structuredContent")
+            if isinstance(sc, Mapping):
+                direct_pvserver = _extract_pvserver_from_structured(sc)
+        if direct_pvserver:
+            mgr.note_pvserver(
+                session_id=task.owner.session_id,
+                site=site,
+                operation_id=operation_id,
+                address=direct_pvserver,
+            )
         software = _extract_card_software(card)
         if not software and isinstance(reply_result, Mapping):
             sc = reply_result.get("structuredContent")
