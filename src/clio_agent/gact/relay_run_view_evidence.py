@@ -38,7 +38,12 @@ __all__ = [
 _POLL_INTERVAL_S = 10.0
 _RELAY_SVC_META = "ai.iowarp.relay/service"
 _VIEW_SCHEMA = "clio.view-descriptor.v1"
-_AVAILABLE_OUTPUT_STATES = frozenset({"available", "ready", "complete", "completed", "written"})
+_AVAILABLE_OUTPUT_STATES = frozenset(
+    {"available", "finalized", "ready", "complete", "completed", "written"}
+)
+_UNAVAILABLE_OUTPUT_STATES = frozenset(
+    {"producing", "pending", "missing", "failed", "error", "unavailable", "cancelled", "canceled"}
+)
 
 
 @dataclass
@@ -67,6 +72,7 @@ class RunViewEntry:
     last_frame_at: str | None = None
     last_frame_epoch: float | None = None
     last_revision: int | None = None
+    last_size: int | None = None
     last_visible_steps: int | None = None
     last_observed_at: str | None = None
     opened_at: str | None = None
@@ -853,21 +859,47 @@ def _extract_view_descriptor(
     return None
 
 
-def _output_is_available(output: Mapping[str, Any], descriptor: Mapping[str, Any]) -> bool:
-    """Return True when ``output`` already has at least one readable frame/file."""
-    state = str(output.get("state") or "").strip().lower()
-    if state in _AVAILABLE_OUTPUT_STATES:
-        return True
+def _output_state(output: Mapping[str, Any]) -> str:
+    """Return normalized output state from top-level ``state`` or ``metadata.state``."""
+    top = str(output.get("state") or "").strip().lower()
+    if top:
+        return top
     raw_meta = output.get("metadata")
     meta = raw_meta if isinstance(raw_meta, Mapping) else {}
-    rev = meta.get("revision")
-    if isinstance(rev, int) and not isinstance(rev, bool) and rev >= 1:
-        return True
+    return str(meta.get("state") or "").strip().lower()
+
+
+def _output_size(output: Mapping[str, Any]) -> int | None:
+    """Return integer byte size from top-level ``size`` or ``metadata.size``."""
     size = output.get("size")
-    if isinstance(size, int) and not isinstance(size, bool) and size > 0:
+    if isinstance(size, int) and not isinstance(size, bool):
+        return size
+    raw_meta = output.get("metadata")
+    meta = raw_meta if isinstance(raw_meta, Mapping) else {}
+    msize = meta.get("size")
+    if isinstance(msize, int) and not isinstance(msize, bool):
+        return msize
+    return None
+
+
+def _output_is_available(output: Mapping[str, Any], descriptor: Mapping[str, Any]) -> bool:
+    """Return True only when ``output`` itself carries positive evidence of a readable frame."""
+    del descriptor
+    state = _output_state(output)
+    if state in _AVAILABLE_OUTPUT_STATES:
         return True
-    if descriptor.get("growing") is False and state not in {"producing", "pending", "missing"}:
+    size = _output_size(output)
+    has_bytes = size is not None and size > 0
+    if state in _UNAVAILABLE_OUTPUT_STATES:
+        return state in {"producing", "pending"} and has_bytes
+    if has_bytes:
         return True
+    if not state:
+        raw_meta = output.get("metadata")
+        meta = raw_meta if isinstance(raw_meta, Mapping) else {}
+        rev = meta.get("revision")
+        if isinstance(rev, int) and not isinstance(rev, bool) and rev >= 1:
+            return True
     return False
 
 
@@ -879,61 +911,66 @@ def _update_frame_evidence(
     pace_at: str | None = None,
     view_timesteps: int = 0,
 ) -> tuple[bool, bool]:
-    """Update frame counters on ``entry``. Returns ``(first_arrived, later_arrived)``."""
+    """Update frame counters on ``entry`` from this output's own evidence.
 
+    Run-level progress steps (``visible_steps`` / ``pace_at``) are ignored as
+    frame evidence because a run's solver steps are not an individual output's
+    written frames. Returns ``(first_arrived, later_arrived)``.
+    """
+    del visible_steps, pace_at
     was_first = entry.first_frame_seen
     was_later = entry.later_frame_seen
     now_iso = now()
     now_epoch = time.time()
 
+    output_ready = (
+        _output_is_available(output, entry.descriptor) if isinstance(output, Mapping) else False
+    )
+    if not output_ready and view_timesteps <= 0:
+        return False, False
+
     raw_meta = output.get("metadata") if isinstance(output, Mapping) else None
     meta: Mapping[str, Any] = raw_meta if isinstance(raw_meta, Mapping) else {}
-    revision = meta.get("revision")
-    revision = revision if isinstance(revision, int) and not isinstance(revision, bool) else None
+    raw_rev = meta.get("revision")
+    revision = raw_rev if isinstance(raw_rev, int) and not isinstance(raw_rev, bool) else None
     observed_at = str(meta.get("observed_at") or "").strip() or None
-    size = output.get("size") if isinstance(output, Mapping) else None
-    has_bytes = isinstance(size, int) and not isinstance(size, bool) and size > 0
-    out_state = (
-        str(output.get("state") or "").strip().lower() if isinstance(output, Mapping) else ""
-    )
-    is_available = out_state in _AVAILABLE_OUTPUT_STATES
+    size = _output_size(output) if isinstance(output, Mapping) else None
 
-    candidates = [entry.frame_count]
-    if visible_steps is not None and visible_steps > 0:
-        candidates.append(visible_steps)
-    if revision is not None and revision > 0:
-        candidates.append(revision)
+    new_count = entry.frame_count
+    if output_ready:
+        if entry.frame_count == 0:
+            new_count = 1
+        else:
+            changed = (
+                (
+                    revision is not None
+                    and entry.last_revision is not None
+                    and revision > entry.last_revision
+                )
+                or (size is not None and entry.last_size is not None and size != entry.last_size)
+                or (
+                    observed_at is not None
+                    and entry.last_observed_at is not None
+                    and observed_at != entry.last_observed_at
+                )
+            )
+            if changed:
+                new_count = entry.frame_count + 1
+        if revision is not None:
+            entry.last_revision = revision
+        if size is not None:
+            entry.last_size = size
+        if observed_at is not None:
+            entry.last_observed_at = observed_at
+
     if view_timesteps > 0:
-        candidates.append(view_timesteps)
-    if (has_bytes or is_available) and candidates == [0]:
-        candidates.append(1)
+        new_count = max(new_count, view_timesteps)
 
-    new_count = max(candidates)
-    if (
-        observed_at
-        and entry.last_observed_at
-        and observed_at != entry.last_observed_at
-        and new_count <= entry.frame_count
-        and entry.first_frame_seen
-    ):
-        new_count = max(new_count, entry.frame_count + 1)
-
-    frame_advanced = new_count > entry.frame_count
-    if frame_advanced:
+    if new_count > entry.frame_count:
         entry.frame_count = new_count
-        ts = observed_at or pace_at or now_iso
+        ts = observed_at or now_iso
         entry.last_frame_at = ts
         entry.last_frame_epoch = _parse_iso_epoch(ts) or now_epoch
-    elif observed_at and observed_at != entry.last_observed_at and entry.first_frame_seen:
-        entry.last_frame_at = observed_at
-        entry.last_frame_epoch = _parse_iso_epoch(observed_at) or now_epoch
-
-    if revision is not None:
-        entry.last_revision = revision
-    if visible_steps is not None:
-        entry.last_visible_steps = visible_steps
-    if observed_at is not None:
-        entry.last_observed_at = observed_at
 
     if entry.frame_count >= 1 and not entry.first_frame_seen:
         entry.first_frame_seen = True
