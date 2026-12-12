@@ -661,3 +661,190 @@ async def test_a_call_published_while_no_stream_was_connected_reaches_the_next_s
     assert delivered, [f["type"] for f in frames]
     assert delivered[0]["data"]["payload"]["call_id"] == call.call_id
     assert delivered[0]["data"]["payload"]["arguments"] == {"reading": "flow"}
+
+
+class _StateFleet:
+    """Minimal weakref-able fleet stub exposing tool definitions with state keys."""
+
+    def __init__(self, tool_def: dict[str, Any]) -> None:
+        self._tool_def = tool_def
+
+    def get_all_tool_definitions(self) -> dict[str, Any]:
+        return {"paraview_open_view": self._tool_def}
+
+
+def test_context_injection_drops_closed_replaced_and_ended_run_views_and_groups_per_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only views actually open in the UI appear; per-server lines appear once per server."""
+    from clio_agent.gact.mcp_app_context import retire_views_for_operation
+    from clio_agent.gact.mcp_app_look import HOLDER_LEASE_SECONDS, look_table
+    from clio_agent.gact.mcp_app_state_keys import STATE_META_KEY
+    from clio_agent.gact.relay_run_views import relay_run_views
+
+    tool_def = {
+        "name": "open_view",
+        "_meta": {
+            "ui": {"resourceUri": "ui://paraview/view"},
+            STATE_META_KEY: [{"key": "time", "tool": "set_timestep"}, {"key": "camera"}],
+        },
+        "inputSchema": {"type": "object"},
+    }
+    fleet = _StateFleet(tool_def)
+    app = _app(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8100") as client:
+        sid = client.post("/v1/sessions", json={"title": "views"}).json()["id"]
+        reg = app.state.mcp_app_registry
+
+        def _pv_record(
+            run_name: str, port: int, reopen: dict[str, Any] | None = None
+        ) -> MCPAppRecord:
+            meta: dict[str, Any] = {
+                "ai.iowarp.clio/service": {"port": port, "token": f"tok-{port}"}
+            }
+            if reopen is not None:
+                meta["ai.iowarp.clio/reopen"] = {"arguments": reopen}
+            rec = reg.register(
+                session_id=sid,
+                source_namespace="paraview",
+                tool_name="paraview_open_view",
+                resource_uri="ui://paraview/view",
+                tool_input={"path": f"/{run_name}"},
+                tool_result={"content": [{"type": "text", "text": run_name}], "_meta": meta},
+                on_same_view=lambda _r: None,
+            )
+            rec.fleet = weakref.ref(fleet)
+            return rec
+
+        # 1. Two views open simultaneously on the same server -> per-server lines once each.
+        v1 = _pv_record("run-alpha", 9001, reopen={"path": "/run-alpha"})
+        v2 = _pv_record("run-beta", 9002, reopen={"path": "/run-beta"})
+        for rec, label in ((v1, "Alpha frame 4"), (v2, "Beta frame 9")):
+            prefix, cap = _prefix(sid, rec)
+            client.put(f"{prefix}/shown", params=cap, json={"holder": "tab", "shown": True})
+            client.put(f"{prefix}/app-tools", params=cap, json={"tools": [_HIGHLIGHT]})
+            client.put(
+                f"{prefix}/model-context",
+                params=cap,
+                json={"content": [{"type": "text", "text": label}]},
+            )
+
+        block = app_context_injection(app, sid)
+        assert "The person has 2 paraview views open:" in block
+        assert "Alpha frame 4" in block and "Beta frame 9" in block
+        assert block.count("clio.mcp-app.v1 channels can link by key:") == 1
+        assert block.count("look_at_view shows you") == 1
+        assert block.count("Load them with search_tools: app__paraview__set_highlight") == 1
+
+        # 2. Replace v1 (same reopen arguments on a new service port) -> old v1 is retired.
+        v1_new = _pv_record("run-alpha", 9003, reopen={"path": "/run-alpha"})
+        assert v1_new.app_instance_id != v1.app_instance_id
+        assert stored_app_context(app, sid, v1.app_instance_id) is None
+        p_new, c_new = _prefix(sid, v1_new)
+        client.put(f"{p_new}/shown", params=c_new, json={"holder": "tab", "shown": True})
+        client.put(
+            f"{p_new}/model-context",
+            params=c_new,
+            json={"content": [{"type": "text", "text": "Alpha replaced frame 5"}]},
+        )
+        block = app_context_injection(app, sid)
+        assert "Alpha frame 4" not in block
+        assert "Alpha replaced frame 5" in block and "Beta frame 9" in block
+
+        # 3. Close tab for v2 (PUT /shown shown=false) -> drops out immediately.
+        p2, c2 = _prefix(sid, v2)
+        client.put(f"{p2}/shown", params=c2, json={"holder": "tab", "shown": False})
+        block = app_context_injection(app, sid)
+        assert "Beta frame 9" not in block
+        assert "Alpha replaced frame 5" in block
+        assert "The person has the paraview view open" in block
+
+        # 4. End the relay run linked to v1_new -> retires it and clears context.
+        entry = relay_run_views(app).get_or_create(
+            operation_id="op_alpha_done",
+            handle="h_alpha",
+            session_id=sid,
+            relay_server="relay",
+            site="ares",
+            kind="run",
+            output_name="ionic",
+            descriptor={},
+        )
+        entry.app_instance_id = v1_new.app_instance_id
+        retired = retire_views_for_operation(app, sid, "op_alpha_done")
+        assert retired == [v1_new.app_instance_id]
+        assert app_context_injection(app, sid) == ""
+        assert stored_app_context(app, sid, v1_new.app_instance_id) is None
+
+        # 5. Lapsed UI holder lease (browser gone without unload) -> drops out.
+        v3 = _pv_record("run-gamma", 9004, reopen={"path": "/run-gamma"})
+        p3, c3 = _prefix(sid, v3)
+        now = [2000.0]
+        monkeypatch.setattr(look_table(app), "_clock", lambda: now[0])
+        client.put(f"{p3}/shown", params=c3, json={"holder": "tab", "shown": True})
+        client.put(
+            f"{p3}/model-context",
+            params=c3,
+            json={"content": [{"type": "text", "text": "Gamma frame 1"}]},
+        )
+        assert "Gamma frame 1" in app_context_injection(app, sid)
+        now[0] += HOLDER_LEASE_SECONDS + 1
+        assert app_context_injection(app, sid) == ""
+
+
+def test_live_run_view_survives_idle_ttl_and_closed_view_explains_why(tmp_path: Path) -> None:
+    """An open view on a live run must keep resolving past idle TTL; when retired, it says why."""
+    from clio_agent.gact.mcp_app_context import retire_views_for_operation
+    from clio_agent.gact.relay_run_views import relay_run_views
+
+    app = _app(tmp_path)
+    with TestClient(app, base_url="http://127.0.0.1:8100") as client:
+        sid = client.post("/v1/sessions", json={"title": "live-run"}).json()["id"]
+        reg = app.state.mcp_app_registry
+        reg.ttl_s = 10.0
+
+        rec = reg.register(
+            session_id=sid,
+            source_namespace="paraview",
+            tool_name="paraview_open_view",
+            resource_uri="ui://paraview/view",
+            tool_input={"path": "/cu100-reactant-production-local"},
+            tool_result={
+                "content": [{"type": "text", "text": "cu100"}],
+                "_meta": {"ai.iowarp.clio/service": {"port": 9101, "token": "tok-9101"}},
+            },
+        )
+        rec.html = "<html><body>pv</body></html>"
+        entry = relay_run_views(app).get_or_create(
+            operation_id="op_cu100_live",
+            handle="h_cu100",
+            session_id=sid,
+            relay_server="relay",
+            site="ares",
+            kind="run",
+            output_name="ionic",
+            descriptor={},
+        )
+        entry.app_instance_id = rec.app_instance_id
+
+        # Simulate >1h idle while the run is still live (unpinned inline view, background tab).
+        rec.last_access = time.monotonic() - 7200.0
+        reg.sweep()
+        prefix, cap = _prefix(sid, rec)
+        still_live = client.get(prefix, params=cap)
+        assert still_live.status_code == 200
+
+        # When the run finishes, the view retires and any follow-up request says why in app words.
+        retire_views_for_operation(app, sid, "op_cu100_live")
+        ended = client.get(prefix, params=cap)
+        assert ended.status_code == 404
+        err = ended.json()["error"]
+        assert err["error"] == "mcp_app_run_ended"
+        assert "paraview" in err["message"]
+        assert "run finished" in err["message"]
+        assert err["recoverable"] is True
+
+        # Wrong data_ref still gets non-oracular generic not_found.
+        wrong = client.get(prefix, params={"data_ref": "wrong-capability"})
+        assert wrong.status_code == 404
+        assert wrong.json()["error"]["error"] == "not_found"
