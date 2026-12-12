@@ -5,7 +5,8 @@ from __future__ import annotations
 import base64
 import json
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
@@ -51,11 +52,16 @@ def begin_run(
     source_session: str = "",
     workspace_id: str = "",
     started_at: str | None = None,
+    targets: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Create an extracting row once, preserving a previous attempt on replay."""
+    initial_targets = [target for item in targets if (target := str(item).strip())]
     with _LOCK:
         current = _read(store, run_id)
         if current is not None:
+            if initial_targets and not _strings(current.get("targets")):
+                current["targets"] = initial_targets
+                _write(store, current)
             return current
         row: dict[str, Any] = {
             "id": run_id,
@@ -71,12 +77,68 @@ def begin_run(
             "models": {"extract": None, "curator": None},
             "extract": None,
             "proposal_counts": {"accepted": 0, "pending": 0, "rejected": 0},
-            "targets": [],
+            "targets": initial_targets,
             "_extract_usage": _empty_usage(known=False),
             "_curator_usage": _empty_usage(known=False),
         }
         _write(store, row)
         return row
+
+
+def failure_reason(error: BaseException) -> str:
+    """Return a typed failure code or exception class, never transcript/error text."""
+    return str(getattr(error, "error_type", "") or type(error).__name__)
+
+
+def fail_run(
+    store: ARCStore,
+    run_id: str,
+    error: BaseException,
+    *,
+    patch: Mapping[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Record a failed terminal state for ``run_id`` from ``error``."""
+    update: dict[str, Any] = {
+        "state": "failed",
+        "reason": failure_reason(error),
+        "completed_at": _stamp(),
+    }
+    if patch:
+        update.update(patch)
+    return update_run(store, run_id, update)
+
+
+@contextmanager
+def tracked_run(
+    store: ARCStore,
+    *,
+    run_id: str,
+    origin: str,
+    source_session: str = "",
+    workspace_id: str = "",
+    started_at: str | None = None,
+    targets: Iterable[str] = (),
+    on_error_patch: Mapping[str, Any] | None = None,
+) -> Iterator[dict[str, Any]]:
+    """Begin a creation run and guarantee any unhandled exception marks it failed."""
+    row = begin_run(
+        store,
+        run_id=run_id,
+        origin=origin,
+        source_session=source_session,
+        workspace_id=workspace_id,
+        started_at=started_at,
+        targets=targets,
+    )
+    try:
+        yield row
+    except BaseException as error:
+        with _LOCK:
+            current = _read(store, run_id)
+            state = str(current.get("state") or "") if current is not None else ""
+            if state not in {"completed", "failed", "skipped"}:
+                fail_run(store, run_id, error, patch=on_error_patch)
+        raise
 
 
 def update_run(store: ARCStore, run_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
@@ -530,6 +592,8 @@ def _decode_cursor(cursor: str) -> tuple[str, str]:
 __all__ = [
     "begin_run",
     "creation_run_id",
+    "fail_run",
+    "failure_reason",
     "list_run_rows",
     "load_run_rows",
     "legacy_run_rows",
@@ -539,5 +603,6 @@ __all__ = [
     "proposal_summaries",
     "proposal_targets",
     "record_extract",
+    "tracked_run",
     "update_run",
 ]
