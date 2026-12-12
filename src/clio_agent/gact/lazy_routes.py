@@ -71,6 +71,7 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/sources",
     "/trace",
     "/provenance",
+    "/references",
     "/agent",
     "/agent-tasks",
     "/async-processes",
