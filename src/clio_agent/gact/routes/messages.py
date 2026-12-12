@@ -496,11 +496,19 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         # (gact.transcript_pages): opening a conversation never materializes it.
         page = None
         if limit is not None and (sess.message_count > 0 or has_persisted_ledger):
+            from clio_agent.gact.protocol.constants import GACT_V2, GACT_V3  # noqa: PLC0415
+            from clio_agent.gact.protocol.v3.tool_reference import (  # noqa: PLC0415
+                transcript_page_chars,
+            )
             from clio_agent.gact.transcript_pages import (  # noqa: PLC0415
                 PageCursorNotFound,
                 read_message_page,
             )
 
+            is_v3_req = str(getattr(request.state, "protocol_version", GACT_V2)) == GACT_V3
+            page_max_bytes = (
+                max(4 * transcript_page_chars(), 4 * 1024 * 1024) if is_v3_req else None
+            )
             try:
                 page = await run_off_loop(
                     read_message_page,
@@ -509,6 +517,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                     limit=limit,
                     before=before,
                     include_system=include_system,
+                    max_bytes=page_max_bytes,
                 )
             except PageCursorNotFound:
                 raise _before_not_found(sid, before or "") from None
@@ -601,8 +610,8 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             catalogs = session_catalog_resolver(app, sid)
             active_ids = _active_message_ids(sid, sess)
 
-            def project(page_rows: list[Message]) -> dict[str, Any]:
-                subagent_links: dict[str, dict[str, Any]] = {}
+            def _subagent_links(page_rows: list[Message]) -> dict[str, dict[str, Any]]:
+                links: dict[str, dict[str, Any]] = {}
                 visible = {
                     part.handle_id
                     for row in page_rows
@@ -619,46 +628,62 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                         except TaskAccessDenied:
                             continue  # Retained handoff text grants no child-session disclosure.
                         if task.kind == "Subagent":
-                            subagent_links[handle] = {"child_session_id": task.owner.session_id}
+                            links[handle] = {"child_session_id": task.owner.session_id}
+                return links
+
+            def project(
+                page_rows: list[Message],
+                *,
+                wires: list[dict[str, Any]] | None = None,
+            ) -> dict[str, Any]:
                 # ``page_rows`` is newest-first for the 0.2 page; the v3 projection is
                 # ledger-ordered and preserves what it is given, so hand it the
                 # chronological view rather than making it re-sort by wall clock.
                 return transcript_entities(
-                    list(reversed(page_rows)),
+                    list(reversed(wires if wires is not None else page_rows)),
                     sid,
-                    subagent_links=subagent_links,
+                    subagent_links=_subagent_links(page_rows),
                     catalogs=catalogs,
                     active_message_ids=active_ids,
                     bodies=False,
                 )
 
-            snapshot = project(rows)
             # A paged read is bounded by size as well as count: one message holds
             # a whole turn. Whole messages join newest first until the budget is
             # spent (at least one always does); the rest page in by ``next_cursor``.
             # A read without ``limit`` keeps its full-ledger meaning.
             if limit is not None:
                 budget = transcript_page_chars()
-                tool_rows = {str(tool["id"]): tool for tool in snapshot["tools"]}
-                sizes: dict[str, int] = {}
-                for row in snapshot["messages"]:
-                    size = approximate_chars(row)
-                    for block in row.get("blocks") or []:
-                        tool = tool_rows.get(str(block.get("tool_id") or ""))
-                        if tool is not None:
-                            size += approximate_chars(tool)
-                    sizes[str(row.get("id") or "")] = size
+                kept_wires: list[dict[str, Any]] = []
                 spent = 0
-                kept = 0
                 for row in rows:
-                    spent += sizes.get(row.id, 0)
-                    if kept and spent > budget:
+                    wire = row.to_wire()
+                    single = transcript_entities(
+                        [wire],
+                        sid,
+                        subagent_links=_subagent_links([row]),
+                        catalogs=catalogs,
+                        active_message_ids=active_ids,
+                        bodies=False,
+                    )
+                    tool_rows = {str(tool["id"]): tool for tool in single["tools"]}
+                    size = 0
+                    for projected_row in single["messages"]:
+                        size += approximate_chars(projected_row)
+                        for block in projected_row.get("blocks") or []:
+                            tool = tool_rows.get(str(block.get("tool_id") or ""))
+                            if tool is not None:
+                                size += approximate_chars(tool)
+                    if kept_wires and spent + size > budget:
                         break
-                    kept += 1
-                if kept < len(rows):
-                    rows = rows[:kept]
+                    spent += size
+                    kept_wires.append(wire)
+                if len(kept_wires) < len(rows):
+                    rows = rows[: len(kept_wires)]
                     next_cursor = rows[-1].id
-                    snapshot = project(rows)
+                snapshot = project(rows, wires=kept_wires)
+            else:
+                snapshot = project(rows)
             message_ids = {
                 part.call_id: row.id for row in rows for part in row.parts if part.call_id
             }

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+import pydantic_core
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from clio_agent import conf
@@ -562,13 +565,15 @@ def register_interaction_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     del deps
 
-    @app.get("/v1/sessions/{root_session_id}/interactions")
+    @app.get("/v1/sessions/{root_session_id}/interactions", response_model=dict[str, Any])
     async def list_interactions(
         root_session_id: str,
+        request: Request,
         include_children: bool = False,
         include_recent_resolved: bool = False,
         resolved_limit: int = Query(default=20, ge=1, le=100),
-    ) -> dict[str, Any]:
+        cursor: str | None = None,
+    ) -> Response:
         if app.state.sessions.get(root_session_id) is None:
             raise _error(404, "not_found", f"session not found: {root_session_id}")
         # Restoring retained ledgers can perform synchronous CTE reads/writes.
@@ -582,14 +587,39 @@ def register_interaction_routes(app: FastAPI, deps: "GactDeps") -> None:
             include_recent_resolved=include_recent_resolved,
             resolved_limit=resolved_limit,
         )
-        return {
-            "interactions": [_interaction_wire(row) for row in projection.rows],
-            "include_children": include_children,
-            "include_recent_resolved": include_recent_resolved,
-            # Typed reasons this lane is partial (quarantined surfaces, an owner
-            # or row cap). A shorter attention lane is never served as complete.
-            "degradations": projection.degradations,
-        }
+        wire_rows = [_interaction_wire(row) for row in projection.rows]
+        digest_input = pydantic_core.to_json(
+            {"interactions": wire_rows, "degradations": projection.degradations}
+        )
+        current_cursor = hashlib.sha256(digest_input).hexdigest()[:16]
+        etag = f'"{current_cursor}"'
+        if_none_match = request.headers.get("if-none-match")
+        if if_none_match and any(tag.strip() in {etag, "*"} for tag in if_none_match.split(",")):
+            return Response(status_code=304, headers={"ETag": etag})
+        if cursor is not None and cursor == current_cursor:
+            return JSONResponse(
+                content={
+                    "interactions": [],
+                    "include_children": include_children,
+                    "include_recent_resolved": include_recent_resolved,
+                    "degradations": projection.degradations,
+                    "cursor": current_cursor,
+                    "unchanged": True,
+                },
+                headers={"ETag": etag},
+            )
+        return JSONResponse(
+            content={
+                "interactions": wire_rows,
+                "include_children": include_children,
+                "include_recent_resolved": include_recent_resolved,
+                # Typed reasons this lane is partial (quarantined surfaces, an owner
+                # or row cap). A shorter attention lane is never served as complete.
+                "degradations": projection.degradations,
+                "cursor": current_cursor,
+            },
+            headers={"ETag": etag},
+        )
 
     @app.post("/v1/sessions/{root_session_id}/interactions/{interaction_id}/respond")
     async def respond_interaction(

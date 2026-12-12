@@ -68,12 +68,34 @@ class JsonlProvenanceProvider:
         """Delete a deleted conversation's journal."""
         return self._backend.forget_session(session_id)
 
+    def journal_paths(self, session_id: str, child_session_ids: list[str]) -> list[Path]:
+        """Return the ordered journal files covering ``session_id`` and its children."""
+        session_ids = {session_id, *child_session_ids}
+        if self.path.suffix.lower() in FileSemanticTraceBackend._FILE_SUFFIXES:
+            return [self.path]
+        return [self.path / f"{sid}.semantic.jsonl" for sid in sorted(session_ids)]
+
+    def stat_signature(
+        self, session_id: str, child_session_ids: list[str]
+    ) -> list[tuple[str, int, int]]:
+        """Cheap append-only file stat fingerprint after flushing pending writes."""
+        self._backend.flush()
+        sig: list[tuple[str, int, int]] = []
+        for path in self.journal_paths(session_id, child_session_ids):
+            try:
+                st = path.stat()
+                sig.append((path.name, st.st_size, st.st_mtime_ns))
+            except OSError:
+                sig.append((path.name, -1, 0))
+        return sig
+
     def query_execution(
         self,
         *,
         session_id: str,
         child_session_ids: list[str],
         limit: int,
+        after_seq: int | None = None,
     ) -> dict[str, Any]:
         """Read the newest ``limit`` records from the append-only journals.
 
@@ -81,30 +103,46 @@ class JsonlProvenanceProvider:
         with its write order (``journal_seq``). Each journal's newest ``limit + 1``
         records are its last lines; merged by write order, the newest ``limit`` of them
         are the page, and one more than that says the history goes further back.
+        When ``after_seq`` is given, reading stops as soon as ``journal_seq <= after_seq``.
         """
         self._backend.flush()
         session_ids = {session_id, *child_session_ids}
-        if self.path.suffix.lower() in FileSemanticTraceBackend._FILE_SUFFIXES:
-            paths = [self.path]
-        else:
-            paths = [self.path / f"{sid}.semantic.jsonl" for sid in sorted(session_ids)]
-        tails = [_journal_tail(path, session_ids, limit + 1) for path in paths]
+        paths = self.journal_paths(session_id, child_session_ids)
+        tails = [_journal_tail(path, session_ids, limit + 1, after_seq=after_seq) for path in paths]
         merged = list(heapq.merge(*tails, key=_write_order))
-        return normalize_semantic_events(
+        max_seq = max(
+            (e[JOURNAL_SEQ] for e in merged if isinstance(e.get(JOURNAL_SEQ), int)),
+            default=after_seq,
+        )
+        normalized = normalize_semantic_events(
             merged[-limit:],
             provider="native",
             session_id=session_id,
             limit=limit,
             truncated=len(merged) > limit,
         )
+        normalized["cursor"] = str(max_seq) if max_seq is not None else None
+        if after_seq is not None:
+            normalized["delta"] = True
+        return normalized
 
 
-def _journal_tail(path: Path, session_ids: set[str], count: int) -> list[dict[str, Any]]:
+def _journal_tail(
+    path: Path,
+    session_ids: set[str],
+    count: int,
+    *,
+    after_seq: int | None = None,
+) -> list[dict[str, Any]]:
     """The newest ``count`` records of ``session_ids`` in ``path``, in write order."""
     found: list[dict[str, Any]] = []
     for line in reversed_lines(path):
         event = _record(line, session_ids)
         if event is not None:
+            if after_seq is not None:
+                stamp = event.get(JOURNAL_SEQ)
+                if isinstance(stamp, int) and stamp <= after_seq:
+                    break
             found.append(event)
             if len(found) >= count:
                 break

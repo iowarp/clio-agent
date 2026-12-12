@@ -545,7 +545,7 @@ class Message(BaseModel):
         they drop their unused per-type fields.
         """
 
-        wire = self.model_dump(exclude_none=True)
+        wire = self.model_dump(exclude_none=True, exclude={"parts"})
         wire["parts"] = [part.to_wire() for part in self.parts]
         return wire
 
