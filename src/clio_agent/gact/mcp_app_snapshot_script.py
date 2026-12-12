@@ -262,6 +262,72 @@ const clioViewSnapshot = (() => {
     }
   }
 
+  function singleLineBox(range) {
+    const rects = range.getClientRects();
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    let cy0 = 0, h0 = 0, count = 0;
+    for (const r of rects) {
+      if (r.width < 0.5 || r.height < 0.5) continue;
+      const cy = (r.top + r.bottom) / 2;
+      if (count === 0) {
+        cy0 = cy;
+        h0 = r.height;
+      } else if (Math.abs(cy - cy0) > Math.max(2, Math.min(r.height, h0) * 0.45)) {
+        return false;
+      }
+      if (r.left < left) left = r.left;
+      if (r.top < top) top = r.top;
+      if (r.right > right) right = r.right;
+      if (r.bottom > bottom) bottom = r.bottom;
+      count += 1;
+    }
+    return count ? { left, top, right, bottom, width: right - left, height: bottom - top } : null;
+  }
+
+  // Split a wrapped text node into one piece per visual line so scripts without
+  // spaces (e.g. CJK) and long unspaced tokens paint whole instead of dropping.
+  function linePieces(node, range) {
+    const raw = node.nodeValue || '';
+    const stops = [0];
+    for (let i = 0; i < raw.length; ) {
+      const step = (raw.charCodeAt(i) & 0xFC00) === 0xD800 && i + 1 < raw.length ? 2 : 1;
+      i += step;
+      stops.push(i);
+    }
+    const n = stops.length - 1;
+    const out = [];
+    let pos = 0;
+    while (pos < n) {
+      while (pos < n && /\s/.test(raw.slice(stops[pos], stops[pos + 1]))) pos += 1;
+      if (pos >= n) break;
+      range.setStart(node, stops[pos]);
+      range.setEnd(node, stops[n]);
+      let end = n;
+      if (singleLineBox(range) === false) {
+        let lo = pos + 1, hi = n - 1;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          range.setStart(node, stops[pos]);
+          range.setEnd(node, stops[mid]);
+          if (singleLineBox(range) !== false) lo = mid;
+          else hi = mid - 1;
+        }
+        end = lo;
+      }
+      let trimEnd = end;
+      while (trimEnd > pos && /\s/.test(raw.slice(stops[trimEnd - 1], stops[trimEnd]))) trimEnd -= 1;
+      if (trimEnd > pos) {
+        range.setStart(node, stops[pos]);
+        range.setEnd(node, stops[trimEnd]);
+        const box = singleLineBox(range);
+        const piece = raw.slice(stops[pos], stops[trimEnd]).replace(/\s+/g, ' ').trim();
+        if (box && piece) out.push({ text: piece, box });
+      }
+      pos = Math.max(end, pos + 1);
+    }
+    return out;
+  }
+
   function paintText(context, frames) {
     let drawn = 0, missed = 0;
     for (const { win, x, y } of frames) {
@@ -284,19 +350,8 @@ const clioViewSnapshot = (() => {
         range.selectNodeContents(node);
         const rects = range.getClientRects();
         if (!rects.length) continue;
-        // A run that sits on one line is drawn whole; a wrapped run word by word, each word
-        // at its own line box (a word broken across lines is the one gap left).
-        let pieces = [{ text, box: rects[0] }];
-        if (rects.length > 1) {
-          pieces = [];
-          for (const match of node.nodeValue.matchAll(/\S+/g)) {
-            range.setStart(node, match.index);
-            range.setEnd(node, match.index + match[0].length);
-            const words = range.getClientRects();
-            if (words.length === 1) pieces.push({ text: match[0], box: words[0] });
-            else if (words.length > 1) missed += 1;
-          }
-        }
+        // A run on one line is drawn whole; a wrapped run is split per visual line via Range rects.
+        const pieces = rects.length === 1 ? [{ text, box: rects[0] }] : linePieces(node, range);
         context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
         context.fillStyle = style.color;
         context.textBaseline = 'middle';
