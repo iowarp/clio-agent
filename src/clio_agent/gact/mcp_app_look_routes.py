@@ -77,9 +77,22 @@ def register_app_look_routes(
             }
         elif isinstance(body.get("image"), str):
             try:
-                decode_snapshot_png(body["image"])
+                raw_png, png_w, png_h = decode_snapshot_png(body["image"])
             except LookAnswerInvalid as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
+            from clio_agent.gact.mcp_app_closed_views import save_view_frame  # noqa: PLC0415
+
+            save_view_frame(
+                app,
+                sid,
+                app_id,
+                data=raw_png,
+                mime_type="image/png",
+                source="look",
+                width=body.get("width") or png_w,
+                height=body.get("height") or png_h,
+                data_ref=data_ref,
+            )
             answer = {
                 "image": body["image"],
                 "width": body.get("width"),

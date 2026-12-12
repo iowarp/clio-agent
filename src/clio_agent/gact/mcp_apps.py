@@ -642,6 +642,11 @@ def _make_mcp_app_observer(app: FastAPI):
         if record.reopen_arguments is not None:
             replays.append(record.reopen_arguments)
         mcp_app_view_grants.record(app, sid, name, replays)
+        from clio_agent.gact.mcp_app_closed_views import capture_image_blocks  # noqa: PLC0415
+
+        capture_image_blocks(
+            app, sid, record.app_instance_id, result_wire.get("content"), source="tool_result"
+        )
         if shown:
             publish_shown(app, record)  # the view is open already: no second card or tab
             return

@@ -89,6 +89,21 @@ def _record_closed_reason(app: Any, record: Any, reason: str) -> None:
 
 def closed_view_error(app: Any, sid: str, app_id: str, data_ref: str) -> HTTPException | None:
     """Explain why a previously live view is no longer resolvable, when capability-bound."""
+    from clio_agent.gact.mcp_app_closed_views import get_closed_view  # noqa: PLC0415
+
+    closed_view = get_closed_view(app, sid, app_id, data_ref)
+    if closed_view is not None:
+        return HTTPException(
+            status_code=404,
+            detail=ErrorEnvelope(
+                error=ErrorInfo(
+                    error=str(closed_view.get("reason_code") or "mcp_app_closed"),
+                    message=str(closed_view.get("message") or "This view is no longer live."),
+                    recoverable=True,
+                    details={"closed_view": closed_view},
+                )
+            ).model_dump(exclude_none=True),
+        )
     entry = _closed_ledger(app).get((sid, app_id))
     if entry is None:
         return None
@@ -114,22 +129,31 @@ def closed_view_error(app: Any, sid: str, app_id: str, data_ref: str) -> HTTPExc
     )
 
 
-def publish_closed(app: Any, record: Any, reason: str) -> None:
+def publish_closed(
+    app: Any,
+    record: Any,
+    reason: str,
+    *,
+    closed_view: dict[str, Any] | None = None,
+) -> None:
     """Tell ``record``'s session that the server closed its app (transient event)."""
     from clio_agent.gact.events import Event  # noqa: PLC0415
 
     bus = getattr(getattr(app, "state", None), "bus", None)
     if bus is None:
         return
+    payload: dict[str, Any] = {
+        "session_id": record.session_id,
+        "app_instance_id": record.app_instance_id,
+        "reason": reason,
+    }
+    if closed_view is not None:
+        payload["closed_view"] = closed_view
     bus.publish(
         Event(
             type=APP_CLOSED_EVENT,
             session_id=record.session_id,
-            payload={
-                "session_id": record.session_id,
-                "app_instance_id": record.app_instance_id,
-                "reason": reason,
-            },
+            payload=payload,
             transient=True,
         )
     )
@@ -142,6 +166,7 @@ def app_closed(app: Any, record: Any, reason: str) -> None:
     answered not-open (naming the tool that opens it again) now, by whatever closed it
     (a close, an expiry, its server stopping), not by a later poll. Then the UI is told.
     """
+    from clio_agent.gact.mcp_app_closed_views import record_closed_view  # noqa: PLC0415
     from clio_agent.gact.mcp_app_context import forget_app_context  # noqa: PLC0415
     from clio_agent.gact.mcp_app_look import look_table  # noqa: PLC0415
     from clio_agent.gact.mcp_app_tools import app_tool_table  # noqa: PLC0415
@@ -155,7 +180,12 @@ def app_closed(app: Any, record: Any, reason: str) -> None:
         except Exception:  # noqa: BLE001 - typed; context cleanup never blocks a close
             logger.exception("mcp_app_context_forget_failed reason=%s", reason)
     _record_closed_reason(app, record, reason)
-    publish_closed(app, record, reason)
+    closed_view: dict[str, Any] | None = None
+    try:
+        closed_view = record_closed_view(app, record, reason)
+    except Exception:  # noqa: BLE001 - typed; metadata persistence never blocks a close
+        logger.exception("mcp_app_closed_view_record_failed reason=%s", reason)
+    publish_closed(app, record, reason, closed_view=closed_view)
 
 
 async def _cleanup_record(app: "FastAPI", record: "MCPAppRecord") -> None:
