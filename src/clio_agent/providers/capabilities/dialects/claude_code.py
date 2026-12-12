@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from clio_agent.providers.capabilities.records import Fact, ThinkingSpec, unknown
+if TYPE_CHECKING:
+    from clio_agent.providers.capabilities.records import Fact, ThinkingSpec
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,11 @@ def build_thinking_spec(raw: dict[str, Any]) -> Fact[ThinkingSpec]:
     thinking, just not via the effort dial. Only a row with NO evidence at all
     (no discovery/refresh has run) stays unknown.
     """
+    from clio_agent.providers.capabilities.records import (  # noqa: PLC0415
+        Fact,
+        ThinkingSpec,
+        unknown,
+    )
 
     failure = str(raw.get("effort_evidence_failure") or "")
     levels_raw = raw.get("supported_effort_levels")
