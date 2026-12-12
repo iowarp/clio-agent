@@ -606,6 +606,7 @@ async def _construct_agent_async(app: "FastAPI") -> None:
     # dependency must not leave a server that advertises provider readiness while
     # every turn returns the vague ``not_configured`` state.
     def _preload_agent_modules() -> tuple[Any, Any, Any]:
+        server_boot.ensure_mcp_sdk_preloaded()
         import dspy  # noqa: PLC0415
 
         from clio_agent.agent import ClioAgent  # noqa: PLC0415
@@ -666,9 +667,8 @@ async def _construct_agent_async(app: "FastAPI") -> None:
     ):
         return  # wedged store — agent stays unready with a typed agent_init_error
     agent_initialization.mark_agent_ready(app, agent, boot=True)
-    starting = getattr(app.state, "task_runtime_start", None)
-    if starting is not None:
-        await asyncio.shield(starting)  # pending mail resumes in the obligations lane
+    if not await server_boot.await_task_runtime_ready(app):
+        return  # pending mail resumes in the obligations lane once ready
 
     # #972: enforce the CAS store byte budget across every workspace at boot (off-loop,
     # #1001 cadence — the registry is now folded, so the reachability scan is ready).
