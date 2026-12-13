@@ -35,6 +35,7 @@ from clio_agent.arc.chunk_records import read_segments
 from clio_agent.arc.lane_chunking import chunk_scope
 from clio_agent.arc.lane_generations import current_base
 from clio_agent.arc.schema import Segment
+from clio_agent.gact.legacy_transcript_bound import compact_legacy_chunk_if_needed
 from clio_agent.gact.part_atoms import (
     MESSAGE_PART_SCOPE,
     fully_retracted,
@@ -215,6 +216,7 @@ def read_lane_page(
                 if not any(str(seg.content.get("message_id") or "") == before for seg in chunk):
                     continue
                 cursor_seen = True
+            chunk = compact_legacy_chunk_if_needed(store, session_id, scope, chunk)
             bytes_read += chunk_bytes
             chunks.append(chunk)
             live = sorted(

@@ -31,6 +31,7 @@ from clio_agent.gact.workflow_state.schema import (
     GENERIC_WORKFLOW_STATE_SCHEMA,
     WorkflowStateSchema,
 )
+from clio_agent.plugins.modes import ConversationMode, normalize_conversation_mode
 from clio_agent.plugins.resolve import Delta, Resolution, ResolutionError, delegable_subagents
 from clio_agent.plugins.service import DEFAULT_AGENT, PluginService
 
@@ -85,13 +86,29 @@ def default_agent_ref(app: Any) -> str:
     return str(value or DEFAULT_AGENT)
 
 
-def resolve_for_session(app: Any, ref: str, delta: Delta | None = None) -> Resolution:
+def default_conversation_mode(app: Any) -> ConversationMode:
+    store = getattr(getattr(app, "state", None), "session_defaults", None)
+    defaults = store.get() if store is not None and hasattr(store, "get") else store
+    value = getattr(defaults, "conversation_mode", None) if defaults is not None else None
+    return normalize_conversation_mode(value)
+
+
+def session_conversation_mode(app: Any, session_id: str) -> ConversationMode:
+    sess = app.state.sessions.get(session_id) if session_id else None
+    if sess is None:
+        return default_conversation_mode(app)
+    return normalize_conversation_mode(getattr(sess, "conversation_mode", None))
+
+
+def resolve_for_session(
+    app: Any, ref: str, delta: Delta | None = None, *, mode: str | None = None
+) -> Resolution:
     """Resolve an agent for a session without touching any session."""
 
     from clio_agent.plugins.service import AgentNotFound  # noqa: PLC0415
 
     try:
-        return plugin_service(app).resolve(ref, delta=delta or Delta())
+        return plugin_service(app).resolve(ref, delta=delta or Delta(), mode=mode)
     except AgentNotFound as exc:
         raise SessionAgentUnavailable(
             ref, exc.reason, [{"code": exc.reason, "message": str(exc)}]
@@ -112,7 +129,9 @@ def resolution_metadata(resolution: Resolution, *, ref: str, delta: Delta) -> di
     }
 
 
-def prepare_session_agent(app: Any, metadata: dict[str, Any], ref: str = "") -> Resolution:
+def prepare_session_agent(
+    app: Any, metadata: dict[str, Any], ref: str = "", *, conversation_mode: str | None = None
+) -> Resolution:
     """Resolve a new session's agent and add its pin to ``metadata`` (in place).
 
     ``ref`` (or ``metadata["agent_ref"]``) names the agent; the session
@@ -121,6 +140,11 @@ def prepare_session_agent(app: Any, metadata: dict[str, Any], ref: str = "") -> 
     """
 
     chosen = ref or str(metadata.get(AGENT_REF_KEY) or "") or default_agent_ref(app)
+    chosen_mode = (
+        normalize_conversation_mode(conversation_mode)
+        if conversation_mode is not None
+        else default_conversation_mode(app)
+    )
     delta = Delta()
     raw = metadata.get(AGENT_DELTA_KEY)
     if isinstance(raw, Mapping):
@@ -128,13 +152,18 @@ def prepare_session_agent(app: Any, metadata: dict[str, Any], ref: str = "") -> 
             tuple(str(v) for v in raw.get("add") or ()),
             tuple(str(v) for v in raw.get("remove") or ()),
         )
-    resolution = resolve_for_session(app, chosen, delta)
+    resolution = resolve_for_session(app, chosen, delta, mode=chosen_mode)
     metadata.update(resolution_metadata(resolution, ref=chosen, delta=delta))
     return resolution
 
 
 def pin_session_agent(
-    app: Any, session_id: str, *, ref: str | None = None, delta: Delta | None = None
+    app: Any,
+    session_id: str,
+    *,
+    ref: str | None = None,
+    delta: Delta | None = None,
+    conversation_mode: str | None = None,
 ) -> Resolution:
     """Rerun stage 2 for a session and pin the result to it."""
 
@@ -152,15 +181,38 @@ def pin_session_agent(
         )
     chosen = ref or str(metadata.get(AGENT_REF_KEY) or "") or default_agent_ref(app)
     applied = delta if delta is not None else session_delta(app, session_id)
-    resolution = resolve_for_session(app, chosen, applied)
+    chosen_mode = (
+        normalize_conversation_mode(conversation_mode)
+        if conversation_mode is not None
+        else session_conversation_mode(app, session_id)
+    )
+    resolution = resolve_for_session(app, chosen, applied, mode=chosen_mode)
     patch = resolution_metadata(resolution, ref=chosen, delta=applied)
     app.state.sessions.update(
-        session_id, metadata_patch=patch, agent={"id": resolution.agent["id"]}
+        session_id,
+        metadata_patch=patch,
+        agent={"id": resolution.agent["id"]},
+        conversation_mode=chosen_mode,
     )
     # A new or switched agent whose plugins need what is not ready asks once (LZ-D2).
     from clio_agent.gact.agent_needs import ensure_card_safely  # noqa: PLC0415
 
     ensure_card_safely(app, session_id, resolution)
+    return resolution
+
+
+def apply_session_conversation_mode(
+    app: Any, session_id: str, conversation_mode: str
+) -> Resolution:
+    """Switch a live session's conversation mode and apply its plugin layer from the next step."""
+
+    from clio_agent.gact import plugin_tabs, session_warmup  # noqa: PLC0415
+    from clio_agent.gact.agents import prompt_basis  # noqa: PLC0415
+
+    resolution = pin_session_agent(app, session_id, conversation_mode=conversation_mode)
+    prompt_basis.settle_basis(app, session_id)
+    session_warmup.start_session_warmup(app, session_id, trigger="mode_changed")
+    plugin_tabs.session_agent_changed(app, session_id)
     return resolution
 
 
@@ -616,7 +668,9 @@ def agent_server_set(app: Any, ref: str) -> str:
     )
 
     try:
-        resolution = plugin_service(app).resolve(ref, pin=False)
+        resolution = plugin_service(app).resolve(
+            ref, mode=default_conversation_mode(app), pin=False
+        )
     except Exception:  # noqa: BLE001 - warm-up is best effort; the turn reports typed errors
         return ""
     supplied = supplied_server_values(app, resolution.mcp_servers, workspace_root=None)

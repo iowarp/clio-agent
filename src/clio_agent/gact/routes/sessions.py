@@ -77,6 +77,11 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         prior = app.state.sessions.get(sid)
         prior_mode = str(getattr(prior, "approval_mode", "") or "")
         prior_spotter_model = (getattr(prior, "metadata", None) or {}).get(SPOTTER_MODEL_KEY)
+        from clio_agent.plugins.modes import normalize_conversation_mode  # noqa: PLC0415
+
+        prior_conversation_mode = normalize_conversation_mode(
+            getattr(prior, "conversation_mode", None)
+        )
         sess = app.state.sessions.update(
             sid,
             title=req.title,
@@ -101,6 +106,24 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
+        if req.conversation_mode is not None and req.conversation_mode != prior_conversation_mode:
+            from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+                SessionAgentUnavailable,
+                apply_session_conversation_mode,
+            )
+            from clio_agent.gact.routes.session_creation import (  # noqa: PLC0415
+                agent_unavailable_envelope,
+            )
+
+            try:
+                await join_off_loop(
+                    apply_session_conversation_mode, app, sid, req.conversation_mode
+                )
+            except SessionAgentUnavailable as exc:
+                raise HTTPException(
+                    status_code=422, detail=agent_unavailable_envelope(exc)
+                ) from exc
+            sess = app.state.sessions.get(sid) or sess
         await join_off_loop(sync_watcher_for_mode, app, sess, prior_approval_mode=prior_mode)
         await join_off_loop(
             rearm_on_model_change,

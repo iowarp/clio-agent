@@ -75,7 +75,7 @@ An agent module can import the other agent modules of the same marketplace with 
 
 A subclass's `plugins` list replaces its parent's. Write `Parent.plugins + [...]` to keep the parent's plugins; leaving one out drops it. Every agent must carry `core`; `memory`, which the base `Agent` carries, can be dropped.
 
-Each class that sets `plugins` is a layer. A plugin belongs to the layer that first added it, which is what the app shows as its source (`core`, an agent layer, a pack, `required by <plugin>`, or your own change) and what orders hooks: the plugins a subclass adds run their hooks before the parent's.
+Each class that sets `plugins` is a layer. A plugin belongs to the layer that first added it, which is what the app shows as its source (`core`, an agent layer, a conversation mode such as `From Science mode`, a pack, `required by <plugin>`, or your own change) and what orders hooks: the plugins a subclass adds run their hooks before the parent's.
 
 ## Plugin references
 
@@ -125,7 +125,9 @@ and addressed as `user/<id>`. Fixes to the parent and its plugins reach it, with
 
 ## Which agent a conversation runs
 
-A new conversation runs the agent it was started with, else the agent in **New session defaults**, else `clio/standard`. It resolves that agent once and keeps the result: plugin updates reach the next conversation, never a running one. Adding or removing a plugin in a running conversation resolves it again for that conversation.
+A new conversation runs the agent it was started with, else the agent in **New session defaults**, else `clio/standard`. It also takes its **conversation mode** (`science` by default, or `coding`) from the request or from **New session defaults**. In `science` mode, resolution adds the science layer (`scientific-method` and `science-log`, plus anything they require) to any agent that does not already carry them, with provenance `source: "mode"`, `via: "science"`, `label: "From Science mode"`.
+
+The conversation resolves that agent once and keeps the result: plugin updates reach the next conversation, never a running one. Adding or removing a plugin, or switching conversation mode in a running conversation, resolves it again for that conversation from the next step.
 
 ## Inspect an agent
 

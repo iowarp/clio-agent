@@ -490,15 +490,53 @@ class PluginService:
         return delta.then(own), root
 
     # ------------------------------------------------------------- resolution
+    def _effective_mode(
+        self, mode: str | None, *, root: AgentEntry, catalog: Catalog
+    ) -> str | None:
+        """Apply ``mode`` except on the temporary bootstrap fallback or an offline/minimal store."""
+        from clio_agent.plugins.modes import mode_layer  # noqa: PLC0415
+
+        layer = mode_layer(mode)
+        if layer is None or not layer.plugins:
+            return None
+        if root.spec.checksum == _BootstrapStandardAgent.spec().checksum:
+            logger.info(
+                "conversation mode layer deferred reason=bootstrap_standard mode=%s",
+                layer.id,
+            )
+            return None
+        if self._install_default and self.ready_error is not None:
+            logger.info(
+                "conversation mode layer deferred reason=default_marketplace_unavailable mode=%s",
+                layer.id,
+            )
+            return None
+        if not self._install_default:
+            missing = [
+                PluginRef.parse(raw).id
+                for raw in layer.plugins
+                if not catalog.candidates(PluginRef.parse(raw).id)
+            ]
+            if missing:
+                logger.info(
+                    "conversation mode layer skipped reason=mode_plugins_not_installed "
+                    "mode=%s missing=%s",
+                    layer.id,
+                    ",".join(missing),
+                )
+                return None
+        return layer.id
+
     def resolve(
         self,
         ref: str,
         *,
         delta: Delta = NO_DELTA,
+        mode: str | None = None,
         extra: list[PluginRecord] | None = None,
         pin: bool = True,
     ) -> Resolution:
-        """Resolve an agent (with a session delta) and pin the result."""
+        """Resolve an agent (with optional conversation mode and session delta) and pin it."""
 
         entry = self.lookup(ref)
         user_delta, root = self._user_delta(entry)
@@ -515,12 +553,15 @@ class PluginService:
         from clio_agent.connectors.follow import drop_off  # noqa: PLC0415
 
         applied, dropped = drop_off(user_delta.then(delta), self.store.records())
+        catalog = self.catalog(extra)
+        effective_mode = self._effective_mode(mode, root=root, catalog=catalog)
         resolution = resolve_agent(
-            self.catalog(extra),
+            catalog,
             root.spec,
             marketplace=root.marketplace,
             delta=applied,
             identity=identity,
+            mode=effective_mode,
         )
         if dropped:
             resolution.removed = [*resolution.removed, *dropped]
@@ -557,12 +598,14 @@ class PluginService:
         return Resolution.from_dict(data) if data is not None else None
 
     def preview_removal(
-        self, ref: str, plugin_id: str, *, delta: Delta = NO_DELTA
+        self, ref: str, plugin_id: str, *, delta: Delta = NO_DELTA, mode: str | None = None
     ) -> dict[str, Any]:
         """What else leaves if ``plugin_id`` is removed: the + menu's cascade preview."""
 
-        before = self.resolve(ref, delta=delta, pin=False)
-        after = self.resolve(ref, delta=delta.then(Delta(remove=(plugin_id,))), pin=False)
+        before = self.resolve(ref, delta=delta, mode=mode, pin=False)
+        after = self.resolve(
+            ref, delta=delta.then(Delta(remove=(plugin_id,))), mode=mode, pin=False
+        )
         kept = set(after.plugin_ids)
         leaving = [row for row in before.plugins if row["id"] not in kept]
         return {

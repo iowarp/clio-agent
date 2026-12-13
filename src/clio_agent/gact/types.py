@@ -418,6 +418,7 @@ class Session(BaseModel):
     cost_usd: Optional[float] = None  # null when SessionRecord.cost_known is False
     # capabilities.plan_mode + edit_modes. P1.1 #1063 deleted the unenforced ``chat`` mode (== edit).
     mode: Literal["plan", "edit", "architect"] = "edit"
+    conversation_mode: Literal["science", "coding"] = "science"
     edit_mode: Literal["diff", "whole", "patch"] = "diff"
     routing_mode: Literal["auto", "chat", "experts", "reasoning_only"] = "auto"
     # iowarp/clio-agent #1034 — approval axis, ORTHOGONAL to ``mode`` (default
@@ -439,6 +440,7 @@ class CreateSessionRequest(RunRequestFields):
     model: Optional[ModelRef] = None
     agent: Optional[AgentRef] = None
     mode: Literal["plan", "edit", "architect"] = "edit"  # P1.1 #1063: no ``chat`` (422 rejects it)
+    conversation_mode: Literal["science", "coding"] = "science"
     edit_mode: Literal["diff", "whole", "patch"] = "diff"
     routing_mode: Literal["auto", "chat", "experts", "reasoning_only"] = "auto"
     approval_mode: Literal["ask", "auto-edits", "bypass", "ai-review", "spotter-ai"] = "ask"
@@ -454,6 +456,7 @@ class UpdateSessionRequest(BaseModel):
     model: Optional[ModelRef] = None
     agent: Optional[AgentRef] = None
     mode: Optional[Literal["plan", "edit", "architect"]] = None  # P1.1 #1063: no ``chat``
+    conversation_mode: Optional[Literal["science", "coding"]] = None
     edit_mode: Optional[Literal["diff", "whole", "patch"]] = None
     # routing_mode: the planner override (auto/chat/experts/reasoning_only).
     routing_mode: Optional[Literal["auto", "chat", "experts", "reasoning_only"]] = None
