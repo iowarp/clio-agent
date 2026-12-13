@@ -340,6 +340,7 @@ def _finish_segment(
         attempted = self.history.mail_item(segment.session_id, segment.trigger.id)
         if (
             reason
+            and attempted is not None
             and attempted == segment.trigger
             and attempted.delivery == "eligible"
             and attempted.id not in self.history.acknowledged_notifications(segment.session_id)
@@ -614,6 +615,7 @@ async def spawn(
         with self.history.serialized(writing=True):
             validate_assignment_evidence(self.history, caller, pins)
             existing = self.history.task_snapshot(handle)
+            session = None
             if existing is not None:
                 session = self.sessions.get(existing.owner.session_id)
                 if (
