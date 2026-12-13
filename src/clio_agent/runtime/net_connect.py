@@ -42,6 +42,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from urllib.parse import unquote, urlsplit
 
 #: Tools this launcher wraps; the shim directory holds one shim for each.
@@ -82,6 +83,7 @@ class ProxyRefused(OSError):
     """The proxy answered ``CONNECT`` with anything but ``200``.
 
     ``fence_error`` is Codex's ``x-proxy-error`` when the Linux fence's own proxy refused.
+    ``clio_error`` is CLIO's ``x-clio-error`` when the chokepoint carried a specific dial error.
     """
 
     def __init__(self, status: int, line: str) -> None:
@@ -89,6 +91,7 @@ class ProxyRefused(OSError):
         self.status = status
         self.line = line
         self.fence_error = ""
+        self.clio_error = ""
 
 
 def _say(message: str) -> None:
@@ -114,29 +117,66 @@ def _authority(host: str, port: int) -> str:
     return f"[{host}]:{port}" if ":" in host and not host.startswith("[") else f"{host}:{port}"
 
 
+def _status_code(head: bytes) -> tuple[int, str]:
+    status_line = head.split(b"\r\n", 1)[0].decode("latin-1", "replace").strip()
+    fields = status_line.split()
+    status = int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else 0
+    return status, status_line
+
+
+def _emit_wait_notice(waiting_for: str, approval_pending: bool) -> None:
+    if approval_pending:
+        _say(f"waiting for CLIO to allow {waiting_for} (approval prompt pending)")
+    else:
+        _say(f"waiting for CLIO's proxy to reach {waiting_for}")
+
+
 def _read_head(sock: socket.socket, waiting_for: str = "") -> tuple[bytes, bytes]:
     """Read a reply head up to the blank line; return ``(head, bytes after it)``.
 
-    With ``waiting_for`` set, a slow reply is reported once and then awaited without a limit.
+    Interim ``1xx`` heads from CLIO's chokepoint update whether an allow prompt is actually
+    pending for ``waiting_for`` before the final status arrives. With ``waiting_for`` set, a
+    slow reply is reported once and then awaited without a limit.
     """
     data = b""
-    while b"\r\n\r\n" not in data:
-        try:
-            chunk = sock.recv(4096)
-        except TimeoutError:
-            if not waiting_for:
-                raise
-            _say(f"waiting for CLIO's proxy to open {waiting_for} (it may be asking to allow it)")
-            waiting_for = ""
-            sock.settimeout(None)
-            continue
-        if not chunk:
-            break
-        data += chunk
-        if len(data) > _MAX_REPLY_HEAD:
-            raise ProxyRefused(0, "the proxy reply head is too large")
-    head, _sep, rest = data.partition(b"\r\n\r\n")
-    return head, rest
+    approval_pending = False
+    deadline = (time.monotonic() + _APPROVAL_NOTICE_S) if waiting_for else None
+    while True:
+        while b"\r\n\r\n" not in data:
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    _emit_wait_notice(waiting_for, approval_pending)
+                    deadline = None
+                    sock.settimeout(None)
+                else:
+                    sock.settimeout(remaining)
+            try:
+                chunk = sock.recv(4096)
+            except TimeoutError:
+                if deadline is None:
+                    raise
+                _emit_wait_notice(waiting_for, approval_pending)
+                deadline = None
+                sock.settimeout(None)
+                continue
+            if not chunk:
+                break
+            data += chunk
+            if len(data) > _MAX_REPLY_HEAD:
+                raise ProxyRefused(0, "the proxy reply head is too large")
+        head, sep, rest = data.partition(b"\r\n\r\n")
+        if sep:
+            status, _line = _status_code(head)
+            if 100 <= status < 200:
+                wait_state = _header(head, "x-clio-wait").lower()
+                if wait_state == "approval":
+                    approval_pending = True
+                elif wait_state == "dialing":
+                    approval_pending = False
+                data = rest
+                continue
+        return head, rest
 
 
 def _http_connect(proxy: str, host: str, port: int, relay: str = "") -> tuple[socket.socket, bytes]:
@@ -162,15 +202,16 @@ def _http_connect(proxy: str, host: str, port: int, relay: str = "") -> tuple[so
 def _connect_request(sock: socket.socket, target: str, auth: list[str], *, wait: bool) -> bytes:
     """Send ``CONNECT target`` on ``sock`` and return the bytes after a ``200`` reply head."""
     lines = [f"CONNECT {target} HTTP/1.1", f"Host: {target}", *auth]
+    if wait:
+        lines.append("X-Clio-Wait-Notice: 1")
     sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
     sock.settimeout(_APPROVAL_NOTICE_S if wait else _DIAL_TIMEOUT_S)
     head, rest = _read_head(sock, waiting_for=target if wait else "")
-    status_line = head.split(b"\r\n", 1)[0].decode("latin-1", "replace").strip()
-    fields = status_line.split()
-    status = int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else 0
+    status, status_line = _status_code(head)
     if status != 200:
         refused = ProxyRefused(status, status_line or "the proxy closed the connection")
         refused.fence_error = _header(head, "x-proxy-error")
+        refused.clio_error = _header(head, "x-clio-error")
         raise refused
     if not wait and rest:
         raise ProxyRefused(0, "the relay tunnel sent data before the real CONNECT")
@@ -295,6 +336,8 @@ def connect_main(host: str, port_text: str) -> int:
                 "reaches only public hosts, through CLIO's proxy; loopback, private and "
                 "unresolvable addresses are blocked"
             )
+        elif exc.clio_error:
+            _say(exc.clio_error)
         elif exc.status == 403 and relay:
             _say(
                 f"CLIO refused {_authority(host, port)}: its network policy does not allow it, "
@@ -750,7 +793,10 @@ def _bridge(client: socket.socket, host: str, port: int, proxy: str, relay: str)
     try:
         upstream, first = open_tunnel(host, port, proxy, relay)
     except ProxyRefused as exc:
-        _say(f"CLIO did not open {_authority(host, port)} ({exc.line})")
+        if exc.clio_error:
+            _say(exc.clio_error)
+        else:
+            _say(f"CLIO did not open {_authority(host, port)} ({exc.line})")
         client.close()
         return
     except OSError as exc:
