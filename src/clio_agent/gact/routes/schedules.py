@@ -31,7 +31,7 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
 
-from clio_agent.gact import conversation_stop_hold
+from clio_agent.gact import conversation_restart_hold, conversation_stop_hold
 from clio_agent.gact.cron_tools import cancel_schedule
 from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.routes._body import json_body
@@ -434,9 +434,7 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         sess = app.state.sessions.get(sch.session_id)
         question_text = " ".join(str(sch.question or "").split())
-        short_question = (
-            f"{question_text[:60]}…" if len(question_text) > 60 else question_text
-        )
+        short_question = f"{question_text[:60]}…" if len(question_text) > 60 else question_text
         summary = (
             f"Delete scheduled work: {short_question}"
             if short_question
@@ -524,6 +522,7 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
 
         def _fire_manual() -> tuple[str, Any]:
             conversation_stop_hold.resume(app.state.sessions, sch.session_id)
+            conversation_restart_hold.release(app.state.sessions, sch.session_id)
             accepted_id = accept_session_input(
                 app,
                 sch.session_id,

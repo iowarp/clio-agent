@@ -113,6 +113,7 @@ def _prepare_turn_off_loop_steps(
         job()
 
     _check_not_cancelled(state)
+    is_harness_wake = getattr(state.user_msg, "role", "user") != "user"
     _emit_semantic_event(
         state.app,
         state.sid,
@@ -120,8 +121,12 @@ def _prepare_turn_off_loop_steps(
         turn_id=state.turn_id,
         trace_id=state.trace_id,
         status="running",
-        summary="User turn accepted and CLIO runtime started.",
-        actor={"role": "user"},
+        summary=(
+            "Harness wake turn accepted and CLIO runtime started."
+            if is_harness_wake
+            else "User turn accepted and CLIO runtime started."
+        ),
+        actor={"role": "system" if is_harness_wake else "user"},
         subject={"message_id": state.user_msg.id},
         payload={"text": state.user_text, "retry_attempt_id": state.retry_attempt_id},
     )

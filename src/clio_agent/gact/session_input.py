@@ -256,6 +256,16 @@ def _starts_after_stop(item: MailItem, read: Callable[[Any], Any] | None) -> boo
     return item.kind in STARTING_KINDS
 
 
+def harness_wake_text(trigger: MailItem) -> str:
+    """Harness-authored wake summary for non-person triggers (never impersonates the person)."""
+    kind = trigger.kind.replace("_", " ")
+    target = f" ({trigger.handle})" if trigger.handle else ""
+    return (
+        f"[CLIO harness event: {trigger.kind}] Queued {kind}{target} arrived while the "
+        "conversation was idle; no new message was sent by the person."
+    )
+
+
 def admission_trigger(
     session_id: str,
     items: tuple[MailItem, ...],
@@ -275,7 +285,20 @@ def admission_trigger(
     input's content (``TaskHistory.read_content``).
     """
     if not stopped_by_person(latest):
-        return items[0] if items else None
+        if not items:
+            return None
+        # When a person's message is in the same staged batch as earlier harness mail
+        # (for example after a restart hold releases), attribute the turn to the person.
+        person_trigger = next(
+            (
+                item
+                for item in items
+                if item.kind in {"human", "question_answer"}
+                or (item.kind == "composer" and not item.automatic_promotion)
+            ),
+            None,
+        )
+        return person_trigger if person_trigger is not None else items[0]
     trigger = next((item for item in items if _starts_after_stop(item, read)), None)
     if trigger is None and items:
         from clio_agent.runtime import trace  # noqa: PLC0415

@@ -95,13 +95,15 @@ def user_to_record(message: Message) -> dict[str, Any]:
 
 
 def user_from_record(record: Mapping[str, Any]) -> Message:
-    """Rebuild a user message from :func:`user_to_record`'s content.
+    """Rebuild a user or harness-developer message from :func:`user_to_record`'s content.
 
-    A CLIO addition (``actor: algorithm``) is headed with its source, so the model
-    can tell it from what the user wrote.
+    A CLIO addition (``actor: algorithm``) is emitted in the ``developer`` role and
+    headed with its source so the model always sees it as a harness event, never as
+    something the person wrote.
     """
     text = _text(record.get("text"))
-    if record.get("actor") == "algorithm":  # CLIO's addition; a steer is the user's own
+    is_harness = record.get("actor") == "algorithm"
+    if is_harness:  # CLIO's addition; a steer is the user's own
         recorded = len(text)
         text = f"[clio: {_text(record.get('source'))}]\n{text}"
         if spans := prompt_pieces.recorded(record.get("pieces")):
@@ -113,7 +115,7 @@ def user_from_record(record: Mapping[str, Any]) -> Message:
             continue
         cls = ImagePart if item.get("type") == "image" else DocumentPart
         parts.append(cls(data=str(item.get("data") or ""), media_type=str(item["media_type"])))
-    return Message(role="user", parts=tuple(parts))
+    return Message(role="developer" if is_harness else "user", parts=tuple(parts))
 
 
 def fold_steps(segments: Sequence[Any]) -> list[Message]:
@@ -163,7 +165,7 @@ def fold_steps(segments: Sequence[Any]) -> list[Message]:
             text = _text(content.get("text"))
             if not text:
                 raise ContextFoldError("empty_summary", seg)
-            messages.append(Message.user(f"[earlier context]\n{text}"))
+            messages.append(Message.developer(f"[earlier context]\n{text}"))
     close(None)
     return messages
 

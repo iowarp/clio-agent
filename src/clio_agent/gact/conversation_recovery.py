@@ -18,7 +18,7 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
 )
 from clio_agent.errors import ClioError
-from clio_agent.gact import conversation_controls
+from clio_agent.gact import conversation_controls, conversation_restart_hold
 from clio_agent.gact.native_work import now
 from clio_agent.gact.session_input import input_delivery, withdraw_assignment_input
 from clio_agent.gact.session_mail import StagedInput
@@ -116,39 +116,23 @@ RESTART_STOPPED_MESSAGE = (
 )
 
 
+#: What a top-level session the restart interrupted reads as in its own assignment record.
+RESTART_SESSION_STOPPED_MESSAGE = (
+    "The service restarted while this conversation was working. No new turn was started "
+    "automatically. Retained context, confirmed input, and pending items are kept for the "
+    "person."
+)
+
+
 def resumes_after_restart(app: Any, session_id: str) -> bool:
     """Whether the restart's recovery continues ``session_id``'s interrupted turn itself.
 
-    The same conditions :func:`_restore_assignment` acts on, read from the records
-    alone, so the interrupted turn's row says it is continuing instead of offering a
-    Retry that would ask for the same work again (CC-O1). A subagent is never continued:
-    its parent decides. ``False`` when unsure.
+    Always ``False``: a backend restart never starts a turn or spends on the person's
+    behalf automatically. Interrupted replies stay retryable and pending mail waits for
+    the person.
     """
-    history = getattr(app.state, "task_history", None)
-    sessions = getattr(app.state, "sessions", None)
-    if history is None or sessions is None:
-        return False
-    try:
-        task = history.latest_assignment(session_id)
-        if (
-            task is None
-            or task.kind != "Session"
-            or task.terminal_at is not None
-            or task.cancellation_requested_at is not None
-            or task.activity == "paused"
-            or task.activity not in _RESUMED_ACTIVITIES
-        ):
-            return False
-        backend = task.backend
-        if backend is not None and (backend.owner, backend.placement) != ("conversation", "local"):
-            return False
-        session = sessions.get(session_id)
-        if session is not None and session.metadata.get("agent_paused"):
-            return False
-        return not sessions.startup_retirement_error(session_id)
-    except (OSError, ClioError, RecordingUnconfirmed, ValueError):
-        logger.exception("Restart resume check unavailable session=%s", session_id)
-        return False
+    _ = (app, session_id)
+    return False
 
 
 def open_work_sessions(history: TaskHistory) -> list[str]:
@@ -279,6 +263,13 @@ async def restore_session(self: Conversations, session_id: str) -> None:
     for handle, kind in tasks:
         if kind in _ASSIGNMENT_KINDS:
             await _restore_assignment(self, handle)
+    await history.io.run(
+        conversation_restart_hold.hold,
+        self.app,
+        session_id,
+        boot_id=self._boot_id,
+        restarted_at=self._boot_started_at,
+    )
 
 
 async def _restore_assignment(self: Conversations, handle: str) -> None:
@@ -362,71 +353,59 @@ async def _restore_assignment(self: Conversations, handle: str) -> None:
         await self.history.io.run(_startup_unconfirmed, self, task.handle, startup_error)
         return
     if task.kind == "Subagent":
-        await self.history.io.run(_stop_interrupted_subagent, self, task.handle)
-        return
-    if task.activity == "recovering":
+        parent_sid = await self.history.io.run(_stop_interrupted_subagent, self, task.handle)
+        if parent_sid and parent_sid != task.owner.session_id:
+            await self.history.io.run(
+                conversation_restart_hold.hold,
+                self.app,
+                parent_sid,
+                boot_id=self._boot_id,
+                restarted_at=self._boot_started_at,
+            )
         return
 
-    def recover(task: TaskSnapshot | None = task) -> None:
+    def stop_session(task: TaskSnapshot | None = task) -> None:
         if task is None:
             raise ValueError("Recovery assignment is unavailable")
         with self.history.serialized():
             details = _details(self, task)
-            committed, boundary = _restore_cut_off_turn(self, task, details)
+            _committed, boundary = _restore_cut_off_turn(self, task, details)
             detail_ref = self.history.write_content(
                 task.owner.session_id,
                 details.model_copy(update={"context": boundary}).model_dump(mode="json"),
             )
-            content = self.history.write_content(
-                task.owner.session_id,
-                {
-                    "text": "The service restarted during this assignment. Continue from the retained Core context and confirmed input. Earlier operations may have affected the environment. Inspect query_tasks and their results/effects before deliberately retrying or revising work. No accepted operation was replayed.",
-                    "assignment_handle": task.handle,
-                    "assignment": task.description,
-                    "confirmed_input": committed.id if committed is not None else None,
-                    "context": boundary.model_dump(mode="json") if boundary else None,
-                    # The turn this recovery continues: its reply reads as resumed, not
-                    # as one to retry (CC-O1, ``task_runtime`` carries it to the reply).
-                    "resumes_turn": committed.turn_id or None if committed is not None else None,
-                },
-            )
-            identity = (
-                "recovery:"
-                + task.handle
-                + ":"
-                + (committed.id if committed is not None else task.updated_at)
-            )
-            if self.history.mail_item(task.owner.session_id, identity) is None:
-                self.history.record_mail(
-                    MailItem(
-                        id=identity,
-                        recipient_session=task.owner.session_id,
-                        kind="control",
-                        content=content,
-                        handle=task.handle,
-                        created_at=now(),
-                    )
-                )
             self.history.record_snapshot(
                 task.model_copy(
                     update={
-                        "activity": "recovering",
+                        "activity": "stopped",
                         "details": detail_ref,
+                        "progress": task.progress.model_copy(
+                            update={"message": RESTART_SESSION_STOPPED_MESSAGE}
+                        ),
                         "updated_at": now(),
                     }
                 ),
                 observation_id=uuid4().hex,
             )
 
-    await self.history.io.run(recover)
+    await self.history.io.run(stop_session)
+    await self.history.io.run(
+        conversation_restart_hold.hold,
+        self.app,
+        task.owner.session_id,
+        boot_id=self._boot_id,
+        restarted_at=self._boot_started_at,
+        interrupted=True,
+    )
 
 
-def _stop_interrupted_subagent(self: Conversations, handle: str) -> None:
+def _stop_interrupted_subagent(self: Conversations, handle: str) -> str | None:
     """Record that the restart interrupted a subagent; its parent decides what follows.
 
     Nothing resumes it. Its undelivered input is held as a Stop holds it, so it is
     delivered with the next message the subagent receives; the assignment reads
-    ``stopped`` with :data:`RESTART_STOPPED_MESSAGE`, and that notice reaches the parent.
+    ``stopped`` with :data:`RESTART_STOPPED_MESSAGE`, and that notice reaches the parent
+    (whose session ID is returned so the caller can place the parent on restart hold).
     """
     with self.history.serialized():
         current = self.history.task_snapshot(handle)
@@ -435,7 +414,7 @@ def _stop_interrupted_subagent(self: Conversations, handle: str) -> None:
             or current.terminal_at is not None
             or current.activity not in _RESUMED_ACTIVITIES
         ):
-            return
+            return None
         sid = current.owner.session_id
         acknowledged = self.history.acknowledged_notifications(sid)
         for item in self.history.pending_mail(sid):
@@ -472,6 +451,7 @@ def _stop_interrupted_subagent(self: Conversations, handle: str) -> None:
             },
         )
         publish_task_notice(self.history, observed, episode=episode, attention_content=notice)
+        return task_owner_recipient(self.history, observed)
 
 
 def _details(self: Conversations, task: TaskSnapshot) -> AssignmentDetails:
