@@ -610,6 +610,8 @@ def test_one_old_version_with_changed_bytes_does_not_hide_the_other_threads(
             held.unlink()
         time.sleep(0.01)
         report.write_text(REPORT.replace("rose by 40%", "rose by 41%"))
+        third = _pin(client, session_id, "report.md")
+        assert third["version"] == 3
         listed = client.get(
             f"/v1/artifacts/{second['artifact_id']}/threads", params={"session_id": session_id}
         )
@@ -621,3 +623,25 @@ def test_one_old_version_with_changed_bytes_does_not_hide_the_other_threads(
     assert rows[old["id"]]["anchor_error"] == "integrity_violation"
     assert rows[new["id"]]["anchor_state"] == "outdated"
     assert rows[new["id"]]["anchor_error"] == ""
+
+
+def test_get_threads_does_not_create_artifact_version_on_disk_change(tmp_path: Path) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    report = root / "report.md"
+    report.write_text(REPORT)
+    agent = FakeClioAgent()
+    app = _app(tmp_path, agent)
+    with TestClient(app) as client:
+        ws, session_id = _workspace_session(client, root)
+        first = _pin(client, session_id, "report.md")
+        assert first["version"] == 1
+        report.write_text(REPORT.replace("4 KB case", "8 KB case"))
+        listed = client.get(
+            f"/v1/artifacts/{first['artifact_id']}/threads", params={"session_id": session_id}
+        )
+        assert listed.status_code == 200, listed.text
+        body = listed.json()
+        assert body["head"]["version"] == 1
+        record = get_registry(app).get(ws, "report.md")
+        assert record is not None and [v.version for v in record.versions] == [1]

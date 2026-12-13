@@ -120,8 +120,8 @@ def _reanchor(
 def list_threads(app: "FastAPI", artifact_id: str, *, session_id: str = "") -> ThreadList:
     """Every thread on the artifact ``artifact_id`` is a version of, re-anchored to its head.
 
-    With ``session_id``, the commented file is reconciled first, so bytes the agent changed
-    through the shell become the head the threads are carried to (ledger FB28).
+    Listing threads is a read and never reconciles or creates artifact versions; when a
+    newer version already exists in the registry, open threads are re-anchored onto it.
 
     Raises:
         CommentSessionError: the artifact is unknown.
@@ -132,20 +132,6 @@ def list_threads(app: "FastAPI", artifact_id: str, *, session_id: str = "") -> T
     if found is None:
         raise CommentSessionError(404, "not_found", f"artifact not found: {artifact_id}")
     record, viewed = found
-    if session_id and record.head is not None and record.head.path:
-        from clio_agent.gact.artifacts.records import Mechanism  # noqa: PLC0415
-        from clio_agent.gact.artifacts.versions import reconcile_designated_path  # noqa: PLC0415
-
-        reconcile_designated_path(
-            app,
-            session_id,
-            name=record.name,
-            workspace_id=record.workspace_id,
-            path=record.head.path,
-            mechanism=Mechanism.CHANGE_FEED,
-            session_id=session_id,
-        )
-        record = registry.get(record.workspace_id, record.name) or record
     head = record.head or viewed
     if head.artifact_id != viewed.artifact_id or any(
         row.artifact_id != head.artifact_id

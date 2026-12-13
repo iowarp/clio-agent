@@ -251,6 +251,83 @@ def enter_plan(app: Any, session_id: str, reason: str = "") -> str:
     return f"{head}\n\n{reminder}".strip()
 
 
+def _record_plan_version(
+    app: Any,
+    session_id: str,
+    path: Path,
+    *,
+    source: str = "plan_update",
+) -> None:
+    """Record a plan write as an immutable artifact version at the moment it happens."""
+    if not path.is_file():
+        return
+    try:
+        from clio_agent.gact import context as _ctx  # noqa: PLC0415
+        from clio_agent.gact.artifacts.minting import (  # noqa: PLC0415
+            _session_workspace_id,
+            _workspace_root,
+            mint_artifact_outcome,
+        )
+        from clio_agent.gact.artifacts.records import ArtifactKind, Mechanism  # noqa: PLC0415
+        from clio_agent.gact.artifacts.storage import ingest_artifact_identity  # noqa: PLC0415
+        from clio_agent.gact.plan_reuse import SAVED_PLAN_KIND  # noqa: PLC0415
+
+        workspace_id = _session_workspace_id(app, session_id)
+        if not workspace_id:
+            return
+        root = _workspace_root(app, workspace_id)
+        if root is None:
+            return
+        ingested = ingest_artifact_identity(app, path, workspace_root=root)
+        is_person = source == "person_edit"
+        turn_id = "" if is_person else (_ctx.active_turn_id() or "")
+        trace_id = "" if is_person else (_ctx.active_trace_id() or "")
+        summary = "Edited plan document" if is_person else "Updated plan document"
+        producer: dict[str, Any] = (
+            {
+                "designation": "plan-person-edit",
+                "actor": "user",
+                "summary": summary,
+                "session_id": session_id,
+                "turn_id": "",
+            }
+            if is_person
+            else {
+                "designation": "plan-update",
+                "tool": "plan_update",
+                "summary": summary,
+                "session_id": session_id,
+                "turn_id": turn_id,
+            }
+        )
+        mint_artifact_outcome(
+            app,
+            session_id,
+            name=path.name,
+            workspace_id=workspace_id,
+            evidence=ingested.evidence,
+            kind=ArtifactKind(SAVED_PLAN_KIND),
+            mechanism=Mechanism.HARNESS,
+            producer=producer,
+            custody=ingested.custody,
+            path=str(path),
+            annotation=summary,
+            turn_id=turn_id,
+            trace_id=trace_id,
+            ingested=ingested,
+            not_ingested_size=ingested.not_ingested_size,
+        )
+    except Exception:  # noqa: BLE001 - plan writes must not fail on artifact indexing
+        import logging  # noqa: PLC0415
+
+        logging.getLogger(__name__).warning(
+            "plan artifact version skipped reason=plan_version_mint_failed session=%s path=%s",
+            session_id,
+            path,
+            exc_info=True,
+        )
+
+
 def update_plan(
     app: Any,
     session_id: str,
@@ -262,6 +339,7 @@ def update_plan(
     evidence: list[Any] | None = None,
     waiting_on: Any = None,
     reason: str | None = None,
+    source: str = "plan_update",
 ) -> dict[str, Any]:
     """Write the plan or one exact passage of it, record checklist evidence, set its status.
 
@@ -340,6 +418,7 @@ def update_plan(
             )
     if change:
         path.write_text(after, encoding="utf-8")
+        _record_plan_version(app, session_id, path, source=source)
     if reopened:
         checklist.clear_evidence(app, session_id)
         session = _session(app, session_id)
