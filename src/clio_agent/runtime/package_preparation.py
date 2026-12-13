@@ -328,8 +328,9 @@ def preparing_result(cache_root: Path | None = None) -> dict[str, Any] | None:
     return result
 
 
-#: The next step in a preview failure answer, shown in the document viewer beside its
-#: Retry button: Retry provisions the renderer again on use.
+#: The next step after a failed preparation, shown beside a Retry button: the document
+#: viewer's (which provisions the renderer again on use) and the ``managed_packages``
+#: health row's (which posts :data:`PREPARE_ENDPOINT`).
 REPAIR_ACTION = (
     "Select Retry to try again. If it keeps failing, restart CLIO. "
     "Other CLIO features keep working without it."
@@ -337,13 +338,9 @@ REPAIR_ACTION = (
 #: Each person-facing next step has a stable message key (the health ``health.next.*``
 #: scheme) beside its English, so a client translates by key, never by matching text.
 REPAIR_ACTION_KEY = "health.next.documents_select_retry"
-#: The next step on the ``managed_packages`` health row, which has no Retry button:
-#: the retry happens in the document viewer.
-HEALTH_REPAIR_ACTION = (
-    "Open the document again and select Retry. If it keeps failing, restart CLIO. "
-    "Other CLIO features keep working without it."
-)
-HEALTH_REPAIR_ACTION_KEY = "health.next.documents_retry"
+#: HTTP endpoint that starts the background preparation again after it failed or was
+#: interrupted; the failed ``managed_packages`` health row names it for its Retry action.
+PREPARE_ENDPOINT = "/v1/runtime/managed-packages/prepare"
 #: The next step when document tools were previously prepared but the managed Python env is gone.
 HEALTH_PYTHON_MISSING_REPAIR_ACTION = (
     "Repair document tools from Runtime packages, or restart CLIO."
@@ -524,9 +521,9 @@ def probe_managed_packages() -> Any:
         issue = notice["issue"] if notice is not None else "Document runtime setup did not finish."
         # The summary is the row's folded technical text; the command lives only there.
         summary = repair_technical(issue)
-        next_action = HEALTH_REPAIR_ACTION
+        next_action = REPAIR_ACTION
         details["repair_command"] = REPAIR_COMMAND
-        endpoint = HEALTH_PYTHON_MISSING_REPAIR_ENDPOINT
+        endpoint = PREPARE_ENDPOINT
     elif runtime_state.state == "ready":
         state, summary, next_action = (
             IntegrationState.READY,

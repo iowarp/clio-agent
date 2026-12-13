@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
+
 from fastapi import FastAPI, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 
 from clio_agent.gact import shared_result
+from clio_agent.runtime.package_preparation import PREPARE_ENDPOINT
 from clio_agent.runtime.runtime_packages.models import (
     EcosystemId,
     InstallPackageRequest,
@@ -17,6 +21,8 @@ from clio_agent.runtime.runtime_packages.service import (
 )
 
 _VALID_ECOSYSTEMS: frozenset[str] = frozenset({"python", "npm", "browser"})
+#: How long a prepare request waits for the started worker to record its run.
+_PREPARE_VISIBLE_S = 10.0
 
 
 def _parse_ecosystem(raw: str) -> EcosystemId:
@@ -76,6 +82,37 @@ def register_runtime_packages_routes(app: FastAPI) -> None:
         eco = _parse_ecosystem(ecosystem)
         op = await svc().start_repair(eco)
         return op.model_dump(mode="json")
+
+    @app.post(PREPARE_ENDPOINT, status_code=status.HTTP_202_ACCEPTED)
+    async def prepare_managed_packages() -> dict[str, object]:
+        """Start Office and document tools preparing again after a failed or interrupted run.
+
+        Answers ``status`` ``preparing`` (with ``already_running`` when a worker was
+        already at work) or ``ready``; progress is on the ``managed_packages`` health row.
+        """
+        from clio_agent.runtime import package_preparation  # noqa: PLC0415
+        from clio_agent.runtime.managed_packages_bg import (  # noqa: PLC0415
+            retry_background_preparation,
+        )
+
+        def start() -> dict[str, object]:
+            result = retry_background_preparation()
+            if result.get("status") == "preparing" and not result.get("already_running"):
+                # The detached worker records its run once its interpreter is up; wait
+                # briefly for it so the next health poll shows the run, not the failure.
+                deadline = time.monotonic() + _PREPARE_VISIBLE_S
+                while time.monotonic() < deadline:
+                    record = package_preparation.current()
+                    if record is not None and record.get("state") == "preparing":
+                        break
+                    time.sleep(0.25)
+            return result
+
+        result = await asyncio.to_thread(start)
+        shared_result.invalidate(app, "health_report")
+        return {
+            key: result[key] for key in ("status", "reason", "already_running") if key in result
+        }
 
     @app.post(
         "/v1/runtime/packages/{ecosystem}/{name:path}/restore",
