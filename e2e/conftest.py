@@ -250,11 +250,21 @@ class Clio:
                     + self.log_tail()
                 )
             try:
-                body = self.get("/v1/health", timeout=5.0)
+                response = httpx.get(self.url + "/v1/health", headers=self._headers(), timeout=5.0)
+                body = response.json()
             except (httpx.HTTPError, ValueError) as exc:
                 last_error = repr(exc)
                 time.sleep(0.5)
                 continue
+            if not isinstance(body, dict):
+                last_error = f"HTTP {response.status_code}: {str(body)[:300]}"
+                time.sleep(0.5)
+                continue
+            if body.get("readiness") == "failed":
+                failure = body.get("failure") or body.get("startup_failure")
+                pytest.fail(
+                    f"CLIO's startup failed: {json.dumps(failure, default=str)}\n" + self.log_tail()
+                )
             boot = body.get("boot") or {}
             setup = next(
                 (r for r in body.get("integrations") or [] if r.get("name") == MARKETPLACE_ROW),
