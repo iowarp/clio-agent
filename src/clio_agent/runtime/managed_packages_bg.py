@@ -77,11 +77,13 @@ def spawn_background_preparation(
     cache_root: Path | None = None,
     python_executable: str | None = None,
     provider_support: str = "",
+    force: bool = False,
 ) -> dict[str, Any]:
     """Ensure optional managed packages are preparing in a detached background worker.
 
     Idempotent: returns immediately if packages are already verified or another worker is
-    actively preparing them.
+    actively preparing them. ``force`` (a person's Retry) skips the verified-receipt
+    shortcut, so the worker runs again and records its own outcome over a stale failure.
     """
     target = (workspace or default_workspace()).resolve()
     active = package_preparation.current(cache_root)
@@ -92,7 +94,7 @@ def spawn_background_preparation(
             "pid": active.get("pid"),
             "already_running": True,
         }
-    if is_installed(target, cache_root=cache_root) and not provider_support.strip():
+    if not force and is_installed(target, cache_root=cache_root) and not provider_support.strip():
         return {"status": "ready", "reason": "managed_packages_present"}
 
     target.mkdir(parents=True, exist_ok=True)
@@ -235,6 +237,7 @@ def retry_background_preparation(
         workspace,
         cache_root=cache_root,
         python_executable=python_executable,
+        force=True,
     )
 
 

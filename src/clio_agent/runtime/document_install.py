@@ -10,6 +10,7 @@ import sys
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -248,7 +249,9 @@ def install_document_runtime(
         for name in ("output", "javascript"):
             policy.validate_write(str(scratch / name / "manifest.json"), create_parent=True)
         cache = document_runtime_cache_root(cache_root) / result["runtime_id"]
-        publish_environment(workspace, result, cache)
+        # A verified reuse settles a stale failed or interrupted record (a person's Retry).
+        with package_preparation.ensure_recorded(cache_root) if reused else nullcontext():
+            publish_environment(workspace, result, cache)
         if progress is not None and reused:
             progress(
                 "Verified installation unchanged; reusing Office, Python, Node.js and GitHub packages."
