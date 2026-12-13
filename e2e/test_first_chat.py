@@ -11,7 +11,7 @@ from __future__ import annotations
 import secrets
 
 import pytest
-from conftest import Clio, part_text, tool_parts, tool_turn
+from conftest import Clio, part_text, tool_parts, tool_turn, wait_for
 
 pytestmark = pytest.mark.e2e
 
@@ -42,4 +42,10 @@ def test_answer_comes_from_the_file(clio: Clio) -> None:
         assert any(token in part_text(part) for part in reads), (
             f"the ledger's read_file parts do not carry the file's text{clio.explain()}"
         )
-        assert client.sessions.get(result.session_id).status == "idle"
+        # The turn's message completes before its runner releases the conversation;
+        # the person then sees it settle and the composer free again.
+        wait_for(
+            lambda: client.sessions.get(result.session_id).status == "idle",
+            30,
+            "the conversation to settle to idle after its answer",
+        )
