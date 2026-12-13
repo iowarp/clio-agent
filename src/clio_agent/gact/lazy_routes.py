@@ -612,6 +612,9 @@ class DeferredRoutes:
         )
 
         mount_tier2_group(group, self._app, self._deps, self._session_store_path, self._data_dir)
+        # The new routes land after the SPA catch-all; reorder before publishing the group
+        # as mounted, or a concurrent request for it is answered by the SPA's API 404.
+        self._keep_spa_last()
         self._mounted_groups.add(group)
         if len(self._mounted_groups) >= len(ALL_TIER2_GROUPS):
             self.mounted = True
@@ -624,7 +627,6 @@ class DeferredRoutes:
             if group in self._mounted_groups:
                 return
             self._mount_group_locked(group)
-            self._keep_spa_last()
 
     def mount_for_path(self, path: str) -> None:
         """Mount only the Tier-2 route group(s) needed by ``path``."""
@@ -649,7 +651,6 @@ class DeferredRoutes:
                 return
             for group in ALL_TIER2_GROUPS:
                 self._mount_group_locked(group)
-            self._keep_spa_last()
             self.mounted = True
 
 
