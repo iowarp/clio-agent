@@ -102,7 +102,10 @@ async def test_declared_tools_expose_annotations_and_snake_case_input_schema(
         assert tool.input_schema, tool_name
         assert tool.input_schema["type"] == "object", tool_name
         assert tool.annotations is not None, tool_name
-        assert tool.annotations.model_dump(by_alias=True, exclude_none=True) == expected_hints
+        annotations = tool.annotations.model_dump(by_alias=True, exclude_none=True)
+        title = annotations.pop("title", None)
+        assert isinstance(title, str) and title.strip(), tool_name
+        assert annotations == expected_hints, tool_name
 
 
 @pytest.mark.asyncio

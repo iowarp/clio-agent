@@ -35,6 +35,18 @@ def _fresh_home_runtime_selection() -> Iterator[None]:
     home_runtime.reset()
 
 
+@pytest.fixture(name="arc")
+def core_arc() -> Iterator[ARCMemory]:
+    """A fresh ARCMemory on clio-core (the only store), in this test's namespace."""
+    from clio_agent.arc.storage import make_arc_store
+
+    memory = ARCMemory(store=make_arc_store(backend="cte"))
+    try:
+        yield memory
+    finally:
+        memory.clear_all()
+
+
 @contextlib.contextmanager
 def live_plane_context(
     arc_memory: ARCMemory,
