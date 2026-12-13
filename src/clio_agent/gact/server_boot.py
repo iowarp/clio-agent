@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 from clio_agent import paths
@@ -288,17 +290,45 @@ def ensure_mcp_sdk_preloaded() -> None:
     with _MCP_SDK_PRELOAD_LOCK:
         if _MCP_SDK_PRELOADED:
             return
-        import fastmcp  # noqa: F401, PLC0415
-        import fastmcp.client.client  # noqa: F401, PLC0415
-        import mcp  # noqa: F401, PLC0415
-        import mcp.client  # noqa: F401, PLC0415
-        import mcp.client._probe  # noqa: F401, PLC0415
-        import mcp.client.auth  # noqa: F401, PLC0415
-        import mcp.client.auth.oauth2  # noqa: F401, PLC0415
-        import mcp.client.session  # noqa: F401, PLC0415
-        import mcp.client.stdio  # noqa: F401, PLC0415
+        for attempt in range(1, _MCP_SDK_IMPORT_ATTEMPTS + 1):
+            try:
+                _import_mcp_sdk()
+                break
+            except _IMPORT_DEADLOCK as exc:
+                # A thread outside this lock imported an ``mcp`` submodule first and holds
+                # its module lock while it waits for the package this import is running.
+                # Python breaks that cycle by failing this side; the other import then
+                # completes, and importing again finds the modules it loaded.
+                if attempt == _MCP_SDK_IMPORT_ATTEMPTS:
+                    raise
+                logger.warning(
+                    "MCP SDK import met a concurrent import reason=mcp_sdk_import_deadlock "
+                    "attempt=%d; importing again: %s",
+                    attempt,
+                    exc,
+                )
+                time.sleep(0.05 * attempt)
 
         _MCP_SDK_PRELOADED = True
+
+
+_MCP_SDK_IMPORT_ATTEMPTS = 5
+#: CPython's import-lock cycle error (``importlib._bootstrap._DeadlockError``).
+_IMPORT_DEADLOCK: type[BaseException] = getattr(
+    sys.modules["importlib._bootstrap"], "_DeadlockError", RuntimeError
+)
+
+
+def _import_mcp_sdk() -> None:
+    import fastmcp  # noqa: F401, PLC0415
+    import fastmcp.client.client  # noqa: F401, PLC0415
+    import mcp  # noqa: F401, PLC0415
+    import mcp.client  # noqa: F401, PLC0415
+    import mcp.client._probe  # noqa: F401, PLC0415
+    import mcp.client.auth  # noqa: F401, PLC0415
+    import mcp.client.auth.oauth2  # noqa: F401, PLC0415
+    import mcp.client.session  # noqa: F401, PLC0415
+    import mcp.client.stdio  # noqa: F401, PLC0415
 
 
 _DSPY_PRELOAD_LOCK = threading.Lock()
