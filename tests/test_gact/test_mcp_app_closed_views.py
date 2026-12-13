@@ -222,3 +222,93 @@ def test_cached_service_image_and_missing_reference_fallback(tmp_path: Path) -> 
     ref_frame = client.get(ref_cv["last_frame"]["url"])
     assert ref_frame.status_code == 200
     assert ref_frame.content == img
+
+
+def test_closed_view_extracts_nested_data_paths_supporting_files_and_details(
+    tmp_path: Path,
+) -> None:
+    app = _app(tmp_path)
+    client = TestClient(app, base_url="http://127.0.0.1")
+    sid = client.post("/v1/sessions", json={"title": "nested-provenance"}).json()["id"]
+
+    # Nested viewer input (primary data + supporting geometry with label + view details).
+    rec = _registry(app).register(
+        session_id=sid,
+        source_namespace="paraview",
+        tool_name="paraview_open_view",
+        resource_uri="ui://paraview/view",
+        tool_input={
+            "pvserver": "127.0.0.1:63738",
+            "scene": "wing-pilot-2n-v3-live",
+            "view": {
+                "path": "/mnt/common/runs/wing-pilot-2n-v3/data.bp5",
+                "reader": "ADIOS2VTXReader",
+                "color_by": "ux",
+                "geometry": [
+                    {
+                        "label": "Wing STL",
+                        "path": "/mnt/common/runs/wing-pilot-2n-v3/wing_solver_m.stl",
+                    }
+                ],
+            },
+        },
+        tool_result={"content": [{"type": "text", "text": "opened"}]},
+    )
+    _registry(app).remove(rec.app_instance_id, reason="server_stopped")
+
+    closed = client.get(
+        f"/v1/sessions/{sid}/mcp-apps/{rec.app_instance_id}/closed",
+        params={"data_ref": rec.data_ref},
+    )
+    assert closed.status_code == 200
+    cv = closed.json()["closed_view"]
+    assert cv["data_paths"] == ["/mnt/common/runs/wing-pilot-2n-v3/data.bp5"]
+    assert cv["supporting_files"] == [
+        {
+            "path": "/mnt/common/runs/wing-pilot-2n-v3/wing_solver_m.stl",
+            "label": "Wing STL",
+        }
+    ]
+    assert cv["view_details"] == {"reader": "ADIOS2VTXReader", "color_by": "ux"}
+
+    # Generic non-ParaView tool with nested inputs list, overlays, and ui:// URI ignored.
+    rec_generic = _registry(app).register(
+        session_id=sid,
+        source_namespace="plotter",
+        tool_name="plot_open",
+        resource_uri="ui://plotter/chart",
+        tool_input={
+            "uri": "ui://plotter/chart",
+            "spec": {
+                "inputs": [{"file": "/data/exp_07/series.parquet"}],
+                "overlays": [{"name": "Baseline", "file": "/data/exp_07/ref.csv"}],
+                "column": "temperature",
+            },
+        },
+        tool_result={"content": [{"type": "text", "text": "opened"}]},
+    )
+    _registry(app).remove(rec_generic.app_instance_id, reason="closed")
+    cv_gen = client.get(
+        f"/v1/sessions/{sid}/mcp-apps/{rec_generic.app_instance_id}/closed",
+        params={"data_ref": rec_generic.data_ref},
+    ).json()["closed_view"]
+    assert cv_gen["data_paths"] == ["/data/exp_07/series.parquet"]
+    assert cv_gen["supporting_files"] == [{"path": "/data/exp_07/ref.csv", "label": "Baseline"}]
+    assert cv_gen["view_details"] == {"column": "temperature"}
+
+    # Mesh-only tool promotes supporting container path to data_paths when no primary path exists.
+    rec_mesh = _registry(app).register(
+        session_id=sid,
+        source_namespace="cad",
+        tool_name="cad_open",
+        resource_uri="ui://cad/mesh",
+        tool_input={"mesh": {"path": "/data/parts/wing.stl"}},
+        tool_result={"content": [{"type": "text", "text": "opened"}]},
+    )
+    _registry(app).remove(rec_mesh.app_instance_id, reason="closed")
+    cv_mesh = client.get(
+        f"/v1/sessions/{sid}/mcp-apps/{rec_mesh.app_instance_id}/closed",
+        params={"data_ref": rec_mesh.data_ref},
+    ).json()["closed_view"]
+    assert cv_mesh["data_paths"] == ["/data/parts/wing.stl"]
+    assert cv_mesh["supporting_files"] == []
