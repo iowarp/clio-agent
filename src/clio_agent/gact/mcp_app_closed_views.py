@@ -32,6 +32,15 @@ from typing import Any
 from urllib.parse import quote, urlencode, urlsplit
 
 from clio_agent import paths
+from clio_agent.gact.mcp_app_view_provenance import (
+    dedupe_paths as _dedupe,
+)
+from clio_agent.gact.mcp_app_view_provenance import (
+    dedupe_supporting_files as _dedupe_supporting_files,
+)
+from clio_agent.gact.mcp_app_view_provenance import (
+    extract_view_inputs as _extract_view_inputs,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,26 +59,6 @@ _ALLOWED_IMAGE_TYPES: dict[str, str] = {
     "image/svg+xml": ".svg",
     "image/bmp": ".bmp",
 }
-_PATH_INPUT_KEYS = (
-    "path",
-    "paths",
-    "file",
-    "files",
-    "filepath",
-    "filepaths",
-    "file_path",
-    "file_paths",
-    "data_path",
-    "data_paths",
-    "dataset",
-    "datasets",
-    "input",
-    "inputs",
-    "uri",
-    "uris",
-    "source",
-    "sources",
-)
 _LOCAL_CLOSED_MESSAGES: dict[str, tuple[str, str]] = {
     "run_ended": (
         "mcp_app_run_ended",
@@ -431,45 +420,39 @@ def _is_live_view(app: Any, sid: str, app_id: str) -> bool:
 
 
 def _extract_data_paths(mapping: Any, out: list[str]) -> None:
-    if not isinstance(mapping, Mapping):
-        return
-    for key in _PATH_INPUT_KEYS:
-        val = mapping.get(key)
-        if isinstance(val, str) and val.strip():
-            out.append(val.strip())
-        elif isinstance(val, list):
-            for item in val:
-                if isinstance(item, str) and item.strip():
-                    out.append(item.strip())
-
-
-def _dedupe(items: list[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in items:
-        if item and item not in seen:
-            seen.add(item)
-            result.append(item)
-    return result
+    primary: list[str] = []
+    supporting: list[dict[str, str]] = []
+    details: dict[str, str] = {}
+    _extract_view_inputs(
+        mapping,
+        primary_out=primary,
+        supporting_out=supporting,
+        details_out=details,
+    )
+    out.extend(primary or [item["path"] for item in supporting])
 
 
 def _collect_view_provenance(
     app: Any, record: Any
-) -> tuple[str, str | None, str | None, list[str], str]:
-    """Gather ``(service_name, site, run_id, data_paths, label)`` for ``record``."""
+) -> tuple[str, str | None, str | None, list[str], list[dict[str, str]], dict[str, str], str]:
+    """Gather ``(service_name, site, run_id, data_paths, supporting_files, view_details, label)``."""
     from clio_agent.gact.mcp_app_calls import saved_call  # noqa: PLC0415
     from clio_agent.gact.mcp_app_link import served_operations  # noqa: PLC0415
 
     sid = str(getattr(record, "session_id", "") or "")
     app_id = str(getattr(record, "app_instance_id", "") or "")
     service_name = str(
-        getattr(record, "source_namespace", None) or getattr(record, "tool_name", "app")
+        getattr(record, "source_namespace", None)
+        or getattr(record, "source_server", None)
+        or getattr(record, "tool_name", "app")
     )
     tool_name = str(getattr(record, "tool_name", "") or "")
 
     site: str | None = None
     run_id: str | None = None
-    data_paths: list[str] = []
+    primary_paths: list[str] = []
+    raw_supporting: list[dict[str, str]] = []
+    view_details: dict[str, str] = {}
     label = ""
 
     saved = saved_call(app, sid, app_id)
@@ -507,16 +490,36 @@ def _collect_view_provenance(
                 if not label and getattr(entry, "label", None):
                     label = str(entry.label)
                 descriptor = getattr(entry, "descriptor", None)
-                _extract_data_paths(descriptor, data_paths)
+                _extract_view_inputs(
+                    descriptor,
+                    primary_out=primary_paths,
+                    supporting_out=raw_supporting,
+                    details_out=view_details,
+                )
                 break
 
-    _extract_data_paths(getattr(record, "tool_input", None), data_paths)
-    _extract_data_paths(getattr(record, "reopen_arguments", None), data_paths)
+    for source in (
+        getattr(record, "tool_input", None),
+        getattr(record, "reopen_arguments", None),
+        saved.get("arguments") if isinstance(saved, Mapping) else None,
+    ):
+        _extract_view_inputs(
+            source,
+            primary_out=primary_paths,
+            supporting_out=raw_supporting,
+            details_out=view_details,
+        )
+
+    data_paths = _dedupe(primary_paths)
+    supporting_files = _dedupe_supporting_files(raw_supporting, exclude=set(data_paths))
+    if not data_paths and supporting_files:
+        data_paths = [item["path"] for item in supporting_files]
+        supporting_files = []
 
     if not label:
-        label = tool_name or service_name
+        label = str(getattr(record, "title", "") or "").strip() or service_name or tool_name
 
-    return service_name, site, run_id, _dedupe(data_paths), label
+    return service_name, site, run_id, data_paths, supporting_files, view_details, label
 
 
 def _closed_message(
@@ -598,6 +601,25 @@ def _wire_closed_view(
         if isinstance(f, Mapping)
     ]
     reason = str(stored.get("reason") or "closed")
+    raw_supporting = stored.get("supporting_files")
+    supporting_files = [
+        {
+            "path": str(item.get("path") or ""),
+            "label": str(item.get("label") or ""),
+        }
+        for item in (raw_supporting if isinstance(raw_supporting, list) else [])
+        if isinstance(item, Mapping) and str(item.get("path") or "").strip()
+    ]
+    raw_details = stored.get("view_details")
+    view_details = (
+        {
+            str(k): str(v)
+            for k, v in raw_details.items()
+            if isinstance(k, str) and isinstance(v, str) and v.strip()
+        }
+        if isinstance(raw_details, Mapping)
+        else {}
+    )
     return {
         "app_instance_id": app_id,
         "service_name": str(stored.get("service_name") or ""),
@@ -605,6 +627,8 @@ def _wire_closed_view(
         "label": str(stored.get("label") or ""),
         "site": stored.get("site"),
         "data_paths": list(stored.get("data_paths") or []),
+        "supporting_files": supporting_files,
+        "view_details": view_details,
         "run_id": stored.get("run_id"),
         "reason": reason,
         "reason_code": str(stored.get("reason_code") or "mcp_app_closed"),
@@ -626,7 +650,15 @@ def record_closed_view(app: Any, record: Any, reason: str) -> dict[str, Any] | N
     if not (sid and app_id and data_ref):
         return None
 
-    service_name, site, run_id, data_paths, label = _collect_view_provenance(app, record)
+    (
+        service_name,
+        site,
+        run_id,
+        data_paths,
+        supporting_files,
+        view_details,
+        label,
+    ) = _collect_view_provenance(app, record)
     cap = max_frames_per_view()
     bucket = _live_frame_buckets(app).pop((sid, app_id), None)
     frames = list(bucket.get("frames") or []) if isinstance(bucket, Mapping) else []
@@ -644,6 +676,8 @@ def record_closed_view(app: Any, record: Any, reason: str) -> dict[str, Any] | N
         "label": label,
         "site": site,
         "data_paths": data_paths,
+        "supporting_files": supporting_files,
+        "view_details": view_details,
         "run_id": run_id,
         "reason": reason,
         "reason_code": reason_code,
@@ -683,9 +717,15 @@ def closed_view_for_reference(app: Any, sid: str, uri: str) -> dict[str, Any] | 
         app_id = str(stored.get("app_instance_id") or "")
         run_id = str(stored.get("run_id") or "")
         data_paths = [str(p) for p in (stored.get("data_paths") or []) if isinstance(p, str)]
-        if needle == app_id or (run_id and needle == run_id) or needle in data_paths:
+        supporting_paths = [
+            str(item.get("path") or "")
+            for item in (stored.get("supporting_files") or [])
+            if isinstance(item, Mapping) and isinstance(item.get("path"), str)
+        ]
+        all_paths = [*data_paths, *supporting_paths]
+        if needle == app_id or (run_id and needle == run_id) or needle in all_paths:
             return _wire_closed_view(sid, stored, data_ref=None, session_reference=True)
-        if any(needle.endswith(f"/{Path(p).name}") or p.endswith(needle) for p in data_paths if p):
+        if any(needle.endswith(f"/{Path(p).name}") or p.endswith(needle) for p in all_paths if p):
             return _wire_closed_view(sid, stored, data_ref=None, session_reference=True)
     return None
 
