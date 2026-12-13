@@ -576,7 +576,10 @@ async def close_request_owners(app: "FastAPI") -> None:
     sign_ins = getattr(app.state, "mcp_sign_ins", None)
     if sign_ins is not None:
         await sign_ins.close()
-    await asyncio.to_thread(app.state.document_store.close)
+    # Created lazily by the first document request (get_document_store); none to close otherwise.
+    document_store = getattr(app.state, "document_store", None)
+    if document_store is not None:
+        await asyncio.to_thread(document_store.close)
 
 
 _PROCESS_ARC_LOCK = threading.Lock()

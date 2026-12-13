@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import threading
+from importlib.machinery import ModuleSpec
 from types import ModuleType
 from typing import Any
 
@@ -63,6 +64,7 @@ def _install_fake_sdk(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             state["disconnected"] += 1
 
     fake_sdk = ModuleType("claude_agent_sdk")
+    fake_sdk.__spec__ = ModuleSpec("claude_agent_sdk", loader=None)
     fake_sdk.ClaudeAgentOptions = FakeOptions
     fake_sdk.ClaudeSDKClient = FakeClient
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", fake_sdk)
@@ -161,6 +163,7 @@ async def test_connect_gate_releases_the_slot_on_a_failed_connect(
             raise RuntimeError("boom")
 
     fake_sdk = ModuleType("claude_agent_sdk")
+    fake_sdk.__spec__ = ModuleSpec("claude_agent_sdk", loader=None)
     fake_sdk.ClaudeAgentOptions = BoomOptions
     fake_sdk.ClaudeSDKClient = BoomClient
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", fake_sdk)

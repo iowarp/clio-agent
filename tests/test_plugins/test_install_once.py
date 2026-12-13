@@ -22,8 +22,8 @@ from clio_agent.plugins import loader, sources
 from clio_agent.plugins.loader import load_plugin, loading_once
 from clio_agent.plugins.marketplace import probe_marketplace, read_marketplace
 from clio_agent.plugins.package_files import ignored_package_names
+from clio_agent.plugins.snapshot import _copy_files
 from clio_agent.plugins.sources import cache_key, fetch, remove_cached
-from clio_agent.plugins.store import _copy_files
 
 from .test_sources_without_git import COMMIT, MARKET, _archive
 

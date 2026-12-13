@@ -52,6 +52,7 @@ from clio_agent.gact.app import build_app
 from clio_agent.gact.mcp_apps import (
     _resource_uri,
     call_tool_result_to_wire,
+    mcp_app_observer,
     recorded_mcp_app_observer_skips,
 )
 from clio_agent.gact.mcp_readiness import mount_namespace_for_session
@@ -1347,7 +1348,7 @@ async def test_declared_path_ui_resource_admits_and_serves_through_the_apps_host
                 # (2) must NOT raise (MCPAppAdmissionError would fire the
                 # mcp_app_admission_failed log path in execution.py's caller;
                 # calling the observer directly here, a raise IS the failure).
-                app.state.pending_mcp_app_observer(
+                mcp_app_observer(app)(
                     f"{namespace}_ui_echo",
                     {"payload": "hi"},
                     tool_definition,
@@ -1447,7 +1448,7 @@ async def test_ui_bearing_result_survives_the_proxy_relay_to_the_apps_host(
             sid = client.post("/v1/sessions", json={"title": "C1-S3-proxy"}).json()["id"]
             record_assignment_fixture(app, sid)
             with _gact_app_context(app), _tool_session_context(sid), active_turn_fixture(app, sid):
-                app.state.pending_mcp_app_observer(
+                mcp_app_observer(app)(
                     f"{namespace}_ui_echo",
                     {"payload": "proxied"},
                     tool_definition,

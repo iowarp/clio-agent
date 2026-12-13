@@ -18,6 +18,7 @@ import asyncio
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from importlib.machinery import ModuleSpec
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
@@ -192,6 +193,8 @@ def install(monkeypatch: pytest.MonkeyPatch, **config: Any) -> FakeSDK:
                 yield message
 
     module = ModuleType("claude_agent_sdk")
+    # An imported module carries a spec; importlib.util.find_spec reads it.
+    module.__spec__ = ModuleSpec("claude_agent_sdk", loader=None)
     for name, value in {
         "AssistantMessage": AssistantMessage,
         "ClaudeAgentOptions": ClaudeAgentOptions,

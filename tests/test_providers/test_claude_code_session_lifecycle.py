@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Coroutine
+from importlib.machinery import ModuleSpec
 from types import SimpleNamespace
 from typing import Any
 
@@ -249,6 +250,7 @@ async def test_released_session_resurrects_and_reconnects_live(
             return None
 
     fake_sdk = ModuleType("claude_agent_sdk")
+    fake_sdk.__spec__ = ModuleSpec("claude_agent_sdk", loader=None)
     monkeypatch.setattr(fake_sdk, "ClaudeAgentOptions", FakeOptions, raising=False)
     monkeypatch.setattr(fake_sdk, "ClaudeSDKClient", FakeClient, raising=False)
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", fake_sdk)
@@ -385,6 +387,7 @@ async def test_pump_queues_stream_end_before_the_abnormal_end_reset(
             yield  # pragma: no cover - never reached
 
     fake_sdk = ModuleType("claude_agent_sdk")
+    fake_sdk.__spec__ = ModuleSpec("claude_agent_sdk", loader=None)
     monkeypatch.setattr(fake_sdk, "ClaudeAgentOptions", FakeOptions, raising=False)
     monkeypatch.setattr(fake_sdk, "ClaudeSDKClient", FakeClient, raising=False)
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", fake_sdk)

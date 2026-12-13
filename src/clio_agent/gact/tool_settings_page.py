@@ -254,8 +254,7 @@ def _tool_rows(
             annotations = normalize_mcp_annotations(definition)
             read_only, destructive = _flags(annotations)
             hints_declared = bool(
-                annotations
-                and ("readOnlyHint" in annotations or "destructiveHint" in annotations)
+                annotations and ("readOnlyHint" in annotations or "destructiveHint" in annotations)
             )
             schema = runtime_tool_value(definition, "input_schema", "inputSchema")
             rows.append(

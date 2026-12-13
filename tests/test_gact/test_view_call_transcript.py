@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from clio_agent.gact.app import build_app
 from clio_agent.gact.mcp_app_observer_reasons import recorded_mcp_app_observer_skips
+from clio_agent.gact.mcp_apps import mcp_app_observer
 from clio_agent.gact.tool_observer import _open_turn_transcript
 from clio_agent.gact.view_call_transcript import VIEW_CALL_ORIGIN
 from clio_agent.tools.tool_observation import notify_tool_observer
@@ -58,12 +59,12 @@ class _Executor:
         if name == "clock_poll":  # a view-only tool that names the view it feeds
             result = {"content": [{"type": "text", "text": "rev 2"}], "structuredContent": {}}
             notify_tool_observer(observer, name, args, "completed", None, result)
-            app.state.pending_mcp_app_observer(name, args, self.definitions[name], result, "clock")
+            mcp_app_observer(app)(name, args, self.definitions[name], result, "clock")
             return result
         observer(name, args, "started", None)
         result = {"content": [{"type": "text", "text": "opened"}], "structuredContent": {}}
         observer(name, args, "completed", None, result)
-        app.state.pending_mcp_app_observer(name, args, self.definitions[name], result, "clock")
+        mcp_app_observer(app)(name, args, self.definitions[name], result, "clock")
         return result
 
 

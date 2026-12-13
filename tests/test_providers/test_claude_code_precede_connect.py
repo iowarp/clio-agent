@@ -22,6 +22,7 @@ import logging
 import sys
 import threading
 import time
+from importlib.machinery import ModuleSpec
 from types import ModuleType
 from typing import Any
 
@@ -66,6 +67,7 @@ def _install_fake_sdk(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             yield _FakeResultMessage()
 
     fake_sdk = ModuleType("claude_agent_sdk")
+    fake_sdk.__spec__ = ModuleSpec("claude_agent_sdk", loader=None)
     fake_sdk.ClaudeAgentOptions = FakeOptions
     fake_sdk.ClaudeSDKClient = FakeClient
     fake_sdk.ResultMessage = _FakeResultMessage
@@ -242,6 +244,7 @@ async def test_precede_connect_failure_leaves_the_first_turn_to_connect_normally
             yield _FakeResultMessage()
 
     fake_sdk = ModuleType("claude_agent_sdk")
+    fake_sdk.__spec__ = ModuleSpec("claude_agent_sdk", loader=None)
     fake_sdk.ClaudeAgentOptions = FlakyOptions
     fake_sdk.ClaudeSDKClient = FlakyClient
     fake_sdk.ResultMessage = _FakeResultMessage
@@ -302,6 +305,7 @@ async def test_precede_connect_skips_beyond_the_pending_cap(
             pass
 
     fake_sdk = ModuleType("claude_agent_sdk")
+    fake_sdk.__spec__ = ModuleSpec("claude_agent_sdk", loader=None)
     fake_sdk.ClaudeAgentOptions = BlockingOptions
     fake_sdk.ClaudeSDKClient = BlockingClient
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", fake_sdk)

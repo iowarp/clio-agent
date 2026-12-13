@@ -17,6 +17,7 @@ from clio_agent.gact.mcp_apps import (
     MCP_APP_MIME_TYPE,
     MCPAppAdmissionError,
     MCPAppRegistry,
+    mcp_app_observer,
     registry_limit,
     registry_ttl_s,
 )
@@ -116,7 +117,7 @@ def test_part_projection_carries_the_display_mode() -> None:
 def _open_app(app: Any, client: TestClient, sid: str) -> dict[str, Any]:
     executor = app.state.agent._active_tool_executor()
     with _gact_app_context(app), _tool_session_context(sid):
-        app.state.pending_mcp_app_observer(
+        mcp_app_observer(app)(
             "fixture_open",
             {"topic": "x"},
             executor.definitions["fixture_open"],

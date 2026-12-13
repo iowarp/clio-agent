@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from clio_agent.errors import CancellationError
 from clio_agent.gact.app import build_app
 from clio_agent.gact.mcp_app_calls import REOPEN_REASONS, SESSION_KEY, UNCERTAIN_CALL_DETAIL
-from clio_agent.gact.mcp_apps import MCPAppRegistry
+from clio_agent.gact.mcp_apps import MCPAppRegistry, mcp_app_observer
 from clio_agent.tools.task_receipt import accepted_result
 
 
@@ -52,9 +52,7 @@ class _Executor:
         if self.error_result:
             result["isError"] = True
         app = self.app_ref[0]
-        app.state.pending_mcp_app_observer(
-            name, args, self.definitions[name], result, name.split("_", 1)[0]
-        )
+        mcp_app_observer(app)(name, args, self.definitions[name], result, name.split("_", 1)[0])
         return result
 
 

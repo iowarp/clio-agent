@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from clio_agent.gact import local_server_store as store
 from clio_agent.gact.app import build_app
+from clio_agent.gact.lazy_routes import ensure_group_mounted
 from clio_agent.gact.routes import local_servers
 
 
@@ -249,6 +250,7 @@ def test_a_managed_deployment_bound_again_moves_its_entry_not_a_duplicate(
 def test_binding_a_redeployed_named_instance_updates_its_saved_server(client: TestClient) -> None:
     from clio_agent.gact.infrastructure.models import ServiceRecord  # noqa: PLC0415
 
+    ensure_group_mounted(client.app, "session_extras")  # the infrastructure runtime's group
     infrastructure = client.app.state.infrastructure_store  # type: ignore[attr-defined]
 
     def deployed(port: int) -> None:
@@ -283,6 +285,7 @@ def test_binding_a_redeployed_named_instance_updates_its_saved_server(client: Te
 def test_a_llama_cpp_instance_is_saved_as_its_own_server_with_its_key(client: TestClient) -> None:
     from clio_agent.gact.infrastructure.models import ServiceRecord  # noqa: PLC0415
 
+    ensure_group_mounted(client.app, "session_extras")  # the infrastructure runtime's group
     client.app.state.infrastructure_store.put_service(  # type: ignore[attr-defined]
         ServiceRecord(
             id="polaris:llama_cpp@coder",

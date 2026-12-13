@@ -45,12 +45,22 @@ def resolve_tool_runtime() -> ToolRuntimeHooks | None:
         if callable(factory):
             tool_observer = factory()
             state.pending_tool_observer = tool_observer
+    mcp_app_observer = getattr(state, "pending_mcp_app_observer", None)
+    if (
+        mcp_app_observer is None
+        and app is not None
+        and getattr(state, "deferred_routes", None) is not None
+    ):
+        # A served app whose lazy ``mcp`` route group has not mounted yet.
+        from clio_agent.gact.mcp_apps import mcp_app_observer as installed_observer  # noqa: PLC0415
+
+        mcp_app_observer = installed_observer(app)
     return ToolRuntimeHooks(
         permission_gate=with_connector_setup(app, getattr(state, "pending_permission_gate", None)),
         tool_observer=tool_observer,
         tool_interceptor=getattr(state, "pending_tool_interceptor", None),
         cancellation_checker=getattr(state, "pending_cancellation_checker", None),
-        mcp_app_observer=getattr(state, "pending_mcp_app_observer", None),
+        mcp_app_observer=mcp_app_observer,
         post_tool=getattr(state, "pending_post_tool", None),
     )
 

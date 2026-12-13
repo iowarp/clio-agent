@@ -42,6 +42,7 @@ from clio_agent.gact.mcp_apps import (
     call_tool_result_to_observer,
     call_tool_result_to_wire,
     cleanup_session_mcp_apps,
+    mcp_app_observer,
     recorded_mcp_app_observer_skips,
 )
 from clio_agent.gact.runtime.globals import (
@@ -166,7 +167,7 @@ def test_observer_emits_only_opaque_typed_part(tmp_path: Path) -> None:
         sid = client.post("/v1/sessions", json={"title": "VIGIL"}).json()["id"]
         tool = executor.definitions["vigil_open"]
         with _gact_app_context(app), _tool_session_context(sid):
-            app.state.pending_mcp_app_observer(
+            mcp_app_observer(app)(
                 "vigil_open",
                 {"cluster": "configured-target"},
                 tool,
@@ -211,7 +212,7 @@ def test_observer_skip_no_resource_uri_is_typed_not_silent(tmp_path: Path) -> No
         sid = client.post("/v1/sessions", json={"title": "SKIP1"}).json()["id"]
         tool = executor.definitions["other_escape"]  # meta carries no resourceUri
         with _gact_app_context(app), _tool_session_context(sid):
-            app.state.pending_mcp_app_observer(
+            mcp_app_observer(app)(
                 "vigil_other_escape_skip_probe",
                 {},
                 tool,
@@ -241,7 +242,7 @@ def test_observer_skip_error_result_is_typed_not_silent(tmp_path: Path) -> None:
         tool = executor.definitions["vigil_open"]  # a genuine resourceUri
         error_result = {"content": [{"type": "text", "text": "boom"}], "isError": True}
         with _gact_app_context(app), _tool_session_context(sid):
-            app.state.pending_mcp_app_observer(
+            mcp_app_observer(app)(
                 "vigil_open_skip_probe",
                 {},
                 tool,
@@ -268,7 +269,7 @@ def test_observer_skip_no_session_is_typed_not_silent(tmp_path: Path) -> None:
     # No session is ever created -- app.state.sessions.select(PageQuery(archived=None)) is empty, and no
     # _tool_session_context is bound, so _resolve_tool_session(app) yields "".
     with _gact_app_context(app):
-        app.state.pending_mcp_app_observer(
+        mcp_app_observer(app)(
             "vigil_open_skip_probe_nosession",
             {},
             tool,
@@ -306,14 +307,14 @@ def test_burst_of_ordinary_skips_never_evicts_a_recorded_no_session_row(tmp_path
 
     # 1) Record the RARE row first (no session ever created/bound).
     with _gact_app_context(app):
-        app.state.pending_mcp_app_observer(marker, {}, vigil_tool, _open_result(), "vigil")
+        mcp_app_observer(app)(marker, {}, vigil_tool, _open_result(), "vigil")
 
     # 2) Flood with FAR more ordinary skips than the ring's 256-slot cap.
     with TestClient(app, base_url="http://127.0.0.1:8100") as client:
         sid = client.post("/v1/sessions", json={"title": "BURST"}).json()["id"]
         with _gact_app_context(app), _tool_session_context(sid):
             for i in range(400):
-                app.state.pending_mcp_app_observer(
+                mcp_app_observer(app)(
                     f"vigil_ordinary_burst_{i}", {}, ordinary_tool, _open_result(), "vigil"
                 )
 

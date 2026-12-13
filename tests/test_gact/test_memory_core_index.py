@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from clio_agent.arc import memory_document as md
 from clio_agent.gact import app as app_module
 from clio_agent.gact import context
-from clio_agent.gact.agents.deferred_tools import never_defer_names
+from clio_agent.gact.agents.deferred_tools import never_defer
 from clio_agent.gact.app import build_app
 from clio_agent.gact.memory import tools as memory_tools
 from clio_agent.gact.memory.runtime import memory_service
@@ -48,7 +48,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
 def test_create_memory_is_listed_directly_not_deferred(client: TestClient) -> None:
     from clio_agent.gact.agents.resolution import plugin_service
 
-    assert "create_memory" in never_defer_names()
+    names, _prefixes = never_defer()
+    assert "create_memory" in names
     memory_plugin = plugin_service(client.app).registry.get("memory")
     assert memory_plugin is not None
     by_name = {tool.name: tool for tool in memory_plugin.tools}

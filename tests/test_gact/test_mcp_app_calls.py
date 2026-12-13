@@ -24,6 +24,7 @@ from clio_agent.gact.mcp_app_calls import (
     saved_calls,
     set_saved_display_mode,
 )
+from clio_agent.gact.mcp_apps import mcp_app_observer
 from clio_agent.gact.runtime.globals import _gact_app_context, _tool_session_context
 
 _VIEW = "ui://boards/view"
@@ -63,7 +64,7 @@ class _Executor:
         }
         if self.reopen is not None:
             result["_meta"]["ai.iowarp.clio/reopen"] = self.reopen
-        self.app.state.pending_mcp_app_observer(
+        mcp_app_observer(self.app)(
             name, args, self.definitions[name], result, name.partition("_")[0]
         )
         return result

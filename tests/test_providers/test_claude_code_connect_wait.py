@@ -25,6 +25,7 @@ import contextlib
 import sys
 import threading
 import time
+from importlib.machinery import ModuleSpec
 from types import ModuleType
 from typing import Any, Callable
 
@@ -91,6 +92,7 @@ def _install_fake_sdk(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             yield FakeResultMessage()
 
     fake_sdk = ModuleType("claude_agent_sdk")
+    fake_sdk.__spec__ = ModuleSpec("claude_agent_sdk", loader=None)
     fake_sdk.ClaudeAgentOptions = FakeOptions
     fake_sdk.ClaudeSDKClient = FakeClient
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", fake_sdk)
@@ -407,6 +409,7 @@ async def test_disconnect_runs_to_completion_despite_concurrent_consumer_unwind(
             raise RuntimeError("boom")  # abnormal end AFTER connecting
 
     fake_sdk = ModuleType("claude_agent_sdk")
+    fake_sdk.__spec__ = ModuleSpec("claude_agent_sdk", loader=None)
     fake_sdk.ClaudeAgentOptions = FakeOptions
     fake_sdk.ClaudeSDKClient = FakeClient
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", fake_sdk)
