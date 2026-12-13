@@ -133,17 +133,27 @@ def _media(role: str, part: Any) -> list[_Piece]:
     return [_Piece(text=f"{role}: [attached {kind}, below]"), _Piece(media=part)]
 
 
+_SYNTHETIC_CONTINUATIONS = frozenset({"please continue.", "continue."})
+
+
 def _pieces(messages: Sequence[Any]) -> list[_Piece]:
     """``messages`` as transcript lines, each attachment kept as its own piece."""
     pieces: list[_Piece] = []
+    seen_user_texts: set[str] = set()
     for message in messages:
         role = str(getattr(message, "role", "")).upper()
         for part in getattr(message, "parts", ()):
             kind = str(getattr(part, "type", ""))
             if kind in ("text", "thinking", "refusal"):
-                if part.text.strip():
+                stripped = part.text.strip()
+                if stripped:
+                    if role == "USER" and kind == "text":
+                        norm = stripped.lower()
+                        if norm in _SYNTHETIC_CONTINUATIONS or stripped in seen_user_texts:
+                            continue
+                        seen_user_texts.add(stripped)
                     label = f"{role} (thinking)" if kind == "thinking" else role
-                    pieces.append(_Piece(text=f"{label}: {part.text.strip()}"))
+                    pieces.append(_Piece(text=f"{label}: {stripped}"))
             elif kind == "tool_call":
                 args = json.dumps(dict(part.input), ensure_ascii=False, default=str)
                 pieces.append(_Piece(text=f"{role}: tool call {part.name} {args}"))

@@ -5,10 +5,10 @@ What comes back verbatim after your checkpoint, so you need not restate it: {{ke
 Use these sections, in this order, each a short list of bullets (write "none" when a section has nothing):
 
 ## Objective
-What the person asked for, quoted from their messages, with the latest request last.
+Concise summary of the goal and latest request (do not re-quote messages that come back verbatim).
 
 ## Requirements and constraints
-Every limit, preference, unit, exclusion or shape of answer the person set, quoted, and whether a later message changed it.
+Active limits, preferences, units, exclusions or answer shape, noting any later changes (concise; do not re-quote verbatim user messages).
 
 ## Progress and state
 What has been done, what is in progress, and the state of data, files and running work.

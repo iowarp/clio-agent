@@ -27,8 +27,9 @@ from clio_agent import conf
 
 __all__ = ["full_result_tools", "recorded_observation"]
 
-#: The default ``tools.full_result``.
-_FULL_RESULT_TOOLS: Sequence[str] = ("load_skill",)
+#: The default ``tools.full_result`` (empty: even large skills like 40 KB ``use-relay``
+#: are bounded by :mod:`clio_agent.tools.result_room` with head/tail + saved path).
+_FULL_RESULT_TOOLS: Sequence[str] = ()
 
 
 def full_result_tools() -> frozenset[str]:
