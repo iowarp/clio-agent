@@ -12,8 +12,6 @@ on:
     # claude/** covers stacked campaign PRs (a PR into claude/sdk-megachange-setup
     # ran no tests at all before this).
     branches: [main, develop, "campaign/**", "codex/**", "claude/**"]
-  # provider-sdk-bump.yml dispatches CI on its bump branch: a PR opened with
-  # GITHUB_TOKEN does not trigger pull_request workflows.
   workflow_dispatch: {}
 
 jobs:
