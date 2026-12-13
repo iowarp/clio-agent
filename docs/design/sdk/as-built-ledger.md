@@ -257,7 +257,7 @@ clio-relay is 2.0.7 (the plan names 2.0.1), which pins jarvis-cd `18f37afc` and 
 | SR2-D1 | **The desktop half is given the engine by a file, and a call names it.** Relay tells a served package the loopback port it forwards to (`CLIO_RELAY_LOCAL_PORT_ENGINE`), so the supervisor writes that as the endpoint record's `address` (the node's own stays as `node_address`). Relay's `files` `download` brings the record to the desktop and returns only metadata. `open_view` and `export_label_volume` take `engine`, the downloaded record's path: the front takes the record into its own state folder (0600), removes the downloaded file, attaches, and declares the call's paths as the engine's machine's (`remote_when_set`, as the ParaView server does for `pvserver`). The attachment is kept across server restarts until another record replaces it. The token is in the record and in the `open_view` result's service metadata, and in nothing the model is given. Plan amended (SL3, SL10, SR2) | clio-jarvis `cc65bcc`; clio-kit `e5bd8f67`, `5c56078e` | 143 and 31 tests; live below | done |
 | SR4-D1 | **With an attached engine the scene stays on the engine's machine.** The front sent its own scene folder (a Windows path) to the engine; it now sends none, and the engine keeps the scene in its state folder on the site. What a host replays names the site's scene path and the front's kept record | clio-kit `e5bd8f67` | live: `scene_target` under the execution's `shared/slicer3d/slicer3d/scene` on Ares | done |
 | SL7-D1 | **A slice image is refused before any engine, with what to do.** 3D Slicer's core as packaged registers readers for NRRD, NIfTI, MetaImage, DICOM (DCMTK, GDCM) and GE only: no TIFF and no PNG, on Windows and on Linux. `open_view` said it read "one file of an image stack" and answered `not_a_volume`. It now answers `slice_images_not_read`; a stack becomes one NRRD with `read-ct-volume`'s `convert`, which already existed | clio-kit `5c56078e` | both real datasets are TIFF stacks; NIST sample 2 converted on Ares in 3 min 39 s, peak 3.5 GB | done |
-| XQ27-D1 | **The Utah share is read with Synology's own sharing calls through its relay**, by `scripts/qualification/as_built/fetch_synology_share.py` (standard library only). The script's docstring is the working call sequence. The share's server takes no direct connection from Ares or the desktop, so every byte crosses Synology's relay, at about 0.3 MB/s in all whatever the number of streams | clio-agent `scripts/qualification/as_built` | Slurm job 31828 | running |
+| XQ27-D1 | **The Utah share is read with Synology's own sharing calls through its relay**, by `scripts/qualification/as_built/fetch_synology_share.py` (standard library only). The script's docstring is the working call sequence. The share's server takes no direct connection from Ares or the desktop, so every byte crosses Synology's relay, at about 0.3 MB/s in all whatever the number of streams | clio-agent `scripts/qualification/as_built` | Slurm job 31828, then the login node; XQ27 | done |
 
 ## Qualification so far
 
@@ -279,6 +279,7 @@ the environment absent 31 to 47 s on a warm uv cache; a slice scroll streamed 62
 
 | ID | Result | Evidence |
 | --- | --- | --- |
+| XQ27 | passed | `fetch_synology_share.py` brought all 3,928 files (13,985,829,020 bytes) to `/mnt/common/jcernudagarcia/clio-stage-2/data/utah` on Ares: none failed, every file is there at its listed size, and `share-manifest.json` holds a SHA-256 for each. It took 21,239 s of transfer in two runs (Slurm job 31828 until its node went down, then the login node, F32), at 0.5 to 0.66 MB/s through the share's relay. The layout and formats are below |
 | XQ28 | passed (through relay, mechanism) | relay 2.0.7 `install` for `clio_jarvis.slicer3d` on Ares, driven over MCP by a script, with `install_python` a uv-managed Python 3.12. Relay first set up its JARVIS root (jarvis-cd `18f37afc`) and the branch's clio-jarvis was registered with `packages` `add`. JARVIS found the pins missing, asked, and built the venv with method `pip` as Slurm job 31835 (`+submit`, which stage 1 did not exercise): `python3.12 -m venv .../install-envs/pip/env`, then `pip install 'trame-slicer[standalone]==2.1.1' slicer-core==5.11.0.6`; both `satisfied` at the end, 2 min 22 s. Operation `op_38f4d123097dcee2434c695f` |
 | XQ29, mechanism only | not yet a pass | On NIST CoCr sample 2, since the Utah scan was still arriving, and driven by a script, not the agent. relay `serve` ran the package (Slurm 31839, `ares-comp-10`) and forwarded the engine to `127.0.0.1:61455`; without the token the forwarded port answers 401. The front on Windows attached through the downloaded record and reported `engine on ares-comp-10`; the 980 x 1010 x 900 volume opened from its path on Ares in 71 s (peak estimate 5.8 GB against 44.3 GB free there); a script returned the node's hostname and the array's shape; `capture` returned a slice drawn on the node (read: the part's disc with its pores). The scan was not copied. Still to do: the Utah scan, and from CLIO with a plain request |
 | XQ1 to XQ12 on Windows x64 | passed (local) | `acceptance/run.py --size 256`: 12 of 12 after F19. XQ9 reports `engine_gone` with exit 15 (Windows ends the process with the signal's number as its exit code) |
@@ -301,7 +302,20 @@ One shared folder, `1-LowerLeg1`: 3,928 files, 13,985,829,020 bytes.
 
 The plan's table names one scan (`RawImages_VerticalHighRes`); the share holds three, and only
 the vertical high-resolution one has a segmented image folder. `3-AbaqusFEA` is no longer empty.
-Voxel size, bit depth and the label values are read from the files once they are on Ares.
+
+Formats, read on Ares with `read-ct-volume`'s `info`, each scan's `Header.txt` and the files' heads:
+
+| What | Format |
+| --- | --- |
+| `0-RawImages_VerticalHighRes` | 934 slices of 985 x 1014, 16-bit, 1.87 GB in memory. Voxel 5.035 µm (`Pixel Size = 5.034986` in `Header.txt`; the TIFFs carry the same pixel size and no slice spacing). 140 kV, 4.02x optical magnification |
+| `0-RawImages_Horizontal` | 1,018 slices of 1004 x 1024, 16-bit, 2.09 GB. Voxel 15.415 µm. 80 kV, 0.39x |
+| `0-RawImages_VerticalLowRes` | 1,018 slices of 1004 x 1024, 16-bit. Voxel 13.872 µm. 80 kV, 0.39x |
+| `Sample1-VerticalHighRes-Segmentation` | 934 slices of 985 x 1014, 8-bit labels: the same grid as the vertical high-resolution scan |
+| `Sample1-VoidMeasurements.xlsx`, `Sample1-LargestPoreROIArea.xlsx` | The Dragonfly measurements XQ35 is reported beside |
+| `2-SimplewareFEMesh/Sample1_FEmesh.inp` | "Abaqus export from ScanIP+FE", millimetres. **Flat**: no `*Part` or `*Instance`, so FV2's flattening is not needed. One `*NODE` block of about 2.12 million nodes and two `*ELEMENT, TYPE=C3D4` blocks: `PT_MATRIX` (about 10.56 million elements) and `PT_VOIDS`. The voids are meshed as a second material, not left empty |
+
+`read-ct-volume` reports `voxel_size_known: false` for these stacks because the TIFFs give the pixel
+size and not the slice spacing; the scanner's `Header.txt` beside them settles it (isotropic).
 
 ## Findings
 
