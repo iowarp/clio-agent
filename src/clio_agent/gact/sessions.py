@@ -21,7 +21,7 @@ import uuid
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional, get_args
@@ -308,7 +308,11 @@ class SessionStore:
 
     def _decode(self, sid: str, body: str) -> Optional[Session]:
         try:
-            return Session(**json.loads(body))
+            payload = json.loads(body)
+            if not isinstance(payload, dict):
+                raise TypeError("session record must be a JSON object")
+            allowed = {f.name for f in fields(Session)}
+            return Session(**{k: v for k, v in payload.items() if k in allowed})
         except (TypeError, ValueError) as exc:
             # Schema drift, or a record clio-core damaged (FN-14): this one row is
             # unreadable and reported; every other session keeps working.

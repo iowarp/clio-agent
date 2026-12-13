@@ -204,9 +204,9 @@ def bounded_model_tool_result(
     projection = f"{note(head, whole, shown_chars)}\n\n{sample_text}"
     from clio_agent import injections  # noqa: PLC0415
 
-    # Details must include the sample promised by the notice, exactly as returned
-    # to the model. Recording only `note` silently loses that part of the view.
-    injections.note(RESULT_SPILLED_SOURCE, projection)
+    # Record the spill notice (path, size, outline) without duplicating the
+    # head/tail sample that is already returned in the tool_result itself.
+    injections.note(RESULT_SPILLED_SOURCE, note(head, whole, shown_chars))
     return projection
 
 
