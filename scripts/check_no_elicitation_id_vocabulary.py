@@ -59,7 +59,7 @@ def scan_source(text: str) -> list[tuple[int, str]]:
     this file's own docstring) never false-positives; every other token
     (identifiers, string literals, docstrings) is checked. A file that fails
     to tokenize is scanned line-by-line, comment-stripped, as a conservative
-    fallback (same contract as ``check_no_settle_vocabulary.py``).
+    fallback.
     """
 
     hits: list[tuple[int, str]] = []

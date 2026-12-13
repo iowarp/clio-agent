@@ -1,9 +1,7 @@
 """A narrow ``json.dumps(default=...)`` hook for typed MCP results.
 
 Split out of ``mcp_executor.py`` (Finding E follow-up) rather than appended
-there: that module sits exactly at its size-ratchet baseline
-(``scripts/check_file_size.py``), so a real, if small, serialization concern
-gets its own owner module instead of accreting onto a file with zero slack.
+there, so a real, if small, serialization concern has its own owner module.
 
 The hook here is deliberately narrow: it recognizes ONLY ``pydantic.BaseModel``
 instances (a FastMCP client can hand back a generated typed result, e.g. a

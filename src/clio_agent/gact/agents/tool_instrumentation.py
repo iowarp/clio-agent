@@ -47,9 +47,8 @@ presentation via :func:`declared_tool_representation` /
 :func:`declared_tool_title` — a registry populated at the assembly seam, never
 a name-matching heuristic.
 
-CI guard: ``scripts/check_tool_instrumentation.py`` (baseline 0) fails any new
-bare ``dspy.Tool(`` construction outside this factory and the execution-boundary
-bridge, so a future tool cannot be born invisible.
+Every tool is built by this factory or the execution-boundary bridge, never as a
+bare ``dspy.Tool(``, so a future tool cannot be born invisible.
 """
 
 from __future__ import annotations

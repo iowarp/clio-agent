@@ -1,14 +1,20 @@
 name: Linux and Windows packaged startup
 
 on:
+  # Every PR to main proves the packaged first chat; develop runs it when a change
+  # touches packaging.
   pull_request:
-    branches: [develop, main]
+    branches: [main]
+  push:
+    branches: [develop]
     paths:
       - 'install/**'
       - 'branding/**'
       - 'uv.lock'
       - 'external/gact-tui'
       - 'scripts/smoke_desktop_package.py'
+      - 'scripts/smoke_first_chat.py'
+      - 'scripts/scripted_model_server.py'
       - 'scripts/ci/runtime_bytecode_audit.py'
       - '.github/workflows/desktop-bundle-smoke.yml'
   workflow_dispatch: {}

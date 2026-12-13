@@ -364,7 +364,6 @@ def test_source_and_ci_sync_commands_keep_uv_stable_only() -> None:
         "AGENTS.md",
         "docs/CONTRIBUTOR_QUICKSTART.md",
         ".github/workflows/ci.yml",
-        ".github/workflows/mutation.yml",
     ):
         contents = _text(relative_path)
         assert "--prerelease" not in contents, relative_path
