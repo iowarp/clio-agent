@@ -214,7 +214,36 @@ def borrowed_executor(app: Any, sid: str, agent: Any) -> Any:
     namespace = page_server_namespace(app, page[0], page[1])
     if not namespace:
         return None
-    return find_live_fleet(app, agent, namespace, exclude_root=page_workspace_root(app))
+    borrowed = find_live_fleet(app, agent, namespace, exclude_root=page_workspace_root(app))
+    if borrowed is not None:
+        _link_page_to_borrowed_fleet(app, sid, borrowed, namespace)
+    return borrowed
+
+
+def _link_page_to_borrowed_fleet(app: Any, sid: str, executor: Any, namespace: str) -> None:
+    """Link page context ``sid`` to the borrowed fleet's workspace trace (best-effort)."""
+    root = str(getattr(executor, "workspace_root", "") or "")
+    if not root:
+        return
+    try:
+        from clio_agent.gact.runtime.egress_workspace import (  # noqa: PLC0415
+            _workspace_id_for_root,
+        )
+        from clio_agent.gact.trace_attribution import (  # noqa: PLC0415
+            link_session_to_workspace_trace,
+        )
+
+        borrowed_wid = _workspace_id_for_root(app, root)
+        if borrowed_wid:
+            link_session_to_workspace_trace(
+                app,
+                sid,
+                borrowed_wid,
+                namespace=namespace,
+                reason="borrowed_page_fleet",
+            )
+    except Exception:  # noqa: BLE001 - trace linking must never break page binding
+        logger.debug("borrowed fleet trace link skipped sid=%r root=%r", sid, root, exc_info=True)
 
 
 def should_rebind_on_drop(app: Any, sid: str, plugin: str, page: str) -> bool:

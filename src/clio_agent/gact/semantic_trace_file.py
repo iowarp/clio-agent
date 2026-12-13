@@ -237,7 +237,10 @@ class FileSemanticTraceBackend:
     def _path_for(self, event: SemanticEvent) -> Path:
         if self.path.suffix.lower() in self._FILE_SUFFIXES:
             return self.path
-        return self.path / f"{event.session_id}.semantic.jsonl"
+        from clio_agent.gact.trace_attribution import resolve_trace_scope  # noqa: PLC0415
+
+        scope = resolve_trace_scope(event.session_id, event.workspace_id)
+        return self.path / f"{scope}.semantic.jsonl"
 
     def emit(self, event: SemanticEvent) -> None:
         # Near-zero work on the caller (which may be the turn's event-loop thread):

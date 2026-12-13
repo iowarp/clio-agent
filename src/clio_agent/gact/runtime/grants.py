@@ -157,7 +157,13 @@ def _emit_boundary(
     reason: str = "",
 ) -> None:
     """Emit one ``boundary.granted``/``boundary.revoked`` semantic event (SSE-listed). Guarded."""
-    sid = session_id or _active_session_for_workspace(app, workspace_id)
+    from clio_agent.gact.trace_attribution import workspace_trace_id  # noqa: PLC0415
+
+    sid = (
+        session_id
+        or _active_session_for_workspace(app, workspace_id)
+        or workspace_trace_id(workspace_id)
+    )
     payload: dict[str, Any] = {
         "kind": kind,
         "scope": scope,
@@ -187,6 +193,7 @@ def _emit_boundary(
                 "workspace_id": workspace_id,
             },
             payload=payload,
+            workspace_id=workspace_id,
         )
     except Exception as exc:  # noqa: BLE001 - a boundary record must never break the mutation
         logger.warning(

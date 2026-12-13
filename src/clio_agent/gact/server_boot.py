@@ -645,8 +645,9 @@ def _construct_process_arc(app: "FastAPI") -> Any:
 
 
 def _record_context_mode(app: "FastAPI", mode: Any) -> None:
-    """Record which context mode this boot runs in (a trace-only boot event, sid ``""``)."""
+    """Record which context mode this boot runs in (a trace-only boot event)."""
     from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
+    from clio_agent.gact.trace_attribution import SYSTEM_TRACE_ID  # noqa: PLC0415
 
     summary = (
         f"CLIO runs in History mode ({mode.reason}): context in memory only, nothing durable."
@@ -655,7 +656,7 @@ def _record_context_mode(app: "FastAPI", mode: Any) -> None:
     )
     _emit_semantic_event(
         app,
-        "",
+        SYSTEM_TRACE_ID,
         "context.mode",
         status="completed",
         summary=summary,
