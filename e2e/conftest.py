@@ -53,11 +53,18 @@ def tool_turn(
 ) -> list[dict[str, Any]]:
     """Rules for a turn that runs one built-in tool the way a model must.
 
-    Built-in tools are deferred (``tools.defer_builtins``): the prompt names them, and
-    the model loads one with ``search_tools`` before calling it. ``+name`` matches the
-    tool whatever prefix its server gives it, and the call resolves by that suffix.
+    A model calls the tool when the request offers it. Built-in tools that are deferred
+    (``tools.defer_builtins``) are only named in the prompt, so the model loads one with
+    ``search_tools`` first. A rule naming a tool the request does not offer never matches,
+    so the first rule calls an offered tool and the second loads a deferred one. ``+name``
+    matches the tool whatever prefix its server gives it, and the call resolves by that
+    suffix.
     """
     return [
+        {
+            "when": {"user": user, "step": 0},
+            "reply": {"text": say, "calls": [{"name": tool, "arguments": arguments}]},
+        },
         {
             "when": {"user": user, "step": 0},
             "reply": {
