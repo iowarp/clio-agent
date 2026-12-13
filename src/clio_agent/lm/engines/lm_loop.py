@@ -105,9 +105,13 @@ def run_on_lm_loop(make: Callable[[], Awaitable[T]]) -> T:
             except concurrent.futures.CancelledError as exc:
                 raise _cancelled_exc("LM call cancelled") from exc
             except concurrent.futures.TimeoutError as exc:
-                loop.call_soon_threadsafe(
-                    lambda: [consume_detached_task(t) for t in holder if not t.done()]
-                )
+
+                def _detach_pending() -> None:
+                    for task in holder:
+                        if not task.done():
+                            consume_detached_task(task)
+
+                loop.call_soon_threadsafe(_detach_pending)
                 raise _cancelled_exc("LM call cancelled; detached unresponsive task") from exc
         except concurrent.futures.CancelledError as exc:
             raise _cancelled_exc("LM call cancelled") from exc

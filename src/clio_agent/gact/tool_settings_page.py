@@ -142,8 +142,9 @@ def _native_tool_facts() -> dict[str, dict[str, Any]]:
     from clio_agent.gact.spawn_tools import build_spawn_runtime_tools  # noqa: PLC0415
     from clio_agent.tools.tool_settings import CALLERS_ATTR, SELF_GATED_ATTR  # noqa: PLC0415
 
-    dummy = SimpleNamespace(id="clio", mcp_servers=(), tools=(), skills=(), plugins=())
-    dummy_skill_runtime = SimpleNamespace(resolved={})
+    # Duck-typed stand-ins: the page lists tool descriptions, it never runs them.
+    dummy: Any = SimpleNamespace(id="clio", mcp_servers=(), tools=(), skills=(), plugins=())
+    dummy_skill_runtime: Any = SimpleNamespace(resolved={})
     available, _, _ = build_native_tools(
         dummy,
         NATIVE_TOOL_NAMES,

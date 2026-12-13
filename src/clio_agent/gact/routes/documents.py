@@ -101,7 +101,7 @@ def preparing_error(exc: RenditionPreparingError) -> HTTPException:
 
 def unavailable_error(exc: RenditionUnavailableError) -> HTTPException:
     """The 501 for a converter that cannot run now, with its typed reason and next step."""
-    extra = {
+    extra: dict[str, Any] = {
         key: value
         for key, value in (
             ("next_action", exc.next_action),

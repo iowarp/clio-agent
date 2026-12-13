@@ -253,7 +253,7 @@ def load_plugin_tools_manifest(record: Any, server: str) -> tuple[dict[str, dict
         plugin_version = str(data.get("plugin_version") or "").strip()
         servers_map = data.get("servers")
         if isinstance(servers_map, Mapping) and isinstance(servers_map.get(server), list):
-            raw_tools = [t for t in servers_map[server] if isinstance(t, Mapping)]
+            raw_tools = [dict(t) for t in servers_map[server] if isinstance(t, Mapping)]
             return _prefix_tools(server, raw_tools), plugin_version
         raw_list = data.get("tools")
         if not isinstance(raw_list, list):

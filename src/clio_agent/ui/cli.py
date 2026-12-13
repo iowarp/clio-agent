@@ -60,8 +60,7 @@ _CLI_DEPS_LOADED = False
 
 def _ensure_cli_deps() -> None:
     """Lazy-load Rich and ClioClient so ``clio-agent serve`` skips ~3 s of CLI imports."""
-    global _CLI_DEPS_LOADED, Console, Markdown, escape, Panel, Table, Text
-    global ClioClient, ClioOptions, ClioSDKError, Health
+    global _CLI_DEPS_LOADED
     if _CLI_DEPS_LOADED:
         return
     from rich.console import Console as _Console
@@ -71,32 +70,23 @@ def _ensure_cli_deps() -> None:
     from rich.table import Table as _Table
     from rich.text import Text as _Text
 
-    from clio_agent.client import (
-        ClioClient as _ClioClient,
-    )
-    from clio_agent.client import (
-        ClioOptions as _ClioOptions,
-    )
-    from clio_agent.client import (
-        ClioSDKError as _ClioSDKError,
-    )
-    from clio_agent.client import (
-        Health as _Health,
-    )
+    from clio_agent.client import ClioClient as _ClioClient
+    from clio_agent.client import ClioOptions as _ClioOptions
+    from clio_agent.client import ClioSDKError as _ClioSDKError
+    from clio_agent.client import Health as _Health
 
-    Console, Markdown, escape, Panel, Table, Text = (
-        _Console,
-        _Markdown,
-        _escape,
-        _Panel,
-        _Table,
-        _Text,
-    )
-    ClioClient, ClioOptions, ClioSDKError, Health = (
-        _ClioClient,
-        _ClioOptions,
-        _ClioSDKError,
-        _Health,
+    # Bind the module-level names the TYPE_CHECKING block declares.
+    globals().update(
+        Console=_Console,
+        Markdown=_Markdown,
+        escape=_escape,
+        Panel=_Panel,
+        Table=_Table,
+        Text=_Text,
+        ClioClient=_ClioClient,
+        ClioOptions=_ClioOptions,
+        ClioSDKError=_ClioSDKError,
+        Health=_Health,
     )
     _CLI_DEPS_LOADED = True
 

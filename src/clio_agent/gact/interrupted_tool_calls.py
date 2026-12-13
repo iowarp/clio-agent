@@ -168,7 +168,7 @@ def _restored_result_part(
     return Part(
         id=f"live_{call_id}_result",
         type="tool_result",
-        agent_id=agent_id,
+        agent_id=agent_id or "",
         call_id=call_id,
         tool_name=tool_name,
         is_error=not ok,
@@ -178,7 +178,7 @@ def _restored_result_part(
             Part(
                 id=f"live_{call_id}_result_text",
                 type="text",
-                agent_id=agent_id,
+                agent_id=agent_id or "",
                 text=completed_tool_text(result, str(error) if error else None),
             )
         ],
