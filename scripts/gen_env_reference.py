@@ -46,8 +46,8 @@ A small curated ``owned-elsewhere`` tier documents variables consumed outside
 ``src/clio_agent`` (the ``external/gact-tui`` frontend, the test harness) so the
 reference stays honest without inventing or deleting them (#769).
 
-The output is fully deterministic (sorted); ``tests/test_docs/test_env_reference.py``
-regenerates in-memory and fails on any drift from the committed files. Run::
+The output is fully deterministic (sorted); CI runs ``--check``, which
+regenerates in memory and fails on any drift from the committed files. Run::
 
     uv run python scripts/gen_env_reference.py          # rewrite artifacts
     uv run python scripts/gen_env_reference.py --check   # verify, no write
@@ -854,7 +854,7 @@ def render_markdown(resolved: list[ResolvedVar], env_only: list[EnvOnlyVar]) -> 
         "`os.environ`; dynamically named variables (`CLIO_CRED_*`) and "
         "variables consumed outside the Python tree are curated. Regenerate "
         "after adding or renaming a knob; "
-        "`tests/test_docs/test_env_reference.py` fails on drift.",
+        "CI runs `scripts/gen_env_reference.py --check`, which fails on drift.",
         "",
         "## Configured knobs (config file -> env -> default)",
         "",
