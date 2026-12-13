@@ -355,6 +355,31 @@ def check_bundled_git(git_core: Path, root: Path) -> None:
     print(f"Bundled git checked out a submodule at {head[:9]}", flush=True)
 
 
+def bundled_git_core(app: Path, runtime: Path, env: dict[str, str]) -> Path:
+    """The app's own git, as CLIO resolves it: git ships packed and is unpacked on
+    first use into CLIO's cache (never into the sealed app), so ask the app's runtime."""
+    resolve = (
+        "import sys; from pathlib import Path; "
+        "from clio_agent.runtime.git_executable import bundled_git_root; "
+        "root = bundled_git_root(Path(sys.argv[1])); "
+        "print(root or '')"
+    )
+    root = subprocess.run(
+        [str(runtime / "python/bin/python3.14"), "-I", "-B", "-X", "utf8", "-c", resolve]
+        + [str(runtime)],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    ).stdout.strip()
+    if not root:
+        raise ValueError("Bundled app has no git")
+    if Path(root).resolve().is_relative_to(app.resolve()):
+        raise RuntimeError(f"Bundled git was unpacked into the app: {root}")
+    return Path(root) / "libexec/git-core"
+
+
 def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
     """Launch the native app and require readiness from the real bundled backend.
 
@@ -388,7 +413,7 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
             if exercise:
                 prepare_runtime(app, env)
                 require_sealed(app, before, "--prepare-runtime")
-            check_bundled_git(runtime / "git/libexec/git-core", root / "git")
+            check_bundled_git(bundled_git_core(app, runtime, env), root / "git")
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0))
                 port = listener.getsockname()[1]
