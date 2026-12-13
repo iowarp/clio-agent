@@ -242,7 +242,7 @@ def _execution_response(
         reader_method = getattr(backend, "reader", None)
         reader = reader_method("jsonl") if callable(reader_method) else None
         if isinstance(reader, JsonlProvenanceProvider):
-            child_ids = _child_session_ids(app, sid) if include_children else []
+            child_ids = _companion_trace_ids(app, sid, include_children=include_children)
             sig = reader.stat_signature(sid, child_ids)
             raw_sig = pydantic_core.to_json(
                 [sid, selected, include_children, limit, after_seq, sig]
@@ -273,6 +273,24 @@ def _execution_response(
     )
 
 
+def _companion_trace_ids(
+    app: FastAPI,
+    sid: str,
+    *,
+    include_children: bool,
+) -> list[str]:
+    """Child session IDs plus shared workspace/fleet trace IDs linked to ``sid``."""
+    from clio_agent.gact.trace_attribution import linked_trace_ids_for_session  # noqa: PLC0415
+
+    ids: list[str] = list(_child_session_ids(app, sid)) if include_children else []
+    seen = set(ids)
+    for trace_id in linked_trace_ids_for_session(app, sid):
+        if trace_id not in seen:
+            seen.add(trace_id)
+            ids.append(trace_id)
+    return ids
+
+
 def _execution_provenance(
     app: FastAPI,
     sid: str,
@@ -282,7 +300,7 @@ def _execution_provenance(
     limit: int,
     after_seq: int | None = None,
 ) -> dict[str, Any]:
-    child_ids = _child_session_ids(app, sid) if include_children else []
+    child_ids = _companion_trace_ids(app, sid, include_children=include_children)
     backend = getattr(app.state, "semantic_trace_backend", None)
     flush = getattr(backend, "flush", None)
     if callable(flush):
