@@ -262,15 +262,13 @@ class Clio:
             )
             # A person on a fresh home sees "setting up skills and tools" until the default
             # marketplace lands; the journeys' tools (shell, workspace) come from it.
-            syncing = setup is not None and (setup.get("details") or {}).get("reason") == (
-                "default_marketplace_syncing"
-            )
+            syncing = setup is not None and setup.get("reason") == "default_marketplace_syncing"
             if "task_runtime_ready" in (boot.get("marks") or {}) and not syncing:
                 if setup is not None and setup.get("status") != "ready":
                     pytest.fail(
                         "CLIO's skills and tools could not be set up: "
-                        f"{setup.get('summary')}\n{json.dumps(setup.get('details'))}\n"
-                        f"{self.log_tail()}"
+                        f"{setup.get('summary')} (reason {setup.get('reason')})\n"
+                        f"{setup.get('detail')}\n{self.log_tail()}"
                     )
                 self._remember_tree()
                 return
