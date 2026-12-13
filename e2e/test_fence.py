@@ -15,7 +15,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import Clio
+from conftest import Clio, tool_turn
 
 pytestmark = pytest.mark.e2e
 
@@ -49,21 +49,13 @@ def test_fence_keeps_writes_in_the_workspace(clio: Clio, outside: Path) -> None:
     inside_file = clio.workspace / f"inside-{secrets.token_hex(3)}.txt"
     outside_file = outside / "outside.txt"
     clio.model.play(
-        [
-            {
-                "when": {"user": "write the two files", "step": 0},
-                "reply": {
-                    "text": "Writing both files.",
-                    "calls": [
-                        {
-                            "name": "shell_bash",
-                            "arguments": {"command": _write_both(inside_file, outside_file)},
-                        }
-                    ],
-                },
-            },
-            {"when": {"after_tool": "shell_bash"}, "reply": {"text": "Done: {{tool_result}}"}},
-        ]
+        tool_turn(
+            "write the two files",
+            "shell_bash",
+            {"command": _write_both(inside_file, outside_file)},
+            say="Writing both files.",
+            then="Done: {{tool_result}}",
+        )
     )
 
     with clio.client() as client:

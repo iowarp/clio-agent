@@ -11,7 +11,7 @@ from __future__ import annotations
 import secrets
 
 import pytest
-from conftest import Clio, part_text, tool_parts
+from conftest import Clio, part_text, tool_parts, tool_turn
 
 pytestmark = pytest.mark.e2e
 
@@ -22,19 +22,13 @@ def test_answer_comes_from_the_file(clio: Clio) -> None:
     token = f"heron-{secrets.token_hex(4)}"
     (clio.workspace / "notes.txt").write_text(f"The meeting code is {token}.\n", encoding="utf-8")
     clio.model.play(
-        [
-            {
-                "when": {"user": "meeting code", "step": 0},
-                "reply": {
-                    "text": "Reading your notes.",
-                    "calls": [{"name": "read_file", "arguments": {"path": "notes.txt"}}],
-                },
-            },
-            {
-                "when": {"after_tool": "read_file"},
-                "reply": {"text": "Your notes say: {{tool_result}}"},
-            },
-        ]
+        tool_turn(
+            "meeting code",
+            "read_file",
+            {"path": "notes.txt"},
+            say="Reading your notes.",
+            then="Your notes say: {{tool_result}}",
+        )
     )
 
     with clio.client() as client:

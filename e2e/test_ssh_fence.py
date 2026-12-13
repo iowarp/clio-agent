@@ -6,7 +6,8 @@ cmd.exe and its 8191-character limit, so a long command failed with "The command
 too long." before ssh started (0.9.7.3 failure #2).
 
 Linux: CI provides a real sshd on 127.0.0.1 with a key and known_hosts entry; the remote
-side counts the 20,000-character argument it received. Windows runners have no sshd, so
+side counts the 12,000-character argument it received (over cmd.exe's 8,191 and under
+the shell tool's own 16,000-character command limit). Windows runners have no sshd, so
 the journey connects to a closed port and checks that ssh itself ran and reported the
 connection, not the shell's argument limit.
 
@@ -19,11 +20,11 @@ from __future__ import annotations
 import os
 
 import pytest
-from conftest import Clio
+from conftest import Clio, tool_turn
 
 pytestmark = pytest.mark.e2e
 
-LENGTH = 20_000
+LENGTH = 12_000
 
 
 def _require_ssh() -> None:
@@ -47,19 +48,13 @@ def _ssh_command() -> str:
 def test_long_ssh_argument_reaches_ssh(clio: Clio) -> None:
     _require_ssh()
     clio.model.play(
-        [
-            {
-                "when": {"user": "count the characters remotely", "step": 0},
-                "reply": {
-                    "text": "Running it over ssh.",
-                    "calls": [{"name": "shell_bash", "arguments": {"command": _ssh_command()}}],
-                },
-            },
-            {
-                "when": {"after_tool": "shell_bash"},
-                "reply": {"text": "ssh output: {{tool_result}}"},
-            },
-        ]
+        tool_turn(
+            "count the characters remotely",
+            "shell_bash",
+            {"command": _ssh_command()},
+            say="Running it over ssh.",
+            then="ssh output: {{tool_result}}",
+        )
     )
     with clio.client() as client:
         result = client.run("Please count the characters remotely.")

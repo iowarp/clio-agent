@@ -18,6 +18,7 @@ import contextlib
 import json
 import os
 import secrets
+import signal
 import socket
 import subprocess
 import sys
@@ -43,6 +44,31 @@ MODEL_ID = "clio-scripted"
 NOTHING = {"text": "Nothing is scripted for that."}
 READY_TIMEOUT_S = float(os.environ.get("CLIO_E2E_READY_TIMEOUT", "300"))
 BUSY = {"running", "stopping"}
+
+
+def tool_turn(
+    user: str, tool: str, arguments: dict[str, Any], *, say: str, then: str
+) -> list[dict[str, Any]]:
+    """Rules for a turn that runs one built-in tool the way a model must.
+
+    Built-in tools are deferred (``tools.defer_builtins``): the prompt names them, and
+    the model loads one with ``search_tools`` before calling it. ``+name`` matches the
+    tool whatever prefix its server gives it, and the call resolves by that suffix.
+    """
+    return [
+        {
+            "when": {"user": user, "step": 0},
+            "reply": {
+                "text": "Loading the tool.",
+                "calls": [{"name": "search_tools", "arguments": {"query": f"+{tool} {tool}"}}],
+            },
+        },
+        {
+            "when": {"user": user, "after_tool": "search_tools"},
+            "reply": {"text": say, "calls": [{"name": tool, "arguments": arguments}]},
+        },
+        {"when": {"after_tool": tool}, "reply": {"text": then}},
+    ]
 
 
 def wait_for(predicate: Callable[[], Any], timeout: float, what: str, step: float = 0.5) -> Any:
@@ -212,6 +238,7 @@ class Clio:
         self.process = process
         self._remember(process.pid)
         deadline = time.monotonic() + READY_TIMEOUT_S
+        boot: Any = None
         while time.monotonic() < deadline:
             if process.poll() is not None:
                 pytest.fail(
@@ -220,11 +247,32 @@ class Clio:
                 )
             with contextlib.suppress(httpx.HTTPError, ValueError):
                 body = self.get("/v1/health", timeout=5.0)
-                if "task_runtime_ready" in ((body.get("boot") or {}).get("marks") or {}):
+                boot = body.get("boot") or {}
+                if "task_runtime_ready" in (boot.get("marks") or {}):
                     self._remember_tree()
                     return
             time.sleep(0.5)
-        pytest.fail(f"CLIO was not ready within {READY_TIMEOUT_S:.0f}s:\n{self.log_tail()}")
+        pytest.fail(
+            f"CLIO was not ready within {READY_TIMEOUT_S:.0f}s:\n{self._stacks(process)}"
+            f"--- last health boot ---\n{json.dumps(boot, default=str)[-3000:]}\n"
+            f"{self.log_tail()}"
+        )
+
+    def _stacks(self, process: subprocess.Popen[bytes]) -> str:
+        """Every thread's stack of a server that is still starting (POSIX: SIGUSR1)."""
+        usr1 = getattr(signal, "SIGUSR1", None)
+        if usr1 is None or process.poll() is not None:
+            return ""
+        os.kill(process.pid, usr1)
+        time.sleep(3)
+        try:
+            rows = self.log_path().read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return ""
+        first = next((i for i, row in enumerate(rows) if "thread 0x" in row.lower()), None)
+        if first is None:
+            return ""
+        return "--- thread stacks ---\n" + "\n".join(rows[first : first + 400]) + "\n"
 
     def stop(self) -> None:
         """Stop gracefully through the owner's shutdown route; end what is left over."""
