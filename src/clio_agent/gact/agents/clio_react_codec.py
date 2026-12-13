@@ -159,13 +159,27 @@ def fold_steps(segments: Sequence[Any]) -> list[Message]:
             step.add_result(content, seg)
         elif kind == "user":
             close(seg)
-            messages.append(user_from_record(content))
+            msg = user_from_record(content)
+            if msg.role == "developer" and messages and messages[-1].role == "developer":
+                messages[-1] = Message(
+                    role="developer",
+                    parts=(*messages[-1].parts, *msg.parts),
+                )
+            else:
+                messages.append(msg)
         else:  # summary
             close(seg)
             text = _text(content.get("text"))
             if not text:
                 raise ContextFoldError("empty_summary", seg)
-            messages.append(Message.developer(f"[earlier context]\n{text}"))
+            msg = Message.developer(f"[earlier context]\n{text}")
+            if messages and messages[-1].role == "developer":
+                messages[-1] = Message(
+                    role="developer",
+                    parts=(*messages[-1].parts, *msg.parts),
+                )
+            else:
+                messages.append(msg)
     close(None)
     return messages
 

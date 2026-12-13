@@ -320,6 +320,9 @@ class Conversations:
                 trigger = admission_trigger(sid, staged.items, latest, self.history.read_content)
                 if trigger is None:
                     return None
+                if conversation_restart_hold.is_held(self.sessions, sid):
+                    conversation_restart_hold.release(self.sessions, sid, boot_id=self._boot_id)
+                    staged = self.mail.stage(caller)
                 value = self.history.read_content(trigger.content)
                 input_text = (
                     value.get("text", "")

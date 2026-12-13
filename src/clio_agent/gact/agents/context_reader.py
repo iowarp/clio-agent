@@ -115,9 +115,11 @@ class ContextReader:
             self._closed = []
         boundary = _last_boundary(segments, self._closed_upto)
         if boundary > self._closed_upto:
-            self._closed.extend(fold_steps(segments[self._closed_upto : boundary]))
+            _extend_coalesced(self._closed, fold_steps(segments[self._closed_upto : boundary]))
             self._closed_upto = boundary
-        return [*self._closed, *fold_steps(segments[self._closed_upto :])]
+        combined = list(self._closed)
+        _extend_coalesced(combined, fold_steps(segments[self._closed_upto :]))
+        return combined
 
     def _skill_text(self, skill_id: str) -> str:
         """What a whole-skill read of ``skill_id`` returns now, once per forward."""
@@ -232,3 +234,12 @@ def _last_boundary(segments: Sequence[Any], start: int) -> int:
         if getattr(segments[index], "kind", "") in _BOUNDARY_KINDS:
             return index
     return start
+
+
+def _extend_coalesced(target: list[Message], incoming: Sequence[Message]) -> None:
+    """Append ``incoming`` to ``target``, merging adjacent ``developer`` messages into one."""
+    for msg in incoming:
+        if msg.role == "developer" and target and target[-1].role == "developer":
+            target[-1] = Message(role="developer", parts=(*target[-1].parts, *msg.parts))
+        else:
+            target.append(msg)
