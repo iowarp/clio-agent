@@ -19,7 +19,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -181,8 +181,11 @@ def _listed_namespace_tools(tool_executor: Any, namespace: str) -> dict[str, Any
     names = getattr(tool_executor, "get_tool_names", None)
     if not callable(names):
         return {}
+    raw_names = names()
+    if not isinstance(raw_names, Iterable) or isinstance(raw_names, (str, bytes)):
+        return {}
     prefix = f"{namespace}_"
-    return {name: None for name in names() if name.startswith(prefix)}
+    return {name: None for name in raw_names if isinstance(name, str) and name.startswith(prefix)}
 
 
 def _store_live_listing(namespace: str, spec: Any, bare: list[Any]) -> None:
@@ -243,7 +246,10 @@ def _prepare_attempt(
     merger = getattr(tool_executor, "merge_namespace_tools", None)
     if not callable(lister) or not callable(merger):
         raise RuntimeError("live MCP executor cannot list over a namespace connection")
-    bare = lister(namespace)
+    raw_bare = lister(namespace)
+    if not isinstance(raw_bare, Iterable) or isinstance(raw_bare, (str, bytes)):
+        raise RuntimeError("live MCP executor returned a non-iterable namespace tool listing")
+    bare: list[Any] = list(raw_bare)
     # A plain server's first-start direct probe evicts its direct client so calls go
     # through the proxy (mcp_plain_server_on_proxy). Connect that proxy client now so
     # readiness and inventory agree that the namespace is prepared.
