@@ -178,7 +178,13 @@ class Clio:
         except OSError:
             return ""
         rows = [row for row in text.splitlines() if "/v1/health" not in row]
-        return "\n".join(rows)[-chars:]
+        tail = "\n".join(rows)[-chars:]
+        # A startup failure logs its traceback early; the tail alone would hide its cause.
+        first = next((i for i, row in enumerate(rows) if "Task runtime unavailable" in row), None)
+        if first is None:
+            return tail
+        cause = "\n".join(rows[first : first + 80])
+        return f"{cause}\n--- log tail ---\n{tail}"
 
     def start(self) -> None:
         """Start ``clio-agent serve`` and wait until its task runtime is ready."""

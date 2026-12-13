@@ -201,7 +201,11 @@ jobs:
           set -euo pipefail
           src="$RUNNER_TEMP/old-src"; old="$RUNNER_TEMP/old-venv"
           mkdir -p "$src"
-          git archive "v$CLIO_E2E_OLD_VERSION" pyproject.toml uv.lock README.md | tar -x -C "$src"
+          # Not `git archive | tar -C`: Windows tar reads the "D:" of the runner temp dir
+          # as a remote host.
+          for f in pyproject.toml uv.lock README.md; do
+            git show "v$CLIO_E2E_OLD_VERSION:$f" > "$src/$f"
+          done
           uv export --frozen --no-hashes --no-emit-project --project "$src" -o "$RUNNER_TEMP/old-req.txt"
           uv venv --python 3.14 "$old"
           if [ "$RUNNER_OS" = "Windows" ]; then py="$old/Scripts/python.exe"; else py="$old/bin/python"; fi
