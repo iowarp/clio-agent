@@ -40,7 +40,12 @@ from clio_agent.gact.flow_restart import to_latest_flow_assignment
 from clio_agent.gact.native_work import now
 from clio_agent.gact.owner_loop import on_owner_loop
 from clio_agent.gact.runtime.turn_cancellation_info import ended_by_shutdown
-from clio_agent.gact.session_input import admission_trigger, harness_wake_text, input_delivery
+from clio_agent.gact.session_input import (
+    admission_trigger,
+    describe_wake_trigger,
+    harness_wake_text,
+    input_delivery,
+)
 from clio_agent.gact.session_mail import WRITTEN_INPUT_KINDS, SessionMail, StagedInput
 from clio_agent.gact.sessions import SessionStore
 from clio_agent.gact.spawn_context import PrepareChild
@@ -338,16 +343,13 @@ class Conversations:
                     )
                     raise ValueError("Queued input text must be a string")
                 text = input_text
+                wake = describe_wake_trigger(self.history, trigger, value, text)
                 assignment = self.history.latest_assignment(sid)
                 if assignment is None or assignment.terminal_at is not None:
                     description = (
                         text
                         if trigger.kind in {"human", "composer", "goal", "loop", "schedule", "hook"}
-                        else (
-                            assignment.description
-                            if assignment is not None
-                            else "Process the authorized queued work in this session."
-                        )
+                        else (wake or "Process the authorized queued work in this session.")
                     )
                     is_scheduled = trigger.kind == "schedule"
                     schedule_label: str | None = None
@@ -364,9 +366,15 @@ class Conversations:
                         invocation_id=trigger.id,
                         tool="schedule" if is_scheduled else "conversation",
                         label=schedule_label,
+                        wake_trigger=wake or None,
                     )
                 if assignment.cancellation_requested_at is not None:
                     return None
+                if wake and assignment.wake_trigger != wake:
+                    assignment = assignment.model_copy(
+                        update={"wake_trigger": wake, "updated_at": now()}
+                    )
+                    self.history.record_snapshot(assignment, observation_id=uuid4().hex)
                 turn_id = "turn_" + uuid4().hex
                 trigger = self.history.update_mail(
                     trigger.model_copy(

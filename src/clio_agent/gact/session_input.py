@@ -266,6 +266,156 @@ def harness_wake_text(trigger: MailItem) -> str:
     )
 
 
+_WAKE_MAX_CHARS = 140
+_WAKE_FALLBACKS: dict[str, str] = {
+    "human": "Person message",
+    "composer": "Queued message",
+    "schedule": "Scheduled run",
+    "loop": "Recurring loop run",
+    "goal": "Goal check",
+    "hook": "Hook event",
+    "approval": "Approval update",
+    "attention": "Task notice",
+    "task_result": "Task finished",
+    "task_change": "Task changed",
+    "task_progress": "Task progress",
+    "question_answer": "Question answered",
+    "control": "Task control update",
+    "peer": "Peer message",
+    "delegation": "Delegated work",
+    "a2ui": "Interface action",
+    "spotter": "Spotter note",
+    "memory": "Memory brief",
+}
+
+
+def _one_line(text: str, limit: int = _WAKE_MAX_CHARS) -> str:
+    clean = " ".join(text.strip().split())
+    if len(clean) <= limit:
+        return clean
+    return clean[: limit - 1].rstrip() + "…"
+
+
+def _task_wake_subject(source: Any, fallback_handle: str) -> str:
+    """Compact human subject for a task that woke a conversation (e.g. ``Relay: job 31860``)."""
+    from clio_agent.tools.mcp_extension_registry import RELAY_JOB_META  # noqa: PLC0415
+
+    server = ""
+    backend = getattr(source, "backend", None)
+    if backend is not None and getattr(source, "kind", "") == "MCP":
+        raw_server = str(getattr(backend, "server", "") or "").strip()
+        if raw_server:
+            server = raw_server.capitalize() if raw_server.islower() else raw_server
+    subject = ""
+    meta = getattr(source, "metadata", None)
+    card = meta.get(RELAY_JOB_META) if isinstance(meta, dict) else None
+    if isinstance(card, dict):
+        jid = card.get("job_id") or card.get("slurm_job_id") or card.get("id")
+        if jid is not None and str(jid).strip():
+            raw_jid = str(jid).strip()
+            subject = raw_jid if raw_jid.lower().startswith("job ") else f"job {raw_jid}"
+    if not subject:
+        subject = str(
+            getattr(source, "label", "") or getattr(source, "tool", "") or fallback_handle
+        ).strip()
+    if server and subject and not subject.lower().startswith(server.lower()):
+        return f"{server}: {subject}"
+    return subject or server or fallback_handle
+
+
+def _task_wake_detail(trigger: MailItem, value: Any, source: Any) -> str:
+    """Concise reason/event clause for a task-linked wake notice."""
+    payload = value if isinstance(value, dict) else {}
+    kind = trigger.kind
+    if kind == "task_change":
+        raw = str(payload.get("message") or "").strip()
+        if raw.startswith("Task changed:"):
+            raw = raw[len("Task changed:") :].strip()
+        return raw.rstrip(".")
+    if kind == "attention":
+        if payload.get("type") == "clio.code.notify":
+            for task in payload.get("tasks") or ():
+                if not isinstance(task, dict):
+                    continue
+                for note in task.get("notifies") or ():
+                    if isinstance(note, dict) and str(note.get("message") or "").strip():
+                        return str(note["message"]).strip()
+        status = str(payload.get("status") or getattr(source, "status", "") or "")
+        details = str(
+            payload.get("details")
+            or (getattr(getattr(source, "progress", None), "message", "") if source else "")
+            or ""
+        ).strip()
+        if status == "task_state_uncertain":
+            if details:
+                return details.rstrip(".")
+            if getattr(source, "connection_freshness", "") == "lost":
+                return "link lost"
+            return "state uncertain"
+        raw = str(payload.get("message") or details).strip()
+        return raw.rstrip(".")
+    if kind == "task_result":
+        status = str(getattr(source, "status", "") or payload.get("status") or "finished").strip()
+        return status.replace("_", " ")
+    if kind == "task_progress":
+        raw = str(
+            payload.get("message")
+            or (getattr(getattr(source, "progress", None), "message", "") if source else "")
+            or ""
+        ).strip()
+        return raw.rstrip(".")
+    if kind == "question_answer":
+        return "answered"
+    if kind == "control":
+        raw = str(payload.get("message") or payload.get("action") or "").strip()
+        if raw:
+            return raw.rstrip(".")
+        if trigger.id.startswith("resume:"):
+            return "resumed"
+        if trigger.id.startswith("restart:"):
+            return "restarted"
+        return "control update"
+    return ""
+
+
+def describe_wake_trigger(history: Any, trigger: MailItem, value: Any, text: str) -> str:
+    """Concise plain-language summary of what woke a conversation for ``TaskSnapshot.wake_trigger``."""
+    if trigger.kind in {"human", "composer", "goal", "loop", "schedule", "hook", "approval"}:
+        first_line = next((ln for ln in text.splitlines() if ln.strip()), "")
+        return _one_line(first_line) if first_line else _WAKE_FALLBACKS[trigger.kind]
+
+    if trigger.kind in {
+        "task_change",
+        "task_result",
+        "task_progress",
+        "attention",
+        "question_answer",
+        "control",
+    }:
+        source = history.task_snapshot(trigger.handle) if trigger.handle else None
+        subject = _task_wake_subject(source, trigger.handle or "") if source is not None else ""
+        detail = _task_wake_detail(trigger, value, source)
+        if subject and detail:
+            sep = " " if len(detail) <= 32 and " -> " not in detail else " — "
+            return _one_line(f"{subject}{sep}{detail}")
+        if subject:
+            return _one_line(subject)
+        if detail:
+            return _one_line(detail)
+        return _WAKE_FALLBACKS.get(trigger.kind, "Task notice")
+
+    raw = ""
+    if isinstance(value, dict):
+        raw = str(value.get("message") or value.get("text") or value.get("summary") or "").strip()
+    elif isinstance(value, str):
+        raw = value.strip()
+    if raw:
+        first_line = next((ln for ln in raw.splitlines() if ln.strip()), "")
+        if first_line:
+            return _one_line(first_line)
+    return _WAKE_FALLBACKS.get(trigger.kind, "Queued update")
+
+
 def admission_trigger(
     session_id: str,
     items: tuple[MailItem, ...],
