@@ -244,13 +244,20 @@ def _plan(app: Any, sid: str, scope: str, open_turn: str) -> _ScopePlan | None:
         ContextReadError,
     )
     from clio_agent.gact.agents.context_reader import model_context_segments  # noqa: PLC0415
+    from clio_agent.gact.working_state import active_working_state_sources  # noqa: PLC0415
 
     live = list(app.state.arc.render_working_set(sid, scope))
     history = getattr(app.state, "task_history", None)
     read = history.read_content if history is not None else None
+    session = app.state.sessions.get(sid)
+    active_ws = active_working_state_sources(app, sid, session) if session is not None else None
     try:  # the budget measures a confirmed input's content, not its reference
         decision = post_compaction_context(
-            live, open_turn_id=open_turn, policy=keep_policy(), read_content=read
+            live,
+            open_turn_id=open_turn,
+            policy=keep_policy(),
+            read_content=read,
+            active_working_state=active_ws,
         )
         replaced = [s for s in live if s.id in set(decision.summarize)]
         if not replaced or all(s.kind == "summary" for s in replaced):

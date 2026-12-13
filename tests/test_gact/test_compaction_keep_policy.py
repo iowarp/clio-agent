@@ -87,6 +87,21 @@ def test_the_working_state_is_kept_unless_the_measurement_switch_is_off() -> Non
     off = KeepPolicy(keep_working_state=False)
     kept = post_compaction_context(live, open_turn_id="t2", policy=off).keep
     assert not {"plan1", "plan2", "todo"} & set(kept)
+    ended = post_compaction_context(
+        [
+            _segment(
+                "pm",
+                "user",
+                "t1",
+                {"text": "plan mode", "source": "plan_mode", "actor": "algorithm"},
+            ),
+            *live,
+        ],
+        open_turn_id="t2",
+        policy=KeepPolicy(),
+        active_working_state={"plan", "todos"},
+    ).keep
+    assert {"plan2", "todo"} <= set(ended) and "pm" not in ended
 
 
 def test_a_long_typed_message_is_summarized_and_older_ones_that_fit_stay() -> None:

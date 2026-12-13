@@ -431,6 +431,29 @@ def current_skill_text(agent_id: str, skill_id: str) -> str:
         return ""
 
 
+def _skill_already_live_in_context(skill_id: str) -> bool:
+    """True when ``skill_id``'s full body is already live in the active ARC working set."""
+    app, sid, scope = (
+        _ctx.active_app(),
+        _ctx.active_react_session() or _ctx.active_session_id(),
+        _ctx.active_react_scope(),
+    )
+    arc = getattr(getattr(app, "state", None), "arc", None) if app is not None else None
+    if arc is None or not sid or not scope:
+        return False
+    marker = f"# Skill: {skill_id}\n"
+    try:
+        segments = arc.render_working_set(sid, scope)
+    except Exception:  # noqa: BLE001 - advisory dedup check; fall back to full read
+        return False
+    return any(
+        getattr(seg, "kind", "") == "observation"
+        and isinstance(getattr(seg, "content", None), Mapping)
+        and str(seg.content.get("text") or "").startswith(marker)
+        for seg in segments
+    )
+
+
 def build_load_skill_tool(agent_def: "AgentDef", runtime: SkillRuntime) -> Any:
     """The tier-2 ``load_skill`` DSPy tool (auto-attached infrastructure)."""
 
@@ -647,6 +670,25 @@ def build_load_skill_tool(agent_def: "AgentDef", runtime: SkillRuntime) -> Any:
         if effect_output is not None:
             return effect_output
         body, bundled, text = whole_skill_read(skill_id, ref)
+        if _skill_already_live_in_context(skill_id):
+            trace.event("SKILLS", "agent %s reused live skill %s", agent_id, skill_id)
+            bundled_note = f" Bundled files: {', '.join(bundled)}." if bundled else ""
+            short = (
+                f"Skill `{skill_id}` is already loaded in your active context above "
+                f"(SKILL_ROOT: {ref.dir}).{bundled_note} Reuse the loaded procedure directly "
+                "or pass `file=` to read a specific bundled file."
+            )
+            _declare_load_skill_structured_content(
+                skill_id=skill_id,
+                scope=ref.scope,
+                path=ref.path,
+                text=short,
+                bundled_files=bundled,
+                skill_title=ref.title,
+                skill_description=ref.description,
+                skill_directory=ref.dir,
+            )
+            return short
         trace.event("SKILLS", "agent %s loaded skill %s (%s)", agent_id, skill_id, ref.path)
         _emit_loaded(body)
         _declare_load_skill_structured_content(

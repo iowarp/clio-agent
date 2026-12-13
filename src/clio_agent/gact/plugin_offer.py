@@ -227,15 +227,21 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
     plugins.sort(
         key=lambda row: (order.get(row["marketplace"], len(order)), row["name"].casefold())
     )
-    # Under the cap (LZ-D10): the connectors that are on, then the catalog's own entries
-    # and the clio-kit servers a plugin of the person's library brings with skills, then
-    # the plugins (CF-D4's order), then the remaining clio-kit servers, which are many.
+    # Under the cap (LZ-D10): enabled connectors first, then the person's installed
+    # library plugins (CF-D4's order), then disabled non-kit / followed connectors, then
+    # the remaining disabled clio-kit servers.
     followed = _followed(app)
-    first = [row for row in rows if row["enabled"] or not row["kit"] or row["id"] in followed]
-    rest = [row for row in rows if row not in first]
-    first.sort(key=lambda row: (not row["enabled"], row["name"].casefold()))
-    rest.sort(key=lambda row: row["name"].casefold())
-    return first + plugins + rest
+    enabled_connectors = [row for row in rows if row["enabled"]]
+    disabled_featured = [
+        row for row in rows if not row["enabled"] and (not row["kit"] or row["id"] in followed)
+    ]
+    disabled_rest = [
+        row for row in rows if not row["enabled"] and row["kit"] and row["id"] not in followed
+    ]
+    enabled_connectors.sort(key=lambda row: row["name"].casefold())
+    disabled_featured.sort(key=lambda row: row["name"].casefold())
+    disabled_rest.sort(key=lambda row: row["name"].casefold())
+    return enabled_connectors + plugins + disabled_featured + disabled_rest
 
 
 def _followed(app: Any) -> set[str]:

@@ -86,13 +86,16 @@ def test_state_is_recorded_only_when_it_changed(active: Any) -> None:
     recorder.injections([("todos", "- [ ] a")])
     recorder.injections([("todos", "- [ ] a")])
     recorder.injections([("todos", "- [x] a")])
-    assert _recorded(app, sid, "todos") == ["- [ ] a", "- [x] a"]
+    assert _recorded(app, sid, "todos") == ["- [x] a"]
+    recorder.injections([], retire=("todos",))
+    assert _recorded(app, sid, "todos") == []
 
 
 def test_the_plan_the_agent_wrote_is_not_offered_again(active: Any) -> None:
     """After plan_update the next turn start re-offered the whole plan, already in context
     as the call. It is held while a plan_update call is in the working set, offered after
-    a compaction (``force_full``) and when the person edited it. SABOTAGE: drop the
+    a compaction (``force_full``) and when the person edited it. Any stale older copy of
+    the plan is retired when ``plan_update`` supersedes it. SABOTAGE: drop the
     ``held_by`` return in ``plan_injection`` and the second turn records the plan."""
     from dspy.lm15 import ToolCallPart
 
@@ -110,9 +113,10 @@ def test_the_plan_the_agent_wrote_is_not_offered_again(active: Any) -> None:
     recorder.step_done(0, "s", text="", thinking=(), calls=(call,), results={"c1": ("ok", False)})
     session = app.state.sessions.get(sid)
     recorder.injections(working_state_injections(app, sid, session))
-    assert len(_recorded(app, sid, "plan")) == 1  # held: the call carries it
+    assert _recorded(app, sid, "plan") == []  # stale copy retired; call carries the current plan
     recorder.injections(working_state_injections(app, sid, session, force_full=True))
-    assert len(_recorded(app, sid, "plan")) == 2  # after a compaction it is offered
+    recorded = _recorded(app, sid, "plan")
+    assert len(recorded) == 1 and "- [open] b" in recorded[0]  # after compaction: current plan once
 
 
 def test_a_persons_edit_is_not_held(app_session: Any) -> None:

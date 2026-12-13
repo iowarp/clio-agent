@@ -110,7 +110,7 @@ def note_reading_run(loop: Any, call_names: list[str]) -> None:
     loop._clio_explore_noted = True
     text = injections.render(
         EXPLORE_NUDGE_SOURCE,
-        {"calls": count, "explore_model": _explore_model(), "spawn_tool": f"`{spawn}`"},
+        {"spawn_tool": f"`{spawn}`"},
     )
-    if text:  # an event note: recorded even when an earlier turn's note had these words
-        loop.recorder.injections([(EXPLORE_NUDGE_SOURCE, injections.fired(text))])
+    if text:  # state-deduplicated: at most one explore_nudge stays live in context
+        loop.recorder.injections([(EXPLORE_NUDGE_SOURCE, text)])

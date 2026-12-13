@@ -17,8 +17,10 @@ __all__ = [
     "PLAN_STALE_SOURCE",
     "SESSION_FACTS_SOURCE",
     "WORKING_STATE_SOURCES",
+    "active_working_state_sources",
     "note_stale_plan",
     "offer_person_edit",
+    "record_turn_injections",
     "reinject_after_compaction",
     "working_state_injections",
 ]
@@ -171,17 +173,75 @@ def working_state_injections(
     return [(source, text) for source, text in blocks if text]
 
 
+def active_working_state_sources(app: Any, session_id: str, session: Any) -> frozenset[str]:
+    """Read-only set of :data:`WORKING_STATE_SOURCES` currently active for ``session``.
+
+    Safe to call during compaction planning: does not consume ``plan_person_edit`` or
+    increment the plan-mode reminder counter.
+    """
+    from clio_agent.gact.agents.composition import (  # noqa: PLC0415
+        _runtime_active_workspace_context,
+    )
+    from clio_agent.gact.file_views import (  # noqa: PLC0415
+        FILE_VIEW_CONTEXT_SOURCE,
+        file_view_context_injection,
+    )
+    from clio_agent.gact.mcp_app_context import (  # noqa: PLC0415
+        APP_CONTEXT_SOURCE,
+        app_context_injection,
+    )
+    from clio_agent.gact.session_plan import (  # noqa: PLC0415
+        ACTIVE_STATUSES,
+        PLAN_SOURCE,
+        plan_state,
+    )
+    from clio_agent.gact.task_progress import (  # noqa: PLC0415
+        OPEN_TASKS_SOURCE,
+        open_tasks_injection,
+    )
+    from clio_agent.gact.todos import todo_recitation  # noqa: PLC0415
+
+    active_sources: set[str] = set()
+    if _runtime_active_workspace_context(app, session_id=session_id):
+        active_sources.add(SESSION_FACTS_SOURCE)
+    if str(getattr(session, "mode", "") or "") == "plan":
+        active_sources.add("plan_mode")
+    state = plan_state(session)
+    if state.get("status") in ACTIVE_STATUSES and state.get("exists"):
+        active_sources.add(PLAN_SOURCE)
+    if todo_recitation(app, session_id, session):
+        active_sources.add("todos")
+    if open_tasks_injection(app, session_id):
+        active_sources.add(OPEN_TASKS_SOURCE)
+    if app_context_injection(app, session_id):
+        active_sources.add(APP_CONTEXT_SOURCE)
+    if file_view_context_injection(app, session_id):
+        active_sources.add(FILE_VIEW_CONTEXT_SOURCE)
+    return frozenset(active_sources)
+
+
+def record_turn_injections(recorder: Any, added: list[tuple[str, str]]) -> None:
+    """Record turn-start injections while retiring any working-state source no longer active."""
+    recorder.injections(added, retire=WORKING_STATE_SOURCES)
+
+
 def offer_person_edit(recorder: Any) -> None:
-    """Before a step: a plan the person just edited reaches the agent now, mid-turn too."""
+    """Before a step: deliver any person plan edit and retire ended plan mode mid-turn."""
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
     from clio_agent.gact.session_plan import PLAN_SOURCE, take_person_edit  # noqa: PLC0415
 
     app, session_id = _ctx.active_app(), _ctx.active_session_id() or ""
     if app is None or not session_id:
         return
+    session = app.state.sessions.get(session_id)
+    retire: tuple[str, ...] = (
+        ("plan_mode",)
+        if session is not None and str(getattr(session, "mode", "") or "") != "plan"
+        else ()
+    )
     text = take_person_edit(app, session_id)
-    if text:
-        recorder.injections([(PLAN_SOURCE, text)])
+    if text or retire:
+        recorder.injections([(PLAN_SOURCE, text)] if text else (), retire=retire)
 
 
 def reinject_after_compaction(recorder: Any) -> None:
@@ -197,4 +257,7 @@ def reinject_after_compaction(recorder: Any) -> None:
     session = app.state.sessions.get(session_id) if app is not None and session_id else None
     if session is None:
         return
-    recorder.injections(working_state_injections(app, session_id, session, force_full=True))
+    recorder.injections(
+        working_state_injections(app, session_id, session, force_full=True),
+        retire=WORKING_STATE_SOURCES,
+    )
