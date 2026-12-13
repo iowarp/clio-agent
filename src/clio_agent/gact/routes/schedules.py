@@ -343,7 +343,7 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
         if not isinstance(content, str) or not content.strip():
             raise HTTPException(status_code=422, detail="content must be the whole plan as text")
         try:
-            await join_off_loop(update_plan, app, sid, content=content)
+            await join_off_loop(update_plan, app, sid, content=content, source="person_edit")
         except PlanError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         await join_off_loop(mark_person_edit, app, sid)
@@ -434,9 +434,7 @@ def register_schedules_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         sess = app.state.sessions.get(sch.session_id)
         question_text = " ".join(str(sch.question or "").split())
-        short_question = (
-            f"{question_text[:60]}…" if len(question_text) > 60 else question_text
-        )
+        short_question = f"{question_text[:60]}…" if len(question_text) > 60 else question_text
         summary = (
             f"Delete scheduled work: {short_question}"
             if short_question
