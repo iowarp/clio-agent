@@ -127,10 +127,11 @@ def test_session_reads_no_ambient_state(flag: str, value: bool) -> None:
 
 
 def test_session_never_acts_on_its_own() -> None:
-    """SABOTAGE: enable autopilot, infinite sessions or memory -> red."""
+    """SABOTAGE: enable autopilot, infinite sessions, large_output or memory -> red."""
     kwargs = _session()
     assert kwargs["autopilot"] == {"continuation_enabled": False}
     assert kwargs["infinite_sessions"] == {"enabled": False}
+    assert kwargs["large_output"] == {"enabled": False}
     assert kwargs["memory"] == {"enabled": False}
 
 
