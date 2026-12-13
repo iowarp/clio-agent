@@ -1683,8 +1683,9 @@ tools.file_policy.max_file_size_bytes: "1073741824"
 
 # CLIO_TOOLS_FULL_RESULT  (list)  <- src/clio_agent/gact/agents/native_result_bound.py
 # Native tools whose whole result reaches the model, never cut to the result
-# size with the rest saved to a file; a skill's procedure is the default.
-tools.full_result: ["load_skill"]
+# size with the rest saved to a file. Empty by default so oversized skills
+# (e.g. 40 KB use-relay) are bounded with head/tail and a saved file path.
+tools.full_result: []
 
 # CLIO_TOOLS_INSTRUCTIONS_CHARS  (int)  <- src/clio_agent/tools/mcp_server_instructions.py
 # Characters of each MCP server's own instructions that the prompt carries,
