@@ -25,6 +25,7 @@ from typing import Any
 from clio_agent.plugins.compose import PRODUCT_MARKETPLACES, ComposedPrompt, compose
 from clio_agent.plugins.kernel_bindings import resolution_rows as kernel_binding_rows
 from clio_agent.plugins.model_union import model_union
+from clio_agent.plugins.modes import mode_layer, mode_provenance_label
 from clio_agent.plugins.records import Diagnostic, FragmentRecord, PluginRecord, SubagentRecord
 from clio_agent.plugins.resolution_digest import resolution_digest
 from clio_agent.plugins.server_rows import server_row
@@ -84,7 +85,7 @@ class Catalog:
 @dataclass
 class Entry:
     record: PluginRecord
-    source: str  # core | agent | pack | user | required
+    source: str  # core | agent | mode | pack | user | required
     via: str
     depth: int
     order: int
@@ -363,6 +364,12 @@ def _hook_dict(hook: Any) -> dict[str, Any]:
 def _provenance(entry: Entry) -> dict[str, str]:
     if entry.source == "core":
         return {"source": "core", "via": "core", "label": "core"}
+    if entry.source == "mode":
+        return {
+            "source": "mode",
+            "via": entry.via,
+            "label": mode_provenance_label(entry.via),
+        }
     if entry.source == "pack":
         return {"source": "pack", "via": entry.via, "label": f"pack {entry.via}"}
     if entry.source == "required":
@@ -377,9 +384,13 @@ def _resolve_set(
     selections: Sequence[tuple[PluginRef, str, str, int]],
     delta: Delta,
     user_depth: int,
+    *,
+    mode_selections: Sequence[tuple[PluginRef, str, int, str]] = (),
 ) -> dict[str, dict[str, str]]:
     for ref, source, via, depth in selections:
         builder.add(ref, source, via, depth, wanted_by=f"agent level {via}")
+    for ref, via, depth, label in mode_selections:
+        builder.add(ref, "mode", via, depth, wanted_by=label)
     for raw in delta.add:
         builder.add(PluginRef.parse(raw), "user", "user", user_depth, wanted_by="the user")
     removals = _ids(delta.remove)
@@ -677,8 +688,9 @@ def resolve_agent(
     marketplace: str,
     delta: Delta = NO_DELTA,
     identity: Mapping[str, str] | None = None,
+    mode: str | None = None,
 ) -> Resolution:
-    """Resolve ``spec`` (from ``marketplace``) with ``delta`` applied."""
+    """Resolve ``spec`` (from ``marketplace``) with optional mode layer and ``delta``."""
 
     builder = _Builder(catalog, marketplace)
     depth_of = {layer: index for index, layer in enumerate(spec.layers)}
@@ -686,7 +698,20 @@ def resolve_agent(
         (selection.ref, "agent", selection.layer, depth_of.get(selection.layer, 0))
         for selection in spec.plugins
     ]
-    removed = _resolve_set(builder, selections, delta, user_depth=len(spec.layers))
+    layer = mode_layer(mode)
+    mode_selections = (
+        [(PluginRef.parse(raw), layer.id, len(spec.layers), layer.label) for raw in layer.plugins]
+        if layer is not None and layer.plugins
+        else []
+    )
+    user_depth = len(spec.layers) + (1 if mode_selections else 0)
+    removed = _resolve_set(
+        builder,
+        selections,
+        delta,
+        user_depth=user_depth,
+        mode_selections=mode_selections,
+    )
     entries = sorted(builder.entries.values(), key=lambda e: e.order)
     identity = dict(identity or {})
     agent = {
