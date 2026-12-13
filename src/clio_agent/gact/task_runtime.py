@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 from contextlib import AsyncExitStack
 from functools import partial
@@ -465,6 +466,10 @@ async def start(app: Any) -> None:
     history.observation_committed = task_changed
     stack = AsyncExitStack()
     app.state.task_resource_stack = stack
+    # The native SDK lifespans set context variables on entry and reset them on exit,
+    # which only works in the Context they were set in: close() exits the stack there.
+    resource_context = contextvars.copy_context()
+    app.state.task_resource_context = resource_context
 
     async def _init_native_tools() -> None:
         def _build() -> tuple[Any, Any]:
@@ -492,6 +497,7 @@ async def start(app: Any) -> None:
     native_tools_task = asyncio.create_task(
         boot_timing.timed(app, "native_tools", _init_native_tools()),
         name="clio-native-tools",
+        context=resource_context,
     )
     app.state.native_tools_task = native_tools_task
     if not getattr(app.state, "server_boot", False):
@@ -559,8 +565,17 @@ async def close(app: Any) -> tuple[BaseException, ...]:
                 errors.append(error)
     question_events = getattr(app.state, "question_events", None)
     stack = getattr(app.state, "task_resource_stack", None)
+    resource_context = getattr(app.state, "task_resource_context", None)
     external = getattr(app.state, "external_tasks", None)
     recovery = getattr(app.state, "task_recovery", None)
+
+    async def _close_stack() -> None:
+        assert stack is not None
+        if resource_context is None:
+            await stack.aclose()
+        else:
+            await asyncio.create_task(stack.aclose(), context=resource_context)
+
     for resource, method in (
         (question_events, "close"),
         (stack, "aclose"),
@@ -569,7 +584,10 @@ async def close(app: Any) -> tuple[BaseException, ...]:
     ):
         if resource is not None:
             try:
-                await getattr(resource, method)()
+                if resource is stack:
+                    await _close_stack()
+                else:
+                    await getattr(resource, method)()
             except BaseException as error:
                 logger.exception("Task runtime resource close failed method=%s", method)
                 errors.append(error)
