@@ -119,10 +119,18 @@ def record_egress(app: "FastAPI", rec: "EgressRecord") -> None:
         logger.debug("net egress ledger append skipped reason=ledger_unwritable", exc_info=True)
     try:
         from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
+        from clio_agent.gact.trace_attribution import attribute_egress  # noqa: PLC0415
+
+        trace_sid, workspace_id, origin_meta = attribute_egress(app, rec)
+        event_payload = {**entry, **origin_meta}
+        subject: dict[str, Any] = {"child_id": rec.child_id, "host": rec.host, "port": rec.port}
+        if workspace_id:
+            event_payload["workspace_id"] = workspace_id
+            subject["workspace_id"] = workspace_id
 
         _emit_semantic_event(
             app,
-            "",  # egress is attributed by child_id, not by session (background thread)
+            trace_sid,
             NET_EGRESS_EVENT,
             status="completed",
             summary=(
@@ -130,9 +138,10 @@ def record_egress(app: "FastAPI", rec: "EgressRecord") -> None:
                 f"({rec.mechanism or 'unknown'}) child={rec.child_id or 'unattributed'}"
             ),
             actor={"mechanism": "harness", "component": "net-chokepoint"},
-            subject={"child_id": rec.child_id, "host": rec.host, "port": rec.port},
-            payload=entry,
+            subject=subject,
+            payload=event_payload,
             detail_level="off",  # durable-only (high volume); trace-only above the SSE gate
+            workspace_id=workspace_id,
         )
     except Exception:  # noqa: BLE001 — a provenance emit must never break egress
         logger.debug("net egress event emit skipped reason=egress_emit_unavailable", exc_info=True)
@@ -232,6 +241,11 @@ def join_call_to_serving_child(
             register_serving_child(app, call_id, child)
             # Its refusals reach this call's result, as the server's: calls share it.
             net_refusals.join(child, label=f"the {namespace} server")
+            from clio_agent.gact.trace_attribution import (  # noqa: PLC0415
+                link_session_to_shared_child,
+            )
+
+            link_session_to_shared_child(app, session_id, child, namespace=namespace)
     except Exception:  # noqa: BLE001 — a linkage note must never break the tool call
         logger.debug("serving-child join skipped reason=join_unavailable", exc_info=True)
 
