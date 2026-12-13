@@ -262,6 +262,19 @@ class TaskSnapshot(TaskRecord):
         ):
             raise ValueError("A historical terminal outcome cannot be reopened or replaced")
 
+    def same_observation(self, previous: TaskSnapshot) -> bool:
+        """Whether this snapshot carries the same durable state as ``previous``.
+
+        Ignores ``updated_at`` (pure observation timestamp) and an unbackfilled
+        ``description_reference`` (carried forward from ``previous`` on record).
+        """
+        return previous == self.model_copy(
+            update={
+                "updated_at": previous.updated_at,
+                "description_reference": previous.description_reference,
+            }
+        )
+
     @model_validator(mode="after")
     def validate_description_presence(self) -> TaskSnapshot:
         """Missing historical descriptions stay explicit rather than invented."""

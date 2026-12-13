@@ -537,3 +537,91 @@ def test_direct_child_invocation_lookup_requires_exact_parent_and_human(arc: ARC
         )
         == ()
     )
+
+
+def test_unchanged_snapshot_writes_nothing_and_keeps_updated_at(arc: ARCMemory) -> None:
+    """Polls that only advance updated_at write no task.observed event or notification."""
+    from clio_agent.arc.task_types import TaskProgress
+    from clio_agent.gact import task_event_lane
+
+    history = TaskHistory(arc)
+    committed: list[TaskSnapshot] = []
+    history.observation_committed = committed.append
+    revisions: list[int] = []
+    unlisten = history.listen(revisions.append, handles=("task_test",))
+    try:
+        initial = snapshot().model_copy(
+            update={
+                "status": "running",
+                "activity": "executing",
+                "progress": TaskProgress(message="queued in Slurm"),
+                "metadata": {"queue_estimate": "30m"},
+            }
+        )
+        history.record_snapshot(initial, observation_id="obs-1")
+        rev_after_initial = history.revision
+
+        same_poll = initial.model_copy(update={"updated_at": "2026-10-13T20:00:03Z"})
+        history.record_snapshot(same_poll, observation_id="obs-2")
+        history.record_snapshot(
+            initial.model_copy(update={"updated_at": "2026-10-13T20:00:06Z"}),
+            observation_id="obs-3",
+        )
+
+        events = [
+            content
+            for _sid, content in task_event_lane.session_task_events(arc, "owner")
+            if content.get("event_type") == "task.observed"
+        ]
+        assert len(events) == 1
+        assert history.revision == rev_after_initial
+        assert len(committed) == 1
+        assert len(revisions) == 1
+        stored = history.task_snapshot("task_test")
+        assert stored is not None and stored.updated_at == STAMP
+
+        changed = initial.model_copy(
+            update={
+                "updated_at": "2026-10-13T20:01:00Z",
+                "progress": TaskProgress(message="running on node01"),
+            }
+        )
+        history.record_snapshot(changed, observation_id="obs-4")
+        events = [
+            content
+            for _sid, content in task_event_lane.session_task_events(arc, "owner")
+            if content.get("event_type") == "task.observed"
+        ]
+        assert len(events) == 2
+        assert history.revision == rev_after_initial + 1
+        assert len(committed) == 2
+        assert len(revisions) == 2
+        stored = history.task_snapshot("task_test")
+        assert stored is not None and stored.updated_at == "2026-10-13T20:01:00Z"
+    finally:
+        unlisten()
+
+
+def test_reconciled_retry_does_not_skip_matching_snapshot(arc: ARCMemory) -> None:
+    """Reconciliation retries still reach task_event_reconcile.missing on held snapshots."""
+    from clio_agent.gact import task_event_reconcile
+
+    history = TaskHistory(arc)
+    initial = snapshot()
+    history.record_snapshot(initial, observation_id="obs-reconcile")
+
+    seen: list[str] = []
+    original_missing = task_event_reconcile.missing
+
+    def spy_missing(hist: TaskHistory, event: Any) -> tuple[bool, bool]:
+        seen.append(str(event.event_type))
+        return original_missing(hist, event)
+
+    task_event_reconcile.missing = spy_missing  # type: ignore[assignment]
+    try:
+        task_event_reconcile.reconciled(
+            history, lambda: history.record_snapshot(initial, observation_id="obs-reconcile")
+        )
+    finally:
+        task_event_reconcile.missing = original_missing  # type: ignore[assignment]
+    assert seen == ["task.observed"]
