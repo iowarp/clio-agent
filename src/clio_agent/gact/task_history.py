@@ -215,6 +215,12 @@ class TaskHistory:
                 else None
             )
             snapshot.validate_custody(previous, replacement)
+            if (
+                previous is not None
+                and not task_event_reconcile.active(self)
+                and snapshot.same_observation(previous)
+            ):
+                return
             if snapshot.result is not None:
                 self.read_content(snapshot.result)
             reference = (

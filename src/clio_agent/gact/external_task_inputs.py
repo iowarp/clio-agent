@@ -131,15 +131,18 @@ def _record_reply(
             return
         details = self._details(current)
         requests = details.setdefault("requests", {})
+        requests_changed = False
         for key, value in (reply.input_requests or {}).items():
             if key in requests and requests[key] != value:
                 raise ValueError("Server reused an input key with changed content")
-            requests[key] = value
+            if key not in requests:
+                requests[key] = value
+                requests_changed = True
         if requests:
             self.flagged.asked(current.handle)
         detail_ref = (
             self.history.write_content(current.owner.session_id, details)
-            if reply.input_requests
+            if requests_changed
             else current.details
         )
         updates = {
