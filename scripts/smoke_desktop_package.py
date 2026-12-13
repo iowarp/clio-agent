@@ -198,7 +198,6 @@ def smoke(
         CLIO_GACT_URL="http://127.0.0.1:9",
     )
     model = ScriptedModel()
-    env.update(model.env())
     tokens: set[str] = set()
     observed: dict[int, psutil.Process] = {}
     log_path = evidence / "desktop.log"

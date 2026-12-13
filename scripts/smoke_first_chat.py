@@ -7,9 +7,12 @@ packaged agent calls its file tool and answers with the file's content. The mode
 account or network is involved. Only the standard library is used: the smokes run with
 ``uv run --no-project``.
 
+The packaged backend runs agent-less (``--no-agent``) and ignores ``CLIO_LM_*``: as a
+person does in the app, the smoke saves the model's server under Settings > Providers
+(as LM Studio's address) and sends its first message with that model selected.
+
     model = ScriptedModel()
-    env.update(model.env())          # before the backend starts
-    receipt = first_chat(url, token)  # after it is ready
+    receipt = first_chat(url, token, model)  # once the backend is ready
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 MODEL_ID = "clio-scripted"
+PRESET_ID = "lm_studio"
 QUESTION = "What is the meeting code in notes.txt?"
 _TOKEN = f"plover-{secrets.token_hex(4)}"
 
@@ -67,14 +71,10 @@ class ScriptedModel:
         )
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
-    def env(self) -> dict[str, str]:
-        """The backend's model settings: this server, as a local OpenAI-compatible one."""
-        port = self.server.server_address[1]
-        return {
-            "CLIO_LM_PROVIDER": "lm_studio",
-            "CLIO_LM_API_BASE": f"http://127.0.0.1:{port}/v1",
-            "CLIO_LM_MODEL": MODEL_ID,
-        }
+    @property
+    def address(self) -> str:
+        """This server's OpenAI-compatible base URL, as a person types it in Providers."""
+        return f"http://127.0.0.1:{self.server.server_address[1]}/v1"
 
     def journal(self) -> str:
         with self.script.lock:
@@ -128,11 +128,18 @@ def _tool_names(messages: list[dict[str, Any]]) -> list[str]:
 
 
 def first_chat(
-    base: str, token: str, model: ScriptedModel | None = None, *, timeout: float = 300
+    base: str, token: str, model: ScriptedModel, *, timeout: float = 300
 ) -> dict[str, Any]:
     """Open a conversation, ask about a file and require the answer that came from it."""
     started = time.perf_counter()
     deadline = time.monotonic() + timeout
+    _call_when_up(
+        f"{base}/v1/providers/servers",
+        token,
+        "POST",
+        {"preset_id": PRESET_ID, "address": model.address},
+        deadline,
+    )
     workspace = _call_when_up(f"{base}/v1/workspaces/ws_default", token, "GET", None, deadline)
     root = Path(str(workspace["root_path"]))
     (root / "notes.txt").write_text(f"The meeting code is {_TOKEN}.\n", encoding="utf-8")
@@ -150,7 +157,10 @@ def first_chat(
         f"{base}/v1/sessions/{sid}/messages",
         token,
         "POST",
-        {"parts": [{"type": "text", "text": QUESTION}]},
+        {
+            "parts": [{"type": "text", "text": QUESTION}],
+            "model": {"provider_id": PRESET_ID, "model_id": MODEL_ID},
+        },
         deadline,
     )
     answer = ""
@@ -174,10 +184,10 @@ def first_chat(
         tools = sorted(set(_tool_names(messages)))
         break
     else:
-        journal = model.journal() if model else ""
+        journal = model.journal()
         raise TimeoutError(f"The packaged first chat did not finish within {timeout}s {journal}")
     if _TOKEN not in answer:
-        journal = model.journal() if model else ""
+        journal = model.journal()
         raise RuntimeError(
             f"The packaged first chat did not answer from the file: {answer!r} {journal}"
         )

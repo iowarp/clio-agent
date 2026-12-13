@@ -420,7 +420,6 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
             token = "macos-bundle-smoke"
             env["GACT_BUNDLED_RUNTIME_DIR"] = str(runtime)
             model = ScriptedModel()
-            env.update(model.env())
             with (root / "backend.log").open("wb") as log:
                 backend = subprocess.Popen(
                     [str(app / "Contents/MacOS/clio-agent"), "--port", str(port), "--token", token],
