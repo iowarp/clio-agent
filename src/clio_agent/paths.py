@@ -281,13 +281,26 @@ _WINDOWS_UV_CACHE_DIR = "clio-u"
 WINDOWS_SHORT_ROOT_TAGS = ("clio-m", "clio-p", "clio-s", "clio-u")
 
 
+def _windows_drive(path: Path) -> str:
+    """Return normalized Windows drive like ``'D:'`` (stripping verbatim ``\\\\?\\``), or ``''``."""
+    from pathlib import PureWindowsPath  # noqa: PLC0415
+
+    drive = path.drive or PureWindowsPath(str(path)).drive
+    for prefix in ("\\\\?\\", "\\??\\"):
+        if drive.startswith(prefix):
+            drive = drive[len(prefix) :]
+    return drive if len(drive) == 2 and drive[1] == ":" else ""
+
+
 def _windows_short_path(long_root: Path, tag: str, env: Mapping[str, str] | None) -> Path:
     """Short folder per long root, staying on ``long_root``'s drive when it differs from LOCALAPPDATA."""
     source = os.environ if env is None else env
     local = source.get("LOCALAPPDATA", "").strip()
     base = Path(local) if local else Path.home() / "AppData" / "Local"
-    if long_root.drive and long_root.drive.lower() != base.drive.lower():
-        base = Path(f"{long_root.drive}\\") / ".clio-s"
+    target_drive = _windows_drive(long_root)
+    base_drive = _windows_drive(base)
+    if target_drive and target_drive.lower() != base_drive.lower():
+        base = Path(f"{target_drive}\\") / ".clio-s"
     digest = hashlib.sha256(os.path.normcase(str(long_root)).encode("utf-8")).hexdigest()[:10]
     return base / tag / digest
 
