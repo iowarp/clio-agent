@@ -306,6 +306,11 @@ def _route_tier(path: str, method: str = "GET", query_string: bytes = b"") -> in
         ):
             return 1
         return 0
+    if path.startswith("/v1/workspaces/"):
+        from clio_agent.gact.lazy_routes_tier2 import workspace_tier2_group  # noqa: PLC0415
+
+        if workspace_tier2_group(path) is not None:
+            return 2
     if any(marker in path for marker in _DEFERRED_SUBPATH_MARKERS):
         return 2
     if path.startswith(_EAGER_PREFIXES):

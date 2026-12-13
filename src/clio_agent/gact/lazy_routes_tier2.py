@@ -55,8 +55,34 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 
+# ``/v1/workspaces/{wid}/<segment>`` routes owned by a deferred group rather than chat core.
+_WORKSPACE_SUBPATH_GROUPS: dict[str, str] = {
+    "artifacts": "artifacts",
+    "comment-targets": "artifacts",
+    "file-previews": "artifacts",
+    "sources": "connected_storage",
+    "ndp-endpoints": "connected_storage",
+    "resources": "composer",
+    "resource-deliveries": "composer",
+    "folder-attachments": "composer",
+    "memory": "memory_context",
+}
+
+
+def workspace_tier2_group(path: str) -> str | None:
+    """Return the deferred group owning a ``/v1/workspaces/{wid}/...`` path, if any."""
+    parts = path.split("/")
+    # ["", "v1", "workspaces", wid, segment, ...]
+    if len(parts) < 5 or parts[1] != "v1" or parts[2] != "workspaces":
+        return None
+    return _WORKSPACE_SUBPATH_GROUPS.get(parts[4])
+
+
 def tier2_groups_for_path(path: str) -> tuple[str, ...]:
     """Return the specific Tier-2 group(s) owning ``path``, or ``()`` to mount all."""
+    workspace_group = workspace_tier2_group(path)
+    if workspace_group is not None:
+        return (workspace_group,)
     for prefixes, group in _TIER2_PREFIX_MAP:
         if path.startswith(prefixes):
             return (group,)
