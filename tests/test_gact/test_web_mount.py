@@ -50,3 +50,42 @@ def test_unknown_api_path_is_a_json_404_not_the_shell(tmp_path: Path) -> None:
 def test_nothing_is_mounted_without_a_built_bundle(tmp_path: Path) -> None:
     assert _client(None).get("/").status_code == 404
     assert _client(tmp_path).get("/").status_code == 404
+
+
+def test_a_windows_style_api_path_is_still_a_json_404(tmp_path: Path) -> None:
+    """Starlette hands the static mount the path in the system's form: ``v1\\...`` on Windows."""
+    import asyncio
+
+    import pytest
+    from starlette.exceptions import HTTPException
+
+    from clio_agent.gact.web_mount import SPAStaticFiles
+
+    files = SPAStaticFiles(directory=str(_bundle(tmp_path)), html=True)
+    scope = {"type": "http", "method": "GET", "headers": []}
+    for path in ("v1\\no-such-route", "v1/no-such-route", "v1"):
+        with pytest.raises(HTTPException) as refused:
+            asyncio.run(files.get_response(path, scope))
+        assert refused.value.status_code == 404
+    shell = asyncio.run(files.get_response("sessions\\abc", scope))
+    assert Path(shell.path).name == "index.html"
+
+
+def test_routes_mounted_after_boot_stay_ahead_of_the_web_ui(tmp_path: Path) -> None:
+    """The web UI is a Mount at "/" (stored path ""), and a route added later must still win."""
+    from clio_agent.gact.lazy_routes import DeferredRoutes
+
+    app = FastAPI()
+    install_error_envelope(app)
+    mount_web_ui(app, str(_bundle(tmp_path)))
+
+    @app.get("/v1/late")
+    def late() -> dict[str, bool]:
+        return {"late": True}
+
+    DeferredRoutes(app, deps=None, session_store_path=tmp_path / "sessions.json")._keep_spa_last()
+
+    assert app.router.routes[-1].name == "web"
+    client = TestClient(app)
+    assert client.get("/v1/late").json() == {"late": True}
+    assert client.get("/sessions/abc").text == "<html>shell</html>"

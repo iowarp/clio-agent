@@ -25,8 +25,10 @@ class SPAStaticFiles(StaticFiles):
         try:
             return await super().get_response(path, scope)
         except StarletteHTTPException as exc:
-            # An unknown API path stays a JSON 404, never the SPA's HTML.
-            if exc.status_code == 404 and not (path == "v1" or path.startswith("v1/")):
+            # An unknown API path stays a JSON 404, never the SPA's HTML. Starlette hands
+            # the path in the system's own form, so on Windows it arrives as ``v1\...``.
+            route = path.replace("\\", "/")
+            if exc.status_code == 404 and not (route == "v1" or route.startswith("v1/")):
                 return FileResponse(Path(str(self.directory)) / "index.html")
             raise
 

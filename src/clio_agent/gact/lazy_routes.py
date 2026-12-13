@@ -524,7 +524,13 @@ class DeferredRoutes:
 
     def _keep_spa_last(self) -> None:
         routes = self._app.router.routes
-        tail = [r for r in routes if getattr(r, "path", None) in {"/", "/{path:path}"}]
+        # The web UI is a Mount at "/", whose own ``path`` Starlette stores as "".
+        tail = [
+            r
+            for r in routes
+            if getattr(r, "path", None) in {"/", "/{path:path}"}
+            or (getattr(r, "name", None) == "web" and getattr(r, "path", None) == "")
+        ]
         if tail:
             head = [r for r in routes if r not in tail]
             routes[:] = head + tail
