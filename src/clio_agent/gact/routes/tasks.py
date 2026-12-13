@@ -153,6 +153,7 @@ def agent_task_view(app: Any, task: dict[str, Any]) -> dict[str, Any]:
         "created_at": task["created_at"],
         "updated_at": task["updated_at"],
         "run_label": task["label"],
+        "wake_trigger": task.get("wake_trigger"),
         "error_reason": process["error_reason"],
         "model_choice": process["model_choice"],
     }
