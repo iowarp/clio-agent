@@ -230,7 +230,8 @@ The group also holds many raw scans that have not been through these steps.
 
 | Case | What it does |
 | --- | --- |
-| A running engine's endpoint is given to it (SR2) | Attaches to it and starts nothing |
+| A call names a running engine's endpoint record (`engine`, SR2) | Takes the record into its own folder, attaches, and keeps that engine until another record is named |
+| A running engine's endpoint is given to the server itself (a record in its state folder or its environment) | Attaches to it and starts nothing |
 | Otherwise | Starts an engine on this machine |
 
 **SL4. The local engine's environment is made on first use.** Enabling the connector installs nothing heavy. The first tool that needs a local engine creates the environment with `uv` under the server's cache folder (the host's cache folder when it sets `CLIO_KIT_CACHE_DIR`) and reports progress on the call. The call is not a task: CLIO takes a view and its service from the result of the call that opens it, and a task's first result is a receipt. On a system without slicer-core wheels the tool says which systems are supported.
@@ -249,9 +250,9 @@ The group also holds many raw scans that have not been through these steps.
 
 | Tool | Visible to | What it does |
 | --- | --- | --- |
-| `open_view(path)` | model, bound to the view | Starts or attaches, loads the volume, returns dimensions, spacing and the service key |
+| `open_view(path, engine?)` | model, bound to the view | Starts or attaches, loads the volume, returns dimensions, spacing and the service key. A volume is NRRD, NIfTI, MetaImage or DICOM; a folder of slice images is refused with what to do (`read-ct-volume` converts it) |
 | `run_slicer_script(code)` | model | SP1 |
-| `export_label_volume(path)` | model | Writes the segments as the label volume of CT2, with axes reversed to x, y, z |
+| `export_label_volume(path, engine?)` | model | Writes the segments as the label volume of CT2, with axes reversed to x, y, z |
 | `save_scene()` | model and app | SL9. Returns the path |
 | `capture(view)` | model | A PNG of one of the four views as it is now |
 | `view_status(since)` | app only | Returns when the scene's revision passes `since`: segment names, voxel counts, where the engine runs |
@@ -275,9 +276,9 @@ The group also holds many raw scans that have not been through these steps.
 
 ## Design: Slicer on a remote node
 
-**SR1. A service package in clio-jarvis.** `clio_jarvis/slicer3d`, built the way `pvserver` is. `start` launches a supervisor that runs the engine bound to loopback on the node, with no display, and reports starting, ready, stopping and stopped with the node and port as the endpoint. `stop` lets the engine save its scene before it exits. The package declares install method `pip` with the pinned trame-slicer and slicer-core versions as its query, so `jarvis ppl install` builds the venv on the site. Stage 1 builds it and runs it with jarvis-cd on the session's node. Stage 2 runs it on Ares.
+**SR1. A service package in clio-jarvis.** `clio_jarvis/slicer3d`, built the way `pvserver` is. `start` launches a supervisor that runs the engine bound to loopback on the node, with no display, and reports starting, ready, stopping and stopped with the node and port as the endpoint. `stop` lets the engine save its scene before it exits. The package declares install method `pip` with the pinned trame-slicer and slicer-core versions as its query, so `jarvis ppl install` builds the venv on the site. Stage 1 builds it and runs it with jarvis-cd on the session's node. Stage 2 runs it on Ares. The install adds no system libraries: on nodes with no `libEGL.so.1` the package's `renderer_dir` names a directory the site keeps that holds one (a conda environment with Mesa), and a start with none fails with cause `no_renderer`.
 
-**SR2. The desktop attaches through relay.** Relay's `serve` runs the package and forwards the engine's port to loopback on the desktop. The MCP half on the desktop is given that endpoint and attaches (SL3). The trame application in the tab is served from the node, so rendering happens beside the data and only frames and events cross the link.
+**SR2. The desktop attaches through relay.** Relay's `serve` runs the package and forwards the engine's port to loopback on the desktop. The package writes that loopback address (relay names it in the service's environment) and the token into its endpoint record on the site. The agent brings the record to the desktop with relay's `files` `download`, which returns only metadata, and names the downloaded file as `engine` in `open_view`; the MCP half takes the record in, removes the downloaded file and attaches (SL3). A call that names `engine` declares its paths as the engine's machine's. The trame application in the tab is served from the node, so rendering happens beside the data and only frames and events cross the link.
 
 **SR3. The secret.** The package generates the engine's token on the node and reports it only as protected endpoint data, as RL22 requires. It reaches the browser only inside a tool result's UI data.
 
