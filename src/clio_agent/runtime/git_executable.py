@@ -112,9 +112,11 @@ def bundled_git_root(runtime: Path | None = None) -> Path | None:
         from clio_agent.runtime.bundled_archives import ensure_bundled_archive  # noqa: PLC0415
 
         try:
-            ensure_bundled_archive("git", runtime=runtime)
+            extracted = ensure_bundled_archive("git", runtime=runtime)
         except Exception:  # noqa: BLE001 - fall through to None/PATH git if extraction fails
-            pass
+            extracted = None
+        if extracted is not None:
+            root = extracted
     return root if (root / BUNDLED_GIT_RELATIVE).is_file() else None
 
 
