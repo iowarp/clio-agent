@@ -29,7 +29,7 @@ The session for a stage reads the ledger of the stages before it first. Within a
 | Stage | State | Where |
 | --- | --- | --- |
 | 1 | **Complete**, 2026-12-10, with the three open points below | Draft PRs to `develop`, listed below; ledger section "Stage 1" |
-| 2 | **Next.** Start here | |
+| 2 | **In progress**, started 2026-12-13, on native Windows with Ares as the site | Ledger section "Stage 2" |
 | 3, 4 | Not started | |
 
 ### Stage 1: what it did

@@ -211,3 +211,98 @@ environment, `CLIO_DEFAULT_MARKETPLACE` and `CLIO_UI_DIR` pointing at the checko
 - The attach path (SL3) was exercised on one node through the endpoint record; through relay it
   is untested.
 - File the three trame-slicer issues (SV3-D1) before moving the pin.
+
+# Stage 2
+
+Real scans, with the engine on Ares and the desktop half on Windows. **In progress**, started
+2026-12-13. Rows are added as the work lands; a scenario with no row has not run.
+
+## Header
+
+Every branch took current `develop` first (merge commits), because `develop` had moved since
+stage 1 (clio-agent by 222 commits, gact-tui by 328) and relay had gone from 2.0.1 to 2.0.7.
+
+| Repository | Branch | `develop` merged in | Head after the merge |
+| --- | --- | --- | --- |
+| clio-kit | `claude/admiring-archimedes-dmpilo` | `e555f0b4` | `dfccfaf2` |
+| clio-agent-marketplace | same | `9c4c55f` | `303b14f` |
+| clio-agent | same | `3071588c5` | this commit |
+| gact-tui | same | `d0e8daf69` | `5e8f3469a` |
+| clio-schemas | same | `f47a416` | `2abde0b` |
+| clio-jarvis | same | `789a743` | `77c62f4` |
+
+Pins are unchanged from stage 1: trame-slicer 2.1.1, slicer-core 5.11.0.6, `pytetwild==0.4.2`.
+clio-relay is 2.0.7 (the plan names 2.0.1), which pins jarvis-cd `18f37afc` and clio-jarvis
+`789a743`. jarvis-cd `relay_ready` for the package's tests is `0d259b31`.
+
+## The machines
+
+| What | Value | Note |
+| --- | --- | --- |
+| Desktop | Windows 11 x64, 12 logical CPUs, 32 GB, AMD Radeon RX 6950 XT | Native Windows, not WSL (S2-D1) |
+| Desktop tools | uv 0.11.28, Node 22.22.3, pnpm 9.15.9 (the workspace's), Python 3.14.8 for clio-agent, 3.12 for the Slicer front and relay | Environments under the working folder's `.venvs` |
+| Ares login | `ares.ares.local`, Ubuntu 22.04.5, Python 3.10.12, home on `/mnt/common` (44 TB, 8.9 TB free) | Reached with the owner's ssh profile `ares` |
+| Ares compute | `ares-comp-10`: 40 CPUs, 46 GB, no GPU | Partition `compute`, 2 days |
+| Ares compute, what is missing | No `libEGL.so*` and no `libOSMesa.so*` in the system library folders (Mesa's DRI drivers are there); `/` is 100 % full (72 MB free), so `/tmp` cannot hold a build or a scratch file; the system `python3` has no `ensurepip`, so it cannot make a venv | F15, F16, F17 |
+| Ares site in relay | adapter `ssh`, `remote_dir` `.clio-relay-stage2`, `outputs_dir` `/mnt/common/jcernudagarcia/clio-stage-2/outputs` | A relay configuration and state of this session's own, under the working folder, so the owner's relay is not touched |
+
+## Decisions
+
+| ID | Decision | Where | Evidence | Status |
+| --- | --- | --- | --- | --- |
+| S2-D1 | **The desktop half runs on native Windows** (the owner's ruling): one session qualifies Windows for XQ1 to XQ12 and tests the remote path. This brings the Windows half of stage 4 forward; macOS stays in stage 4 | this ledger | acceptance below | done |
+| S2-D2 | **The branches take current `develop` before any scenario runs.** Conflicts: clio-schemas (version files, `HASHES.json`, `uv.lock`), gact-tui (five locale catalogs, the vendored catalog's manifest), marketplace (`CHANGELOG.md`). clio-agent, clio-kit and clio-jarvis merged clean | the six merge commits | gates below | done |
+| PP3-D2 | **The overlay ships as clio-schemas 0.9.7.** `develop` released 0.9.5 and 0.9.6 for other changes after the branch took 0.9.5. The changelog entry is renumbered, the schemas regenerated, and gact-tui's vendored catalog and its manifest hash follow (source commit `2abde0b`) | clio-schemas `2abde0b`; gact-tui `5e8f3469a` | clio-schemas pytest 1101 passed, `export --verify` canonical; gact-tui typecheck, 13 raster tests, locale catalogs complete (11611 messages, none missing) | done |
+| XQ27-D1 | **The Utah share is read with Synology's own sharing calls through its relay**, by `scripts/qualification/as_built/fetch_synology_share.py` (standard library only). The script's docstring is the working call sequence. The share's server takes no direct connection from Ares or the desktop, so every byte crosses Synology's relay, at about 0.3 MB/s in all whatever the number of streams | clio-agent `scripts/qualification/as_built` | Slurm job 31828 | running |
+
+## Qualification so far
+
+| Repository | Gate | Result |
+| --- | --- | --- |
+| clio-jarvis | pytest with jarvis-cd `relay_ready` (`0d259b31`), Linux (WSL Ubuntu 24.04, Python 3.12), at `4dfac85` before the merge | 136 passed, 12 skipped |
+| clio-kit | `mcp-servers/slicer3d` pytest on Windows | 15 passed, 6 skipped (the engine tests skip without an engine), after F18 |
+| clio-kit | acceptance XQ1 to XQ12 on Windows x64, 256³, `--fresh`, then again without | 11 of 12 (XQ9: F19), then 12 of 12 |
+| clio-schemas | `export --verify`, pytest on Windows | canonical; 1101 passed (the test that failed on `develop` in stage 1 passes now) |
+| gact-tui | typecheck, build, raster viewport and overlay tests on Windows | pass; 13 passed |
+
+Windows measures from the acceptance run: front ready in 4.9 to 12.9 s; first `open_view` with
+the environment absent 31 to 47 s on a warm uv cache; a slice scroll streamed 62 to 63 frames.
+
+## Scenarios
+
+| ID | Result | Evidence |
+| --- | --- | --- |
+| XQ1 to XQ12 on Windows x64 | passed (local) | `acceptance/run.py --size 256`: 12 of 12 after F19. XQ9 reports `engine_gone` with exit 15 (Windows ends the process with the signal's number as its exit code) |
+
+## The Utah sample (layout, as listed by the share)
+
+One shared folder, `1-LowerLeg1`: 3,928 files, 13,985,829,020 bytes.
+
+| Folder | Files | Bytes | Holds |
+| --- | --- | --- | --- |
+| `.` | 2 | 30,778,001 | `Sample1_LowerLeg1_Overview.pptx`, `Thumbs.db` |
+| `0-RawImages_Horizontal` | 1,020 | 2,093,426,805 | 1,018 TIFF slices (2,056,402 bytes each), one `.txt`, `Thumbs.db` |
+| `0-RawImages_VerticalHighRes` | 936 | 1,866,245,458 | 934 TIFF slices (1,997,790 bytes each), one `.txt`, `Thumbs.db` |
+| `0-RawImages_VerticalLowRes` | 1,020 | 2,093,744,757 | 1,018 TIFF slices, one `.txt`, `Thumbs.db` |
+| `1-DragonflySegmentation` | 5 | 3,793,857,180 | Three `.ORSSession` files (horizontal, vertical high and low resolution), two `.xlsx` |
+| `1-DragonflySegmentation/Animations` | 4 | 106,792,906 | Four `.avi` |
+| `1-DragonflySegmentation/Sample1-VerticalHighRes-Segmentation` | 935 | 933,781,804 | 934 TIFF label slices (999,762 bytes each), `Thumbs.db` |
+| `2-SimplewareFEMesh` | 3 | 1,193,892,892 | `Sample1_FEmesh.inp` (571,762,157 bytes), two `.sip` |
+| `3-AbaqusFEA` | 3 | 1,873,309,217 | `Sample1_FEMesh.inp` (411 MB), `Sample1_FEMesh_-25course.inp` (1.4 GB), one `.stl` |
+
+The plan's table names one scan (`RawImages_VerticalHighRes`); the share holds three, and only
+the vertical high-resolution one has a segmented image folder. `3-AbaqusFEA` is no longer empty.
+Voxel size, bit depth and the label values are read from the files once they are on Ares.
+
+## Findings
+
+| # | Finding | Owner |
+| --- | --- | --- |
+| F15 | Ares compute nodes have no EGL or OSMesa library, so the engine cannot draw there as installed. The package's install adds no system libraries (stage 1 said to check) | stage 2: a renderer in the user's own space, or the site's administrators |
+| F16 | The system `python3` on Ares has no `ensurepip`, so `jarvis ppl install` with method `pip` needs `install_python` set to a Python that can make a venv | stage 2 (XQ28) |
+| F17 | `/` on `ares-comp-10` is full, so anything that writes to `/tmp` fails there | stage 2: every job names its own scratch folder |
+| F18 | The Slicer front's renderer check read `sys.platform`, not the server's own system key, so its test did not refuse on Windows | fixed, clio-kit `dfccfaf2` |
+| F19 | The acceptance runner killed the engine with `SIGKILL`, which Windows does not have | fixed, clio-kit `dfccfaf2` |
+| F20 | A Windows checkout with `core.autocrlf` on fails clio-jarvis's vendored-engine hash test (every engine file differs by its line endings); the repository has no `.gitattributes` | clio-jarvis: pin the engine files to LF |
+| F21 | relay 2.0.7 started from Git Bash on Windows refuses Ares with `host_key_unknown` although the key is on record; started from PowerShell (Windows OpenSSH) it reaches the site | clio-relay, watch |
+| F22 | gact-tui's draft PR (iowarp/gact-tui#1386) was closed on 2026-12-13 without a comment; the branch is still there and now carries `develop` | owner: reopen, or say where the overlay goes |
