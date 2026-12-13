@@ -94,23 +94,21 @@ def stop_owned(process: psutil.Process, observed: list[psutil.Process]) -> None:
 
 
 def run_cores(state_dir: Path, *, since: float) -> list[psutil.Process]:
-    """This run's clio-core daemons, which leave the Desktop's process tree on purpose.
+    """This run's clio-core daemon, which leaves the Desktop's process tree on purpose.
 
     The daemon is spawned detached so it outlives one backend; once its launcher exits it
-    is nobody's descendant. It is this run's when it started after the launch and carries
-    the run's private runtime state directory.
+    is nobody's descendant. The run's private runtime state dir records it in
+    ``clio-runtime.pid`` (``<pid> <create time>``); it is this run's only when it
+    started after the launch.
     """
-    found = []
-    for item in psutil.process_iter(["create_time"]):
-        if (item.info["create_time"] or 0) < since - 1:
-            continue
-        try:
-            value = item.environ().get("CLIO_RUNTIME_STATE_DIR")
-        except psutil.Error:
-            continue
-        if value and Path(value).resolve() == state_dir:
-            found.append(item)
-    return found
+    try:
+        pid = int((state_dir / "clio-runtime.pid").read_text(encoding="utf-8").split()[0])
+        daemon = psutil.Process(pid)
+        if daemon.create_time() >= since - 1:
+            return [daemon]
+    except (OSError, ValueError, IndexError, psutil.Error):
+        pass
+    return []
 
 
 def wait_owned(processes: list[psutil.Process], *, timeout: float) -> list[psutil.Process]:
