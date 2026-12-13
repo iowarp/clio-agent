@@ -520,6 +520,13 @@ def register_boot_health_route(app: FastAPI) -> None:
         )
 
 
+def _is_spa_route(route: Any) -> bool:
+    """Whether ``route`` is the web UI's catch-all mount, which must stay last."""
+    from clio_agent.gact.web_mount import WEB_ROUTE_NAME  # noqa: PLC0415
+
+    return getattr(route, "name", None) == WEB_ROUTE_NAME
+
+
 class DeferredRoutes:
     """Owns two-tier lazy registration of chat-core (Tier 1) and per-prefix Tier-2 routes."""
 
@@ -538,7 +545,7 @@ class DeferredRoutes:
         from starlette.routing import Match  # noqa: PLC0415
 
         for route in list(self._app.router.routes):
-            if getattr(route, "path", None) in {"/", "/{path:path}"}:
+            if _is_spa_route(route):
                 continue
             match, _ = route.matches(scope)
             if match is not Match.NONE:
@@ -547,7 +554,7 @@ class DeferredRoutes:
 
     def _keep_spa_last(self) -> None:
         routes = self._app.router.routes
-        tail = [r for r in routes if getattr(r, "path", None) in {"/", "/{path:path}"}]
+        tail = [r for r in routes if _is_spa_route(r)]
         if tail:
             head = [r for r in routes if r not in tail]
             routes[:] = head + tail
