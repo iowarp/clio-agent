@@ -85,11 +85,8 @@ rules apply to every change:
   a bug even when the output looks fine.
 - **No accretion.** Fixes that add more than a trivial amount of code go in an
   owner module, not appended to a god file — patch-driven development is how
-  `turn.py` / `agent.py` / `app.py` grew to 3–4k lines. The CI guards
-  (`scripts/check_file_size.py`, `scripts/check_no_class_in_function.py`) are
-  now **enforcing** via per-file ratchet baselines (#774): a new god-file or a
-  baselined file that regrows past its recorded count fails CI; baselines only
-  ratchet down. Do not add to files they flag.
+  `turn.py` / `agent.py` / `app.py` grew to 3–4k lines. This is a review rule;
+  CI no longer ratchets file sizes.
 
 ---
 
@@ -186,12 +183,13 @@ Optional extras: `optimizers` (scipy/numpy), `adios` (non-Windows), `argonne`
 - Budgets are discovered from the model (handshake), not hardcoded (⚑ #6)
 - **DO NOT concatenate** all ARC data into a single string
 
-### RULE 7: Test Coverage — CI Floor 70, Ratcheting Up
-- CI enforces `--cov-fail-under=70` (lowered when the v0.5 gact merge landed;
-  tracked to ratchet back to 80 as gact code gains tests)
-- Unit tests for all new code; integration tests for critical paths
-- Use `Client(server)` for in-memory MCP server testing
-- Run `uv run pytest tests/ -m "not integration"` before committing
+### RULE 7: Tests Are Narrow and Deep
+- Journeys in `e2e/` drive a real server with the scripted model and check what a
+  person sees; contract tests in `tests/` guard real boundaries (wire, schemas,
+  persisted stores, the OS fence)
+- No coverage floor, no per-bug regression tests, no tests of constants, wording or
+  private helpers
+- Use `Client(server)` for in-memory MCP server contract tests
 
 ### RULE 8: Type Hints + Docstrings
 - Type hints on all functions
@@ -429,12 +427,10 @@ compiled = context_compiler.compile(
 
 ## Testing Requirements
 
-- Unit tests: `tests/test_<module>/`
-- Integration tests: `tests/test_integration/`
-- MCP server tests: use `Client(server)` in-memory (no subprocess)
-- LM tests: mock dspy.LM responses
-- Coverage gate: CI floor is 70 (`--cov-fail-under=70`), ratcheting back to 80
-- Run before commit: `uv run pytest tests/ -m "not integration"`
+- Journeys: `e2e/` (a real `clio-agent serve`, scripted model, HTTP/SSE and disk)
+- Contract tests: `tests/` (wire, schemas, persisted stores, the OS fence)
+- MCP server contracts: use `Client(server)` in-memory (no subprocess)
+- No coverage gate; CI runs both on GitHub (`.github/workflows/ci.yml`)
 
 ---
 
