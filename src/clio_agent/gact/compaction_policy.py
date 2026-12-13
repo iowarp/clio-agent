@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from clio_agent import conf
@@ -162,7 +162,9 @@ def kept_verbatim(policy: KeepPolicy) -> str:
         n = policy.keep_last_steps
         kept.append("the newest step of work" if n == 1 else f"the newest {n} steps of work")
     if policy.keep_working_state:
-        kept.append("the session plan, todo checklist and session facts when they exist")
+        kept.append(
+            "the session plan, todo checklist, session facts and any loaded skills when they exist"
+        )
     return kept[0] if len(kept) == 1 else ", ".join(kept[:-1]) + " and " + kept[-1]
 
 
@@ -177,6 +179,7 @@ class _Unit:
     source: str = ""  # an injection's source (``todos``, ``plan``, ...)
     typed: bool = False  # a message the requester wrote (a question or a steer)
     seg: Any = None  # a message's segment (the typed-message budget measures its text)
+    loaded_skills: list[str] = field(default_factory=list)  # whole-skill loads in a step
 
 
 def post_compaction_context(
@@ -223,6 +226,13 @@ def post_compaction_context(
         )
         newest = {u.source: i for i, u in enumerate(units) if u.source in allowed}
         kept.update(newest.values())
+        # Keep the newest loaded-skill step per skill_id so each loaded skill stays live
+        # as one full copy across compactions instead of being evicted and reloaded.
+        newest_skill: dict[str, int] = {}
+        for i, u in enumerate(units):
+            for skill_id in u.loaded_skills:
+                newest_skill[skill_id] = i
+        kept.update(newest_skill.values())
     if policy.keep_head and open_turn_id:
         heads = [i for i, u in enumerate(units) if u.head and u.turn_id == open_turn_id]
         kept.update(heads[-1:])
@@ -266,6 +276,20 @@ def newest_step(live: Sequence[Any], *, open_turn_id: str) -> tuple[str, ...]:
     return tuple(units[steps[-1]].ids) if steps else ()
 
 
+def _loaded_skill_id(seg: Any) -> str:
+    """Return the skill id when ``seg`` is a whole-skill ``load_skill`` observation."""
+    if str(getattr(seg, "kind", "")) != "observation":
+        return ""
+    content = getattr(seg, "content", None)
+    if not isinstance(content, Mapping):
+        return ""
+    text = content.get("text")
+    if not isinstance(text, str) or not text.startswith("# Skill: "):
+        return ""
+    first_line = text.splitlines()[0]
+    return first_line[len("# Skill: ") :].strip()
+
+
 def _units(live: Sequence[Any]) -> list[_Unit]:
     units: list[_Unit] = []
     prev_kind = ""
@@ -280,8 +304,14 @@ def _units(live: Sequence[Any]) -> list[_Unit]:
             and not (kind == "tool_call" and prev_kind == "observation")
         ):
             units[-1].ids.append(seg.id)
+            skill_id = _loaded_skill_id(seg)
+            if skill_id and skill_id not in units[-1].loaded_skills:
+                units[-1].loaded_skills.append(skill_id)
         elif kind in _STEP_KINDS:
-            units.append(_Unit("step", turn, [seg.id]))
+            skill_id = _loaded_skill_id(seg)
+            units.append(
+                _Unit("step", turn, [seg.id], loaded_skills=[skill_id] if skill_id else [])
+            )
         elif kind == "recipient_input" and seg.content.get("rendered_content"):
             units.append(
                 _Unit(
