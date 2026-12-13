@@ -156,7 +156,7 @@ def _format_marker_text(summary_lines: Sequence[str], *, interrupted: bool) -> s
     return header
 
 
-def _append_marker_message(
+def _upsert_marker_message(
     app: Any,
     sid: str,
     text: str,
@@ -164,13 +164,64 @@ def _append_marker_message(
     boot_id: str,
     restarted_at: str,
     pending_count: int,
+    existing_marker_id: str = "",
 ) -> str:
-    """Append a visible ``role='system'`` restart marker to ``sid``'s transcript."""
+    """Create or update the visible ``role='system'`` restart marker in ``sid``'s transcript.
+
+    When an active hold already posted a restart marker (for example across consecutive
+    restarts with the same held items, or when additional pre-boot items are discovered
+    during the same startup), updates that marker in place instead of stacking a copy.
+    """
     from clio_agent.gact.events import _publish_transcript_event
     from clio_agent.gact.parts import Part
+    from clio_agent.gact.restart_interruptions import _read_transcript
     from clio_agent.gact.runtime.globals import _new_message_id
-    from clio_agent.gact.session_store import _append_session_message
+    from clio_agent.gact.session_store import _append_session_message, _replace_session_messages
     from clio_agent.gact.types import Message
+
+    metadata = {
+        RESTART_MARKER_KEY: True,
+        "boot_id": boot_id,
+        "restarted_at": restarted_at,
+        "pending_count": pending_count,
+    }
+    parts = [Part(type="text", text=text)]
+    bus = getattr(app.state, "bus", None)
+
+    durable = list(_read_transcript(app, sid))
+    match_idx: int | None = None
+    if existing_marker_id:
+        for idx in range(len(durable) - 1, -1, -1):
+            if durable[idx].id == existing_marker_id:
+                match_idx = idx
+                break
+    if (
+        match_idx is None
+        and durable
+        and durable[-1].role == "system"
+        and bool((durable[-1].metadata or {}).get(RESTART_MARKER_KEY))
+    ):
+        match_idx = len(durable) - 1
+
+    if match_idx is not None:
+        updated = durable[match_idx].model_copy(
+            update={
+                "created_at": restarted_at,
+                "updated_at": restarted_at,
+                "parts": parts,
+                "metadata": metadata,
+            }
+        )
+        durable[match_idx] = updated
+        _replace_session_messages(app, sid, durable)
+        if bus is not None:
+            _publish_transcript_event(
+                bus,
+                sid,
+                "message.updated",
+                {"message": updated.model_dump(mode="json")},
+            )
+        return updated.id
 
     message = Message(
         id=_new_message_id("sys"),
@@ -178,16 +229,10 @@ def _append_marker_message(
         role="system",
         created_at=restarted_at,
         updated_at=restarted_at,
-        parts=[Part(type="text", text=text)],
-        metadata={
-            RESTART_MARKER_KEY: True,
-            "boot_id": boot_id,
-            "restarted_at": restarted_at,
-            "pending_count": pending_count,
-        },
+        parts=parts,
+        metadata=metadata,
     )
     _append_session_message(app, sid, message)
-    bus = getattr(app.state, "bus", None)
     if bus is not None:
         _publish_transcript_event(
             bus,
@@ -209,8 +254,10 @@ def hold(
 ) -> bool:
     """Hold ``sid`` after a restart and record a visible marker if work is pending.
 
-    Idempotent per ``boot_id``: repeated calls during the same startup pass do not
-    duplicate the marker message. Returns ``True`` when the session is held.
+    Idempotent per ``boot_id`` and across consecutive restarts: repeated calls during
+    the same startup pass or across back-to-back restarts while held update the
+    existing marker in place rather than stacking duplicate notices. Returns ``True``
+    when the session is held.
     """
     sessions = getattr(app.state, "sessions", None)
     history = getattr(app.state, "task_history", None)
@@ -233,16 +280,20 @@ def hold(
         return True
 
     summary_lines = _build_pending_summary(history, pending)
-    marker_id = str(existing.get("marker_message_id", "")) if already_for_boot else ""
-    if emit_marker and not marker_id:
+    existing_marker_id = (
+        str(existing.get("marker_message_id", "")) if isinstance(existing, dict) else ""
+    )
+    marker_id = existing_marker_id
+    if emit_marker:
         try:
-            marker_id = _append_marker_message(
+            marker_id = _upsert_marker_message(
                 app,
                 sid,
                 _format_marker_text(summary_lines, interrupted=interrupted),
                 boot_id=boot_id,
                 restarted_at=restarted_at,
                 pending_count=len(pending),
+                existing_marker_id=existing_marker_id,
             )
         except Exception:  # noqa: BLE001 - hold must still engage even if transcript write fails
             logger.exception(
