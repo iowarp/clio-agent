@@ -244,6 +244,14 @@ def _prepare_attempt(
     if not callable(lister) or not callable(merger):
         raise RuntimeError("live MCP executor cannot list over a namespace connection")
     bare = lister(namespace)
+    # A plain server's first-start direct probe evicts its direct client so calls go
+    # through the proxy (mcp_plain_server_on_proxy). Connect that proxy client now so
+    # readiness and inventory agree that the namespace is prepared.
+    prepared = getattr(tool_executor, "is_namespace_prepared", None)
+    connector = getattr(tool_executor, "prepare_namespace", None)
+    if callable(prepared) and not prepared(namespace) and callable(connector):
+        enter(mcp_prepare.PHASE_CONNECT, provision=outcome)
+        connector(namespace)
     if connector := str(getattr(spec, "connector", "") or ""):
         from clio_agent.connectors import listing  # noqa: PLC0415
 

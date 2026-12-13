@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import logging
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, suppress
 from functools import partial
 from typing import Any
 
@@ -31,6 +30,13 @@ logger = logging.getLogger(__name__)
 
 async def ensure_native_tools_ready(app: Any) -> None:
     """Await background ``NativeTools`` and ``BuiltinBoundary`` startup when still running."""
+    ready = getattr(getattr(app, "state", None), "native_tools_ready", None)
+    if ready is not None:
+        if not ready.done():
+            await asyncio.shield(ready)
+        else:
+            ready.result()
+        return
     task = getattr(getattr(app, "state", None), "native_tools_task", None)
     if task is not None and not task.done():
         await asyncio.shield(task)
@@ -466,12 +472,12 @@ async def start(app: Any) -> None:
     history.observation_committed = task_changed
     stack = AsyncExitStack()
     app.state.task_resource_stack = stack
-    # The native SDK lifespans set context variables on entry and reset them on exit,
-    # which only works in the Context they were set in: close() exits the stack there.
-    resource_context = contextvars.copy_context()
-    app.state.task_resource_context = resource_context
+    native_ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    native_stop = asyncio.Event()
+    app.state.native_tools_ready = native_ready
+    app.state.native_tools_stop = native_stop
 
-    async def _init_native_tools() -> None:
+    async def _run_native_tools() -> tuple[BaseException, ...]:
         def _build() -> tuple[Any, Any]:
             from clio_agent.gact.builtin_boundary import BuiltinBoundary  # noqa: PLC0415
             from clio_agent.gact.lazy_routes import ensure_group_mounted  # noqa: PLC0415
@@ -490,18 +496,52 @@ async def start(app: Any) -> None:
             )
             return native, BuiltinBoundary(app, authorize)
 
-        native, boundary = await asyncio.to_thread(_build)
-        app.state.native_tools = await stack.enter_async_context(native)
-        app.state.builtin_boundary = await stack.enter_async_context(boundary)
+        # Own entry and exit in the same task so anyio/ContextVar tokens reset in the
+        # context that created them.
+        native_stack = AsyncExitStack()
+        try:
 
-    native_tools_task = asyncio.create_task(
-        boot_timing.timed(app, "native_tools", _init_native_tools()),
-        name="clio-native-tools",
-        context=resource_context,
-    )
+            async def _enter() -> None:
+                native, boundary = await asyncio.to_thread(_build)
+                app.state.native_tools = await native_stack.enter_async_context(native)
+                app.state.builtin_boundary = await native_stack.enter_async_context(boundary)
+
+            await boot_timing.timed(app, "native_tools", _enter())
+        except asyncio.CancelledError:
+            with suppress(BaseException):
+                await native_stack.aclose()
+            if not native_ready.done():
+                native_ready.cancel()
+            raise
+        except BaseException as error:
+            cleanup_errors: list[BaseException] = []
+            try:
+                await native_stack.aclose()
+            except BaseException as cleanup_error:
+                cleanup_errors.append(cleanup_error)
+            failure: BaseException = (
+                BaseExceptionGroup("Native tools startup failed", [error, *cleanup_errors])
+                if cleanup_errors
+                else error
+            )
+            if not native_ready.done():
+                native_ready.set_exception(failure)
+                native_ready.exception()
+            return (failure,)
+        if not native_ready.done():
+            native_ready.set_result(None)
+        await native_stop.wait()
+        try:
+            await native_stack.aclose()
+        except BaseException as error:
+            logger.exception("Task runtime resource close failed method=aclose")
+            return (error,)
+        return ()
+
+    native_tools_task = asyncio.create_task(_run_native_tools(), name="clio-native-tools")
     app.state.native_tools_task = native_tools_task
     if not getattr(app.state, "server_boot", False):
-        await native_tools_task
+        await asyncio.shield(native_ready)
     # Native and external work left open is reattached per conversation by the
     # obligations lane (conversation_recovery.restore_session), not at startup.
     conversations.start()
@@ -533,8 +573,13 @@ async def close(app: Any) -> tuple[BaseException, ...]:
     if obligations_task is not None and not obligations_task.done():
         obligations_task.cancel()
         await asyncio.wait({obligations_task})
+    native_ready = getattr(app.state, "native_tools_ready", None)
     native_tools_task = getattr(app.state, "native_tools_task", None)
-    if native_tools_task is not None and not native_tools_task.done():
+    if (
+        native_tools_task is not None
+        and not native_tools_task.done()
+        and (native_ready is None or not native_ready.done())
+    ):
         native_tools_task.cancel()
         await asyncio.wait({native_tools_task})
     native = getattr(app.state, "native_tools", None)
@@ -564,30 +609,36 @@ async def close(app: Any) -> tuple[BaseException, ...]:
                 logger.exception("Task runtime retirement failed step=%s", name)
                 errors.append(error)
     question_events = getattr(app.state, "question_events", None)
+    native_stop = getattr(app.state, "native_tools_stop", None)
     stack = getattr(app.state, "task_resource_stack", None)
-    resource_context = getattr(app.state, "task_resource_context", None)
     external = getattr(app.state, "external_tasks", None)
     recovery = getattr(app.state, "task_recovery", None)
-
-    async def _close_stack() -> None:
-        assert stack is not None
-        if resource_context is None:
-            await stack.aclose()
-        else:
-            await asyncio.create_task(stack.aclose(), context=resource_context)
-
+    if question_events is not None:
+        try:
+            await question_events.close()
+        except BaseException as error:
+            logger.exception("Task runtime resource close failed method=close")
+            errors.append(error)
+    if native_stop is not None:
+        native_stop.set()
+    if native_tools_task is not None:
+        try:
+            native_errors = await native_tools_task
+            if isinstance(native_errors, tuple):
+                errors.extend(native_errors)
+        except asyncio.CancelledError:
+            pass
+        except BaseException as error:
+            logger.exception("Task runtime resource close failed method=native_tools")
+            errors.append(error)
     for resource, method in (
-        (question_events, "close"),
         (stack, "aclose"),
         (external, "close"),
         (recovery, "drain"),
     ):
         if resource is not None:
             try:
-                if resource is stack:
-                    await _close_stack()
-                else:
-                    await getattr(resource, method)()
+                await getattr(resource, method)()
             except BaseException as error:
                 logger.exception("Task runtime resource close failed method=%s", method)
                 errors.append(error)

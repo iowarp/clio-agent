@@ -197,6 +197,7 @@ def _new_assignment(
     fork_of: str | None = None,
     tool: str = "conversation",
     label: str | None = None,
+    wake_trigger: str | None = None,
 ) -> TaskSnapshot:
     startup_error = self.sessions.startup_retirement_error(sid)
     if startup_error:
@@ -275,6 +276,7 @@ def _new_assignment(
         details=details,
         resource_id=predecessor.resource_id if predecessor is not None else None,
         fork_of=fork_of,
+        wake_trigger=wake_trigger,
         supported_actions=(
             "observe",
             "wait",

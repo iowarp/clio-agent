@@ -171,6 +171,10 @@ class TaskSnapshot(TaskRecord):
     resource_id: str | None = None
     #: The handle this task was forked from: whoever waits on that handle waits on this too.
     fork_of: str | None = None
+    #: Concise summary of what woke this task on its latest admission (for example, a person's
+    #: message or ``"Relay: job 31860 link lost"``). Mutable across re-admissions of an open
+    #: Session task so the Runs view can show what woke the current run.
+    wake_trigger: str | None = None
     #: The latest ``_meta`` an MCP server sent on this task's status or ``tasks/get``
     #: reply, passed through for renderers of a server's typed data (e.g. a job card).
     metadata: dict[str, Any] | None = None

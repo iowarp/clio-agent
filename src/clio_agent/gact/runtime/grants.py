@@ -713,6 +713,9 @@ def _prompt_egress(
         publish_permission(
             app, "permission.requested", owner_session_id=row["session_id"], payload=row
         )
+    on_prompt = getattr(rec, "on_prompt", None)
+    if callable(on_prompt):
+        on_prompt()
     with track(True, session_id=str(row.get("session_id") or "") or None), _track_wait(row):
         resolved, gone = _await_egress_answer(evt, rec)
     with _PENDING_EGRESS_LOCK:
