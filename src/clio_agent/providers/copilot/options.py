@@ -98,6 +98,7 @@ def session_kwargs(
         "enable_skills": False,
         "skip_embedding_retrieval": True,
         "infinite_sessions": {"enabled": False},
+        "large_output": {"enabled": False},
         "memory": {"enabled": False},
         "on_event": on_event,
         "github_token_provider": github_token_provider,
