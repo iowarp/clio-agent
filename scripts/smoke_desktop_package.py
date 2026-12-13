@@ -2,7 +2,8 @@
 
 The installer/extractor must run first. No development server or replacement
 runtime is supplied: Desktop owns runtime extraction, launch and authentication.
-This checks startup, not visual rendering, inference or an updater installation.
+It checks startup and a first chat answered by the scripted model
+(``smoke_first_chat.py``), not visual rendering or an updater installation.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import json
 import os
 import platform
 import subprocess
+import sys
 import time
 from http.client import HTTPException
 from pathlib import Path
@@ -22,6 +24,9 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 import psutil
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from smoke_first_chat import ScriptedModel, first_chat  # noqa: E402
 
 
 def private_core_port() -> int:
@@ -192,6 +197,8 @@ def smoke(
         # Prevent attach-first from finding any unrelated CLIO on the test host.
         CLIO_GACT_URL="http://127.0.0.1:9",
     )
+    model = ScriptedModel()
+    env.update(model.env())
     tokens: set[str] = set()
     observed: dict[int, psutil.Process] = {}
     log_path = evidence / "desktop.log"
@@ -264,6 +271,7 @@ def smoke(
                         # A server still starting can reset or drop the connection.
                         continue
                     ready_seconds = time.perf_counter() - launched_at
+                    chat = first_chat(url, token, model)
                     # Readiness alone can precede an immediate native WebView crash.
                     try:
                         status = child.wait(timeout=10)
@@ -278,7 +286,7 @@ def smoke(
                             "desktop_sha256": file_sha256(desktop),
                             "contract_version": capabilities["contract_version"],
                             "backend_owned_by_desktop": True,
-                            "inference_performed": False,
+                            **chat,
                             "updater_install_qualified": False,
                         }
                         if quit:
@@ -294,6 +302,7 @@ def smoke(
                 stop_owned(process, list(observed.values()))
                 child.wait(timeout=5)
             finally:
+                model.close()
                 log.close()
                 logs = [(log_path, log_path)]
                 if boot_log is not None and boot_log.is_file():

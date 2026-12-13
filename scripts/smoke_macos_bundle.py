@@ -16,6 +16,9 @@ inside-out with the hardened runtime; see ``install/macos-signing.md``.
 live backend report its web search sources and run an Office render. After each stage the
 seal must verify, nothing in the bundle may change, and no ``__pycache__/*.pyc``
 may be newer than ``Info.plist`` (#1979).
+
+A bundled smoke also has the packaged backend answer a first chat from the scripted
+model (``smoke_first_chat.py``): a file question answered through its file tool.
 """
 
 from __future__ import annotations
@@ -28,12 +31,16 @@ import plistlib
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from smoke_first_chat import ScriptedModel, first_chat  # noqa: E402
 
 
 def verify(app: Path) -> None:
@@ -387,6 +394,8 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
                 port = listener.getsockname()[1]
             token = "macos-bundle-smoke"
             env["GACT_BUNDLED_RUNTIME_DIR"] = str(runtime)
+            model = ScriptedModel()
+            env.update(model.env())
             with (root / "backend.log").open("wb") as log:
                 backend = subprocess.Popen(
                     [str(app / "Contents/MacOS/clio-agent"), "--port", str(port), "--token", token],
@@ -417,6 +426,10 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
                         raise TimeoutError(
                             "Packaged sidecar did not become ready within 90 seconds"
                         )
+                    print(
+                        f"Packaged first chat: {first_chat(f'http://127.0.0.1:{port}', token, model)}",
+                        flush=True,
+                    )
                     if exercise:
                         office_env = {**env, "GACT_BUNDLED_RUNTIME_DIR": str(runtime)}
                         use_web_search(port, token)
@@ -428,6 +441,7 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
                     launch_desktop(app, root, env)
                 finally:
                     stop(backend)
+                    model.close()
                     print((root / "backend.log").read_text(errors="replace"))
         else:
             launch_desktop(app, root, env)

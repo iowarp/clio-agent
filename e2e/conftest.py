@@ -1,0 +1,384 @@
+"""Harness for the end-to-end journeys: a real CLIO server with only the model scripted.
+
+Each journey drives the person's job through the public HTTP/SSE API
+(:mod:`clio_agent.client`) against a real ``clio-agent serve`` process: its agent loop,
+MCP servers, permission gate, OS fence, clio-core daemon and stores on disk. The model is
+``scripts/scripted_model_server.py``, served from this process, so a journey can change
+its rules while CLIO runs and read what the model was asked.
+
+The journeys live outside ``tests/`` on purpose: the unit-suite conftest starts a private
+daemon, blocks the network and audits child processes, none of which fits a real server.
+Every server here gets its own home, runtime state, clio-core ports and workspace under
+pytest's temporary directory, and its whole process tree is ended at teardown.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
+from pathlib import Path
+from typing import Any
+
+import httpx
+import psutil
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts"))
+
+import scripted_model_server as scripted  # noqa: E402  # pyright: ignore[reportMissingImports]
+
+from clio_agent.client import ClioClient, ClioOptions, Message  # noqa: E402
+
+MODEL_ID = "clio-scripted"
+NOTHING = {"text": "Nothing is scripted for that."}
+READY_TIMEOUT_S = float(os.environ.get("CLIO_E2E_READY_TIMEOUT", "300"))
+BUSY = {"running", "stopping"}
+
+
+def wait_for(predicate: Callable[[], Any], timeout: float, what: str, step: float = 0.5) -> Any:
+    """Poll ``predicate`` until it returns a truthy value; fail naming ``what``."""
+    deadline = time.monotonic() + timeout
+    while True:
+        value = predicate()
+        if value:
+            return value
+        if time.monotonic() > deadline:
+            pytest.fail(f"timed out after {timeout:.0f}s waiting for {what}")
+        time.sleep(step)
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def _free_core_port_block(span: int = 5) -> int:
+    """Five adjacent free ports below the ephemeral range for a private clio-core."""
+    floor, ceiling = 20_000, 32_000
+    for _ in range(400):
+        base = floor + secrets.randbelow(ceiling - floor - span)
+        with ExitStack() as probes:
+            try:
+                for offset in range(span):
+                    probes.enter_context(socket.socket()).bind(("0.0.0.0", base + offset))  # noqa: S104
+            except OSError:
+                continue
+            return base
+    raise RuntimeError("no free five-port block for the private clio-core")
+
+
+class Model:
+    """The scripted model, served on a free loopback port from this process."""
+
+    def __init__(self) -> None:
+        self.script = scripted.Script({"rules": [], "default": NOTHING})
+        self.server = scripted.Server(
+            0,
+            self.script,
+            model=MODEL_ID,
+            context_length=131072,
+            delay_s=0.0,
+            verbose=False,
+        )
+        self._thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self._thread.start()
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}/v1"
+
+    def play(self, rules: list[dict[str, Any]], default: dict[str, Any] | None = None) -> None:
+        """Replace the rules the model answers by (CLIO keeps running)."""
+        with self.script.lock:
+            self.script.data = {"rules": rules, "default": default or NOTHING}
+
+    def requests(self) -> list[dict[str, Any]]:
+        with self.script.lock:
+            return list(self.script.journal)
+
+    def journal(self, last: int = 12) -> str:
+        """The latest requests, for an assertion message."""
+        return json.dumps(self.requests()[-last:], indent=1, default=str)[-6000:]
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class Clio:
+    """One CLIO server on a private home; started, killed and restarted on the same store."""
+
+    def __init__(
+        self,
+        root: Path,
+        model: Model,
+        *,
+        python: str = sys.executable,
+        extra_env: dict[str, str] | None = None,
+    ) -> None:
+        self.root = root
+        self.model = model
+        self.python = python
+        self.extra_env = dict(extra_env or {})
+        self.home = root / "home"
+        self.runtime = root / "runtime"
+        self.workspace = root / "workspace"
+        for folder in (self.home, self.runtime, self.workspace):
+            folder.mkdir(parents=True, exist_ok=True)
+        self.port = _free_port()
+        self.token = secrets.token_urlsafe(24)
+        self.core_port = _free_core_port_block()
+        self.process: subprocess.Popen[bytes] | None = None
+        self.starts = 0
+        self._known: dict[int, float] = {}
+
+    # -- process ---------------------------------------------------------- #
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def env(self) -> dict[str, str]:
+        return {
+            **os.environ,
+            "CLIO_AGENT_HOME": str(self.home),
+            "CLIO_RUNTIME_STATE_DIR": str(self.runtime),
+            "CLIO_CORE_PORT": str(self.core_port),
+            "CLIO_ARC_CTE_FILE_CAPACITY": "256MB",
+            # The UI's default workspace is the journey's folder too.
+            "CLIO_DEFAULT_WORKSPACE": str(self.workspace),
+            "CLIO_LM_PROVIDER": "lm_studio",
+            "CLIO_LM_API_BASE": self.model.base_url,
+            "CLIO_LM_MODEL": MODEL_ID,
+            # The owner contract of a managed serve: a bearer on every request, and the
+            # graceful ``POST /v1/server/shutdown`` route.
+            "CLIO_AUTH_TOKEN": self.token,
+            "CLIO_SERVE_MANAGED": "1",
+            "PYTHONUNBUFFERED": "1",
+            **self.extra_env,
+        }
+
+    def log_path(self) -> Path:
+        return self.root / f"server-{self.starts:02d}.log"
+
+    def log_tail(self, chars: int = 6000) -> str:
+        try:
+            text = self.log_path().read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+        rows = [row for row in text.splitlines() if "/v1/health" not in row]
+        return "\n".join(rows)[-chars:]
+
+    def start(self) -> None:
+        """Start ``clio-agent serve`` and wait until its task runtime is ready."""
+        assert self.process is None, "already running"
+        self.starts += 1
+        with self.log_path().open("wb") as log:
+            process = subprocess.Popen(  # noqa: S603 - fixed argv
+                [
+                    self.python,
+                    "-m",
+                    "clio_agent.ui.cli",
+                    "serve",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(self.port),
+                ],
+                cwd=self.workspace,
+                env=self.env(),
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+                start_new_session=os.name != "nt",
+            )
+        self.process = process
+        self._remember(process.pid)
+        deadline = time.monotonic() + READY_TIMEOUT_S
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                pytest.fail(
+                    f"CLIO exited with {process.returncode} before it was ready:\n"
+                    + self.log_tail()
+                )
+            with contextlib.suppress(httpx.HTTPError, ValueError):
+                body = self.get("/v1/health", timeout=5.0)
+                if "task_runtime_ready" in ((body.get("boot") or {}).get("marks") or {}):
+                    self._remember_tree()
+                    return
+            time.sleep(0.5)
+        pytest.fail(f"CLIO was not ready within {READY_TIMEOUT_S:.0f}s:\n{self.log_tail()}")
+
+    def stop(self) -> None:
+        """Stop gracefully through the owner's shutdown route; end what is left over."""
+        if self.process is None:
+            return
+        self._remember_tree()
+        with contextlib.suppress(httpx.HTTPError):
+            self.post("/v1/server/shutdown", timeout=10.0)
+        try:
+            self.process.wait(timeout=90)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        self.process = None
+        self._end_leftovers(grace_s=30.0)
+
+    def kill(self) -> None:
+        """End the server and its clio-core daemon at once, like a crash or a power cut."""
+        assert self.process is not None
+        self._remember_tree()
+        self.process.kill()
+        self.process.wait()
+        self.process = None
+        self._end_leftovers(grace_s=0.0)
+
+    def close(self) -> None:
+        if self.process is not None:
+            self.stop()
+        self._end_leftovers(grace_s=0.0)
+
+    def core_pid(self) -> int | None:
+        try:
+            return int((self.runtime / "clio-runtime.pid").read_text(encoding="utf-8").split()[0])
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def _remember(self, pid: int) -> None:
+        with contextlib.suppress(psutil.Error):
+            self._known[pid] = psutil.Process(pid).create_time()
+
+    def _remember_tree(self) -> None:
+        """Record the server's descendants and the clio-core daemon (by its pidfile)."""
+        server = self.process.pid if self.process is not None else None
+        for pid in (server, self.core_pid()):
+            if not pid:
+                continue
+            self._remember(pid)
+            with contextlib.suppress(psutil.Error):
+                for child in psutil.Process(pid).children(recursive=True):
+                    self._remember(child.pid)
+
+    def _end_leftovers(self, grace_s: float) -> None:
+        """End every process this server started that is still alive (identity-checked)."""
+        alive: list[psutil.Process] = []
+        for pid, created in list(self._known.items()):
+            with contextlib.suppress(psutil.Error):
+                process = psutil.Process(pid)
+                if abs(process.create_time() - created) < 0.01 and process.is_running():
+                    alive.append(process)
+        if grace_s and alive:
+            _, alive = psutil.wait_procs(alive, timeout=grace_s)
+        for process in alive:
+            with contextlib.suppress(psutil.Error):
+                process.kill()
+        psutil.wait_procs(alive, timeout=15)
+        self._known = {}
+
+    # -- API -------------------------------------------------------------- #
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"}
+
+    def get(self, path: str, *, timeout: float = 30.0) -> Any:
+        response = httpx.get(self.url + path, headers=self._headers(), timeout=timeout)
+        response.raise_for_status()
+        return response.json()
+
+    def post(self, path: str, body: Any = None, *, timeout: float = 30.0) -> Any:
+        response = httpx.post(self.url + path, json=body, headers=self._headers(), timeout=timeout)
+        response.raise_for_status()
+        return response.json() if response.content else None
+
+    def client(self) -> ClioClient:
+        return ClioClient(
+            ClioOptions(
+                url=self.url,
+                token=self.token,
+                launch=False,
+                workspace=str(self.workspace),
+                banner=False,
+            ),
+            timeout=60.0,
+            stream_read_timeout=180.0,
+        )
+
+    def explain(self) -> str:
+        """Context for a failed assertion: what the model was asked and the server log."""
+        return (
+            f"\n--- model journal ---\n{self.model.journal()}"
+            f"\n--- server log (start {self.starts}) ---\n{self.log_tail()}"
+        )
+
+
+def walk_parts(messages: list[Message]) -> Iterator[Any]:
+    """Every part of ``messages``, nested tool-result content included."""
+    stack = [part for message in messages for part in message.parts]
+    while stack:
+        part = stack.pop()
+        yield part
+        stack.extend(part.content or [])
+
+
+def tool_parts(messages: list[Message], suffix: str) -> list[Any]:
+    """The parts that name a tool ending with ``suffix`` (``read_file`` -> ``fs_read_file``)."""
+    return [part for part in walk_parts(messages) if (part.tool_name or "").endswith(suffix)]
+
+
+def part_text(part: Any) -> str:
+    """All text a part carries, its nested content included."""
+    texts = [part.text or "", json.dumps(part.input) if part.input else ""]
+    texts.extend(child.text or "" for child in (part.content or []))
+    return "\n".join(text for text in texts if text)
+
+
+@pytest.fixture(scope="session")
+def model() -> Iterator[Model]:
+    served = Model()
+    yield served
+    served.close()
+
+
+@pytest.fixture(scope="session")
+def clio(tmp_path_factory: pytest.TempPathFactory, model: Model) -> Iterator[Clio]:
+    """One server for the journeys that neither restart it nor change its release."""
+    server = Clio(tmp_path_factory.mktemp("clio"), model)
+    try:
+        server.start()
+        yield server
+    finally:
+        server.close()
+
+
+@pytest.fixture
+def own_clio(tmp_path: Path) -> Iterator[Callable[..., Clio]]:
+    """Factory for a journey's own server and model (a restart or an older release)."""
+    made: list[Clio] = []
+
+    def make(
+        name: str = "clio",
+        *,
+        python: str = sys.executable,
+        extra_env: dict[str, str] | None = None,
+    ) -> Clio:
+        server = Clio(tmp_path / name, Model(), python=python, extra_env=extra_env)
+        made.append(server)
+        return server
+
+    yield make
+    for server in made:
+        try:
+            server.close()
+        finally:
+            server.model.close()
