@@ -135,10 +135,19 @@ def prestart(app: Any, record: Any) -> str | None:
     loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)
     if seconds <= 0 or not isinstance(loop, asyncio.AbstractEventLoop) or not _has_page(record):
         return None
-    from clio_agent.gact import session_warmup  # noqa: PLC0415
+    from clio_agent.gact import plugin_page_fleet, session_warmup  # noqa: PLC0415
     from clio_agent.gact.plugin_pages import plugin_pages  # noqa: PLC0415
 
     page = str(record.host["navigation"]["id"])
+    server = str(record.host["navigation"].get("server") or "")
+    if server and plugin_page_fleet.has_live_server_fleet(app, server):
+        logger.info(
+            "plugin_page_prestart_skipped_live_fleet plugin=%s page=%s server=%s",
+            record.id,
+            page,
+            server,
+        )
+        return None
     opening = plugin_pages(app).context(str(record.id), page, create=True)
     context = asyncio.run_coroutine_threadsafe(opening, loop).result(timeout=120)
     # A context made now has started its servers; one that existed has not.

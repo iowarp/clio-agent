@@ -242,6 +242,10 @@ async def connection(
                 raise
             self.connections[key] = host
             await _retire_superseded(self, host)
+            if pool is not None:
+                from clio_agent.gact import plugin_page_fleet  # noqa: PLC0415
+
+                plugin_page_fleet.schedule_handover(self.app, server)
             return host
 
         opening = asyncio.create_task(open_client())

@@ -707,6 +707,10 @@ def _bound_executor(app: FastAPI, sid: str, record: Any = None) -> Any:
     # conversation moved to another fleet (a connector value change, take 1s gap 15).
     executor = mcp_app_fleet.drawing_fleet(record) if record is not None else None
     if executor is None:
+        from clio_agent.gact import plugin_page_fleet  # noqa: PLC0415
+
+        executor = plugin_page_fleet.borrowed_executor(app, sid, agent)
+    if executor is None:
         resolver = getattr(agent, "_active_tool_executor", None)
         executor = resolver() if callable(resolver) else getattr(agent, "tool_executor", None)
     if executor is None:
