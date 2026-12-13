@@ -36,7 +36,7 @@ _CLOSED_REASON_LIMIT = 512
 _CLOSED_MESSAGES: dict[str, tuple[str, str]] = {
     "run_ended": (
         "mcp_app_run_ended",
-        "This {server} view ended because its run finished. Reopen it to inspect the saved output.",
+        "The run finished, so this {server} view has ended.",
     ),
     "server_stopped": (
         "mcp_app_server_stopped",

@@ -40,7 +40,6 @@ from clio_agent.gact.relay_run_view_evidence import (
     _extract_pvserver_from_structured,
     _extract_pvserver_link_state,
     _extract_structured_software,
-    _extract_timesteps_from_view_result,
     _extract_view_descriptor,
     _format_run_view_notice_payload,
     _match_connector_versions,
@@ -756,14 +755,30 @@ async def _open_view_for_entry(
     *,
     pvserver: str | None,
     pvserver_version: str | None = None,
-) -> None:
+    is_terminal: bool = False,
+) -> tuple[bool, bool]:
     from clio_agent.gact.mcp_apps import (  # noqa: PLC0415
         _registry,
         _run_bound,
         call_tool_result_to_wire,
     )
+    from clio_agent.gact.relay_run_view_lifecycle import (  # noqa: PLC0415
+        clear_service_wait_state,
+        find_agent_view_for_run,
+        is_service_wait_reason,
+        publish_waiting_for_service,
+        reconcile_pre_attach_frames,
+    )
     from clio_agent.gact.runtime.tool_permission_layers import person_answered  # noqa: PLC0415
     from clio_agent.gact.server_actions import error_text, is_error_result  # noqa: PLC0415
+
+    existing_agent = find_agent_view_for_run(app, entry, pvserver=pvserver)
+    if existing_agent is not None:
+        entry.status = "superseded"
+        entry.app_instance_id = getattr(existing_agent, "app_instance_id", "")
+        entry.pvserver = pvserver
+        clear_service_wait_state(app, entry)
+        return False, False
 
     if pvserver and pvserver_version:
         await _ensure_connector_version(app, "paraview", pvserver_version)
@@ -794,7 +809,12 @@ async def _open_view_for_entry(
         chosen_tool.append(tool_name)
         from clio_agent.gact import view_call_transcript  # noqa: PLC0415
 
-        with view_call_transcript.collecting(app, entry.session_id, always_record=True):
+        with view_call_transcript.collecting(
+            app,
+            entry.session_id,
+            always_record=True,
+            origin=view_call_transcript.HARNESS_VIEW_CALL_ORIGIN,
+        ):
             with person_answered(tool_name), quiet_harness_call():
                 return executor.call_tool_result(tool_name, args), "", ""
 
@@ -819,7 +839,7 @@ async def _open_view_for_entry(
             f"{target_desc}{extra}."
         )
         await _publish_failure_notice(app, entry)
-        return
+        return False, False
     except Exception as exc:  # noqa: BLE001
         if chosen_tool:
             entry.tool_name = chosen_tool[0]
@@ -832,19 +852,24 @@ async def _open_view_for_entry(
             entry.failure_reason = "executor_unavailable"
             entry.failure_detail = f"Could not invoke view tool for {target_desc}: {exc_text}"
         await _publish_failure_notice(app, entry)
-        return
+        return False, False
 
     if chosen_tool:
         entry.tool_name = chosen_tool[0]
 
     if reason:
+        if is_service_wait_reason(reason) and not is_terminal:
+            await publish_waiting_for_service(app, entry, reason=reason, detail=detail)
+            return False, False
+        clear_service_wait_state(app, entry)
         entry.status = "failed"
         entry.failure_reason = reason
         entry.failure_detail = detail
         await _publish_failure_notice(app, entry)
-        return
+        return False, False
 
     if is_error_result(raw):
+        clear_service_wait_state(app, entry)
         tool_label = chosen_tool[0] if chosen_tool else "view tool"
         raw_text = (error_text(raw) or "").strip()
         detail_text = (
@@ -856,7 +881,7 @@ async def _open_view_for_entry(
         entry.failure_reason = _classify_open_error(detail_text)
         entry.failure_detail = detail_text
         await _publish_failure_notice(app, entry)
-        return
+        return False, False
 
     wire = call_tool_result_to_wire(raw)
     after_records = [
@@ -869,6 +894,7 @@ async def _open_view_for_entry(
     new_app_id = getattr(opened_rec, "app_instance_id", "") if opened_rec else ""
     if previous_app_id and new_app_id and previous_app_id != new_app_id:
         registry.remove(previous_app_id, reason="replaced")
+    clear_service_wait_state(app, entry)
     entry.tool_name = chosen_tool[0] if chosen_tool else ""
     entry.app_instance_id = new_app_id
     entry.status = "open"
@@ -877,10 +903,9 @@ async def _open_view_for_entry(
     entry.opened_at = now()
     entry.opened_epoch = time.time()
 
-    timesteps = _extract_timesteps_from_view_result(wire)
-    if timesteps > 0:
-        _update_frame_evidence(entry, view_timesteps=timesteps)
+    view_first, view_later = reconcile_pre_attach_frames(entry, wire)
     await _publish_opened_notice(app, entry)
+    return view_first, view_later
 
 
 def _task_status_signature(task: TaskSnapshot, card: Mapping[str, Any]) -> tuple[Any, ...]:
@@ -1020,6 +1045,16 @@ async def _process_operation(
                 operation_id=operation_id,
                 address=own_pvserver,
             )
+            from clio_agent.gact import mcp_app_served_address  # noqa: PLC0415
+
+            mcp_app_served_address.note_address(
+                app, relay_server, operation_id, "pvserver", own_pvserver, site=site
+            )
+            from clio_agent.gact.relay_run_view_lifecycle import (  # noqa: PLC0415
+                wake_waiting_for_service,
+            )
+
+            wake_waiting_for_service(app, session_id=task.owner.session_id, site=site)
         matched_versions = _match_connector_versions(_extract_structured_software(structured))
         own_pvserver_version: str | None = None
         for cid, ver in matched_versions:
@@ -1108,11 +1143,44 @@ async def _process_operation(
             link_waiting = bool(
                 pvserver_link_state and pvserver_link_state != "up" and not pvserver
             )
-            if (not has_data or link_waiting) and entry.status in {"pending", "waiting_for_frame"}:
+            op_phase = (
+                str(
+                    (card or {}).get("phase")
+                    or (card or {}).get("state")
+                    or structured.get("state")
+                    or task.status
+                    or ""
+                )
+                .strip()
+                .lower()
+            )
+            is_terminal = op_phase in _TERMINAL_PHASES and kind != "serve"
+            if not has_data and entry.status in {"pending", "waiting_for_frame"}:
                 entry.status = "waiting_for_frame"
                 if not entry.notified_waiting:
                     entry.notified_waiting = True
                     await _publish_waiting_notice(app, entry)
+                should_open = False
+                retrying_version_needed = False
+            elif (
+                has_data
+                and link_waiting
+                and not is_terminal
+                and entry.status in {"pending", "waiting_for_frame", "waiting_for_service"}
+            ):
+                from clio_agent.gact.relay_run_view_lifecycle import (  # noqa: PLC0415
+                    publish_waiting_for_service,
+                )
+
+                await publish_waiting_for_service(
+                    app,
+                    entry,
+                    reason="link_not_ready",
+                    detail=(
+                        f"Waiting for service link ({pvserver_link_state}) before opening "
+                        f"{entry.output_name}."
+                    ),
+                )
                 should_open = False
                 retrying_version_needed = False
             else:
@@ -1121,7 +1189,10 @@ async def _process_operation(
                     and entry.failure_reason == "paraview_version_needed"
                     and pvserver_version is not None
                 )
-                should_open = (entry.status in {"pending", "waiting_for_frame"} and has_data) or (
+                should_open = (
+                    entry.status in {"pending", "waiting_for_frame", "waiting_for_service"}
+                    and has_data
+                ) or (
                     entry.status == "failed"
                     and has_data
                     and (
@@ -1152,9 +1223,15 @@ async def _process_operation(
                     count=mgr.paraview_version_needed_retries,
                 )
             if should_open:
-                await _open_view_for_entry(
-                    app, entry, pvserver=pvserver, pvserver_version=pvserver_version
+                view_first, view_later = await _open_view_for_entry(
+                    app,
+                    entry,
+                    pvserver=pvserver,
+                    pvserver_version=pvserver_version,
+                    is_terminal=is_terminal,
                 )
+                first_arrived = first_arrived or view_first
+                later_arrived = later_arrived or view_later
 
             if first_arrived and not entry.notified_first_frame:
                 entry.notified_first_frame = True
@@ -1185,9 +1262,32 @@ async def _process_operation(
                         extra={"to": "later_frame", "frame_count": entry.frame_count},
                     )
 
-        needs_retry = any(
-            e.status == "failed" and e.failure_reason in _RETRYABLE_REASONS
-            for e in mgr.entries_for_operation(operation_id)
+        from clio_agent.gact.relay_run_view_lifecycle import (  # noqa: PLC0415
+            clear_waiting_context,
+            remember_waiting_context,
+        )
+
+        op_entries = mgr.entries_for_operation(operation_id)
+        waiting_service = any(e.status == "waiting_for_service" for e in op_entries)
+        if waiting_service:
+            remember_waiting_context(
+                app,
+                relay_server=relay_server,
+                task=task,
+                operation_id=operation_id,
+                site=site,
+                site_label=site_label,
+                kind=kind,
+                expect_view=expect_view,
+                card_versions=card_versions,
+                card=card,
+                card_outputs=card_outputs,
+            )
+        else:
+            clear_waiting_context(app, operation_id)
+
+        needs_retry = waiting_service or any(
+            e.status == "failed" and e.failure_reason in _RETRYABLE_REASONS for e in op_entries
         )
         if needs_retry:
             _schedule_backoff_retry(
@@ -1242,15 +1342,18 @@ def observe_task(
         isinstance(reply_result, Mapping) and task.status == "completed" and kind == "serve"
     )
     card_versions: list[tuple[str, str]] = []
-    if phase in _TERMINAL_PHASES:
+    if phase in _TERMINAL_PHASES and not is_serve_ready:
         mgr.evict_pvserver(operation_id)
         mgr.cancel_retry(operation_id)
-        if not is_serve_ready:
-            from clio_agent.gact.mcp_app_context import (  # noqa: PLC0415
-                retire_views_for_operation,
-            )
+        from clio_agent.gact.mcp_app_context import (  # noqa: PLC0415
+            retire_views_for_operation,
+        )
+        from clio_agent.gact.relay_run_view_lifecycle import (  # noqa: PLC0415
+            clear_waiting_context,
+        )
 
-            retire_views_for_operation(app, task.owner.session_id, operation_id)
+        clear_waiting_context(app, operation_id)
+        retire_views_for_operation(app, task.owner.session_id, operation_id)
     else:
         direct_pvserver = _extract_pvserver_from_card(card)
         if not direct_pvserver and isinstance(reply_result, Mapping):
@@ -1264,6 +1367,16 @@ def observe_task(
                 operation_id=operation_id,
                 address=direct_pvserver,
             )
+            from clio_agent.gact import mcp_app_served_address  # noqa: PLC0415
+
+            mcp_app_served_address.note_address(
+                app, relay_server, operation_id, "pvserver", direct_pvserver, site=site
+            )
+            from clio_agent.gact.relay_run_view_lifecycle import (  # noqa: PLC0415
+                wake_waiting_for_service,
+            )
+
+            wake_waiting_for_service(app, session_id=task.owner.session_id, site=site)
         software = _extract_card_software(card)
         if not software and isinstance(reply_result, Mapping):
             sc = reply_result.get("structuredContent")
