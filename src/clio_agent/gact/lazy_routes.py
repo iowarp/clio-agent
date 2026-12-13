@@ -61,16 +61,22 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/artifacts",
     "/attempts",
     "/context",
+    "/coordination-grants",
     "/dashboards",
     "/diffs",
     "/export",
     "/fork",
+    "/interactions",
+    "/message-state",
     "/move",
+    "/pending-steers",
     "/retry",
     "/schedules",
     "/sources",
     "/trace",
     "/provenance",
+    "/questions",
+    "/queued-messages",
     "/references",
     "/agent",
     "/agent-tasks",
@@ -527,6 +533,18 @@ class DeferredRoutes:
         self.chat_mounted = False
         self.mounted = False
 
+    def has_route(self, scope: Scope) -> bool:
+        """Whether a mounted API route (not the SPA fallback) matches ``scope``."""
+        from starlette.routing import Match  # noqa: PLC0415
+
+        for route in list(self._app.router.routes):
+            if getattr(route, "path", None) in {"/", "/{path:path}"}:
+                continue
+            match, _ = route.matches(scope)
+            if match is not Match.NONE:
+                return True
+        return False
+
     def _keep_spa_last(self) -> None:
         routes = self._app.router.routes
         tail = [r for r in routes if getattr(r, "path", None) in {"/", "/{path:path}"}]
@@ -653,6 +671,10 @@ class LazyRoutesMiddleware:
                     await asyncio.to_thread(self._deferred.mount_chat_core)
                 elif tier == 2:
                     await asyncio.to_thread(self._deferred.mount_for_path, path)
+                # The prefix maps only narrow what mounts first; a path they place in the
+                # wrong group must still reach its route instead of answering 404.
+                if tier and not self._deferred.mounted and not self._deferred.has_route(scope):
+                    await asyncio.to_thread(self._deferred.mount_all)
             if scope.get("method") not in {"GET", "HEAD", "OPTIONS"} and path.startswith(
                 "/v1/providers"
             ):
