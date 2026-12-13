@@ -144,11 +144,12 @@ def _extract_once(root: Path, name: str, archive: Path) -> Path:
         source = extracted_root if extracted_root.is_dir() else staging
         _write_stamp(source, archive)
         if target.exists():
-            backup: Path | None = root / f".{name}.old-{os.getpid()}-{threading.get_ident()}"
-            if backup.exists():
-                shutil.rmtree(backup, ignore_errors=True)
+            old = root / f".{name}.old-{os.getpid()}-{threading.get_ident()}"
+            if old.exists():
+                shutil.rmtree(old, ignore_errors=True)
+            backup: Path | None = old
             try:
-                target.rename(backup)
+                target.rename(old)
             except OSError:
                 shutil.rmtree(target, ignore_errors=True)
                 backup = None
