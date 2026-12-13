@@ -67,6 +67,24 @@ def test_the_health_row_reports_preparation(
     assert prep.probe_managed_packages().state is IntegrationState.READY
 
 
+def test_a_failed_preparation_row_offers_retry_without_a_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from clio_agent.runtime.health_remedies import next_step
+
+    monkeypatch.setattr(prep, "state_path", lambda cache_root=None: tmp_path / prep.STATE_FILE)
+    with pytest.raises(RuntimeError), prep.preparing(tmp_path):
+        raise RuntimeError("office download failed")
+
+    row = prep.probe_managed_packages()
+    assert row.state is IntegrationState.DEGRADED
+    assert row.endpoint == prep.PREPARE_ENDPOINT
+    step = next_step(row)
+    assert step.key == prep.REPAIR_ACTION_KEY
+    assert prep.REPAIR_COMMAND not in step.text
+    assert prep.REPAIR_COMMAND in row.summary
+
+
 def test_document_tools_answer_preparing_instead_of_installing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
