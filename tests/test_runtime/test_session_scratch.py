@@ -405,7 +405,7 @@ def test_short_roots_whose_folder_is_gone_are_swept(
 ) -> None:
     """A home deleted outright leaves its short roots; the boot sweep removes only those."""
 
-    monkeypatch.setattr(session_scratch, "_base_dir", lambda kind: short_temp)
+    monkeypatch.setattr(session_scratch, "_base_dir", lambda kind, target=None: short_temp)
     owner = os.getuid() if hasattr(os, "getuid") else "w"
 
     def name(n: int) -> Path:
@@ -454,7 +454,7 @@ def test_clio_core_ipc_past_the_socket_limit_gets_a_short_owned_folder(
     monkeypatch.setattr(
         session_scratch,
         "_base_dir",
-        lambda kind: short_temp if kind == session_scratch.SYSTEM_TEMP else None,
+        lambda kind, target=None: short_temp if kind == session_scratch.SYSTEM_TEMP else None,
     )
     limit = len(str(short_temp)) + 60  # a test temp can be deep itself; scale sun_path to it
     limits = {session_scratch.SOCKET_LIMIT: limit, session_scratch.PATH_LIMIT: 4096}
@@ -627,6 +627,107 @@ async def test_tmpdir_points_at_the_session_folder_for_the_shell(
     data = data if isinstance(data, dict) else json.loads(data)
     assert data["exit_code"] == 0, data
     assert Path(data["stdout"].strip()).resolve() == mine
+
+
+def test_windows_short_root_bases_stay_on_target_drive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Finding 42: every Windows short-root base (including SYSTEM_TEMP & fallback) stays on target's drive."""
+
+    from pathlib import PureWindowsPath
+
+    from clio_agent import paths
+
+    monkeypatch.setattr(session_scratch, "_host_os", lambda: "windows")
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\alice\AppData\Local")
+    monkeypatch.setattr(
+        session_scratch.tempfile,
+        "gettempdir",
+        lambda: r"C:\Users\alice\AppData\Local\Temp",
+    )
+
+    d_target = PureWindowsPath(
+        r"D:\Libraries\Documents\projects\clio-stage-2\.run\clio-home\cache\uv-shared"
+    )
+    c_target = PureWindowsPath(
+        r"C:\Users\alice\Documents\projects\clio-stage-2\.run\clio-home\cache\uv-shared"
+    )
+
+    # SYSTEM_TEMP and LOCAL_APP_DATA both redirect to D:\.clio-s for a D: target.
+    for kind in (session_scratch.SYSTEM_TEMP, session_scratch.LOCAL_APP_DATA):
+        base = session_scratch._base_dir(kind, d_target)  # type: ignore[arg-type]
+        assert base is not None
+        assert str(base).replace("/", "\\").lower() == r"d:\.clio-s"
+
+    # Targets already on C: keep the original C: base (no move).
+    assert (
+        str(session_scratch._base_dir(session_scratch.SYSTEM_TEMP, c_target))  # type: ignore[arg-type]
+        .replace("/", "\\")
+        .lower()
+        == r"c:\users\alice\appdata\local\temp"
+    )
+    assert (
+        str(session_scratch._base_dir(session_scratch.LOCAL_APP_DATA, c_target))  # type: ignore[arg-type]
+        .replace("/", "\\")
+        .lower()
+        == r"c:\users\alice\appdata\local"
+    )
+
+    # _short_path fallback when role.bases yields no bases also stays on D:.
+    empty_role = session_scratch.ShortRootRole(
+        name="empty",
+        limits=session_scratch.UV_CACHE_ROLE.limits,
+        mechanism=session_scratch.STAND_IN,
+        failed_reason="empty_failed",
+        bases=(),
+    )
+    short = session_scratch._short_path(d_target, empty_role)  # type: ignore[arg-type]
+    assert str(short).replace("/", "\\").lower().startswith(r"d:\.clio-s\clio-")
+
+    # paths._windows_short_path strips verbatim \\?\ prefixes and stays on D:.
+    verbatim_d = PureWindowsPath(r"\\?\D:\deep\clio-home\cache\uv-shared")
+    short_uv = paths._windows_short_path(
+        verbatim_d,  # type: ignore[arg-type]
+        paths._WINDOWS_UV_CACHE_DIR,
+        {"LOCALAPPDATA": r"C:\Users\alice\AppData\Local"},
+    )
+    assert str(short_uv).replace("/", "\\").lower().startswith(r"d:\.clio-s\clio-u")
+
+
+def test_short_root_sweep_cleans_legacy_c_temp_and_same_drive_clio_s(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stale-root sweep keeps scanning legacy C:\\Temp and also cleans <drive>:\\.clio-s."""
+
+    from clio_agent.runtime import short_root_sweep
+
+    legacy_temp = tmp_path / "legacy-temp"
+    same_drive = tmp_path / ".clio-s"
+    legacy_temp.mkdir()
+    same_drive.mkdir()
+
+    dead_owner = str(tmp_path / "gone-home" / "cache" / "uv-shared")
+    stale_temp = legacy_temp / "clio-w-0123456789abcdef"
+    stale_temp.mkdir()
+    (stale_temp / "owner.txt").write_text(dead_owner, encoding="utf-8")
+
+    stale_drive_temp = same_drive / "clio-w-fedcba9876543210"
+    stale_drive_temp.mkdir()
+    (stale_drive_temp / "owner.txt").write_text(dead_owner, encoding="utf-8")
+
+    monkeypatch.setattr(
+        session_scratch,
+        "short_root_bases",
+        lambda: [legacy_temp, same_drive],
+    )
+    monkeypatch.setattr(short_root_sweep, "_running_owners", lambda: set())
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+
+    removed = short_root_sweep.sweep()
+    assert str(stale_temp) in removed
+    assert str(stale_drive_temp) in removed
+    assert not stale_temp.exists()
+    assert not stale_drive_temp.exists()
 
 
 def _app(sessions: dict[str, Any], workspace: Path) -> Any:

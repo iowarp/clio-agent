@@ -339,7 +339,14 @@ def effective_write_roots(
             _add(temp)
         # The node's tool caches (sandbox.py redirects them to its first root's cache).
         _add(paths.workspace_cache_dir(str(roots[0])))
-        _add(paths.shared_uv_cache_dir())  # the machine's one shell uv cache
+        uv_cache = paths.shared_uv_cache_dir()
+        _add(uv_cache)  # the machine's one shell uv cache
+        from clio_agent.runtime.session_scratch import (  # noqa: PLC0415
+            UV_CACHE_ROLE,
+            short_root_path,
+        )
+
+        _add(short_root_path(uv_cache, UV_CACHE_ROLE))
         _add(paths.shared_uv_python_dir())  # and the Pythons uv installs for it
         return tuple(roots)
 
@@ -374,7 +381,14 @@ def effective_write_roots(
     # Pythons uv installs for those shells share one folder the same way (uv stages them
     # inside it), so the person's own uv folder stays theirs.
     if profile == PROFILE_SHELL:
-        _add(paths.shared_uv_cache_dir())
+        uv_cache = paths.shared_uv_cache_dir()
+        _add(uv_cache)
+        from clio_agent.runtime.session_scratch import (  # noqa: PLC0415
+            UV_CACHE_ROLE,
+            short_root_path,
+        )
+
+        _add(short_root_path(uv_cache, UV_CACHE_ROLE))
         _add(paths.shared_uv_python_dir())
     if profile == PROFILE_FLEET:
         _add(paths.user_cache_dir())
