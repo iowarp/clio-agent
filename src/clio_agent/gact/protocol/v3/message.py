@@ -18,6 +18,10 @@ from clio_agent.gact.protocol.v3.comment_presentation import (
     comment_chip_label,
     merge_artifact_review,
 )
+from clio_agent.gact.protocol.v3.injection_reference import (
+    dedup_v3_injection_blocks,
+    injection_reference,
+)
 from clio_agent.gact.protocol.v3.summon_presentation import summon_presentation
 from clio_agent.gact.protocol.v3.tool_outcome import MISSING_EXECUTION_OUTCOME, tool_execution_state
 from clio_agent.gact.protocol.v3.tool_reference import tool_reference
@@ -715,6 +719,12 @@ def transcript_entities(
 
         if not bodies:
             message_id = str(wire.get("id") or "")
+            raw_blocks = projected.get("blocks")
+            if isinstance(raw_blocks, list):
+                projected["blocks"] = [
+                    injection_reference(block, message_id)
+                    for block in dedup_v3_injection_blocks(raw_blocks)
+                ]
             for tool_id, tool in context.tools.items():
                 context.tools[tool_id] = tool_reference(tool, message_id)
         tools.update(context.tools)
