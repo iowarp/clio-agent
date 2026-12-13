@@ -45,7 +45,19 @@ def open_tasks_injection(app: Any, session_id: str) -> str:
 
     rows = []
     for task in sorted(tasks, key=lambda task: (task.created_at, task.handle)):
+        status = task.status
         msg = task.progress.message or ""
+        if status == "input_required" and task.kind == "MCP" and task.details is not None:
+            # If every recorded input request already has a confirmed answer, do not
+            # keep advertising the task as waiting for the person to answer.
+            details = history.read_content(task.details)
+            if isinstance(details, dict):
+                reqs = details.get("requests") or {}
+                answers = details.get("answers") or {}
+                if reqs and all(k in answers for k in reqs):
+                    status = "running"
+                    if "waiting for the person" in msg.lower():
+                        msg = "answer submitted; resuming"
         ev_line = view_evidence_line(app, task.handle)
         if ev_line:
             msg = f"{msg} | {ev_line}" if msg else ev_line
@@ -53,7 +65,7 @@ def open_tasks_injection(app: Any, session_id: str) -> str:
             "kind": task.kind,
             "handle": task.handle,
             "label": task.label,
-            "status": task.status,
+            "status": status,
             "message": msg,
         }
         ev = view_evidence(app, task.handle)

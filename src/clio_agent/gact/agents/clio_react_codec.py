@@ -148,7 +148,8 @@ def fold_steps(segments: Sequence[Any]) -> list[Message]:
             close(seg)
             step = _StepFold(content, seg)
         elif kind == "tool_call":
-            if step is None:  # a call with no thought before it (an edit put it there)
+            if step is None or step.results:  # new step when prior step already has results
+                close(seg)
                 step = _StepFold({}, seg)
             step.add_call(content, seg)
         elif kind == "observation":

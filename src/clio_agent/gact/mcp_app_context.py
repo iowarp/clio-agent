@@ -243,6 +243,20 @@ def _join_unique(items: list[str]) -> list[str]:
     return out
 
 
+def _compact_app_context(context: Any, *, max_chars: int = 1_500) -> str:
+    """Compact digest of an open view's modelContext; never dumps huge raw view JSON."""
+    if not context:
+        return ""
+    raw = json.dumps(context, sort_keys=True, default=str)
+    if len(raw) <= max_chars:
+        return raw
+    if isinstance(context, dict):
+        keys = ", ".join(sorted(str(k) for k in context))
+        head = raw[: max(200, max_chars - len(keys) - 120)]
+        return f"{head}... ({len(raw):,} chars total; top-level keys: {keys})"
+    return f"{raw[: max_chars - 60]}... ({len(raw):,} chars total)"
+
+
 def app_context_block(
     app: Any,
     sid: str,
@@ -267,7 +281,7 @@ def app_context_block(
         {
             "server": server or "server",
             "tool": tool or "a tool",
-            "context": json.dumps(context, sort_keys=True, default=str) if context else "",
+            "context": _compact_app_context(context),
             "views": views or [],
             "tools": ", ".join(tools or ()),
             "shown": "yes" if shown else "",
