@@ -73,7 +73,7 @@ _PATH_INPUT_KEYS = (
 _LOCAL_CLOSED_MESSAGES: dict[str, tuple[str, str]] = {
     "run_ended": (
         "mcp_app_run_ended",
-        "This {service} view ended because its run finished. Relaunch it to inspect the saved output.",
+        "The run finished, so this {service} view has ended.",
     ),
     "server_stopped": (
         "mcp_app_server_stopped",
@@ -92,6 +92,7 @@ _LOCAL_CLOSED_MESSAGES: dict[str, tuple[str, str]] = {
         "This {service} view was closed. Relaunch it to start it again.",
     ),
 }
+_RUN_ENDED_LAST_FRAME_MESSAGE = "The run finished; this is its last frame."
 _COMPUTE_DISCONNECT_MESSAGE = (
     "Compute is only allocated for certain periods of time; this {service} view "
     "disconnected when its resources were freed."
@@ -524,6 +525,7 @@ def _closed_message(
     *,
     site: str | None,
     run_id: str | None,
+    has_frames: bool = False,
 ) -> tuple[str, str]:
     code, template = _LOCAL_CLOSED_MESSAGES.get(
         reason,
@@ -532,7 +534,11 @@ def _closed_message(
             f"This {{service}} view is no longer live ({reason}). Relaunch it to start it again.",
         ),
     )
-    if reason in {"run_ended", "server_stopped"} and (site or run_id):
+    if reason == "run_ended":
+        if has_frames:
+            return code, _RUN_ENDED_LAST_FRAME_MESSAGE
+        return code, template.format(service=service_name)
+    if reason == "server_stopped" and (site or run_id):
         return code, _COMPUTE_DISCONNECT_MESSAGE.format(service=service_name)
     return code, template.format(service=service_name)
 
@@ -591,6 +597,7 @@ def _wire_closed_view(
         for f in (raw_frames if isinstance(raw_frames, list) else [])
         if isinstance(f, Mapping)
     ]
+    reason = str(stored.get("reason") or "closed")
     return {
         "app_instance_id": app_id,
         "service_name": str(stored.get("service_name") or ""),
@@ -599,9 +606,10 @@ def _wire_closed_view(
         "site": stored.get("site"),
         "data_paths": list(stored.get("data_paths") or []),
         "run_id": stored.get("run_id"),
-        "reason": str(stored.get("reason") or "closed"),
+        "reason": reason,
         "reason_code": str(stored.get("reason_code") or "mcp_app_closed"),
         "message": str(stored.get("message") or ""),
+        "can_reopen": reason != "run_ended",
         "closed_at": str(stored.get("closed_at") or ""),
         "frames": frames,
         "last_frame": frames[-1] if frames else None,
@@ -619,12 +627,14 @@ def record_closed_view(app: Any, record: Any, reason: str) -> dict[str, Any] | N
         return None
 
     service_name, site, run_id, data_paths, label = _collect_view_provenance(app, record)
-    reason_code, message = _closed_message(reason, service_name, site=site, run_id=run_id)
     cap = max_frames_per_view()
     bucket = _live_frame_buckets(app).pop((sid, app_id), None)
     frames = list(bucket.get("frames") or []) if isinstance(bucket, Mapping) else []
     frames_dropped = int(bucket.get("frames_dropped") or 0) if isinstance(bucket, Mapping) else 0
     service_files = dict(bucket.get("service_files") or {}) if isinstance(bucket, Mapping) else {}
+    reason_code, message = _closed_message(
+        reason, service_name, site=site, run_id=run_id, has_frames=bool(frames)
+    )
 
     stored: dict[str, Any] = {
         "app_instance_id": app_id,

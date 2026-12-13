@@ -650,6 +650,11 @@ def _make_mcp_app_observer(app: FastAPI):
         if shown:
             publish_shown(app, record)  # the view is open already: no second card or tab
             return
+        from clio_agent.gact.relay_run_view_lifecycle import (  # noqa: PLC0415
+            retire_auto_views_for_agent_view,
+        )
+
+        retire_auto_views_for_agent_view(app, record)
         mcp_app_fleet.admitted(app, record)  # which fleet's server draws it
 
         if record_opening_call(app, sid, record, tool):

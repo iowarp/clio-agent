@@ -1063,7 +1063,16 @@ def _format_run_view_notice_payload(
         "operation_id": entry.operation_id,
         "output": entry.output_name,
     }
+    wait_reason = str(entry.descriptor.get("_waiting_reason") or "").strip()
     if state == "waiting_for_frame":
+        path = str(entry.descriptor.get("path") or "").strip()
+        if path:
+            payload["path"] = path
+    elif state == "waiting_for_service":
+        payload["reason"] = wait_reason or "service_not_ready"
+        detail = str(entry.descriptor.get("_waiting_detail") or "").strip()
+        if detail:
+            payload["detail"] = detail
         path = str(entry.descriptor.get("path") or "").strip()
         if path:
             payload["path"] = path
@@ -1084,6 +1093,6 @@ def _format_run_view_notice_payload(
         "operation_id": entry.operation_id,
         "output": entry.output_name,
         "state": state,
-        "reason": entry.failure_reason or state,
+        "reason": entry.failure_reason or wait_reason or state,
     }
     return text, meta
