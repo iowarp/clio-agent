@@ -88,6 +88,7 @@ from clio_agent.providers.copilot.sessions import (
     event_type,
     require_copilot_sdk,
 )
+from clio_agent.providers.phase_bounds import ProviderPhaseTimeout
 from clio_agent.providers.stateful_common import stateful_reset_payload
 from clio_agent.providers.stream_stall import (
     StreamSilence,
@@ -249,6 +250,10 @@ class AsyncCopilotEngine:
             _reset(entry, send)
             _show_silence_failed(exc, self.model, self.reasoning_effort)
             raise LMTimeoutError(f"{exc} (model={self.model})") from exc
+        except ProviderPhaseTimeout as exc:
+            _reset(entry, send)
+            _show_phase_failed(exc, self.model, self.reasoning_effort)
+            raise LMTimeoutError(f"{exc} (model={self.model})") from exc
         except TimeoutError as exc:
             _reset(entry, send)
             raise LMTimeoutError(f"{exc} (model={self.model})") from exc
@@ -308,6 +313,23 @@ def _show_silence_failed(exc: CopilotStreamSilent, model: str, effort: str | Non
         f"though its runtime still answered. The call was ended and can be retried.",
         silent_s=round(exc.silent_s, 1),
         limit_s=exc.limit_s,
+        model=model,
+        reasoning_effort=effort or "",
+        action="fail",
+    )
+
+
+def _show_phase_failed(exc: ProviderPhaseTimeout, model: str, effort: str | None) -> None:
+    """Tell the person a silent Copilot setup/send phase was ended."""
+    thinking = f" at reasoning effort {effort}" if effort else ""
+    stall_notice(
+        "copilot",
+        f"GitHub Copilot ({model}{thinking}) stopped responding after {duration(exc.silent_s)} "
+        f"during {exc.phase}. The call was ended so you can retry.",
+        phase=exc.phase,
+        silent_s=round(exc.silent_s, 1),
+        limit_s=exc.limit_s,
+        ping_failed=exc.ping_failed,
         model=model,
         reasoning_effort=effort or "",
         action="fail",

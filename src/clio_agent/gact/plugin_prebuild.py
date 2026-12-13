@@ -182,13 +182,35 @@ def _pending(app: Any) -> list[Any]:
 
 
 def schedule_once(app: Any) -> threading.Thread | None:
-    """:func:`schedule` the first time it is called in this process; never raises."""
+    """:func:`schedule` the first time it is called in this process; never raises.
+
+    On a real server boot (``app.state.server_boot``), defers behind
+    :mod:`clio_agent.gact.first_chat_gate` so plugin ``uv sync`` prebuilds and
+    page prestarts never compete with or block the first chat reply.
+    """
 
     global _LISTED  # noqa: PLW0603 - one process-wide flag
     with _LOCK:
         if _LISTED:
             return None
         _LISTED = True
+    if (
+        getattr(app.state, "server_boot", False)
+        and getattr(app.state, "first_chat_gate_released", None) is None
+    ):
+        loop = getattr(app.state, "mcp_app_loop", None)
+        if loop is not None and loop.is_running():
+
+            async def _deferred() -> None:
+                from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+                await first_chat_gate.wait_for_background_slot(app)
+                schedule(app)
+
+            loop.call_soon_threadsafe(
+                lambda: loop.create_task(_deferred(), name="clio-plugin-prebuild-deferred")
+            )
+            return None
     return schedule(app)
 
 

@@ -50,9 +50,10 @@ import sys
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from clio_agent.runtime.status import IntegrationState, IntegrationStatus
+if TYPE_CHECKING:
+    from clio_agent.runtime.status import IntegrationStatus
 
 logger = logging.getLogger(__name__)
 
@@ -613,6 +614,8 @@ def live_orphan_scan_rows() -> list[IntegrationStatus]:
 
 def _reaper_row(reaper: ChildReaperResult) -> IntegrationStatus:
     """Build the ``child_reaper`` doctor row from a reaper result."""
+    from clio_agent.runtime.status import IntegrationState, IntegrationStatus  # noqa: PLC0415
+
     details: dict[str, Any] = {
         "reason": reaper.reason,
         "mechanism": reaper.mechanism,
@@ -668,6 +671,8 @@ def _reaper_row(reaper: ChildReaperResult) -> IntegrationStatus:
 
 def _census_row(census: Sequence[Mapping[str, Any]]) -> IntegrationStatus:
     """Build the ``child_processes`` census doctor row."""
+    from clio_agent.runtime.status import IntegrationState, IntegrationStatus  # noqa: PLC0415
+
     if not census:
         return IntegrationStatus(
             name="child_processes",

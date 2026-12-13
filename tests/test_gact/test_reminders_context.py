@@ -270,9 +270,13 @@ class _Name:
         return self.path
 
 
-def _stored(scope: str, category: str, path: str, facts: list[str], about: str = "") -> Any:
+def _stored(
+    scope: str, category: str, path: str, facts: list[str], about: str = "", updated: str = ""
+) -> Any:
     live = tuple(SimpleNamespace(text=t, id=f"f{i}") for i, t in enumerate(facts, 1))
-    document = SimpleNamespace(category=category, description=about, live_facts=live)
+    document = SimpleNamespace(
+        category=category, description=about, live_facts=live, updated=updated, pinned=None
+    )
     return SimpleNamespace(name=_Name(scope, category, path), document=document)
 
 
@@ -281,12 +285,12 @@ def _snapshot(monkeypatch: pytest.MonkeyPatch) -> str:
 
     documents = [
         _stored("user", "profile", "user/profile", ["Prefers SI units"]),
-        _stored("user", "areas", "user/areas/a", [], "About A"),
-        _stored("user", "areas", "user/areas/b", [], "About B"),
+        _stored("user", "areas", "user/areas/a", [], "About A", updated="2026-10-20T00:00:00Z"),
+        _stored("user", "areas", "user/areas/b", [], "About B", updated="2026-10-21T00:00:00Z"),
     ]
     service = SimpleNamespace(documents=lambda scopes: documents)
     usage = SimpleNamespace(get=lambda subject: SimpleNamespace(last_read=subject))
-    monkeypatch.setattr(snapshot, "setting", lambda key, default: 10)  # one index line fits
+    monkeypatch.setattr(snapshot, "setting", lambda key, default: 12)  # one index line fits
     return snapshot.build_snapshot(service, usage, ("user",))["text"]  # type: ignore[arg-type]
 
 
@@ -294,15 +298,17 @@ def test_the_memory_snapshot_keeps_todays_text(monkeypatch: pytest.MonkeyPatch) 
     """SABOTAGE: change ``memory.md`` or ``memory_omitted.md`` and the equality fails."""
     assert _snapshot(monkeypatch) == (
         "## Memory\n"
-        "What you remember about the user, their projects and how they work. Search and read "
-        "the indexed documents with memory_search and memory_read when they bear on the work.\n"
+        "Core memories loaded in full, followed by a newest-first summary index. Expand indexed "
+        "or omitted memories on demand with memory_search or memory_read.\n"
         "\n"
-        "### Account profile (user/profile)\n"
+        "### Core memory\n"
+        "#### Account profile (user/profile)\n"
         "- Prefers SI units (fact f1)\n"
         "\n"
-        "### Index (2 documents)\n"
-        "- user/areas/b (areas): About B\n"
-        "- 1 more not listed; find them with memory_search."
+        "### Index (2 documents, newest first; expand with memory_search or memory_read)\n"
+        "- user/areas/b (areas): About B [2026-10-21]\n"
+        "- 1 older documents not listed (scopes: user); search or read them with memory_search "
+        "and memory_read."
     )
     assert injections.render("memory_empty", {}) == "- (nothing yet)"
 
@@ -315,7 +321,7 @@ def test_a_switched_off_memory_piece_or_snapshot_is_not_added(
     from clio_agent.gact.memory import snapshot
 
     injections.update("memory_omitted", active=False)
-    assert _snapshot(monkeypatch).endswith("- user/areas/b (areas): About B")
+    assert _snapshot(monkeypatch).endswith("- user/areas/b (areas): About B [2026-10-21]")
     monkeypatch.setattr(snapshot, "session_snapshot", lambda app, session: {"text": "M"})
     app = SimpleNamespace(state=SimpleNamespace(sessions=SimpleNamespace(get=lambda sid: None)))
     assert snapshot.memory_snapshot_text(app, "s", object(), "t") == "M"

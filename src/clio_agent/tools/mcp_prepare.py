@@ -214,7 +214,7 @@ class PrepareError(RuntimeError):
 
 
 def project_environment_dir(project_dir: str) -> Path:
-    """CLIO's environment for one ``uv`` project: ``<cache>/mcp-project-envs/<name>-<hash>``."""
+    """CLIO's environment for one ``uv`` project: ``<cache>/mcp/<12-hex>``."""
 
     from clio_agent import paths  # noqa: PLC0415 - paths reads the environment late
 
@@ -223,9 +223,8 @@ def project_environment_dir(project_dir: str) -> Path:
         resolved = resolved.resolve()
     except OSError:
         pass
-    digest = hashlib.sha256(os.path.normcase(str(resolved)).encode("utf-8")).hexdigest()[:16]
-    name = resolved.parent.name if resolved.name in ("impl", "src", "") else resolved.name
-    return paths.mcp_build_cache_dir() / "mcp-project-envs" / f"{name or 'project'}-{digest}"
+    digest = hashlib.sha256(os.path.normcase(str(resolved)).encode("utf-8")).hexdigest()[:12]
+    return paths.mcp_build_cache_dir() / "mcp" / digest
 
 
 def _uv_run(command: str, args: Sequence[str]) -> Any:

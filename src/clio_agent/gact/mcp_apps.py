@@ -33,7 +33,7 @@ from clio_agent.gact.mcp_app_observer_reasons import (
     recorded_mcp_app_observer_skips as recorded_mcp_app_observer_skips,
 )
 from clio_agent.gact.mcp_app_reopen_declaration import split_reopen_declaration
-from clio_agent.gact.mcp_app_same_view import adopt, publish_shown, same_view
+from clio_agent.gact.mcp_app_same_view import adopt, publish_shown, retire_replaced, same_view
 from clio_agent.gact.mcp_app_sandbox import (
     _SANDBOX_DOCUMENT,
     _csp_header,
@@ -305,6 +305,8 @@ class MCPAppRegistry:
         #: tools are withdrawn and what waits on it is answered, then the UI shows the app
         #: ended instead of keeping a dead frame.
         self.on_closed: Callable[[MCPAppRecord, str], None] | None = None
+        #: Optional predicate: True keeps a record from idle TTL eviction (e.g. live run/service).
+        self.is_live: Callable[[MCPAppRecord], bool] | None = None
 
     def _closed(self, record: MCPAppRecord | None, reason: str) -> None:
         if record is not None and self.on_closed is not None:
@@ -378,6 +380,8 @@ class MCPAppRegistry:
                     self._cleanup_records[record.app_instance_id] = record
                 raise MCPAppAdmissionError(rejection, record)
             self._records[record.app_instance_id] = record
+            if on_same_view:
+                retire_replaced(self._records, record, self._closed)
         return record
 
     def get(self, session_id: str, app_instance_id: str, data_ref: str) -> MCPAppRecord:
@@ -421,13 +425,13 @@ class MCPAppRegistry:
     def _unpinned_count_locked(self) -> int:
         return sum(1 for record in self._records.values() if not record.pinned)
 
-    def remove(self, app_instance_id: str) -> MCPAppRecord | None:
+    def remove(self, app_instance_id: str, *, reason: str = "closed") -> MCPAppRecord | None:
         """Remove and return an App record."""
 
         with self._lock:
             record = self._records.pop(app_instance_id, None)
             record = record or self._cleanup_records.pop(app_instance_id, None)
-            self._closed(record, "closed")
+            self._closed(record, reason)
             return record
 
     def claim_close(self, session_id: str, app_instance_id: str, data_ref: str) -> MCPAppRecord:
@@ -519,7 +523,10 @@ class MCPAppRegistry:
         expired = [
             key
             for key, record in self._records.items()
-            if record.cleanup is None and not record.pinned and record.last_access < deadline
+            if record.cleanup is None
+            and not record.pinned
+            and record.last_access < deadline
+            and not (self.is_live is not None and self.is_live(record))
         ]
         # A view whose server's fleet was closed is not live: Reopen replays it (MA19).
         stopped = [key for key, record in self._records.items() if server_stopped(record)]
@@ -558,7 +565,10 @@ def _registry(app: FastAPI) -> MCPAppRegistry:
         registry = MCPAppRegistry()
         app.state.mcp_app_registry = registry
     if registry.on_closed is None:
+        from clio_agent.gact.mcp_app_context import view_kept_alive  # noqa: PLC0415
+
         registry.on_closed = lambda record, reason: app_closed(app, record, reason)
+        registry.is_live = lambda record: view_kept_alive(app, record)
         mcp_app_fleet.watch_views(registry)
     return registry
 
@@ -632,9 +642,19 @@ def _make_mcp_app_observer(app: FastAPI):
         if record.reopen_arguments is not None:
             replays.append(record.reopen_arguments)
         mcp_app_view_grants.record(app, sid, name, replays)
+        from clio_agent.gact.mcp_app_closed_views import capture_image_blocks  # noqa: PLC0415
+
+        capture_image_blocks(
+            app, sid, record.app_instance_id, result_wire.get("content"), source="tool_result"
+        )
         if shown:
             publish_shown(app, record)  # the view is open already: no second card or tab
             return
+        from clio_agent.gact.relay_run_view_lifecycle import (  # noqa: PLC0415
+            retire_auto_views_for_agent_view,
+        )
+
+        retire_auto_views_for_agent_view(app, record)
         mcp_app_fleet.admitted(app, record)  # which fleet's server draws it
 
         if record_opening_call(app, sid, record, tool):

@@ -34,6 +34,11 @@ from clio_agent.gact.session_records import (
     record_columns,
 )
 from clio_agent.gact.types import Session as _WireSession
+from clio_agent.plugins.modes import (
+    CONVERSATION_MODES,
+    DEFAULT_CONVERSATION_MODE,
+    normalize_conversation_mode,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +200,7 @@ class Session:
     # it behaved identically to ``edit`` — its removal is behavior-preserving and
     # the default moved to ``edit``.
     mode: str = "edit"
+    conversation_mode: str = DEFAULT_CONVERSATION_MODE
     edit_mode: str = "diff"
     # iowarp/clio-agent #1034 — approval axis, ORTHOGONAL to ``mode``. One of
     # {ask, auto-edits, bypass, ai-review, spotter-ai}; default "ask" preserves
@@ -236,6 +242,7 @@ class Session:
 
         wire = asdict(self)
         wire["mode"] = normalize_stored_mode(self.mode)
+        wire["conversation_mode"] = normalize_conversation_mode(self.conversation_mode)
         wire["status"] = normalize_stored_status(self.status)
         wire.pop("approval_profile", None)
         wire.pop("creation_digest", None)
@@ -267,6 +274,10 @@ class SessionStore:
         self._records = SessionRecords()
         if store is not None:
             self._records.bind(store)
+        elif path is not None:
+            from clio_agent.gact.session_boot_cache import BOOT_CACHE_FILENAME  # noqa: PLC0415
+
+            self._records.set_boot_cache(path.with_name(BOOT_CACHE_FILENAME))
         # Rows load on first use. The LRU bounds what stays resident; the weak map
         # keeps one object per session while any caller still holds it, so an
         # update is never applied to a stale copy of a row someone is reading.
@@ -409,6 +420,7 @@ class SessionStore:
         model: Optional[dict[str, str]] = None,
         agent: Optional[dict[str, str]] = None,
         mode: str = "edit",
+        conversation_mode: str = DEFAULT_CONVERSATION_MODE,
         edit_mode: str = "diff",
         routing_mode: str = "auto",
         approval_mode: str = "ask",
@@ -464,6 +476,7 @@ class SessionStore:
             model=dict(model or {}),
             agent=dict(agent or {"id": "main"}),
             mode=mode if mode in {"plan", "edit", "architect"} else "edit",
+            conversation_mode=normalize_conversation_mode(conversation_mode),
             edit_mode=edit_mode if edit_mode in {"diff", "whole", "patch"} else "diff",
             routing_mode=routing_mode if routing_mode in valid_routing_modes else "auto",
             approval_mode=approval_mode if approval_mode in valid_approval_modes else "ask",
@@ -689,6 +702,7 @@ class SessionStore:
         sid: str,
         *,
         title: Optional[str] = None,
+        expected_title: Optional[str] = None,
         status: Optional[str] = None,
         message_count: Optional[int] = None,
         add_tokens_input: int = 0,
@@ -697,6 +711,7 @@ class SessionStore:
         usage_totals: tuple[int, int, float, bool] | None = None,
         usage_by_model: Optional[dict[str, dict[str, Any]]] = None,
         mode: Optional[str] = None,
+        conversation_mode: Optional[str] = None,
         edit_mode: Optional[str] = None,
         routing_mode: Optional[str] = None,
         approval_mode: Optional[str] = None,
@@ -733,6 +748,8 @@ class SessionStore:
                     raise ValueError("Unknown server-owned approval profile")
                 sess.approval_profile = approval_profile
             if title is not None:
+                if expected_title is not None and sess.title != expected_title:
+                    return None
                 sess.title = title
             if status is not None:
                 # Every other closed vocabulary below is guarded; ``status`` was
@@ -762,6 +779,8 @@ class SessionStore:
                 sess.usage_by_model = {ref: dict(row) for ref, row in usage_by_model.items()}
             if mode is not None and mode in {"plan", "edit", "architect"}:
                 sess.mode = mode
+            if conversation_mode is not None and conversation_mode in CONVERSATION_MODES:
+                sess.conversation_mode = conversation_mode
             if edit_mode is not None and edit_mode in {"diff", "whole", "patch"}:
                 sess.edit_mode = edit_mode
             if routing_mode is not None and routing_mode in {

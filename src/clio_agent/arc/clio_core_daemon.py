@@ -80,10 +80,20 @@ class DaemonMemorySnapshot:
     stale_client_count: int
     registered_client_count: int
     port: int
+    requested_port: Optional[int] = None  # None: an explicit config was given, no request
+
+    @property
+    def port_note(self) -> str:
+        """A sentence saying the daemon uses another port than requested, else empty."""
+        if self.requested_port is None:
+            return ""
+        from clio_agent.arc.clio_core_effective_runtime import port_report  # noqa: PLC0415
+
+        return port_report(self.requested_port, self.port)[1]
 
     def to_details(self) -> dict[str, object]:
         """JSON-safe detail payload for the doctor row."""
-        return {
+        details: dict[str, object] = {
             "pid": self.pid,
             "pid_source": self.pid_source,
             "rss_bytes": self.rss_bytes,
@@ -94,6 +104,11 @@ class DaemonMemorySnapshot:
             "registered_client_count": self.registered_client_count,
             "port": self.port,
         }
+        if self.requested_port is not None:
+            from clio_agent.arc.clio_core_effective_runtime import port_report  # noqa: PLC0415
+
+            details.update(port_report(self.requested_port, self.port)[0])
+        return details
 
 
 @dataclass(frozen=True)
@@ -313,7 +328,8 @@ def collect_daemon_memory_snapshot(
 
     Args:
         env: Environment mapping (for port resolution); defaults to the process env.
-        config_path: Optional clio-core config path for port resolution.
+        config_path: Optional clio-core config path for port resolution; when empty, the
+            effective runtime's config (so the port is the one in use, not the request).
         process: An injected psutil-``Process``-like object (test seam); when given, its
             ``memory_info()`` / ``num_threads()`` are read directly.
         pid: An injected PID (test seam); resolved from the pidfile/port when ``None``.
@@ -327,9 +343,8 @@ def collect_daemon_memory_snapshot(
         A :class:`DaemonMemorySnapshot`, or ``None`` when the daemon is absent / the
         process vanished / psutil cannot read it.
     """
-    from clio_agent.arc.clio_core_liveness import _resolve_runtime_port  # noqa: PLC0415
-
     resolved_source = pid_source
+    config_path, port, requested = _effective_ports(config_path, env)
     if process is None:
         if pid is None:
             pid, resolved_source = _resolve_daemon_pid(config_path, env)
@@ -357,7 +372,6 @@ def collect_daemon_memory_snapshot(
     live = live_pids if live_pids is not None else _live_client_pids_safe()
     registered = registered_pids if registered_pids is not None else _registered_client_pids()
     stale = max(0, len(registered) - len(live))
-    port = _resolve_runtime_port(config_path)
     return DaemonMemorySnapshot(
         pid=pid,
         pid_source=resolved_source,
@@ -368,7 +382,30 @@ def collect_daemon_memory_snapshot(
         stale_client_count=stale,
         registered_client_count=len(registered),
         port=port,
+        requested_port=requested,
     )
+
+
+def _effective_ports(
+    config_path: str, env: Mapping[str, str] | None
+) -> tuple[str, int, int | None]:
+    """Return ``(config_path, port in use, requested port)`` for the daemon snapshot.
+
+    An explicit ``config_path`` is used as given (no request to compare against). Otherwise
+    the effective runtime decides: the daemon's recorded config, else the one this process
+    would request -- the same truth as the arc/clio_core doctor rows. ``$CLIO_CORE_PORT``
+    is only the request: a generated config moved off a taken port binds another one.
+    """
+    from clio_agent.arc.clio_core_liveness import _resolve_runtime_port  # noqa: PLC0415
+
+    if config_path:
+        return config_path, _resolve_runtime_port(config_path), None
+    from clio_agent import conf  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.arc import clio_core_effective_runtime as effective  # noqa: PLC0415
+
+    store = conf.store()
+    where = effective.resolve_effective_runtime(store, env=env)
+    return where.config_path, where.port, effective.requested_port(store, where)
 
 
 def _live_client_pids_safe() -> list[int]:

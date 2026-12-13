@@ -320,6 +320,7 @@ class ExternalTasks:
         | None = None,
         pool_owner: Any = None,
         stopped_under: Callable[[], bool] | None = None,
+        on_connected: Callable[[], None] | None = None,
     ) -> Any:
         """Confirm custody before one SDK tools/call; uncertain replies are never replayed.
 
@@ -339,6 +340,8 @@ class ExternalTasks:
         host = await external_task_connections.lease_or_open(
             self, server, configured, auth_scope, pool_owner, lease
         )
+        if on_connected is not None:
+            on_connected()
         try:
             return await self._call(
                 host, name, public, description, progress_handler, lease, stopped_under
@@ -606,7 +609,7 @@ class ExternalTasks:
                         "accepted": True if failure == "recording_unconfirmed" else None,
                         "acceptance": failure,
                         "retry_safe": False,
-                        **({"error": reason} if cut_off else {}),
+                        **external_task_connections.uncertain_fields(host, reason, cut_off),
                     }
                 )
         kept = recorded_results.ledger_reply(reply)  # a bounded record; the reply goes back whole

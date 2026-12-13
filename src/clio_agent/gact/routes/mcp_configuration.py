@@ -232,15 +232,17 @@ def _structured_probe_error(
 
 
 async def _probe_user_mcp_server(
-    spec: Mapping[str, Any], *, details: bool = False
+    spec: Mapping[str, Any], *, details: bool = False, name: str = "configuration"
 ) -> tuple[list[Any], str | None]:
     """Return live tools and a degraded detail for one saved spec."""
-    tools, error, _structured = await _probe_user_mcp_server_result(spec, details=details)
+    tools, error, _structured = await _probe_user_mcp_server_result(
+        spec, details=details, name=name
+    )
     return tools, error
 
 
 async def _probe_user_mcp_server_result(
-    spec: Mapping[str, Any], *, details: bool = False
+    spec: Mapping[str, Any], *, details: bool = False, name: str = "configuration"
 ) -> tuple[list[Any], str | None, dict[str, Any] | None]:
     """Return live tools, a degraded detail string, and structured error info."""
 
@@ -268,7 +270,7 @@ async def _probe_user_mcp_server_result(
     fetching = transport_spec["transport"] == "stdio" and launcher in _FETCHING_LAUNCHERS
     normalized = None
     try:
-        normalized = spec_from_declaration("configuration", transport_spec)
+        normalized = spec_from_declaration(name, transport_spec)
         if not normalized.usable:
             raise MCPTransportError("; ".join(normalized.validation_errors))
         if normalized.transport == "stdio" and mcp_prepare.builds_outside_fence():
@@ -374,7 +376,7 @@ async def _probe_user_mcp_server_result(
                 break
         if exit_code is not None:
             detail += f" (exit code {exit_code})"
-        output = _stderr_tail(said)
+        output = _stderr_tail(said, transport=transport)
         if output:  # an exited server's own words, not just "Connection closed"
             detail += f"; its server wrote: {redact_mcp_text(output, private)}"
         if fetching and "timed out" in str(exc):
@@ -404,14 +406,19 @@ _STDERR_TAIL_CHARS = 400
 
 
 def _stderr_sink(transport: Any) -> tuple[Path, int, bool] | None:
-    """Send a probed stdio server's error output to a file: ``(file, offset, owned)``.
+    """Send a probed stdio server's error output to the shared sink: ``(file, offset, owned)``.
 
     A server that exits answers the client only "Connection closed"; what it wrote on
-    the way out is why. A sink already set (the desktop's log) is read from its end.
+    the way out is why. When ``transport`` already carries the shared
+    :class:`~clio_agent.tools.mcp_stderr.MCPLogSink`, record its monotonic offset so
+    probing reuses the server's per-run log rather than creating a second file.
     """
 
     if not hasattr(transport, "log_file"):
         return None
+    sink = getattr(transport, "_clio_stderr_sink", None)
+    if sink is not None:
+        return sink.path, sink.current_offset(), False
     current = transport.log_file
     if isinstance(current, Path):
         return current, current.stat().st_size if current.exists() else 0, False
@@ -419,17 +426,34 @@ def _stderr_sink(transport: Any) -> tuple[Path, int, bool] | None:
         return None
     from uuid import uuid4  # noqa: PLC0415
 
-    from clio_agent import paths  # noqa: PLC0415
+    from clio_agent.tools.mcp_stderr import attach_mcp_stderr_sink  # noqa: PLC0415
 
-    sink = paths.user_cache_dir() / "mcp-stdio" / f"probe-{uuid4().hex}.log"
-    sink.parent.mkdir(parents=True, exist_ok=True)
-    transport.log_file = sink
-    return sink, 0, True
+    attach_mcp_stderr_sink(transport, f"probe-{uuid4().hex[:8]}")
+    attached = getattr(transport, "_clio_stderr_sink", None)
+    if attached is not None:
+        return attached.path, attached.current_offset(), False
+    return None
 
 
-def _stderr_tail(said: tuple[Path, int, bool] | None) -> str:
+def _stderr_tail(said: tuple[Path, int, bool] | None, *, transport: Any = None) -> str:
     if said is None:
         return ""
+    pipe = getattr(transport, "_clio_stderr_pipe", None) if transport is not None else None
+    if pipe is not None and isinstance(getattr(pipe, "path", None), Path):
+        try:
+            text = pipe.path.read_text(encoding="utf-8", errors="replace").strip()
+            if text:
+                return text[-_STDERR_TAIL_CHARS:]
+        except OSError:
+            pass
+    sink = getattr(transport, "_clio_stderr_sink", None) if transport is not None else None
+    if sink is not None:
+        return sink.read_since(said[1], max_chars=_STDERR_TAIL_CHARS)
+    from clio_agent.tools.mcp_stderr import _SINKS  # noqa: PLC0415
+
+    for candidate in tuple(_SINKS.values()):
+        if candidate.path == said[0]:
+            return candidate.read_since(said[1], max_chars=_STDERR_TAIL_CHARS)
     try:
         with said[0].open("rb") as handle:
             handle.seek(said[1])
@@ -497,7 +521,7 @@ async def _configuration_row(name: str, spec: Mapping[str, Any] | None) -> dict[
             "tools_count": 0,
             "retryable": False,
         }
-    inventory, error = await _probe_user_mcp_server(spec, details=True)
+    inventory, error = await _probe_user_mcp_server(spec, details=True, name=name)
     tools = [
         str(tool.get("name", "")) if isinstance(tool, dict) else str(tool) for tool in inventory
     ]
@@ -519,6 +543,11 @@ async def _configuration_row(name: str, spec: Mapping[str, Any] | None) -> dict[
     }
     if error is not None:
         row["error"] = error
+    from clio_agent.tools.mcp_stderr import stderr_log_for_server  # noqa: PLC0415
+
+    stderr_log = stderr_log_for_server(name)
+    if stderr_log is not None:
+        row["stderr_log"] = stderr_log
     return row
 
 
@@ -540,6 +569,9 @@ def register_mcp_configuration_routes(app: FastAPI) -> None:
     from clio_agent.gact.routes.mcp_prepare_routes import register_mcp_prepare_routes
 
     register_mcp_prepare_routes(app)  # plugin-server reconnect (B3)
+    from clio_agent.gact.routes.mcp_logs import register_mcp_log_routes
+
+    register_mcp_log_routes(app)
     from clio_agent.gact.routes.connectors import register_connector_routes
 
     register_connector_routes(app)  # connectors (CN1 to CN12)
@@ -553,6 +585,8 @@ def register_mcp_configuration_routes(app: FastAPI) -> None:
             labels = await asyncio.to_thread(user_mcp_labels)
         except McpUserConfigurationError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        from clio_agent.tools.mcp_stderr import stderr_log_for_server  # noqa: PLC0415
+
         return {
             "servers": [
                 {
@@ -563,6 +597,11 @@ def register_mcp_configuration_routes(app: FastAPI) -> None:
                     "transport": str(spec.get("transport") or "stdio"),
                     "always_load": bool(spec.get("always_load")),
                     "spec": redact_mcp_spec(dict(spec)),
+                    **(
+                        {"stderr_log": log_info}
+                        if (log_info := stderr_log_for_server(name)) is not None
+                        else {}
+                    ),
                 }
                 for name, spec in sorted(servers.items())
             ]

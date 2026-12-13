@@ -108,7 +108,12 @@ The sign-in still comes from CLIO's GitHub account in the vault. Sign in once
 through Desktop/Web, or through the generic provider sign-in API:
 `POST /v1/providers/copilot/auth` with `{"action": "start"}` returns the device
 code, then `{"action": "status", "flow_id": "..."}` polls until GitHub confirms
-it. There is no environment-variable token, and the machine's `copilot login`
+it (`pending`, `complete` or `failed`). `{"action": "status"}` without a
+`flow_id` asks whether CLIO is signed in to GitHub: `signed_in` or `signed_out`,
+with `is_authenticated`. A `flow_id` the server does not hold (already
+finished, or lost when the agent restarted) gets the same `signed_in` /
+`signed_out` answer; `failed` is only for a real failure of a flow the server
+knows, such as an expired or denied code. There is no environment-variable token, and the machine's `copilot login`
 is never used.
 
 ## Runtime selection

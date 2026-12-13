@@ -73,11 +73,11 @@ to select a branch, tag or commit. On Windows use `-Source`, `-Dev` and `-Ref`.
 Source mode needs Git and installs the service without building a frontend. See
 [contributor setup](docs/CONTRIBUTOR_QUICKSTART.md) for Web/Desktop development.
 
-CLIO 0.9.7.3 uses standard Python 3.14 with the GIL enabled. For a persistent
+CLIO 0.9.7.5 uses standard Python 3.14 with the GIL enabled. For a persistent
 backend-only installation with the verified SDK roots:
 
 ```sh
-uv tool install --python 3.14 --with dspy==3.4.0 --with fastmcp==4.2.4 --with fastmcp-tasks==4.2.4 --with mcp==2.3.0 clio-agent==0.9.7.3
+uv tool install --python 3.14 --with dspy==3.4.0 --with fastmcp==4.2.4 --with fastmcp-tasks==4.2.4 --with mcp==2.3.0 clio-agent==0.9.7.5
 clio-agent serve
 ```
 

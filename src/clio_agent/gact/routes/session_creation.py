@@ -63,10 +63,18 @@ def register_session_creation_route(app: FastAPI) -> None:
         else:
             model = None
 
+        conversation_mode = (
+            req.conversation_mode
+            if "conversation_mode" in supplied and req.conversation_mode is not None
+            else defaults.conversation_mode
+        )
+
         def prepare_and_create() -> StoredSession:
             # One off-loop job on the creation executor: each hop through the shared
             # pool waited behind every queued read, which multiplied a flood's delay.
-            prepared = prepare_run(app, req, metadata, requested)
+            prepared = prepare_run(
+                app, req, metadata, requested, conversation_mode=conversation_mode
+            )
             resolution = prepared.resolution
             sess = app.state.sessions.create(
                 workspace_id=wid,
@@ -75,6 +83,7 @@ def register_session_creation_route(app: FastAPI) -> None:
                 model=model,
                 agent={"id": resolution.agent["id"]},
                 mode=req.mode if "mode" in supplied else defaults.mode,
+                conversation_mode=conversation_mode,
                 edit_mode=req.edit_mode if "edit_mode" in supplied else defaults.edit_mode,
                 routing_mode=(
                     req.routing_mode if "routing_mode" in supplied else defaults.routing_mode

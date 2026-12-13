@@ -17,8 +17,10 @@ from pathlib import Path
 
 from packaging.requirements import Requirement
 
-from clio_agent.runtime import package_overlay
+from clio_agent import paths
+from clio_agent.runtime import package_overlay, trace
 from clio_agent.runtime.import_caches import invalidate_import_caches
+from clio_agent.runtime.install_lock import tool_install_lock
 
 #: The distribution CLIO's own extras (``pyproject.toml``
 #: ``[project.optional-dependencies]``) are declared under -- the only source
@@ -256,6 +258,9 @@ def _bounded_install_error(result: subprocess.CompletedProcess[str]) -> str:
 #: runner (``monkeypatch.setattr(dependencies, "_run_install_command", ...)``)
 #: instead of ever spawning a real ``pip``/``uv`` process.
 def _run_install_command(command: list[str]) -> subprocess.CompletedProcess[str]:
+    from clio_agent.runtime.tool_isolation import uv_process_env  # noqa: PLC0415
+
+    env = uv_process_env()
     if os.name == "nt":
         return subprocess.run(  # noqa: S603
             command,
@@ -263,6 +268,7 @@ def _run_install_command(command: list[str]) -> subprocess.CompletedProcess[str]
             text=True,
             timeout=_INSTALL_TIMEOUT_SECONDS,
             check=False,
+            env=env,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     return subprocess.run(  # noqa: S603
@@ -271,6 +277,7 @@ def _run_install_command(command: list[str]) -> subprocess.CompletedProcess[str]
         text=True,
         timeout=_INSTALL_TIMEOUT_SECONDS,
         check=False,
+        env=env,
     )
 
 
@@ -283,14 +290,32 @@ def _ensure_dependency(
 ) -> bool:
     """Install one or more fixed optional dependencies into the active backend runtime."""
 
+    executable = python_executable or sys.executable
+    overlay = package_overlay.overlay_for(executable)
     if _module_available(module_name):
         return False
-
-    executable = python_executable or sys.executable
-    with _INSTALL_LOCK:
+    if overlay is not None and overlay.is_dir():
+        package_overlay.prepend(overlay)
+        invalidate_import_caches()
         if _module_available(module_name):
             return False
 
+    lock_dir = paths.user_cache_dir() / "provider-support"
+    trace.event("PROVIDER", "preparing %s support (acquiring install lock)", display_name)
+    with tool_install_lock(lock_dir, thread_lock=_INSTALL_LOCK, name=f".{module_name}.lock"):
+        if overlay is not None and overlay.is_dir():
+            package_overlay.prepend(overlay)
+        invalidate_import_caches()
+        if _module_available(module_name):
+            trace.event("PROVIDER", "%s support already ready after lock wait", display_name)
+            return False
+
+        trace.event(
+            "PROVIDER",
+            "tool_install_download provider=%s requirements=%s",
+            display_name,
+            ",".join(requirements),
+        )
         try:
             result = _run_installer(executable, requirements, display_name)
         except (OSError, subprocess.TimeoutExpired) as exc:

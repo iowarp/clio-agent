@@ -36,22 +36,35 @@ _inflight: dict[tuple[int, str], concurrent.futures.Future[Mapping[str, Any]]] =
 _LISTED = "_clio_definitions_listed"
 
 
-def adopt_cached_listing(tool_executor: Any, namespace: str, spec: Any) -> bool:
-    """Merge ``namespace``'s persisted listing into ``tool_executor``; whether it had one.
+def _fleet_key(tool_executor: Any) -> int:
+    """Stable identity shared by ``SyncMCPToolExecutor`` and its ``AsyncMCPToolExecutor``."""
 
-    A fleet reads the listing cache when it is built. A listing stored later, by the
-    launch or workspace warm-up of another fleet, is adopted here without starting
-    anything.
+    inner = getattr(tool_executor, "_async_executor", None)
+    return id(inner) if inner is not None else id(tool_executor)
+
+
+def _connected_namespaces(tool_executor: Any) -> set[str]:
+    """Namespaces whose connection has already succeeded on ``tool_executor``."""
+
+    inner = getattr(tool_executor, "_async_executor", None) or tool_executor
+    connected = getattr(inner, "_connected_namespaces", None)
+    return set(connected) if connected else set()
+
+
+def adopt_cached_listing(tool_executor: Any, namespace: str, spec: Any) -> bool:
+    """Merge ``namespace``'s known listing into ``tool_executor``; whether one existed.
+
+    Checks persisted listing cache, connector cached tools file, shipped ``clio-kit``
+    user contracts, and plugin-declared tool lists without starting or provisioning
+    the server.
     """
 
-    if getattr(spec, "transport", "") != "stdio" or not getattr(spec, "command", ""):
-        return False
     merge = getattr(tool_executor, "merge_namespace_tools", None)
     if not callable(merge):
         return False
-    from clio_agent.connectors.listing import cached_offered  # noqa: PLC0415
+    from clio_agent.tools.declared_tools import load_known_tools  # noqa: PLC0415
 
-    listed = cached_offered(namespace, spec)
+    listed, source = load_known_tools(namespace, spec)
     if not listed:
         return False
     merge(
@@ -61,12 +74,14 @@ def adopt_cached_listing(tool_executor: Any, namespace: str, spec: Any) -> bool:
             for tool in listed
         },
     )
-    logger.info("mcp_listing_adopted namespace=%s tools=%d", namespace, len(listed))
+    logger.info(
+        "mcp_listing_adopted namespace=%s source=%s tools=%d", namespace, source, len(listed)
+    )
     return True
 
 
 def prepare_in_background(
-    tool_executor: Any, namespace: str, spec: Any
+    tool_executor: Any, namespace: str, spec: Any, *, background: bool = True
 ) -> concurrent.futures.Future[Mapping[str, Any]]:
     """Start (or join) the preparation of ``namespace`` on ``tool_executor``.
 
@@ -75,9 +90,10 @@ def prepare_in_background(
     raises the preparation's typed failure.
     """
 
+    from clio_agent.gact.mcp_readiness import background_prepare_context  # noqa: PLC0415
     from clio_agent.tools import mcp_prepare  # noqa: PLC0415
 
-    key = (id(tool_executor), namespace)
+    key = (_fleet_key(tool_executor), namespace)
     with _lock:
         future = _inflight.get(key)
         if future is not None and not future.done():
@@ -106,7 +122,11 @@ def prepare_in_background(
                     )
                 if adopt_cached_listing(tool_executor, namespace, spec):
                     listed.set()  # definitions known: only this fleet's connection remains
-                future.set_result(context.run(_prepare_and_settle, tool_executor, namespace, spec))
+                with background_prepare_context(background):
+                    result = context.run(
+                        _prepare_and_settle, tool_executor, namespace, spec, background
+                    )
+                future.set_result(result)
             except Exception as exc:
                 # Already recorded typed (``failed`` + reason); the traceback is for the log.
                 logger.exception("mcp_prepare_background_failed namespace=%s", namespace)
@@ -127,19 +147,25 @@ def prepare_in_background(
     return future
 
 
-def _prepare_and_settle(tool_executor: Any, namespace: str, spec: Any) -> Mapping[str, Any]:
+def _prepare_and_settle(
+    tool_executor: Any, namespace: str, spec: Any, background: bool = True
+) -> Mapping[str, Any]:
     """Run one preparation; its outcome is recorded before any joiner sees it."""
 
-    from clio_agent.gact.mcp_readiness import mount_namespace_for_session  # noqa: PLC0415
+    from clio_agent.gact.mcp_readiness import (  # noqa: PLC0415
+        background_prepare_context,
+        mount_namespace_for_session,
+    )
     from clio_agent.tools import mcp_prepare  # noqa: PLC0415
 
-    try:
-        tools = mount_namespace_for_session(tool_executor, namespace, spec)
-    except Exception as exc:
-        _settle(namespace, mcp_prepare.FAILED, exc=exc)
-        raise
-    _settle(namespace, mcp_prepare.READY, tool_count=len(tools))
-    return tools
+    with background_prepare_context(background):
+        try:
+            tools = mount_namespace_for_session(tool_executor, namespace, spec)
+        except Exception as exc:
+            _settle(namespace, mcp_prepare.FAILED, exc=exc)
+            raise
+        _settle(namespace, mcp_prepare.READY, tool_count=len(tools))
+        return tools
 
 
 def _settle(namespace: str, state: str, *, exc: BaseException | None = None, **fields: Any) -> None:
@@ -212,6 +238,120 @@ def prepare_for_turn(tool_executor: Any, specs: Mapping[str, Any]) -> dict[str, 
     return failures
 
 
+def schedule_for_turn(tool_executor: Any, specs: Mapping[str, Any]) -> set[str]:
+    """Adopt any known tool definitions at once and prepare missing servers in the background.
+
+    Never blocks the turn. For each namespace:
+
+    1. Adopts known definitions (listing cache, connector cached tools, shipped
+       ``clio-kit`` contract, or plugin-declared tools) immediately if not already listed.
+    2. Starts ``prepare_in_background`` (single-flight) for any server that is not yet
+       connected/ready, unless it already failed an earlier background attempt (a failed
+       server is retried on demand when a tool call needs it, or via reconnect).
+
+    Returns the set of namespaces currently preparing in the background.
+    """
+
+    if not specs:
+        return set()
+    from clio_agent.tools import mcp_prepare  # noqa: PLC0415
+
+    connected = _connected_namespaces(tool_executor)
+    preparing: set[str] = set()
+    for namespace, spec in specs.items():
+        if not has_definitions(tool_executor, namespace):
+            adopt_cached_listing(tool_executor, namespace, spec)
+        row = mcp_prepare.preparation_state(namespace) or {}
+        state = row.get("state")
+        if namespace in connected or state == mcp_prepare.READY:
+            continue
+        if state == mcp_prepare.FAILED:
+            continue
+        prepare_in_background(tool_executor, namespace, spec, background=True)
+        preparing.add(namespace)
+    return preparing
+
+
+def ensure_namespace_ready_for_call(
+    tool_executor: Any,
+    namespace: str,
+    spec: Any,
+    *,
+    cancellation_checker: Any = None,
+) -> None:
+    """Wait for ``namespace``'s real preparation phase before executing one of its tools.
+
+    Returns immediately when the server is already connected or ready with no preparation
+    in flight. Otherwise joins (or starts/retries) ``prepare_in_background`` and publishes
+    the server's real current phase (``provision`` / ``launch`` / ``connect`` / ``retry``)
+    as a foreground wait (``background=False``) for the calling session.
+    """
+
+    from clio_agent.errors import CancellationError  # noqa: PLC0415
+    from clio_agent.gact.mcp_readiness import (  # noqa: PLC0415
+        _publish_dependency_state,
+        mcp_mount_retry_delays_s,
+    )
+    from clio_agent.runtime.cancellation import cancellation_requested  # noqa: PLC0415
+    from clio_agent.tools import mcp_prepare  # noqa: PLC0415
+
+    key = (_fleet_key(tool_executor), namespace)
+    with _lock:
+        inflight = _inflight.get(key)
+        has_inflight = inflight is not None and not inflight.done()
+    row = mcp_prepare.preparation_state(namespace) or {}
+    if not has_inflight and (
+        namespace in _connected_namespaces(tool_executor) or row.get("state") == mcp_prepare.READY
+    ):
+        return
+
+    future = prepare_in_background(tool_executor, namespace, spec, background=False)
+    max_attempts = len(mcp_mount_retry_delays_s()) + 1
+    last_published: tuple[str, int] | None = None
+    while not future.done():
+        if cancellation_requested() or (callable(cancellation_checker) and cancellation_checker()):
+            raise CancellationError(f"Stopped while waiting for MCP server {namespace!r}")
+        current = mcp_prepare.preparation_state(namespace) or {}
+        phase = str(current.get("phase") or mcp_prepare.PHASE_PROVISION)
+        attempt = int(current.get("attempt") or 1)
+        if last_published != (phase, attempt):
+            _publish_dependency_state(
+                namespace,
+                phase=phase,
+                state="running",
+                attempt=attempt,
+                max_attempts=max_attempts,
+                background=False,
+            )
+            last_published = (phase, attempt)
+        concurrent.futures.wait([future], timeout=0.2)
+
+    exc = future.exception()
+    if exc is not None:
+        current = mcp_prepare.preparation_state(namespace) or {}
+        phase = str(current.get("phase") or mcp_prepare.PHASE_PROVISION)
+        attempt = int(current.get("attempt") or 1)
+        _publish_dependency_state(
+            namespace,
+            phase=phase,
+            state="failed",
+            attempt=attempt,
+            max_attempts=max_attempts,
+            reason=failure_reason(namespace, exc),
+            background=False,
+        )
+        raise exc
+    if last_published is not None:
+        _publish_dependency_state(
+            namespace,
+            phase=last_published[0],
+            state="ready",
+            attempt=last_published[1],
+            max_attempts=max_attempts,
+            background=False,
+        )
+
+
 def has_definitions(tool_executor: Any, namespace: str) -> bool:
     """Whether ``tool_executor`` already offers tools of ``namespace``."""
 
@@ -224,8 +364,10 @@ def has_definitions(tool_executor: Any, namespace: str) -> bool:
 
 __all__ = [
     "adopt_cached_listing",
+    "ensure_namespace_ready_for_call",
     "failure_reason",
     "has_definitions",
     "prepare_for_turn",
     "prepare_in_background",
+    "schedule_for_turn",
 ]

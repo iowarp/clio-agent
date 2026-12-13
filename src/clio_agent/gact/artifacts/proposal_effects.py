@@ -68,10 +68,10 @@ def _emit_proposal_event(
         ver = outcome.version
         status = "completed" if outcome.accepted else "rejected"
         summary = (
-            f"{agent_id or 'agent'} proposed artifact {outcome.name!r}: "
+            f"Artifact {outcome.name!r} "
             + ("created" if outcome.created else "already registered")
             if outcome.accepted
-            else f"{agent_id or 'agent'} artifact proposal {outcome.name!r} rejected: {outcome.reason}"
+            else f"Artifact {outcome.name!r} rejected: {outcome.reason}"
         )
         _emit_semantic_event(
             app,

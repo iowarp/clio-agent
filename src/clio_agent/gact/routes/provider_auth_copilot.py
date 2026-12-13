@@ -100,6 +100,12 @@ def install_copilot_token_source(service: Any) -> None:
     link = GitHubLink.of(service)
 
     def token() -> tuple[str, int]:
+        # Prefer CLIO's linked GitHub vault account; when not linked yet, reuse the
+        # machine's gh CLI sign-in that Desktop setup detected.
+        if not service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB):
+            cli_tok = auth.gh_cli_token()
+            if cli_tok:
+                return cli_tok, 86400
         # The one GitHub link; an unusable one raises its typed reason (a PermissionError).
         return link.credential(COPILOT, refresh_within=auth.TOKEN_REFRESH_LEAD_S)
 
@@ -123,19 +129,18 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
     state, never the network.
     """
     from clio_agent.providers import model_discovery  # noqa: PLC0415
+    from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
     from clio_agent.providers.copilot.errors import COPILOT_SIGNED_OUT_MESSAGE  # noqa: PLC0415
     from clio_agent.providers.support_restore import missing_support_status  # noqa: PLC0415
 
     if importlib.util.find_spec("copilot") is None:
         return (*missing_support_status("copilot"), False, "")
     service = getattr(app.state, "connected_storage", None)
-    if service is None or not service.auth.account_connected(
+    vault_connected = service is not None and service.auth.account_connected(
         service.principal, service.store.clio_id, _GITHUB
-    ):
+    )
+    if not vault_connected and not copilot_auth.gh_cli_token():
         return "auth_required", COPILOT_SIGNED_OUT_MESSAGE, False, ""
-    startup_check = getattr(app.state, "provider_catalog_startup_task", None)
-    if not ignore_startup and startup_check is not None and not startup_check.done():
-        return "auth_check_required", "GitHub Copilot models are being checked", False, ""
     try:
         overlay = model_discovery.overlay_models_wire("copilot", "copilot")
     except model_discovery.OverlayMalformedError as exc:
@@ -147,6 +152,9 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
             True,
             str(overlay.get("default_model") or ""),
         )
+    startup_check = getattr(app.state, "provider_catalog_startup_task", None)
+    if not ignore_startup and startup_check is not None and not startup_check.done():
+        return "auth_check_required", "GitHub Copilot models are being checked", False, ""
     return (
         "auth_check_required",
         "Signed in to GitHub. Check the provider to verify Copilot access.",
@@ -259,8 +267,33 @@ async def copilot_start(
     }
 
 
+_SIGNED_OUT_REASON = "CLIO is not signed in to GitHub. Start sign-in to use GitHub Copilot."
+
+
+async def _account_state(app: Any) -> dict[str, Any]:
+    """Whether CLIO is signed in to GitHub, read from local state (``signed_in``/``signed_out``)."""
+    from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
+
+    service = _storage(app)
+    vault_connected = await asyncio.to_thread(
+        service.auth.account_connected, service.principal, service.store.clio_id, _GITHUB
+    )
+    signed_in = vault_connected or bool(await asyncio.to_thread(copilot_auth.gh_cli_token))
+    return {
+        "state": "signed_in" if signed_in else "signed_out",
+        "reason": "" if signed_in else _SIGNED_OUT_REASON,
+        "is_authenticated": signed_in,
+    }
+
+
 async def _poll(app: Any, flow_id: str, presets: list[LMProviderPreset]) -> tuple[str, str]:
-    """``(state, reason)`` for a Copilot sign-in flow (polls GitHub at its own interval)."""
+    """``(state, reason)`` for a Copilot sign-in flow (polls GitHub at its own interval).
+
+    ``unknown`` means this server holds no such flow (never started, already finished,
+    or lost with a restart): that is not a failure, so callers answer with the account.
+    """
+    from clio_agent.gact.storage.oauth_application import SignInUnknownError
+
     service = _storage(app)
     record = _account(service)
     if flow_id.startswith(READY_FLOW_PREFIX):
@@ -269,6 +302,8 @@ async def _poll(app: Any, flow_id: str, presets: list[LMProviderPreset]) -> tupl
         return "failed", "CLIO is no longer signed in to GitHub. Sign in again."
     try:
         approved = await asyncio.to_thread(service.auth.complete, record, flow_id, "")
+    except SignInUnknownError:
+        return "unknown", ""
     except (ValueError, PermissionError) as exc:
         return "failed", str(exc)
     if not approved:
@@ -280,9 +315,20 @@ async def _poll(app: Any, flow_id: str, presets: list[LMProviderPreset]) -> tupl
 async def copilot_status(
     preset: LMProviderPreset, flow_id: str, app: Any, presets: list[LMProviderPreset]
 ) -> dict[str, Any]:
-    """Poll the device code: pending until GitHub reports it approved."""
+    """Poll the device code: pending until GitHub reports it approved.
+
+    Without a ``flow_id``, or with one this server does not hold (finished, or lost
+    with a restart), there is no sign-in attempt to poll, so the answer is whether
+    CLIO is signed in to GitHub (``signed_in`` / ``signed_out``), read from local
+    state. A missing or unknown attempt is not an expired one; ``failed`` is kept
+    for real failures of a flow the server knows.
+    """
     del preset
+    if not flow_id:
+        return await _account_state(app)
     state, reason = await _poll(app, flow_id, presets)
+    if state == "unknown":
+        return await _account_state(app)
     return {"state": state, "reason": reason}
 
 
@@ -292,6 +338,10 @@ async def copilot_complete(
     """The device flow has nothing to paste: ``complete`` is one more poll."""
     del preset
     state, reason = await _poll(app, str(body.get("flow_id", "")), presets)
+    if state == "unknown":
+        account = await _account_state(app)
+        state = "complete" if account["is_authenticated"] else "failed"
+        reason = account["reason"]
     if state == "failed":
         raise _error(401, error="github_auth_failed", message=reason)
     return {

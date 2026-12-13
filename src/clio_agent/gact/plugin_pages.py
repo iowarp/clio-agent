@@ -66,7 +66,15 @@ def declared_pages(app: Any) -> list[dict[str, Any]]:
     from clio_agent.gact.agents.resolution import plugin_service  # noqa: PLC0415
 
     service = plugin_service(app)
-    service.ready()
+    # On a real server boot, marketplace sync runs in the background behind
+    # first_chat_gate; serve already-installed pages immediately without blocking
+    # boot or waiting on an in-flight background marketplace sync.
+    sync_task = getattr(app.state, "plugin_sync_task", None)
+    sync_running = sync_task is not None and not sync_task.done()
+    if not getattr(app.state, "server_boot", False) or (
+        getattr(app.state, "first_chat_gate_released", None) is not None and not sync_running
+    ):
+        service.ready()
     store = service.store
     pages: dict[str, dict[str, Any]] = {}
     for record in store.records():

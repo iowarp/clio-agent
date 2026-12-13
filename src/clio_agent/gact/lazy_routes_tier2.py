@@ -1,0 +1,196 @@
+"""Per-prefix Tier-2 deferred route groups for :mod:`clio_agent.gact.lazy_routes`."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+
+ALL_TIER2_GROUPS: tuple[str, ...] = (
+    "connected_storage",
+    "plugins",
+    "mcp",
+    "a2ui",
+    "composer",
+    "artifacts",
+    "catalog",
+    "interactions",
+    "tasks",
+    "browser",
+    "memory_context",
+    "session_extras",
+)
+
+_TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
+    (
+        (
+            "/v1/plugins",
+            "/v1/marketplace",
+            "/v1/agents",
+            "/v1/experts",
+            "/v1/skills",
+            "/v1/blueprints",
+            "/v1/host",
+        ),
+        "plugins",
+    ),
+    (("/v1/mcp", "/v1/tools"), "mcp"),
+    (("/v1/a2ui",), "a2ui"),
+    (
+        ("/v1/composer", "/v1/slash", "/v1/mentions", "/v1/snippets", "/v1/provider-catalog"),
+        "composer",
+    ),
+    (("/v1/artifacts", "/v1/documents"), "artifacts"),
+    (("/v1/catalog", "/v1/commands"), "catalog"),
+    (("/v1/permissions", "/v1/questions", "/v1/interactions"), "interactions"),
+    (("/v1/tasks",), "tasks"),
+    (("/v1/browser",), "browser"),
+    (
+        ("/v1/memory", "/v1/context", "/v1/prompts", "/v1/trace", "/v1/provenance", "/v1/diffs"),
+        "memory_context",
+    ),
+    (("/v1/connected-storage", "/v1/storage", "/v1/sources"), "connected_storage"),
+    (("/v1/schedules", "/v1/infrastructure", "/v1/sandbox", "/v1/dashboard"), "session_extras"),
+)
+
+
+def tier2_groups_for_path(path: str) -> tuple[str, ...]:
+    """Return the specific Tier-2 group(s) owning ``path``, or ``()`` to mount all."""
+    for prefixes, group in _TIER2_PREFIX_MAP:
+        if path.startswith(prefixes):
+            return (group,)
+    if "/artifacts" in path or "/documents" in path:
+        return ("artifacts",)
+    if "/a2ui" in path:
+        return ("a2ui",)
+    if "/mcp" in path:
+        return ("mcp",)
+    if any(m in path for m in ("/export", "/fork", "/move", "/recall", "/retry", "/refresh")):
+        return ("session_extras",)
+    if any(m in path for m in ("/diffs", "/trace", "/provenance", "/context", "/memory")):
+        return ("memory_context",)
+    if any(m in path for m in ("/permissions", "/questions", "/interactions")):
+        return ("interactions",)
+    return ()
+
+
+def mount_tier2_group(
+    group: str,
+    app: FastAPI,
+    deps: Any,
+    session_store_path: Path,
+    data_dir: Path,
+) -> None:
+    """Import and register one Tier-2 route group without loading unrelated groups."""
+    if group == "connected_storage":
+        from clio_agent.gact.routes.connected_storage import (  # noqa: PLC0415
+            register_connected_storage_routes,
+        )
+
+        register_connected_storage_routes(app)
+    elif group == "plugins":
+        from clio_agent.gact import host_semantics_boot  # noqa: PLC0415
+        from clio_agent.gact.routes.plugins import register_plugin_routes  # noqa: PLC0415
+
+        host_semantics_boot.install(app)  # HS1 server surfaces, HS3 plugin tab routes
+        register_plugin_routes(app, deps)
+    elif group == "mcp":
+        from clio_agent.gact.mcp_apps import (  # noqa: PLC0415
+            install_mcp_app_runtime,
+            register_mcp_app_routes,
+        )
+        from clio_agent.gact.routes.mcp import register_mcp_routes  # noqa: PLC0415
+
+        install_mcp_app_runtime(app)
+        register_mcp_routes(app, deps)
+        register_mcp_app_routes(app, deps)
+    elif group == "a2ui":
+        from clio_agent.gact.routes.a2ui import register_a2ui_routes  # noqa: PLC0415
+
+        register_a2ui_routes(app, deps)
+    elif group == "composer":
+        from clio_agent.gact import composer_runtime  # noqa: PLC0415
+
+        composer_runtime.initialize_composer_state(app, session_store_path)
+        composer_runtime.register_composer_routes(app, deps)
+    elif group == "artifacts":
+        from clio_agent.gact.routes import artifact_workspace  # noqa: PLC0415
+
+        artifact_workspace.register_artifact_workspace_routes(app, deps)
+    elif group == "catalog":
+        from clio_agent.gact.routes.catalog import register_catalog_routes  # noqa: PLC0415
+        from clio_agent.gact.routes.commands import register_command_routes  # noqa: PLC0415
+
+        register_catalog_routes(app, deps)
+        register_command_routes(app, deps)
+    elif group == "interactions":
+        from clio_agent.gact.routes.interactions import (  # noqa: PLC0415
+            register_permission_and_interaction_routes,
+        )
+
+        register_permission_and_interaction_routes(app, deps)
+    elif group == "tasks":
+        from clio_agent.gact.routes.tasks import register_task_routes  # noqa: PLC0415
+
+        register_task_routes(app)
+    elif group == "browser":
+        from clio_agent.gact.browser.live import register_browser_routes  # noqa: PLC0415
+
+        register_browser_routes(app)
+    elif group == "memory_context":
+        from clio_agent.gact.routes.context import register_context_routes  # noqa: PLC0415
+        from clio_agent.gact.routes.diffs import register_diffs_routes  # noqa: PLC0415
+        from clio_agent.gact.routes.memory import register_memory_routes  # noqa: PLC0415
+        from clio_agent.gact.routes.prompts import register_prompts_routes  # noqa: PLC0415
+        from clio_agent.gact.routes.provenance import (  # noqa: PLC0415
+            register_provenance_routes,
+        )
+        from clio_agent.gact.routes.trace import register_trace_routes  # noqa: PLC0415
+
+        register_prompts_routes(app, deps)
+        register_context_routes(app, deps)
+        register_trace_routes(app, deps)
+        register_provenance_routes(app, deps)
+        register_diffs_routes(app, deps)
+        register_memory_routes(app)
+    elif group == "session_extras":
+        from clio_agent.gact.routes.dashboard_reports import (  # noqa: PLC0415
+            register_dashboard_report_routes,
+        )
+        from clio_agent.gact.routes.infrastructure import (  # noqa: PLC0415
+            register_infrastructure_routes,
+        )
+        from clio_agent.gact.routes.provider_models_refresh import (  # noqa: PLC0415
+            register_provider_models_refresh_routes,
+        )
+        from clio_agent.gact.routes.sandbox_setup import (  # noqa: PLC0415
+            register_sandbox_setup_routes,
+        )
+        from clio_agent.gact.routes.schedules import register_schedules_routes  # noqa: PLC0415
+        from clio_agent.gact.routes.session_export import (  # noqa: PLC0415
+            register_session_export_routes,
+        )
+        from clio_agent.gact.routes.session_fork import (  # noqa: PLC0415
+            register_session_fork_route,
+        )
+        from clio_agent.gact.routes.session_move import (  # noqa: PLC0415
+            register_session_move_route,
+        )
+        from clio_agent.gact.routes.session_recall import (  # noqa: PLC0415
+            register_session_recall_routes,
+        )
+        from clio_agent.gact.routes.turn_retry import (  # noqa: PLC0415
+            register_turn_retry_routes,
+        )
+
+        register_sandbox_setup_routes(app)
+        register_session_export_routes(app)
+        register_dashboard_report_routes(app)
+        register_session_fork_route(app)
+        register_session_move_route(app)
+        register_turn_retry_routes(app, deps)
+        register_session_recall_routes(app, deps)
+        register_schedules_routes(app, deps)
+        register_infrastructure_routes(app, data_dir)
+        register_provider_models_refresh_routes(app, deps)

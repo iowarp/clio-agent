@@ -69,7 +69,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 #: The extras the bundled runtime installs. MUST equal ``BUNDLE_EXTRAS`` in
 #: install/build-gact-runtime.sh and .ps1 (a test enforces this).
-BUNDLE_EXTRAS: tuple[str, ...] = ("argonne", "desktop", "flowcept")
+BUNDLE_EXTRAS: tuple[str, ...] = ("argonne", "copilot", "desktop", "flowcept")
 
 #: The targets clio-bundles.yml builds the desktop for (no x86_64-apple-darwin
 #: or aarch64-pc-windows-msvc: iowarp-core ships no wheels there, so those

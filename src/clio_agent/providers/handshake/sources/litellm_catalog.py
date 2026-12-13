@@ -37,8 +37,9 @@ from clio_agent.providers.fetched_catalog import FetchedCatalog, FetchedCatalogU
 from clio_agent.providers.handshake.sources._normalize import iter_id_candidates
 
 #: Provider prefixes LiteLLM uses to key cloud models; tried in addition to the
-#: bare id so e.g. ``claude-sonnet-4-...`` resolves via ``anthropic/claude-...``.
-_PREFIXES = ("anthropic/", "openai/", "openrouter/", "mistral/", "gemini/")
+#: bare id so e.g. ``claude-sonnet-4-...`` resolves via ``anthropic/claude-...``
+#: and ``copilot/claude-haiku-5.5`` resolves via ``github_copilot/claude-haiku-5.5``.
+_PREFIXES = ("anthropic/", "openai/", "openrouter/", "mistral/", "gemini/", "github_copilot/")
 
 #: Fallback if the installed litellm no longer exposes ``model_cost_map_url``
 #: (mirrors litellm's own default; see ``litellm/__init__.py``).

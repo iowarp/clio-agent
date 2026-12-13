@@ -14,7 +14,7 @@ Some work needs many tool calls whose results the agent only filters, counts or 
 paging through a long listing, reading every file in a folder, querying several
 services. Instead of making those calls one at a time, the agent can write one short
 Python script that makes them and prints only what matters. The tool it uses is
-`run_python`, and every agent has it.
+`run_code`, and every agent has it.
 
 ## What a script is
 
@@ -157,7 +157,7 @@ Which tools wait to be loaded:
   `tools.defer_tokens`, 4,000 tokens, whichever is smaller);
 - CLIO's own tools that no plugin says to keep listed (`tools.defer_builtins`).
 
-The core tools are always listed, among them `run_python`, `search_tools`, `ask_user`,
+The core tools are always listed, among them `run_code`, `search_tools`, `ask_user`,
 the file and shell tools, and the planning tools (`tools.never_defer`). Set
 `tools.deferral: false` in [Configuration](docs/configuration.md) to list every tool in
 full.

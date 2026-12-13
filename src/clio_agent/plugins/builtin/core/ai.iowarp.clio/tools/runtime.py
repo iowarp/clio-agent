@@ -38,6 +38,7 @@ look_at_view = native_tool("look_at_view", defer=True)
 # Bring a browser tab, workspace file/folder, or artifact on screen when the person asks.
 show_in_workbench = native_tool("show_in_workbench", defer=False)
 run_python = native_tool("run_python")
+manage_runtime_package = native_tool("manage_runtime_package")
 
 # Goals, loops and schedules.
 set_goal = native_tool("set_goal")

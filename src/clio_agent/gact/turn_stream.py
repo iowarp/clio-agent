@@ -86,6 +86,9 @@ def settle_turn_transcript(state: "TurnState") -> None:
     seal_and_settle(state.app, state.sid, state.transcript.snapshot())
     state.app.state.turn_transcripts.close(state.sid)
     close_turn_minter(state.app, state.sid)  # #1334: deferred persists drained, thread stopped
+    from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+    first_chat_gate.note_turn_finished(state.app)
 
 
 def _stream_agent(state: "TurnState", agent_id: Optional[str]) -> str:
@@ -143,6 +146,10 @@ async def emit_chunk(
     chunk_agent = _stream_agent(state, agent_id)
     stream_field = str(field_name or "answer")
     is_provider_thinking = stream_field.startswith("provider_thinking:")
+    if text:
+        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+        first_chat_gate.note_first_reply_underway(state.app)
     try:
         from clio_agent.gact.semantic_events import (  # noqa: PLC0415
             LM_TOKEN_DELTA,

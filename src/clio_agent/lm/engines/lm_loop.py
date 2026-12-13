@@ -42,9 +42,24 @@ def _loop() -> asyncio.AbstractEventLoop:
 def run_on_lm_loop(make: Callable[[], Awaitable[T]]) -> T:
     """Run ``make()`` on the LM loop in a copy of the caller's context; block for it.
 
+    Polls cooperative cancellation so an unresponsive coroutine on the LM loop can
+    be cancelled and, if it refuses cancellation past teardown grace, detached.
+
     Raises:
         RuntimeError: called from the LM loop itself (it would wait on itself).
     """
+    from clio_agent.agent import cancellation_requested  # noqa: PLC0415
+    from clio_agent.errors import CancellationError  # noqa: PLC0415
+    from clio_agent.gact import context as _ctx  # noqa: PLC0415
+    from clio_agent.gact.agents.clio_react import _turn_cancelled  # noqa: PLC0415
+    from clio_agent.providers.phase_bounds import (  # noqa: PLC0415
+        consume_detached_task,
+        teardown_timeout_s,
+    )
+
+    def _cancelled_exc(msg: str) -> BaseException:
+        return _turn_cancelled() if _ctx.active_session_id() else CancellationError(msg)
+
     loop = _loop()
     try:
         running = asyncio.get_running_loop()
@@ -54,11 +69,15 @@ def run_on_lm_loop(make: Callable[[], Awaitable[T]]) -> T:
         raise RuntimeError("run_on_lm_loop called from the LM loop (would deadlock)")
     context = contextvars.copy_context()
     result: concurrent.futures.Future[T] = concurrent.futures.Future()
+    holder: list[asyncio.Task[T]] = []
 
     def start() -> None:
         task = loop.create_task(_awaited(make), context=context)
+        holder.append(task)
 
         def done(finished: asyncio.Task[T]) -> None:
+            if result.done():
+                return
             if finished.cancelled():
                 result.cancel()
             elif (error := finished.exception()) is not None:
@@ -68,8 +87,30 @@ def run_on_lm_loop(make: Callable[[], Awaitable[T]]) -> T:
 
         task.add_done_callback(done)
 
+    def cancel_task() -> None:
+        for task in holder:
+            if not task.done():
+                task.cancel()
+
     loop.call_soon_threadsafe(start)
-    return result.result()
+    while True:
+        try:
+            return result.result(timeout=0.2)
+        except concurrent.futures.TimeoutError:
+            if not cancellation_requested():
+                continue
+            loop.call_soon_threadsafe(cancel_task)
+            try:
+                return result.result(timeout=teardown_timeout_s())
+            except concurrent.futures.CancelledError as exc:
+                raise _cancelled_exc("LM call cancelled") from exc
+            except concurrent.futures.TimeoutError as exc:
+                loop.call_soon_threadsafe(
+                    lambda: [consume_detached_task(t) for t in holder if not t.done()]
+                )
+                raise _cancelled_exc("LM call cancelled; detached unresponsive task") from exc
+        except concurrent.futures.CancelledError as exc:
+            raise _cancelled_exc("LM call cancelled") from exc
 
 
 async def _awaited(make: Callable[[], Awaitable[T]]) -> T:

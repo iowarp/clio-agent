@@ -216,6 +216,23 @@ class A2UIStore:
             raise _decode_failed(session_id) from exc
         return rows or []
 
+    def _peek_a2ui_messages(self, session_id: str) -> list[Any]:
+        """Read only A2UI-bearing messages, streaming one chunk at a time when possible."""
+        messages: Any = self._app.state.messages
+        get_if_resident = getattr(messages, "get_if_resident", None)
+        resident = get_if_resident(session_id) if callable(get_if_resident) else None
+        if isinstance(resident, list):
+            return list(resident)
+        from clio_agent.gact.a2ui_surface_index import (  # noqa: PLC0415
+            scan_a2ui_messages_from_lane,
+        )
+        from clio_agent.gact.transcript_projection import canonical_log_arc  # noqa: PLC0415
+
+        arc = canonical_log_arc(self._app) or getattr(self._app.state, "arc", None)
+        if arc is not None and getattr(arc, "_segments", None) is not None:
+            return scan_a2ui_messages_from_lane(arc, session_id)
+        return self._peek_messages(session_id)
+
     def _persisted_parts(self, session_id: str) -> list[Any]:
         """Every part of the session's ledger the A2UI fold reads, in ledger order.
 
@@ -239,10 +256,10 @@ class A2UIStore:
             if interruptions.waiting(session_id):
                 return [
                     part
-                    for message in self._peek_messages(session_id)
+                    for message in self._peek_a2ui_messages(session_id)
                     for part in (getattr(message, "parts", None) or [])
                 ]
-        return index.parts(session_id, lambda: self._peek_messages(session_id))
+        return index.parts(session_id, lambda: self._peek_a2ui_messages(session_id))
 
     def _all_part_ids(self, session_id: str) -> set[str]:
         """Return every part id already recorded for ``session_id``."""

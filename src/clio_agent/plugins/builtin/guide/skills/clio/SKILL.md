@@ -62,9 +62,13 @@ show. They render in the conversation from the installed docs, offline.
   `clio.steps.v1` guide: it keeps their place, lets them tick off each step, and
   puts the capture beside the action, with a mark on the control to click (each
   step's `visual` is `kind: "image"` with the same `plugin-asset://` reference;
-  the `a2ui-catalog-clio-workspace` skill has its fields). The reply then says what
-  the guide covers instead of listing the steps again. Where views cannot be
-  created, write the numbered steps with each screenshot under its step.
+  the `a2ui-catalog-clio-workspace` skill has its fields). Several steps often
+  happen on one screen, so one capture can serve each of them, every step with
+  its own mark; look at the capture to place each mark on its control. The
+  guide sits right above the reply, so the reply says what the guide covers and
+  what it leaves out rather than listing the steps a second time. Where views
+  cannot be created, write the numbered steps with each screenshot under its
+  step.
 - **Where something is in the app:** the page's screenshot of that screen.
 - **How parts fit together** (a plugin's parts, a flow's shape, what calls what): a
   Mermaid diagram (a `mermaid` code block, or `clio.mermaid.v1`).

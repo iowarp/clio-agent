@@ -188,6 +188,30 @@ def served_ports(wire: Mapping[str, Any]) -> tuple[str, str, dict[tuple[str, str
     return operation, str(view.get("state") or ""), ports
 
 
+def note_address(
+    app: Any,
+    source_namespace: str | None,
+    operation: str,
+    port: str,
+    address: str,
+    *,
+    site: str = "",
+    kind: str = "address",
+) -> None:
+    """Record a single served address discovered outside a tool-result reply (e.g. a run card)."""
+    if not source_namespace or not operation or not port or not address:
+        return
+    token = address.strip()
+    if not token:
+        return
+    with _LOCK:
+        ledger = _ledger(app)
+        ledger.pop(token, None)
+        ledger[token] = Served(source_namespace, operation, port, kind, site)
+        while len(ledger) > MAX_LEDGER:
+            ledger.popitem(last=False)
+
+
 def note(app: Any, source_namespace: str | None, wire: Mapping[str, Any]) -> None:
     """Remember the served addresses of one successful tool result, if it has any."""
 
@@ -208,6 +232,12 @@ def note(app: Any, source_namespace: str | None, wire: Mapping[str, Any]) -> Non
             ledger[token] = Served(source_namespace, operation, port, kind, site)
         while len(ledger) > MAX_LEDGER:
             ledger.popitem(last=False)
+    if ports:
+        from clio_agent.gact.relay_run_view_lifecycle import (  # noqa: PLC0415
+            wake_waiting_for_service,
+        )
+
+        wake_waiting_for_service(app, site=site)
 
 
 def _strings(value: Any) -> Iterator[str]:
@@ -338,7 +368,10 @@ def _describe(
             f"The {server} service that serves this view's address is not connected, "
             "so its current address cannot be asked for."
         )
-    wire = to_wire(executor.call_tool_result(name, {"job": operation}))
+    from clio_agent.tools.tool_observation import quiet_harness_call  # noqa: PLC0415
+
+    with quiet_harness_call():
+        wire = to_wire(executor.call_tool_result(name, {"job": operation}))
     found = served_ports(wire)
     if wire.get("isError") is True or found is None:
         said = _text(wire)

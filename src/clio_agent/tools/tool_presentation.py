@@ -182,23 +182,35 @@ def standard_mcp_presentation(result: Any) -> dict[str, Any]:
             )
             # The bytes stay once, in the result's own content block; the view
             # names that block rather than copying its base64.
-            blocks.append(
-                {
-                    "id": block_id,
-                    "type": "media",
-                    "media_type": str(item.get("mimeType") or ""),
-                    "label": label,
-                    "content_index": index,
-                }
-                if item.get("data")
-                else {
-                    "id": block_id,
-                    "type": "text",
-                    "media_type": str(item.get("mimeType") or ""),
-                    "label": label,
-                    "text": "Media payload unavailable in the retained tool result.",
-                }
-            )
+            if item.get("path"):
+                blocks.append(
+                    {
+                        "id": block_id,
+                        "type": "link",
+                        "target": "file",
+                        "path": str(item["path"]),
+                        "media_type": str(item.get("mimeType") or ""),
+                        "label": label,
+                    }
+                )
+            else:
+                blocks.append(
+                    {
+                        "id": block_id,
+                        "type": "media",
+                        "media_type": str(item.get("mimeType") or ""),
+                        "label": label,
+                        "content_index": index,
+                    }
+                    if item.get("data")
+                    else {
+                        "id": block_id,
+                        "type": "text",
+                        "media_type": str(item.get("mimeType") or ""),
+                        "label": label,
+                        "text": "Media payload unavailable in the retained tool result.",
+                    }
+                )
         elif item.get("type") in {"resource", "resource_link"}:
             resource = item.get("resource", item)
             if isinstance(resource, Mapping):

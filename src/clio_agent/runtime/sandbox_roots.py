@@ -173,9 +173,12 @@ def _platform_tool_cache_dirs() -> list[Path]:
     # A fence rules only on existing paths, and the launchers that start MCP servers create
     # their homes on first use (uvx takes ``<uv-data>/tools/.lock``, npx fills the npm cache):
     # create those homes, and clio-kit's own folders, so the first launch on a fresh machine
-    # (or a fresh ``XDG_DATA_HOME``) can write them.
+    # (or a fresh ``XDG_DATA_HOME``) can write them. Never create folders on a different
+    # Windows drive than the active CLIO home (e.g. C: when CLIO runs from D:).
+    home_drive = paths.user_data_dir().drive.lower() if sys.platform == "win32" else ""
     for owned in _launcher_homes():
-        _create_granted_root(owned)
+        if not (home_drive and owned.drive and owned.drive.lower() != home_drive):
+            _create_granted_root(owned)
         dirs.append(owned)
     return dirs
 
@@ -189,11 +192,17 @@ def _launcher_homes() -> list[Path]:
     """
     import platformdirs  # noqa: PLC0415 - cheap; only on this path
 
+    uv_cache = os.environ.get("UV_CACHE_DIR")
+    kit_cache = os.environ.get("CLIO_KIT_CACHE_DIR")
     homes = [
-        Path(platformdirs.user_cache_dir("uv", appauthor=False)),
+        Path(uv_cache).expanduser()
+        if uv_cache
+        else Path(platformdirs.user_cache_dir("uv", appauthor=False)),
         Path(platformdirs.user_data_dir("uv", appauthor=False)),
         Path(platformdirs.user_data_dir("clio-kit", appauthor=False)),
-        Path(platformdirs.user_cache_dir("clio-kit", appauthor=False)),
+        Path(kit_cache).expanduser()
+        if kit_cache
+        else Path(platformdirs.user_cache_dir("clio-kit", appauthor=False)),
     ]
     configured = os.environ.get("UV_TOOL_DIR")
     if configured:

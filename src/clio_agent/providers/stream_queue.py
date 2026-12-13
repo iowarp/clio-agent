@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import logging
 import threading
 from collections.abc import Awaitable, Callable
 from typing import Any, Generic, Protocol, TypeVar
 
+from clio_agent.runtime.stream_audit import stream_audit
+
+logger = logging.getLogger(__name__)
+
 T = TypeVar("T")
+
+
+def _consume_retired(future: asyncio.Future[Any]) -> None:
+    if future.cancelled():
+        return
+    with contextlib.suppress(BaseException):
+        _ = future.exception()
 
 
 class StreamProducer:
@@ -21,8 +34,11 @@ class StreamProducer:
         self._retired: asyncio.Future[None] = self._consumer.create_future()
         self._cancel = threading.Event()
         self._task: asyncio.Task[None] | None = None
+        self.detached: bool = False
 
         def finish(error: BaseException | None) -> None:
+            if self._retired.done():
+                return
             if error is not None:
                 self._retired.set_exception(error)
             else:
@@ -30,7 +46,8 @@ class StreamProducer:
 
         def completed(task: asyncio.Task[None]) -> None:
             error = None if task.cancelled() else task.exception()
-            self._consumer.call_soon_threadsafe(finish, error)
+            with contextlib.suppress(RuntimeError):
+                self._consumer.call_soon_threadsafe(finish, error)
 
         def start() -> None:
             async def run() -> None:
@@ -55,16 +72,41 @@ class StreamProducer:
             if self._task is not None and not self._task.done():
                 self._task.cancel()
 
-        self._owner.call_soon_threadsafe(request)
+        with contextlib.suppress(RuntimeError):
+            self._owner.call_soon_threadsafe(request)
 
-    async def retire(self) -> None:
-        """Await actual exit, retaining ownership while cooperative cancellation unwinds."""
+    async def retire(self, *, timeout: float | None = None) -> bool:
+        """Await actual exit, or detach after ``timeout`` when the producer is wedged."""
+        if timeout is None:
+            while not self._retired.done():
+                try:
+                    await asyncio.shield(self._retired)
+                except asyncio.CancelledError:
+                    continue
+            await self._retired
+            return True
+
+        bound = max(0.05, float(timeout))
+        deadline = self._consumer.time() + bound
         while not self._retired.done():
+            remaining = deadline - self._consumer.time()
+            if remaining <= 0:
+                self.detached = True
+                self.cancel()
+                self._retired.add_done_callback(_consume_retired)
+                stream_audit("lm.stream_producer.detached", timeout_s=round(bound, 3))
+                logger.warning(
+                    "provider stream producer detached after retirement timeout "
+                    "reason=stream_producer_detached timeout_s=%.2f",
+                    bound,
+                )
+                return False
             try:
-                await asyncio.shield(self._retired)
+                await asyncio.wait({self._retired}, timeout=remaining)
             except asyncio.CancelledError:
                 continue
         await self._retired
+        return True
 
     async def receive(self, receive: Awaitable[T]) -> T:
         """Receive a frame or surface producer exit instead of stranding its consumer."""

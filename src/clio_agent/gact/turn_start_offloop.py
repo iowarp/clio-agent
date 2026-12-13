@@ -50,8 +50,7 @@ from clio_agent.gact.enrichment import (
 )
 from clio_agent.gact.events import _publish_transcript_event
 from clio_agent.gact.finish_reminder import FINISH_WORK_SOURCE, finish_work_reminder
-from clio_agent.gact.memory.snapshot import SOURCE as MEMORY_SOURCE
-from clio_agent.gact.memory.snapshot import memory_snapshot_text
+from clio_agent.gact.memory.snapshot import prepare_session_memory
 from clio_agent.gact.part_atom_minter import open_turn_minter
 from clio_agent.gact.replanning import replan_suggestion
 from clio_agent.gact.runtime import bringup_timing
@@ -150,9 +149,11 @@ def _prepare_turn_off_loop_steps(
             state.app, state.sid, state.user_text, state.user_msg
         )
         timer = bringup_timing.timer_for_session(state.app, state.sid)
-        # Long-term memory: the session's pinned snapshot (built on its first turn).
+        # Long-term memory: pin the session's ## Memory block off-loop; builders.py
+        # places it in self.system_prompt alongside skills (shared with subagents).
         with timer.phase("prologue.memory"):
-            memory = memory_snapshot_text(state.app, state.sid, state.sess, state.turn_id)
+            prepare_session_memory(state.app, state.sid, state.sess, state.turn_id)
+            state.sess = state.app.state.sessions.get(state.sid) or state.sess
         # Working state: plan mode, the plan (draft/approved) and the todos (empty when absent).
         with timer.phase("prologue.working_state"):
             working = working_state_injections(state.app, state.sid, state.sess)
@@ -170,7 +171,6 @@ def _prepare_turn_off_loop_steps(
         state.injections = [
             (source, block)
             for source, block in (
-                (MEMORY_SOURCE, memory),
                 *working,
                 ("replan", replan),
                 (PLUGIN_CHANGE_SOURCE, plugin_change),

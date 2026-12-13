@@ -359,7 +359,10 @@ class Part(DocumentPartFields):
         triple is force-kept so a client can always attribute a part; ``content`` recurses.
         """
 
-        wire = self.model_dump(exclude_defaults=True)
+        wire = self.model_dump(
+            exclude_defaults=True,
+            exclude={"content"} if self.content else None,
+        )
         wire["id"] = self.id
         wire["type"] = self.type
         wire["agent_id"] = self.agent_id

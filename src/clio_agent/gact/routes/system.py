@@ -106,8 +106,7 @@ logger = logging.getLogger("clio_agent.gact.routes.system")
 
 
 def _orphan_scan_placeholder() -> IntegrationStatus:
-    """A non-required 'collecting' row returned while the orphan-scan cache is cold
-    — honest not-yet-run (mirrors the omitted-handshake pattern), never a block."""
+    """A non-required row while the orphan-scan cache is cold: honest not-yet-run, never a block."""
 
     return IntegrationStatus(
         name="child_parentage",
@@ -115,6 +114,7 @@ def _orphan_scan_placeholder() -> IntegrationStatus:
         summary="Orphan scan collecting in the background (first poll after boot).",
         config_source="runtime:process_census",
         next_action="No action required.",
+        details={"reason": "orphan_scan_collecting"},
     )
 
 
@@ -357,6 +357,21 @@ async def shared_health_report(app: FastAPI) -> RuntimeReport:
     polls never runs a burst of doctors. A changed agent or LM bind waits for a new
     collection.
     """
+
+    cached = getattr(app.state, "boot_doctor_cached_report", None)
+    cached_until = float(getattr(app.state, "boot_doctor_cached_until", 0.0) or 0.0)
+    if cached is not None and time.monotonic() < cached_until:
+        from clio_agent.runtime.clio_core_health import (  # noqa: PLC0415
+            probe_clio_core_attach,
+            probe_clio_core_daemon_replacement,
+        )
+
+        live_rows = [*probe_clio_core_attach(), *probe_clio_core_daemon_replacement()]
+        live_names = {row.name for row in live_rows}
+        merged = [row for row in cached.integrations if row.name not in live_names] + live_rows
+        return RuntimeReport(integrations=merged)
+    if cached is not None:
+        app.state.boot_doctor_cached_report = None
 
     return await _health_results(app).get(_health_key(app), lambda: collect_health_report(app))
 

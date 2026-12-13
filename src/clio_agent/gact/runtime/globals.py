@@ -754,15 +754,13 @@ class _TurnCancelled(RuntimeError):
 
 
 class _TurnTimedOut(RuntimeError):
-    """Raised internally when an agent turn makes no observable progress.
+    """Raised internally when an agent turn makes no observable progress."""
 
-    ``timeout_s`` is the no-progress window (the max allowed gap between
-    published progress events), not a cap on total turn duration.
-    """
-
-    def __init__(self, timeout_s: float) -> None:
+    def __init__(
+        self, timeout_s: float, *, phase: str = "execute", worker_detached: bool = False
+    ) -> None:
         super().__init__(f"agent turn made no progress for {timeout_s:g}s")
-        self.timeout_s = timeout_s
+        self.timeout_s, self.phase, self.worker_detached = timeout_s, phase, worker_detached
 
 
 def _not_implemented(capability: str) -> ErrorEnvelope:

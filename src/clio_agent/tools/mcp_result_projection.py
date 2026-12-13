@@ -62,6 +62,78 @@ def transcript_tool_result_chars() -> int:
     )
 
 
+def _snap_head(text: str, budget: int) -> tuple[str, bool]:
+    """Slice up to ``budget`` leading chars, ending on a whole line when one is near."""
+    head = text[: max(0, budget)]
+    cut = head.rfind("\n")
+    whole = cut > len(head) // 2
+    if whole:
+        head = head[:cut]
+    return head, whole
+
+
+def _snap_tail(text: str, budget: int) -> str:
+    """Slice up to ``budget`` trailing chars, starting on a whole line when one is near."""
+    if budget <= 0:
+        return ""
+    tail = text[-budget:]
+    cut = tail.find("\n")
+    if 0 <= cut < len(tail) // 2:
+        tail = tail[cut + 1 :]
+    return tail
+
+
+def _head_tail_sample(text: str, budget: int) -> tuple[str, str, bool, str]:
+    """Return ``(head, tail, head_whole_line, rendered_sample)`` fitting ``budget`` chars.
+
+    When ``budget`` has room for both ends and the omitted-characters separator, shows
+    head + separator + tail on line boundaries; otherwise falls back to a head-only slice.
+    """
+    if budget <= 0:
+        return "", "", False, ""
+    if len(text) <= budget:
+        return text, "", True, text
+    sep_reserve = 56
+    if budget < sep_reserve + 80:
+        head, whole = _snap_head(text, budget)
+        return head, "", whole, head
+    half = (budget - sep_reserve) // 2
+    head, whole = _snap_head(text, half)
+    tail = _snap_tail(text, half)
+    if not tail or len(head) + len(tail) >= len(text):
+        head, whole = _snap_head(text, budget)
+        return head, "", whole, head
+    omitted = len(text) - len(head) - len(tail)
+    sep = f"\n... ({omitted:,} characters omitted) ...\n"
+    sample = f"{head}{sep}{tail}"
+    if len(sample) > budget:
+        excess = len(sample) - budget
+        trim_tail = min(excess, max(0, len(tail) - 1))
+        tail = tail[trim_tail:]
+        omitted = len(text) - len(head) - len(tail)
+        sep = f"\n... ({omitted:,} characters omitted) ...\n"
+        sample = f"{head}{sep}{tail}"
+        if len(sample) > budget:
+            head, whole = _snap_head(text, budget)
+            return head, "", whole, head
+    return head, tail, whole, sample
+
+
+def head_tail_preview(text: str, max_chars: int) -> str:
+    """Bound ``text`` to ``max_chars`` preserving both its head and tail.
+
+    Used for transcript/wire tool previews so large outputs retain both their opening
+    context and closing lines (e.g. convergence summaries, final errors, exit lines)
+    without writing multi-megabyte strings into persisted messages.
+    """
+    if max_chars <= 0:
+        return ""
+    if len(text) <= max_chars:
+        return text
+    _, _, _, sample = _head_tail_sample(text, max_chars)
+    return sample.rstrip()
+
+
 def bounded_model_tool_result(
     text: str,
     *,
@@ -69,13 +141,13 @@ def bounded_model_tool_result(
     session_id: str | None = None,
     room: ResultRoom | None = None,
 ) -> str:
-    """The model-facing text of one tool result: whole, or its head plus a file for the rest.
+    """The model-facing text of one tool result: whole, or head+tail plus a file for the rest.
 
     The harness does not decide what the agent needs from a big result. When it does not
     fit the result's room (``room``, else :func:`~clio_agent.tools.result_room.result_room`),
     the full result is written to the session's tool-output folder (the shell tool's spill
-    folder, removed with the session) and the agent is told: how big it is, that the first
-    characters follow, and where the rest is for it to explore (the reminder
+    folder, removed with the session) and the agent is told: how big it is, a head-and-tail
+    sample, and where the rest is for it to explore (the reminder
     ``clio.reminder.result_spilled`` and its ``where`` pieces). The raw evidence itself is
     never rewritten.
     """
@@ -109,33 +181,30 @@ def bounded_model_tool_result(
 
     outline = _outline(path)
 
-    def note(head: str, whole: bool) -> str:
+    def note(head: str, whole: bool, shown_chars: int) -> str:
         where = unsaved if path is None else _continuation(path, head, whole)
         frame = {
             "tokens": f"{len(text) // CHARS_PER_TOKEN:,}",
             "chars": f"{len(text):,}",
-            "shown": f"{len(head):,}",
+            "shown": f"{shown_chars:,}",
             "where": where,
             "outline": outline,
         }
         return f"{RESULT_SPILLED_MARKER} {_say(RESULT_SPILLED_SOURCE, frame)}"
 
-    if outline and len(note(text, True)) + 2 > room.chars:
+    if outline and len(note(text, True, len(text))) + 2 > room.chars:
         # The whole note must fit the room: a structure that does not is left out.
         trace.event("TOOLS", "%s room_chars=%d", RESULT_OUTLINE_OMITTED_REASON, room.chars)
         outline = ""
-    # The sample is small: it shows what the data looks like, and the agent explores
+    # The sample is small: it shows both ends of the data, and the agent explores
     # the file for the rest. Reserve the longest note, then cut the sample to fit.
-    sample = min(spilled_sample_chars(), room.chars - len(note(text, True)) - 2)
-    head = text[: max(0, sample)]
-    cut = head.rfind("\n")
-    whole = cut > len(head) // 2
-    if whole:
-        head = head[:cut]  # end on a whole line when one is near
-    projection = f"{note(head, whole)}\n\n{head}"
+    sample_budget = min(spilled_sample_chars(), room.chars - len(note(text, True, len(text))) - 2)
+    head, tail, whole, sample_text = _head_tail_sample(text, max(0, sample_budget))
+    shown_chars = len(head) + len(tail)
+    projection = f"{note(head, whole, shown_chars)}\n\n{sample_text}"
     from clio_agent import injections  # noqa: PLC0415
 
-    # Details must include the head promised by the notice, exactly as returned
+    # Details must include the sample promised by the notice, exactly as returned
     # to the model. Recording only `note` silently loses that part of the view.
     injections.note(RESULT_SPILLED_SOURCE, projection)
     return projection
@@ -185,6 +254,43 @@ def _json_pages(text: str) -> str | None:
         return json.dumps(json.loads(text), indent=1, ensure_ascii=False)
     except ValueError:
         return None
+
+
+def save_tool_binary(
+    data: bytes,
+    *,
+    mime_type: str = "",
+    root: str | Path | None = None,
+    session_id: str | None = None,
+) -> Path:
+    """Save binary tool output (image, audio, blob) to the session's tool-output folder.
+
+    Returns the file path so transcript ``content_blocks`` carry a file reference
+    rather than inline base64 bytes.
+
+    Raises:
+        OSError: The file could not be written.
+    """
+    import mimetypes  # noqa: PLC0415
+
+    from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
+    from clio_agent.tools.servers.shell_spill_store import (  # noqa: PLC0415
+        active_session_id,
+        spill_directory,
+    )
+
+    ext = ""
+    if mime_type:
+        base_mime = mime_type.split(";", 1)[0].strip().lower()
+        ext = mimetypes.guess_extension(base_mime) or ""
+    if not ext or ext == ".jpe":
+        ext = ".jpg" if ext == ".jpe" else ".bin"
+    resolved_root = root or get_active_tool_workspace_root() or str(Path.cwd())
+    folder = spill_directory(resolved_root, session_id=session_id or active_session_id())
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"media-{uuid.uuid4().hex[:12]}{ext}"
+    path.write_bytes(data)
+    return path
 
 
 def save_tool_output(text: str) -> Path:

@@ -300,7 +300,7 @@ def office_profile_key(executable: str | Path) -> str:
     path = Path(executable).resolve()
     info = path.stat()
     return hashlib.sha256(f"{path.name}:{info.st_size}:{info.st_mtime_ns}".encode()).hexdigest()[
-        :16
+        :12
     ]
 
 
@@ -311,8 +311,11 @@ def office_profile_template(executable: str | Path, templates: Path | None = Non
     if templates is None:
         return None
     try:
-        profile = templates / office_profile_key(executable) / "profile"
-        return profile if (profile / "user" / "registrymodifications.xcu").is_file() else None
+        base = templates / office_profile_key(executable)
+        if (base / "user" / "registrymodifications.xcu").is_file():
+            return base
+        legacy = base / "profile"
+        return legacy if (legacy / "user" / "registrymodifications.xcu").is_file() else None
     except OSError:
         return None
 
@@ -514,6 +517,17 @@ def find_native(name: str) -> str | None:
         for root in roots:
             if private_candidate := office.executable(root):
                 return str(private_candidate)
+        try:
+            from clio_agent.runtime.bundled_archives import (  # noqa: PLC0415
+                ensure_bundled_archive,
+            )
+
+            extracted_docs = ensure_bundled_archive("documents")
+            if extracted_docs is not None:
+                if private_candidate := office.executable(extracted_docs / "office"):
+                    return str(private_candidate)
+        except Exception:  # noqa: BLE001
+            pass
         candidates = [Path("/Applications/LibreOffice.app/Contents/MacOS/soffice")]
         if sys.platform == "win32":
             candidates.extend(

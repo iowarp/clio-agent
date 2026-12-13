@@ -86,9 +86,11 @@ _NEVER_DEFER: Sequence[str] = (
     "fs_*",
     "shell_*",
     # The memory injection points at these by name whenever memory is on (the only
-    # time they exist); deferred, the model called memory_read blind (X2, path= for name=).
+    # time they exist); deferred, the model called memory_read blind (X2, path= for name=)
+    # and skipped explicit saves when the user asked to remember something.
     "memory_search",
     "memory_read",
+    "create_memory",
     # Present only in a workflow editor's call, whose input names them; deferred, every
     # editor spent its first step loading them and one then lost the task (2026-11-19).
     "workflow_add_step",
@@ -220,7 +222,9 @@ def plan_disclosure(
     for owner, names in by_owner.items():
         server = servers.get(owner)
         if server is not None:
-            if server_deferred(server, tools, names, threshold):
+            from clio_agent.tools import mcp_prepare  # noqa: PLC0415
+
+            if mcp_prepare.is_preparing(owner) or server_deferred(server, tools, names, threshold):
                 deferred.update(names)
                 deferred_servers.add(owner)
             continue
@@ -472,7 +476,10 @@ def _decide(
     recorded = getattr(program, "_clio_defer_threshold", None)
     threshold = int(recorded) if recorded is not None else _threshold(0)
     reason = "rule"
-    deferred = server_deferred(rows[server], tools, tools, threshold)
+    declared_defer = rows[server].get("defer")
+    deferred = (
+        True if declared_defer is None else server_deferred(rows[server], tools, tools, threshold)
+    )
     if deferred and not deferral_enabled():
         deferred, reason = False, TOOLS_DEFERRAL_OFF
     if deferred and SEARCH_TOOLS not in (getattr(program, "tools", {}) or {}):

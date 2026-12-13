@@ -317,15 +317,26 @@ def finalize_turn(
         error_info=state.error_info,
         metadata=state.assistant_metadata,
     )
-    _finalize_context_frame(
-        state.app,
-        state.sid,
-        state.context_frame["id"],
-        assistant_msg.id,
-        "cancelled" if state.cancelled_turn else ("error" if state.error_info else "completed"),
-        error_info=state.error_info,
-        prompt_usage=state.last_prompt_usage,
-    )
+    if frame_id := state.context_frame.get("id"):
+        _finalize_context_frame(
+            state.app,
+            state.sid,
+            frame_id,
+            assistant_msg.id,
+            "cancelled" if state.cancelled_turn else ("error" if state.error_info else "completed"),
+            error_info=state.error_info,
+            prompt_usage=state.last_prompt_usage,
+        )
+    if state.error_info is not None and not state.cancelled_turn:
+        reason = str((state.error_info.details or {}).get("reason") or state.error_info.error)
+        logging.getLogger(__name__).error(
+            "turn failed reason=%s session=%s turn_id=%s error=%s message=%s",
+            reason,
+            state.sid,
+            state.turn_id,
+            state.error_info.error,
+            state.error_info.message,
+        )
 
     # Name the message holding this turn's file_diff parts on the change ledger rows.
     stamp_turn_file_changes(state.app, state.sid, assistant_parts, message_id=assistant_msg.id)

@@ -201,7 +201,12 @@ class OperationTracker:
             mode="json",
             include={
                 "state",
+                "title",
+                "title_key",
+                "title_params",
                 "progress",
+                "progress_key",
+                "progress_params",
                 "steps",
                 "current_step",
                 "reused",

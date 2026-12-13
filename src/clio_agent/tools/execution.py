@@ -688,6 +688,18 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
             approval=approval, server_confirm=bool(getattr(decision_seen, "server_confirm", False))
         )
         try:
+            _ns, _sep, _ = name.partition("_")
+            _ns_spec = (
+                (getattr(self, "_clio_namespace_specs", None) or {}).get(_ns) if _sep else None
+            )
+            if _ns_spec is not None:
+                from clio_agent.gact.mcp_background_prepare import (  # noqa: PLC0415
+                    ensure_namespace_ready_for_call,
+                )
+
+                ensure_namespace_ready_for_call(
+                    self, _ns, _ns_spec, cancellation_checker=cancellation_checker
+                )
             with commitment_activity.track(timeout is None):
                 outcome = foreground_cancel._run_foreground_coroutine(
                     app_loop or self._loop,

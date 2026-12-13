@@ -1,0 +1,695 @@
+"""Lazy route mounting and PEP 562 re-export table for ``clio_agent.gact.app``.
+
+Startup only needs the core chat surface (``/v1/health``, ``/v1/capabilities``,
+``/v1/providers``, ``/v1/workspaces``, ``/v1/sessions``, ``/v1/sessions/{sid}/messages``,
+``/v1/sessions/{sid}/events``, ``/v1/lifecycle``, ``/v1/system/sandbox``,
+``/v1/permissions``). Importing the remaining 18+ route modules eagerly pulls in
+``paramiko``, ``httpx``, artifact/storage/MCP/trace/schedule stacks and adds
+several seconds to cold startup before uvicorn can even bind.
+
+``install_lazy_routes`` defers those imports until either:
+- the first HTTP request targeting a deferred route arrives (mounted on the
+  spot by :class:`LazyRoutesMiddleware`, so no caller ever sees a 404), or
+- :func:`ensure_mounted` is called right after ``serving`` in background boot.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import logging
+import threading
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from fastapi import Request
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from starlette.types import ASGIApp, Receive, Scope, Send
+
+logger = logging.getLogger(__name__)
+
+# Routes eagerly mounted during build_app() before uvicorn binds the port.
+# Everything else mounts in Tier 1 (chat-core) or Tier 2 (non-chat) either on
+# the first matching HTTP request or immediately after BOOT mark=serving.
+_EAGER_PREFIXES: tuple[str, ...] = (
+    "/v1/health",
+    "/v1/lifecycle",
+    "/v1/server/",
+    "/v1/desktop/",
+)
+
+# Tier-1 chat-core route prefixes (mounted on first chat/workspace/provider/system
+# call or immediately after serving, before Tier-2 non-chat routes).
+_CHAT_CORE_PREFIXES: tuple[str, ...] = (
+    "/v1/events",
+    "/v1/workspaces",
+    "/v1/capabilities",
+    "/v1/capability-gaps",
+    "/v1/metrics",
+    "/v1/memory/stats",
+    "/v1/session-defaults",
+    "/v1/sessions",
+    "/v1/messages",
+    "/v1/providers",
+    "/v1/shared",
+)
+
+# Sub-paths under /v1/sessions/{sid}/... or /v1/providers/... that belong to deferred routes.
+_DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
+    "/artifacts",
+    "/attempts",
+    "/context",
+    "/dashboards",
+    "/diffs",
+    "/export",
+    "/fork",
+    "/move",
+    "/retry",
+    "/schedules",
+    "/sources",
+    "/trace",
+    "/provenance",
+    "/references",
+    "/agent",
+    "/agent-tasks",
+    "/async-processes",
+    "/a2ui",
+    "/composer",
+    "/models/refresh",
+    "/mcp",
+    "/tasks",
+    "/browser",
+)
+
+# PEP 562 lazy re-exports for clio_agent.gact.app (preserves all import seams
+# without paying import time at server startup).
+LAZY_APP_REEXPORTS: dict[str, tuple[str, str]] = {
+    # gact/scheduler_runtime.py
+    "_fire_schedule": ("clio_agent.gact.scheduler_runtime", "_fire_schedule"),
+    "_scheduler_tick": ("clio_agent.gact.scheduler_runtime", "_scheduler_tick"),
+    "_scheduler_tick_once": ("clio_agent.gact.scheduler_runtime", "_scheduler_tick_once"),
+    "_seconds_until_next_minute": (
+        "clio_agent.gact.scheduler_runtime",
+        "_seconds_until_next_minute",
+    ),
+    # gact/turn.py
+    "_run_turn_in_background": ("clio_agent.gact.turn", "_run_turn_in_background"),
+    "_start_background_user_turn": ("clio_agent.gact.turn", "_start_background_user_turn"),
+    # gact/_params.py
+    "_gact_turn_timeout_s": ("clio_agent.gact._params", "_gact_turn_timeout_s"),
+    "_semantic_trace_detail_level": ("clio_agent.gact._params", "_semantic_trace_detail_level"),
+    "_user_agent_bool_param": ("clio_agent.gact._params", "_user_agent_bool_param"),
+    "_user_agent_float_param": ("clio_agent.gact._params", "_user_agent_float_param"),
+    "_user_agent_int_param": ("clio_agent.gact._params", "_user_agent_int_param"),
+    "_user_agent_param": ("clio_agent.gact._params", "_user_agent_param"),
+    # gact/agents/*
+    "_resolution": ("clio_agent.gact.agents", "resolution"),
+    "_active_base_agent_tool_executor": (
+        "clio_agent.gact.agents.builders",
+        "_active_base_agent_tool_executor",
+    ),
+    "_dynamic_agent_lm_config": ("clio_agent.gact.agents.builders", "_dynamic_agent_lm_config"),
+    "_tool_user_agent_max_iters": (
+        "clio_agent.gact.agents.builders",
+        "_tool_user_agent_max_iters",
+    ),
+    "_prompt_render_context": ("clio_agent.gact.agents.composition", "_prompt_render_context"),
+    "_runtime_active_workspace_context": (
+        "clio_agent.gact.agents.composition",
+        "_runtime_active_workspace_context",
+    ),
+    "SessionAgentUnavailable": ("clio_agent.gact.agents.resolution", "SessionAgentUnavailable"),
+    "_runtime_workspace_catalog_cwd": (
+        "clio_agent.gact.agents.resolution",
+        "_runtime_workspace_catalog_cwd",
+    ),
+    "resolve_session_agent": ("clio_agent.gact.agents.resolution", "resolve_session_agent"),
+    "session_resolution": ("clio_agent.gact.agents.resolution", "session_resolution"),
+    # gact/cancellation_attempts.py
+    "_cancellation_attempt_summary": (
+        "clio_agent.gact.cancellation_attempts",
+        "_cancellation_attempt_summary",
+    ),
+    "_enrich_cancellation_error_info": (
+        "clio_agent.gact.cancellation_attempts",
+        "_enrich_cancellation_error_info",
+    ),
+    # gact/delegation.py
+    "_coerce_expert_handoff_rows": (
+        "clio_agent.gact.delegation",
+        "_coerce_expert_handoff_rows",
+    ),
+    "_compact_exact_evidence_index": (
+        "clio_agent.gact.delegation",
+        "_compact_exact_evidence_index",
+    ),
+    "_expert_handoff_fields": ("clio_agent.gact.delegation", "_expert_handoff_fields"),
+    "_json_objects_from_text": ("clio_agent.gact.delegation", "_json_objects_from_text"),
+    "_merge_workflow_state_from_value": (
+        "clio_agent.gact.delegation",
+        "_merge_workflow_state_from_value",
+    ),
+    "_prediction_workflow_state": (
+        "clio_agent.gact.delegation",
+        "_prediction_workflow_state",
+    ),
+    "_workflow_state_from_handoff_rows": (
+        "clio_agent.gact.delegation",
+        "_workflow_state_from_handoff_rows",
+    ),
+    "_workflow_state_from_outputs": (
+        "clio_agent.gact.delegation",
+        "_workflow_state_from_outputs",
+    ),
+    "_workflow_state_payload": ("clio_agent.gact.delegation", "_workflow_state_payload"),
+    # gact/enrichment.py
+    "_BINARY_CONTEXT_INSPECTORS": ("clio_agent.gact.enrichment", "_BINARY_CONTEXT_INSPECTORS"),
+    "_context_file_access_error": ("clio_agent.gact.enrichment", "_context_file_access_error"),
+    "_context_file_turn_provenance": (
+        "clio_agent.gact.enrichment",
+        "_context_file_turn_provenance",
+    ),
+    "_enrich_with_context_files": ("clio_agent.gact.enrichment", "_enrich_with_context_files"),
+    "_estimate_context_tokens": ("clio_agent.gact.enrichment", "_estimate_context_tokens"),
+    "_finalize_context_frame": ("clio_agent.gact.enrichment", "_finalize_context_frame"),
+    "_message_text_for_frame": ("clio_agent.gact.enrichment", "_message_text_for_frame"),
+    "_record_context_frame": ("clio_agent.gact.enrichment", "_record_context_frame"),
+    # gact/evidence.py
+    "_bounded_tool_call_result": ("clio_agent.gact.evidence", "_bounded_tool_call_result"),
+    "_dynamic_agent_runtime_provenance": (
+        "clio_agent.gact.evidence",
+        "_dynamic_agent_runtime_provenance",
+    ),
+    "_is_bounded_tool_result": ("clio_agent.gact.evidence", "_is_bounded_tool_result"),
+    "_tool_result_is_error": ("clio_agent.gact.evidence", "_tool_result_is_error"),
+    "_tool_result_preview": ("clio_agent.gact.evidence", "_tool_result_preview"),
+    # gact/messaging.py
+    "_agent_accepts_images": ("clio_agent.gact.messaging", "_agent_accepts_images"),
+    "_ask_user_options_from_action": (
+        "clio_agent.gact.messaging",
+        "_ask_user_options_from_action",
+    ),
+    "_ask_user_resume_text": ("clio_agent.gact.messaging", "_ask_user_resume_text"),
+    "_coerce_ask_user_action": ("clio_agent.gact.messaging", "_coerce_ask_user_action"),
+    "_dspy_images_from_parts": ("clio_agent.gact.messaging", "_dspy_images_from_parts"),
+    "_format_subagent_input": ("clio_agent.gact.messaging", "_format_subagent_input"),
+    "_image_part_summaries": ("clio_agent.gact.messaging", "_image_part_summaries"),
+    "_prediction_summary": ("clio_agent.gact.messaging", "_prediction_summary"),
+    "_user_message_parts": ("clio_agent.gact.messaging", "_user_message_parts"),
+    # gact/providers/*
+    "_is_placeholder_api_key": ("clio_agent.gact.providers.auth", "_is_placeholder_api_key"),
+    "_refresh_argonne_lm_token": (
+        "clio_agent.gact.providers.auth",
+        "_refresh_argonne_lm_token",
+    ),
+    "_resolve_argonne_runtime_api_key": (
+        "clio_agent.gact.providers.auth",
+        "_resolve_argonne_runtime_api_key",
+    ),
+    "_active_lm_model_ref": ("clio_agent.gact.providers.config", "_active_lm_model_ref"),
+    "_active_lm_supports_vision": (
+        "clio_agent.gact.providers.config",
+        "_active_lm_supports_vision",
+    ),
+    "_current_lm_model_id": ("clio_agent.gact.providers.config", "_current_lm_model_id"),
+    "_effective_lm_config": ("clio_agent.gact.providers.config", "_effective_lm_config"),
+    "_image_part_error": ("clio_agent.gact.providers.config", "_image_part_error"),
+    "_model_ref_dict": ("clio_agent.gact.providers.config", "_model_ref_dict"),
+    "_model_ref_is_empty": ("clio_agent.gact.providers.config", "_model_ref_is_empty"),
+    "_model_ref_matches_active": (
+        "clio_agent.gact.providers.config",
+        "_model_ref_matches_active",
+    ),
+    "_provider_runtime_kind": ("clio_agent.gact.providers.config", "_provider_runtime_kind"),
+    "_unsupported_model_ref_error": (
+        "clio_agent.gact.providers.config",
+        "_unsupported_model_ref_error",
+    ),
+    "_clear_session_model_refs": (
+        "clio_agent.gact.providers.config",
+        "clear_session_model_refs",
+    ),
+    "_lm_studio_api_root": ("clio_agent.gact.providers.lmstudio", "_lm_studio_api_root"),
+    "_lm_studio_headers": ("clio_agent.gact.providers.lmstudio", "_lm_studio_headers"),
+    "_release_owned_lm_studio_instance": (
+        "clio_agent.gact.providers.lmstudio",
+        "_release_owned_lm_studio_instance",
+    ),
+    # gact/tool_observer.py
+    "_OBSERVER_CALL_IDS": ("clio_agent.gact.tool_observer", "_OBSERVER_CALL_IDS"),
+    "_OBSERVER_CALL_T0": ("clio_agent.gact.tool_observer", "_OBSERVER_CALL_T0"),
+    "_agent_tool_owner": ("clio_agent.gact.tool_observer", "_agent_tool_owner"),
+    "_append_live_assistant_part": (
+        "clio_agent.gact.tool_observer",
+        "_append_live_assistant_part",
+    ),
+    "_append_live_assistant_part_once": (
+        "clio_agent.gact.tool_observer",
+        "_append_live_assistant_part_once",
+    ),
+    "_emit_live_tool_route_context": (
+        "clio_agent.gact.tool_observer",
+        "_emit_live_tool_route_context",
+    ),
+    "_ensure_live_assistant_message": (
+        "clio_agent.gact.tool_observer",
+        "_ensure_live_assistant_message",
+    ),
+    "_install_tool_runtime_hooks": (
+        "clio_agent.gact.tool_observer",
+        "_install_tool_runtime_hooks",
+    ),
+    "_make_tool_observer": ("clio_agent.gact.tool_observer", "_make_tool_observer"),
+    "_merge_tool_call_rows": ("clio_agent.gact.tool_observer", "_merge_tool_call_rows"),
+    "_normalize_tool_call_row": ("clio_agent.gact.tool_observer", "_normalize_tool_call_row"),
+    "_tool_call_event_key": ("clio_agent.gact.tool_observer", "_tool_call_event_key"),
+    "_tool_call_has_result_evidence": (
+        "clio_agent.gact.tool_observer",
+        "_tool_call_has_result_evidence",
+    ),
+    "_tool_call_name_args_key": ("clio_agent.gact.tool_observer", "_tool_call_name_args_key"),
+    "_tool_calls_from_handoff_rows": (
+        "clio_agent.gact.tool_observer",
+        "_tool_calls_from_handoff_rows",
+    ),
+}
+
+
+def resolve_lazy_reexport(name: str) -> Any:
+    """Resolve one PEP 562 lazy re-export for ``clio_agent.gact.app``."""
+    spec = LAZY_APP_REEXPORTS.get(name)
+    if spec is None:
+        raise AttributeError(name)
+    mod_name, attr_name = spec
+    mod = importlib.import_module(mod_name)
+    return getattr(mod, attr_name)
+
+
+_BOOT_READ_EXACT_PATHS: frozenset[str] = frozenset(
+    {
+        "/v1/sessions",
+        "/v1/workspaces",
+        "/v1/capabilities",
+    }
+)
+
+
+def _route_tier(path: str, method: str = "GET", query_string: bytes = b"") -> int:
+    """Return 0 (eager), 1 (chat-core), or 2 (non-chat deferred) for ``path``."""
+    if not path.startswith("/v1/"):
+        return 0
+    if method == "GET" and path in _BOOT_READ_EXACT_PATHS:
+        if path == "/v1/sessions" and (
+            b"family_of=" in query_string or b"waiting_on_person=" in query_string
+        ):
+            return 1
+        return 0
+    if any(marker in path for marker in _DEFERRED_SUBPATH_MARKERS):
+        return 2
+    if path.startswith(_EAGER_PREFIXES):
+        return 0
+    if path.startswith(_CHAT_CORE_PREFIXES):
+        return 1
+    return 2
+
+
+_BOOT_SHIM_NAMES: frozenset[str] = frozenset(
+    {
+        "_clio_boot_health",
+        "_clio_boot_sessions",
+        "_clio_boot_workspaces",
+        "_clio_boot_capabilities",
+    }
+)
+
+
+def register_boot_health_route(app: FastAPI) -> None:
+    """Register lightweight Tier-0 boot routes active until chat-core mounts."""
+    from fastapi.responses import JSONResponse  # noqa: PLC0415
+
+    from clio_agent import __version__  # noqa: PLC0415
+    from clio_agent.gact.protocol.v3 import project_for_request  # noqa: PLC0415
+    from clio_agent.gact.protocol.v3.capabilities import capabilities_to_v3  # noqa: PLC0415
+    from clio_agent.gact.protocol.v3.session import session_to_v3  # noqa: PLC0415
+    from clio_agent.gact.protocol.v3.workspace import workspace_to_v3  # noqa: PLC0415
+    from clio_agent.gact.runtime.constants import (  # noqa: PLC0415
+        CONTRACT_VERSION,
+        GACT_BACKEND_VERSION,
+    )
+    from clio_agent.gact.session_records import PageQuery  # noqa: PLC0415
+    from clio_agent.gact.types import (  # noqa: PLC0415
+        AuthInfo,
+        BackendInfo,
+        Capabilities,
+        CapabilityFlags,
+        ListSessionsResponse,
+        ListWorkspacesResponse,
+        TransportFlags,
+        Workspace,
+    )
+    from clio_agent.gact.version_info import build_version_info  # noqa: PLC0415
+
+    @app.get("/v1/health", name="_clio_boot_health")
+    async def _boot_health() -> dict[str, Any]:
+        from clio_agent.gact import boot_timing  # noqa: PLC0415
+
+        readiness, pending = boot_timing.readiness(app)
+        failure = boot_timing.startup_failure(app)
+        payload: dict[str, Any] = {
+            "status": (
+                "ok" if readiness == "ready" else ("error" if readiness == "failed" else "starting")
+            ),
+            "overall_status": (
+                "healthy"
+                if readiness == "ready"
+                else ("unhealthy" if readiness == "failed" else "degraded")
+            ),
+            "readiness": readiness,
+            "starting": pending,
+            "version": __version__,
+            "api_version": GACT_BACKEND_VERSION,
+            "contract_version": CONTRACT_VERSION,
+            "integrations": [],
+        }
+        if failure is not None:
+            payload["startup_failure"] = failure
+        return payload
+
+    @app.get("/v1/sessions", name="_clio_boot_sessions")
+    async def _boot_sessions(
+        request: Request,
+        workspace_id: str | None = None,
+        include_all_workspaces: bool = False,
+        archived: bool | None = None,
+        parent_session_id: str | None = None,
+        kinds: str | None = None,
+        ids: str | None = None,
+        q: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+    ) -> Any:
+        store = app.state.sessions
+        all_workspaces = include_all_workspaces or bool(ids)
+        effective_workspace_id = workspace_id or (None if all_workspaces else "ws_default")
+        parsed_kinds = (
+            frozenset(part.strip() for part in kinds.split(",") if part.strip()) if kinds else None
+        )
+        query = PageQuery(
+            workspace_id=effective_workspace_id,
+            archived=bool(archived),
+            kinds=parsed_kinds,
+            parent_session_id=parent_session_id or None,
+            ids=frozenset(part for part in (ids or "").split(",") if part) if ids else None,
+            search=(q or "").strip() or None,
+            limit=limit or 50,
+            cursor=cursor,
+        )
+        from clio_agent.gact.routes.session_rows import rows_to_wire
+
+        next_cursor: str | None = None
+        total: int | None = None
+        if limit is not None or cursor is not None:
+            rows, next_cursor, total = store.page(query)
+        else:
+            rows = store.select(query)
+        return project_for_request(
+            request,
+            v3=lambda: JSONResponse(
+                content={
+                    "sessions": [session_to_v3(row) for row in rows],
+                    "next_cursor": next_cursor,
+                    "total": total,
+                }
+            ),
+            v2=lambda: ListSessionsResponse(
+                sessions=rows_to_wire(rows), next_cursor=next_cursor, total=total
+            ),
+        )
+
+    @app.get("/v1/workspaces", name="_clio_boot_workspaces")
+    async def _boot_workspaces(request: Request) -> Any:
+        rows = app.state.workspaces.list()
+        return project_for_request(
+            request,
+            v3=lambda: JSONResponse(
+                content={"workspaces": [workspace_to_v3(r.to_wire()) for r in rows]}
+            ),
+            v2=lambda: ListWorkspacesResponse(workspaces=[Workspace(**r.to_wire()) for r in rows]),
+        )
+
+    @app.get("/v1/capabilities", name="_clio_boot_capabilities")
+    async def _boot_capabilities(request: Request) -> Any:
+        bearer_enabled = bool(getattr(app.state, "bearer_token", None))
+        versions = build_version_info(include_marketplace=False)
+        response = Capabilities(
+            contract_version=CONTRACT_VERSION,
+            versions=versions,
+            backend=BackendInfo(
+                name="clio-agent-gact",
+                version=GACT_BACKEND_VERSION,
+                vendor="iowarp",
+                homepage="https://github.com/iowarp/clio-agent",
+            ),
+            capabilities=CapabilityFlags(
+                sessions=True,
+                workspaces=True,
+                metrics=True,
+                session_branching=True,
+                search_messages=True,
+                cost_tracking=True,
+                files=True,
+                diffs=True,
+                permissions=True,
+                subagents=True,
+                session_export=True,
+                session_summary=False,
+                attachments_upload=False,
+                multimodal_image_parts=True,
+                mcp=True,
+                providers=True,
+                commands=True,
+                thinking_blocks=True,
+                session_tasks=True,
+                plan_mode=True,
+                edit_modes=True,
+                agent_write=False,
+                hooks=True,
+                scheduled_sessions=True,
+                session_sharing=True,
+                skills_extraction=False,
+                agent_routing=True,
+                memory=True,
+                x_clio_message_delivery=True,
+                x_clio_pending_steers=True,
+                x_clio_queued_messages=True,
+                x_clio_hdf5_viewer=True,
+                x_clio_session_move=True,
+            ),
+            transports=TransportFlags(events_sse=True, events_websocket=False),
+            auth=AuthInfo(
+                schemes=["trust_socket", "bearer"] if bearer_enabled else ["trust_socket"],
+                current="bearer" if bearer_enabled else "trust_socket",
+            ),
+        )
+        return project_for_request(
+            request,
+            v3=lambda: JSONResponse(
+                content=capabilities_to_v3(
+                    app,
+                    response.capabilities,
+                    replay_retention=app.state.bus.history_capacity,
+                    a2ui_capabilities={},
+                    versions=versions,
+                    input_degradations=[],
+                )
+            ),
+            v2=lambda: response,
+        )
+
+
+class DeferredRoutes:
+    """Owns two-tier lazy registration of chat-core (Tier 1) and per-prefix Tier-2 routes."""
+
+    def __init__(self, app: FastAPI, deps: Any, session_store_path: Path) -> None:
+        self._app = app
+        self._deps = deps
+        self._session_store_path = session_store_path
+        self._data_dir = session_store_path.parent
+        self._lock = threading.Lock()
+        self._mounted_groups: set[str] = set()
+        self.chat_mounted = False
+        self.mounted = False
+
+    def _keep_spa_last(self) -> None:
+        routes = self._app.router.routes
+        tail = [r for r in routes if getattr(r, "path", None) in {"/", "/{path:path}"}]
+        if tail:
+            head = [r for r in routes if r not in tail]
+            routes[:] = head + tail
+        self._app.openapi_schema = None
+
+    def mount_chat_core(self) -> None:
+        """Mount Tier-1 chat/provider/system routes and replace the boot health shim."""
+        if self.chat_mounted:
+            return
+        with self._lock:
+            if self.chat_mounted:
+                return
+            from clio_agent.gact import server_boot  # noqa: PLC0415
+
+            server_boot.ensure_mcp_sdk_preloaded()
+            app = self._app
+            deps = self._deps
+
+            from clio_agent.gact.routes.messages import register_messages_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.misc import register_misc_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.providers import register_providers_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.session_defaults import (  # noqa: PLC0415
+                register_session_defaults_routes,
+            )
+            from clio_agent.gact.routes.sessions import register_sessions_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.system import register_system_routes  # noqa: PLC0415
+            from clio_agent.gact.routes.workspaces import (  # noqa: PLC0415
+                register_workspaces_routes,
+            )
+
+            # Register the full chat-core routes before dropping the Tier-0 boot
+            # shims so concurrent probes never hit a 404 gap.
+            register_system_routes(app, deps)
+            register_sessions_routes(app, deps)
+            register_session_defaults_routes(app)
+            register_messages_routes(app, deps)
+            register_workspaces_routes(app, deps)
+            register_misc_routes(app, deps)
+            register_providers_routes(app, deps)
+            app.router.routes[:] = [
+                r for r in app.router.routes if getattr(r, "name", None) not in _BOOT_SHIM_NAMES
+            ]
+            self._keep_spa_last()
+            self.chat_mounted = True
+
+    def _mount_group_locked(self, group: str) -> None:
+        if group in self._mounted_groups:
+            return
+        from clio_agent.gact import server_boot  # noqa: PLC0415
+
+        server_boot.ensure_mcp_sdk_preloaded()
+        from clio_agent.gact.lazy_routes_tier2 import (  # noqa: PLC0415
+            ALL_TIER2_GROUPS,
+            mount_tier2_group,
+        )
+
+        mount_tier2_group(group, self._app, self._deps, self._session_store_path, self._data_dir)
+        self._mounted_groups.add(group)
+        if len(self._mounted_groups) >= len(ALL_TIER2_GROUPS):
+            self.mounted = True
+
+    def mount_group(self, group: str) -> None:
+        """Mount one Tier-2 route group without importing unrelated Tier-2 modules."""
+        if group in self._mounted_groups:
+            return
+        with self._lock:
+            if group in self._mounted_groups:
+                return
+            self._mount_group_locked(group)
+            self._keep_spa_last()
+
+    def mount_for_path(self, path: str) -> None:
+        """Mount only the Tier-2 route group(s) needed by ``path``."""
+        self.mount_chat_core()
+        from clio_agent.gact.lazy_routes_tier2 import tier2_groups_for_path  # noqa: PLC0415
+
+        groups = tier2_groups_for_path(path)
+        if not groups:
+            self.mount_all()
+            return
+        for group in groups:
+            self.mount_group(group)
+
+    def mount_all(self) -> None:
+        self.mount_chat_core()
+        if self.mounted:
+            return
+        from clio_agent.gact.lazy_routes_tier2 import ALL_TIER2_GROUPS  # noqa: PLC0415
+
+        with self._lock:
+            if self.mounted:
+                return
+            for group in ALL_TIER2_GROUPS:
+                self._mount_group_locked(group)
+            self._keep_spa_last()
+            self.mounted = True
+
+
+class LazyRoutesMiddleware:
+    """Mount deferred routes on demand before forwarding a request to one."""
+
+    def __init__(self, app: ASGIApp, deferred: DeferredRoutes) -> None:
+        self.app = app
+        self._deferred = deferred
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in {"http", "websocket"}:
+            path = str(scope.get("path") or "")
+            if scope["type"] == "http" and scope.get("method") == "OPTIONS" and "/service/" in path:
+                from clio_agent.gact.mcp_app_service_proxy import (  # noqa: PLC0415
+                    ServicePreflightMiddleware,
+                )
+
+                await ServicePreflightMiddleware(self.app)(scope, receive, send)
+                return
+            if not self._deferred.mounted:
+                method = str(scope.get("method") or "GET")
+                query_string = bytes(scope.get("query_string") or b"")
+                tier = _route_tier(path, method, query_string)
+                if tier == 1 and not self._deferred.chat_mounted:
+                    await asyncio.to_thread(self._deferred.mount_chat_core)
+                elif tier == 2:
+                    await asyncio.to_thread(self._deferred.mount_for_path, path)
+            if scope.get("method") not in {"GET", "HEAD", "OPTIONS"} and path.startswith(
+                "/v1/providers"
+            ):
+                self._invalidate_providers()
+                try:
+                    await self.app(scope, receive, send)
+                finally:
+                    self._invalidate_providers()
+                return
+        await self.app(scope, receive, send)
+
+    def _invalidate_providers(self) -> None:
+        owner = (getattr(self._deferred._app.state, "shared_results", None) or {}).get("providers")
+        if owner is not None:
+            owner.invalidate()
+
+
+def install_lazy_routes(app: FastAPI, deps: Any, session_store_path: Path) -> DeferredRoutes:
+    """Attach deferred non-chat route registration + on-demand middleware."""
+    deferred = DeferredRoutes(app, deps, session_store_path)
+    app.state.deferred_routes = deferred
+    app.state._provider_write_invalidation_installed = True
+    app.add_middleware(LazyRoutesMiddleware, deferred=deferred)
+    return deferred
+
+
+def ensure_chat_core_mounted(app: Any) -> None:
+    """Synchronously mount Tier-1 chat-core routes (no Tier-2 non-chat imports)."""
+    deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
+    if isinstance(deferred, DeferredRoutes) and not deferred.chat_mounted:
+        deferred.mount_chat_core()
+
+
+def ensure_group_mounted(app: Any, group: str) -> None:
+    """Synchronously mount a single Tier-2 route group without loading other groups."""
+    deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
+    if isinstance(deferred, DeferredRoutes):
+        deferred.mount_group(group)
+
+
+def ensure_mounted(app: Any) -> None:
+    """Synchronously mount deferred routes if installed and not yet mounted."""
+    deferred = getattr(getattr(app, "state", None), "deferred_routes", None)
+    if isinstance(deferred, DeferredRoutes) and not deferred.mounted:
+        deferred.mount_all()

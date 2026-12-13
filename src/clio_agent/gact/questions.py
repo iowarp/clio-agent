@@ -9,10 +9,6 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import ValidationError as SchemaValidationError
-from referencing import Registry
-
 from clio_agent.arc.task_types import (
     BackendReference,
     QuestionDefinition,
@@ -162,6 +158,8 @@ class QuestionCommands:
         ):
             raise ValueError("Question contains an internal parser marker; submit a clean question")
         if definition.requested_schema is not None:
+            from jsonschema import Draft202012Validator  # noqa: PLC0415
+
             Draft202012Validator.check_schema(definition.requested_schema)
         if definition.kind != "freeform" and not definition.options:
             raise ValueError("Choice and confirmation Questions require offered options")
@@ -383,6 +381,12 @@ class QuestionCommands:
             ):
                 raise ValueError("Question answer is empty")
             if definition.requested_schema is not None and reply.action == "accept":
+                from jsonschema import Draft202012Validator  # noqa: PLC0415
+                from jsonschema.exceptions import (  # noqa: PLC0415
+                    ValidationError as SchemaValidationError,
+                )
+                from referencing import Registry  # noqa: PLC0415
+
                 try:
                     Draft202012Validator(definition.requested_schema, registry=Registry()).validate(
                         reply.metadata

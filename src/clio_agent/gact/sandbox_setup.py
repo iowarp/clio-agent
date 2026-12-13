@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import sys
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from clio_agent.gact.sandbox_setup_progress import begin_setup, finish_setup, report_setup
@@ -83,6 +85,63 @@ def setup_in_progress() -> bool:
     return _SETUP_LOCK.locked()
 
 
+def _protected_execution_stamp_path() -> Path:
+    from clio_agent import paths  # noqa: PLC0415
+
+    return paths.user_cache_dir() / "protected_execution_stamp.json"
+
+
+def _protected_execution_fingerprint() -> str:
+    import getpass  # noqa: PLC0415
+    import hashlib  # noqa: PLC0415
+
+    from clio_agent import __version__  # noqa: PLC0415
+    from clio_agent.runtime import codex_windows_helpers  # noqa: PLC0415
+
+    helper_path = Path(codex_windows_helpers.__file__)
+    try:
+        st = helper_path.stat()
+        helper_stat = f"{st.st_mtime_ns}:{st.st_size}"
+    except OSError:
+        helper_stat = "missing"
+    raw = "\n".join(
+        [
+            f"v={__version__}",
+            f"user={getpass.getuser()}",
+            f"helper={helper_stat}",
+            f"mode={os.environ.get('CLIO_SANDBOX_MODE', '')}",
+        ]
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _matches_verified_protected_execution_stamp(app: Any) -> bool:
+    import json  # noqa: PLC0415
+
+    current = getattr(app.state, "sandbox", None)
+    if current is None or not getattr(current, "available", False):
+        return False
+    try:
+        data = json.loads(_protected_execution_stamp_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and data.get("fingerprint") == _protected_execution_fingerprint()
+
+
+def _write_verified_protected_execution_stamp() -> None:
+    import json  # noqa: PLC0415
+
+    path = _protected_execution_stamp_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps({"fingerprint": _protected_execution_fingerprint()}),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
+
+
 def prepare_sandbox_at_startup(app: Any, *, platform: str = sys.platform) -> None:
     """Prepare Windows protection before tools connect, without requesting elevation.
 
@@ -90,11 +149,14 @@ def prepare_sandbox_at_startup(app: Any, *, platform: str = sys.platform) -> Non
     prerequisites remain visible in Infrastructure; preparation never disables
     the access fence or turns an unsuccessful probe into a ready state.
     """
+    if not platform.startswith("win"):
+        return
+    if _matches_verified_protected_execution_stamp(app):
+        finish_setup("ready", "Protected execution is ready.")
+        return
     from clio_agent.runtime.codex_desktop_setup import prepare_existing_windows_fence
     from clio_agent.runtime.document_runtime import DocumentRuntimeError
 
-    if not platform.startswith("win"):
-        return
     with _SETUP_LOCK:
         begin_setup()
         try:
@@ -102,6 +164,8 @@ def prepare_sandbox_at_startup(app: Any, *, platform: str = sys.platform) -> Non
             finish_setup(
                 result["status"], result.get("next_action", "Protected execution is ready.")
             )
+            if result.get("status") == "ready":
+                _write_verified_protected_execution_stamp()
         except DocumentRuntimeError as exc:
             logger.warning("protected execution startup preparation failed: %s", exc)
             finish_setup("failed", str(exc))
@@ -110,6 +174,8 @@ def prepare_sandbox_at_startup(app: Any, *, platform: str = sys.platform) -> Non
             raise
         finally:
             app.state.sandbox = sandbox.reresolve_after_setup()
+            if getattr(app.state.sandbox, "available", False):
+                _write_verified_protected_execution_stamp()
 
 
 async def prepare_sandbox_before_tools(app: Any) -> None:

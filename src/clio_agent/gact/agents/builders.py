@@ -49,6 +49,7 @@ from clio_agent.gact.agents.tool_recording import (
 from clio_agent.gact.agents.tool_recording import (
     recording_tool as _recording_tool,
 )
+from clio_agent.gact.memory.snapshot import system_prompt_memory
 from clio_agent.gact.plan_reasoning import TURN_PLAN_EFFORT_KEY
 from clio_agent.gact.runtime.context_tokens import _resolve_expert_context_window
 from clio_agent.gact.runtime.globals import (
@@ -116,31 +117,31 @@ def _gateway_and_namespace_tools(
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Gateway built-ins by name plus EVERY tool of each plugin MCP namespace.
 
-    A plugin's MCP server contributes all of its tools. A namespace whose tools are
-    not listed yet joins its background preparation and real listing before the
-    first model request. Valid cached definitions are usable immediately while the
-    session warm-up connects the execution server. A failed preparation is returned
-    as a typed reason per namespace for this resolve only.
+    A plugin's MCP server contributes all of its tools without blocking the turn.
+    Known definitions (listing cache, connector cached tools, shipped ``clio-kit``
+    contracts, or plugin-declared tools) are adopted immediately, while provisioning,
+    server launch, and any missing live ``tools/list`` run in the background. Only an
+    actual call to one of that server's tools waits on its real preparation phase.
     """
 
-    from clio_agent.gact.mcp_background_prepare import prepare_for_turn  # noqa: PLC0415
+    from clio_agent.gact.mcp_background_prepare import schedule_for_turn  # noqa: PLC0415
 
     available = _listed_tools(tool_executor)
     declared_specs: Mapping[str, Any] = getattr(tool_executor, "_clio_namespace_specs", None) or {}
     failures: dict[str, str] = {}
-    needed: dict[str, Any] = {}
+    to_schedule: dict[str, Any] = {}
     for namespace in namespaces:
         if namespace not in declared_specs:
             failures[namespace] = "mcp_server_not_declared"
             continue
-        if not any(name.startswith(f"{namespace}_") for name in available):
-            needed[namespace] = declared_specs[namespace]
+        to_schedule[namespace] = declared_specs[namespace]
     for name in gateway_names:
         namespace = name.partition("_")[0]
         if name not in available and namespace in declared_specs:
-            needed.setdefault(namespace, declared_specs[namespace])
-    if needed:
-        failures.update(prepare_for_turn(tool_executor, needed))
+            to_schedule.setdefault(namespace, declared_specs[namespace])
+    preparing: set[str] = set()
+    if to_schedule:
+        preparing = schedule_for_turn(tool_executor, to_schedule)
         available = _listed_tools(tool_executor)
     wanted = set(gateway_names)
     prefixes = tuple(f"{namespace}_" for namespace in namespaces)
@@ -150,8 +151,10 @@ def _gateway_and_namespace_tools(
         if name in wanted or (prefixes and name.startswith(prefixes))
     }
     for namespace in namespaces:
-        if namespace not in failures and not any(
-            name.startswith(f"{namespace}_") for name in picked
+        if (
+            namespace not in failures
+            and namespace not in preparing
+            and not any(name.startswith(f"{namespace}_") for name in picked)
         ):
             failures[namespace] = "mcp_server_listed_no_tools"
     return picked, failures
@@ -691,6 +694,7 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
             skills_context = (
                 skill_rt.prompt_block if self.kind == "react" else skill_rt.bodies_block
             )
+            memory_context = system_prompt_memory(agent_def)
             with _build_phase("build.prompt"):
                 agent_prompt = final_agent_prompt(
                     agent_def,
@@ -699,13 +703,8 @@ def build_agent_module(base_agent: Any, agent_def: "AgentDef", resolution: "Reso
                     provider=str(getattr(self.config, "provider", "") or ""),
                     model=str(getattr(self.config, "model", "") or ""),
                 )
-            # The same text for every session of this agent: the session's own facts
-            # (workspace, roots, machine, scratch) ride the conversation as the
-            # ``session_facts`` injection (gact/working_state.py), so the cached system
-            # prompt is shared across sessions.
-            self.system_prompt = "\n\n".join(
-                part for part in (agent_prompt, deferred_entry, skills_context) if part
-            )
+            parts = (agent_prompt, deferred_entry, skills_context, memory_context)
+            self.system_prompt = "\n\n".join(part for part in parts if part)
 
         def forward(
             self,

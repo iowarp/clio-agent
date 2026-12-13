@@ -23,7 +23,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from dspy.lm15 import (
+from clio_agent.gact.server_boot import ensure_dspy_preloaded
+
+ensure_dspy_preloaded()
+
+from dspy.lm15 import (  # noqa: E402
     DocumentPart,
     FunctionTool,
     ImagePart,
@@ -34,7 +38,7 @@ from dspy.lm15 import (
     ToolResultPart,
 )
 
-from clio_agent.providers.claude_code_multimodal import native_blocks
+from clio_agent.providers.claude_code_multimodal import native_blocks  # noqa: E402
 
 __all__ = [
     "Continuation",

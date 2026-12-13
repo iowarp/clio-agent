@@ -445,7 +445,7 @@ RATCHET_BASELINE: dict[str, int] = {
     # codex->chatgpt boot migration call (the provider id never changed).
     # Ratchet down 2435 -> 2419: the transcript-store boot moved to gact/transcript_file.py.
     # Ratchet down 1789 -> 1772: the web UI mount moved to gact/web_mount.py.
-    "src/clio_agent/gact/app.py": 1749,
+    "src/clio_agent/gact/app.py": 1519,
     # #971 GAP A (S5 live gate): the artifact mint funnel was at the 800 cap; +24
     # adds the designation-by-RESULT channel (ndp_stage_resource writes an
     # intermediate whose path rides only ``local_path`` in the result — the arg
@@ -563,7 +563,7 @@ RATCHET_BASELINE: dict[str, int] = {
     # builders.py above (owner module tools/mcp_header_mismatch.py).
     # MERGE (PR #1298 x #1310): 962 -> 972. The two campaigns' route additions are
     # disjoint and both survive intact.
-    "src/clio_agent/gact/routes/mcp.py": 891,  # -53: the MCP prompt routes became commands
+    "src/clio_agent/gact/routes/mcp.py": 880,  # -11: installed_server_row moved to mcp_rows
     # #947 DEBT (recorded 2026-07-18, #948 S4 branch): the MCP-apps landing grew
     # these files past their baselines without a ratchet update (it merged to
     # develop with the check job red). Recording current counts makes the debt
@@ -854,7 +854,7 @@ RATCHET_BASELINE: dict[str, int] = {
     # #1201 (adversarial review, PR #1202): +4 to register the mcp_yaml doctor
     # sub-check (import + the probe_mcp_yaml_declarations() call); the probe
     # logic lives in the owner module runtime/mcp_launcher.py.
-    "src/clio_agent/runtime/status.py": 1101,  # optional rows moved to runtime/doctor_rows.py
+    "src/clio_agent/runtime/status.py": 993,  # ALCF probe moved to runtime/lm_provider_probe.py
     # #932: +62 for preloaded tool definitions (start() without the list_tools
     # fan-out) and namespace-direct call routing with lazy per-namespace
     # clients — the executor IS the owner module for this.
@@ -1114,12 +1114,12 @@ RATCHET_BASELINE: dict[str, int] = {
     # (arc/clio_core_config.py entry retired: the shared-memory folder moved to
     # arc/clio_core_memfd.py, bringing it to 774 lines.)
     "src/clio_agent/arc/storage.py": 801,
-    "src/clio_agent/gact/agents/builders.py": 804,
+    "src/clio_agent/gact/agents/builders.py": 802,
     "src/clio_agent/gact/agents/clio_react.py": 866,
     "src/clio_agent/gact/connectors_service.py": 803,
     "src/clio_agent/gact/conversations.py": 804,
     "src/clio_agent/gact/elicitation_schema.py": 895,
-    "src/clio_agent/gact/external_task_connections.py": 900,
+    "src/clio_agent/gact/external_task_connections.py": 898,
     "src/clio_agent/gact/external_tasks.py": 952,
     "src/clio_agent/gact/plan_mode.py": 859,
     "src/clio_agent/gact/plugin_offer.py": 903,
@@ -1134,7 +1134,7 @@ RATCHET_BASELINE: dict[str, int] = {
     "src/clio_agent/runtime/net_connect.py": 959,
     "src/clio_agent/runtime/net_pump.py": 1521,
     "src/clio_agent/runtime/sandbox.py": 925,
-    "src/clio_agent/tools/mcp_executor.py": 854,
+    "src/clio_agent/tools/mcp_executor.py": 851,
 }
 
 # Root of the source tree to scan, relative to the repository root.

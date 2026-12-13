@@ -1,24 +1,13 @@
 """The background pass: after a conversation goes idle, propose what to remember.
 
-The scheduler's minute tick calls :func:`memory_tick`, which does two things per root
-conversation (or fork) and never runs its own loop:
+The scheduler's minute tick calls :func:`memory_tick` per root conversation (or fork):
 
 1. **Start.** A session idle for ``memory.idle_minutes`` with at least
-   :data:`MIN_USER_MESSAGES` user messages past its watermark is read by the extract
-   stage (:mod:`.extract`, fleet role ``memory_extract``). When it yields candidates,
-   the consolidate stage starts: a ``curator`` session (the ``memory`` plugin's
-   defined subagent, fleet role ``memory_consolidate``) with a root assignment whose
-   handle is derived from the source session and watermark, and its input as
-   delegation mail -- an ordinary task, so it shows in the task list, can be
-   cancelled, and resumes on the same handle after a restart. A root assignment
-   wakes nobody when it completes, so the user's conversation is never touched.
-2. **Collect.** When the curator's assignment is terminal, the source session's
-   watermark advances to the last message the pass read.
-
-Skipped: background memory off, memory off, a session started with **Memory off**, a
-workspace that opted out of account memory reading user scope only affects scopes,
-and sessions that are not root conversations or forks. Expiry proposals ride on a
-pass that touches a scope.
+   :data:`MIN_USER_MESSAGES` user messages past its watermark runs ``extract``
+   (:mod:`.extract`, role ``memory_extract``) and, when candidates emerge, spawns a
+   ``curator`` root assignment (role ``memory_consolidate``) that wakes nobody on completion.
+2. **Collect.** When the curator assignment is terminal, the source session's watermark
+   advances to the last message read.
 """
 
 from __future__ import annotations
@@ -46,7 +35,7 @@ IN_FLIGHT = "memory_pass"  # the running pass: curator session, handle, read-up-
 LAST_PASS = "memory_last_pass"  # how the last pass ended (a failed one is not retried as is)
 CHECKED = "memory_checked"  # {count, at, reason}: the transcript verdict at that point
 TRANSCRIPT_REASONS = frozenset({"last_pass_failed", "too_few_new_messages"})
-MIN_USER_MESSAGES = 3
+MIN_USER_MESSAGES = 1
 CURATOR_TARGET = "curator"
 
 
@@ -210,33 +199,28 @@ def _curator_brief(
     candidates: list[dict[str, Any]],
     *,
     allowed_scopes: tuple[str, ...],
+    workspace: dict[str, str] | None = None,
     forgotten: list[str],
     rejected: list[str],
     pending: list[str],
     documents: list[dict[str, Any]],
 ) -> str:
+    payload: dict[str, Any] = {
+        "allowed_scopes": list(allowed_scopes),
+        **({"workspace": workspace} if workspace is not None else {}),
+        "candidates": candidates,
+        "forgotten": forgotten,
+        "rejected": rejected,
+        "pending": pending,
+        "documents": documents,
+    }
     return (
-        "Curate long-term memory from these candidates.\n"
-        "Only use the exact allowed scopes supplied below. A memory document address is "
-        "<scope>/<category>/<slug>, such as user/areas/field-notes or "
-        "project/ws_123/areas/field-notes. For a project scope, include the workspace id "
-        "as the second path component. Categories are profile, preferences, topics, areas, "
-        "people, and environments. The singleton documents are <scope>/profile/profile "
-        "and <scope>/preferences/preferences. Never use a scope itself as a document name.\n"
-        "Use memory_search to find relevant existing documents. Read a listed document "
-        "before changing it; when no relevant document exists, propose a new document "
-        "within an allowed scope without trying to read the scope.\n\n"
-        + json.dumps(
-            {
-                "allowed_scopes": list(allowed_scopes),
-                "candidates": candidates,
-                "forgotten": forgotten,
-                "rejected": rejected,
-                "pending": pending,
-                "documents": documents,
-            },
-            indent=1,
-        )
+        "Curate long-term memory from these candidates. Only use the exact allowed scopes "
+        "below; addresses are <scope>/<category>/<slug> (singletons: <scope>/profile/profile "
+        "and <scope>/preferences/preferences; never read a scope itself). File portable user "
+        "facts under user/... and workspace-specific repo/path/pipeline facts under "
+        "project/<workspace_id>/... when allowed. Search with memory_search and read listed "
+        "documents before changing them.\n\n" + json.dumps(payload, indent=1)
     )
 
 
@@ -309,9 +293,12 @@ def start_curator(
             handle="",
             auto_accept="none",
         )
+    from clio_agent.gact.memory.curator import curator_workspace  # noqa: PLC0415
+
     brief = _curator_brief(
         candidates,
         allowed_scopes=scopes,
+        workspace=curator_workspace(app, workspace_id, scopes),
         forgotten=_forgotten_facts(service, scopes),
         rejected=rejected,
         pending=pending,
@@ -388,10 +375,10 @@ def start_curator(
 
 def _start_pass(app: Any, session: Any) -> None:
     from clio_agent.gact.memory.creation_runs import (  # noqa: PLC0415
-        begin_run,
         creation_run_id,
         known_zero_usage,
         record_extract,
+        tracked_run,
         update_run,
     )
     from clio_agent.gact.memory.extract import extract_candidates, transcript_items  # noqa: PLC0415
@@ -406,120 +393,111 @@ def _start_pass(app: Any, session: Any) -> None:
     origin = f"session:{session.id}"
     run_key = f"{session.id}:{last}"
     run_id = creation_run_id(origin, run_key)
-    begin_run(
+    with tracked_run(
         service.store,
         run_id=run_id,
         origin=origin,
         source_session=session.id,
         workspace_id=session.workspace_id,
-    )
-    try:
-        candidates, report = extract_candidates(
-            items,
-            session_id=session.id,
-            forgotten=_forgotten_facts(service, policy.scopes),
-            include_sensitive=bool(setting("memory.sensitive", False)),
-        )
-    except Exception as error:
-        update_run(
-            service.store,
-            run_id,
-            {
-                "state": "failed",
-                "reason": _failure_reason(error),
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            },
-        )
-        raise _start_failed(error, last) from error
-    record_extract(service.store, run_id, report)
-    current = app.state.sessions.get(session.id)
-    runner = getattr(app.state, "turn_runner", None)
-    latest = _transcript(app, session.id)
-    if (
-        current is None
-        or (runner is not None and runner.busy(session.id))
-        or current.status not in ("idle", "error", "cancelled")
-        or len(latest) != len(messages)
-        or (latest and latest[-1].id != last)
     ):
-        update_run(
-            service.store,
-            run_id,
-            {
-                "state": "skipped",
-                "reason": "conversation_changed_during_extract",
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "_curator_usage": known_zero_usage(),
-            },
-        )
-        return
-    logger.info("memory pass session=%s extract=%s", session.id, report)
-    if not candidates:  # nothing worth keeping: the pass is done, and says so
-        empty = {"read_to": last, "extract": report}
-        patch = collect_patch(empty, "no_candidates", datetime.now(UTC))
-        app.state.sessions.update(session.id, metadata_patch={**patch, WATERMARK: last})
-        update_run(
-            service.store,
-            run_id,
-            {
-                "state": "completed",
-                "reason": "no_candidates",
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "_curator_usage": known_zero_usage(),
-            },
-        )
-        return
-    try:
-        run = start_curator(
-            app,
-            origin=origin,
-            source_session=session,
-            workspace_id=session.workspace_id,
-            scopes=policy.scopes,
-            candidates=[candidate.to_record() for candidate in candidates],
-            run_key=run_key,
-        )
-    except Exception as error:
-        update_run(
-            service.store,
-            run_id,
-            {
-                "state": "failed",
-                "reason": _failure_reason(error),
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            },
-        )
-        raise _start_failed(error, last) from error
-    app.state.sessions.update(
-        session.id,
-        metadata_patch={
-            IN_FLIGHT: {
-                **run,
-                "run_id": run_id,
-                "origin": origin,
+        try:
+            candidates, report = extract_candidates(
+                items,
+                session_id=session.id,
+                forgotten=_forgotten_facts(service, policy.scopes),
+                include_sensitive=bool(setting("memory.sensitive", False)),
+            )
+        except Exception as error:
+            raise _start_failed(error, last) from error
+        record_extract(service.store, run_id, report)
+        current = app.state.sessions.get(session.id)
+        runner = getattr(app.state, "turn_runner", None)
+        latest = _transcript(app, session.id)
+        if (
+            current is None
+            or (runner is not None and runner.busy(session.id))
+            or current.status not in ("idle", "error", "cancelled")
+            or len(latest) != len(messages)
+            or (latest and latest[-1].id != last)
+        ):
+            update_run(
+                service.store,
+                run_id,
+                {
+                    "state": "skipped",
+                    "reason": "conversation_changed_during_extract",
+                    "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "_curator_usage": known_zero_usage(),
+                },
+            )
+            return
+        logger.info("memory pass session=%s extract=%s", session.id, report)
+        if not candidates:  # nothing worth keeping: the pass is done, and says so
+            from clio_agent.gact.memory.creation_runs import run_cost_summary  # noqa: PLC0415
+
+            stored_row = update_run(
+                service.store,
+                run_id,
+                {
+                    "state": "completed",
+                    "reason": "no_candidates",
+                    "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "_curator_usage": known_zero_usage(),
+                },
+            )
+            cost_summary = run_cost_summary(stored_row)
+            empty = {
                 "read_to": last,
                 "extract": report,
+                **({"cost": cost_summary} if cost_summary is not None else {}),
             }
-        },
-    )
+            patch = collect_patch(empty, "no_candidates", datetime.now(UTC))
+            app.state.sessions.update(session.id, metadata_patch={**patch, WATERMARK: last})
+            logger.info(
+                "memory pass completed session=%s reason=no_candidates cost=%s",
+                session.id,
+                cost_summary,
+            )
+            return
+        try:
+            run = start_curator(
+                app,
+                origin=origin,
+                source_session=session,
+                workspace_id=session.workspace_id,
+                scopes=policy.scopes,
+                candidates=[candidate.to_record() for candidate in candidates],
+                run_key=run_key,
+            )
+        except Exception as error:
+            raise _start_failed(error, last) from error
+        app.state.sessions.update(
+            session.id,
+            metadata_patch={
+                IN_FLIGHT: {
+                    **run,
+                    "run_id": run_id,
+                    "origin": origin,
+                    "read_to": last,
+                    "extract": report,
+                }
+            },
+        )
 
 
 def collect_patch(run: dict[str, Any], status: str, now: datetime) -> dict[str, Any]:
-    """The source session's metadata once its pass ended with ``status``.
-
-    Only a completed pass moves the watermark; a failed one keeps its messages.
-    """
-    patch: dict[str, Any] = {
-        IN_FLIGHT: None,
-        LAST_PASS: {
-            "handle": run.get("handle", ""),
-            "session": run.get("session", ""),
-            "status": status,
-            "read_to": run.get("read_to", ""),
-            "extract": run.get("extract", {}),  # model and counts, kept for the audit
-            "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        },
+    """The source session's metadata once its pass ended with ``status``."""
+    last_pass: dict[str, Any] = {
+        "handle": run.get("handle", ""),
+        "session": run.get("session", ""),
+        "status": status,
+        "read_to": run.get("read_to", ""),
+        "extract": run.get("extract", {}),
+        "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
+    if isinstance(run.get("cost"), dict):
+        last_pass["cost"] = run["cost"]
+    patch: dict[str, Any] = {IN_FLIGHT: None, LAST_PASS: last_pass}
     if status == "completed":
         patch[WATERMARK] = run.get("read_to", "")
     return patch
@@ -530,6 +508,8 @@ def _collect(app: Any, session: Any) -> None:
         curator_run_outcome,
         failed_memory_tool_count,
         proposal_summary,
+        run_cost_summary,
+        session_curator_usage,
         update_run,
     )
     from clio_agent.gact.memory.runtime import memory_service  # noqa: PLC0415
@@ -550,18 +530,10 @@ def _collect(app: Any, session: Any) -> None:
     status, run_reason = curator_run_outcome(
         status, counts, failed_memory_tool_count(curator_messages)
     )
-    patch = collect_patch(run, status, datetime.now(UTC))
-    if WATERMARK not in patch:
-        logger.warning(
-            "memory pass session=%s curator=%s ended status=%s; its messages stay unread",
-            session.id,
-            run.get("session", ""),
-            status,
-        )
-    app.state.sessions.update(session.id, metadata_patch=patch)
+    cost_summary: dict[str, Any] | None = None
     if run_id:
         assert service is not None
-        update_run(
+        stored_row = update_run(
             service.store,
             run_id,
             {
@@ -570,13 +542,45 @@ def _collect(app: Any, session: Any) -> None:
                 "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "proposal_counts": counts,
                 "targets": targets,
-                "_curator_usage": _curator_usage(app.state.sessions.get(run.get("session", ""))),
+                "_curator_usage": session_curator_usage(
+                    app.state.sessions.get(run.get("session", ""))
+                ),
             },
         )
+        cost_summary = run_cost_summary(stored_row)
+    run_with_cost = {**run, "cost": cost_summary} if cost_summary is not None else run
+    patch = collect_patch(run_with_cost, status, datetime.now(UTC))
+    if WATERMARK not in patch:
+        logger.warning(
+            "memory pass session=%s curator=%s ended status=%s; its messages stay unread",
+            session.id,
+            run.get("session", ""),
+            status,
+        )
+    else:
+        logger.info(
+            "memory pass completed session=%s curator=%s proposals=%s cost=%s",
+            session.id,
+            run.get("session", ""),
+            counts,
+            cost_summary,
+        )
+    app.state.sessions.update(session.id, metadata_patch=patch)
 
 
 def memory_tick(app: Any, now: datetime | None = None) -> None:
     """One scheduler tick of the background pass (call off the event loop)."""
+    from clio_agent.gact import context as gact_context  # noqa: PLC0415
+
+    app_token = gact_context.set_app(app) if gact_context.active_app() is not app else None
+    try:
+        _memory_tick_bound(app, now)
+    finally:
+        if app_token is not None:
+            gact_context.reset(app_token)
+
+
+def _memory_tick_bound(app: Any, now: datetime | None = None) -> None:
     now = now or datetime.now(UTC)
     if not bool(setting("memory.background", True)):
         app.state.memory_background = {
@@ -661,11 +665,22 @@ def memory_tick(app: Any, now: datetime | None = None) -> None:
 
 def import_pasted_text(app: Any, text: str, *, scope: str, import_id: str) -> dict[str, Any]:
     """Assistant import: extract from pasted text (``source: imported``), then curate."""
+    from clio_agent.gact import context as gact_context  # noqa: PLC0415
+
+    app_token = gact_context.set_app(app) if gact_context.active_app() is not app else None
+    try:
+        return _import_pasted_text_bound(app, text, scope=scope, import_id=import_id)
+    finally:
+        if app_token is not None:
+            gact_context.reset(app_token)
+
+
+def _import_pasted_text_bound(app: Any, text: str, *, scope: str, import_id: str) -> dict[str, Any]:
     from clio_agent.gact.memory.creation_runs import (  # noqa: PLC0415
-        begin_run,
         creation_run_id,
         known_zero_usage,
         record_extract,
+        tracked_run,
         update_run,
     )
     from clio_agent.gact.memory.extract import extract_candidates, pasted_items  # noqa: PLC0415
@@ -678,8 +693,7 @@ def import_pasted_text(app: Any, text: str, *, scope: str, import_id: str) -> di
     workspace = target.split("/", 1)[1] if target.startswith("project/") else GLOBAL_WORKSPACE_ID
     origin = f"import:{import_id}"
     run_id = creation_run_id(origin, import_id)
-    begin_run(service.store, run_id=run_id, origin=origin, workspace_id=workspace)
-    try:
+    with tracked_run(service.store, run_id=run_id, origin=origin, workspace_id=workspace):
         candidates, report = extract_candidates(
             pasted_items(text, import_id=import_id),
             session_id=import_id,
@@ -687,31 +701,19 @@ def import_pasted_text(app: Any, text: str, *, scope: str, import_id: str) -> di
             include_sensitive=bool(setting("memory.sensitive", False)),
             imported=True,
         )
-    except Exception as error:
-        update_run(
-            service.store,
-            run_id,
-            {
-                "state": "failed",
-                "reason": _failure_reason(error),
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            },
-        )
-        raise
-    record_extract(service.store, run_id, report)
-    if not candidates:
-        update_run(
-            service.store,
-            run_id,
-            {
-                "state": "completed",
-                "reason": "no_candidates",
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "_curator_usage": known_zero_usage(),
-            },
-        )
-        return {"import_id": import_id, "candidates": 0, "extract": report, "run_id": run_id}
-    try:
+        record_extract(service.store, run_id, report)
+        if not candidates:
+            update_run(
+                service.store,
+                run_id,
+                {
+                    "state": "completed",
+                    "reason": "no_candidates",
+                    "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "_curator_usage": known_zero_usage(),
+                },
+            )
+            return {"import_id": import_id, "candidates": 0, "extract": report, "run_id": run_id}
         run = start_curator(
             app,
             origin=origin,
@@ -721,18 +723,7 @@ def import_pasted_text(app: Any, text: str, *, scope: str, import_id: str) -> di
             candidates=[candidate.to_record() for candidate in candidates],
             run_key=import_id,
         )
-    except Exception as error:
-        update_run(
-            service.store,
-            run_id,
-            {
-                "state": "failed",
-                "reason": _failure_reason(error),
-                "completed_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            },
-        )
-        raise
-    return {"import_id": import_id, "candidates": len(candidates), "extract": report, **run}
+        return {"import_id": import_id, "candidates": len(candidates), "extract": report, **run}
 
 
 def _start_failed(error: Exception, read_to: str) -> BackgroundPassError:
@@ -741,42 +732,12 @@ def _start_failed(error: Exception, read_to: str) -> BackgroundPassError:
     ``read_to`` makes the next ticks skip the same transcript (``last_pass_failed``)
     until the conversation has new messages, instead of retrying it every minute.
     """
-    return BackgroundPassError(_failure_reason(error), str(error)[:500], read_to=read_to)
-
-
-def _failure_reason(error: Exception) -> str:
-    """Expose a typed failure code or exception class, never transcript/error text."""
-    return str(getattr(error, "error_type", "") or type(error).__name__)
-
-
-def _curator_usage(session: Any) -> dict[str, Any]:
-    """The curator's existing session rollup; preserve unknown cost as unknown."""
-    if session is None:
-        return {
-            "input_tokens": None,
-            "output_tokens": None,
-            "input_known": False,
-            "output_known": False,
-            "cost_usd": None,
-            "cost_known": False,
-        }
-    known = bool(getattr(session, "cost_known", False))
-    by_model = getattr(session, "usage_by_model", None) or {}
-    tokens_known = bool(by_model) or bool(
-        getattr(session, "tokens_input", 0) or getattr(session, "tokens_output", 0)
+    from clio_agent.gact.memory.creation_runs import (  # noqa: PLC0415
+        failure_detail,
+        failure_reason,
     )
-    return {
-        "input_tokens": max(0, int(getattr(session, "tokens_input", 0) or 0))
-        if tokens_known
-        else None,
-        "output_tokens": max(0, int(getattr(session, "tokens_output", 0) or 0))
-        if tokens_known
-        else None,
-        "input_known": tokens_known,
-        "output_known": tokens_known,
-        "cost_usd": float(getattr(session, "cost_usd", 0) or 0) if known else None,
-        "cost_known": known,
-    }
+
+    return BackgroundPassError(failure_reason(error), failure_detail(error), read_to=read_to)
 
 
 __all__ = [

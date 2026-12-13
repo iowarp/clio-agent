@@ -102,12 +102,12 @@ def roll_up_usage(state: "TurnState", pred: Any) -> None:
                 state.turn_tokens["input"] = max(1, len(state.enriched_text) // 4)
                 estimate_strategies.append("input_chars_div_4")
             if not state.turn_cost_known:
-                # A second attempt keyed off the CURRENT LM's model id (the
-                # calls' ``last_model`` may be blank for providers
+                # A second attempt keyed off the turn's effective LM model id
+                # (the calls' ``last_model`` may be blank for providers
                 # that omit it per-entry). Still honestly unknown when this
                 # model id has no price-table entry either (#775 no silent
                 # fallback -- state.turn_cost stays 0.0 and NOT "known").
-                model_id = _current_lm_model_id()
+                model_id = _effective_turn_model_id(state)
                 state.turn_cost = _estimate_cost_usd(
                     model_id,
                     state.turn_tokens["input"],

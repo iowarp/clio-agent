@@ -54,6 +54,7 @@ from clio_agent.gact.tool_call_merge import (
 )
 from clio_agent.gact.tool_completion_delivery import terminal_tool_delivery
 from clio_agent.gact.tool_observer_parts import (
+    bound_tools_called_row,
     completed_tool_metadata,
     completed_tool_outcome,
     completed_tool_text,
@@ -225,6 +226,10 @@ def _install_tool_runtime_hooks(app: "FastAPI") -> None:
 
     interceptor = getattr(app.state, "pending_tool_interceptor", None) or pre_tool_interceptor
     post_tool = getattr(app.state, "pending_post_tool", None) or make_post_tool_hook(app)
+    from clio_agent.gact.runtime.app_state import resolve_tool_runtime  # noqa: PLC0415
+    from clio_agent.tools.execution import set_tool_runtime_resolver  # noqa: PLC0415
+
+    set_tool_runtime_resolver(resolve_tool_runtime)
     app.state.pending_cancellation_checker = checker
     app.state.pending_permission_gate = gate
     app.state.pending_tool_interceptor = interceptor
@@ -632,7 +637,7 @@ def _make_tool_observer(app: "FastAPI"):
                     {
                         "name": name,
                         "call_id": call_id,
-                        "args": dict(args),
+                        "args": bounded_tool_call_input(name, args),
                         "ok": ok,
                         **call_timing_fields,
                         "cached": False,
@@ -684,10 +689,7 @@ def _make_tool_observer(app: "FastAPI"):
                             is_error=not ok,
                             **call_timing_fields,
                             cached=False,
-                            # #1190: the structured copy is a TOP-LEVEL part field (the UI
-                            # render ladder's contract) — ONE home, never mirrored into
-                            # ``metadata``. Wire-only: the model's observation is the
-                            # separate ``model_text`` built at the execution boundary.
+                            # #1190: top-level wire structured copy (not mirrored into metadata).
                             structured_content=structured_content,
                             presentation=presentation,
                             content_blocks=content_blocks_for_wire(result),  # #1188
@@ -762,7 +764,7 @@ def _sanitize_tools_called_metadata(rows: list[dict[str, Any]]) -> list[dict[str
         if not name or name in _INTERNAL_METADATA_TOOL_NAMES:
             dropped_internal += 1
             continue
-        row = dict(raw_row)
+        row = bound_tools_called_row(name, dict(raw_row))
         key = _tool_metadata_name_args_key(row)
         existing_index = by_key.get(key)
         if existing_index is None:
@@ -828,12 +830,8 @@ def _handoff_part_metadata(row: Mapping[str, Any]) -> dict[str, Any]:
     cleaned.pop("tools_called", None)
     children = cleaned.get("children")
     if isinstance(children, list):
-        display_children: list[Any] = []
-        for child in children:
-            if isinstance(child, Mapping):
-                child_clean = _handoff_part_metadata(child)
-                display_children.append(child_clean)
-            else:
-                display_children.append(child)
-        cleaned["children"] = display_children
+        cleaned["children"] = [
+            _handoff_part_metadata(child) if isinstance(child, Mapping) else child
+            for child in children
+        ]
     return cleaned

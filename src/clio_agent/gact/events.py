@@ -43,6 +43,11 @@ from clio_agent.runtime.stream_audit import stream_audit
 
 logger = logging.getLogger(__name__)
 
+#: Dedicated EventBus channel for ``GET /v1/events`` (non-session server events).
+#: Distinct from ``""`` (which broadcasts to every open session stream, e.g. for
+#: ``lm.provider.changed``), while still receiving ``""`` broadcasts in replay/live.
+GLOBAL_EVENT_STREAM = "__global__"
+
 
 def _utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat()

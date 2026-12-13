@@ -14,12 +14,14 @@ from clio_agent.arc.store_protocol import ARCStore
 
 MEMORY_KINDS: tuple[str, ...] = (
     "memories",
+    "memory_catalog",
     "memory_versions",
     "memory_proposals",
     "memory_usage",
     "memory_creation_runs",
 )
 DOCUMENTS = "memories"
+CATALOG = "memory_catalog"
 VERSIONS = "memory_versions"
 PROPOSALS = "memory_proposals"
 USAGE = "memory_usage"
@@ -41,6 +43,7 @@ def open_memory_store() -> ARCStore:
 
 
 __all__ = [
+    "CATALOG",
     "DOCUMENTS",
     "CREATION_RUNS",
     "MEMORY_KINDS",

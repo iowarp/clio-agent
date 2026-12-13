@@ -47,9 +47,9 @@ def _dspy():
     """
     global _dspy_cache  # noqa: PLW0603
     if _dspy_cache is None:
-        import dspy  # noqa: PLC0415
+        from clio_agent.gact.server_boot import ensure_dspy_preloaded  # noqa: PLC0415
 
-        _dspy_cache = dspy
+        _dspy_cache = ensure_dspy_preloaded()
     return _dspy_cache
 
 
@@ -124,6 +124,9 @@ def create_lm(config: LMProviderConfig) -> dspy.LM:
         from clio_agent.lm.tiktoken_vendored import repair_vendored_rank_files  # noqa: PLC0415
 
         repair_vendored_rank_files()
+    from clio_agent.gact.server_boot import ensure_litellm_preloaded  # noqa: PLC0415
+
+    ensure_litellm_preloaded()
     if _defer_tiktoken_enabled():
         # After litellm is imported (by the provider registration above): stop its
         # response-cost recount from re-materialising the ~40 MB cl100k vocab on the

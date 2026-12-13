@@ -90,11 +90,12 @@ def main(argv: list[str] | None = None) -> int:
 
         office._lay_image(image, staging, source)
         archive.unlink(missing_ok=True)
-        pack(image, target)
         executable = office.executable(image)
         if executable is None:
             raise SystemExit("the laid Office has no executable")
-        office._verify_office(executable, cwd=image)
+        # Seed and verify the first-start profile at release time so installs only unpack it.
+        office.build_profile_starter(executable, image / office.PROFILE_STARTER)
+        pack(image, target)
     with target.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     manifest = {"asset": name, "sha256": digest, "archive_bytes": target.stat().st_size}

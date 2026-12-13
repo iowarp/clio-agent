@@ -28,8 +28,9 @@ def build_memory_search_tool() -> Any:
         title="Search memory",
         representation="row",
         desc=(
-            "Search long-term memory about the user, their projects and how they work. "
-            "Returns matching documents with their description and matching facts."
+            "Search long-term memory by keyword to expand summarized ## Memory index entries "
+            "or find older documents beyond the index budget. Returns matching documents with "
+            "their description, matching facts, and expanded live_facts."
         ),
         args={
             "query": {"type": "string", "description": "Words to look for."},
@@ -51,20 +52,27 @@ def build_memory_read_tool() -> Any:
         name="memory_read",
         title="Read memory",
         representation="row",
-        desc="Read one memory document by name, with every fact and its provenance.",
+        desc=(
+            "Read one memory document in full by its exact name from the ## Memory index "
+            "or a memory_search hit, including fact ids and superseded history."
+        ),
         args={"name": {"type": "string", "description": "Document name from the index or search."}},
         read_only=True,
     )
 
 
 def build_create_memory_tool() -> Any:
-    """``create_memory``: remember a fact the user asked to remember, or stated about
-    themselves or how they want the assistant to work."""
+    """``create_memory``: remember a lasting fact the user asked to remember or stated."""
 
     def create_memory(
-        subject: str, fact: str, category: str, scope: str = "user", reason: str = ""
+        subject: str,
+        fact: str,
+        category: str,
+        scope: str = "user",
+        reason: str = "",
+        pinned: bool | None = None,
     ) -> dict[str, Any]:
-        return memory_tools.create_memory(subject, fact, category, scope, reason)
+        return memory_tools.create_memory(subject, fact, category, scope, reason, pinned=pinned)
 
     return _native(
         create_memory,
@@ -73,9 +81,11 @@ def build_create_memory_tool() -> Any:
         title="Remember",
         representation="row",
         desc=(
-            "Remember a fact the user asked you to remember, or a lasting fact they stated "
-            "about themselves (profile) or how they want you to work (preferences). It is "
-            "filed under its subject."
+            "Save one lasting fact the user asked you to remember, or directly stated "
+            "about themselves (profile), how they want you to work (preferences), or "
+            "their recurring machines/allocations (environments), collaborators (people), "
+            "ongoing ownership (areas) or domain conventions (topics). Never pass API "
+            "keys, tokens, passwords or private keys."
         ),
         args={
             "subject": {"type": "string", "description": "What the fact is about."},
@@ -83,9 +93,21 @@ def build_create_memory_tool() -> Any:
             "category": {"type": "string", "description": f"One of {_CATEGORIES}."},
             "scope": {
                 "type": "string",
-                "description": "user (about the user everywhere) or project (this workspace).",
+                "description": (
+                    "user (portable across workspaces: identity, preferences, personal "
+                    "allocations, collaborators) or project (specific to this workspace's "
+                    "repo, paths or pipeline)."
+                ),
             },
             "reason": {"type": "string", "description": "What the user asked or stated."},
+            "pinned": {
+                "type": ["boolean", "null"],
+                "description": (
+                    "Optional: true to pin this document into always-loaded Core memory, "
+                    "false to place it in the on-demand Index, or omit for the category "
+                    "default (profile and preferences load in Core; others list in Index)."
+                ),
+            },
         },
     )
 
@@ -103,8 +125,9 @@ def build_update_memory_tool() -> Any:
         title="Correct memory",
         representation="row",
         desc=(
-            "Replace a remembered fact with the corrected one the user gave or stated "
-            "(for example a new role or name)."
+            "Replace a remembered fact by fact_id when the user corrects or updates it "
+            "(read or search the document first if you need the fact_id). Never pass "
+            "secrets or credentials."
         ),
         args={
             "fact_id": {"type": "string", "description": "The id of the fact to replace."},
@@ -148,6 +171,7 @@ def build_propose_memory_change_tool() -> Any:
         replaces: list[str] | None = None,
         merge_from: list[str] | None = None,
         description: str = "",
+        uncertain: bool = False,
     ) -> dict[str, Any]:
         return proposals.propose_from_curator(
             target=target,
@@ -158,6 +182,7 @@ def build_propose_memory_change_tool() -> Any:
             replaces=list(replaces or []),
             merge_from=list(merge_from or []),
             description=description,
+            uncertain=uncertain,
         )
 
     return _native(
@@ -212,6 +237,13 @@ def build_propose_memory_change_tool() -> Any:
                 "description": (
                     "For a new document: one line naming its subject, without the "
                     "facts' values (those change; they live in the facts)."
+                ),
+            },
+            "uncertain": {
+                "type": "boolean",
+                "description": (
+                    "True when the candidate is tentative, hedged, or ambiguous so it "
+                    "waits in the user's review inbox instead of auto-applying."
                 ),
             },
         },

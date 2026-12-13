@@ -17,6 +17,7 @@ from typing import Any, Callable, Mapping
 import requests
 
 from clio_agent import conf
+from clio_agent.arc.clio_core_effective_runtime import ClioCoreRuntimeHealth
 from clio_agent.conf import ConfigStore
 from clio_agent.config import _CLOUD_API_KEY_ENV as _CONFIG_CLOUD_API_KEY_ENV
 from clio_agent.config import PROVIDER_DEFAULTS, LMProviderConfig
@@ -141,51 +142,6 @@ _GACT_API_ENDPOINTS = ["/v1/health", "/v1/capabilities"]
 
 # How many trailing lines of clio-runtime.log to surface when the clio-core daemon is down.
 _CLIO_CORE_LOG_TAIL_LINES = 20
-
-
-@dataclass(frozen=True)
-class ClioCoreRuntimeHealth:
-    """Observed state of the production clio-core runtime.
-
-    The production deployment is the pip ``iowarp_core`` package plus the
-    shared ``clio_run`` daemon (see :mod:`clio_agent.arc.storage`); this is the
-    single reality both :meth:`RuntimeProbe.probe_arc` (clio-core backend) and
-    :meth:`RuntimeProbe.probe_clio_core` gate on.
-    """
-
-    installed: bool
-    port: int
-    config_path: str
-    config_source: str
-    daemon_alive: bool
-    daemon_pid: int | None
-    daemon_pid_alive: bool | None
-    log_path: str
-    log_tail: list[str]
-    reason: str | None
-
-    @property
-    def healthy(self) -> bool:
-        """Whether the pip runtime is present and the daemon is listening."""
-        return self.installed and self.daemon_alive
-
-    def to_details(self) -> dict[str, Any]:
-        """Shared structured detail payload for doctor statuses."""
-        details: dict[str, Any] = {
-            "iowarp_core_installed": self.installed,
-            "port": self.port,
-            "config_path": self.config_path,
-            "config_source": self.config_source,
-            "daemon_alive": self.daemon_alive,
-        }
-        if self.daemon_pid is not None:
-            details["daemon_pid"] = self.daemon_pid
-            details["daemon_pid_alive"] = self.daemon_pid_alive
-        if self.reason is not None:
-            details["reason"] = self.reason
-            details["log_path"] = self.log_path
-            details["log_tail"] = self.log_tail
-        return details
 
 
 class RuntimeProbe:
@@ -325,6 +281,7 @@ class RuntimeProbe:
                 summary=str(exc),
                 config_source="env:CLIO_LM_*",
                 next_action="Fix CLIO_LM_* provider, endpoint, model, or API key settings.",
+                details={"reason": "lm_config_invalid"},
                 required=True,
             )
 
@@ -349,7 +306,9 @@ class RuntimeProbe:
         # round-trip on every /doctor or /health hit. Report instead on
         # whether stored tokens exist + whether globus-sdk is importable.
         if config.provider == "argonne":
-            return self._probe_argonne(config, source)
+            from clio_agent.runtime.lm_provider_probe import probe_argonne  # noqa: PLC0415
+
+            return probe_argonne(config, source, self.module_checker)
 
         from clio_agent.runtime.lm_provider_probe import (  # noqa: PLC0415 - avoid import cycle
             ModelDiscoverySchemaError,
@@ -382,7 +341,7 @@ class RuntimeProbe:
                 next_action=f"Start {config.provider} or set CLIO_LM_API_BASE to a reachable URL.",
                 endpoint=config.api_base,
                 auth_mode=auth_mode,
-                details={"provider": config.provider, "model": config.model},
+                details=_lm_details(config, "lm_endpoint_unreachable"),
                 required=True,
             )
 
@@ -396,7 +355,7 @@ class RuntimeProbe:
                 next_action="Check CLIO_LM_API_KEY or provider authentication settings.",
                 endpoint=config.api_base,
                 auth_mode=auth_mode,
-                details={"provider": config.provider, "model": config.model},
+                details=_lm_details(config, "lm_auth_rejected"),
                 required=True,
             )
         if status_code >= 400:
@@ -408,7 +367,7 @@ class RuntimeProbe:
                 next_action="Inspect the provider logs and verify the OpenAI-compatible /models API.",
                 endpoint=config.api_base,
                 auth_mode=auth_mode,
-                details={"provider": config.provider, "model": config.model},
+                details=_lm_details(config, "lm_models_http_error"),
                 required=True,
             )
 
@@ -428,6 +387,7 @@ class RuntimeProbe:
                     "provider": config.provider,
                     "configured_model": config.model,
                     "model_discovery_error": exc.code,
+                    "reason": "lm_models_malformed",
                 },
                 required=True,
             )
@@ -441,7 +401,7 @@ class RuntimeProbe:
                 endpoint=config.api_base,
                 auth_mode=auth_mode,
                 capabilities=["models"],
-                details={"provider": config.provider, "configured_model": config.model},
+                details=_lm_details(config, "lm_no_models_loaded", model_key="configured_model"),
                 required=True,
             )
 
@@ -460,80 +420,6 @@ class RuntimeProbe:
                 "model_count": len(models),
                 "models": models[:10],
             },
-            required=True,
-        )
-
-    def _probe_argonne(
-        self,
-        config: LMProviderConfig,
-        source: str,
-    ) -> IntegrationStatus:
-        """Cheap-status report for the ALCF inference gateway.
-
-        We never trigger globus OAuth here — that's an interactive flow the user only wants
-        when they explicitly opt in (CLI command or TUI button). Instead we look at:
-
-          - Is ``globus-sdk`` importable? (UNAVAILABLE if not.)
-          - Do tokens exist on disk? (MISCONFIGURED if not — needs a
-            one-time ``authenticate``.)
-          - Otherwise SKIPPED with a "ready, run a query to verify"
-            summary, mirroring the OpenAI/Anthropic probe path.
-        """
-        details = {"provider": "argonne", "model": config.model}
-        try:
-            from clio_agent.providers import argonne_auth  # noqa: PLC0415
-        except Exception as exc:  # pragma: no cover - import bug  # noqa: BLE001 - surfaced in IntegrationStatus (degraded doctor row)
-            return IntegrationStatus(
-                name="lm_provider",
-                state=IntegrationState.UNAVAILABLE,
-                summary=f"argonne provider module failed to import: {exc}",
-                config_source=source,
-                next_action="Reinstall clio-agent or check the providers package.",
-                endpoint=config.api_base,
-                auth_mode="globus_token",
-                details=details,
-                required=True,
-            )
-
-        if not self.module_checker("globus_sdk"):
-            return IntegrationStatus(
-                name="lm_provider",
-                state=IntegrationState.UNAVAILABLE,
-                summary="globus-sdk is not importable; ALCF tokens cannot be minted.",
-                config_source=source,
-                next_action="Install with: pip install 'clio-agent[argonne]'",
-                endpoint=config.api_base,
-                auth_mode="globus_token",
-                details=details,
-                required=True,
-            )
-
-        if not argonne_auth.tokens_exist():
-            return IntegrationStatus(
-                name="lm_provider",
-                state=IntegrationState.MISCONFIGURED,
-                summary="ALCF provider selected but no Globus tokens are stored.",
-                config_source=source,
-                next_action=("Run once: python -m clio_agent.providers.argonne_auth authenticate"),
-                endpoint=config.api_base,
-                auth_mode="globus_token",
-                details=details,
-                required=True,
-            )
-
-        return IntegrationStatus(
-            name="lm_provider",
-            state=IntegrationState.SKIPPED,
-            summary=(
-                "argonne is configured with stored Globus tokens; "
-                "live probe skipped to avoid spurious OAuth refreshes."
-            ),
-            config_source=source,
-            next_action="Run a query to verify the token still validates.",
-            endpoint=config.api_base,
-            auth_mode="globus_token",
-            capabilities=["chat-completions"],
-            details=details,
             required=True,
         )
 
@@ -561,6 +447,7 @@ class RuntimeProbe:
             return self._clio_core_runtime
         from clio_agent.arc.clio_core_effective_runtime import (  # noqa: PLC0415
             read_daemon_pid,
+            requested_port,
             resolve_effective_runtime,
         )
         from clio_agent.arc.clio_core_liveness import runtime_socket_status  # noqa: PLC0415
@@ -589,6 +476,7 @@ class RuntimeProbe:
         self._clio_core_runtime = ClioCoreRuntimeHealth(
             installed=installed,
             port=where.port,
+            requested_port=requested_port(self._conf, where),
             config_path=where.config_path,
             config_source=where.config_source,
             daemon_alive=daemon_alive,
@@ -650,7 +538,7 @@ class RuntimeProbe:
         capabilities = ["conversations", "invocations", "metrics", "variants"]
         summary = (
             "ARC clio-core backend is live: iowarp_core is installed and the shared "
-            f"clio-core daemon is listening on port {runtime.port}."
+            f"clio-core daemon is listening on port {runtime.port}.{runtime.port_note}"
         )
         if clio_core_indexer.indexer_chimod_present(env=self.env):
             capabilities.append("semantic-search")
@@ -997,7 +885,7 @@ class RuntimeProbe:
             state=IntegrationState.READY,
             summary=(
                 "clio-core runtime is live: iowarp_core is installed and the shared "
-                f"daemon is listening on port {runtime.port}."
+                f"daemon is listening on port {runtime.port}.{runtime.port_note}"
             ),
             config_source=source,
             next_action="No action required.",
@@ -1035,7 +923,7 @@ class RuntimeProbe:
 
         # Argonne: leave api_key blank in the LMProviderConfig the probe constructs — it's only
         # used to display config_source, never to call out to the network here. The probe path
-        # itself (_probe_argonne) reports separately on token presence.
+        # itself (lm_provider_probe.probe_argonne) reports separately on token presence.
         if provider == "argonne" and not api_key:
             api_key = ""
             key_source = "argonne:globus-deferred"
@@ -1074,6 +962,10 @@ class RuntimeProbe:
             return int(value)
         except ValueError as exc:
             raise ValueError(f"{key} must be an integer, got {value!r}.") from exc
+
+
+def _lm_details(config: LMProviderConfig, reason: str, model_key: str = "model") -> dict[str, Any]:
+    return {"provider": config.provider, model_key: config.model, "reason": reason}
 
 
 def collect_runtime_status(

@@ -98,6 +98,36 @@ a changed source revision needs a new rendition. Converters receive a verified
 snapshot from CAS rather than the current mutable workspace file. Native editing
 and downloads continue to use the editable source.
 
+A workspace file opened outside a conversation is previewed without registering
+an artifact: `POST /v1/workspaces/{workspace_id}/file-previews` with
+`{"path": "...", "format": "pdf"}` converts the current bytes and returns their
+`source_sha256` and a `content_url`
+(`/v1/workspaces/{workspace_id}/file-previews/{source_sha256}/pdf`) serving the
+PDF. Previews share the prepared-document cache keyed by source checksum, so the
+same bytes are converted once whether a preview or a conversation asks first.
+While managed packages are still being prepared both `renditions` and
+`file-previews` answer 503 `managed_packages_preparing` (`Retry-After: 5`,
+`recoverable: true`, `details.reason="managed_packages_preparing"`, plus
+preparation progress fields); a truly unavailable converter answers 501
+`rendition_unavailable`.
+A preview failure (here and on `/renditions`) carries `details.next_action`,
+the plain step the person can take from the app, and `details.technical`, the
+raw cause and terminal repair command for a folded technical-details view.
+Each context's text is defined once in `clio_agent.runtime.package_preparation`:
+the viewer answer and the failed `managed_packages` health row both say to
+select Retry (`REPAIR_ACTION`, or `PREPARING_ACTION` while installing). The
+viewer's Retry provisions the renderer again on use; the health row's
+`endpoint` is `POST /v1/runtime/managed-packages/prepare` (`PREPARE_ENDPOINT`),
+which starts the background preparation again after a failed or interrupted
+run and answers 202 `{status: "preparing"|"ready", reason, already_running?}`
+once the new run is visible on the health row. The
+`python -m clio_agent.runtime.document_install` command appears only in
+the technical text and in `details.repair_command`. Agent tool answers
+(`prepare_document_runtime`, `prepare_document`) keep the full command in their
+`repair` text (`AGENT_REPAIR_ACTION`), because the agent can run it.
+LaTeX sources still need a conversation (422 `rendition_requires_conversation`),
+as do comments.
+
 The editable file is the deliverable. A PDF made only for display or review stays
 an internal derivative: its producer carries `designation=document-rendition`
 and `source_artifact_id`, so the UI omits it from output cards and deliverable

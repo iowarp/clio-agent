@@ -35,7 +35,7 @@ __all__ = [
 ]
 
 #: Engines that register their own kill handle for a session cancel (no double count).
-_SELF_REGISTERING_MODELS = ("claude_code/",)
+_SELF_REGISTERING_MODELS = ("claude_code/", "copilot/")
 
 
 def route_pieces(pieces: list[Piece], *, unclosed: bool = False) -> None:

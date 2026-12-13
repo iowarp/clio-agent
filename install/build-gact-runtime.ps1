@@ -43,7 +43,8 @@ param(
   [Parameter(Mandatory)][string] $Out,
   [string] $Ref = $(if ($env:CLIO_REF) { $env:CLIO_REF } else { 'develop' }),
   [string] $Source = $env:CLIO_AGENT_SOURCE,
-  [string] $PythonVersion = $(if ($env:CLIO_RUNTIME_PYTHON) { $env:CLIO_RUNTIME_PYTHON } else { '3.14' })
+  [string] $PythonVersion = $(if ($env:CLIO_RUNTIME_PYTHON) { $env:CLIO_RUNTIME_PYTHON } else { '3.14' }),
+  [switch] $IncludeDocuments
 )
 
 $ErrorActionPreference = 'Stop'
@@ -141,7 +142,7 @@ if ($Source) {
 # hardcoded clio-kit==2.10.6 (click>=8.3.3) broke against the locked click.
 # scripts/check_bundle_matches_lock.py BUNDLE_EXTRAS must equal this list
 # (tests/test_scripts/test_check_bundle_matches_lock.py enforces it).
-$BundleExtras = @('argonne', 'desktop', 'flowcept')
+$BundleExtras = @('argonne', 'copilot', 'desktop', 'flowcept')
 $constraints = Join-Path $Out '.lock-constraints.txt'
 Write-Host "[build-gact-runtime] exporting $checkout\uv.lock (extras: $($BundleExtras -join ',')) as an install constraint"
 $exportArgs = @('export', '--project', $checkout, '--frozen', '--no-hashes', '--no-emit-project', '-o', $constraints)
@@ -338,6 +339,16 @@ if (Test-Path $sitePkgs) {
   if (-not (Test-Path -LiteralPath $codexCli)) {
     throw 'build-gact-runtime: packaged Codex provider executable is missing'
   }
+  # Strip pruned companion binaries (codex-exec-server, codex-code-mode-host, duplicate rg)
+  # from dist-info RECORD to match build-gact-runtime.sh.
+  Get-ChildItem -LiteralPath $sitePkgs -Directory -Filter 'openai_codex_cli_bin-*.dist-info' -ErrorAction SilentlyContinue |
+    ForEach-Object {
+      $rec = Join-Path $_.FullName 'RECORD'
+      if (Test-Path -LiteralPath $rec) {
+        $kept = Get-Content -LiteralPath $rec | Where-Object { $_ -notmatch '^codex_cli_bin/bin/(codex-(exec-server|code-mode-host)|rg)\.exe,' }
+        [System.IO.File]::WriteAllLines($rec, [string[]]$kept, (New-Object System.Text.UTF8Encoding $false))
+      }
+    }
   $fenceLauncher = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 't64-arm.exe' } else { 't64.exe' }
   if (-not (Test-Path -LiteralPath (Join-Path $distlibDir $fenceLauncher))) {
     throw "build-gact-runtime: distlib's $fenceLauncher (the fenced shell's ssh launcher) is missing"
@@ -351,21 +362,34 @@ if (Test-Path $sitePkgs) {
   }
 }
 
-# Download and build the isolated document stack once on the builder. Installers
-# can create its environment offline without resolving, downloading or compiling.
+# Stage the pinned GitHub Copilot runtime inside the archive so first Copilot turns
+# never wait 60+ s to download github-copilot-*-win32-x64.tgz at first use.
+Write-Host "[build-gact-runtime] staging bundled GitHub Copilot runtime"
+$copilotStage = Join-Path $Out 'copilot-runtime'
+$prevCopilotDir = $env:COPILOT_CLI_EXTRACT_DIR
+$env:COPILOT_CLI_EXTRACT_DIR = $copilotStage
+try {
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', '-m', 'copilot', 'download-runtime')
+} finally {
+  $env:COPILOT_CLI_EXTRACT_DIR = $prevCopilotDir
+}
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', '-c', 'from clio_agent.providers.copilot.runtime import staged_runtime_path; p = staged_runtime_path(); assert p, "bundled copilot-runtime not detected"; print(f"[build-gact-runtime] bundled copilot runtime OK: {p}")')
+
+# Always pre-lay the locked Python document environment and hoisted Node packages inside
+# the runtime archive so fresh installs adopt them in <0.1 s instead of running uv+pnpm
+# (~80 s) during install or first use. -IncludeDocuments additionally embeds LibreOffice
+# for offline bundles; normal releases fetch the pre-pruned Office tree in parallel.
 Write-Host "[build-gact-runtime] preparing locked document wheels"
 $wheelBuilder = Join-Path $checkout 'install/build_document_wheels.py'
 $documentStack = Join-Path $pyRoot 'Lib/site-packages/clio_agent/runtime/document_stack'
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', $wheelBuilder, '--stack', $documentStack, '--out', (Join-Path $Out 'document-wheels'), '--uv', $uv.Source)
 
-# Windows Defender scans every file an install writes, so the install's cost is its
-# file count. Lay the document environment, its Node packages and LibreOffice out
-# here, once: the installer unpacks them with the runtime and prepare adopts them
-# with a rename instead of creating them file by file (gact-tui#739).
 Write-Host "[build-gact-runtime] laying out the document environment and Node packages"
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'build_document_env.py'), '--runtime', $Out, '--uv', $uv.Source, '--drop-wheels')
-Write-Host "[build-gact-runtime] laying out LibreOffice"
-Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'lay_office.py'), '--runtime', $Out)
+if ($IncludeDocuments) {
+  Write-Host "[build-gact-runtime] laying out LibreOffice (offline bundle mode)"
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'lay_office.py'), '--runtime', $Out)
+}
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'prune_documents.py'), '--runtime', $Out)
 
 # The Python Codex wheel contains only codex.exe. Ship the matching, verified
@@ -399,16 +423,25 @@ Write-Host "[build-gact-runtime] manifest: $manifest"
 # exceed Windows' legacy path limit.
 Write-Host "[build-gact-runtime] compiling portable startup bytecode"
 $precompiler = Join-Path $checkout 'install/precompile_runtime.py'
-Invoke-Native -Exe $pyBin -Args @('-I', '-B', $precompiler, '--python-root', $pyRoot, '--package', 'clio_agent', '--package', 'clio_kit', '--package', 'clio_schemas', '--stdlib', '--launch-path')
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', $precompiler, '--python-root', $pyRoot, '--stdlib', '--launch-path')
 $compiled = @(Get-ChildItem -LiteralPath $pyRoot -Recurse -File -Filter '*.pyc' -ErrorAction SilentlyContinue).Count
 if ($compiled -eq 0) {
   throw 'build-gact-runtime: bytecode preparation produced no .pyc files'
 }
 Write-Host "[build-gact-runtime] prepared $compiled bytecode files"
 
+# Move heavy non-chat-path site-packages into optional/site-extras.tar BEFORE
+# zip_site_packages.py so mixed packages (e.g. numpy, pandas, dspy) stay whole
+# inside site-extras.tar rather than being split across clio-mixed.zip and
+# site-extras/. bundled_archives.py extracts site-extras in the background (and
+# on demand via _clio_site_extras if imported early).
+Write-Host "[build-gact-runtime] packing non-chat site-packages into optional/site-extras.tar"
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'pack_site_extras.py'), '--runtime', $Out)
+
 # Pure-Python distributions import from one zip (with bytecode) instead of about
 # 10,000 separate files; native and path-reading packages stay extracted.
 foreach ($site in @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packages'))) {
+  if (-not (Test-Path -LiteralPath $site)) { continue }
   Write-Host "[build-gact-runtime] zipping pure-Python packages in $site"
   Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'zip_site_packages.py'), '--site-packages', $site)
 }
@@ -417,8 +450,55 @@ foreach ($site in @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packag
 Write-Host "[build-gact-runtime] zipping the standard library"
 Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'zip_stdlib.py'))
 
+# Trim *.dist-info to what importlib.metadata reads (METADATA, entry_points.txt,
+# top_level.txt; keeping RECORD for clio_agent only) and prune non-runtime stubs/docs.
+foreach ($site in @($sitePkgs, (Join-Path $Out 'documents\python\Lib\site-packages'))) {
+  if (-not (Test-Path -LiteralPath $site)) { continue }
+  Write-Host "[build-gact-runtime] trimming dist-info and non-runtime stubs in $site"
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'trim_runtime.py'), '--site-packages', $site)
+}
+
+# Keep the precompiled startup bytecode (.pyc) produced by precompile_runtime.py so
+# cold first-launch under `python -I -B` loads bytecode directly instead of re-parsing
+# every extracted .py module from source.
+
+# Verify pre-laid document trees survived build-time precompile boots intact.
+foreach ($docTree in @('documents\python\clio-prelaid.json', 'documents\node_modules\clio-prelaid.json')) {
+  if (-not (Test-Path -LiteralPath (Join-Path $Out $docTree))) {
+    throw "build-gact-runtime: pre-laid document tree missing ($docTree)"
+  }
+}
+
+# Pack optional trees (git, documents) into single uncompressed tar bundles
+# under optional/*.tar so install copy moves a handful of files instead of
+# thousands while keeping copilot-runtime ready in the foreground for first chat.
+Write-Host "[build-gact-runtime] packing optional runtime bundles"
+Invoke-Native -Exe $pyBin -Args @('-I', '-B', (Join-Path $PSScriptRoot 'pack_optional_bundles.py'), '--runtime', $Out)
+
 $sizeAfter = Get-DirSizeMB $Out
 Write-Host "[build-gact-runtime] size after prune:  $sizeAfter MB (was $sizeBefore MB)"
+
+# The one-shot upgrade repair writes a fingerprint marker next to Python.
+# Prepare it in the built image so fresh Windows installs skip the 2,400+ file
+# cold bytecode scan on first launch (matching build-gact-runtime.sh).
+Write-Host "[build-gact-runtime] preparing bundled bytecode marker"
+$markerScript = Join-Path ([System.IO.Path]::GetTempPath()) ("clio-bytecode-marker-" + [System.IO.Path]::GetRandomFileName() + ".py")
+[System.IO.File]::WriteAllText($markerScript, @'
+import sys
+from pathlib import Path
+from clio_agent.gact.runtime_bytecode_repair import repair_bundled_runtime_bytecode
+
+report = repair_bundled_runtime_bytecode()
+if report is not None and (report.errors or report.ambiguous_metadata):
+    raise SystemExit("build-gact-runtime: bundled bytecode verification failed")
+if not (Path(sys.prefix) / ".clio-bytecode-verified").is_file():
+    raise SystemExit("build-gact-runtime: bundled bytecode marker was not prepared")
+'@)
+try {
+  Invoke-Native -Exe $pyBin -Args @('-I', '-B', $markerScript)
+} finally {
+  Remove-Item -LiteralPath $markerScript -Force -ErrorAction SilentlyContinue
+}
 
 # --- 5. portability proof on the real object ----------------------------
 # A venv would leave a pyvenv.cfg pinning the build host's interpreter;

@@ -10,12 +10,9 @@ from typing import Any
 
 from clio_agent.arc.task_types import AssignmentDetails, SubmissionContext, TaskSnapshot
 from clio_agent.gact import boot_timing
-from clio_agent.gact.builtin_boundary import BuiltinBoundary
 from clio_agent.gact.conversations import ConversationOutcome, Conversations, ConversationSegment
 from clio_agent.gact.core_recovery import CoreRecovery
 from clio_agent.gact.external_tasks import ExternalTasks
-from clio_agent.gact.native_storage import register_native_storage
-from clio_agent.gact.native_tools import NativeTools
 from clio_agent.gact.obligations import Obligations
 from clio_agent.gact.question_events import QuestionEvents
 from clio_agent.gact.question_surface import prepare_question_gate
@@ -29,6 +26,13 @@ from clio_agent.gact.task_operations import TaskOperations
 from clio_agent.gact.task_publication import subscription_caller
 
 logger = logging.getLogger(__name__)
+
+
+async def ensure_native_tools_ready(app: Any) -> None:
+    """Await background ``NativeTools`` and ``BuiltinBoundary`` startup when still running."""
+    task = getattr(getattr(app, "state", None), "native_tools_task", None)
+    if task is not None and not task.done():
+        await asyncio.shield(task)
 
 
 def authorization_mode(tool_name: str, args: Any, *, session_mode: str, human_action: bool) -> str:
@@ -79,9 +83,16 @@ async def run_lifespan(
 
 async def start(app: Any) -> None:
     """Attach one confirmed Core writer before exposing durable task acceptance."""
+    from clio_agent.gact import lazy_routes  # noqa: PLC0415
     from clio_agent.gact.server_boot import process_arc_off_loop
 
     session_store: SessionStore = app.state.sessions
+    # Warm Tier-1 chat-core routes off-loop without gating task_runtime_ready;
+    # LazyRoutesMiddleware also mounts on demand if a request arrives first.
+    app.state.chat_core_mount_task = asyncio.create_task(
+        asyncio.to_thread(lazy_routes.ensure_chat_core_mounted, app),
+        name="clio-mount-chat-core",
+    )
     arc = await process_arc_off_loop(app)
     if arc is None:
         raise RuntimeError("Durable tasks require clio-core; History mode cannot accept them")
@@ -97,7 +108,15 @@ async def start(app: Any) -> None:
     await history.io.run(ensure_at_boot, app, "task_lane_reads")  # after the lane copy
     recovery = CoreRecovery(history)
     app.state.task_history, app.state.task_recovery = history, recovery
-    app.state.human_principal = "human:" + str(app.state.connected_storage.store.clio_id)
+    connected_storage = getattr(app.state, "connected_storage", None)
+    if connected_storage is not None:
+        clio_id = connected_storage.store.clio_id
+    else:
+        from clio_agent import paths
+        from clio_agent.gact.storage.store import SourceStore
+
+        clio_id = SourceStore(paths.user_data_dir() / "connected-sources").clio_id
+    app.state.human_principal = "human:" + str(clio_id)
     # One-time (normally done by `clio-agent migrate`): historical formats migrate from
     # the build's full replay, then the derived task records are written. Boot reads
     # the marker; later boots replay nothing.
@@ -203,6 +222,7 @@ async def start(app: Any) -> None:
         if current.kind in {"Shell", "Download", "Indexing", "Code"} or (
             current.backend is not None and current.backend.owner == "native"
         ):
+            await ensure_native_tools_ready(app)
             return await app.state.native_tools.cancel(current.handle, caller=caller)
         return await app.state.external_tasks.cancel(current.handle, caller=caller)
 
@@ -377,6 +397,8 @@ async def start(app: Any) -> None:
         native_owner = task.backend.owner == "native"
 
         async def refresh() -> None:
+            if native_owner:
+                await ensure_native_tools_ready(app)
             owner = app.state.native_tools if native_owner else app.state.external_tasks
             await owner.restore((task.handle,))
 
@@ -443,10 +465,37 @@ async def start(app: Any) -> None:
     history.observation_committed = task_changed
     stack = AsyncExitStack()
     app.state.task_resource_stack = stack
-    native = NativeTools(history, authorize, recovery, admission=conversations.require_admission)
-    register_native_storage(native.roots["storage"], native.work["storage"], app, native=native)
-    app.state.native_tools = await stack.enter_async_context(native)
-    app.state.builtin_boundary = await stack.enter_async_context(BuiltinBoundary(app, authorize))
+
+    async def _init_native_tools() -> None:
+        def _build() -> tuple[Any, Any]:
+            from clio_agent.gact.builtin_boundary import BuiltinBoundary  # noqa: PLC0415
+            from clio_agent.gact.lazy_routes import ensure_group_mounted  # noqa: PLC0415
+            from clio_agent.gact.native_storage import register_native_storage  # noqa: PLC0415
+            from clio_agent.gact.native_tools import NativeTools  # noqa: PLC0415
+
+            ensure_group_mounted(app, "connected_storage")
+            native = NativeTools(
+                history, authorize, recovery, admission=conversations.require_admission
+            )
+            register_native_storage(
+                native.roots["storage"],
+                native.work["storage"],
+                app,
+                native=native,
+            )
+            return native, BuiltinBoundary(app, authorize)
+
+        native, boundary = await asyncio.to_thread(_build)
+        app.state.native_tools = await stack.enter_async_context(native)
+        app.state.builtin_boundary = await stack.enter_async_context(boundary)
+
+    native_tools_task = asyncio.create_task(
+        boot_timing.timed(app, "native_tools", _init_native_tools()),
+        name="clio-native-tools",
+    )
+    app.state.native_tools_task = native_tools_task
+    if not getattr(app.state, "server_boot", False):
+        await native_tools_task
     # Native and external work left open is reattached per conversation by the
     # obligations lane (conversation_recovery.restore_session), not at startup.
     conversations.start()
@@ -456,8 +505,16 @@ async def start(app: Any) -> None:
         obligations = Obligations(conversations)
         await boot_timing.timed(app, "obligations_held", obligations.hold())
         app.state.obligations = obligations
+
+        async def _run_obligations() -> None:
+            if getattr(app.state, "server_boot", False):
+                from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+                await first_chat_gate.wait_for_background_slot(app)
+            await boot_timing.timed(app, "obligations", obligations.run())
+
         app.state.obligations_task = asyncio.create_task(
-            boot_timing.timed(app, "obligations", obligations.run()), name="clio-obligations"
+            _run_obligations(), name="clio-obligations"
         )
 
 
@@ -470,6 +527,10 @@ async def close(app: Any) -> tuple[BaseException, ...]:
     if obligations_task is not None and not obligations_task.done():
         obligations_task.cancel()
         await asyncio.wait({obligations_task})
+    native_tools_task = getattr(app.state, "native_tools_task", None)
+    if native_tools_task is not None and not native_tools_task.done():
+        native_tools_task.cancel()
+        await asyncio.wait({native_tools_task})
     native = getattr(app.state, "native_tools", None)
     if native is not None:
         await native.request_shutdown()

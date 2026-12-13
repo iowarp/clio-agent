@@ -65,7 +65,9 @@ async def submit_source_action(
 
     assignment, record, workspace, permissions = await app.state.task_history.io.run(prepare)
     from clio_agent.gact.native_storage import source_submission_identity
+    from clio_agent.gact.task_runtime import ensure_native_tools_ready  # noqa: PLC0415
 
+    await ensure_native_tools_ready(app)
     public = {"source_id": arguments["source_id"]}
     if tool == "connected_data_download":
         public["paths"] = arguments.get("paths", arguments.get("selected_paths"))

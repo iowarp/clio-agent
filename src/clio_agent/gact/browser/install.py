@@ -36,6 +36,7 @@ import shutil
 import stat
 import subprocess
 import threading
+import time
 import urllib.request
 import zipfile
 from importlib import metadata
@@ -46,6 +47,7 @@ from clio_agent import paths
 from clio_agent.gact.browser import driver
 from clio_agent.gact.browser.settings import BrowserError
 from clio_agent.runtime import package_preparation, trace
+from clio_agent.runtime.install_lock import tool_install_lock
 
 __all__ = [
     "REASON_INSTALL_FAILED",
@@ -277,7 +279,7 @@ def _run_install(
     )
 
 
-def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> None:
+def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> bool:
     """Install the pinned Chromium archive while Playwright fetches its small helpers.
 
     Playwright's own install downloads Chromium, extracts it on one thread and then fetches
@@ -287,6 +289,7 @@ def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> Non
     only traces: the ordinary install that follows fetches whatever is still missing.
     """
     helpers = ("ffmpeg", "winldd") if os.name == "nt" else ("ffmpeg",)
+    unpacked = False
     with concurrent.futures.ThreadPoolExecutor(1, "clio-chromium-helpers") as pool:
         fetching = pool.submit(_run_install, node, cli, root, helpers)
         archive: Path | None = None
@@ -309,29 +312,35 @@ def _install_pinned(pin: dict[str, Any], node: str, cli: str, root: Path) -> Non
         helped = fetching.result()
         if helped.returncode != 0:
             trace.event("BROWSER", "chromium helper fetch failed exit=%d", helped.returncode)
+    return bool(unpacked and helped.returncode == 0)
 
 
 def ensure_chromium() -> Path:
     """The Chromium executable, downloading it on the first call.
 
+    Cross-process safe via ``tool_install_lock``: if another process (such as the
+    installer or a concurrent boot hook) is already downloading Chromium into the
+    same cache root, this caller waits for that single install to finish and reuses
+    its result instead of racing or failing with ``browser_runtime_preparing``.
+
     Raises:
-        BrowserError: ``browser_runtime_preparing`` while another process downloads it,
-            ``browser_runtime_install_failed`` when the download fails.
+        BrowserError: ``browser_runtime_install_failed`` when the download fails.
     """
     root = browsers_root()
-    with _LOCK:
+    with tool_install_lock(root, thread_lock=_LOCK, name=".chromium.lock"):
         found = chromium_executable(root)
         if found is not None:
             return found
-        other = preparing_answer()
-        if other is not None:
-            raise BrowserError(REASON_PREPARING, other["message"], status=other["status"])
         node, cli = _driver()
         trace.event("BROWSER", "chromium install starting root=%s", root)
         with package_preparation.preparing(root):
             pin = _chromium_pin()
-            if pin is not None:
-                _install_pinned(pin, node, cli, root)
+            pinned_ok = _install_pinned(pin, node, cli, root) if pin is not None else False
+            if pinned_ok:
+                found = chromium_executable(root)
+                if found is not None:
+                    trace.event("BROWSER", "chromium installed path=%s", found)
+                    return found
             done = _run_install(node, cli, root)
             if done.returncode != 0:
                 tail = (done.stderr or done.stdout or "").strip()[-1500:]
@@ -433,14 +442,38 @@ _DOWNLOAD_LOCK = threading.Lock()
 _download: concurrent.futures.Future[Path] | None = None
 
 
+_BACKGROUND_RETRY_DELAYS_S = (5.0, 15.0)
+
+
 def _download_in_background(task: concurrent.futures.Future[Path]) -> None:
     global _download
     found: Path | None = None
     error: BaseException | None = None
     try:
-        found = ensure_chromium()
-    except (BrowserError, ImportError, OSError, ValueError, subprocess.SubprocessError) as exc:
-        error = exc
+        for attempt in range(len(_BACKGROUND_RETRY_DELAYS_S) + 1):
+            try:
+                found = ensure_chromium()
+                error = None
+                break
+            except (
+                BrowserError,
+                ImportError,
+                OSError,
+                ValueError,
+                subprocess.SubprocessError,
+            ) as exc:
+                error = exc
+                if attempt >= len(_BACKGROUND_RETRY_DELAYS_S):
+                    break
+                delay = _BACKGROUND_RETRY_DELAYS_S[attempt]
+                trace.event(
+                    "BROWSER",
+                    "chromium background download attempt %d failed (%s); retrying in %.0fs",
+                    attempt + 1,
+                    exc,
+                    delay,
+                )
+                time.sleep(delay)
     finally:
         # Forget the task before completing it, so an action that sees it fail starts afresh.
         with _DOWNLOAD_LOCK:
@@ -634,9 +667,12 @@ def probe_browser() -> Any:
         if executable is None:
             record = package_preparation.current(root) or {}
             state = IntegrationState.SKIPPED
+            preparing = record.get("state") == "preparing"
+            if preparing:
+                details["reason"] = REASON_PREPARING
             summary = (
                 "The browser is being downloaded."
-                if record.get("state") == "preparing"
+                if preparing
                 else "The browser is downloaded the first time the agent opens a page."
             )
             next_action = "None."

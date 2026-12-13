@@ -1188,7 +1188,7 @@ def test_health_surfaces_argonne_token_missing_via_probe(tmp_path: Path, monkeyp
     body = resp.json()
     rows = {r["name"]: r for r in body["integrations"]}
     assert rows["lm_provider"]["status"] == "degraded"  # misconfigured -> degraded chip
-    assert "Globus tokens" in rows["lm_provider"]["summary"]
+    assert "Globus tokens" in rows["lm_provider"]["detail"]
     assert body["overall_status"] == "degraded"
 
 

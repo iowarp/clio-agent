@@ -87,6 +87,29 @@ def _last_segment(text: str) -> str:
     return segments[-1] if segments else text
 
 
+_HOST_PORT_RE = re.compile(r"^(?:\[[^\]]+\]|(?:[A-Za-z0-9-]+\.)*[A-Za-z0-9-]+):[0-9]{1,5}$")
+_NESTED_SUBJECT_KEYS = ("scene", "title", "label", "name", "output", "path")
+
+
+def _is_host_port(text: str) -> bool:
+    """Return True for a bare ``host:port`` / IP:port network endpoint (not a view name)."""
+    return bool(_HOST_PORT_RE.match(text))
+
+
+def _nested_subject(value: Any) -> str:
+    """Extract a human-readable subject from a nested descriptor mapping (e.g. ``view``)."""
+    if not isinstance(value, Mapping):
+        return ""
+    for key in _NESTED_SUBJECT_KEYS:
+        candidate = _short(value.get(key))
+        if not candidate or _is_host_port(candidate):
+            continue
+        if _PATHLIKE.search(candidate):
+            return _last_segment(candidate)
+        return candidate
+    return ""
+
+
 def call_subject(tool: Any, arguments: Mapping[str, Any] | None) -> str:
     """What the opening call was about, from its arguments (``""`` when nothing fits)."""
 
@@ -94,11 +117,16 @@ def call_subject(tool: Any, arguments: Mapping[str, Any] | None) -> str:
         return ""
     declared = _declared_order(tool)
     order = declared + [key for key in arguments if key not in declared]
-    values = [_short(arguments.get(key)) for key in order]
+    values = [v for key in order if (v := _short(arguments.get(key))) and not _is_host_port(v)]
     for value in values:
-        if value and _PATHLIKE.search(value):
+        if _PATHLIKE.search(value):
             return _last_segment(value)
-    return next((value for value in values if value), "")
+    if values:
+        return values[0]
+    for key in order:
+        if nested := _nested_subject(arguments.get(key)):
+            return nested
+    return ""
 
 
 def connector_name(namespace: str | None) -> str:

@@ -45,22 +45,36 @@ def _rootless_lease_target(server_set: str) -> str:
     return serving_fleet_key("", server_set)
 
 
-async def _finish_fleet_lease_change(change: asyncio.Task[Any]) -> bool:
-    """Join an off-loop lease change even when cancellation arrives during it."""
+async def _finish_fleet_lease_change(change: asyncio.Task[Any]) -> tuple[bool, bool]:
+    """Join an off-loop lease change up to ``teardown_timeout_s()``; return ``(cancelled, done)``."""
+    from clio_agent.providers.phase_bounds import (  # noqa: PLC0415
+        consume_detached_task,
+        teardown_timeout_s,
+    )
+
     cancelled = False
+    deadline = asyncio.get_running_loop().time() + teardown_timeout_s()
     while not change.done():
+        remaining = deadline - asyncio.get_running_loop().time()
+        if remaining <= 0:
+            consume_detached_task(change)
+            return cancelled, False
         try:
-            await asyncio.shield(change)
+            done, _ = await asyncio.wait({change}, timeout=remaining)
+            if done:
+                break
         except asyncio.CancelledError:
             cancelled = True
-    change.result()
-    return cancelled
+    if change.done() and not change.cancelled():
+        change.result()
+    return cancelled, True
 
 
 @asynccontextmanager
-async def _async_tool_session_context(sid: str) -> AsyncIterator[None]:
+async def _async_tool_session_context(sid: str, *, turn_state: Any = None) -> AsyncIterator[None]:
     """Pin the existing fleet off-loop, keeping tool ContextVars on the caller."""
     from clio_agent.gact.agents.resolution import session_server_set  # noqa: PLC0415
+    from clio_agent.gact.turn_watchdog import await_turn_work  # noqa: PLC0415
 
     app = _ctx.active_app()
     root = _tool_workspace_root(sid) or _rootless_lease_target(
@@ -77,15 +91,28 @@ async def _async_tool_session_context(sid: str) -> AsyncIterator[None]:
     scope = lease(root)
     entering = asyncio.create_task(asyncio.to_thread(scope.__enter__))
     try:
-        await asyncio.shield(entering)
+        if turn_state is not None:
+            await await_turn_work(turn_state, asyncio.shield(entering), phase="setup")
+        else:
+            await asyncio.shield(entering)
         with _tool_session_context(sid, lease_fleet=False):
             yield
     finally:
         # Cancelling to_thread cannot cancel a blocked lock acquisition. Join it
-        # before releasing, including repeated Stop/shutdown cancellation.
-        cancelled = await _finish_fleet_lease_change(entering)
-        leaving = asyncio.create_task(asyncio.to_thread(scope.__exit__, None, None, None))
-        cancelled |= await _finish_fleet_lease_change(leaving)
+        # within teardown grace before releasing; if still wedged, release on completion.
+        cancelled, entered_done = await _finish_fleet_lease_change(entering)
+        if entered_done and not entering.cancelled() and entering.exception() is None:
+            leaving = asyncio.create_task(asyncio.to_thread(scope.__exit__, None, None, None))
+            left_cancelled, _ = await _finish_fleet_lease_change(leaving)
+            cancelled |= left_cancelled
+        elif not entered_done:
+            entering.add_done_callback(
+                lambda done: (
+                    scope.__exit__(None, None, None)
+                    if not done.cancelled() and done.exception() is None
+                    else None
+                )
+            )
         if cancelled:
             raise asyncio.CancelledError
 
