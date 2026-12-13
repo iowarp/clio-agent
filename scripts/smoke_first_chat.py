@@ -99,7 +99,8 @@ def _call_when_up(url: str, token: str, method: str, body: Any, deadline: float)
             return _call(url, token, method, body)
         except HTTPError as error:
             if error.code != 503 or time.monotonic() > deadline:
-                raise
+                detail = error.read().decode("utf-8", "replace")[:2000]
+                raise RuntimeError(f"{method} {url} answered {error.code}: {detail}") from error
         except (URLError, ConnectionError, TimeoutError):
             if time.monotonic() > deadline:
                 raise
@@ -143,11 +144,14 @@ def first_chat(
         deadline,
     )
     sid = session["id"]
-    _call(
+    # While the agent is still being built the server refuses the message with 503
+    # "starting"; the person's app waits and sends it again, and so does the smoke.
+    _call_when_up(
         f"{base}/v1/sessions/{sid}/messages",
         token,
         "POST",
         {"parts": [{"type": "text", "text": QUESTION}]},
+        deadline,
     )
     answer = ""
     tools: list[str] = []
