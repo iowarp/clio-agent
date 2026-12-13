@@ -242,7 +242,7 @@ def test_bundled_runtime_is_precompiled_before_relocation_proof() -> None:
         script = _text(relative_path)
         # RECORD lets `uv pip install` uninstall the previous version in place.
         assert "RECORD' -delete" not in script, relative_path
-        assert "Join-Path $_.FullName 'RECORD'" not in script, relative_path
+        assert "Remove-Item -LiteralPath $rec" not in script, relative_path
         compile_step = script.index("compiling portable startup bytecode")
         relocation_proof = script.index("portability proof on the real object")
         assert compile_step < relocation_proof, relative_path

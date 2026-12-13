@@ -220,11 +220,12 @@ def test_inputs_ride_the_head_once(arc):
 
 
 def test_summary_surfaces_as_earlier_context(arc):
-    """(b): a compaction ``summary`` segment surfaces as its own user message so its
-    content still reaches the wire -- pinned through the ARC read seam."""
+    """(b): a compaction ``summary`` segment surfaces as its own developer message (the
+    harness wrote it, not the person) so its content still reaches the wire -- pinned
+    through the ARC read seam."""
     arc.append_segment(SESSION, SCOPE, "summary", {"text": "COMPACTED_STATE"}, step=0)
     assert summarize(read_steps(arc, SESSION, SCOPE)) == [
-        ("user", [("text", "[earlier context]\nCOMPACTED_STATE")])
+        ("developer", [("text", "[earlier context]\nCOMPACTED_STATE")])
     ]
 
 
