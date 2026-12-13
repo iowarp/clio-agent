@@ -63,7 +63,14 @@ def set_up_refs(app: Any, resolution: Any, delta: Any) -> list[str]:
     return refs
 
 
-def join_set_up_plugins(app: Any, metadata: dict[str, Any], requested: str, resolution: Any) -> Any:
+def join_set_up_plugins(
+    app: Any,
+    metadata: dict[str, Any],
+    requested: str,
+    resolution: Any,
+    *,
+    conversation_mode: str | None = None,
+) -> Any:
     """Add the set-up plugins to a new conversation's delta in ``metadata`` (in place) and
     return its resolution; ``resolution`` unchanged when none joins."""
 
@@ -86,7 +93,9 @@ def join_set_up_plugins(app: Any, metadata: dict[str, Any], requested: str, reso
     before = dict(metadata)
     metadata[AGENT_DELTA_KEY] = {"add": [*delta.add, *refs], "remove": list(delta.remove)}
     try:
-        joined = prepare_session_agent(app, metadata, requested)
+        joined = prepare_session_agent(
+            app, metadata, requested, conversation_mode=conversation_mode
+        )
     except SessionAgentUnavailable as exc:
         metadata.clear()
         metadata.update(before)

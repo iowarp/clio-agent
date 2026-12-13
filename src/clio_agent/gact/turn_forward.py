@@ -27,6 +27,7 @@ from clio_agent.gact.agents.resolution import (
     apply_session_tool_allowlist,
     resolution_agent_def,
     resolve_for_session,
+    session_conversation_mode,
     session_resolution,
     withhold_session_tools,
 )
@@ -223,7 +224,11 @@ async def _forward_turn_leased(state: "TurnState") -> Any:
     resolution = await _run_turn_setup_off_loop(
         state,
         lambda: (
-            resolve_for_session(state.app, state.turn_agent_id)
+            resolve_for_session(
+                state.app,
+                state.turn_agent_id,
+                mode=session_conversation_mode(state.app, state.sid),
+            )
             if state.turn_agent_id
             else session_resolution(state.app, state.sid)
         ),
