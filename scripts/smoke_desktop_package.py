@@ -93,6 +93,26 @@ def stop_owned(process: psutil.Process, observed: list[psutil.Process]) -> None:
         raise RuntimeError(f"Packaged process cleanup did not finish: {[p.pid for p in alive]}")
 
 
+def run_cores(state_dir: Path, *, since: float) -> list[psutil.Process]:
+    """This run's clio-core daemons, which leave the Desktop's process tree on purpose.
+
+    The daemon is spawned detached so it outlives one backend; once its launcher exits it
+    is nobody's descendant. It is this run's when it started after the launch and carries
+    the run's private runtime state directory.
+    """
+    found = []
+    for item in psutil.process_iter(["create_time"]):
+        if (item.info["create_time"] or 0) < since - 1:
+            continue
+        try:
+            value = item.environ().get("CLIO_RUNTIME_STATE_DIR")
+        except psutil.Error:
+            continue
+        if value and Path(value).resolve() == state_dir:
+            found.append(item)
+    return found
+
+
 def wait_owned(processes: list[psutil.Process], *, timeout: float) -> list[psutil.Process]:
     """Poll identity-pinned processes without Linux pidfd waits on exited threads."""
     deadline = time.monotonic() + timeout
@@ -182,13 +202,14 @@ def smoke(
     """Require a real child backend, authenticated capabilities and surviving Desktop."""
     desktop = desktop.resolve(strict=True)
     evidence.mkdir(parents=True, exist_ok=False)
+    state_dir = (evidence / "core-supervision").resolve()
     env = {
         key: value for key, value in os.environ.items() if not key.startswith(("CLIO_", "GACT_"))
     }
     env.update(
         CLIO_AGENT_HOME=str(agent_home.resolve() if agent_home else evidence / "agent"),
         CLIO_DESKTOP_HOME=str(evidence / "desktop-state"),
-        CLIO_RUNTIME_STATE_DIR=str(evidence / "core-supervision"),
+        CLIO_RUNTIME_STATE_DIR=str(state_dir),
         CLIO_ARC_CTE_DIR=str(evidence / "cte"),
         CLIO_CORE_PORT=str(private_core_port()),
         CLIO_ARC_CTE_FILE_CAPACITY="64MB",
@@ -298,6 +319,8 @@ def smoke(
             raise TimeoutError(f"Desktop did not launch its packaged backend within {timeout}s")
         finally:
             try:
+                for core in run_cores(state_dir, since=started):
+                    observed.setdefault(core.pid, core)
                 stop_owned(process, list(observed.values()))
                 child.wait(timeout=5)
             finally:
