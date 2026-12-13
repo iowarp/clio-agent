@@ -43,6 +43,8 @@ from clio_agent.client import ClioClient, ClioOptions, Message  # noqa: E402
 MODEL_ID = "clio-scripted"
 NOTHING = {"text": "Nothing is scripted for that."}
 READY_TIMEOUT_S = float(os.environ.get("CLIO_E2E_READY_TIMEOUT", "300"))
+# The health row for the default marketplace (skills and tools set up in the background).
+MARKETPLACE_ROW = "default_marketplace"
 BUSY = {"running", "stopping"}
 
 
@@ -239,21 +241,44 @@ class Clio:
         self._remember(process.pid)
         deadline = time.monotonic() + READY_TIMEOUT_S
         boot: Any = None
+        setup: Any = None
+        last_error = ""
         while time.monotonic() < deadline:
             if process.poll() is not None:
                 pytest.fail(
                     f"CLIO exited with {process.returncode} before it was ready:\n"
                     + self.log_tail()
                 )
-            with contextlib.suppress(httpx.HTTPError, ValueError):
+            try:
                 body = self.get("/v1/health", timeout=5.0)
-                boot = body.get("boot") or {}
-                if "task_runtime_ready" in (boot.get("marks") or {}):
-                    self._remember_tree()
-                    return
+            except (httpx.HTTPError, ValueError) as exc:
+                last_error = repr(exc)
+                time.sleep(0.5)
+                continue
+            boot = body.get("boot") or {}
+            setup = next(
+                (r for r in body.get("integrations") or [] if r.get("name") == MARKETPLACE_ROW),
+                None,
+            )
+            # A person on a fresh home sees "setting up skills and tools" until the default
+            # marketplace lands; the journeys' tools (shell, workspace) come from it.
+            syncing = setup is not None and (setup.get("details") or {}).get("reason") == (
+                "default_marketplace_syncing"
+            )
+            if "task_runtime_ready" in (boot.get("marks") or {}) and not syncing:
+                if setup is not None and setup.get("status") != "ready":
+                    pytest.fail(
+                        "CLIO's skills and tools could not be set up: "
+                        f"{setup.get('summary')}\n{json.dumps(setup.get('details'))}\n"
+                        f"{self.log_tail()}"
+                    )
+                self._remember_tree()
+                return
             time.sleep(0.5)
         pytest.fail(
             f"CLIO was not ready within {READY_TIMEOUT_S:.0f}s:\n{self._stacks(process)}"
+            f"--- last health error ---\n{last_error}\n"
+            f"--- last skills-and-tools row ---\n{json.dumps(setup, default=str)}\n"
             f"--- last health boot ---\n{json.dumps(boot, default=str)[-3000:]}\n"
             f"{self.log_tail()}"
         )
