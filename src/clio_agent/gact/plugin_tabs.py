@@ -572,8 +572,27 @@ class PluginTabs:
             for key in keys:
                 self._open[key].subscribed = False
                 self._open[key].watch_proxy = None
-        if keys and reason in REMOUNT_REASONS:
-            loop.call_soon_threadsafe(self._start_rebinds, keys)
+        if not keys:
+            return
+        if reason in REMOUNT_REASONS:
+            to_rebind = keys
+        else:
+            from clio_agent.gact import plugin_page_fleet  # noqa: PLC0415
+
+            to_rebind = [
+                key
+                for key in keys
+                if plugin_page_fleet.should_rebind_on_drop(self._app, key[0], key[1], key[2])
+            ]
+        if to_rebind:
+            loop.call_soon_threadsafe(self._start_rebinds, to_rebind)
+
+    def watching_proxy(self, key: TabKey, proxy: Any) -> bool:
+        """Whether open tab ``key`` is currently watching ``proxy``."""
+
+        with self._lock:
+            state = self._open.get(key)
+            return state is not None and state.watch_proxy is proxy
 
     def session_agent_changed(self, session_id: str) -> None:
         """The session's agent changed: watch each open tab's server as mounted now."""

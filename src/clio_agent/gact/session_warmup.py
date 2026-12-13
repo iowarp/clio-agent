@@ -303,3 +303,10 @@ def release_session_fleet(sid: str) -> None:
     stack, timer = held
     timer.cancel()
     stack.close()
+
+
+def held_sessions() -> tuple[str, ...]:
+    """Session IDs whose workspace fleet is currently pinned by a warmup hold."""
+
+    with _holds_lock:
+        return tuple(_holds)
