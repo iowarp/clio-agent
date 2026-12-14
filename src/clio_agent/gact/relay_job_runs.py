@@ -66,19 +66,29 @@ def _format_duration(seconds: float | None) -> str:
     return f"{hours}h {mins}m" if mins else f"{hours}h"
 
 
+def _clock_entry(clock: str, site_label: str | None) -> dict[str, str]:
+    if clock == "here":
+        return {"clock": "here", "label": "this computer's clock"}
+    if clock == "scheduler":
+        label = f"{site_label}'s scheduler clock" if site_label else "scheduler"
+        return {"clock": "scheduler", "label": label}
+    return {"clock": clock, "label": clock}
+
+
 def _doc_clocks(entry: Mapping[str, Any], site_label: str | None) -> dict[str, dict[str, Any]]:
     existing = entry.get("clocks")
     if isinstance(existing, Mapping) and existing:
         return {str(k): dict(v) for k, v in existing.items() if isinstance(v, Mapping)}
     out: dict[str, dict[str, Any]] = {}
     if _str(entry.get("submitted_at")):
-        out["submitted_at"] = {"clock": "here", "label": "this computer"}
-    if _str(entry.get("started_at")):
-        out["started_at"] = {"clock": "scheduler", "label": site_label or "scheduler"}
-    if _str(entry.get("ended_at")):
-        ended_clock = _str(entry.get("ended_clock")) or "scheduler"
-        label = "this computer" if ended_clock == "here" else (site_label or "scheduler")
-        out["ended_at"] = {"clock": ended_clock, "label": label}
+        out["submitted_at"] = {"clock": "here", "label": "this computer's clock"}
+    clock = _str(entry.get("clock"))
+    if clock:
+        named = _clock_entry(clock, site_label)
+        if _str(entry.get("started_at")):
+            out["started_at"] = dict(named)
+        if _str(entry.get("ended_at")):
+            out["ended_at"] = dict(named)
     return out
 
 
@@ -272,7 +282,7 @@ def _entry_task_state(
     if is_ended:
         if outcome == "cancelled" or raw_state in {"cancelled", "canceled"}:
             status = "cancelled"
-        elif outcome == "failed" or (raw_state == "failed" and outcome != "needs_decision"):
+        elif outcome == "failed" or raw_state == "failed":
             status = "failed"
         else:
             status = "completed"
@@ -295,7 +305,7 @@ def _entry_progress_message(
     native_state = _str(entry.get("native_state"))
     head = outcome or status
     details: list[str] = []
-    if exit_code is not None and (exit_code != 0 or outcome == "needs_decision"):
+    if exit_code is not None and exit_code != 0:
         details.append(f"exit {exit_code}")
     if native_state and native_state.lower() != head.lower():
         details.append(native_state)
