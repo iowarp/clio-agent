@@ -50,3 +50,21 @@ def a2ui_client_metadata_error(exc: A2UICapabilitiesError) -> HTTPException:
             error=ErrorInfo(error=exc.reason, message=str(exc), recoverable=True)
         ).model_dump(exclude_none=True),
     )
+
+
+def bootstrap_syncing(sid: str) -> HTTPException:
+    """Build the typed response while the default marketplace still syncs."""
+    return HTTPException(
+        status_code=503,
+        detail=ErrorEnvelope(
+            error=ErrorInfo(
+                error="agent_bootstrap_syncing",
+                message="Session tools are still loading; retry after startup finishes.",
+                details={
+                    "session_id": sid,
+                    "recovery_actions": ["wait", "retry"],
+                },
+                recoverable=True,
+            )
+        ).model_dump(exclude_none=True),
+    )
