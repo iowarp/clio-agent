@@ -6,6 +6,17 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+## [0.9.7.7] - 2026-12-14
+
+### Fixed
+
+- On packaged macOS startup, the first chat now waits until bootstrap-standard
+  upgrades to the default marketplace agent surface before accepting the turn.
+  This prevents first-turn tool drift where `read_file` could be absent during
+  background marketplace sync after Gatekeeper quarantine relaunch.
+- `scripts/smoke_first_chat.py` again enforces the real packaged behavior by
+  requiring `read_file` in first-chat tool offers (no `run_python` fallback).
+
 ## [0.9.7.6] - 2026-12-14
 
 ### Changed
