@@ -6,9 +6,24 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+## [0.9.7.6] - 2026-12-14
+
+### Changed
+
+- Pin clio-schemas 0.9.7 from PyPI, Desktop and Web from gact-tui v0.16.1, and
+  CLIO Marketplace v0.11.1 (clio-relay 2.0.8).
+- The Compute page and other plugin pages open before a model is chosen. Plugin
+  actions that really need a model now return a plain-language "Choose a model
+  first" message instead of a runtime traceback.
+- Compute and task rows project relay jobs as per-job runs and carry relay
+  scheduler details (`scheduler` and `partitions`) at top level in the shared
+  site record path.
+
 ### Fixed
 
 - The Windows installer unpacks the release runtime again when the console uses UTF-8 (chcp 65001 or Windows' "Use Unicode UTF-8" setting). It used to fall back to a slower PyPI install. A setup step that ended on its own no longer aborts the install, and running the installer again after an interrupted install now works.
+- Relay job-log reads now pass the relay `op` identifier through to files_read,
+  and UI MCP polling traffic no longer appears as misleading "Runs" rows.
 
 ## [0.9.7.5] - 2026-12-10
 
