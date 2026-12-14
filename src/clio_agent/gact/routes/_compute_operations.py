@@ -24,7 +24,7 @@ from clio_agent.runtime.relay_sites import sites_file
 
 logger = logging.getLogger(__name__)
 
-_JOB_KINDS = frozenset({"run", "serve"})
+_JOB_KINDS = frozenset({"run", "serve", "install"})
 _MAX_OPERATION_FILES = 200
 
 
@@ -204,16 +204,47 @@ def _operation_to_raw_job(
     return raw_job, session_id, observed_at
 
 
+def _operation_to_raw_jobs(
+    doc: Mapping[str, Any],
+) -> list[tuple[dict[str, Any], str | None, str | None]]:
+    from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
+        doc_jobs_to_card_entries,
+        expand_card_to_raw_jobs,
+    )
+
+    parsed = _operation_to_raw_job(doc)
+    if parsed is None:
+        return []
+    raw_job, session_id, observed_at = parsed
+    entries = doc_jobs_to_card_entries(doc, own_card=raw_job)
+    if not entries:
+        return [parsed]
+    expanded = expand_card_to_raw_jobs({**raw_job, "jobs": entries})
+    return [
+        (
+            item,
+            session_id,
+            item.get("ended_at")
+            or item.get("started_at")
+            or item.get("submitted_at")
+            or observed_at,
+        )
+        for item in expanded
+    ]
+
+
 def read_relay_operations(
     app: FastAPI,
     *,
     normalize_job_fn: Callable[..., dict[str, Any] | None],
 ) -> tuple[list[dict[str, Any]], bool]:
-    """Read durable ``run`` and ``serve`` operations from ``clio-relay``'s state store.
+    """Read durable ``run``, ``serve`` and ``install`` operations from ``clio-relay``'s store.
 
     Returns ``(jobs, has_store)`` where ``has_store`` is True when a relay operations
     directory exists on disk.
     """
+    from clio_agent.gact.relay_job_runs import compute_job_key  # noqa: PLC0415
+
     dirs = operation_store_dirs(app)
     if not dirs:
         has_relay = _relay_record(app) is not None or sites_file().is_file()
@@ -233,42 +264,39 @@ def read_relay_operations(
     files.sort(key=lambda pair: pair[0], reverse=True)
 
     jobs: list[dict[str, Any]] = []
-    seen_ops: set[str] = set()
+    seen_keys: set[str] = set()
     for _, path in files[:_MAX_OPERATION_FILES]:
         doc = _read_json_retry(path)
         if doc is None:
             continue
-        parsed = _operation_to_raw_job(doc)
-        if parsed is None:
-            continue
-        raw_job, session_id, observed_at = parsed
-        op_id = str(raw_job.get("operation_id") or "")
-        if not op_id or op_id in seen_ops:
-            continue
-        seen_ops.add(op_id)
+        for raw_job, session_id, observed_at in _operation_to_raw_jobs(doc):
+            key = compute_job_key(raw_job)
+            if not key or key in seen_keys:
+                continue
+            seen_keys.add(key)
 
-        session_title = ""
-        workspace_id = ""
-        if sessions is not None and session_id and hasattr(sessions, "get"):
-            try:
-                session = sessions.get(session_id)
-                if session is not None:
-                    session_title = str(getattr(session, "title", "") or "").strip()
-                    workspace_id = str(getattr(session, "workspace_id", "") or "")
-            except Exception:  # noqa: BLE001
-                pass
+            session_title = ""
+            workspace_id = ""
+            if sessions is not None and session_id and hasattr(sessions, "get"):
+                try:
+                    session = sessions.get(session_id)
+                    if session is not None:
+                        session_title = str(getattr(session, "title", "") or "").strip()
+                        workspace_id = str(getattr(session, "workspace_id", "") or "")
+                except Exception:  # noqa: BLE001
+                    pass
 
-        normalized = normalize_job_fn(
-            raw_job,
-            session_id=session_id,
-            session_title=session_title,
-            workspace_id=workspace_id,
-            fallback_label=raw_job.get("label"),
-            state_source="recorded",
-            fallback_observed_at=observed_at,
-        )
-        if normalized is not None:
-            jobs.append(normalized)
+            normalized = normalize_job_fn(
+                raw_job,
+                session_id=session_id,
+                session_title=session_title,
+                workspace_id=workspace_id,
+                fallback_label=raw_job.get("label"),
+                state_source="recorded",
+                fallback_observed_at=observed_at,
+            )
+            if normalized is not None:
+                jobs.append(normalized)
     return jobs, True
 
 
@@ -341,38 +369,56 @@ def reconcile_relay_job_card(
             str(card_service.get("state") or card_service.get("status") or "").strip().lower()
         )
         service_still_active = svc_state in _ACTIVE_CARD_PHASES
-    if card_phase not in _ACTIVE_CARD_PHASES and not service_still_active:
-        return None
-
     doc = read_operation_doc(app, op_id)
     if not isinstance(doc, Mapping):
         return None
     op_state = str(doc.get("state") or "").strip().lower()
-    if op_state not in _TERMINAL_OP_STATES:
+    needs_terminal_reconcile = (
+        card_phase in _ACTIVE_CARD_PHASES or service_still_active
+    ) and op_state in _TERMINAL_OP_STATES
+    from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
+        doc_jobs_to_card_entries,
+        merge_card_jobs,
+    )
+
+    site_val = raw_card.get("site")
+    site_label = (
+        str(site_val.get("label") or site_val.get("name") or "")
+        if isinstance(site_val, Mapping)
+        else str(raw_card.get("site_label") or site_val or "")
+    )
+    merged_jobs = merge_card_jobs(
+        raw_card.get("jobs"),
+        doc_jobs_to_card_entries(doc, site_label=site_label or None, own_card=raw_card),
+    )
+    if not needs_terminal_reconcile and merged_jobs is None:
         return None
 
     updated_card = dict(raw_card)
-    updated_card["phase"] = op_state
-    if "state" in updated_card:
-        updated_card["state"] = op_state
-    res = doc.get("result")
-    res_map = res if isinstance(res, Mapping) else {}
-    observed_at = str(
-        doc.get("updated_at") or res_map.get("observed_at") or doc.get("completed_at") or ""
-    ).strip()
-    if observed_at:
-        updated_card["updated_at"] = observed_at
-    native_state = str(res_map.get("native_state") or "").strip()
-    if native_state:
-        updated_card["native_state"] = native_state
-    if isinstance(card_service, str):
-        updated_card["service"] = op_state
-    elif isinstance(card_service, Mapping):
-        svc_copy = dict(card_service)
-        svc_copy["state"] = op_state
-        if "status" in svc_copy:
-            svc_copy["status"] = op_state
-        updated_card["service"] = svc_copy
+    if merged_jobs is not None:
+        updated_card["jobs"] = merged_jobs
+    if needs_terminal_reconcile:
+        updated_card["phase"] = op_state
+        if "state" in updated_card:
+            updated_card["state"] = op_state
+        res = doc.get("result")
+        res_map = res if isinstance(res, Mapping) else {}
+        observed_at = str(
+            doc.get("updated_at") or res_map.get("observed_at") or doc.get("completed_at") or ""
+        ).strip()
+        if observed_at:
+            updated_card["updated_at"] = observed_at
+        native_state = str(res_map.get("native_state") or "").strip()
+        if native_state:
+            updated_card["native_state"] = native_state
+        if isinstance(card_service, str):
+            updated_card["service"] = op_state
+        elif isinstance(card_service, Mapping):
+            svc_copy = dict(card_service)
+            svc_copy["state"] = op_state
+            if "status" in svc_copy:
+                svc_copy["status"] = op_state
+            updated_card["service"] = svc_copy
     updated_meta = dict(metadata)
     updated_meta[RELAY_JOB_META] = updated_card
     return updated_meta

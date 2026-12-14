@@ -119,17 +119,25 @@ def extract_jobs_from_mcp_result(
             items.append(payload[job_meta_key])
         if isinstance(payload.get("job"), Mapping):
             items.append(payload["job"])
-        for key in ("jobs", "operations", "items", "active_jobs", "recent_jobs"):
-            seq = payload.get(key)
-            if isinstance(seq, list):
-                items.extend(item for item in seq if isinstance(item, Mapping))
-        if not items and ("operation_id" in payload or "job_id" in payload):
+        if not items and "operation_id" in payload:
+            # A single op card carries its own nested per-job ``jobs[]`` list; keep it
+            # intact so ``expand_card_to_raw_jobs`` inherits operation_id and site.
             items.append(payload)
+        else:
+            for key in ("jobs", "operations", "items", "active_jobs", "recent_jobs"):
+                seq = payload.get(key)
+                if isinstance(seq, list):
+                    items.extend(item for item in seq if isinstance(item, Mapping))
+            if not items and "job_id" in payload:
+                items.append(payload)
+    from clio_agent.gact.relay_job_runs import expand_card_to_raw_jobs  # noqa: PLC0415
+
     out: list[dict[str, Any]] = []
     for item in items:
-        normalized = normalize_job_fn(item, fallback_site, state_source)
-        if normalized is not None:
-            out.append(normalized)
+        for expanded in expand_card_to_raw_jobs(item):
+            normalized = normalize_job_fn(expanded, fallback_site, state_source)
+            if normalized is not None:
+                out.append(normalized)
     return out, refusal
 
 
