@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="dark" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CLIO Telemetry</title>
+    <script>
+      (function () {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var paramTheme = params.get("theme");
+          var stored = window.localStorage.getItem("clio-dashboard-theme");
+          var theme =
+            paramTheme === "light" || paramTheme === "dark"
+              ? paramTheme
+              : stored === "light" || stored === "dark"
+                ? stored
+                : "dark";
+          var root = document.documentElement;
+          root.setAttribute("data-theme", theme);
+          if (theme === "dark") {
+            root.classList.add("dark");
+          } else {
+            root.classList.remove("dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/dashboard/assets/index-BjSwREo6.js"></script>
+    <link rel="modulepreload" crossorigin href="/dashboard/assets/table-_co0EkmE.js">
+    <link rel="modulepreload" crossorigin href="/dashboard/assets/charts-CXQG9BFY.js">
+    <link rel="stylesheet" crossorigin href="/dashboard/assets/index-DZYI_jH5.css">
+  </head>
+  <body class="bg-background text-foreground antialiased">
+    <div id="root"></div>
+  </body>
+</html>
