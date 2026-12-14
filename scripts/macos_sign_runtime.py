@@ -158,6 +158,15 @@ def _archive_members(archive: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, st
     return found
 
 
+def _is_codesign_bundle(path: Path) -> bool:
+    """Whether a bundle-suffixed directory has macOS bundle structure."""
+    if path.suffix == ".framework":
+        return (path / "Resources" / "Info.plist").is_file() or bool(
+            list(path.glob("Versions/*/Resources/Info.plist"))
+        )
+    return (path / "Contents" / "Info.plist").is_file()
+
+
 def inventory(runtime: Path) -> Inventory:
     """Find every Mach-O, code bundle and Mach-O-bearing archive by content."""
     files: list[Target] = []
@@ -165,7 +174,12 @@ def inventory(runtime: Path) -> Inventory:
     bundles: list[Path] = []
     for root, dirs, names in os.walk(runtime):
         base = Path(root)
-        bundles.extend(base / name for name in dirs if name.endswith(BUNDLE_SUFFIXES))
+        for name in dirs:
+            if not name.endswith(BUNDLE_SUFFIXES):
+                continue
+            bundle = base / name
+            if _is_codesign_bundle(bundle):
+                bundles.append(bundle)
         for name in names:
             path = base / name
             if path.is_symlink() or not path.is_file():
