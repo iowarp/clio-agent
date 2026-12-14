@@ -14,6 +14,7 @@ from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as pkg_version
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import unquote
 
 from clio_agent import conf, paths
 from clio_agent.policy.loader import active_managed_policy
@@ -21,6 +22,45 @@ from clio_agent.policy.loader import active_managed_policy
 IdentityMode = Literal["anonymous", "pseudonymous_cohort", "attributed"]
 DeploymentMode = Literal["personal", "managed_client", "hub"]
 RolloutRing = Literal["canary", "pilot", "general"]
+CollectorSource = Literal["policy", "environment", "hub_enrollment", "none"]
+
+_FORBIDDEN_RESOURCE_ATTRS = frozenset(
+    {
+        "host.name",
+        "user.name",
+        "user.email",
+        "process.command_line",
+        "file.path",
+        "gen_ai.prompt",
+        "gen_ai.completion",
+        "gen_ai.input.messages",
+        "gen_ai.output.messages",
+    }
+)
+_CORE_RESOURCE_ATTRS = frozenset(
+    {
+        "service.name",
+        "clio.seat.id",
+        "clio.policy.profile_id",
+        "clio.deployment.mode",
+    }
+)
+
+
+def _parse_otel_kv(raw: str) -> tuple[tuple[str, str], ...]:
+    """Parse standard OTel comma-separated ``key=value`` env strings with percent-decoding."""
+    pairs: list[tuple[str, str]] = []
+    for chunk in (raw or "").split(","):
+        item = chunk.strip()
+        if not item or "=" not in item:
+            continue
+        k, v = item.split("=", 1)
+        key = unquote(k.strip())
+        val = unquote(v.strip())
+        if key:
+            pairs.append((key, val))
+    return tuple(pairs)
+
 
 _SALT_LOCK = threading.Lock()
 _CACHED_SALT: str | None = None
@@ -126,9 +166,26 @@ class TelemetryConfig:
     auth_token: str
     deployment_mode: DeploymentMode
     hub_enabled: bool
+    collector_source: CollectorSource = "none"
+    otlp_protocol: str = "http/json"
+    otlp_headers: tuple[tuple[str, str], ...] = ()
+    traces_endpoint: str = ""
+    metrics_endpoint: str = ""
+    logs_endpoint: str = ""
+    traces_headers: tuple[tuple[str, str], ...] = ()
+    metrics_headers: tuple[tuple[str, str], ...] = ()
+    logs_headers: tuple[tuple[str, str], ...] = ()
+    resource_attributes: tuple[tuple[str, str], ...] = ()
 
     def signal_endpoint(self, signal: Literal["traces", "metrics", "logs"]) -> str:
         """Build the OTLP/HTTP 1.3 JSON endpoint URL for ``signal``."""
+        override = {
+            "traces": self.traces_endpoint,
+            "metrics": self.metrics_endpoint,
+            "logs": self.logs_endpoint,
+        }[signal]
+        if override:
+            return override
         base = self.collector_url.rstrip("/")
         if not base:
             return ""
@@ -140,22 +197,90 @@ class TelemetryConfig:
             return f"{base}/{signal}"
         return f"{base}/v1/{signal}"
 
+    def signal_headers(self, signal: Literal["traces", "metrics", "logs"]) -> dict[str, str]:
+        """Return merged OTLP HTTP headers for ``signal``."""
+        merged = dict(self.otlp_headers)
+        per_signal = {
+            "traces": self.traces_headers,
+            "metrics": self.metrics_headers,
+            "logs": self.logs_headers,
+        }[signal]
+        merged.update(per_signal)
+        return merged
+
 
 def load_telemetry_config() -> TelemetryConfig:
     """Resolve Plane B telemetry configuration through the 6-layer precedence store."""
-    enabled = conf.resolve(
+    store = conf.store()
+    envelope = active_managed_policy()
+
+    enabled = store.resolve(
         "telemetry.enabled",
         env="CLIO_TELEMETRY_ENABLED",
         default=False,
         cast=conf.as_bool,
     )
-    collector_url = conf.resolve(
+    conf_collector_url = store.resolve(
         "telemetry.collector_url",
         env="CLIO_TELEMETRY_COLLECTOR_URL",
         default="",
         cast=conf.as_str,
     ).strip()
-    raw_signals = conf.resolve(
+    conf_collector_src = store.source("telemetry.collector_url", env="CLIO_TELEMETRY_COLLECTOR_URL")
+    allow_external = store.resolve(
+        "telemetry.allow_external_collectors",
+        env="CLIO_TELEMETRY_ALLOW_EXTERNAL_COLLECTORS",
+        default=True,
+        cast=conf.as_bool,
+    )
+
+    # Standard OpenTelemetry environment variables (used when no managed policy sets an endpoint)
+    env_base_ep = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
+    env_traces_ep = os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "").strip()
+    env_metrics_ep = os.environ.get("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "").strip()
+    env_logs_ep = os.environ.get("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "").strip()
+
+    collector_url = ""
+    collector_source: CollectorSource = "none"
+    traces_ep = ""
+    metrics_ep = ""
+    logs_ep = ""
+
+    policy_collector_url = (
+        envelope.profile.telemetry.collector_url.strip() if envelope is not None else ""
+    )
+    if conf_collector_src == "managed" and conf_collector_url:
+        collector_url = conf_collector_url
+        collector_source = "policy"
+    elif policy_collector_url:
+        collector_url = policy_collector_url
+        collector_source = "policy"
+    elif conf_collector_url:
+        collector_url = conf_collector_url
+        collector_source = "environment" if conf_collector_src == "env" else "hub_enrollment"
+    elif (env_base_ep or env_traces_ep or env_metrics_ep or env_logs_ep) and (
+        envelope is None or allow_external
+    ):
+        collector_url = env_base_ep or env_traces_ep or env_metrics_ep or env_logs_ep
+        traces_ep = env_traces_ep
+        metrics_ep = env_metrics_ep
+        logs_ep = env_logs_ep
+        collector_source = "environment"
+
+    otlp_protocol = (
+        os.environ.get("OTEL_EXPORTER_OTLP_PROTOCOL", "http/json").strip().lower() or "http/json"
+    )
+    otlp_headers = _parse_otel_kv(os.environ.get("OTEL_EXPORTER_OTLP_HEADERS", ""))
+    traces_headers = _parse_otel_kv(os.environ.get("OTEL_EXPORTER_OTLP_TRACES_HEADERS", ""))
+    metrics_headers = _parse_otel_kv(os.environ.get("OTEL_EXPORTER_OTLP_METRICS_HEADERS", ""))
+    logs_headers = _parse_otel_kv(os.environ.get("OTEL_EXPORTER_OTLP_LOGS_HEADERS", ""))
+    resource_attributes = tuple(
+        (k, v)
+        for k, v in _parse_otel_kv(os.environ.get("OTEL_RESOURCE_ATTRIBUTES", ""))
+        if k.lower() not in _FORBIDDEN_RESOURCE_ATTRS and k not in _CORE_RESOURCE_ATTRS
+    )
+
+    raw_signals = store.resolve(
         "telemetry.signals",
         env="CLIO_TELEMETRY_SIGNALS",
         default="metrics,traces,logs",
@@ -262,8 +387,9 @@ def load_telemetry_config() -> TelemetryConfig:
         "hub" if hub_enabled else ("managed_client" if envelope is not None else "personal")
     )
 
+    has_endpoint = bool(collector_url or traces_ep or metrics_ep or logs_ep)
     return TelemetryConfig(
-        enabled=bool(enabled and collector_url),
+        enabled=bool(enabled and has_endpoint),
         collector_url=collector_url,
         signals=signals,
         identity_mode=identity_mode,
@@ -277,6 +403,16 @@ def load_telemetry_config() -> TelemetryConfig:
         auth_token=auth_token,
         deployment_mode=deployment_mode,
         hub_enabled=hub_enabled,
+        collector_source=collector_source,
+        otlp_protocol=otlp_protocol,
+        otlp_headers=otlp_headers,
+        traces_endpoint=traces_ep,
+        metrics_endpoint=metrics_ep,
+        logs_endpoint=logs_ep,
+        traces_headers=traces_headers,
+        metrics_headers=metrics_headers,
+        logs_headers=logs_headers,
+        resource_attributes=resource_attributes,
     )
 
 
@@ -305,4 +441,9 @@ def build_resource_attributes(cfg: TelemetryConfig) -> list[dict[str, Any]]:
     ]
     if cfg.org_unit:
         pairs.append(("clio.org.unit", cfg.org_unit))
+    existing_keys = {k for k, _ in pairs}
+    for k, v in cfg.resource_attributes:
+        if k not in existing_keys:
+            pairs.append((k, v))
+            existing_keys.add(k)
     return [{"key": k, "value": {"stringValue": v}} for k, v in pairs]

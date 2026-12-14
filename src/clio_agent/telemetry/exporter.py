@@ -161,11 +161,15 @@ class TelemetryService:
         signal: OtelSignalKind,
         payload: dict[str, Any],
     ) -> bool:
+        if cfg.otlp_protocol not in {"", "http/json"}:
+            self._last_export_error = f"unsupported_otlp_protocol:{cfg.otlp_protocol}"
+            return False
         url = cfg.signal_endpoint(signal)
         if not url:
             return False
-        headers = {"Content-Type": "application/json"}
-        if cfg.auth_token:
+        headers = cfg.signal_headers(signal)
+        headers["Content-Type"] = "application/json"
+        if cfg.auth_token and not any(k.lower() == "authorization" for k in headers):
             headers["Authorization"] = f"Bearer {cfg.auth_token}"
         try:
             resp = httpx.post(
@@ -337,9 +341,15 @@ class TelemetryService:
         """Combined status payload for ``GET /v1/telemetry/status`` and ``GET /v1/health``."""
         cfg = load_telemetry_config()
         storage = self.storage_status().model_dump(mode="json")
+        signal_endpoints = {
+            sig: ep for sig in ("traces", "metrics", "logs") if (ep := cfg.signal_endpoint(sig))
+        }
         return {
             **storage,
             "collector_url": cfg.collector_url,
+            "collector_source": cfg.collector_source,
+            "otlp_protocol": cfg.otlp_protocol,
+            "signal_endpoints": signal_endpoints,
             "signals": list(cfg.signals),
             "identity_mode": cfg.identity_mode,
             "org_unit": cfg.org_unit,

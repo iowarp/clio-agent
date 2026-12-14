@@ -609,7 +609,7 @@ def project_event_for_tier(
     tier: PrivacyTier,
     redactor: Redactor | None = None,
     *,
-    org_id_patterns: Iterable[str] = (),
+    org_id_patterns: Iterable[Any] = (),
     session_salt: str = "",
 ) -> "SemanticEvent | ProjectedMetadataEvent | None":
     """Project ``event`` for ``tier`` before sink emission.

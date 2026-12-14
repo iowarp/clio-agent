@@ -64,7 +64,7 @@ class _WirePreviewRequest(BaseModel):
     turn_id: str = Field(default="turn_preview_001")
     status: str = Field(default="completed")
     summary: str = Field(
-        default="Inspecting /home/alice/project/secret.h5 for alice@iit.edu (A20491823)"
+        default="Inspecting /home/alice/project/secret.h5 for alice@example.org (ID-20491823)"
     )
     payload: dict[str, Any] = Field(
         default_factory=lambda: {
@@ -75,12 +75,12 @@ class _WirePreviewRequest(BaseModel):
             "output_tokens": 350,
             "cache_read_tokens": 600,
             "estimated_cost_usd": 0.014,
-            "prompt": "Analyze C:\\Users\\alice\\data\\patient_A20491823.csv with key sk-1234567890abcdef1234567890",
-            "result": "Contact alice@iit.edu or call 312-555-0199; host 10.20.30.40?token=xyz",
+            "prompt": "Analyze C:\\Users\\alice\\data\\record_ID-20491823.csv with key sk-1234567890abcdef1234567890",
+            "result": "Contact alice@example.org or call 555-555-0199; host 10.20.30.40?token=xyz",
             "tool_name": "read_file",
         }
     )
-    org_id_patterns: list[str] = Field(default_factory=list)
+    org_id_patterns: list[str | dict[str, str]] = Field(default_factory=list)
 
 
 def register_policy_routes(app: FastAPI) -> None:
