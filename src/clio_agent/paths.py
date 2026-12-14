@@ -178,7 +178,15 @@ def secret_store_dir() -> Path:
 
     One folder, so one read rule (``read-stored-secrets``) keeps every secret from tools.
     """
-    return user_config_dir() / "storage-auth"
+    target = user_config_dir() / "storage-auth"
+    if os.name == "nt" and target.is_dir():
+        from clio_agent.secrets.windows_acl import restrict_to_current_user  # noqa: PLC0415
+
+        try:
+            restrict_to_current_user(target)
+        except OSError as exc:
+            logger.warning("reason=secret_dir_acl_failed path=%s error=%s", target, exc)
+    return target
 
 
 def secret_file(name: str) -> Path:
@@ -191,17 +199,28 @@ def secret_file(name: str) -> Path:
             target.parent.mkdir(parents=True, exist_ok=True)
             if os.name != "nt":
                 target.parent.chmod(0o700)
+            else:
+                from clio_agent.secrets.windows_acl import (  # noqa: PLC0415
+                    restrict_to_current_user,
+                )
+
+                restrict_to_current_user(target.parent)
             os.replace(legacy, target)
         except OSError as exc:
             # Another process moved it first, or the folder is unwritable. Keep using the
             # legacy file rather than reading a missing one, and say why.
             if not target.exists() and legacy.is_file():
-                import logging  # noqa: PLC0415
-
-                logging.getLogger(__name__).warning(
+                logger.warning(
                     "reason=secret_file_not_moved name=%s error=%s", name, type(exc).__name__
                 )
                 return legacy
+    if os.name == "nt" and target.is_file():
+        from clio_agent.secrets.windows_acl import restrict_to_current_user  # noqa: PLC0415
+
+        try:
+            restrict_to_current_user(target)
+        except OSError as exc:
+            logger.warning("reason=secret_file_acl_failed path=%s error=%s", target, exc)
     return target
 
 
