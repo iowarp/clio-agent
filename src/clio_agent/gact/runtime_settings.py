@@ -25,7 +25,7 @@ from clio_agent.user_config_document import (
 )
 
 SettingValue = StrictBool | StrictInt | StrictFloat | StrictStr
-Source = Literal["workspace", "user", "environment", "default"]
+Source = Literal["managed", "workspace", "user", "environment", "managed_default", "default"]
 
 
 class RuntimeSettingsError(ValueError):
@@ -473,11 +473,14 @@ def _snapshot(document: dict[str, Any]) -> RuntimeSettings:
             ),
         )
         source = store.source(definition.key, env=definition.env)
-        reason = (
-            "Set by the connected service's workspace configuration."
-            if source == "workspace"
-            else None
-        )
+        from clio_agent.policy.loader import is_key_locked, lock_reason  # noqa: PLC0415
+
+        if source == "managed" or is_key_locked(definition.key):
+            reason: str | None = lock_reason(definition.key) or "Locked by organizational policy."
+        elif source == "workspace":
+            reason = "Set by the connected service's workspace configuration."
+        else:
+            reason = None
         if definition.key == "transcript.file" and history_mode.active():
             reason = "Transcript files are required while this service uses in-memory conversation history."
         rows.append(
@@ -566,13 +569,23 @@ def update_runtime_settings(request: UpdateRuntimeSettings) -> RuntimeSettings:
             raise RuntimeSettingsError(
                 "Configuration changed. Reload current settings before saving.", 409
             )
+        from clio_agent.policy.loader import is_key_locked, lock_reason  # noqa: PLC0415
+
         rows = {row.key: row for row in current.settings}
         for key, value in request.changes.items():
+            if is_key_locked(key):
+                raise RuntimeSettingsError(
+                    lock_reason(key) or f"Setting '{key}' is locked by organizational policy.",
+                    403,
+                )
             definition = _BY_KEY.get(key)
             if definition is None:
                 raise RuntimeSettingsError("That configuration key is not available in Settings.")
             if not rows[key].editable:
-                raise RuntimeSettingsError(rows[key].reason or "This setting cannot be edited.")
+                code = 403 if rows[key].source == "managed" else 422
+                raise RuntimeSettingsError(
+                    rows[key].reason or "This setting cannot be edited.", code
+                )
             if value is not None:
                 value = _validate(definition, value)
             _set_owned_key(document, key, value)

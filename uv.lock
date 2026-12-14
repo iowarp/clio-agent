@@ -909,7 +909,7 @@ requires-dist = [
     { name = "claude-agent-sdk", marker = "extra == 'claude-code'", specifier = ">=0.2.193" },
     { name = "clio-agent", extras = ["optimizers", "adios", "argonne", "claude-code", "copilot", "desktop", "flowcept", "dev"], marker = "extra == 'all'" },
     { name = "clio-kit", specifier = "==2.14.0" },
-    { name = "clio-schemas", specifier = "==0.9.7" },
+    { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas.git?rev=6795035dcef54097aff6a2c011d5ed342b23458f" },
     { name = "distlib", marker = "sys_platform == 'win32'", specifier = ">=0.4,<1" },
     { name = "dspy", specifier = "==3.4.0" },
     { name = "fastapi", specifier = ">=0.140" },
@@ -1013,17 +1013,13 @@ wheels = [
 
 [[package]]
 name = "clio-schemas"
-version = "0.9.7"
-source = { registry = "https://pypi.org/simple" }
+version = "0.9.8"
+source = { git = "https://github.com/iowarp/clio-schemas.git?rev=6795035dcef54097aff6a2c011d5ed342b23458f#6795035dcef54097aff6a2c011d5ed342b23458f" }
 dependencies = [
     { name = "annotated-types" },
     { name = "jsonschema", extra = ["format"] },
     { name = "pydantic" },
     { name = "referencing" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/a8/25/db58e3335a871c7ae737b3fef5b4e9ea66c41ffed5dba891375e0d848a30/clio_schemas-0.9.7.tar.gz", hash = "sha256:232b497cde07dea00be948a12c378880204b14fd35a0322dd899a7b1b688cd5d", size = 333394, upload-time = "2026-12-14T03:57:37.183Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/54/39/bc8cedd9fe049e063e4d31b907ef45d2208e0ce5ede96c13e0aad44554b1/clio_schemas-0.9.7-py3-none-any.whl", hash = "sha256:c75569bd5be00b2d9b6c262d367976b3de886b09df5a6891c3a3aff946ac30e0", size = 303768, upload-time = "2026-12-14T03:57:36.026Z" },
 ]
 
 [[package]]

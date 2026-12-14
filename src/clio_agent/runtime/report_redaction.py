@@ -114,6 +114,42 @@ _TOKEN_SHAPES = re.compile(
     r")"
 )
 
+# Redactor v2 deterministic PII, user-path, campus-ID, and network rules.
+REDACTED_USER_PATH = "[REDACTED:user_path]"
+REDACTED_EMAIL = "[REDACTED:email]"
+REDACTED_CAMPUS_ID = "[REDACTED:campus_id]"
+REDACTED_PII = "[REDACTED:pii]"
+REDACTED_NET = "[REDACTED:net]"
+
+_ARBITRARY_USER_PATH = re.compile(
+    r"(?:[A-Za-z]:[/\\]Users[/\\][^/\\\s\"'<>:;,)\]}]{1,128}"
+    r"|(?<![A-Za-z0-9_])/(?:Users|home)/[^/\s\"'<>:;,)\]}]{1,128})"
+    r"(?=[/\\\s\"':,;)\]}]|$)"
+)
+_EMAIL_ADDRESS = re.compile(
+    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@"
+    r"[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}(?![A-Za-z0-9._%+-])"
+)
+_IIT_CAMPUS_ID = re.compile(r"\bA\d{8}\b")
+_US_SSN = re.compile(r"(?<!\d)(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?!\d)")
+_PHONE_NUMBER = re.compile(
+    r"(?<!\d)(?:"
+    r"(?:\+1[-.\s])?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}"
+    r"|\+[2-9]\d{0,2}[-.\s]\d{2,4}[-.\s]\d{3,4}[-.\s]\d{3,4}"
+    r")(?!\d)"
+)
+_URL_QUERY = re.compile(
+    r"(?i)(\bhttps?://[^\s\"'<>?#]{1,512})(\?[^\s\"'<>#]{1,1024})(#[^\s\"'<>]{0,256})?"
+)
+_IPV4_ENDPOINT = re.compile(
+    r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}"
+    r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?::\d{1,5})?(?![\d.])"
+)
+_IPV6_ENDPOINT = re.compile(
+    r"(?<![A-Fa-f0-9:])(?:[A-Fa-f0-9]{1,4}:){2,7}[A-Fa-f0-9]{1,4}(?![A-Fa-f0-9:])"
+)
+_NESTED_QUANTIFIER = re.compile(r"\([^)]*[+*][^)]*\)[+*?{]")
+
 RULES = (
     ("known_value", "A secret this CLIO holds (saved keys, sign-in tokens, connector secrets)"),
     ("private_key", "Private key blocks"),
@@ -123,7 +159,43 @@ RULES = (
     ("assignment", "Values of password, token, secret and API-key settings"),
     ("token_shape", "Text shaped like a known API key or access token"),
     ("home_path", "Your home folder path, shown as ~"),
+    ("arbitrary_user_path", "Other user home directory paths"),
+    ("email_address", "Email addresses"),
+    ("iit_campus_id", "Institutional campus IDs (e.g. Illinois Tech A-numbers)"),
+    ("us_ssn", "US Social Security numbers"),
+    ("phone_number", "Phone numbers"),
+    ("url_query", "URL query strings and fragments"),
+    ("ip_endpoint", "Non-loopback IPv4/IPv6 network addresses"),
 )
+
+
+def compile_org_id_patterns(patterns: Iterable[str]) -> list[re.Pattern[str]]:
+    """Compile bounded institutional ID regexes, rejecting unsafe nested quantifiers."""
+    compiled: list[re.Pattern[str]] = []
+    for raw in patterns:
+        text = str(raw or "").strip()
+        if not text or len(text) > 256 or _NESTED_QUANTIFIER.search(text):
+            continue
+        try:
+            compiled.append(re.compile(text))
+        except re.error:
+            continue
+    return compiled
+
+
+def _replace_non_loopback_ip(match: re.Match[str]) -> str:
+    raw = match.group(0)
+    host = raw.split(":", 1)[0]
+    if host.startswith("127.") or host == "0.0.0.0":
+        return raw
+    return REDACTED_NET
+
+
+def _replace_non_loopback_ipv6(match: re.Match[str]) -> str:
+    raw = match.group(0)
+    if raw.lower() in {"::1", "0:0:0:0:0:0:0:1"}:
+        return raw
+    return REDACTED_NET
 
 
 def _normal_name(key: str) -> str:
@@ -196,19 +268,49 @@ def stored_secrets(config_dir: Path) -> set[str]:
 
 
 class Redactor:
-    """Applies :data:`RULES` to text and counts what each rule removed."""
+    """Applies :data:`RULES` (Redactor v2) to text and counts what each rule removed."""
 
-    def __init__(self, known: Iterable[str] = (), home: str | None = None) -> None:
+    def __init__(
+        self,
+        known: Iterable[str] = (),
+        home: str | None = None,
+        *,
+        org_id_patterns: Iterable[str] = (),
+        enable_pii: bool = True,
+    ) -> None:
         values = {value for value in known if value and len(value) >= _MIN_SECRET_CHARS}
         # Longest first, so a secret that contains another is removed whole.
         self._known = sorted(values, key=len, reverse=True)
         self._homes = _home_spellings(home)
+        self._org_id_patterns = compile_org_id_patterns(org_id_patterns)
+        self._enable_pii = enable_pii
         self.counts: Counter[str] = Counter()
 
     def _sub(self, rule: str, pattern: re.Pattern[str], repl: Any, text: str) -> str:
         result, count = pattern.subn(repl, text)
         if count:
             self.counts[rule] += count
+        return result
+
+    def _sub_conditional(
+        self,
+        rule: str,
+        pattern: re.Pattern[str],
+        repl: Any,
+        text: str,
+    ) -> str:
+        changed = 0
+
+        def _wrapped(match: re.Match[str]) -> str:
+            nonlocal changed
+            out = repl(match)
+            if out != match.group(0):
+                changed += 1
+            return out
+
+        result = pattern.sub(_wrapped, text)
+        if changed:
+            self.counts[rule] += changed
         return result
 
     def apply(self, text: str) -> str:
@@ -248,7 +350,39 @@ class Redactor:
         text = self._sub("token_shape", _TOKEN_SHAPES, REDACTED, text)
         for _home, pattern in self._homes:
             text = self._sub("home_path", pattern, "~", text)
+        if self._enable_pii:
+            text = self._sub("arbitrary_user_path", _ARBITRARY_USER_PATH, REDACTED_USER_PATH, text)
+            text = self._sub("email_address", _EMAIL_ADDRESS, REDACTED_EMAIL, text)
+            text = self._sub("iit_campus_id", _IIT_CAMPUS_ID, REDACTED_CAMPUS_ID, text)
+            for pattern in self._org_id_patterns:
+                text = self._sub("iit_campus_id", pattern, REDACTED_CAMPUS_ID, text)
+            text = self._sub("us_ssn", _US_SSN, REDACTED_PII, text)
+            text = self._sub("phone_number", _PHONE_NUMBER, REDACTED_PII, text)
+            text = self._sub(
+                "url_query",
+                _URL_QUERY,
+                lambda m: f"{m.group(1)}{REDACTED_NET}",
+                text,
+            )
+            text = self._sub_conditional(
+                "ip_endpoint", _IPV4_ENDPOINT, _replace_non_loopback_ip, text
+            )
+            text = self._sub_conditional(
+                "ip_endpoint", _IPV6_ENDPOINT, _replace_non_loopback_ipv6, text
+            )
         return text
+
+    def apply_structure(self, value: Any) -> Any:
+        """Recursively apply :meth:`apply` to every string leaf in a JSON-like structure."""
+        if isinstance(value, str):
+            return self.apply(value)
+        if isinstance(value, Mapping):
+            return {str(k): self.apply_structure(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self.apply_structure(item) for item in value]
+        if isinstance(value, tuple):
+            return [self.apply_structure(item) for item in value]
+        return value
 
     def summary(self) -> list[dict[str, Any]]:
         """Every rule with how many matches it removed, for the report's manifest."""
@@ -280,19 +414,30 @@ def _home_spellings(home: str | None) -> list[tuple[str, re.Pattern[str]]]:
     ]
 
 
-def redactor_for_this_computer(config_dir: Path | None, extra: Iterable[str] = ()) -> Redactor:
+def redactor_for_this_computer(
+    config_dir: Path | None,
+    extra: Iterable[str] = (),
+    *,
+    org_id_patterns: Iterable[str] = (),
+) -> Redactor:
     """A :class:`Redactor` that knows this CLIO's stored and configured secrets."""
 
     known = set(extra) | environment_secrets()
     if config_dir is not None:
         known |= stored_secrets(config_dir)
-    return Redactor(known)
+    return Redactor(known, org_id_patterns=org_id_patterns)
 
 
 __all__ = [
     "REDACTED",
+    "REDACTED_CAMPUS_ID",
+    "REDACTED_EMAIL",
+    "REDACTED_NET",
+    "REDACTED_PII",
+    "REDACTED_USER_PATH",
     "RULES",
     "Redactor",
+    "compile_org_id_patterns",
     "environment_secrets",
     "is_sensitive_name",
     "redactor_for_this_computer",
