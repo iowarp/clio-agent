@@ -146,6 +146,7 @@ async def emit_chunk(
     chunk_agent = _stream_agent(state, agent_id)
     stream_field = str(field_name or "answer")
     is_provider_thinking = stream_field.startswith("provider_thinking:")
+    is_thinking_delta = is_provider_thinking or stream_field == "reasoning"
     if text:
         from clio_agent.gact import first_chat_gate  # noqa: PLC0415
 
@@ -166,7 +167,11 @@ async def emit_chunk(
             summary="LM token delta.",
             actor={"agent_id": chunk_agent, "role": "expert"},
             provider=_llm_provider_payload(state.app, chunk_agent),
-            payload=lm_token_delta_payload(content=text, field=stream_field),
+            payload=lm_token_delta_payload(
+                content="" if is_thinking_delta else text,
+                reasoning=text if is_thinking_delta else "",
+                field=stream_field,
+            ),
             # Capture/derive through ARC-as-source without adding a second
             # served transcript event; message.part.delta remains the UI stream.
             detail_level="off",
