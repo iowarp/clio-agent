@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import logging
 import secrets
 import threading
@@ -17,7 +18,9 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 from clio_schemas.connected_resources import ConnectedSource, ResourceOwner, SourceCapabilities
+from clio_schemas.secret_storage import CredentialLocationInfo
 
+from clio_agent import paths
 from clio_agent.gact.storage import github_oauth, ndp_oauth, oauth_application
 from clio_agent.gact.storage.accounts import (
     Entries,
@@ -38,23 +41,56 @@ from clio_agent.gact.storage.globus_consent import TRANSFER_SCOPE, collection_sc
 from clio_agent.gact.storage.models import SftpCredentials, SourceRecord
 from clio_agent.gact.storage.oauth_application import OAuthApplication, PendingSignIn, application
 from clio_agent.gact.storage.oauth_return import StorageOAuthReturn
-from clio_agent.tools.atomic_json_store import AtomicJsonFileStore
+from clio_agent.secrets import (
+    RevocationOutcome,
+    SecretStore,
+    SecretStoreBlockedError,
+    SecretVaultLockedError,
+    get_secret_store,
+    migrate_legacy_secrets,
+    revoke_provider_tokens,
+)
 
 #: Lifetime reported for a grant with no expiry (a GitHub OAuth ``gho_`` token). It
 #: must stay well above any consumer's minimum (the Copilot runtime requires more
 #: than an hour) while still making a consumer re-read the vault periodically.
 NON_EXPIRING_TOKEN_LIFETIME_S = 8 * 3600
 
+_OAUTH_PREFIX = "storage-oauth/"
+_BINDING_PREFIX = "storage-binding/"
+_SFTP_PREFIX = "storage-sftp/"
+
+
+def _is_account_entry(key: str, entry: dict[str, Any]) -> bool:
+    return (
+        entry.get("kind") == "account"
+        or key.startswith("account_")
+        or isinstance(entry.get("tokens"), dict)
+        or "access_token" in entry
+        or "refresh_token" in entry
+    )
+
+
+def _entry_expires_at(entry: dict[str, Any]) -> float | None:
+    tokens = entry.get("tokens")
+    if isinstance(tokens, dict):
+        if tokens.get("non_expiring"):
+            return None
+        exp = tokens.get("expires_at")
+        if isinstance(exp, (int, float)):
+            return float(exp)
+    exp = entry.get("expires_at")
+    return float(exp) if isinstance(exp, (int, float)) else None
+
 
 class StorageAuth:
-    """Browser-flow owner with sanitized status and a separate private credential store."""
+    """Browser-flow owner with sanitized status and a separate private ``SecretStore``."""
 
     def __init__(self, path: Path) -> None:
         self.private_root = path.parent
+        self._legacy_path = path
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self._vault = AtomicJsonFileStore(
-            path, schema="clio-agent.storage-credentials.v1", trace_tag="STORAGE"
-        )
+        self._isolated_store: SecretStore | None = None
         self._pending: dict[str, PendingSignIn] = {}
         self._exchanging: dict[str, PendingSignIn] = {}
         self._sftp_credentials: dict[str, tuple[dict[str, object], SftpCredentials]] = {}
@@ -62,6 +98,119 @@ class StorageAuth:
         #: Called (no arguments) after an account grant is saved or forgotten; it must
         #: only hand work off. The account grant files (HS4) follow it.
         self.on_change: Callable[[], None] | None = None
+
+    def secret_store(self) -> SecretStore:
+        """Return the active :class:`SecretStore` for this ``StorageAuth`` instance."""
+        try:
+            default_dir = paths.secret_store_dir().resolve()
+        except paths.HomeDirectoryUnavailable:
+            default_dir = None
+        if default_dir is not None and self.private_root.resolve() == default_dir:
+            store = get_secret_store()
+        else:
+            if self._isolated_store is None:
+                self._isolated_store = SecretStore(
+                    secret_dir=self.private_root,
+                    override="file",
+                )
+            store = self._isolated_store
+        if self._legacy_path.is_file():
+            migrate_legacy_secrets(store, config_dir=self.private_root.parent)
+        return store
+
+    def _read_entries_raw(
+        self,
+        *,
+        min_ttl_s: int = 0,
+        resource_server: str | None = None,
+    ) -> Entries:
+        store = self.secret_store()
+        entries: Entries = {}
+        for scope_key, meta in store.list_metadata(_BINDING_PREFIX).items():
+            entry_key = scope_key[len(_BINDING_PREFIX) :]
+            if entry_key and isinstance(meta.extra, dict):
+                binding = dict(meta.extra)
+                if meta.provider and "provider" not in binding:
+                    binding["provider"] = meta.provider
+                if meta.account_id and "account_id" not in binding:
+                    binding["account_id"] = meta.account_id
+                entries[entry_key] = binding
+        for scope_key in store.list_metadata(_OAUTH_PREFIX):
+            parts = scope_key.split("/", 2)
+            entry_key = parts[2] if len(parts) == 3 else scope_key[len(_OAUTH_PREFIX) :]
+            try:
+                raw = store.get_secret(
+                    scope_key,
+                    min_ttl_s=min_ttl_s,
+                    resource_server=resource_server,
+                )
+            except (SecretStoreBlockedError, SecretVaultLockedError):
+                continue
+            if not raw:
+                continue
+            try:
+                loaded = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(loaded, dict):
+                entries[entry_key] = loaded
+        return entries
+
+    def _write_entries(self, entries: Entries) -> None:
+        store = self.secret_store()
+        existing_oauth = set(store.list_metadata(_OAUTH_PREFIX).keys())
+        existing_bindings = set(store.list_metadata(_BINDING_PREFIX).keys())
+        written_oauth: set[str] = set()
+        written_bindings: set[str] = set()
+
+        for entry_key, entry in entries.items():
+            if not isinstance(entry, dict):
+                continue
+            if _is_account_entry(entry_key, entry):
+                provider = str(entry.get("provider") or "unknown")
+                scope_key = f"{_OAUTH_PREFIX}{provider}/{entry_key}"
+                written_oauth.add(scope_key)
+                payload = json.dumps(entry, separators=(",", ":"), sort_keys=True)
+                scopes_raw = entry.get("declared_scopes") or entry.get("scopes") or []
+                scopes = [str(s) for s in scopes_raw] if isinstance(scopes_raw, list) else []
+                store.set_secret(
+                    scope_key,
+                    payload,
+                    metadata={
+                        "provider": provider,
+                        "account_id": entry_key if entry_key.startswith("account_") else "",
+                        "source_id": "" if entry_key.startswith("account_") else entry_key,
+                        "export_class": "access_token_only",
+                        "expires_at": _entry_expires_at(entry),
+                        "scopes": scopes,
+                        "label": f"{provider} ({entry_key})",
+                        "extra": {
+                            "principal": str(entry.get("principal") or ""),
+                            "clio_id": str(entry.get("clio_id") or ""),
+                            "host_id": str(entry.get("host_id") or ""),
+                            "root": str(entry.get("root") or ""),
+                            "mode": str(entry.get("mode") or ""),
+                            "invalid": bool(entry.get("invalid", False)),
+                        },
+                    },
+                )
+            else:
+                scope_key = f"{_BINDING_PREFIX}{entry_key}"
+                written_bindings.add(scope_key)
+                store.set_metadata(
+                    scope_key,
+                    {
+                        "provider": str(entry.get("provider") or ""),
+                        "source_id": entry_key,
+                        "account_id": str(entry.get("account_id") or ""),
+                        "extra": dict(entry),
+                    },
+                )
+
+        for stale in existing_oauth - written_oauth:
+            store.delete_secret(stale)
+        for stale in existing_bindings - written_bindings:
+            store.delete_metadata(stale)
 
     def _changed(self) -> None:
         callback = self.on_change
@@ -78,7 +227,10 @@ class StorageAuth:
         if record.source.provider == "sftp":
             with self._lock:
                 sftp_entry = self._sftp_credentials.get(record.source.id)
-                return bool(sftp_entry and self._matches(sftp_entry[0], record))
+                if sftp_entry and self._matches(sftp_entry[0], record):
+                    return True
+                persisted = self._load_persisted_sftp(record.source.id)
+                return bool(persisted and self._matches(persisted[0], record))
         if record.source.provider == "s3":
             from clio_agent.gact.storage import s3_keys  # noqa: PLC0415
 
@@ -111,10 +263,15 @@ class StorageAuth:
             ),
         )
 
-    def _entries(self) -> Entries:
-        entries = self._vault.read_entries()
+    def _entries(
+        self,
+        *,
+        min_ttl_s: int = 0,
+        resource_server: str | None = None,
+    ) -> Entries:
+        entries = self._read_entries_raw(min_ttl_s=min_ttl_s, resource_server=resource_server)
         if migrate_accounts(entries):
-            self._vault.write_entries(entries)
+            self._write_entries(entries)
         return entries
 
     def _account(self, entries: Entries, record: SourceRecord) -> dict[str, object] | None:
@@ -124,7 +281,7 @@ class StorageAuth:
         identifier, account = selected
         if not entries.get(record.source.id, {}).get("account_id"):
             entries[record.source.id] = {**source_binding(record), "account_id": identifier}
-            self._vault.write_entries(entries)
+            self._write_entries(entries)
         return account
 
     def account_connected(
@@ -140,16 +297,68 @@ class StorageAuth:
                 for entry in self._entries().values()
             )
 
-    def sign_out(self, principal: str, clio_id: str, provider: str, host_id: str = "local") -> None:
-        """Forget this user's provider logins on this CLIO, across all workspaces."""
+    def _revoke_entry(self, provider: str, tokens: dict[str, Any]) -> RevocationOutcome:
+        if provider == "ndp":
+            issuer = str(tokens.get("issuer") or "")
+            client_id = str(tokens.get("client_id") or "")
+            if (issuer, client_id) != ndp_oauth.configuration():
+                return RevocationOutcome(
+                    provider="ndp",
+                    status="local_purged_public_client",
+                    detail="NDP realm or client changed; local tokens purged",
+                )
+            revocation_endpoint = ""
+            try:
+                endpoints = ndp_oauth.discovery(issuer, int(time.time() // 300))
+                revocation_endpoint = str(endpoints.get("revocation_endpoint") or "")
+            except Exception:  # noqa: BLE001
+                ndp_oauth.revoke(tokens)
+                return RevocationOutcome(
+                    provider="ndp",
+                    status="network_failed_local_purged",
+                    detail="NDP discovery failed; local tokens purged",
+                )
+            return revoke_provider_tokens(
+                "ndp",
+                tokens,
+                client_id=client_id,
+                revocation_endpoint=revocation_endpoint,
+            )
+        app: OAuthApplication | None = None
+        try:
+            app = application(provider)
+        except Exception:  # noqa: BLE001
+            app = None
+        return revoke_provider_tokens(
+            provider,
+            tokens,
+            client_id=app.client_id if app else "",
+            client_secret=(app.client_secret or None) if app else None,
+        )
+
+    def sign_out(
+        self, principal: str, clio_id: str, provider: str, host_id: str = "local"
+    ) -> list[RevocationOutcome]:
+        """Revoke upstream (when policy requires) and forget this user's provider logins."""
+        from clio_agent.plugins import account_grants  # noqa: PLC0415
+        from clio_agent.policy.loader import active_secret_storage_policy  # noqa: PLC0415
+        from clio_agent.runtime import github_cli_account  # noqa: PLC0415
+
+        outcomes: list[RevocationOutcome] = []
+        try:
+            policy, _ = active_secret_storage_policy()
+            should_revoke = bool(policy.require_revoke_on_signout)
+        except Exception:  # noqa: BLE001
+            should_revoke = True
+
         with self._lock:
             entries = self._entries()
-            if provider == "ndp":
+            if should_revoke:
                 for entry in entries.values():
                     if owned_by(entry, principal, clio_id, host_id, provider):
                         tokens = entry.get("tokens")
                         if isinstance(tokens, dict):
-                            ndp_oauth.revoke(tokens)
+                            outcomes.append(self._revoke_entry(provider, tokens))
             entries = {
                 key: value
                 for key, value in entries.items()
@@ -169,8 +378,95 @@ class StorageAuth:
                 if (flow.principal, flow.clio_id, flow.host_id, flow.app.provider)
                 != (principal, clio_id, host_id, provider)
             }
-            self._vault.write_entries(entries)
+            self._write_entries(entries)
+
+        if provider == "github":
+            github_cli_account.remove_account()
+        account_grants.remove_grants_for_provider(provider)
         self._changed()
+        return outcomes
+
+    def seed_access_token(
+        self,
+        principal: str,
+        clio_id: str,
+        provider: str,
+        access_token: str,
+        *,
+        username: str = "",
+        refresh_token: str = "",
+        expires_at: float | None = None,
+        client_id: str | None = None,
+    ) -> str:
+        """Seed a provider account grant directly into ``SecretStore`` (for CI/test homes)."""
+        if not access_token or not access_token.strip():
+            raise ValueError("access_token must be non-empty")
+        record = self.account_login(principal, clio_id, provider)
+        resolved_client_id = client_id
+        if resolved_client_id is None:
+            try:
+                resolved_client_id = application(provider).client_id
+            except Exception:  # noqa: BLE001
+                resolved_client_id = ""
+        tokens: dict[str, object] = {
+            "access_token": access_token.strip(),
+            "refresh_token": refresh_token.strip(),
+        }
+        if expires_at is None:
+            tokens["non_expiring"] = True
+        else:
+            tokens["expires_at"] = float(expires_at)
+        if username:
+            tokens["username"] = username
+        if resolved_client_id:
+            tokens["client_id"] = resolved_client_id
+
+        with self._lock:
+            entries = self._entries()
+            account_id = "account_" + secrets.token_hex(16)
+            entries[account_id] = {
+                **source_binding(record),
+                "kind": "account",
+                "tokens": tokens,
+                "saved_at": time.time(),
+                "declared_scopes": list(declared_scopes(provider)),
+            }
+            entries[record.source.id] = {**source_binding(record), "account_id": account_id}
+            self._write_entries(entries)
+        self._changed()
+        return account_id
+
+    def credential_location(self, record: SourceRecord) -> CredentialLocationInfo:
+        """Return non-secret provenance describing where ``record``'s credential lives."""
+        provider = record.source.provider
+        if provider == "sftp":
+            with self._lock:
+                if record.source.id in self._sftp_credentials:
+                    return CredentialLocationInfo(
+                        backend="memory",
+                        store_label="Memory only (not persisted)",
+                        scope=f"{_SFTP_PREFIX}{record.source.id}",
+                    )
+            return self.secret_store().location_for(f"{_SFTP_PREFIX}{record.source.id}")
+        if provider == "s3":
+            from clio_agent.gact.storage import s3_keys  # noqa: PLC0415
+
+            return s3_keys.location(self, record.source.id)
+        if provider == "obsidian":
+            return CredentialLocationInfo(
+                backend="external_cli",
+                store_label="Obsidian Headless CLI (owner-only token file)",
+                scope="storage-obsidian/auth_token",
+            )
+        return self.account_location(provider)
+
+    def account_location(self, provider: str) -> CredentialLocationInfo:
+        """Return non-secret provenance describing where ``provider``'s OAuth tokens live."""
+        store = self.secret_store()
+        prefix = f"{_OAUTH_PREFIX}{provider}/"
+        keys = sorted(store.list_metadata(prefix).keys())
+        scope_key = keys[-1] if keys else f"{prefix}default"
+        return store.location_for(scope_key)
 
     def reset_source(self, source_id: str) -> None:
         """Clear only source consent and account selection when its setup changes."""
@@ -178,7 +474,7 @@ class StorageAuth:
             self.disconnect(source_id)
             entries = self._entries()
             entries.pop(source_id, None)
-            self._vault.write_entries(entries)
+            self._write_entries(entries)
 
     def reject_token(self, record: SourceRecord, token: str) -> None:
         """Invalidate a rejected grant only if it has not been replaced by a newer login."""
@@ -188,7 +484,7 @@ class StorageAuth:
             tokens = account.get("tokens") if account else None
             if account and isinstance(tokens, dict) and tokens.get("access_token") == token:
                 account["invalid"] = True
-                self._vault.write_entries(entries)
+                self._write_entries(entries)
 
     def reconnect(self, source_id: str) -> None:
         """Restore source access using its retained account, without another login."""
@@ -196,10 +492,42 @@ class StorageAuth:
             entries = self._entries()
             if source_id in entries:
                 entries[source_id].pop("disconnected", None)
-                self._vault.write_entries(entries)
+                self._write_entries(entries)
 
-    def save_sftp_credentials(self, record: SourceRecord, credentials: SftpCredentials) -> None:
-        """Keep source-bound SFTP credentials in memory only, never on disk or in logs."""
+    def _load_persisted_sftp(
+        self, source_id: str
+    ) -> tuple[dict[str, object], SftpCredentials] | None:
+        store = self.secret_store()
+        try:
+            raw = store.get_secret(f"{_SFTP_PREFIX}{source_id}")
+        except (SecretStoreBlockedError, SecretVaultLockedError):
+            return None
+        if not raw:
+            return None
+        try:
+            loaded = json.loads(raw)
+        except ValueError:
+            return None
+        if not isinstance(loaded, dict):
+            return None
+        binding = loaded.get("binding")
+        creds_raw = loaded.get("credentials")
+        if not isinstance(binding, dict) or not isinstance(creds_raw, dict):
+            return None
+        try:
+            creds = SftpCredentials.model_validate(creds_raw)
+        except Exception:  # noqa: BLE001
+            return None
+        return dict(binding), creds
+
+    def save_sftp_credentials(
+        self,
+        record: SourceRecord,
+        credentials: SftpCredentials,
+        *,
+        remember: bool = False,
+    ) -> None:
+        """Store SFTP credentials in memory by default, or in ``SecretStore`` when ``remember=True``."""
         if record.source.provider != "sftp":
             raise ValueError("SFTP credentials require an SFTP source")
         if record.configuration.ssh_authentication == "password" and not credentials.password:
@@ -216,7 +544,33 @@ class StorageAuth:
             "mode": source.mode,
         }
         with self._lock:
-            self._sftp_credentials[source.id] = (binding, credentials)
+            if remember:
+                self._sftp_credentials.pop(source.id, None)
+                creds_payload: dict[str, str] = {}
+                if credentials.password is not None:
+                    creds_payload["password"] = credentials.password.get_secret_value()
+                if credentials.private_key is not None:
+                    creds_payload["private_key"] = credentials.private_key.get_secret_value()
+                if credentials.passphrase is not None:
+                    creds_payload["passphrase"] = credentials.passphrase.get_secret_value()
+                self.secret_store().set_secret(
+                    f"{_SFTP_PREFIX}{source.id}",
+                    json.dumps(
+                        {"binding": binding, "credentials": creds_payload},
+                        separators=(",", ":"),
+                        sort_keys=True,
+                    ),
+                    metadata={
+                        "provider": "sftp",
+                        "source_id": source.id,
+                        "export_class": "static_secret",
+                        "label": f"SFTP credentials ({source.id})",
+                        "extra": binding,
+                    },
+                )
+            else:
+                self._sftp_credentials[source.id] = (binding, credentials)
+                self.secret_store().delete_secret(f"{_SFTP_PREFIX}{source.id}")
 
     def sftp_credentials(self, record: SourceRecord) -> SftpCredentials | None:
         """Resolve this source's live credentials; configured-key sources need none."""
@@ -224,9 +578,12 @@ class StorageAuth:
             return None
         with self._lock:
             entry = self._sftp_credentials.get(record.source.id)
-            if not entry or not self._matches(entry[0], record):
-                raise PermissionError("Sign in to this SFTP source again on the connected CLIO")
-            return entry[1]
+            if entry and self._matches(entry[0], record):
+                return entry[1]
+            persisted = self._load_persisted_sftp(record.source.id)
+            if persisted and self._matches(persisted[0], record):
+                return persisted[1]
+            raise PermissionError("Sign in to this SFTP source again on the connected CLIO")
 
     def require_globus_consent(self, record: SourceRecord, scopes: list[str]) -> None:
         """Retain credentials while requesting consent only for approved collections."""
@@ -244,7 +601,7 @@ class StorageAuth:
                 raise ValueError("Invalid saved Globus collection consent")
             scopes = collection_scopes(record, [*previous, *scopes])
             entry.update(consent_required=True, consent_scopes=scopes)
-            self._vault.write_entries(entries)
+            self._write_entries(entries)
 
     def _globus_scopes(self, record: SourceRecord) -> str:
         with self._lock:
@@ -521,7 +878,7 @@ class StorageAuth:
                 "account_id": account_id,
                 "consent_scopes": consent_scopes,
             }
-            self._vault.write_entries(entries)
+            self._write_entries(entries)
         self._changed()
         return True
 
@@ -558,7 +915,7 @@ class StorageAuth:
             "declared_scopes": list(pending.declared_scopes),
         }
         entries[record.source.id] = {**source_binding(record), "account_id": account_id}
-        self._vault.write_entries(entries)
+        self._write_entries(entries)
         self._changed()
         return True
 
@@ -634,7 +991,10 @@ class StorageAuth:
         The credential is refreshed when it expires within ``refresh_within`` seconds.
         """
         with self._lock:
-            entries = self._entries()
+            entries = self._entries(
+                min_ttl_s=max(0, int(refresh_within)),
+                resource_server=resource_server,
+            )
             entry = self._account(entries, record)
             if not entry:
                 raise PermissionError("Sign in to this source on the connected CLIO")
@@ -688,13 +1048,13 @@ class StorageAuth:
                 except ValueError as exc:
                     if "authorization was rejected" in str(exc):
                         entry["invalid"] = True
-                        self._vault.write_entries(entries)
+                        self._write_entries(entries)
                     raise
                 # A resource-server refresh must not discard the other server's tokens.
                 tokens.update(refreshed)
                 if not tokens.get("refresh_token"):
                     tokens["refresh_token"] = refresh
-                self._vault.write_entries(entries)
+                self._write_entries(entries)
             return str(tokens["access_token"])
 
     def account_token(
@@ -778,6 +1138,7 @@ class StorageAuth:
         """Stop this source and its pending flows, retaining reusable browser accounts."""
         with self._lock:
             self._sftp_credentials.pop(source_id, None)
+            self.secret_store().delete_secret(f"{_SFTP_PREFIX}{source_id}")
             from clio_agent.gact.storage import s3_keys  # noqa: PLC0415
 
             s3_keys.forget(self, source_id)
@@ -792,5 +1153,5 @@ class StorageAuth:
             entries = self._entries()
             if source_id in entries:
                 entries[source_id]["disconnected"] = True
-                self._vault.write_entries(entries)
+                self._write_entries(entries)
         self._changed()

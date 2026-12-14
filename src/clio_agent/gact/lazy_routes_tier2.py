@@ -58,6 +58,7 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
             "/v1/sandbox",
             "/v1/dashboard",
             "/v1/policy",
+            "/v1/auth",
             "/v1/telemetry",
             "/v1/otel",
             "/v1/org",
@@ -197,6 +198,9 @@ def mount_tier2_group(
         register_diffs_routes(app, deps)
         register_memory_routes(app)
     elif group == "session_extras":
+        from clio_agent.gact.routes.auth_vault import (  # noqa: PLC0415
+            register_auth_vault_routes,
+        )
         from clio_agent.gact.routes.dashboard_reports import (  # noqa: PLC0415
             register_dashboard_report_routes,
         )
@@ -204,6 +208,8 @@ def mount_tier2_group(
             register_infrastructure_routes,
         )
         from clio_agent.gact.routes.policy import register_policy_routes  # noqa: PLC0415
+
+        register_auth_vault_routes(app)
         from clio_agent.gact.routes.provider_models_refresh import (  # noqa: PLC0415
             register_provider_models_refresh_routes,
         )

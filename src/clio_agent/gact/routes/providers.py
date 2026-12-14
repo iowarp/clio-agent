@@ -302,8 +302,40 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         overlay_default = model_discovery.overlay_default_model(preset.id, preset.provider)
         return overlay_default or preset.suggested_model
 
+    def _provider_credential_location(preset: "LMProviderPreset") -> dict[str, Any] | None:
+        try:
+            if preset.id == "codex":
+                from clio_agent.providers.codex.credentials import (  # noqa: PLC0415
+                    CodexCredentialStore,
+                )
+
+                loc = CodexCredentialStore().location()
+                return loc.model_dump(mode="json") if loc is not None else None
+            if preset.id == "argonne":
+                from clio_agent.providers import argonne_auth  # noqa: PLC0415
+
+                loc = argonne_auth.credential_location()
+                return loc.model_dump(mode="json") if loc is not None else None
+            if preset.id == "copilot":
+                storage_svc = getattr(app.state, "connected_storage", None)
+                if storage_svc is not None:
+                    loc = storage_svc.auth.account_location("github")
+                    return loc.model_dump(mode="json") if loc is not None else None
+                return None
+            if preset.requires_api_key:
+                from clio_agent.providers.api_key_store import (  # noqa: PLC0415
+                    ProviderApiKeyStore,
+                )
+
+                loc = ProviderApiKeyStore().location(preset.id)
+                return loc.model_dump(mode="json") if loc is not None else None
+        except Exception:  # noqa: BLE001
+            return None
+        return None
+
     def _provider_to_wire(preset: "LMProviderPreset") -> dict[str, Any]:
         auth_methods, is_authed = _provider_auth_state(preset)
+        cred_loc = _provider_credential_location(preset)
         return {
             "id": preset.id,
             "name": preset.label,
@@ -313,6 +345,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             "api_base": with_saved_address(preset).api_base,
             "env_keys": (["CLIO_LM_API_KEY"] if preset.requires_api_key else []),
             "description": preset.description,
+            **({"credential_location": cred_loc} if cred_loc is not None else {}),
             "metadata": {
                 "provider_kind": preset.provider,
                 "requires_api_key": preset.requires_api_key,

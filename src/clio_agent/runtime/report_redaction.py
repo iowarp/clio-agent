@@ -292,10 +292,50 @@ def environment_secrets(env: Mapping[str, str] | None = None) -> set[str]:
 
 
 def stored_secrets(config_dir: Path) -> set[str]:
-    """Secrets saved in CLIO's credential stores and ``config.yaml`` under ``config_dir``."""
+    """Secrets saved in CLIO's ``SecretStore``, legacy JSON stores, Obsidian, and ``config.yaml``."""
 
     found: set[str] = set()
-    names = ("provider_api_keys.json", "mcp_oauth_tokens.json", "codex_credential.json")
+
+    # 1. Active SecretStore (OS keyring, encrypted vault, or owner-only file) — including
+    # every OAuth bundle, S3/SFTP key, provider key, MCP secret, and Hub/OTel token.
+    try:
+        from clio_agent import paths  # noqa: PLC0415
+        from clio_agent.secrets import (  # noqa: PLC0415
+            ENCRYPTED_VAULT_FILENAME,
+            INDEX_FILENAME,
+            SecretStore,
+            get_secret_store,
+        )
+        from clio_agent.secrets.backends import OWNER_FILE_FILENAME  # noqa: PLC0415
+
+        secret_dir = config_dir / "storage-auth"
+        try:
+            active_config_dir = paths.user_config_dir().resolve()
+        except Exception:  # noqa: BLE001
+            active_config_dir = None
+
+        if active_config_dir is not None and config_dir.resolve() == active_config_dir:
+            found.update(get_secret_store().known_secret_values())
+        elif secret_dir.is_dir() and any(
+            (secret_dir / fname).is_file()
+            for fname in (
+                INDEX_FILENAME,
+                ENCRYPTED_VAULT_FILENAME,
+                OWNER_FILE_FILENAME,
+                "home_scope.json",
+            )
+        ):
+            found.update(SecretStore(secret_dir=secret_dir).known_secret_values())
+    except Exception:  # noqa: BLE001 - redaction must never fail on store errors
+        pass
+
+    # 2. Legacy plaintext JSON vaults (including the previously-missed credentials.json).
+    names = (
+        "credentials.json",
+        "provider_api_keys.json",
+        "mcp_oauth_tokens.json",
+        "codex_credential.json",
+    )
     # The secret store (``storage-auth``), and the config root where older releases kept them.
     for folder in (config_dir / "storage-auth", config_dir):
         for name in names:
@@ -304,6 +344,21 @@ def stored_secrets(config_dir: Path) -> set[str]:
             except (OSError, ValueError):
                 continue  # Absent or unreadable: nothing of it can reach the report either.
             found.update(_walk_secret_values(data))
+
+    # 3. Managed Obsidian Headless CLI token file (kept outside SecretStore by ob CLI).
+    obsidian_root = config_dir / "storage-auth" / "obsidian"
+    for obs_token_path in (
+        obsidian_root / "config" / "obsidian-headless" / "auth_token",
+        obsidian_root / "home" / ".obsidian-headless" / "auth_token",
+    ):
+        try:
+            obs_text = obs_token_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if obs_text:
+            found.add(obs_text)
+
+    # 4. Plaintext config.yaml (e.g. unmigrated legacy keys).
     config = config_dir / "config.yaml"
     try:
         loaded = yaml.safe_load(config.read_text(encoding="utf-8"))

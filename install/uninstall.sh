@@ -562,6 +562,12 @@ codex_roots=("$CLIO_PREFIX")
 [[ -z "$desktop_root" ]] || codex_roots+=("/usr/lib/CLIO Desktop")
 remove_codex_links "${codex_roots[@]}"
 
+# Purge OS keyring entries for this CLIO home before removing the installed runtime.
+if [[ "$PURGE" -eq 1 && -x "$AGENT_PYTHON" ]]; then
+  say "Purging stored credentials for this CLIO home"
+  "$AGENT_PYTHON" -c 'from clio_agent.ui.auth_cli import run_auth_cli; raise SystemExit(run_auth_cli(["purge-home", "--yes"]))' >/dev/null 2>&1 || true
+fi
+
 # ---- remove files ----------------------------------------------------
 if [[ -e "$LAUNCHER" ]]; then
   say "Removing $LAUNCHER"
