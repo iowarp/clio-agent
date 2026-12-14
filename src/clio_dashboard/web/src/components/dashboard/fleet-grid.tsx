@@ -259,8 +259,110 @@ export function FleetGrid({
     [locale, t],
   );
 
+  const ringAccent = (ring: RolloutRing): string => {
+    switch (ring) {
+      case "canary":
+        return "var(--chart-2)";
+      case "pilot":
+        return "var(--chart-4)";
+      case "general":
+        return "var(--chart-1)";
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
+      {!isLoading && rollouts.length > 0 ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {rollouts.map((ring) => {
+            const alignedSeats = Math.max(
+              0,
+              ring.active_seats - ring.policy_drift_count,
+            );
+            const alignedPct =
+              ring.active_seats > 0
+                ? Math.round((alignedSeats / ring.active_seats) * 100)
+                : 100;
+            const ringTone: RuntimePosture =
+              ring.degraded_hosts > 0 || ring.policy_drift_count > 0
+                ? "degraded"
+                : "healthy";
+            const accent = ringAccent(ring.rollout_ring);
+            return (
+              <div
+                key={`${ring.rollout_ring}:${ring.client_version}`}
+                className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="size-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: accent }}
+                      aria-hidden="true"
+                    />
+                    <span className="text-h3 font-heading font-semibold text-foreground truncate">
+                      {ringLabel(ring.rollout_ring)}
+                    </span>
+                  </div>
+                  <span className="rounded-md border border-border bg-secondary px-2 py-0.5 font-mono text-caption text-foreground">
+                    {ring.client_version}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 tabular-nums">
+                  <div className="flex flex-col">
+                    <span className="text-caption text-muted-foreground">
+                      <Trans>Active seats</Trans>
+                    </span>
+                    <span className="text-title font-heading font-semibold text-foreground">
+                      {formatInt(ring.active_seats, locale)}
+                    </span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-caption text-muted-foreground">
+                      <Trans>Turns</Trans>
+                    </span>
+                    <span className="text-title font-heading font-semibold text-foreground">
+                      {formatInt(ring.turns, locale)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between text-caption text-muted-foreground">
+                    <span>
+                      <Trans>Policy alignment</Trans>
+                    </span>
+                    <span className="font-medium tabular-nums text-foreground">
+                      {alignedPct}%
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${alignedPct}%`,
+                        backgroundColor: accent,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-caption">
+                  <StatusIndicator
+                    tone={ringTone}
+                    label={postureLabel(ringTone)}
+                  />
+                  <span className="text-muted-foreground tabular-nums">
+                    {t`${formatInt(ring.policy_drift_count, locale)} drift`}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
       <Frame spacing="sm">
         <FrameHeader>
           <FrameTitle className="text-h3 font-heading font-medium text-foreground">

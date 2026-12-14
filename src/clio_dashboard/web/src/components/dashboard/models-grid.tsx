@@ -221,8 +221,182 @@ export function ModelsGrid({
     [locale, t],
   );
 
+  const totalModelSpend = useMemo(
+    () => rows.reduce((sum, r) => sum + r.estimated_cost_usd, 0),
+    [rows],
+  );
+  const totalCohortSpend = useMemo(
+    () => cohorts.reduce((sum, c) => sum + c.estimated_cost_usd, 0),
+    [cohorts],
+  );
+  const topModels = useMemo(
+    () =>
+      [...rows]
+        .sort((a, b) => b.estimated_cost_usd - a.estimated_cost_usd)
+        .slice(0, 5),
+    [rows],
+  );
+  const topCohorts = useMemo(
+    () =>
+      [...cohorts]
+        .sort((a, b) => b.estimated_cost_usd - a.estimated_cost_usd)
+        .slice(0, 5),
+    [cohorts],
+  );
+
+  const barColors = [
+    "var(--chart-1)",
+    "var(--chart-4)",
+    "var(--chart-2)",
+    "var(--chart-5)",
+    "var(--chart-3)",
+  ];
+
   return (
     <div className="flex flex-col gap-4">
+      {!isLoading && topModels.length > 0 ? (
+        <div
+          className={
+            scope === "organization" && topCohorts.length > 0
+              ? "grid grid-cols-1 gap-4 lg:grid-cols-2"
+              : "grid grid-cols-1 gap-4"
+          }
+        >
+          <Frame spacing="sm">
+            <FrameHeader>
+              <FrameTitle className="text-h3 font-heading font-medium text-foreground">
+                <Trans>Spend share by model</Trans>
+              </FrameTitle>
+            </FrameHeader>
+            <FramePanel className="flex flex-col gap-3">
+              {topModels.map((row, idx) => {
+                const share =
+                  totalModelSpend > 0
+                    ? row.estimated_cost_usd / totalModelSpend
+                    : 0;
+                const tokens =
+                  row.input_tokens +
+                  row.output_tokens +
+                  row.cache_read_tokens +
+                  row.cache_creation_tokens +
+                  row.reasoning_tokens;
+                const color = barColors[idx % barColors.length];
+                return (
+                  <button
+                    key={modelRowKey(row)}
+                    type="button"
+                    onClick={() => onSelectModel(row)}
+                    className="group flex w-full cursor-pointer flex-col gap-1.5 rounded-md p-1.5 text-left transition-colors hover:bg-hover"
+                  >
+                    <div className="flex items-baseline justify-between gap-2 min-w-0">
+                      <div className="flex items-baseline gap-2 min-w-0">
+                        <span className="font-mono text-meta font-medium text-foreground truncate">
+                          {row.model_id}
+                        </span>
+                        {scope === "organization" && row.org_unit ? (
+                          <span className="text-caption text-muted-foreground truncate">
+                            {row.org_unit}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="flex items-baseline gap-2 shrink-0 tabular-nums">
+                        <span className="text-meta font-semibold text-foreground">
+                          {formatUsd(row.estimated_cost_usd, locale)}
+                        </span>
+                        <span className="text-caption text-muted-foreground">
+                          {formatPercent(share, locale)}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${Math.max(4, Math.round(share * 100))}%`,
+                          backgroundColor: color,
+                        }}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground tabular-nums">
+                      <span>
+                        {t`${formatInt(row.request_count, locale)} requests`}
+                      </span>
+                      <span>
+                        {t`${formatCompact(tokens, locale)} tokens`}
+                      </span>
+                      <span>
+                        {t`Cache ${formatPercent(row.cache_hit_ratio, locale)}`}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </FramePanel>
+          </Frame>
+
+          {scope === "organization" && topCohorts.length > 0 ? (
+            <Frame spacing="sm">
+              <FrameHeader>
+                <FrameTitle className="text-h3 font-heading font-medium text-foreground">
+                  <Trans>Budget share by cohort</Trans>
+                </FrameTitle>
+              </FrameHeader>
+              <FramePanel className="flex flex-col gap-3">
+                {topCohorts.map((row, idx) => {
+                  const share =
+                    totalCohortSpend > 0
+                      ? row.estimated_cost_usd / totalCohortSpend
+                      : 0;
+                  const color = barColors[idx % barColors.length];
+                  return (
+                    <button
+                      key={cohortRowKey(row)}
+                      type="button"
+                      onClick={() => onSelectCohort(row)}
+                      className="group flex w-full cursor-pointer flex-col gap-1.5 rounded-md p-1.5 text-left transition-colors hover:bg-hover"
+                    >
+                      <div className="flex items-baseline justify-between gap-2 min-w-0">
+                        <span className="text-meta font-medium text-foreground truncate">
+                          {row.org_unit || t`Unassigned`}
+                        </span>
+                        <div className="flex items-baseline gap-2 shrink-0 tabular-nums">
+                          <span className="text-meta font-semibold text-foreground">
+                            {formatUsd(row.estimated_cost_usd, locale)}
+                          </span>
+                          <span className="text-caption text-muted-foreground">
+                            {formatPercent(share, locale)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${Math.max(4, Math.round(share * 100))}%`,
+                            backgroundColor: color,
+                          }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground tabular-nums">
+                        <span>
+                          {t`${formatInt(row.active_seats, locale)} seats`}
+                        </span>
+                        <span>
+                          {t`${formatInt(row.turns, locale)} turns`}
+                        </span>
+                        <span>
+                          {t`${formatCompact(row.total_tokens, locale)} tokens`}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </FramePanel>
+            </Frame>
+          ) : null}
+        </div>
+      ) : null}
+
       <Frame spacing="sm">
         <FrameHeader>
           <FrameTitle className="text-h3 font-heading font-medium text-foreground">

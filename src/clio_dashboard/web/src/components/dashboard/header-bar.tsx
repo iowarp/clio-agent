@@ -1,10 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import {
+  Activity,
   Building2,
   Globe,
   Laptop,
   Moon,
   RefreshCw,
+  ShieldCheck,
   Sun,
 } from "lucide-react";
 import type { TelemetryScope, TelemetryStorageStatus } from "@/api/contracts";
@@ -58,45 +60,78 @@ export function HeaderBar({
 
   return (
     <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-border">
-      <div className="flex flex-col gap-1 min-w-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <h1 className="text-title font-heading font-semibold tracking-tight text-foreground truncate">
-            <Trans>CLIO Telemetry</Trans>
-          </h1>
-          {scope === "local" && localStatus ? (
+      <div className="flex items-start gap-3 min-w-0">
+        <div
+          className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card shadow-xs"
+          style={{
+            color: "var(--chart-1)",
+            backgroundColor:
+              "color-mix(in srgb, var(--chart-1) 12%, var(--card))",
+            borderColor:
+              "color-mix(in srgb, var(--chart-1) 28%, var(--border))",
+          }}
+          aria-hidden="true"
+        >
+          <Activity className="size-4" />
+        </div>
+        <div className="flex flex-col gap-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <h1 className="text-title font-heading font-semibold tracking-tight text-foreground truncate">
+              <Trans>CLIO Telemetry</Trans>
+            </h1>
+            {scope === "local" && localStatus ? (
+              <HintTooltip
+                label={
+                  localStatus.otel_enabled
+                    ? t`Remote OTLP export active. Queued spool: ${formatBytes(spoolBytes, locale)}`
+                    : t`Local rollup only. Remote OTLP export is off.`
+                }
+              >
+                <span className="inline-flex cursor-default items-center rounded-full border border-border bg-card px-2 py-0.5">
+                  <StatusIndicator
+                    tone={
+                      failedBatches > 0
+                        ? "degraded"
+                        : localStatus.otel_enabled
+                          ? "healthy"
+                          : "info"
+                    }
+                    label={
+                      failedBatches > 0
+                        ? t`Spool retrying`
+                        : localStatus.otel_enabled
+                          ? t`Export active`
+                          : t`Local only`
+                    }
+                  />
+                </span>
+              </HintTooltip>
+            ) : scope === "organization" && orgAvailable ? (
+              <HintTooltip
+                label={t`Connected to the Organization Hub aggregating metadata-only OTLP rollups`}
+              >
+                <span className="inline-flex cursor-default items-center rounded-full border border-border bg-card px-2 py-0.5">
+                  <StatusIndicator tone="healthy" label={t`Hub connected`} />
+                </span>
+              </HintTooltip>
+            ) : null}
             <HintTooltip
-              label={
-                localStatus.otel_enabled
-                  ? t`Remote OTLP export active. Queued spool: ${formatBytes(spoolBytes, locale)}`
-                  : t`Local rollup only. Remote OTLP export is off.`
-              }
+              label={t`Zero prompts, tool outputs, file paths, or personal data are collected or stored.`}
             >
-              <span className="cursor-default">
-                <StatusIndicator
-                  tone={
-                    failedBatches > 0
-                      ? "degraded"
-                      : localStatus.otel_enabled
-                        ? "healthy"
-                        : "info"
-                  }
-                  label={
-                    failedBatches > 0
-                      ? t`Spool retrying`
-                      : localStatus.otel_enabled
-                        ? t`Export active`
-                        : t`Local only`
-                  }
-                />
+              <span className="inline-flex cursor-default items-center gap-1 rounded-full border border-border bg-secondary px-2 py-0.5 text-caption font-medium text-muted-foreground">
+                <ShieldCheck className="size-3 shrink-0" aria-hidden="true" />
+                <span>
+                  <Trans>Metadata only</Trans>
+                </span>
               </span>
             </HintTooltip>
-          ) : null}
+          </div>
+          <p className="text-meta text-muted-foreground truncate">
+            <Trans>
+              Operational cost, latency, capability adoption, and fleet health
+            </Trans>
+          </p>
         </div>
-        <p className="text-meta text-muted-foreground truncate">
-          <Trans>
-            Operational cost, latency, capability adoption, and fleet health
-          </Trans>
-        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 shrink-0">

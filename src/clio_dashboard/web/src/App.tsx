@@ -322,6 +322,7 @@ export function App({ locale, onLocaleChange }: AppProps) {
         <KpiStrip
           scope={scope}
           summary={summaryQuery.data}
+          points={timeseriesQuery.data ?? []}
           isLoading={summaryQuery.isLoading}
           locale={locale}
         />

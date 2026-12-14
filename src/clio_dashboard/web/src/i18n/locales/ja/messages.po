@@ -11,30 +11,56 @@ msgstr ""
 "Content-Transfer-Encoding: \n"
 "Plural-Forms: \n"
 
+#. placeholder {0}: formatCompact(summary.cache_read_tokens, locale)
+#: src/components/dashboard/kpi-strip.tsx:226
+msgid "{0} cached"
+msgstr "{0} ???????"
+
 #. placeholder {0}: formatInt(summary.degraded_hosts, locale)
-#: src/components/dashboard/kpi-strip.tsx:160
+#: src/components/dashboard/kpi-strip.tsx:346
 msgid "{0} degraded"
 msgstr "{0} 低下"
 
+#. placeholder {0}: formatInt(ring.policy_drift_count, locale)
+#: src/components/dashboard/fleet-grid.tsx:357
+msgid "{0} drift"
+msgstr "{0} ????"
+
 #. placeholder {0}: formatInt(summary.failed_turns, locale)
-#: src/components/dashboard/kpi-strip.tsx:69
+#: src/components/dashboard/kpi-strip.tsx:165
 msgid "{0} failed"
 msgstr "{0} 失敗"
 
+#. placeholder {0}: formatInt(row.request_count, locale)
+#: src/components/dashboard/models-grid.tsx:322
+msgid "{0} requests"
+msgstr "{0} ?????"
+
+#. placeholder {0}: formatInt(row.active_seats, locale)
 #. placeholder {0}: formatInt(summary.active_seats, locale)
-#: src/components/dashboard/kpi-strip.tsx:65
+#: src/components/dashboard/kpi-strip.tsx:162
+#: src/components/dashboard/models-grid.tsx:382
 msgid "{0} seats"
 msgstr "{0} シート"
 
 #. placeholder {0}: formatInt(summary.active_sessions, locale)
-#: src/components/dashboard/kpi-strip.tsx:66
+#: src/components/dashboard/kpi-strip.tsx:163
 msgid "{0} sessions"
 msgstr "{0} セッション"
 
+#. placeholder {0}: formatCompact(row.total_tokens, locale)
 #. placeholder {0}: formatCompact(summary.total_tokens, locale)
-#: src/components/dashboard/kpi-strip.tsx:94
+#. placeholder {0}: formatCompact(tokens, locale)
+#: src/components/dashboard/kpi-strip.tsx:201
+#: src/components/dashboard/models-grid.tsx:325
+#: src/components/dashboard/models-grid.tsx:388
 msgid "{0} tokens"
 msgstr "{0} トークン"
+
+#. placeholder {0}: formatInt(row.turns, locale)
+#: src/components/dashboard/models-grid.tsx:385
+msgid "{0} turns"
+msgstr "{0} ???"
 
 #: src/components/dashboard/filter-toolbar.tsx:66
 msgid "24h"
@@ -52,21 +78,22 @@ msgstr "7日"
 msgid "90d"
 msgstr "90日"
 
-#: src/components/dashboard/capabilities-grid.tsx:153
+#: src/components/dashboard/capabilities-grid.tsx:160
 #: src/components/dashboard/detail-pane.tsx:96
-#: src/components/dashboard/detail-pane.tsx:119
+#: src/components/dashboard/detail-pane.tsx:131
 #: src/components/dashboard/fleet-grid.tsx:93
+#: src/components/dashboard/fleet-grid.tsx:315
 #: src/components/dashboard/models-grid.tsx:164
 msgid "Active seats"
 msgstr "アクティブシート"
 
-#: src/components/dashboard/detail-pane.tsx:136
+#: src/components/dashboard/detail-pane.tsx:148
 #: src/components/dashboard/failures-grid.tsx:106
 msgid "Affected seats"
 msgstr "影響シート数"
 
-#: src/components/dashboard/detail-pane.tsx:156
-#: src/components/dashboard/fleet-grid.tsx:205
+#: src/components/dashboard/detail-pane.tsx:168
+#: src/components/dashboard/fleet-grid.tsx:210
 msgid "Aligned"
 msgstr "整合済み"
 
@@ -100,8 +127,18 @@ msgstr "すべてのプロバイダー"
 msgid "All rings"
 msgstr "すべてのリング"
 
+#: src/components/dashboard/kpi-strip.tsx:350
+msgid "All systems nominal"
+msgstr "???????"
+
+#: src/components/dashboard/models-grid.tsx:341
+msgid "Budget share by cohort"
+msgstr "?????????"
+
+#. placeholder {0}: formatPercent(row.cache_hit_ratio, locale)
 #. placeholder {0}: formatPercent(summary.cache_hit_ratio, locale)
-#: src/components/dashboard/kpi-strip.tsx:97
+#: src/components/dashboard/kpi-strip.tsx:223
+#: src/components/dashboard/models-grid.tsx:328
 msgid "Cache {0}"
 msgstr "キャッシュ {0}"
 
@@ -111,7 +148,7 @@ msgid "Cache hit"
 msgstr "キャッシュ率"
 
 #: src/components/dashboard/detail-pane.tsx:81
-#: src/components/dashboard/detail-pane.tsx:102
+#: src/components/dashboard/detail-pane.tsx:103
 msgid "Cache hit ratio"
 msgstr "キャッシュヒット率"
 
@@ -119,9 +156,14 @@ msgstr "キャッシュヒット率"
 msgid "Cache read tokens"
 msgstr "キャッシュ読取トークン"
 
-#: src/components/dashboard/trend-charts.tsx:65
+#: src/components/dashboard/trend-charts.tsx:66
 msgid "Cache reads"
 msgstr "キャッシュ読取"
+
+#. placeholder {0}: formatCompact(totals.cache, locale)
+#: src/components/dashboard/trend-charts.tsx:363
+msgid "Cache reads {0}"
+msgstr "??????? {0}"
 
 #: src/components/dashboard/detail-pane.tsx:85
 msgid "Cache write tokens"
@@ -132,12 +174,12 @@ msgstr "キャッシュ書込トークン"
 msgid "Canary"
 msgstr "カナリア"
 
-#: src/App.tsx:349
+#: src/App.tsx:350
 msgid "Capabilities & Workloads"
 msgstr "機能とワークロード"
 
-#: src/components/dashboard/capabilities-grid.tsx:63
-#: src/components/dashboard/detail-pane.tsx:131
+#: src/components/dashboard/capabilities-grid.tsx:70
+#: src/components/dashboard/detail-pane.tsx:143
 msgid "Capability"
 msgstr "機能"
 
@@ -145,8 +187,8 @@ msgstr "機能"
 msgid "Capability kind"
 msgstr "機能種別"
 
-#: src/components/dashboard/capabilities-grid.tsx:79
-#: src/components/dashboard/detail-pane.tsx:110
+#: src/components/dashboard/capabilities-grid.tsx:86
+#: src/components/dashboard/detail-pane.tsx:122
 msgid "Category"
 msgstr "カテゴリ"
 
@@ -154,16 +196,16 @@ msgstr "カテゴリ"
 msgid "Choose custom UTC date range"
 msgstr "カスタムUTC期間を選択"
 
-#: src/components/dashboard/fleet-grid.tsx:289
+#: src/components/dashboard/fleet-grid.tsx:396
 msgid "Clients configured to export OTLP telemetry to this Hub will appear here by pseudonymous seat ID."
 msgstr "このHubへOTLPテレメトリを送信するクライアントが仮名シートIDで表示されます。"
 
-#: src/components/dashboard/header-bar.tsx:64
+#: src/components/dashboard/header-bar.tsx:80
 msgid "CLIO Telemetry"
 msgstr "CLIO テレメトリ"
 
-#: src/components/dashboard/capabilities-grid.tsx:91
-#: src/components/dashboard/detail-pane.tsx:135
+#: src/components/dashboard/capabilities-grid.tsx:98
+#: src/components/dashboard/detail-pane.tsx:147
 #: src/components/dashboard/failures-grid.tsx:82
 #: src/components/dashboard/filter-toolbar.tsx:298
 #: src/components/dashboard/models-grid.tsx:77
@@ -171,11 +213,11 @@ msgstr "CLIO テレメトリ"
 msgid "Cohort"
 msgstr "コホート"
 
-#: src/components/dashboard/trend-charts.tsx:294
+#: src/components/dashboard/trend-charts.tsx:486
 msgid "Completed turns will appear here with median and P95 latency alongside error counts."
 msgstr "完了したターンの中央値・P95レイテンシとエラー数がここに表示されます。"
 
-#: src/components/dashboard/capabilities-grid.tsx:56
+#: src/components/dashboard/capabilities-grid.tsx:63
 msgid "Compute adapter"
 msgstr "計算アダプター"
 
@@ -183,7 +225,11 @@ msgstr "計算アダプター"
 msgid "Compute adapters"
 msgstr "計算アダプター"
 
-#: src/App.tsx:346
+#: src/components/dashboard/header-bar.tsx:111
+msgid "Connected to the Organization Hub aggregating metadata-only OTLP rollups"
+msgstr "???????? OTLP ??????????????"
+
+#: src/App.tsx:347
 msgid "Cost & Models"
 msgstr "コストとモデル"
 
@@ -197,16 +243,16 @@ msgid "Custom time range"
 msgstr "カスタム期間"
 
 #: src/components/dashboard/fleet-grid.tsx:65
-#: src/components/dashboard/kpi-strip.tsx:34
+#: src/components/dashboard/kpi-strip.tsx:82
 msgid "Degraded"
 msgstr "低下"
 
-#: src/components/dashboard/fleet-grid.tsx:128
+#: src/components/dashboard/fleet-grid.tsx:133
 msgid "Degraded hosts"
 msgstr "低下ホスト"
 
-#: src/components/dashboard/detail-pane.tsx:156
-#: src/components/dashboard/fleet-grid.tsx:204
+#: src/components/dashboard/detail-pane.tsx:168
+#: src/components/dashboard/fleet-grid.tsx:209
 msgid "Drifted"
 msgstr "逸脱あり"
 
@@ -214,20 +260,20 @@ msgstr "逸脱あり"
 msgid "End"
 msgstr "終了"
 
-#: src/components/dashboard/fleet-grid.tsx:271
+#: src/components/dashboard/fleet-grid.tsx:378
 msgid "Enrolled clients report their version and rollout ring automatically on startup and turn completion."
 msgstr "登録クライアントは起動時とターン完了時にバージョンとロールアウトリングを自動報告します。"
 
-#: src/components/dashboard/models-grid.tsx:255
+#: src/components/dashboard/models-grid.tsx:434
 msgid "Enrolled seats reporting an org unit or cohort label will roll up here."
 msgstr "組織単位やコホートを報告する登録シートがここに集計されます。"
 
-#: src/components/dashboard/fleet-grid.tsx:280
+#: src/components/dashboard/fleet-grid.tsx:387
 msgid "Enrolled seats, policy alignment, and runtime posture"
 msgstr "登録シート、ポリシー整合性、ランタイム状態"
 
 #: src/components/dashboard/fleet-grid.tsx:67
-#: src/components/dashboard/kpi-strip.tsx:36
+#: src/components/dashboard/kpi-strip.tsx:84
 msgid "Error"
 msgstr "エラー"
 
@@ -238,7 +284,7 @@ msgstr "エラーコード"
 
 #: src/components/dashboard/detail-pane.tsx:87
 #: src/components/dashboard/models-grid.tsx:135
-#: src/components/dashboard/trend-charts.tsx:92
+#: src/components/dashboard/trend-charts.tsx:93
 msgid "Errors"
 msgstr "エラー"
 
@@ -249,24 +295,25 @@ msgstr "推定コスト"
 
 #: src/components/dashboard/detail-pane.tsx:80
 #: src/components/dashboard/detail-pane.tsx:101
-#: src/components/dashboard/trend-charts.tsx:77
-#: src/components/dashboard/trend-charts.tsx:257
+#: src/components/dashboard/trend-charts.tsx:78
+#: src/components/dashboard/trend-charts.tsx:401
+#: src/components/dashboard/trend-charts.tsx:449
 msgid "Estimated spend"
 msgstr "推定コスト"
 
-#: src/components/dashboard/kpi-strip.tsx:81
+#: src/components/dashboard/kpi-strip.tsx:177
 msgid "Estimated spend and tokens"
 msgstr "推定コストとトークン"
 
-#: src/components/dashboard/trend-charts.tsx:111
+#: src/components/dashboard/trend-charts.tsx:129
 msgid "Estimated spend over time"
 msgstr "推定コストの推移"
 
-#: src/components/dashboard/header-bar.tsx:87
+#: src/components/dashboard/header-bar.tsx:103
 msgid "Export active"
 msgstr "送信中"
 
-#: src/components/dashboard/detail-pane.tsx:114
+#: src/components/dashboard/detail-pane.tsx:126
 msgid "Failed"
 msgstr "失敗"
 
@@ -274,19 +321,20 @@ msgstr "失敗"
 msgid "Failed turns"
 msgstr "失敗ターン"
 
-#: src/components/dashboard/capabilities-grid.tsx:125
+#: src/components/dashboard/capabilities-grid.tsx:132
+#: src/components/dashboard/capabilities-grid.tsx:189
 msgid "Failures"
 msgstr "失敗数"
 
-#: src/components/dashboard/detail-pane.tsx:111
+#: src/components/dashboard/detail-pane.tsx:123
 msgid "Family"
 msgstr "ファミリー"
 
-#: src/components/dashboard/detail-pane.tsx:228
+#: src/components/dashboard/detail-pane.tsx:240
 msgid "First seen in window"
 msgstr "期間内の初回検出"
 
-#: src/App.tsx:356
+#: src/App.tsx:357
 msgid "Fleet & Rollouts"
 msgstr "フリートとロールアウト"
 
@@ -300,47 +348,65 @@ msgid "Grouped failure signatures and tail-latency outliers"
 msgstr "集約された障害シグネチャとテールレイテンシ外れ値"
 
 #: src/components/dashboard/fleet-grid.tsx:63
-#: src/components/dashboard/kpi-strip.tsx:32
+#: src/components/dashboard/kpi-strip.tsx:80
 msgid "Healthy"
 msgstr "正常"
 
+#: src/components/dashboard/header-bar.tsx:114
+msgid "Hub connected"
+msgstr "??????"
+
+#. placeholder {0}: formatCompact(totals.input, locale)
+#: src/components/dashboard/trend-charts.tsx:360
+msgid "Input {0}"
+msgstr "?? {0}"
+
 #: src/components/dashboard/detail-pane.tsx:82
-#: src/components/dashboard/trend-charts.tsx:61
+#: src/components/dashboard/trend-charts.tsx:62
 msgid "Input tokens"
 msgstr "入力トークン"
 
-#: src/components/dashboard/detail-pane.tsx:261
+#: src/components/dashboard/detail-pane.tsx:273
 msgid "Inspect the full execution timeline and evidence in CLIO without leaving your local workspace."
 msgstr "ローカルワークスペースを離れずにCLIOで実行タイムラインと証跡を確認します。"
 
-#: src/components/dashboard/capabilities-grid.tsx:103
-#: src/components/dashboard/detail-pane.tsx:112
+#: src/components/dashboard/capabilities-grid.tsx:110
+#: src/components/dashboard/capabilities-grid.tsx:185
+#: src/components/dashboard/detail-pane.tsx:124
 msgid "Invocations"
 msgstr "実行回数"
 
-#: src/components/dashboard/header-bar.tsx:173
-#: src/components/dashboard/header-bar.tsx:179
+#: src/components/dashboard/kpi-strip.tsx:120
+msgid "Key operational metrics"
+msgstr "??????"
+
+#: src/components/dashboard/header-bar.tsx:208
+#: src/components/dashboard/header-bar.tsx:214
 msgid "Language"
 msgstr "言語"
 
 #: src/components/dashboard/failures-grid.tsx:120
-#: src/components/dashboard/fleet-grid.tsx:244
+#: src/components/dashboard/fleet-grid.tsx:249
 msgid "Last seen"
 msgstr "最終検出"
 
-#: src/components/dashboard/detail-pane.tsx:293
+#: src/components/dashboard/detail-pane.tsx:305
 msgid "Latest telemetry heartbeat"
 msgstr "最新のテレメトリ受信"
 
-#: src/components/dashboard/header-bar.tsx:88
+#: src/components/dashboard/header-bar.tsx:104
 msgid "Local only"
 msgstr "ローカルのみ"
 
-#: src/components/dashboard/header-bar.tsx:71
+#: src/components/dashboard/header-bar.tsx:87
 msgid "Local rollup only. Remote OTLP export is off."
 msgstr "ローカル集計のみ。リモートOTLPエクスポートは無効です。"
 
-#: src/components/dashboard/detail-pane.tsx:130
+#: src/components/dashboard/header-bar.tsx:124
+msgid "Metadata only"
+msgstr "???????"
+
+#: src/components/dashboard/detail-pane.tsx:142
 #: src/components/dashboard/filter-toolbar.tsx:227
 #: src/components/dashboard/models-grid.tsx:60
 msgid "Model"
@@ -351,43 +417,47 @@ msgid "Model or capability"
 msgstr "モデルまたは機能"
 
 #. placeholder {0}: formatDurationMs(summary.llm_latency_p50_ms, locale)
-#: src/components/dashboard/kpi-strip.tsx:127
+#: src/components/dashboard/kpi-strip.tsx:285
 msgid "Model P50 {0}"
 msgstr "モデル P50 {0}"
 
-#: src/components/dashboard/models-grid.tsx:233
+#: src/components/dashboard/models-grid.tsx:412
 msgid "Model token counts, spend estimates, and latency percentiles will appear after agent turns run."
 msgstr "エージェントのターン実行後、トークン数・推定コスト・レイテンシが表示されます。"
 
-#: src/components/dashboard/detail-pane.tsx:245
+#: src/components/dashboard/detail-pane.tsx:257
 msgid "Most recent occurrence"
 msgstr "最新の発生"
+
+#: src/components/dashboard/capabilities-grid.tsx:200
+msgid "Most used capabilities"
+msgstr "?????????"
 
 #: src/components/reui/data-grid.tsx:226
 msgid "Next page"
 msgstr "次のページ"
 
-#: src/components/dashboard/trend-charts.tsx:146
+#: src/components/dashboard/trend-charts.tsx:164
 msgid "No activity in this window"
 msgstr "この期間のアクティビティはありません"
 
-#: src/components/dashboard/capabilities-grid.tsx:174
+#: src/components/dashboard/capabilities-grid.tsx:266
 msgid "No capability invocations in this window"
 msgstr "この期間の機能実行はありません"
 
-#: src/components/dashboard/models-grid.tsx:254
+#: src/components/dashboard/models-grid.tsx:433
 msgid "No cohort rollups yet"
 msgstr "コホート集計はまだありません"
 
-#: src/components/dashboard/fleet-grid.tsx:288
+#: src/components/dashboard/fleet-grid.tsx:395
 msgid "No enrolled clients in this window"
 msgstr "この期間の登録クライアントはありません"
 
-#: src/components/dashboard/trend-charts.tsx:293
+#: src/components/dashboard/trend-charts.tsx:485
 msgid "No latency samples yet"
 msgstr "レイテンシ計測データはまだありません"
 
-#: src/components/dashboard/models-grid.tsx:232
+#: src/components/dashboard/models-grid.tsx:411
 msgid "No model requests recorded"
 msgstr "モデルリクエストは記録されていません"
 
@@ -395,45 +465,45 @@ msgstr "モデルリクエストは記録されていません"
 msgid "No operational failures in this window"
 msgstr "この期間の運用エラーはありません"
 
-#: src/components/dashboard/fleet-grid.tsx:270
+#: src/components/dashboard/fleet-grid.tsx:377
 msgid "No rollout rings reported"
 msgstr "ロールアウトリングの報告はありません"
 
-#: src/components/dashboard/detail-pane.tsx:218
+#: src/components/dashboard/detail-pane.tsx:230
 msgid "Observation window"
 msgstr "観測期間"
 
-#: src/components/dashboard/detail-pane.tsx:128
+#: src/components/dashboard/detail-pane.tsx:140
 #: src/components/dashboard/failures-grid.tsx:94
 msgid "Occurrences"
 msgstr "発生回数"
 
-#: src/components/dashboard/detail-pane.tsx:272
+#: src/components/dashboard/detail-pane.tsx:284
 msgid "Open session in CLIO"
 msgstr "CLIOでセッションを開く"
 
-#: src/components/dashboard/detail-pane.tsx:148
+#: src/components/dashboard/detail-pane.tsx:160
 msgid "Operating system"
 msgstr "OS"
 
-#: src/components/dashboard/detail-pane.tsx:127
+#: src/components/dashboard/detail-pane.tsx:139
 #: src/components/dashboard/failures-grid.tsx:57
 msgid "Operation"
 msgstr "操作"
 
-#: src/components/dashboard/header-bar.tsx:96
+#: src/components/dashboard/header-bar.tsx:130
 msgid "Operational cost, latency, capability adoption, and fleet health"
 msgstr "運用コスト、レイテンシ、機能利用状況、フリート健全性"
 
-#: src/components/dashboard/detail-pane.tsx:125
+#: src/components/dashboard/detail-pane.tsx:137
 msgid "Operational failure signature"
 msgstr "運用障害シグネチャ"
 
-#: src/components/dashboard/header-bar.tsx:148
+#: src/components/dashboard/header-bar.tsx:183
 msgid "Organization"
 msgstr "組織"
 
-#: src/components/dashboard/header-bar.tsx:131
+#: src/components/dashboard/header-bar.tsx:166
 msgid "Organization rollups require a CLIO Hub instance"
 msgstr "組織集計にはCLIO Hubインスタンスが必要です"
 
@@ -441,49 +511,54 @@ msgstr "組織集計にはCLIO Hubインスタンスが必要です"
 msgid "Organizational cohort rollup"
 msgstr "組織コホート集計"
 
+#. placeholder {0}: formatCompact(totals.output, locale)
+#: src/components/dashboard/trend-charts.tsx:366
+msgid "Output {0}"
+msgstr "?? {0}"
+
 #: src/components/dashboard/detail-pane.tsx:83
-#: src/components/dashboard/trend-charts.tsx:69
+#: src/components/dashboard/trend-charts.tsx:70
 msgid "Output tokens"
 msgstr "出力トークン"
 
-#: src/components/dashboard/capabilities-grid.tsx:138
-#: src/components/dashboard/detail-pane.tsx:116
+#: src/components/dashboard/capabilities-grid.tsx:145
+#: src/components/dashboard/detail-pane.tsx:128
 msgid "P50 duration"
 msgstr "P50 所要時間"
 
 #: src/components/dashboard/detail-pane.tsx:88
 #: src/components/dashboard/models-grid.tsx:123
-#: src/components/dashboard/trend-charts.tsx:84
+#: src/components/dashboard/trend-charts.tsx:85
 msgid "P50 latency"
 msgstr "P50 レイテンシ"
 
 #. placeholder {0}: formatDurationMs(summary.llm_latency_p95_ms, locale)
 #. placeholder {0}: formatDurationMs(summary.turn_latency_p95_ms, locale)
-#: src/components/dashboard/kpi-strip.tsx:119
-#: src/components/dashboard/kpi-strip.tsx:130
+#: src/components/dashboard/kpi-strip.tsx:263
+#: src/components/dashboard/kpi-strip.tsx:288
 msgid "P95 {0}"
 msgstr "P95 {0}"
 
-#: src/components/dashboard/capabilities-grid.tsx:144
-#: src/components/dashboard/detail-pane.tsx:117
+#: src/components/dashboard/capabilities-grid.tsx:151
+#: src/components/dashboard/detail-pane.tsx:129
 msgid "P95 duration"
 msgstr "P95 所要時間"
 
 #: src/components/dashboard/detail-pane.tsx:89
-#: src/components/dashboard/detail-pane.tsx:103
-#: src/components/dashboard/fleet-grid.tsx:121
+#: src/components/dashboard/detail-pane.tsx:110
+#: src/components/dashboard/fleet-grid.tsx:124
 #: src/components/dashboard/models-grid.tsx:129
-#: src/components/dashboard/models-grid.tsx:210
-#: src/components/dashboard/trend-charts.tsx:88
+#: src/components/dashboard/models-grid.tsx:213
+#: src/components/dashboard/trend-charts.tsx:89
 msgid "P95 latency"
 msgstr "P95 レイテンシ"
 
 #. placeholder {0}: formatDurationMs(selection.row.latency_p99_ms, locale)
-#: src/components/dashboard/detail-pane.tsx:250
+#: src/components/dashboard/detail-pane.tsx:262
 msgid "P99 duration {0}"
 msgstr "P99 所要時間 {0}"
 
-#: src/components/dashboard/detail-pane.tsx:132
+#: src/components/dashboard/detail-pane.tsx:144
 #: src/components/dashboard/failures-grid.tsx:114
 msgid "P99 latency"
 msgstr "P99 レイテンシ"
@@ -498,23 +573,24 @@ msgstr "{currentPage} / {pageCount} ページ ({0} 件)"
 msgid "Pilot"
 msgstr "パイロット"
 
-#: src/components/dashboard/fleet-grid.tsx:198
+#: src/components/dashboard/fleet-grid.tsx:203
 msgid "Policy"
 msgstr "ポリシー"
 
-#: src/components/dashboard/detail-pane.tsx:152
+#: src/components/dashboard/detail-pane.tsx:164
+#: src/components/dashboard/fleet-grid.tsx:334
 msgid "Policy alignment"
 msgstr "ポリシー整合性"
 
-#: src/components/dashboard/fleet-grid.tsx:141
+#: src/components/dashboard/fleet-grid.tsx:146
 msgid "Policy drift"
 msgstr "ポリシー逸脱"
 
-#: src/components/dashboard/detail-pane.tsx:149
+#: src/components/dashboard/detail-pane.tsx:161
 msgid "Policy profile"
 msgstr "ポリシープロファイル"
 
-#: src/components/dashboard/detail-pane.tsx:150
+#: src/components/dashboard/detail-pane.tsx:162
 msgid "Policy version"
 msgstr "ポリシーバージョン"
 
@@ -523,20 +599,20 @@ msgid "Previous page"
 msgstr "前のページ"
 
 #: src/components/dashboard/detail-pane.tsx:78
-#: src/components/dashboard/detail-pane.tsx:129
+#: src/components/dashboard/detail-pane.tsx:141
 #: src/components/dashboard/filter-toolbar.tsx:198
 msgid "Provider"
 msgstr "プロバイダー"
 
-#: src/components/dashboard/detail-pane.tsx:179
+#: src/components/dashboard/detail-pane.tsx:191
 msgid "Queue posture"
 msgstr "キュー状態"
 
-#: src/components/dashboard/detail-pane.tsx:187
+#: src/components/dashboard/detail-pane.tsx:199
 msgid "Queued OTLP spool"
 msgstr "待機中OTLPスプール"
 
-#: src/components/dashboard/trend-charts.tsx:73
+#: src/components/dashboard/trend-charts.tsx:74
 msgid "Reasoning"
 msgstr "推論"
 
@@ -544,21 +620,21 @@ msgstr "推論"
 msgid "Reasoning tokens"
 msgstr "推論トークン"
 
-#: src/components/dashboard/header-bar.tsx:155
-#: src/components/dashboard/header-bar.tsx:161
+#: src/components/dashboard/header-bar.tsx:190
+#: src/components/dashboard/header-bar.tsx:196
 msgid "Refresh telemetry data"
 msgstr "テレメトリを更新"
 
-#: src/components/dashboard/capabilities-grid.tsx:175
+#: src/components/dashboard/capabilities-grid.tsx:267
 msgid "Registered tools, skills, format viewers, and compute adapters will be counted here without recording user data."
 msgstr "登録済みのツール・スキル・ビューアー・計算アダプターがユーザーデータを記録せずに集計されます。"
 
-#: src/App.tsx:352
+#: src/App.tsx:353
 msgid "Reliability & Failures"
 msgstr "信頼性と障害"
 
 #. placeholder {0}: formatBytes(spoolBytes, locale)
-#: src/components/dashboard/header-bar.tsx:70
+#: src/components/dashboard/header-bar.tsx:86
 msgid "Remote OTLP export active. Queued spool: {0}"
 msgstr "リモートOTLPエクスポート稼働中。待機スプール: {0}"
 
@@ -576,40 +652,40 @@ msgid "Reset all filters"
 msgstr "すべてのフィルターをリセット"
 
 #: src/components/dashboard/fleet-grid.tsx:75
-#: src/components/dashboard/fleet-grid.tsx:189
+#: src/components/dashboard/fleet-grid.tsx:194
 msgid "Ring"
 msgstr "リング"
 
-#: src/components/dashboard/detail-pane.tsx:147
+#: src/components/dashboard/detail-pane.tsx:159
 #: src/components/dashboard/filter-toolbar.tsx:330
 msgid "Rollout ring"
 msgstr "ロールアウトリング"
 
-#: src/components/dashboard/fleet-grid.tsx:262
+#: src/components/dashboard/fleet-grid.tsx:369
 msgid "Rollout rings and release health"
 msgstr "ロールアウトリングとリリース健全性"
 
-#: src/components/dashboard/trend-charts.tsx:147
+#: src/components/dashboard/trend-charts.tsx:165
 msgid "Run a session or widen the time range to populate token and spend trends."
 msgstr "セッションを実行するか期間を広げると、トークンとコストの推移が表示されます。"
 
-#: src/components/dashboard/fleet-grid.tsx:212
+#: src/components/dashboard/fleet-grid.tsx:217
 msgid "Sandbox"
 msgstr "サンドボックス"
 
-#: src/components/dashboard/detail-pane.tsx:161
+#: src/components/dashboard/detail-pane.tsx:173
 msgid "Sandbox posture"
 msgstr "サンドボックス状態"
 
-#: src/components/dashboard/fleet-grid.tsx:161
+#: src/components/dashboard/fleet-grid.tsx:166
 msgid "Seat"
 msgstr "シート"
 
-#: src/components/dashboard/detail-pane.tsx:298
+#: src/components/dashboard/detail-pane.tsx:310
 msgid "Seat reported metadata-only operational metrics to the Hub."
 msgstr "シートがメタデータのみの運用メトリクスをHubに報告しました。"
 
-#: src/components/dashboard/capabilities-grid.tsx:52
+#: src/components/dashboard/capabilities-grid.tsx:59
 msgid "Skill"
 msgstr "スキル"
 
@@ -617,19 +693,23 @@ msgstr "スキル"
 msgid "Skills"
 msgstr "スキル"
 
-#: src/components/dashboard/trend-charts.tsx:137
+#: src/components/dashboard/trend-charts.tsx:155
 msgid "Spend"
 msgstr "コスト"
 
-#: src/components/dashboard/models-grid.tsx:224
+#: src/components/dashboard/models-grid.tsx:268
+msgid "Spend share by model"
+msgstr "?????????"
+
+#: src/components/dashboard/models-grid.tsx:403
 msgid "Spend, cache efficiency, and latency by model"
 msgstr "モデル別のコスト、キャッシュ効率、レイテンシ"
 
-#: src/components/dashboard/fleet-grid.tsx:232
+#: src/components/dashboard/fleet-grid.tsx:237
 msgid "Spool"
 msgstr "スプール"
 
-#: src/components/dashboard/header-bar.tsx:85
+#: src/components/dashboard/header-bar.tsx:101
 msgid "Spool retrying"
 msgstr "スプール再試行中"
 
@@ -637,37 +717,37 @@ msgstr "スプール再試行中"
 msgid "Start"
 msgstr "開始"
 
-#: src/components/dashboard/fleet-grid.tsx:222
+#: src/components/dashboard/fleet-grid.tsx:227
 msgid "Storage"
 msgstr "ストレージ"
 
-#: src/components/dashboard/detail-pane.tsx:170
+#: src/components/dashboard/detail-pane.tsx:182
 msgid "Storage posture"
 msgstr "ストレージ状態"
 
-#: src/components/dashboard/detail-pane.tsx:113
+#: src/components/dashboard/detail-pane.tsx:125
 msgid "Succeeded"
 msgstr "成功"
 
-#: src/components/dashboard/capabilities-grid.tsx:109
+#: src/components/dashboard/capabilities-grid.tsx:116
 #: src/components/dashboard/detail-pane.tsx:99
-#: src/components/dashboard/detail-pane.tsx:115
+#: src/components/dashboard/detail-pane.tsx:127
 #: src/components/dashboard/fleet-grid.tsx:105
-#: src/components/dashboard/models-grid.tsx:194
+#: src/components/dashboard/models-grid.tsx:197
 msgid "Success rate"
 msgstr "成功率"
 
-#: src/components/dashboard/kpi-strip.tsx:142
+#: src/components/dashboard/kpi-strip.tsx:301
 msgid "Success rate and host posture"
 msgstr "成功率とホスト状態"
 
-#: src/components/dashboard/header-bar.tsx:211
-#: src/components/dashboard/header-bar.tsx:222
+#: src/components/dashboard/header-bar.tsx:246
+#: src/components/dashboard/header-bar.tsx:257
 msgid "Switch to Dark theme"
 msgstr "ダークテーマに切替"
 
-#: src/components/dashboard/header-bar.tsx:210
-#: src/components/dashboard/header-bar.tsx:221
+#: src/components/dashboard/header-bar.tsx:245
+#: src/components/dashboard/header-bar.tsx:256
 msgid "Switch to Light theme"
 msgstr "ライトテーマに切替"
 
@@ -679,25 +759,25 @@ msgstr "テレメトリエンドポイントに接続できません"
 msgid "Telemetry filters"
 msgstr "テレメトリフィルター"
 
-#: src/components/dashboard/header-bar.tsx:106
+#: src/components/dashboard/header-bar.tsx:141
 msgid "Telemetry scope"
 msgstr "テレメトリ範囲"
 
-#: src/components/dashboard/header-bar.tsx:123
+#: src/components/dashboard/header-bar.tsx:158
 msgid "This CLIO"
 msgstr "この CLIO"
 
-#: src/components/dashboard/trend-charts.tsx:109
+#: src/components/dashboard/trend-charts.tsx:127
 msgid "Token volume over time"
 msgstr "トークン量の推移"
 
 #: src/components/dashboard/models-grid.tsx:111
 #: src/components/dashboard/models-grid.tsx:182
-#: src/components/dashboard/trend-charts.tsx:125
+#: src/components/dashboard/trend-charts.tsx:143
 msgid "Tokens"
 msgstr "トークン"
 
-#: src/components/dashboard/capabilities-grid.tsx:50
+#: src/components/dashboard/capabilities-grid.tsx:57
 msgid "Tool"
 msgstr "ツール"
 
@@ -705,7 +785,7 @@ msgstr "ツール"
 msgid "Tools"
 msgstr "ツール"
 
-#: src/components/dashboard/capabilities-grid.tsx:166
+#: src/components/dashboard/capabilities-grid.tsx:258
 msgid "Tools, skills, viewers, and compute adapters"
 msgstr "ツール、スキル、ビューアー、計算アダプター"
 
@@ -713,30 +793,31 @@ msgstr "ツール、スキル、ビューアー、計算アダプター"
 msgid "Total tokens"
 msgstr "合計トークン"
 
-#: src/components/dashboard/trend-charts.tsx:285
+#: src/components/dashboard/trend-charts.tsx:477
 msgid "Turn latency and errors over time"
 msgstr "ターンレイテンシとエラーの推移"
 
-#: src/components/dashboard/kpi-strip.tsx:109
+#: src/components/dashboard/kpi-strip.tsx:239
 msgid "Turn latency P50 and P95"
 msgstr "ターンレイテンシ P50 / P95"
 
 #: src/components/dashboard/detail-pane.tsx:97
 #: src/components/dashboard/fleet-grid.tsx:99
-#: src/components/dashboard/fleet-grid.tsx:238
+#: src/components/dashboard/fleet-grid.tsx:243
+#: src/components/dashboard/fleet-grid.tsx:323
 #: src/components/dashboard/models-grid.tsx:170
 msgid "Turns"
 msgstr "ターン数"
 
-#: src/components/dashboard/kpi-strip.tsx:48
+#: src/components/dashboard/kpi-strip.tsx:128
 msgid "Turns and active seats"
 msgstr "ターン数とアクティブシート"
 
-#: src/components/dashboard/kpi-strip.tsx:50
+#: src/components/dashboard/kpi-strip.tsx:130
 msgid "Turns and sessions"
 msgstr "ターン数とセッション"
 
-#: src/components/dashboard/detail-pane.tsx:188
+#: src/components/dashboard/detail-pane.tsx:200
 msgid "Turns in window"
 msgstr "期間内のターン数"
 
@@ -744,11 +825,12 @@ msgstr "期間内のターン数"
 msgid "Typed error codes, rate limits, timeouts, and sandbox or storage alerts will be grouped here when they occur."
 msgstr "型付きエラーコード、レート制限、タイムアウト、サンドボックス/ストレージ警告が集約されます。"
 
-#: src/components/dashboard/detail-pane.tsx:233
+#: src/components/dashboard/detail-pane.tsx:245
 msgid "Typed operational error recorded without prompt or payload content."
 msgstr "プロンプトやペイロードを含まない型付き運用エラーが記録されました。"
 
 #: src/components/dashboard/models-grid.tsx:158
+#: src/components/dashboard/models-grid.tsx:360
 msgid "Unassigned"
 msgstr "未割り当て"
 
@@ -756,23 +838,27 @@ msgstr "未割り当て"
 msgid "Unassigned cohort"
 msgstr "未割り当てコホート"
 
-#: src/components/dashboard/models-grid.tsx:246
+#: src/components/dashboard/models-grid.tsx:425
 msgid "Usage and spend by cohort"
 msgstr "コホート別の利用量とコスト"
 
 #: src/components/dashboard/fleet-grid.tsx:84
-#: src/components/dashboard/fleet-grid.tsx:175
+#: src/components/dashboard/fleet-grid.tsx:180
 msgid "Version"
 msgstr "バージョン"
 
-#: src/components/dashboard/header-bar.tsx:130
+#: src/components/dashboard/header-bar.tsx:165
 msgid "View institution-wide Hub rollups across enrolled seats"
 msgstr "登録シート全体の組織Hub集計を表示"
 
-#: src/components/dashboard/capabilities-grid.tsx:54
+#: src/components/dashboard/capabilities-grid.tsx:61
 msgid "Viewer"
 msgstr "ビューアー"
 
 #: src/components/dashboard/filter-toolbar.tsx:273
 msgid "Viewers"
 msgstr "ビューアー"
+
+#: src/components/dashboard/header-bar.tsx:119
+msgid "Zero prompts, tool outputs, file paths, or personal data are collected or stored."
+msgstr "??????????????????????????????????????"

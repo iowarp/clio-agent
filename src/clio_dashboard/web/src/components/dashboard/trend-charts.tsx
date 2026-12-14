@@ -4,6 +4,7 @@ import {
   Area,
   AreaChart,
   Bar,
+  BarChart,
   CartesianGrid,
   ComposedChart,
   Line,
@@ -99,6 +100,23 @@ export function TrendCharts({
     label: formatShortBucket(pt.bucket_start, locale, is24h),
   }));
 
+  const isSparse = chartData.length <= 2;
+
+  const totals = points.reduce(
+    (acc, pt) => {
+      acc.input += pt.input_tokens;
+      acc.cache += pt.cache_read_tokens;
+      acc.output += pt.output_tokens;
+      acc.reasoning += pt.reasoning_tokens;
+      return acc;
+    },
+    { input: 0, cache: 0, output: 0, reasoning: 0 },
+  );
+  const totalTokenSum =
+    totals.input + totals.cache + totals.output + totals.reasoning;
+  const pct = (v: number) =>
+    totalTokenSum > 0 ? Math.max(0, (v / totalTokenSum) * 100) : 0;
+
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {/* Chart 1: Tokens / Spend trend */}
@@ -138,7 +156,7 @@ export function TrendCharts({
             </button>
           </div>
         </FrameHeader>
-        <FramePanel>
+        <FramePanel className="flex flex-col gap-3">
           {isLoading ? (
             <Skeleton className="h-[220px] w-full" />
           ) : chartData.length === 0 ? (
@@ -148,131 +166,305 @@ export function TrendCharts({
               className="py-8"
             />
           ) : usageMode === "tokens" ? (
-            <ChartContainer
-              config={tokenChartConfig}
-              className="aspect-auto h-[220px] w-full"
-            >
-              <AreaChart
-                data={chartData}
-                margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+            <>
+              <ChartContainer
+                config={tokenChartConfig}
+                className="aspect-auto h-[220px] w-full"
               >
-                <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                <XAxis
-                  dataKey="label"
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  minTickGap={24}
-                />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  width={48}
-                  tickFormatter={(v: number) => formatCompact(v, locale)}
-                />
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      formatter={(value, name) => (
-                        <div className="flex w-full items-center justify-between gap-4">
-                          <span className="text-muted-foreground">
-                            {tokenChartConfig[String(name)]?.label ?? name}
-                          </span>
-                          <span className="font-mono font-medium tabular-nums text-foreground">
-                            {formatInt(Number(value), locale)}
-                          </span>
-                        </div>
-                      )}
+                {isSparse ? (
+                  <BarChart
+                    data={chartData}
+                    margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                  >
+                    <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                    <XAxis
+                      dataKey="label"
+                      tickLine={false}
+                      axisLine={false}
+                      tickMargin={8}
                     />
-                  }
-                />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Area
-                  type="monotone"
-                  dataKey="input_tokens"
-                  stackId="tokens"
-                  stroke="var(--chart-1)"
-                  fill="var(--chart-1)"
-                  fillOpacity={0.28}
-                  strokeWidth={1.75}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="cache_read_tokens"
-                  stackId="tokens"
-                  stroke="var(--chart-4)"
-                  fill="var(--chart-4)"
-                  fillOpacity={0.24}
-                  strokeWidth={1.75}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="output_tokens"
-                  stackId="tokens"
-                  stroke="var(--chart-2)"
-                  fill="var(--chart-2)"
-                  fillOpacity={0.28}
-                  strokeWidth={1.75}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="reasoning_tokens"
-                  stackId="tokens"
-                  stroke="var(--chart-5)"
-                  fill="var(--chart-5)"
-                  fillOpacity={0.24}
-                  strokeWidth={1.5}
-                />
-              </AreaChart>
-            </ChartContainer>
+                    <YAxis
+                      tickLine={false}
+                      axisLine={false}
+                      width={48}
+                      tickFormatter={(v: number) => formatCompact(v, locale)}
+                    />
+                    <ChartTooltip
+                      content={
+                        <ChartTooltipContent
+                          formatter={(value, name) => (
+                            <div className="flex w-full items-center justify-between gap-4">
+                              <span className="text-muted-foreground">
+                                {tokenChartConfig[String(name)]?.label ?? name}
+                              </span>
+                              <span className="font-mono font-medium tabular-nums text-foreground">
+                                {formatInt(Number(value), locale)}
+                              </span>
+                            </div>
+                          )}
+                        />
+                      }
+                    />
+                    <ChartLegend content={<ChartLegendContent />} />
+                    <Bar
+                      dataKey="input_tokens"
+                      stackId="tokens"
+                      fill="var(--chart-1)"
+                      radius={[0, 0, 0, 0]}
+                      maxBarSize={56}
+                    />
+                    <Bar
+                      dataKey="cache_read_tokens"
+                      stackId="tokens"
+                      fill="var(--chart-4)"
+                      radius={[0, 0, 0, 0]}
+                      maxBarSize={56}
+                    />
+                    <Bar
+                      dataKey="output_tokens"
+                      stackId="tokens"
+                      fill="var(--chart-2)"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={56}
+                    />
+                    <Bar
+                      dataKey="reasoning_tokens"
+                      stackId="tokens"
+                      fill="var(--chart-5)"
+                      radius={[4, 4, 0, 0]}
+                      maxBarSize={56}
+                    />
+                  </BarChart>
+                ) : (
+                  <AreaChart
+                    data={chartData}
+                    margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                  >
+                    <defs>
+                      <linearGradient id="fillInput" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="var(--chart-1)" stopOpacity={0.38} />
+                        <stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0.04} />
+                      </linearGradient>
+                      <linearGradient id="fillCache" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="var(--chart-4)" stopOpacity={0.35} />
+                        <stop offset="95%" stopColor="var(--chart-4)" stopOpacity={0.04} />
+                      </linearGradient>
+                      <linearGradient id="fillOutput" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="var(--chart-2)" stopOpacity={0.38} />
+                        <stop offset="95%" stopColor="var(--chart-2)" stopOpacity={0.04} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                    <XAxis
+                      dataKey="label"
+                      tickLine={false}
+                      axisLine={false}
+                      tickMargin={8}
+                      minTickGap={24}
+                    />
+                    <YAxis
+                      tickLine={false}
+                      axisLine={false}
+                      width={48}
+                      tickFormatter={(v: number) => formatCompact(v, locale)}
+                    />
+                    <ChartTooltip
+                      content={
+                        <ChartTooltipContent
+                          formatter={(value, name) => (
+                            <div className="flex w-full items-center justify-between gap-4">
+                              <span className="text-muted-foreground">
+                                {tokenChartConfig[String(name)]?.label ?? name}
+                              </span>
+                              <span className="font-mono font-medium tabular-nums text-foreground">
+                                {formatInt(Number(value), locale)}
+                              </span>
+                            </div>
+                          )}
+                        />
+                      }
+                    />
+                    <ChartLegend content={<ChartLegendContent />} />
+                    <Area
+                      type="monotone"
+                      dataKey="input_tokens"
+                      stackId="tokens"
+                      stroke="var(--chart-1)"
+                      fill="url(#fillInput)"
+                      strokeWidth={2}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="cache_read_tokens"
+                      stackId="tokens"
+                      stroke="var(--chart-4)"
+                      fill="url(#fillCache)"
+                      strokeWidth={2}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="output_tokens"
+                      stackId="tokens"
+                      stroke="var(--chart-2)"
+                      fill="url(#fillOutput)"
+                      strokeWidth={2}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="reasoning_tokens"
+                      stackId="tokens"
+                      stroke="var(--chart-5)"
+                      fill="var(--chart-5)"
+                      fillOpacity={0.2}
+                      strokeWidth={1.5}
+                    />
+                  </AreaChart>
+                )}
+              </ChartContainer>
+
+              {totalTokenSum > 0 ? (
+                <div className="flex flex-col gap-1.5 border-t border-border pt-2.5">
+                  <div
+                    className="flex h-2 w-full overflow-hidden rounded-full bg-secondary"
+                    aria-hidden="true"
+                  >
+                    <div
+                      style={{
+                        width: `${pct(totals.input)}%`,
+                        backgroundColor: "var(--chart-1)",
+                      }}
+                    />
+                    <div
+                      style={{
+                        width: `${pct(totals.cache)}%`,
+                        backgroundColor: "var(--chart-4)",
+                      }}
+                    />
+                    <div
+                      style={{
+                        width: `${pct(totals.output)}%`,
+                        backgroundColor: "var(--chart-2)",
+                      }}
+                    />
+                    {totals.reasoning > 0 ? (
+                      <div
+                        style={{
+                          width: `${pct(totals.reasoning)}%`,
+                          backgroundColor: "var(--chart-5)",
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-caption text-muted-foreground tabular-nums">
+                    <span>
+                      {t`Input ${formatCompact(totals.input, locale)}`}
+                    </span>
+                    <span>
+                      {t`Cache reads ${formatCompact(totals.cache, locale)}`}
+                    </span>
+                    <span>
+                      {t`Output ${formatCompact(totals.output, locale)}`}
+                    </span>
+                  </div>
+                </div>
+              ) : null}
+            </>
           ) : (
             <ChartContainer
               config={tokenChartConfig}
               className="aspect-auto h-[220px] w-full"
             >
-              <AreaChart
-                data={chartData}
-                margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-              >
-                <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                <XAxis
-                  dataKey="label"
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  minTickGap={24}
-                />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  width={56}
-                  tickFormatter={(v: number) => formatUsd(v, locale)}
-                />
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      formatter={(value) => (
-                        <div className="flex w-full items-center justify-between gap-4">
-                          <span className="text-muted-foreground">
-                            <Trans>Estimated spend</Trans>
-                          </span>
-                          <span className="font-mono font-medium tabular-nums text-foreground">
-                            {formatUsd(Number(value), locale)}
-                          </span>
-                        </div>
-                      )}
-                    />
-                  }
-                />
-                <Area
-                  type="monotone"
-                  dataKey="estimated_cost_usd"
-                  stroke="var(--chart-1)"
-                  fill="var(--chart-1)"
-                  fillOpacity={0.26}
-                  strokeWidth={2}
-                />
-              </AreaChart>
+              {isSparse ? (
+                <BarChart
+                  data={chartData}
+                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <XAxis
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    width={56}
+                    tickFormatter={(v: number) => formatUsd(v, locale)}
+                  />
+                  <ChartTooltip
+                    content={
+                      <ChartTooltipContent
+                        formatter={(value) => (
+                          <div className="flex w-full items-center justify-between gap-4">
+                            <span className="text-muted-foreground">
+                              <Trans>Estimated spend</Trans>
+                            </span>
+                            <span className="font-mono font-medium tabular-nums text-foreground">
+                              {formatUsd(Number(value), locale)}
+                            </span>
+                          </div>
+                        )}
+                      />
+                    }
+                  />
+                  <Bar
+                    dataKey="estimated_cost_usd"
+                    fill="var(--chart-1)"
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={56}
+                  />
+                </BarChart>
+              ) : (
+                <AreaChart
+                  data={chartData}
+                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="fillSpend" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--chart-1)" stopOpacity={0.38} />
+                      <stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0.04} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <XAxis
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                    minTickGap={24}
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    width={56}
+                    tickFormatter={(v: number) => formatUsd(v, locale)}
+                  />
+                  <ChartTooltip
+                    content={
+                      <ChartTooltipContent
+                        formatter={(value) => (
+                          <div className="flex w-full items-center justify-between gap-4">
+                            <span className="text-muted-foreground">
+                              <Trans>Estimated spend</Trans>
+                            </span>
+                            <span className="font-mono font-medium tabular-nums text-foreground">
+                              {formatUsd(Number(value), locale)}
+                            </span>
+                          </div>
+                        )}
+                      />
+                    }
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="estimated_cost_usd"
+                    stroke="var(--chart-1)"
+                    fill="url(#fillSpend)"
+                    strokeWidth={2}
+                  />
+                </AreaChart>
+              )}
             </ChartContainer>
           )}
         </FramePanel>
@@ -299,83 +491,159 @@ export function TrendCharts({
               config={latencyChartConfig}
               className="aspect-auto h-[220px] w-full"
             >
-              <ComposedChart
-                data={chartData}
-                margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-              >
-                <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                <XAxis
-                  dataKey="label"
-                  tickLine={false}
-                  axisLine={false}
-                  tickMargin={8}
-                  minTickGap={24}
-                />
-                <YAxis
-                  yAxisId="latency"
-                  tickLine={false}
-                  axisLine={false}
-                  width={54}
-                  tickFormatter={(v: number) => formatDurationMs(v, locale)}
-                />
-                <YAxis
-                  yAxisId="errors"
-                  orientation="right"
-                  allowDecimals={false}
-                  tickLine={false}
-                  axisLine={false}
-                  width={32}
-                />
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      formatter={(value, name) => {
-                        const key = String(name);
-                        const formatted =
-                          key === "error_count"
-                            ? formatInt(Number(value), locale)
-                            : formatDurationMs(Number(value), locale);
-                        return (
-                          <div className="flex w-full items-center justify-between gap-4">
-                            <span className="text-muted-foreground">
-                              {latencyChartConfig[key]?.label ?? key}
-                            </span>
-                            <span className="font-mono font-medium tabular-nums text-foreground">
-                              {formatted}
-                            </span>
-                          </div>
-                        );
-                      }}
-                    />
-                  }
-                />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Bar
-                  yAxisId="errors"
-                  dataKey="error_count"
-                  fill="var(--chart-3)"
-                  fillOpacity={0.55}
-                  radius={[3, 3, 0, 0]}
-                  maxBarSize={22}
-                />
-                <Line
-                  yAxisId="latency"
-                  type="monotone"
-                  dataKey="turn_latency_p50_ms"
-                  stroke="var(--chart-1)"
-                  strokeWidth={2}
-                  dot={false}
-                />
-                <Line
-                  yAxisId="latency"
-                  type="monotone"
-                  dataKey="turn_latency_p95_ms"
-                  stroke="var(--chart-2)"
-                  strokeWidth={2}
-                  strokeDasharray="4 3"
-                  dot={false}
-                />
-              </ComposedChart>
+              {isSparse ? (
+                <BarChart
+                  data={chartData}
+                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <XAxis
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                  />
+                  <YAxis
+                    yAxisId="latency"
+                    tickLine={false}
+                    axisLine={false}
+                    width={54}
+                    tickFormatter={(v: number) => formatDurationMs(v, locale)}
+                  />
+                  <YAxis
+                    yAxisId="errors"
+                    orientation="right"
+                    allowDecimals={false}
+                    tickLine={false}
+                    axisLine={false}
+                    width={32}
+                  />
+                  <ChartTooltip
+                    content={
+                      <ChartTooltipContent
+                        formatter={(value, name) => {
+                          const key = String(name);
+                          const formatted =
+                            key === "error_count"
+                              ? formatInt(Number(value), locale)
+                              : formatDurationMs(Number(value), locale);
+                          return (
+                            <div className="flex w-full items-center justify-between gap-4">
+                              <span className="text-muted-foreground">
+                                {latencyChartConfig[key]?.label ?? key}
+                              </span>
+                              <span className="font-mono font-medium tabular-nums text-foreground">
+                                {formatted}
+                              </span>
+                            </div>
+                          );
+                        }}
+                      />
+                    }
+                  />
+                  <ChartLegend content={<ChartLegendContent />} />
+                  <Bar
+                    yAxisId="latency"
+                    dataKey="turn_latency_p50_ms"
+                    fill="var(--chart-1)"
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={36}
+                  />
+                  <Bar
+                    yAxisId="latency"
+                    dataKey="turn_latency_p95_ms"
+                    fill="var(--chart-2)"
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={36}
+                  />
+                  <Bar
+                    yAxisId="errors"
+                    dataKey="error_count"
+                    fill="var(--chart-3)"
+                    fillOpacity={0.75}
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={24}
+                  />
+                </BarChart>
+              ) : (
+                <ComposedChart
+                  data={chartData}
+                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                >
+                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
+                  <XAxis
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                    minTickGap={24}
+                  />
+                  <YAxis
+                    yAxisId="latency"
+                    tickLine={false}
+                    axisLine={false}
+                    width={54}
+                    tickFormatter={(v: number) => formatDurationMs(v, locale)}
+                  />
+                  <YAxis
+                    yAxisId="errors"
+                    orientation="right"
+                    allowDecimals={false}
+                    tickLine={false}
+                    axisLine={false}
+                    width={32}
+                  />
+                  <ChartTooltip
+                    content={
+                      <ChartTooltipContent
+                        formatter={(value, name) => {
+                          const key = String(name);
+                          const formatted =
+                            key === "error_count"
+                              ? formatInt(Number(value), locale)
+                              : formatDurationMs(Number(value), locale);
+                          return (
+                            <div className="flex w-full items-center justify-between gap-4">
+                              <span className="text-muted-foreground">
+                                {latencyChartConfig[key]?.label ?? key}
+                              </span>
+                              <span className="font-mono font-medium tabular-nums text-foreground">
+                                {formatted}
+                              </span>
+                            </div>
+                          );
+                        }}
+                      />
+                    }
+                  />
+                  <ChartLegend content={<ChartLegendContent />} />
+                  <Bar
+                    yAxisId="errors"
+                    dataKey="error_count"
+                    fill="var(--chart-3)"
+                    fillOpacity={0.55}
+                    radius={[3, 3, 0, 0]}
+                    maxBarSize={22}
+                  />
+                  <Line
+                    yAxisId="latency"
+                    type="monotone"
+                    dataKey="turn_latency_p50_ms"
+                    stroke="var(--chart-1)"
+                    strokeWidth={2}
+                    dot={{ r: 3 }}
+                  />
+                  <Line
+                    yAxisId="latency"
+                    type="monotone"
+                    dataKey="turn_latency_p95_ms"
+                    stroke="var(--chart-2)"
+                    strokeWidth={2}
+                    strokeDasharray="4 3"
+                    dot={{ r: 3 }}
+                  />
+                </ComposedChart>
+              )}
             </ChartContainer>
           )}
         </FramePanel>
