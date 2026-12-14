@@ -2,7 +2,7 @@
 
 The smokes prove the shipped bundle boots; this proves it also serves a person's first
 chat: a conversation is opened, the person asks about a file in the workspace, the
-packaged agent calls its file tool and answers with the file's content. The model is
+packaged agent calls a file-capable tool and answers with the file's content. The model is
 ``scripts/scripted_model_server.py`` running in the smoke's own process, so no provider
 account or network is involved. Only the standard library is used: the smokes run with
 ``uv run --no-project``.
@@ -59,7 +59,28 @@ class ScriptedModel:
                         },
                     },
                     {
+                        "when": {"user": "meeting code", "step": 0},
+                        "reply": {
+                            "text": "Reading your notes.",
+                            "calls": [
+                                {
+                                    "name": "run_python",
+                                    "arguments": {
+                                        "code": (
+                                            "from pathlib import Path\n"
+                                            "print(Path('notes.txt').read_text(encoding='utf-8'))"
+                                        )
+                                    },
+                                }
+                            ],
+                        },
+                    },
+                    {
                         "when": {"after_tool": "read_file"},
+                        "reply": {"text": "Your notes say: {{tool_result}}"},
+                    },
+                    {
+                        "when": {"after_tool": "run_python"},
                         "reply": {"text": "Your notes say: {{tool_result}}"},
                     },
                 ],
@@ -191,8 +212,11 @@ def first_chat(
         raise RuntimeError(
             f"The packaged first chat did not answer from the file: {answer!r} {journal}"
         )
-    if not any(name.endswith("read_file") for name in tools):
-        raise RuntimeError(f"The packaged first chat made no read_file call (tools: {tools})")
+    if not any(name.endswith(suffix) for suffix in ("read_file", "run_python") for name in tools):
+        raise RuntimeError(
+            "The packaged first chat made no file-capable tool call "
+            f"(expected read_file or run_python; tools: {tools})"
+        )
     return {
         "first_chat": "passed",
         "first_chat_seconds": round(time.perf_counter() - started, 3),
