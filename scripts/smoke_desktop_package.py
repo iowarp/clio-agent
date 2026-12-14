@@ -204,6 +204,10 @@ def smoke(
     env = {
         key: value for key, value in os.environ.items() if not key.startswith(("CLIO_", "GACT_"))
     }
+    # A Windows setup without its runtime archive unpacks it on first launch from the
+    # installer's downloads, so that handoff must reach the launched Desktop.
+    if downloads := os.environ.get("CLIO_INSTALL_DOWNLOADS"):
+        env["CLIO_INSTALL_DOWNLOADS"] = downloads
     env.update(
         CLIO_AGENT_HOME=str(agent_home.resolve() if agent_home else evidence / "agent"),
         CLIO_DESKTOP_HOME=str(evidence / "desktop-state"),
