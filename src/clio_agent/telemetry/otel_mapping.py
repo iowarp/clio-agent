@@ -183,8 +183,8 @@ class OtelBatchAccumulator:
                 )
             return
 
-        # 2. LLM response completed / failed
-        if etype in {"llm.response.completed", "llm.response.failed", "lm.call.completed"}:
+        # 2. Per-call LM invocation (lm.call is the authoritative per-request event)
+        if etype in {"lm.call", "lm.call.completed", "lm.call.failed"}:
             provider = event.provider_id or "unknown"
             model = event.response_model or event.request_model or "unknown"
             base_dims: list[tuple[str, str]] = [
@@ -220,6 +220,9 @@ class OtelBatchAccumulator:
             if include_traces:
                 attrs = {
                     "gen_ai.operation.name": "chat",
+                    "gen_ai.conversation.id": hashlib.blake2b(
+                        f"conv:{event.session_id}".encode(), digest_size=8
+                    ).hexdigest(),
                     "gen_ai.provider.name": provider,
                     "gen_ai.request.model": event.request_model or model,
                     "gen_ai.response.model": event.response_model or model,

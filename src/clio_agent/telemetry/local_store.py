@@ -273,7 +273,7 @@ class OperationalRollupStore:
                             duration_ms,
                         ),
                     )
-            elif etype in {"llm.response.completed", "llm.response.failed", "lm.call.completed"}:
+            elif etype in {"lm.call", "lm.call.completed", "lm.call.failed"}:
                 provider = event.provider_id or "unknown"
                 model = event.response_model or event.request_model or "unknown"
                 conn.execute(
@@ -527,7 +527,7 @@ class OperationalRollupStore:
                 params.append(org_unit)
             where_sql = " AND ".join(t_where)
             turns = conn.execute(
-                f"SELECT occurred_ts, status, duration_ms, seat_id FROM turn_rollups WHERE {where_sql}",
+                f"SELECT occurred_ts, status, duration_ms, seat_id, cost_usd FROM turn_rollups WHERE {where_sql}",
                 params,
             ).fetchall()
             llms = conn.execute(
@@ -555,6 +555,7 @@ class OperationalRollupStore:
                     "cache_read": 0,
                     "reasoning": 0,
                     "cost": 0.0,
+                    "turn_cost": 0.0,
                     "durs": [],
                     "errors": 0,
                     "rate_limits": 0,
@@ -570,6 +571,7 @@ class OperationalRollupStore:
             if r["seat_id"]:
                 slot["seats"].add(r["seat_id"])
             slot["durs"].append(float(r["duration_ms"]))
+            slot["turn_cost"] += float(r["cost_usd"])
 
         for r in llms:
             slot = _slot(float(r["occurred_ts"]))
@@ -604,7 +606,9 @@ class OperationalRollupStore:
                     output_tokens=slot["output"],
                     cache_read_tokens=slot["cache_read"],
                     reasoning_tokens=slot["reasoning"],
-                    estimated_cost_usd=round(slot["cost"], 6),
+                    estimated_cost_usd=round(
+                        slot["cost"] if slot["cost"] > 0.0 else slot["turn_cost"], 6
+                    ),
                     turn_latency_p50_ms=round(percentile(slot["durs"], 50.0), 2),
                     turn_latency_p95_ms=round(percentile(slot["durs"], 95.0), 2),
                     error_count=slot["errors"],

@@ -122,6 +122,17 @@ def call_record(
     if response is not None and getattr(response, "message", None) is not None:
         finish = str(response.finish_reason or "")
         usage = _usage(getattr(response, "usage", None))
+    provider_cost: float | None = None
+    for src in (response, outputs):
+        if src is None:
+            continue
+        pdata = getattr(src, "provider_data", None)
+        raw_cost = pdata.get("cost_usd") if isinstance(pdata, Mapping) else None
+        if raw_cost is None:
+            raw_cost = getattr(src, "cost", None)
+        if isinstance(raw_cost, int | float) and not isinstance(raw_cost, bool):
+            provider_cost = float(raw_cost)
+            break
     record: dict[str, Any] = {
         "model": model,
         "messages": messages,
@@ -133,6 +144,8 @@ def call_record(
         "usage": usage,
         "timestamp": datetime.now(UTC).isoformat(),
     }
+    if provider_cost is not None:
+        record["cost_usd"] = provider_cost
     from clio_agent.gact.attention.declare import (  # noqa: PLC0415
         current_declaration,
         current_wire_messages,

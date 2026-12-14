@@ -349,6 +349,7 @@ def finalize_turn(
         else ("error" if state.error_info else "end_turn"),
         "tokens": dict(state.turn_tokens),
         "cost_usd": state.turn_cost if state.turn_cost_known else None,
+        "duration_ms": round(max(0.0, (time.monotonic() - state.started_at_monotonic) * 1000.0), 2),
     }
     if state.error_info is not None:
         completed_payload["error_info"] = state.error_info.model_dump(exclude_none=True)
