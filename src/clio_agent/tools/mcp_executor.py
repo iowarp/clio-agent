@@ -522,6 +522,10 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                         nonlocal stderr_offset
                         stderr_offset = mcp_stderr.current_offset(namespace)
 
+                    from clio_agent.tools.tool_observation import (  # noqa: PLC0415
+                        HARNESS_QUIET_CALL,
+                    )
+
                     try:
                         result = await app.state.external_tasks.call(
                             server,
@@ -533,6 +537,7 @@ class AsyncMCPToolExecutor(AsyncNamespacePreparationMixin):
                             pool_owner=pool_owner,
                             stopped_under=stopped_under,
                             on_connected=_mark_connected_stderr,
+                            quiet=bool(captured.get(HARNESS_QUIET_CALL, False)),
                         )
                     except Exception as error:
                         self._namespace_call_failed(namespace if proxy is not None else None, error)
