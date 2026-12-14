@@ -37,6 +37,7 @@ MANIFEST_FIELDS = (
 _STRING_FIELDS = ("version", "description", "homepage", "repository", "license")
 _EXTENSION_FIELDS = (
     "kind",
+    "category",
     "requires",
     "members",
     "model",
@@ -410,6 +411,8 @@ def clio_extension(manifest: Mapping[str, Any], plugin: str) -> dict[str, Any]:
     kind = ext.get("kind", "plugin")
     if kind not in ("plugin", "pack"):
         raise ManifestError(f"{plugin}: {NAMESPACE}.kind must be 'plugin' or 'pack'")
+    if "category" in ext and not isinstance(ext["category"], str):
+        raise ManifestError(f"{plugin}: {NAMESPACE}.category must be a string")
     for key in ("requires", "members"):
         values = ext.get(key, [])
         if not isinstance(values, list):

@@ -135,6 +135,15 @@ def _sites_paths(record: Any | None) -> list[Path]:
     return paths
 
 
+def _format_spend_ask(raw: Any) -> str | None:
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        return stripped or None
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw > 0:
+        return f"{float(raw):g} node-hours"
+    return None
+
+
 def _normalize_site_entry(entry: Mapping[str, Any], index: int) -> dict[str, Any]:
     site_id = (
         _str(entry.get("id"))
@@ -145,7 +154,17 @@ def _normalize_site_entry(entry: Mapping[str, Any], index: int) -> dict[str, Any
     name = _str(entry.get("label")) or _str(entry.get("name")) or site_id
     raw_config = entry.get("config")
     config: Mapping[str, Any] = raw_config if isinstance(raw_config, Mapping) else {}
-    protocol = _str(entry.get("protocol")) or _str(entry.get("kind")) or _str(config.get("kind"))
+    raw_defaults = entry.get("defaults")
+    defaults: Mapping[str, Any] = raw_defaults if isinstance(raw_defaults, Mapping) else {}
+    raw_spend = entry.get("spend")
+    spend: Mapping[str, Any] = raw_spend if isinstance(raw_spend, Mapping) else {}
+    adapter = _str(entry.get("adapter")) or _str(config.get("adapter"))
+    protocol = (
+        _str(entry.get("protocol"))
+        or adapter
+        or _str(entry.get("kind"))
+        or _str(config.get("kind"))
+    )
     address = (
         _str(entry.get("address"))
         or _str(entry.get("host"))
@@ -155,15 +174,28 @@ def _normalize_site_entry(entry: Mapping[str, Any], index: int) -> dict[str, Any
         or ""
     )
     scheduler = _str(entry.get("scheduler")) or _str(config.get("scheduler"))
-    account = _str(entry.get("account")) or _str(config.get("account"))
+    account = (
+        _str(entry.get("account")) or _str(defaults.get("account")) or _str(config.get("account"))
+    )
     queue = (
         _str(entry.get("partition"))
         or _str(entry.get("queue"))
+        or _str(defaults.get("partition"))
+        or _str(defaults.get("queue"))
         or _str(config.get("partition"))
         or _str(config.get("queue"))
     )
-    security = _str(entry.get("security")) or _str(config.get("security"))
-    spending = _str(entry.get("spending")) or _str(config.get("spending"))
+    security = (
+        _str(entry.get("security"))
+        or _str(entry.get("policy"))
+        or _str(config.get("security"))
+        or _str(config.get("policy"))
+    )
+    spending = (
+        _str(entry.get("spending"))
+        or _format_spend_ask(spend.get("ask"))
+        or _str(config.get("spending"))
+    )
     is_local = (
         (protocol or "").lower() in {"local", "localhost"}
         or address.lower() in {"local", "localhost", "127.0.0.1", "::1"}
@@ -245,6 +277,7 @@ def _normalize_job_state(phase: str | None, outcome: str | None, raw_state: str 
         "canceled",
         "timed_out",
         "timeout",
+        "time_limit",
     }:
         if state in {"pending", "submitted"}:
             return "queued"
@@ -254,7 +287,7 @@ def _normalize_job_state(phase: str | None, outcome: str | None, raw_state: str 
             return "completed"
         if state == "canceled":
             return "cancelled"
-        if state == "timeout":
+        if state in {"timeout", "time_limit"}:
             return "timed_out"
         return state
     p = (phase or "").strip().lower()
@@ -270,7 +303,7 @@ def _normalize_job_state(phase: str | None, outcome: str | None, raw_state: str 
             return "completed"
         if o in {"cancelled", "declined"}:
             return "cancelled"
-        if o in {"timed_out", "past_limit"}:
+        if o in {"timed_out", "time_limit", "past_limit"}:
             return "timed_out"
         if o == "failed":
             return "failed"
@@ -407,6 +440,8 @@ def _normalize_job_dict(
         site_label = _str(raw.get("site_label")) or site_id
     phase = _str(raw.get("phase"))
     outcome = _str(raw.get("outcome"))
+    if outcome is None and isinstance(raw.get("end"), Mapping):
+        outcome = _str(raw["end"].get("how"))
     observed_state = _normalize_job_state(
         phase, outcome, _str(raw.get("state") or raw.get("status"))
     )
@@ -425,7 +460,11 @@ def _normalize_job_dict(
         step = f"Live: {raw_step}" if raw_step else "Live"
     else:
         step = f"{state_label}: {raw_step}" if raw_step else state_label
-    time_limit_s = _num(raw.get("time_limit_s") or raw.get("walltime_s"))
+    charge_raw = raw.get("charge")
+    charge_walltime = charge_raw.get("walltime_s") if isinstance(charge_raw, Mapping) else None
+    time_limit_s = _num(
+        raw.get("time_limit_s") or raw.get("walltime_s") or raw.get("time_limit") or charge_walltime
+    )
     time_used_s = _compute_time_used_s(
         raw,
         started_at,
