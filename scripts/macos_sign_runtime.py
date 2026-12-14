@@ -33,6 +33,7 @@ import plistlib
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import zipfile
@@ -45,7 +46,7 @@ from typing import IO, TypeVar
 REPO = Path(__file__).resolve().parents[1]
 ENTITLEMENTS_DIR = REPO / "install" / "macos"
 BUNDLE_SUFFIXES = (".app", ".framework", ".bundle", ".xpc", ".plugin")
-ARCHIVE_SUFFIXES = (".whl", ".zip")
+ARCHIVE_SUFFIXES = (".whl", ".zip", ".tar")
 _THIN_BIG = {b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf"}
 _THIN_LITTLE = {b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe"}
 _FAT = {b"\xca\xfe\xba\xbe": 20, b"\xca\xfe\xba\xbf": 32}
@@ -158,6 +159,21 @@ def _archive_members(archive: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, st
     return found
 
 
+def _tar_members(archive: tarfile.TarFile) -> list[tuple[tarfile.TarInfo, str]]:
+    found = []
+    for info in archive.getmembers():
+        if not info.isfile() or info.size < 32:
+            continue
+        stream = archive.extractfile(info)
+        if stream is None:
+            continue
+        with stream:
+            kind = macho_kind(stream)
+        if kind:
+            found.append((info, kind))
+    return found
+
+
 def _is_codesign_bundle(path: Path) -> bool:
     """Whether a bundle-suffixed directory has macOS bundle structure."""
     if path.suffix == ".framework":
@@ -190,10 +206,15 @@ def inventory(runtime: Path) -> Inventory:
                 executable = kind == "executable"
                 entitlements = _executable_entitlements(relative, path) if executable else None
                 files.append(Target(path, executable, entitlements))
-            elif name.endswith(ARCHIVE_SUFFIXES) and zipfile.is_zipfile(path):
-                with zipfile.ZipFile(path) as archive:
-                    if _archive_members(archive):
-                        archives.append(path)
+            elif name.endswith(ARCHIVE_SUFFIXES):
+                if zipfile.is_zipfile(path):
+                    with zipfile.ZipFile(path) as archive:
+                        if _archive_members(archive):
+                            archives.append(path)
+                elif tarfile.is_tarfile(path):
+                    with tarfile.open(path) as archive:
+                        if _tar_members(archive):
+                            archives.append(path)
     bundles.sort(key=lambda path: len(path.parts), reverse=True)
     return Inventory(sorted(files, key=lambda t: t.path), sorted(archives), bundles)
 
@@ -256,40 +277,86 @@ def _rewrite_record(record: bytes, replaced: dict[str, bytes]) -> bytes:
     return output.getvalue().encode("utf-8")
 
 
-def _member_entitlements(info: zipfile.ZipInfo, kind: str, extracted: Path) -> str | None:
+def _member_entitlements(name: str, kind: str, extracted: Path) -> str | None:
     if kind != "executable":
         return None
-    return _executable_entitlements(PurePosixPath(info.filename), extracted)
+    return _executable_entitlements(PurePosixPath(name), extracted)
 
 
 def resign_archive(path: Path, signer: Signer) -> None:
-    """Sign an archive's Mach-O members in place and keep a wheel's RECORD valid."""
+    """Sign an archive's Mach-O members in place and keep wheel RECORDs valid."""
     replaced: dict[str, bytes] = {}
-    with zipfile.ZipFile(path) as archive, tempfile.TemporaryDirectory() as temporary:
-        members = _archive_members(archive)
-        for index, (info, kind) in enumerate(members):
-            target = Path(temporary) / str(index) / PurePosixPath(info.filename).name
-            target.parent.mkdir()
-            target.write_bytes(archive.read(info))
-            target.chmod(0o755 if kind == "executable" else 0o644)
-            entitlements = _member_entitlements(info, kind, target)
-            signer.sign(target, entitlements)
-            if entitlements:
-                print(f"  {path.name}!{info.filename}: {entitlements}", flush=True)
-            replaced[info.filename] = target.read_bytes()
-        rewritten = path.with_name(path.name + ".signing")
-        with zipfile.ZipFile(rewritten, "w") as output:
-            for info in archive.infolist():
-                data = replaced.get(info.filename)
-                if data is None:
-                    data = archive.read(info)
-                    if info.filename.endswith(".dist-info/RECORD"):
-                        data = _rewrite_record(data, replaced)
-                clone = zipfile.ZipInfo(info.filename, date_time=info.date_time)
-                clone.compress_type = info.compress_type
-                clone.external_attr = info.external_attr
-                clone.create_system = info.create_system
-                output.writestr(clone, data)
+    with tempfile.TemporaryDirectory() as temporary:
+        if zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as archive:
+                members = _archive_members(archive)
+                for index, (info, kind) in enumerate(members):
+                    target = Path(temporary) / str(index) / PurePosixPath(info.filename).name
+                    target.parent.mkdir()
+                    target.write_bytes(archive.read(info))
+                    target.chmod(0o755 if kind == "executable" else 0o644)
+                    entitlements = _member_entitlements(info.filename, kind, target)
+                    signer.sign(target, entitlements)
+                    if entitlements:
+                        print(f"  {path.name}!{info.filename}: {entitlements}", flush=True)
+                    replaced[info.filename] = target.read_bytes()
+                rewritten = path.with_name(path.name + ".signing")
+                with zipfile.ZipFile(rewritten, "w") as output:
+                    for info in archive.infolist():
+                        data = replaced.get(info.filename)
+                        if data is None:
+                            data = archive.read(info)
+                            if info.filename.endswith(".dist-info/RECORD"):
+                                data = _rewrite_record(data, replaced)
+                        clone = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+                        clone.compress_type = info.compress_type
+                        clone.external_attr = info.external_attr
+                        clone.create_system = info.create_system
+                        output.writestr(clone, data)
+        elif tarfile.is_tarfile(path):
+            with tarfile.open(path) as archive:
+                members = _tar_members(archive)
+                for index, (info, kind) in enumerate(members):
+                    stream = archive.extractfile(info)
+                    if stream is None:
+                        continue
+                    with stream:
+                        data = stream.read()
+                    target = Path(temporary) / str(index) / PurePosixPath(info.name).name
+                    target.parent.mkdir()
+                    target.write_bytes(data)
+                    target.chmod(0o755 if kind == "executable" else 0o644)
+                    entitlements = _member_entitlements(info.name, kind, target)
+                    signer.sign(target, entitlements)
+                    if entitlements:
+                        print(f"  {path.name}!{info.name}: {entitlements}", flush=True)
+                    replaced[info.name] = target.read_bytes()
+                rewritten = path.with_name(path.name + ".signing")
+                with tarfile.open(rewritten, "w") as output:
+                    for info in archive.getmembers():
+                        if not info.isfile():
+                            output.addfile(info)
+                            continue
+                        data = replaced.get(info.name)
+                        if data is None:
+                            stream = archive.extractfile(info)
+                            if stream is None:
+                                continue
+                            with stream:
+                                data = stream.read()
+                        clone = tarfile.TarInfo(info.name)
+                        clone.mode = info.mode
+                        clone.uid = info.uid
+                        clone.gid = info.gid
+                        clone.uname = info.uname
+                        clone.gname = info.gname
+                        clone.mtime = info.mtime
+                        clone.type = info.type
+                        clone.linkname = info.linkname
+                        clone.size = len(data)
+                        output.addfile(clone, io.BytesIO(data))
+        else:
+            raise ValueError(f"{path} is not a supported archive")
     os.replace(rewritten, path)
 
 
@@ -384,14 +451,30 @@ def verify_runtime(
         for result in executor.map(loose, found.files):
             problems.extend(result)
     for archive_path in found.archives:
-        with zipfile.ZipFile(archive_path) as archive, tempfile.TemporaryDirectory() as temporary:
-            for index, (info, kind) in enumerate(_archive_members(archive)):
-                target = Path(temporary) / str(index) / PurePosixPath(info.filename).name
-                target.parent.mkdir()
-                target.write_bytes(archive.read(info))
-                expected = _member_entitlements(info, kind, target)
-                for problem in check_signature(target, team_id, expected, run):
-                    problems.append(f"{archive_path.name}!{info.filename}: {problem}")
+        with tempfile.TemporaryDirectory() as temporary:
+            if zipfile.is_zipfile(archive_path):
+                with zipfile.ZipFile(archive_path) as archive:
+                    for index, (info, kind) in enumerate(_archive_members(archive)):
+                        target = Path(temporary) / str(index) / PurePosixPath(info.filename).name
+                        target.parent.mkdir()
+                        target.write_bytes(archive.read(info))
+                        expected = _member_entitlements(info.filename, kind, target)
+                        for problem in check_signature(target, team_id, expected, run):
+                            problems.append(f"{archive_path.name}!{info.filename}: {problem}")
+            elif tarfile.is_tarfile(archive_path):
+                with tarfile.open(archive_path) as archive:
+                    for index, (info, kind) in enumerate(_tar_members(archive)):
+                        stream = archive.extractfile(info)
+                        if stream is None:
+                            continue
+                        with stream:
+                            data = stream.read()
+                        target = Path(temporary) / str(index) / PurePosixPath(info.name).name
+                        target.parent.mkdir()
+                        target.write_bytes(data)
+                        expected = _member_entitlements(info.name, kind, target)
+                        for problem in check_signature(target, team_id, expected, run):
+                            problems.append(f"{archive_path.name}!{info.name}: {problem}")
     for bundle in found.bundles:
         problems.extend(check_signature(bundle, team_id, None, run))
     manifest = runtime / "document-wheels" / "manifest.json"
