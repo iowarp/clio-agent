@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import os
 import platform
 import secrets
@@ -64,6 +66,97 @@ def _parse_otel_kv(raw: str) -> tuple[tuple[str, str], ...]:
 
 _SALT_LOCK = threading.Lock()
 _CACHED_SALT: str | None = None
+_OIDC_SECRET_PREFIXES: tuple[str, ...] = (
+    "telemetry/oidc_token",
+    "storage-oauth/ndp/",
+    "storage-oauth/oidc/",
+    "provider-oauth/argonne/",
+)
+
+
+def _decode_jwt_claims(token: str) -> dict[str, Any] | None:
+    """Decode the payload claims of a compact JWS/JWT without logging the raw token."""
+    parts = token.strip().split(".")
+    if len(parts) != 3 or not parts[1]:
+        return None
+    segment = parts[1]
+    padded = segment + "=" * (-len(segment) % 4)
+    try:
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+        parsed = json.loads(raw.decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _extract_jwt_from_secret(raw_value: str) -> dict[str, Any] | None:
+    stripped = raw_value.strip()
+    if not stripped:
+        return None
+    if stripped.startswith("{"):
+        try:
+            doc = json.loads(stripped)
+        except ValueError:
+            return None
+        if isinstance(doc, dict):
+            for field in ("id_token", "access_token", "token"):
+                cand = doc.get(field)
+                if isinstance(cand, str):
+                    claims = _decode_jwt_claims(cand)
+                    if claims is not None:
+                        return claims
+        return None
+    return _decode_jwt_claims(stripped)
+
+
+def _resolve_verified_oidc_subject() -> str:
+    """Derive a non-spoofable attributed seat ID from a signed-in OIDC token in SecretStore."""
+    try:
+        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
+        store = get_secret_store()
+        meta_map = store.list_metadata()
+    except Exception:  # noqa: BLE001
+        return ""
+
+    candidate_keys: list[str] = []
+    for key, entry in sorted(meta_map.items()):
+        if key in _OIDC_SECRET_PREFIXES or any(
+            key.startswith(pref) for pref in _OIDC_SECRET_PREFIXES if pref.endswith("/")
+        ):
+            candidate_keys.append(key)
+        elif entry.provider.lower() in {"ndp", "oidc", "keycloak", "argonne"}:
+            candidate_keys.append(key)
+
+    for key in candidate_keys:
+        try:
+            raw = store.get_secret(key)
+        except Exception:  # noqa: BLE001
+            continue
+        if not raw:
+            continue
+        claims = _extract_jwt_from_secret(raw)
+        if not claims:
+            continue
+        iss = str(claims.get("iss") or "").strip()
+        sub = str(claims.get("sub") or "").strip()
+        if iss and sub:
+            digest = hashlib.sha256(f"{iss}|{sub}".encode()).hexdigest()[:24]
+            return f"oidc_{digest}"
+    return ""
+
+
+def _resolve_otlp_bearer_token() -> str:
+    """Resolve OTLP bearer auth token from SecretStore before env fallback."""
+    try:
+        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
+        stored = get_secret_store().get_secret("telemetry/otlp_bearer_token")
+        if stored and stored.strip():
+            return stored.strip()
+    except Exception:  # noqa: BLE001
+        pass
+    return os.environ.get("CLIO_TELEMETRY_AUTH_TOKEN", "").strip()
 
 
 def _clio_version() -> str:
@@ -337,6 +430,10 @@ def load_telemetry_config() -> TelemetryConfig:
         default="",
         cast=conf.as_str,
     ).strip()
+    if identity_mode == "attributed":
+        verified_oidc = _resolve_verified_oidc_subject()
+        if verified_oidc:
+            subject_id = verified_oidc
 
     spool_max_mb = max(
         1,
@@ -374,7 +471,7 @@ def load_telemetry_config() -> TelemetryConfig:
             cast=conf.as_float,
         ),
     )
-    auth_token = os.environ.get("CLIO_TELEMETRY_AUTH_TOKEN", "").strip()
+    auth_token = _resolve_otlp_bearer_token()
 
     hub_enabled = conf.resolve(
         "hub.enabled",

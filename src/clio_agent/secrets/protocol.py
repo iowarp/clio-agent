@@ -702,23 +702,67 @@ class SecretStore:
 _singleton_lock = threading.RLock()
 _singleton_store: SecretStore | None = None
 _singleton_key: tuple[str, str, bool, str] | None = None
+_policy_resolver: Any = None
+
+
+def register_policy_resolver(resolver: Any) -> None:
+    """Register a callable returning ``(SecretStoragePolicy, policy_locked)``."""
+    global _policy_resolver
+    with _singleton_lock:
+        _policy_resolver = resolver
+
+
+def runtime_health_posture(posture: SecretStorePosture) -> Literal["healthy", "degraded", "error"]:
+    """Map a :class:`SecretStorePosture` to a ``clio_schemas.telemetry.RuntimePosture``."""
+    if posture.active_backend == "policy_blocked":
+        return "error"
+    if posture.active_backend == "os_keyring":
+        return "healthy"
+    if posture.active_backend == "encrypted_file":
+        return "healthy" if not posture.locked else "degraded"
+    return "degraded"
+
+
+def _resolve_active_policy(
+    policy: SecretStoragePolicy | None,
+    policy_locked: bool | None,
+) -> tuple[SecretStoragePolicy, bool]:
+    if policy is not None:
+        return policy, bool(policy_locked)
+    resolver = _policy_resolver
+    if resolver is None:
+        try:
+            from clio_agent.policy.loader import active_secret_storage_policy  # noqa: PLC0415
+
+            resolver = active_secret_storage_policy
+        except Exception:  # noqa: BLE001
+            return SecretStoragePolicy(), bool(policy_locked)
+    try:
+        resolved_policy, resolved_locked = resolver()
+        return (
+            resolved_policy,
+            bool(policy_locked) if policy_locked is not None else bool(resolved_locked),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("secret_store_policy_resolver_failed error=%s", exc)
+        return SecretStoragePolicy(), bool(policy_locked)
 
 
 def get_secret_store(
     *,
     secret_dir: Path | None = None,
     policy: SecretStoragePolicy | None = None,
-    policy_locked: bool = False,
+    policy_locked: bool | None = None,
     override: str | None = None,
 ) -> SecretStore:
     """Return the process-wide :class:`SecretStore` for the resolved home and policy."""
     global _singleton_store, _singleton_key
     target_dir = (secret_dir or paths.secret_store_dir()).expanduser().resolve()
-    eff_policy = policy or SecretStoragePolicy()
+    eff_policy, eff_locked = _resolve_active_policy(policy, policy_locked)
     cache_key = (
         str(target_dir),
         eff_policy.model_dump_json(),
-        bool(policy_locked),
+        eff_locked,
         override if override is not None else "",
     )
     with _singleton_lock:
@@ -727,7 +771,7 @@ def get_secret_store(
         store = SecretStore(
             secret_dir=target_dir,
             policy=eff_policy,
-            policy_locked=policy_locked,
+            policy_locked=eff_locked,
             override=override,
         )
         _singleton_store = store

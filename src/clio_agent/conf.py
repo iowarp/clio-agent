@@ -139,6 +139,7 @@ WORKSPACE_PROTECTED_KEYS: tuple[str, ...] = (
     "provenance.artifacts.provider",
     "provenance.artifacts.max_remote_tier",
     "security",
+    "secrets",
     "models.require_approved_providers",
     "models.allowed_providers",
     "policy",

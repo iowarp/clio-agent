@@ -50,6 +50,17 @@ FORBIDDEN_OTLP_ATTR_KEYS: frozenset[str] = frozenset(
         "host.name",
         "user.name",
         "username",
+        "authorization",
+        "bearer_token",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "api_key",
+        "secret",
+        "secret_access_key",
+        "client_secret",
+        "password",
+        "token",
     }
 )
 

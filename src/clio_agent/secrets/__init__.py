@@ -65,7 +65,9 @@ from clio_agent.secrets.protocol import (
     SecretStoreProtocol,
     extract_secret_strings,
     get_secret_store,
+    register_policy_resolver,
     reset_secret_store,
+    runtime_health_posture,
 )
 from clio_agent.secrets.revocation import (
     revoke_github_token,
@@ -136,6 +138,7 @@ __all__ = [
     "probe_os_keyring",
     "read_chunked",
     "read_private_text",
+    "register_policy_resolver",
     "reset_secret_store",
     "resolve_backend",
     "resolve_home_scope",
@@ -145,6 +148,7 @@ __all__ = [
     "revoke_google_token",
     "revoke_oidc_token",
     "revoke_provider_tokens",
+    "runtime_health_posture",
     "split_utf16_chunks",
     "utf16_len",
     "write_chunked",
