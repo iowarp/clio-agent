@@ -40,41 +40,41 @@ msgid "{0, plural, one {# turn} other {# turns}}"
 msgstr "{0, plural, other {# ターン}}"
 
 #. placeholder {0}: team.org_unit
-#: src/lib/org-metrics.ts:517
+#: src/lib/org-metrics.ts:536
 msgid "{0} approaching budget"
 msgstr "{0} が予算上限に接近"
 
 #. placeholder {0}: topFailure.occurrences
 #. placeholder {1}: topFailure.affected_seats
-#: src/lib/org-metrics.ts:547
+#: src/lib/org-metrics.ts:566
 msgid "{0} events across {1} seats"
 msgstr "{1} 席で {0} 件のイベント"
 
 #. placeholder {0}: team.org_unit
-#: src/lib/org-metrics.ts:501
+#: src/lib/org-metrics.ts:520
 msgid "{0} over monthly budget"
 msgstr "{0} が月次予算を超過"
 
 #. placeholder {0}: groupRows.length
 #. placeholder {1}: versionRows.length
-#: src/lib/org-metrics.ts:596
+#: src/lib/org-metrics.ts:615
 msgid "{0} release groups active across {1} versions"
 msgstr "{1} バージョンにわたり {0} 個のリリースグループが稼働中"
 
-#: src/lib/org-metrics.ts:565
+#: src/lib/org-metrics.ts:584
 msgid "{degradedCount} hosts with degraded posture"
 msgstr "劣化状態のホスト {degradedCount} 台"
 
-#: src/lib/org-metrics.ts:578
+#: src/lib/org-metrics.ts:597
 msgid "{driftCount} hosts with policy drift"
 msgstr "ポリシー乖離のホスト {driftCount} 台"
 
-#: src/lib/org-metrics.ts:595
+#: src/lib/org-metrics.ts:614
 msgid "{outdated} hosts behind {newest}"
 msgstr "{outdated} ホストが {newest} 未満"
 
-#: src/lib/org-metrics.ts:502
-#: src/lib/org-metrics.ts:518
+#: src/lib/org-metrics.ts:521
+#: src/lib/org-metrics.ts:537
 msgid "{pct}% of ${cap} used"
 msgstr "${cap} 中 {pct}% 使用済"
 
@@ -86,12 +86,12 @@ msgstr "アクティブ / ライセンス"
 msgid "Actual spend"
 msgstr "実績支出"
 
-#: src/pages/reliability-page.tsx:137
+#: src/pages/reliability-page.tsx:136
 msgid "Affected seats"
 msgstr "影響シート数"
 
-#: src/pages/reliability-page.tsx:100
-#: src/pages/reliability-page.tsx:336
+#: src/pages/reliability-page.tsx:99
+#: src/pages/reliability-page.tsx:346
 msgid "Affected teams"
 msgstr "影響を受けるチーム"
 
@@ -104,7 +104,7 @@ msgstr "アラート閾値 (%)"
 msgid "Alert threshold for {0}"
 msgstr "{0} のアラート閾値"
 
-#: src/pages/reliability-page.tsx:299
+#: src/pages/reliability-page.tsx:298
 msgid "All error codes"
 msgstr "すべてのエラーコード"
 
@@ -207,7 +207,7 @@ msgid "Capabilities"
 msgstr "機能・ツール"
 
 #: src/pages/capabilities-page.tsx:42
-#: src/pages/reliability-page.tsx:328
+#: src/pages/reliability-page.tsx:338
 msgid "Capability"
 msgstr "機能"
 
@@ -227,7 +227,7 @@ msgstr "前期比のアクティブ席変化"
 msgid "Change in estimated spend compared to the previous period"
 msgstr "前期比の推定支出変化"
 
-#: src/lib/org-metrics.ts:579
+#: src/lib/org-metrics.ts:598
 msgid "Client policy version differs from org baseline"
 msgstr "クライアントのポリシー版が組織基準と異なります"
 
@@ -252,7 +252,7 @@ msgstr "ナビゲーションを閉じる"
 msgid "Collector / agent"
 msgstr "コレクタ / エージェント"
 
-#: src/pages/fleet-page.tsx:89
+#: src/pages/fleet-page.tsx:90
 msgid "Compliant"
 msgstr "準拠"
 
@@ -288,21 +288,21 @@ msgstr "日"
 msgid "Degraded"
 msgstr "低下"
 
-#: src/lib/org-metrics.ts:158
+#: src/lib/org-metrics.ts:161
 msgid "Degraded host"
 msgstr "ホスト劣化"
 
-#: src/lib/org-metrics.ts:149
+#: src/lib/org-metrics.ts:152
 #: src/pages/overview-page.tsx:904
 msgid "Degraded hosts"
 msgstr "低下ホスト"
 
 #. placeholder {0}: row.original.policy_version
-#: src/pages/fleet-page.tsx:85
+#: src/pages/fleet-page.tsx:87
 msgid "Drift ({0})"
 msgstr "乖離 ({0})"
 
-#: src/lib/org-metrics.ts:164
+#: src/lib/org-metrics.ts:167
 msgid "Elevated errors"
 msgstr "エラー増加"
 
@@ -319,6 +319,10 @@ msgstr "登録ホストとコンプライアンス"
 msgid "Error"
 msgstr "エラー"
 
+#: src/pages/reliability-page.tsx:323
+msgid "Error code"
+msgstr "エラーコード"
+
 #: src/pages/models-page.tsx:127
 #: src/pages/teams-page.tsx:81
 msgid "Est. spend"
@@ -332,7 +336,7 @@ msgstr "推定コスト"
 msgid "Estimated spend over time"
 msgstr "推定コストの推移"
 
-#: src/pages/reliability-page.tsx:127
+#: src/pages/reliability-page.tsx:126
 msgid "Events"
 msgstr "件数"
 
@@ -348,11 +352,11 @@ msgstr "予算設定の保存に失敗しました。"
 msgid "Failed turns"
 msgstr "失敗ターン"
 
-#: src/lib/org-metrics.ts:546
+#: src/lib/org-metrics.ts:565
 msgid "Failure hotspot: {label}"
 msgstr "障害ホットスポット: {label}"
 
-#: src/pages/reliability-page.tsx:291
+#: src/pages/reliability-page.tsx:290
 msgid "Failure issues"
 msgstr "障害イシュー"
 
@@ -361,7 +365,7 @@ msgstr "障害イシュー"
 msgid "Fields removed for privacy"
 msgstr "プライバシー保護のため除外された項目"
 
-#: src/pages/reliability-page.tsx:294
+#: src/pages/reliability-page.tsx:293
 msgid "Filter by error code"
 msgstr "エラーコードで絞り込み"
 
@@ -377,7 +381,7 @@ msgstr "リリースグループで絞り込み"
 msgid "Filter console to team"
 msgstr "このチームで絞り込む"
 
-#: src/pages/reliability-page.tsx:332
+#: src/pages/reliability-page.tsx:342
 msgid "First seen"
 msgstr "初回検知"
 
@@ -399,7 +403,7 @@ msgid "Governance"
 msgstr "ガバナンス"
 
 #: src/components/dashboard/posture-badge.tsx:17
-#: src/lib/org-metrics.ts:166
+#: src/lib/org-metrics.ts:169
 msgid "Healthy"
 msgstr "正常"
 
@@ -411,7 +415,7 @@ msgstr "正常ホスト"
 msgid "Ingest authentication"
 msgstr "取込認証"
 
-#: src/lib/org-metrics.ts:608
+#: src/lib/org-metrics.ts:627
 msgid "Ingest endpoint has no token configured"
 msgstr "取り込みエンドポイントにトークンが未設定です"
 
@@ -444,7 +448,7 @@ msgstr "言語"
 msgid "Last check-in"
 msgstr "最終チェックイン"
 
-#: src/pages/reliability-page.tsx:148
+#: src/pages/reliability-page.tsx:147
 #: src/pages/settings-page.tsx:213
 msgid "Last seen"
 msgstr "最終検出"
@@ -453,11 +457,11 @@ msgstr "最終検出"
 msgid "Last signal received"
 msgstr "最終シグナル受信"
 
-#: src/pages/reliability-page.tsx:221
+#: src/pages/reliability-page.tsx:220
 msgid "Latency (s)"
 msgstr "レイテンシ (秒)"
 
-#: src/pages/reliability-page.tsx:193
+#: src/pages/reliability-page.tsx:192
 msgid "Latency percentiles and tool error counts appear as turns complete."
 msgstr "ターン完了後にレイテンシとツールエラー数が表示されます。"
 
@@ -474,7 +478,7 @@ msgstr "ライセンス席数"
 msgid "Licensed seats for {0}"
 msgstr "{0} のライセンス席数"
 
-#: src/lib/org-metrics.ts:146
+#: src/lib/org-metrics.ts:149
 msgid "Low success rate"
 msgstr "成功率低下"
 
@@ -494,11 +498,11 @@ msgstr "モデル"
 msgid "Model errors"
 msgstr "モデルエラー"
 
-#: src/components/dashboard/failure-labels.ts:70
+#: src/components/dashboard/failure-labels.ts:73
 msgid "Model request failed"
 msgstr "モデルリクエストに失敗"
 
-#: src/components/dashboard/failure-labels.ts:69
+#: src/components/dashboard/failure-labels.ts:72
 msgid "Model request failed: {target}"
 msgstr "モデルリクエストに失敗: {target}"
 
@@ -509,6 +513,10 @@ msgstr "課金対象のターンが完了するとモデル別コスト内訳が
 #: src/pages/models-page.tsx:287
 msgid "Model usage & latency"
 msgstr "モデル利用とレイテンシ"
+
+#: src/pages/reliability-page.tsx:332
+msgid "Models"
+msgstr "モデル"
 
 #: src/components/console/console-sidebar.tsx:57
 #: src/components/console/console-topbar.tsx:53
@@ -536,7 +544,7 @@ msgstr "月次予算 (USD)"
 msgid "Monthly budget for {0}"
 msgstr "{0} の月次予算"
 
-#: src/lib/org-metrics.ts:155
+#: src/lib/org-metrics.ts:158
 msgid "Near budget"
 msgstr "予算上限に接近"
 
@@ -572,11 +580,11 @@ msgstr "シグナルを送信したコレクタはまだありません"
 msgid "No enrolled clients reported in this time window."
 msgstr "この期間に報告した登録クライアントはありません。"
 
-#: src/pages/reliability-page.tsx:314
+#: src/pages/reliability-page.tsx:313
 msgid "No errors match the current filters in this time window."
 msgstr "現在のフィルタに一致するエラーはありません。"
 
-#: src/pages/reliability-page.tsx:313
+#: src/pages/reliability-page.tsx:312
 msgid "No failure hotspots recorded"
 msgstr "障害ホットスポットはありません"
 
@@ -588,7 +596,7 @@ msgstr "選択期間中にこのチームのホスト報告はありません。
 msgid "No hosts match your filter"
 msgstr "条件に一致するホストがありません"
 
-#: src/pages/reliability-page.tsx:192
+#: src/pages/reliability-page.tsx:191
 msgid "No latency data yet"
 msgstr "レイテンシデータがまだありません"
 
@@ -645,20 +653,16 @@ msgstr "OTLPシグナルが到着すると日次の支出・信頼性推移が�
 msgid "Open navigation"
 msgstr "ナビゲーションを開く"
 
-#: src/pages/reliability-page.tsx:324
-msgid "Operation"
-msgstr "操作"
-
-#: src/components/dashboard/failure-labels.ts:56
-#: src/lib/org-metrics.ts:538
+#: src/components/dashboard/failure-labels.ts:59
+#: src/lib/org-metrics.ts:557
 msgid "Operation timed out"
 msgstr "操作がタイムアウト"
 
-#: src/components/dashboard/failure-labels.ts:55
+#: src/components/dashboard/failure-labels.ts:58
 msgid "Operation timed out: {target}"
 msgstr "操作がタイムアウト: {target}"
 
-#: src/components/dashboard/failure-labels.ts:75
+#: src/components/dashboard/failure-labels.ts:78
 msgid "Operational error"
 msgstr "運用エラー"
 
@@ -695,7 +699,7 @@ msgstr "OTLP接続済み"
 msgid "Output tokens"
 msgstr "出力トークン"
 
-#: src/lib/org-metrics.ts:143
+#: src/lib/org-metrics.ts:146
 msgid "Over budget"
 msgstr "予算超過"
 
@@ -706,11 +710,11 @@ msgstr "概要"
 
 #: src/pages/models-page.tsx:334
 #: src/pages/overview-page.tsx:471
-#: src/pages/reliability-page.tsx:275
+#: src/pages/reliability-page.tsx:274
 msgid "P50 latency"
 msgstr "P50 レイテンシ"
 
-#: src/pages/reliability-page.tsx:177
+#: src/pages/reliability-page.tsx:176
 msgid "P50 latency (s)"
 msgstr "P50 レイテンシ (秒)"
 
@@ -721,13 +725,13 @@ msgstr "P95 所要時間"
 #: src/components/console/team-detail-sheet.tsx:149
 #: src/pages/models-page.tsx:139
 #: src/pages/overview-page.tsx:477
-#: src/pages/reliability-page.tsx:142
-#: src/pages/reliability-page.tsx:266
+#: src/pages/reliability-page.tsx:141
+#: src/pages/reliability-page.tsx:265
 #: src/pages/teams-page.tsx:119
 msgid "P95 latency"
 msgstr "P95 レイテンシ"
 
-#: src/pages/reliability-page.tsx:170
+#: src/pages/reliability-page.tsx:169
 msgid "P95 latency (s)"
 msgstr "P95 レイテンシ (秒)"
 
@@ -762,11 +766,11 @@ msgstr "ピン留めチーム"
 msgid "Point your organization's OTel Collector at POST /v1/otel/v1/traces to begin streaming."
 msgstr "組織の OTel Collector を POST /v1/otel/v1/traces に向けて送信を開始してください。"
 
-#: src/pages/fleet-page.tsx:81
+#: src/pages/fleet-page.tsx:82
 msgid "Policy"
 msgstr "ポリシー"
 
-#: src/lib/org-metrics.ts:161
+#: src/lib/org-metrics.ts:164
 #: src/pages/overview-page.tsx:910
 msgid "Policy drift"
 msgstr "ポリシー逸脱"
@@ -796,16 +800,16 @@ msgstr "30日予測支出"
 msgid "Projected 30d: {0}"
 msgstr "30日予測: {0}"
 
-#: src/components/dashboard/failure-labels.ts:62
+#: src/components/dashboard/failure-labels.ts:65
 msgid "Provider authentication failed"
 msgstr "プロバイダー認証に失敗"
 
-#: src/components/dashboard/failure-labels.ts:52
-#: src/lib/org-metrics.ts:536
+#: src/components/dashboard/failure-labels.ts:55
+#: src/lib/org-metrics.ts:555
 msgid "Provider rate limit reached"
 msgstr "プロバイダーのレート制限に到達"
 
-#: src/components/dashboard/failure-labels.ts:51
+#: src/components/dashboard/failure-labels.ts:54
 msgid "Provider rate limit: {target}"
 msgstr "プロバイダーのレート制限: {target}"
 
@@ -856,19 +860,19 @@ msgstr "再試行"
 msgid "Review"
 msgstr "確認"
 
-#: src/pages/reliability-page.tsx:320
+#: src/pages/reliability-page.tsx:319
 msgid "Sample trace metadata (content & PII stripped at ingest)"
 msgstr "サンプルトレースメタデータ (本文・PIIは取込時に除外)"
 
-#: src/components/dashboard/failure-labels.ts:66
+#: src/components/dashboard/failure-labels.ts:69
 msgid "Sandbox policy blocked action"
 msgstr "サンドボックスポリシーでブロック"
 
-#: src/components/dashboard/failure-labels.ts:65
+#: src/components/dashboard/failure-labels.ts:68
 msgid "Sandbox policy blocked: {target}"
 msgstr "サンドボックスでブロック: {target}"
 
-#: src/lib/org-metrics.ts:540
+#: src/lib/org-metrics.ts:559
 msgid "Sandbox policy denied"
 msgstr "サンドボックスポリシー拒否"
 
@@ -876,7 +880,7 @@ msgstr "サンドボックスポリシー拒否"
 msgid "Sandbox posture"
 msgstr "サンドボックス状態"
 
-#: src/lib/org-metrics.ts:566
+#: src/lib/org-metrics.ts:585
 msgid "Sandbox, secret-store, or queue checks require review"
 msgstr "サンドボックス・シークレット・キューの確認が必要です"
 
@@ -912,7 +916,7 @@ msgstr "チームを検索..."
 msgid "Seat adoption"
 msgstr "席の利用率"
 
-#: src/pages/fleet-page.tsx:48
+#: src/pages/fleet-page.tsx:49
 msgid "Seat ID"
 msgstr "席ID"
 
@@ -924,7 +928,7 @@ msgstr "席数"
 msgid "Secret store / core"
 msgstr "シークレット / コア"
 
-#: src/lib/org-metrics.ts:609
+#: src/lib/org-metrics.ts:628
 msgid "Set CLIO_CONSOLE_INGEST_TOKEN to require Bearer auth"
 msgstr "Bearer 認証を有効にするには CLIO_CONSOLE_INGEST_TOKEN を設定してください"
 
@@ -983,7 +987,7 @@ msgstr "ライトテーマに切替"
 
 #: src/pages/budgets-page.tsx:202
 #: src/pages/capabilities-page.tsx:56
-#: src/pages/fleet-page.tsx:62
+#: src/pages/fleet-page.tsx:63
 #: src/pages/models-page.tsx:116
 #: src/pages/teams-page.tsx:43
 msgid "Team"
@@ -1038,26 +1042,26 @@ msgstr "トークン量の推移"
 msgid "Tokens"
 msgstr "トークン"
 
-#: src/components/dashboard/failure-labels.ts:48
-#: src/lib/org-metrics.ts:534
+#: src/components/dashboard/failure-labels.ts:51
+#: src/lib/org-metrics.ts:553
 msgid "Tool call failed"
 msgstr "ツール呼び出しに失敗"
 
-#: src/lib/org-metrics.ts:533
+#: src/lib/org-metrics.ts:552
 msgid "Tool call failed: {cap}"
 msgstr "ツール呼出し失敗: {cap}"
 
-#: src/components/dashboard/failure-labels.ts:47
+#: src/components/dashboard/failure-labels.ts:50
 msgid "Tool call failed: {target}"
 msgstr "ツール呼び出しに失敗: {target}"
 
 #: src/pages/capabilities-page.tsx:67
-#: src/pages/reliability-page.tsx:236
-#: src/pages/reliability-page.tsx:256
+#: src/pages/reliability-page.tsx:235
+#: src/pages/reliability-page.tsx:255
 msgid "Tool errors"
 msgstr "ツールエラー"
 
-#: src/pages/reliability-page.tsx:184
+#: src/pages/reliability-page.tsx:183
 msgid "Tool errors (count)"
 msgstr "ツールエラー (件数)"
 
@@ -1105,13 +1109,13 @@ msgstr "種別フィルタを変更するか期間を広げてください。"
 msgid "Try clearing the search box or widening the time window."
 msgstr "検索条件をクリアするか期間を広げてください。"
 
-#: src/pages/reliability-page.tsx:162
+#: src/pages/reliability-page.tsx:161
 msgid "Turn latency & tool errors"
 msgstr "ターンレイテンシとツールエラー"
 
 #: src/pages/overview-page.tsx:424
-msgid "Turn success & latency"
-msgstr "ターン成功率とレイテンシ"
+msgid "Turn success"
+msgstr "ターン成功率"
 
 #: src/pages/overview-page.tsx:496
 msgid "Turn success rate over time"
@@ -1129,10 +1133,10 @@ msgid "Unable to load organization telemetry: {0}"
 msgstr "組織テレメトリを読み込めません: {0}"
 
 #: src/pages/capabilities-page.tsx:57
-#: src/pages/fleet-page.tsx:63
+#: src/pages/fleet-page.tsx:64
 #: src/pages/models-page.tsx:117
-#: src/pages/reliability-page.tsx:104
-#: src/pages/reliability-page.tsx:338
+#: src/pages/reliability-page.tsx:103
+#: src/pages/reliability-page.tsx:348
 msgid "Unassigned"
 msgstr "未割り当て"
 
@@ -1148,7 +1152,7 @@ msgstr "使用済"
 msgid "Utilization"
 msgstr "消化率"
 
-#: src/pages/fleet-page.tsx:67
+#: src/pages/fleet-page.tsx:68
 msgid "Version"
 msgstr "バージョン"
 
@@ -1164,23 +1168,23 @@ msgstr "チーム一覧"
 msgid "Viewers"
 msgstr "ビューアー"
 
-#: src/lib/org-metrics.ts:93
+#: src/lib/org-metrics.ts:96
 msgid "vs previous 24 hours"
 msgstr "前24時間比"
 
-#: src/lib/org-metrics.ts:96
+#: src/lib/org-metrics.ts:99
 msgid "vs previous 30 days"
 msgstr "前30日間比"
 
-#: src/lib/org-metrics.ts:94
+#: src/lib/org-metrics.ts:97
 msgid "vs previous 7 days"
 msgstr "前7日間比"
 
-#: src/lib/org-metrics.ts:95
+#: src/lib/org-metrics.ts:98
 msgid "vs previous 90 days"
 msgstr "前90日間比"
 
-#: src/lib/org-metrics.ts:97
+#: src/lib/org-metrics.ts:100
 msgid "vs previous period"
 msgstr "前期間比"
 

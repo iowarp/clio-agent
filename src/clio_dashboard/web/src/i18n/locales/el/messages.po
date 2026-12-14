@@ -40,41 +40,41 @@ msgid "{0, plural, one {# turn} other {# turns}}"
 msgstr "{0, plural, one {# γύρος} other {# γύροι}}"
 
 #. placeholder {0}: team.org_unit
-#: src/lib/org-metrics.ts:517
+#: src/lib/org-metrics.ts:536
 msgid "{0} approaching budget"
 msgstr "{0} πλησιάζει το όριο"
 
 #. placeholder {0}: topFailure.occurrences
 #. placeholder {1}: topFailure.affected_seats
-#: src/lib/org-metrics.ts:547
+#: src/lib/org-metrics.ts:566
 msgid "{0} events across {1} seats"
 msgstr "{0} συμβάντα σε {1} θέσεις"
 
 #. placeholder {0}: team.org_unit
-#: src/lib/org-metrics.ts:501
+#: src/lib/org-metrics.ts:520
 msgid "{0} over monthly budget"
 msgstr "{0} πάνω από τον προϋπολογισμό"
 
 #. placeholder {0}: groupRows.length
 #. placeholder {1}: versionRows.length
-#: src/lib/org-metrics.ts:596
+#: src/lib/org-metrics.ts:615
 msgid "{0} release groups active across {1} versions"
 msgstr "{0} ομάδες έκδοσης ενεργές σε {1} εκδόσεις"
 
-#: src/lib/org-metrics.ts:565
+#: src/lib/org-metrics.ts:584
 msgid "{degradedCount} hosts with degraded posture"
 msgstr "{degradedCount} κόμβοι σε υποβαθμισμένη κατάσταση"
 
-#: src/lib/org-metrics.ts:578
+#: src/lib/org-metrics.ts:597
 msgid "{driftCount} hosts with policy drift"
 msgstr "{driftCount} κόμβοι με απόκλιση πολιτικής"
 
-#: src/lib/org-metrics.ts:595
+#: src/lib/org-metrics.ts:614
 msgid "{outdated} hosts behind {newest}"
 msgstr "{outdated} κόμβοι πίσω από {newest}"
 
-#: src/lib/org-metrics.ts:502
-#: src/lib/org-metrics.ts:518
+#: src/lib/org-metrics.ts:521
+#: src/lib/org-metrics.ts:537
 msgid "{pct}% of ${cap} used"
 msgstr "{pct}% από ${cap} σε χρήση"
 
@@ -86,12 +86,12 @@ msgstr "Ενεργές / Αδειοδοτημένες"
 msgid "Actual spend"
 msgstr "Πραγματική δαπάνη"
 
-#: src/pages/reliability-page.tsx:137
+#: src/pages/reliability-page.tsx:136
 msgid "Affected seats"
 msgstr "Επηρεασμένες θέσεις"
 
-#: src/pages/reliability-page.tsx:100
-#: src/pages/reliability-page.tsx:336
+#: src/pages/reliability-page.tsx:99
+#: src/pages/reliability-page.tsx:346
 msgid "Affected teams"
 msgstr "Επηρεαζόμενες ομάδες"
 
@@ -104,7 +104,7 @@ msgstr "Όριο ειδοποίησης (%)"
 msgid "Alert threshold for {0}"
 msgstr "Όριο ειδοποίησης για {0}"
 
-#: src/pages/reliability-page.tsx:299
+#: src/pages/reliability-page.tsx:298
 msgid "All error codes"
 msgstr "Όλοι οι κωδικοί σφαλμάτων"
 
@@ -207,7 +207,7 @@ msgid "Capabilities"
 msgstr "Δυνατότητες"
 
 #: src/pages/capabilities-page.tsx:42
-#: src/pages/reliability-page.tsx:328
+#: src/pages/reliability-page.tsx:338
 msgid "Capability"
 msgstr "Δυνατότητα"
 
@@ -227,7 +227,7 @@ msgstr "Μεταβολή ενεργών θέσεων σε σχέση με την
 msgid "Change in estimated spend compared to the previous period"
 msgstr "Μεταβολή εκτιμώμενης δαπάνης σε σχέση με την προηγούμενη περίοδο"
 
-#: src/lib/org-metrics.ts:579
+#: src/lib/org-metrics.ts:598
 msgid "Client policy version differs from org baseline"
 msgstr "Η έκδοση πολιτικής διαφέρει από τη βάση του οργανισμού"
 
@@ -252,7 +252,7 @@ msgstr "Κλείσιμο πλοήγησης"
 msgid "Collector / agent"
 msgstr "Συλλέκτης / πράκτορας"
 
-#: src/pages/fleet-page.tsx:89
+#: src/pages/fleet-page.tsx:90
 msgid "Compliant"
 msgstr "Συμμορφωμένο"
 
@@ -288,21 +288,21 @@ msgstr "ημέρες"
 msgid "Degraded"
 msgstr "Υποβαθμισμένο"
 
-#: src/lib/org-metrics.ts:158
+#: src/lib/org-metrics.ts:161
 msgid "Degraded host"
 msgstr "Υποβαθμισμένος κόμβος"
 
-#: src/lib/org-metrics.ts:149
+#: src/lib/org-metrics.ts:152
 #: src/pages/overview-page.tsx:904
 msgid "Degraded hosts"
 msgstr "Υποβαθμισμένοι κόμβοι"
 
 #. placeholder {0}: row.original.policy_version
-#: src/pages/fleet-page.tsx:85
+#: src/pages/fleet-page.tsx:87
 msgid "Drift ({0})"
 msgstr "Απόκλιση ({0})"
 
-#: src/lib/org-metrics.ts:164
+#: src/lib/org-metrics.ts:167
 msgid "Elevated errors"
 msgstr "Αυξημένα σφάλματα"
 
@@ -319,6 +319,10 @@ msgstr "Εγγεγραμμένοι κόμβοι και συμμόρφωση"
 msgid "Error"
 msgstr "Σφάλμα"
 
+#: src/pages/reliability-page.tsx:323
+msgid "Error code"
+msgstr "Κωδικός σφάλματος"
+
 #: src/pages/models-page.tsx:127
 #: src/pages/teams-page.tsx:81
 msgid "Est. spend"
@@ -332,7 +336,7 @@ msgstr "Εκτιμώμενο κόστος"
 msgid "Estimated spend over time"
 msgstr "Εκτιμώμενο κόστος στον χρόνο"
 
-#: src/pages/reliability-page.tsx:127
+#: src/pages/reliability-page.tsx:126
 msgid "Events"
 msgstr "Συμβάντα"
 
@@ -348,11 +352,11 @@ msgstr "Αποτυχία αποθήκευσης προϋπολογισμού."
 msgid "Failed turns"
 msgstr "Αποτυχημένοι γύροι"
 
-#: src/lib/org-metrics.ts:546
+#: src/lib/org-metrics.ts:565
 msgid "Failure hotspot: {label}"
 msgstr "Εστία σφαλμάτων: {label}"
 
-#: src/pages/reliability-page.tsx:291
+#: src/pages/reliability-page.tsx:290
 msgid "Failure issues"
 msgstr "Ζητήματα αποτυχιών"
 
@@ -361,7 +365,7 @@ msgstr "Ζητήματα αποτυχιών"
 msgid "Fields removed for privacy"
 msgstr "Πεδία που αφαιρέθηκαν για απόρρητο"
 
-#: src/pages/reliability-page.tsx:294
+#: src/pages/reliability-page.tsx:293
 msgid "Filter by error code"
 msgstr "Φίλτρο κωδικού σφάλματος"
 
@@ -377,7 +381,7 @@ msgstr "Φιλτράρισμα ανά ομάδα έκδοσης"
 msgid "Filter console to team"
 msgstr "Φιλτράρισμα στην ομάδα"
 
-#: src/pages/reliability-page.tsx:332
+#: src/pages/reliability-page.tsx:342
 msgid "First seen"
 msgstr "Πρώτη εμφάνιση"
 
@@ -399,7 +403,7 @@ msgid "Governance"
 msgstr "Διακυβέρνηση"
 
 #: src/components/dashboard/posture-badge.tsx:17
-#: src/lib/org-metrics.ts:166
+#: src/lib/org-metrics.ts:169
 msgid "Healthy"
 msgstr "Υγιές"
 
@@ -411,7 +415,7 @@ msgstr "υγιείς κόμβοι"
 msgid "Ingest authentication"
 msgstr "Ταυτοποίηση εισαγωγής"
 
-#: src/lib/org-metrics.ts:608
+#: src/lib/org-metrics.ts:627
 msgid "Ingest endpoint has no token configured"
 msgstr "Το τελικό σημείο εισαγωγής δεν έχει διακριτικό"
 
@@ -444,7 +448,7 @@ msgstr "Γλώσσα"
 msgid "Last check-in"
 msgstr "Τελευταίος έλεγχος"
 
-#: src/pages/reliability-page.tsx:148
+#: src/pages/reliability-page.tsx:147
 #: src/pages/settings-page.tsx:213
 msgid "Last seen"
 msgstr "Τελευταία εμφάνιση"
@@ -453,11 +457,11 @@ msgstr "Τελευταία εμφάνιση"
 msgid "Last signal received"
 msgstr "Τελευταίο σήμα"
 
-#: src/pages/reliability-page.tsx:221
+#: src/pages/reliability-page.tsx:220
 msgid "Latency (s)"
 msgstr "Καθυστέρηση (s)"
 
-#: src/pages/reliability-page.tsx:193
+#: src/pages/reliability-page.tsx:192
 msgid "Latency percentiles and tool error counts appear as turns complete."
 msgstr "Τα ποσοστημόρια καθυστέρησης και τα σφάλματα εργαλείων εμφανίζονται μόλις ολοκληρωθούν γύροι."
 
@@ -474,7 +478,7 @@ msgstr "Αδειοδοτημένες θέσεις"
 msgid "Licensed seats for {0}"
 msgstr "Αδειοδοτημένες θέσεις για {0}"
 
-#: src/lib/org-metrics.ts:146
+#: src/lib/org-metrics.ts:149
 msgid "Low success rate"
 msgstr "Χαμηλό ποσοστό επιτυχίας"
 
@@ -494,11 +498,11 @@ msgstr "Μοντέλο"
 msgid "Model errors"
 msgstr "Σφάλματα μοντέλου"
 
-#: src/components/dashboard/failure-labels.ts:70
+#: src/components/dashboard/failure-labels.ts:73
 msgid "Model request failed"
 msgstr "Αποτυχία αιτήματος μοντέλου"
 
-#: src/components/dashboard/failure-labels.ts:69
+#: src/components/dashboard/failure-labels.ts:72
 msgid "Model request failed: {target}"
 msgstr "Αποτυχία αιτήματος μοντέλου: {target}"
 
@@ -509,6 +513,10 @@ msgstr "Η ανάλυση δαπάνης μοντέλων εμφανίζεται
 #: src/pages/models-page.tsx:287
 msgid "Model usage & latency"
 msgstr "Χρήση και καθυστέρηση μοντέλων"
+
+#: src/pages/reliability-page.tsx:332
+msgid "Models"
+msgstr "Μοντέλα"
 
 #: src/components/console/console-sidebar.tsx:57
 #: src/components/console/console-topbar.tsx:53
@@ -536,7 +544,7 @@ msgstr "Μηνιαίος προϋπολογισμός (USD)"
 msgid "Monthly budget for {0}"
 msgstr "Μηνιαίος προϋπολογισμός για {0}"
 
-#: src/lib/org-metrics.ts:155
+#: src/lib/org-metrics.ts:158
 msgid "Near budget"
 msgstr "Κοντά στον προϋπολογισμό"
 
@@ -572,11 +580,11 @@ msgstr "Κανένας συλλέκτης δεν έχει στείλει σήμ�
 msgid "No enrolled clients reported in this time window."
 msgstr "Κανένας εγγεγραμμένος πελάτης δεν ανέφερε σε αυτό το παράθυρο."
 
-#: src/pages/reliability-page.tsx:314
+#: src/pages/reliability-page.tsx:313
 msgid "No errors match the current filters in this time window."
 msgstr "Κανένα σφάλμα δεν ταιριάζει με τα φίλτρα."
 
-#: src/pages/reliability-page.tsx:313
+#: src/pages/reliability-page.tsx:312
 msgid "No failure hotspots recorded"
 msgstr "Δεν καταγράφηκαν εστίες σφαλμάτων"
 
@@ -588,7 +596,7 @@ msgstr "Δεν υπάρχουν αναφορές κόμβων για αυτή τ
 msgid "No hosts match your filter"
 msgstr "Κανένας κόμβος δεν ταιριάζει με το φίλτρο"
 
-#: src/pages/reliability-page.tsx:192
+#: src/pages/reliability-page.tsx:191
 msgid "No latency data yet"
 msgstr "Δεν υπάρχουν ακόμα δεδομένα καθυστέρησης"
 
@@ -645,20 +653,16 @@ msgstr "Μόλις φτάσουν σήματα OTLP, εμφανίζονται ε
 msgid "Open navigation"
 msgstr "Άνοιγμα πλοήγησης"
 
-#: src/pages/reliability-page.tsx:324
-msgid "Operation"
-msgstr "Λειτουργία"
-
-#: src/components/dashboard/failure-labels.ts:56
-#: src/lib/org-metrics.ts:538
+#: src/components/dashboard/failure-labels.ts:59
+#: src/lib/org-metrics.ts:557
 msgid "Operation timed out"
 msgstr "Λήξη χρονικού ορίου λειτουργίας"
 
-#: src/components/dashboard/failure-labels.ts:55
+#: src/components/dashboard/failure-labels.ts:58
 msgid "Operation timed out: {target}"
 msgstr "Λήξη χρονικού ορίου: {target}"
 
-#: src/components/dashboard/failure-labels.ts:75
+#: src/components/dashboard/failure-labels.ts:78
 msgid "Operational error"
 msgstr "Λειτουργικό σφάλμα"
 
@@ -695,7 +699,7 @@ msgstr "OTLP συνδεδεμένο"
 msgid "Output tokens"
 msgstr "Tokens εξόδου"
 
-#: src/lib/org-metrics.ts:143
+#: src/lib/org-metrics.ts:146
 msgid "Over budget"
 msgstr "Υπέρβαση προϋπολογισμού"
 
@@ -706,11 +710,11 @@ msgstr "Επισκόπηση"
 
 #: src/pages/models-page.tsx:334
 #: src/pages/overview-page.tsx:471
-#: src/pages/reliability-page.tsx:275
+#: src/pages/reliability-page.tsx:274
 msgid "P50 latency"
 msgstr "Καθυστέρηση P50"
 
-#: src/pages/reliability-page.tsx:177
+#: src/pages/reliability-page.tsx:176
 msgid "P50 latency (s)"
 msgstr "Καθυστέρηση P50 (s)"
 
@@ -721,13 +725,13 @@ msgstr "Διάρκεια P95"
 #: src/components/console/team-detail-sheet.tsx:149
 #: src/pages/models-page.tsx:139
 #: src/pages/overview-page.tsx:477
-#: src/pages/reliability-page.tsx:142
-#: src/pages/reliability-page.tsx:266
+#: src/pages/reliability-page.tsx:141
+#: src/pages/reliability-page.tsx:265
 #: src/pages/teams-page.tsx:119
 msgid "P95 latency"
 msgstr "Καθυστέρηση P95"
 
-#: src/pages/reliability-page.tsx:170
+#: src/pages/reliability-page.tsx:169
 msgid "P95 latency (s)"
 msgstr "Καθυστέρηση P95 (s)"
 
@@ -762,11 +766,11 @@ msgstr "Καρφιτσωμένες ομάδες"
 msgid "Point your organization's OTel Collector at POST /v1/otel/v1/traces to begin streaming."
 msgstr "Στρέψτε τον OTel Collector στο POST /v1/otel/v1/traces για να ξεκινήσει η ροή."
 
-#: src/pages/fleet-page.tsx:81
+#: src/pages/fleet-page.tsx:82
 msgid "Policy"
 msgstr "Πολιτική"
 
-#: src/lib/org-metrics.ts:161
+#: src/lib/org-metrics.ts:164
 #: src/pages/overview-page.tsx:910
 msgid "Policy drift"
 msgstr "Απόκλιση πολιτικής"
@@ -796,16 +800,16 @@ msgstr "Προβλεπόμενη δαπάνη 30ημ"
 msgid "Projected 30d: {0}"
 msgstr "Πρόβλεψη 30ημ: {0}"
 
-#: src/components/dashboard/failure-labels.ts:62
+#: src/components/dashboard/failure-labels.ts:65
 msgid "Provider authentication failed"
 msgstr "Αποτυχία ταυτοποίησης παρόχου"
 
-#: src/components/dashboard/failure-labels.ts:52
-#: src/lib/org-metrics.ts:536
+#: src/components/dashboard/failure-labels.ts:55
+#: src/lib/org-metrics.ts:555
 msgid "Provider rate limit reached"
 msgstr "Επιτεύχθηκε το όριο ρυθμού παρόχου"
 
-#: src/components/dashboard/failure-labels.ts:51
+#: src/components/dashboard/failure-labels.ts:54
 msgid "Provider rate limit: {target}"
 msgstr "Όριο ρυθμού παρόχου: {target}"
 
@@ -856,19 +860,19 @@ msgstr "Επανάληψη"
 msgid "Review"
 msgstr "Έλεγχος"
 
-#: src/pages/reliability-page.tsx:320
+#: src/pages/reliability-page.tsx:319
 msgid "Sample trace metadata (content & PII stripped at ingest)"
 msgstr "Δειγματικά μεταδεδομένα trace (περιεχόμενο και PII αφαιρέθηκαν)"
 
-#: src/components/dashboard/failure-labels.ts:66
+#: src/components/dashboard/failure-labels.ts:69
 msgid "Sandbox policy blocked action"
 msgstr "Η πολιτική απομόνωσης απέκλεισε την ενέργεια"
 
-#: src/components/dashboard/failure-labels.ts:65
+#: src/components/dashboard/failure-labels.ts:68
 msgid "Sandbox policy blocked: {target}"
 msgstr "Αποκλεισμός από πολιτική απομόνωσης: {target}"
 
-#: src/lib/org-metrics.ts:540
+#: src/lib/org-metrics.ts:559
 msgid "Sandbox policy denied"
 msgstr "Άρνηση πολιτικής sandbox"
 
@@ -876,7 +880,7 @@ msgstr "Άρνηση πολιτικής sandbox"
 msgid "Sandbox posture"
 msgstr "Κατάσταση απομόνωσης"
 
-#: src/lib/org-metrics.ts:566
+#: src/lib/org-metrics.ts:585
 msgid "Sandbox, secret-store, or queue checks require review"
 msgstr "Απαιτείται έλεγχος sandbox, μυστικών ή ουράς"
 
@@ -912,7 +916,7 @@ msgstr "Αναζήτηση ομάδων..."
 msgid "Seat adoption"
 msgstr "Υιοθέτηση θέσεων"
 
-#: src/pages/fleet-page.tsx:48
+#: src/pages/fleet-page.tsx:49
 msgid "Seat ID"
 msgstr "ID θέσης"
 
@@ -924,7 +928,7 @@ msgstr "Θέσεις"
 msgid "Secret store / core"
 msgstr "Αποθήκη μυστικών / πυρήνας"
 
-#: src/lib/org-metrics.ts:609
+#: src/lib/org-metrics.ts:628
 msgid "Set CLIO_CONSOLE_INGEST_TOKEN to require Bearer auth"
 msgstr "Ορίστε CLIO_CONSOLE_INGEST_TOKEN για υποχρεωτικό έλεγχο Bearer"
 
@@ -983,7 +987,7 @@ msgstr "Εναλλαγή σε φωτεινό θέμα"
 
 #: src/pages/budgets-page.tsx:202
 #: src/pages/capabilities-page.tsx:56
-#: src/pages/fleet-page.tsx:62
+#: src/pages/fleet-page.tsx:63
 #: src/pages/models-page.tsx:116
 #: src/pages/teams-page.tsx:43
 msgid "Team"
@@ -1038,26 +1042,26 @@ msgstr "Όγκος tokens στον χρόνο"
 msgid "Tokens"
 msgstr "Tokens"
 
-#: src/components/dashboard/failure-labels.ts:48
-#: src/lib/org-metrics.ts:534
+#: src/components/dashboard/failure-labels.ts:51
+#: src/lib/org-metrics.ts:553
 msgid "Tool call failed"
 msgstr "Αποτυχία κλήσης εργαλείου"
 
-#: src/lib/org-metrics.ts:533
+#: src/lib/org-metrics.ts:552
 msgid "Tool call failed: {cap}"
 msgstr "Αποτυχία εργαλείου: {cap}"
 
-#: src/components/dashboard/failure-labels.ts:47
+#: src/components/dashboard/failure-labels.ts:50
 msgid "Tool call failed: {target}"
 msgstr "Αποτυχία κλήσης εργαλείου: {target}"
 
 #: src/pages/capabilities-page.tsx:67
-#: src/pages/reliability-page.tsx:236
-#: src/pages/reliability-page.tsx:256
+#: src/pages/reliability-page.tsx:235
+#: src/pages/reliability-page.tsx:255
 msgid "Tool errors"
 msgstr "Σφάλματα εργαλείων"
 
-#: src/pages/reliability-page.tsx:184
+#: src/pages/reliability-page.tsx:183
 msgid "Tool errors (count)"
 msgstr "Σφάλματα εργαλείων (πλήθος)"
 
@@ -1105,13 +1109,13 @@ msgstr "Δοκιμάστε αλλαγή φίλτρου ή μεγαλύτερο �
 msgid "Try clearing the search box or widening the time window."
 msgstr "Δοκιμάστε καθαρισμό αναζήτησης ή μεγαλύτερο παράθυρο."
 
-#: src/pages/reliability-page.tsx:162
+#: src/pages/reliability-page.tsx:161
 msgid "Turn latency & tool errors"
 msgstr "Καθυστέρηση γύρων και σφάλματα εργαλείων"
 
 #: src/pages/overview-page.tsx:424
-msgid "Turn success & latency"
-msgstr "Επιτυχία και καθυστέρηση γύρων"
+msgid "Turn success"
+msgstr "Επιτυχία γύρων"
 
 #: src/pages/overview-page.tsx:496
 msgid "Turn success rate over time"
@@ -1129,10 +1133,10 @@ msgid "Unable to load organization telemetry: {0}"
 msgstr "Αδυναμία φόρτωσης τηλεμετρίας οργανισμού: {0}"
 
 #: src/pages/capabilities-page.tsx:57
-#: src/pages/fleet-page.tsx:63
+#: src/pages/fleet-page.tsx:64
 #: src/pages/models-page.tsx:117
-#: src/pages/reliability-page.tsx:104
-#: src/pages/reliability-page.tsx:338
+#: src/pages/reliability-page.tsx:103
+#: src/pages/reliability-page.tsx:348
 msgid "Unassigned"
 msgstr "Μη ανατεθειμένο"
 
@@ -1148,7 +1152,7 @@ msgstr "Χρησιμοποιήθηκε"
 msgid "Utilization"
 msgstr "Αξιοποίηση"
 
-#: src/pages/fleet-page.tsx:67
+#: src/pages/fleet-page.tsx:68
 msgid "Version"
 msgstr "Έκδοση"
 
@@ -1164,23 +1168,23 @@ msgstr "Προβολή ομάδων"
 msgid "Viewers"
 msgstr "Προβολείς"
 
-#: src/lib/org-metrics.ts:93
+#: src/lib/org-metrics.ts:96
 msgid "vs previous 24 hours"
 msgstr "έναντι προηγ. 24 ωρών"
 
-#: src/lib/org-metrics.ts:96
+#: src/lib/org-metrics.ts:99
 msgid "vs previous 30 days"
 msgstr "έναντι προηγ. 30 ημερών"
 
-#: src/lib/org-metrics.ts:94
+#: src/lib/org-metrics.ts:97
 msgid "vs previous 7 days"
 msgstr "έναντι προηγ. 7 ημερών"
 
-#: src/lib/org-metrics.ts:95
+#: src/lib/org-metrics.ts:98
 msgid "vs previous 90 days"
 msgstr "έναντι προηγ. 90 ημερών"
 
-#: src/lib/org-metrics.ts:97
+#: src/lib/org-metrics.ts:100
 msgid "vs previous period"
 msgstr "έναντι προηγ. περιόδου"
 

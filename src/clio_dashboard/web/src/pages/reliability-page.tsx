@@ -81,12 +81,15 @@ export function ReliabilityPage({
         header: t`Issue`,
         cell: ({ row }) => {
           const info = describeFailure(row.original);
+          const models = row.original.models;
           return (
             <div className="min-w-0">
               <div className="font-medium text-foreground">{info.title}</div>
-              <div className="font-mono text-caption text-muted-foreground">
-                {info.code}
-              </div>
+              {models.length > 0 ? (
+                <div className="text-caption text-muted-foreground">
+                  {models.join(", ")}
+                </div>
+              ) : null}
             </div>
           );
         },
@@ -174,7 +177,7 @@ export function ReliabilityPage({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span
-                  className="size-2.5 rounded-[2px] bg-status-error/45"
+                  className="size-2.5 rounded-[2px] bg-destructive/55"
                   aria-hidden="true"
                 />
                 <span>{t`Tool errors (count)`}</span>
@@ -250,10 +253,11 @@ export function ReliabilityPage({
                     yAxisId="err"
                     dataKey="toolErrors"
                     name={t`Tool errors`}
-                    fill="var(--status-error)"
-                    fillOpacity={0.35}
+                    fill="var(--destructive)"
+                    fillOpacity={0.55}
                     radius={[3, 3, 0, 0]}
                     maxBarSize={24}
+                    isAnimationActive={false}
                   />
                   <Line
                     yAxisId="lat"
@@ -263,6 +267,7 @@ export function ReliabilityPage({
                     stroke="var(--chart-1)"
                     strokeWidth={2}
                     dot={false}
+                    isAnimationActive={false}
                   />
                   <Line
                     yAxisId="lat"
@@ -272,6 +277,7 @@ export function ReliabilityPage({
                     stroke="var(--chart-2)"
                     strokeWidth={1.75}
                     dot={false}
+                    isAnimationActive={false}
                   />
                 </ComposedChart>
               </ResponsiveContainer>
@@ -315,10 +321,21 @@ export function ReliabilityPage({
                 <div className="text-caption font-medium text-muted-foreground">
                   {t`Sample trace metadata (content & PII stripped at ingest)`}
                 </div>
-                <dl className="grid grid-cols-2 gap-3 text-caption sm:grid-cols-4">
+                <dl className="grid grid-cols-2 gap-3 text-caption sm:grid-cols-5">
                   <div>
-                    <dt className="text-muted-foreground">{t`Operation`}</dt>
-                    <dd className="font-mono text-foreground">{row.operation_name || "—"}</dd>
+                    <dt className="text-muted-foreground">{t`Error code`}</dt>
+                    <dd className="font-mono text-foreground">
+                      {row.error_code}
+                      {row.operation_names.length > 0
+                        ? ` / ${row.operation_names.join(", ")}`
+                        : ""}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{t`Models`}</dt>
+                    <dd className="font-mono text-foreground">
+                      {row.models.length > 0 ? row.models.join(", ") : "—"}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">{t`Capability`}</dt>

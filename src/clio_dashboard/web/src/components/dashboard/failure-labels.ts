@@ -42,12 +42,14 @@ export function useFailurePresentation() {
     ): FailurePresentation => {
       const code = row.error_code || "unknown_error";
       const lower = code.toLowerCase();
-      const target = humanizeIdentifier(
-        row.capability_name || row.model_id || row.provider_id || "",
-      );
+      const target = humanizeIdentifier(row.capability_name || "");
 
       let title: string;
-      if (lower === "tool_error" || row.operation_name === "execute_tool") {
+      if (lower.includes("sandbox") || lower.includes("policy")) {
+        title = target
+          ? t`Sandbox policy blocked: ${target}`
+          : t`Sandbox policy blocked action`;
+      } else if (lower === "tool_error" || row.operation_name === "execute_tool") {
         title = target
           ? t`Tool call failed: ${target}`
           : t`Tool call failed`;
@@ -65,10 +67,6 @@ export function useFailurePresentation() {
         lower.includes("403")
       ) {
         title = t`Provider authentication failed`;
-      } else if (lower.includes("sandbox") || lower.includes("policy")) {
-        title = target
-          ? t`Sandbox policy blocked: ${target}`
-          : t`Sandbox policy blocked action`;
       } else if (lower.includes("model") || lower.includes("llm")) {
         title = target
           ? t`Model request failed: ${target}`
