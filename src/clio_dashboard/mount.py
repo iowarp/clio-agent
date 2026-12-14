@@ -15,6 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import FileResponse
 
+from clio_dashboard.console_api import register_console_api
+
 DASHBOARD_MOUNT_PATH = "/dashboard"
 DASHBOARD_ROUTE_NAME = "clio_dashboard"
 
@@ -62,6 +64,7 @@ def mount_dashboard(
             target = f"{target}?{request.url.query}"
         return RedirectResponse(url=target, status_code=307)
 
+    register_console_api(app)
     app.mount(
         clean_path,
         DashboardSPAStaticFiles(directory=str(resolved), html=True),
