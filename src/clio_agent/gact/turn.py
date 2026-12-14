@@ -754,6 +754,10 @@ def _start_background_user_turn(
         from clio_agent.gact.human_controls import relay_confirmed_human_input
 
         relay_confirmed_human_input(owner.history, accepted_input)
+        if message_role == "user":
+            from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+            first_chat_gate.note_turn_started(app)
         # Core mail is authoritative. A failure before its commit must not leave
         # a conflicting transcript row; a later projection failure is recoverable
         # from the confirmed message body through startup/segment preparation.

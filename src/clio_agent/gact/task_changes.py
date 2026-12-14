@@ -83,6 +83,7 @@ def changes(previous: TaskSnapshot | None, current: TaskSnapshot) -> list[dict[s
         found.append(change)
     found.extend(_checkpoint_change(before, after))
     found.extend(_health_change(before, after))
+    found.extend(_view_changes(before, after))
     return found
 
 
@@ -130,6 +131,61 @@ def _health_change(before: dict[str, Any], after: dict[str, Any]) -> list[dict[s
     return [change]
 
 
+def _view_snapshot_map(card: dict[str, Any]) -> dict[str, tuple[int | None, str | None, str]]:
+    """Map each declared view output on ``card`` to ``(frame_count, mtime, path)``."""
+    from clio_agent.gact.relay_run_view_evidence import (  # noqa: PLC0415
+        _card_view_outputs,
+        _extract_view_descriptor,
+        _output_frame_signals,
+    )
+
+    outputs = _card_view_outputs(card)
+    if not outputs:
+        return {}
+    found: dict[str, tuple[int | None, str | None, str]] = {}
+    for item in outputs:
+        desc = _extract_view_descriptor(item)
+        if desc is None:
+            continue
+        name = str(item.get("name") or item.get("path") or "view").strip()
+        count, mtime = _output_frame_signals(item, desc)
+        found[name] = (count, mtime, str(desc.get("path") or item.get("path") or ""))
+    return found
+
+
+def _view_changes(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
+    """Typed view-frame advances carried on the relay job card (``views`` / ``outputs``)."""
+    old = _view_snapshot_map(before)
+    new = _view_snapshot_map(after)
+    if not new:
+        return []
+    found: list[dict[str, Any]] = []
+    for name, (count, mtime, path) in new.items():
+        prev_count, prev_mtime, _ = old.get(name, (0, None, ""))
+        had = prev_count or 0
+        if count is not None and count > had:
+            found.append(
+                {
+                    "field": "view_frame",
+                    "view": name,
+                    "from": had,
+                    "to": count,
+                    "path": path,
+                }
+            )
+        elif count is None and mtime is not None and prev_mtime is not None and mtime != prev_mtime:
+            found.append(
+                {
+                    "field": "view_frame",
+                    "view": name,
+                    "from": prev_mtime,
+                    "to": mtime,
+                    "path": path,
+                }
+            )
+    return found
+
+
 def _sentence(change: dict[str, Any]) -> str:
     if change["field"] == "health":
         return "contact with the task's server recovered"
@@ -139,6 +195,14 @@ def _sentence(change: dict[str, Any]) -> str:
     if change["field"] == "job_health":
         text = f"job health {change.get('from')} -> {change.get('to')}"
         return f"{text} ({change['message']})" if change.get("message") else text
+    if change["field"] == "view_frame":
+        view = change.get("view") or "view"
+        to_val = change.get("to")
+        if isinstance(to_val, int):
+            if to_val == 1 and (change.get("from") or 0) == 0:
+                return f"view {view}: first frame written"
+            return f"view {view}: {to_val} frames written"
+        return f"view {view}: frame updated ({to_val})"
     name = change.get("label") if change["field"] == "component" else change["field"]
     text = f"{name} {change.get('from')} -> {change.get('to')}"
     return f"{text} ({change['reason']})" if change.get("reason") else text
@@ -207,19 +271,32 @@ def _publish(history: Any, current: TaskSnapshot, found: list[dict[str, Any]]) -
                 f"change:{current.handle}:{current.updated_at}:subscriber:{recipient}:"
                 f"{subscription.generation}"
             )
-            if history.mail_item(recipient, identity) is not None:
+            if history.mail_item(recipient, identity) is not None or any(
+                item.kind == "task_change" and item.handle == current.handle
+                for item in history.pending_mail(recipient)
+            ):
                 continue
             if content is None:
-                content = history.write_content(
-                    current.owner.session_id,
-                    {
-                        "handle": current.handle,
-                        "status": current.status,
-                        "message": "Task changed: " + "; ".join(map(_sentence, found)) + ".",
-                        "changes": found,
-                        "details": current.progress.message,
-                    },
+                from clio_agent.gact.relay_run_views import (  # noqa: PLC0415
+                    view_evidence,
+                    view_evidence_line,
                 )
+
+                ev = view_evidence(history, current.handle)
+                ev_line = view_evidence_line(history, current.handle)
+                details = current.progress.message or ""
+                if ev_line:
+                    details = f"{details}\n{ev_line}" if details else ev_line
+                payload: dict[str, Any] = {
+                    "handle": current.handle,
+                    "status": current.status,
+                    "message": "Task changed: " + "; ".join(map(_sentence, found)) + ".",
+                    "changes": found,
+                    "details": details,
+                }
+                if ev:
+                    payload["views"] = ev
+                content = history.write_content(current.owner.session_id, payload)
             history.record_mail(
                 MailItem(
                     id=identity,

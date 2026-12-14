@@ -13,6 +13,7 @@ from clio_agent.gact.message_marks import MARKS_KEY, saved_message_marks
 from clio_agent.gact.protocol.v3 import utcnow_iso
 from clio_agent.gact.session_defaults import session_effort
 from clio_agent.gact.session_kind import session_kind
+from clio_agent.plugins.modes import normalize_conversation_mode
 
 _SESSION_STATE = {
     "idle": "completed",
@@ -87,6 +88,9 @@ def session_to_v3(session: Any) -> dict[str, Any]:
     row.update(
         {
             "mode": str(getattr(session, "mode", "edit") or "edit"),
+            "conversation_mode": normalize_conversation_mode(
+                getattr(session, "conversation_mode", None)
+            ),
             "edit_mode": str(getattr(session, "edit_mode", "diff") or "diff"),
             "routing_mode": str(getattr(session, "routing_mode", "auto") or "auto"),
             "approval_mode": str(getattr(session, "approval_mode", "ask") or "ask"),

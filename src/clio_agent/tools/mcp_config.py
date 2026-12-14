@@ -667,10 +667,7 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
         from clio_agent.tools.fleet_serving import own_server_channel  # noqa: PLC0415
 
         own_server_channel(transport, confined)
-        desktop_log = dmr.desktop_mcp_log_file(spec.name)
-        if desktop_log is not None and hasattr(transport, "log_file"):
-            transport.log_file = desktop_log
-        return transport
+        return dmr.attach_desktop_log(transport, spec.name, spec=spec)
 
     from fastmcp.client.transports import SSETransport, StreamableHttpTransport  # noqa: PLC0415
 
@@ -779,9 +776,7 @@ def transport_from_spec(spec: Mapping[str, Any]) -> Any:
         confined = confine_spec_server(name, command, list(raw_args), base_env)
         if confined.env_overlay:
             base_env.update(confined.env_overlay)
-        return dmr.build_confined_stdio_transport(
-            confined, base_env, str(spec.get("name") or "configured")
-        )
+        return dmr.build_confined_stdio_transport(confined, base_env, name, spec=spec)
     if transport_kind in _HTTP_TRANSPORTS:
         url = str(spec.get("url") or "").strip()
         if not url:

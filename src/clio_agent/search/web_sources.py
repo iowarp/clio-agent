@@ -4,8 +4,6 @@ Each adapter translates CLIO's filters (dates, domains, kind) into what its sour
 supports and reports which filters it applied itself; :func:`post_filter` applies
 the rest to the returned results so a filter is never silently ignored. Hosted
 readers (:func:`read_page`) read a page when CLIO's own fetch could not.
-
-Response shapes are pinned by recorded fixtures in ``tests/test_search/fixtures``.
 """
 
 from __future__ import annotations

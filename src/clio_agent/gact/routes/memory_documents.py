@@ -129,6 +129,15 @@ class ManualDocumentCreate(BaseModel):
     slug: str
     description: str = ""
     facts: list[str]
+    pinned: bool | None = None
+
+
+class DocumentPatch(BaseModel):
+    """Move a memory document between Core (``true``), Index (``false``), or default (``null``)."""
+
+    model_config = ConfigDict(extra="forbid")
+    pinned: bool | None = None
+    expected_sha: str
 
 
 def _page_author(action: str) -> Author:
@@ -293,12 +302,23 @@ def register_memory_document_routes(app: FastAPI) -> None:
 
     @app.get("/v1/memory/documents")
     async def list_documents(scope: str = Query(default="all")) -> dict[str, Any]:
+        from clio_agent.gact.memory.snapshot import prompt_budget_projection  # noqa: PLC0415
+
         def work(service: MemoryService) -> dict[str, Any]:
-            documents = service.documents(scopes_for(app, scope))
+            resolved_scopes = scopes_for(app, scope)
+            documents = service.documents(resolved_scopes)
+            budget = prompt_budget_projection(documents, resolved_scopes)
+            states = budget.pop("prompt_state")
             return {
                 "documents": [
-                    {**stored_to_wire(s), "usage": _usage(app, str(s.name))} for s in documents
-                ]
+                    {
+                        **stored_to_wire(s),
+                        "prompt_state": states.get(str(s.name), "empty"),
+                        "usage": _usage(app, str(s.name)),
+                    }
+                    for s in documents
+                ],
+                "prompt_budget": budget,
             }
 
         return await run_memory(app, work)
@@ -327,12 +347,16 @@ def register_memory_document_routes(app: FastAPI) -> None:
             run_id = "mcr_manual_" + uuid4().hex
             started = md.now_stamp()
             from clio_agent.gact.memory.creation_runs import (  # noqa: PLC0415
-                begin_run,
                 known_zero_usage,
+                tracked_run,
                 update_run,
             )
 
-            begin_run(
+            zero_usage = {
+                "_extract_usage": known_zero_usage(),
+                "_curator_usage": known_zero_usage(),
+            }
+            with tracked_run(
                 service.store,
                 run_id=run_id,
                 origin="manual",
@@ -342,8 +366,9 @@ def register_memory_document_routes(app: FastAPI) -> None:
                     else ""
                 ),
                 started_at=started,
-            )
-            try:
+                targets=(str(address),),
+                on_error_patch=zero_usage,
+            ):
                 current = service.get(address)
                 if body.category in md.SINGLETON_CATEGORIES:
                     from clio_agent.gact.memory.service import MemoryConflict  # noqa: PLC0415
@@ -364,9 +389,7 @@ def register_memory_document_routes(app: FastAPI) -> None:
                                     "state": "completed",
                                     "reason": "already_present",
                                     "completed_at": md.now_stamp(),
-                                    "targets": [str(address)],
-                                    "_extract_usage": known_zero_usage(),
-                                    "_curator_usage": known_zero_usage(),
+                                    **zero_usage,
                                 },
                             )
                             return stored_to_wire(current) if current is not None else {}
@@ -379,8 +402,11 @@ def register_memory_document_routes(app: FastAPI) -> None:
                                 or f"User {body.category}.",
                                 category=body.category,
                                 updated=md.now_stamp(),
+                                pinned=body.pinned,
                             )
                         )
+                        if body.pinned is not None and base.pinned != body.pinned:
+                            base = md.with_pinned(base, body.pinned, updated=md.now_stamp())
                         document = base
                         for fact in _manual_facts(
                             additions, stamp, _scope_fact_ids(service, address.scope)
@@ -412,6 +438,7 @@ def register_memory_document_routes(app: FastAPI) -> None:
                         facts=_manual_facts(
                             normalized, stamp, _scope_fact_ids(service, address.scope)
                         ),
+                        pinned=body.pinned,
                     )
                     stored = service.write(
                         address,
@@ -419,32 +446,17 @@ def register_memory_document_routes(app: FastAPI) -> None:
                         expected_sha=None,
                         author=_page_author("create"),
                     )
-            except ClioError as error:
                 update_run(
                     service.store,
                     run_id,
                     {
-                        "state": "failed",
-                        "reason": error.error_type,
+                        "state": "completed",
+                        "reason": "created_by_user",
                         "completed_at": md.now_stamp(),
-                        "_extract_usage": known_zero_usage(),
-                        "_curator_usage": known_zero_usage(),
+                        **zero_usage,
                     },
                 )
-                raise
-            update_run(
-                service.store,
-                run_id,
-                {
-                    "state": "completed",
-                    "reason": "created_by_user",
-                    "completed_at": started,
-                    "targets": [str(address)],
-                    "_extract_usage": known_zero_usage(),
-                    "_curator_usage": known_zero_usage(),
-                },
-            )
-            return stored_to_wire(stored)
+                return stored_to_wire(stored)
 
         return await run_memory(app, work)
 
@@ -511,9 +523,43 @@ def register_memory_document_routes(app: FastAPI) -> None:
 
     @app.get("/v1/memory/documents/{name:path}")
     async def get_document(name: str) -> dict[str, Any]:
+        from clio_agent.gact.memory.snapshot import prompt_budget_projection  # noqa: PLC0415
+
         def work(service: MemoryService) -> dict[str, Any]:
             stored = service.require(name)
-            return {**stored_to_wire(stored), "usage": _usage(app, name)}
+            scope_docs = service.documents((stored.name.scope,))
+            budget = prompt_budget_projection(scope_docs, (stored.name.scope,))
+            return {
+                **stored_to_wire(stored),
+                "prompt_state": budget["prompt_state"].get(str(stored.name), "empty"),
+                "usage": _usage(app, name),
+            }
+
+        return await run_memory(app, work)
+
+    @app.patch("/v1/memory/documents/{name:path}")
+    async def patch_document(name: str, body: DocumentPatch) -> dict[str, Any]:
+        from clio_agent.gact.memory.snapshot import prompt_budget_projection  # noqa: PLC0415
+
+        def work(service: MemoryService) -> dict[str, Any]:
+            action = (
+                "pin"
+                if body.pinned is True
+                else ("unpin" if body.pinned is False else "tier_default")
+            )
+            written = service.set_pinned(
+                name,
+                body.pinned,
+                expected_sha=body.expected_sha,
+                author=_page_author(action),
+            )
+            scope_docs = service.documents((written.name.scope,))
+            budget = prompt_budget_projection(scope_docs, (written.name.scope,))
+            return {
+                **stored_to_wire(written),
+                "prompt_state": budget["prompt_state"].get(str(written.name), "empty"),
+                "usage": _usage(app, str(written.name)),
+            }
 
         return await run_memory(app, work)
 
@@ -601,16 +647,29 @@ def register_memory_document_routes(app: FastAPI) -> None:
         return await run_memory(app, work)
 
     @app.get("/v1/memory/summary")
-    async def memory_summary() -> dict[str, Any]:
+    async def memory_summary(scope: str = Query(default="all")) -> dict[str, Any]:
+        from clio_agent.gact.memory.creation_runs import load_run_rows, public_run  # noqa: PLC0415
         from clio_agent.gact.memory.policy import memory_enabled  # noqa: PLC0415
         from clio_agent.gact.memory.proposals import ProposalStore  # noqa: PLC0415
+        from clio_agent.gact.memory.snapshot import prompt_budget_projection  # noqa: PLC0415
 
         def work(service: MemoryService) -> dict[str, Any]:
+            resolved_scopes = scopes_for(app, scope)
+            documents = service.documents(resolved_scopes)
+            budget = prompt_budget_projection(documents, resolved_scopes)
+            budget.pop("prompt_state", None)
             pending = ProposalStore(service).pending()
+            rows, _ = load_run_rows(service.store, limit=1)
+            latest_run = public_run(rows[0]) if rows else None
             return {
                 "enabled": memory_enabled(),
                 "inbox": len(pending),
-                "documents": len(service.documents(scopes_for(app, "all"))),
+                "documents": len(documents),
+                "core_documents": budget["core_count"],
+                "indexed_documents": budget["index_count"],
+                "omitted_documents": budget["index_omitted_count"],
+                "prompt_budget": budget,
+                "last_run": latest_run,
                 "background": getattr(app.state, "memory_background", None),
             }
 

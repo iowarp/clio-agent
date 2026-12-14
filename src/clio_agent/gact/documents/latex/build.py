@@ -270,7 +270,9 @@ def build_project(
         if code and not any(item.kind in {"error", "missing_file"} for item in diagnostics):
             raw_output = output.strip()
             if raw_output:
-                first_line = next((line.strip() for line in raw_output.splitlines() if line.strip()), "")
+                first_line = next(
+                    (line.strip() for line in raw_output.splitlines() if line.strip()), ""
+                )
                 summary = first_line[:240] + ("…" if len(first_line) > 240 else "")
                 message = f"Tectonic exited {code}: {summary}"
                 log_entry = raw_output[-4000:]

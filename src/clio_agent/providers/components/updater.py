@@ -128,7 +128,9 @@ Runner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 def run_command(command: list[str]) -> subprocess.CompletedProcess[str]:
     """Run one installer/verification command without a console window."""
-    kwargs: dict[str, Any] = {}
+    from clio_agent.runtime.tool_isolation import uv_process_env  # noqa: PLC0415
+
+    kwargs: dict[str, Any] = {"env": uv_process_env()}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     return subprocess.run(  # noqa: S603 - argv built from CLIO's own paths and PyPI wheels
@@ -292,11 +294,9 @@ def verify_provider_in_child(python: str, provider_kind: str) -> VerifyOutcome:
 
 
 def _uv_for(python: str) -> str | None:
-    uv_name = "uv.exe" if os.name == "nt" else "uv"
-    runtime_uv = Path(python).resolve().parent.parent / "bin" / uv_name
-    if runtime_uv.is_file():
-        return str(runtime_uv)
-    return shutil.which(uv_name)
+    from clio_agent.gact.infrastructure.native_service_platform import clio_tool  # noqa: PLC0415
+
+    return clio_tool("uv", python)
 
 
 def install_command(

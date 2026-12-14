@@ -206,21 +206,10 @@ def register_mcp_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     def _installed_server_rows() -> list[dict[str, Any]]:
         """Third-party servers installed at runtime (in memory)."""
-        rows: list[dict[str, Any]] = []
+        from clio_agent.gact.routes.mcp_rows import installed_server_row  # noqa: PLC0415
+
         installed = getattr(app.state, "external_mcp_servers", {})
-        for sid, info in sorted(installed.items()):
-            rows.append(
-                {
-                    "id": sid,
-                    "name": info.get("name", sid),
-                    "status": info.get("status", "unknown"),
-                    "transport": info.get("transport", "unknown"),
-                    "tools_count": len(info.get("tools") or []),
-                    "tools": list(info.get("tools") or []),
-                    "spec": redact_mcp_spec(info.get("spec", {})),
-                }
-            )
-        return rows
+        return [installed_server_row(sid, info) for sid, info in sorted(installed.items())]
 
     @app.get("/v1/mcp/handshake")
     async def mcp_handshake(workspace_id: str = "", session_id: str = "") -> dict[str, Any]:

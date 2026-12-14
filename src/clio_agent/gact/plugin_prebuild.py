@@ -135,10 +135,19 @@ def prestart(app: Any, record: Any) -> str | None:
     loop = getattr(getattr(app, "state", None), "mcp_app_loop", None)
     if seconds <= 0 or not isinstance(loop, asyncio.AbstractEventLoop) or not _has_page(record):
         return None
-    from clio_agent.gact import session_warmup  # noqa: PLC0415
+    from clio_agent.gact import plugin_page_fleet, session_warmup  # noqa: PLC0415
     from clio_agent.gact.plugin_pages import plugin_pages  # noqa: PLC0415
 
     page = str(record.host["navigation"]["id"])
+    server = str(record.host["navigation"].get("server") or "")
+    if server and plugin_page_fleet.has_live_server_fleet(app, server):
+        logger.info(
+            "plugin_page_prestart_skipped_live_fleet plugin=%s page=%s server=%s",
+            record.id,
+            page,
+            server,
+        )
+        return None
     opening = plugin_pages(app).context(str(record.id), page, create=True)
     context = asyncio.run_coroutine_threadsafe(opening, loop).result(timeout=120)
     # A context made now has started its servers; one that existed has not.
@@ -182,13 +191,35 @@ def _pending(app: Any) -> list[Any]:
 
 
 def schedule_once(app: Any) -> threading.Thread | None:
-    """:func:`schedule` the first time it is called in this process; never raises."""
+    """:func:`schedule` the first time it is called in this process; never raises.
+
+    On a real server boot (``app.state.server_boot``), defers behind
+    :mod:`clio_agent.gact.first_chat_gate` so plugin ``uv sync`` prebuilds and
+    page prestarts never compete with or block the first chat reply.
+    """
 
     global _LISTED  # noqa: PLW0603 - one process-wide flag
     with _LOCK:
         if _LISTED:
             return None
         _LISTED = True
+    if (
+        getattr(app.state, "server_boot", False)
+        and getattr(app.state, "first_chat_gate_released", None) is None
+    ):
+        loop = getattr(app.state, "mcp_app_loop", None)
+        if loop is not None and loop.is_running():
+
+            async def _deferred() -> None:
+                from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+                await first_chat_gate.wait_for_background_slot(app)
+                schedule(app)
+
+            loop.call_soon_threadsafe(
+                lambda: loop.create_task(_deferred(), name="clio-plugin-prebuild-deferred")
+            )
+            return None
     return schedule(app)
 
 

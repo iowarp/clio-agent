@@ -34,6 +34,20 @@ def controller_commit() -> str | None:
     return None
 
 
+def controller_branch() -> str | None:
+    """The current git branch when running from a checkout/worktree, else ``None``.
+
+    Returns ``None`` for a bundled runtime or a detached ``HEAD``.
+    """
+
+    if os.environ.get("GACT_BUNDLED_RUNTIME_DIR", "").strip():
+        return None
+    if (_CHECKOUT / ".git").exists() and (_CHECKOUT / "pyproject.toml").is_file():
+        branch = _git(_CHECKOUT, "rev-parse", "--abbrev-ref", "HEAD")
+        return None if not branch or branch == "HEAD" else branch
+    return None
+
+
 def deployment_version(version: str) -> str:
     """The version a deployed CLIO is compared by: ``version``, plus ``+g<commit>`` from source.
 

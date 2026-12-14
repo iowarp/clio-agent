@@ -38,24 +38,13 @@ def approved_plan_resume_text(
         "ask it with ask_user."
     )
     note = f"\n\nThe person added this with their approval: {feedback}" if feedback.strip() else ""
-    content = str(approved_plan.get("content") or "")
     status = str(approved_plan.get("content_status") or "")
-    partial = (
-        ""
-        if status == "complete"
-        else f"\n\nThe copy below is not the whole approved plan; read {plan_file} for all of it."
+    plan_ref = (
+        f"\n\nThe approved plan is held in your current plan state (`{plan_file}`)."
+        if status == "complete" or not status
+        else f"\n\nThe approved plan is at `{plan_file}`; read it directly for the full text."
     )
-    safe_content = content.replace("</approved-plan>", "[closing tag removed]")
-    return (
-        base
-        + consent
-        + stop
-        + note
-        + partial
-        + "\n<approved-plan>\n"
-        + safe_content
-        + "</approved-plan>"
-    )
+    return base + consent + stop + note + plan_ref
 
 
 def rejected_plan_resume_text(feedback: str, plan_file: str) -> str:

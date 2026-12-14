@@ -171,6 +171,10 @@ class TaskSnapshot(TaskRecord):
     resource_id: str | None = None
     #: The handle this task was forked from: whoever waits on that handle waits on this too.
     fork_of: str | None = None
+    #: Concise summary of what woke this task on its latest admission (for example, a person's
+    #: message or ``"Relay: job 31860 link lost"``). Mutable across re-admissions of an open
+    #: Session task so the Runs view can show what woke the current run.
+    wake_trigger: str | None = None
     #: The latest ``_meta`` an MCP server sent on this task's status or ``tasks/get``
     #: reply, passed through for renderers of a server's typed data (e.g. a job card).
     metadata: dict[str, Any] | None = None
@@ -261,6 +265,19 @@ class TaskSnapshot(TaskRecord):
             or self.result != previous.result
         ):
             raise ValueError("A historical terminal outcome cannot be reopened or replaced")
+
+    def same_observation(self, previous: TaskSnapshot) -> bool:
+        """Whether this snapshot carries the same durable state as ``previous``.
+
+        Ignores ``updated_at`` (pure observation timestamp) and an unbackfilled
+        ``description_reference`` (carried forward from ``previous`` on record).
+        """
+        return previous == self.model_copy(
+            update={
+                "updated_at": previous.updated_at,
+                "description_reference": previous.description_reference,
+            }
+        )
 
     @model_validator(mode="after")
     def validate_description_presence(self) -> TaskSnapshot:

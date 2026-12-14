@@ -35,6 +35,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import httpx
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import (
+    FileResponse,
     HTMLResponse,
     JSONResponse,
     RedirectResponse,
@@ -97,17 +98,29 @@ _CONNECT_TIMEOUT_S = 10.0
 
 def _envelope(status: int, reason: str, message: str, request: Request | None = None) -> Response:
     """The proxy's own error: JSON for a fetch, a readable page for a page load."""
+    cors = (
+        {
+            name.decode("latin-1"): value.decode("latin-1")
+            for name, value in _cors_headers(request.headers.get("origin"))
+        }
+        if request is not None
+        else {}
+    )
     if request is not None and _is_navigation(request):
         return HTMLResponse(
             service_error_page(message, reason),
             status_code=status,
-            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+            headers={
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                **cors,
+            },
         )
     body = ErrorEnvelope(error=ErrorInfo(error=reason, message=message, recoverable=False))
     return JSONResponse(
         status_code=status,
         content=body.model_dump(exclude_none=True),
-        headers={"Cache-Control": "no-store"},
+        headers={"Cache-Control": "no-store", **cors},
     )
 
 
@@ -228,7 +241,11 @@ def register_mcp_app_service_routes(
             session, app, capability, or a closed app.
     """
 
-    app.add_middleware(ServicePreflightMiddleware)
+    if app.middleware_stack is None and not getattr(
+        app.state, "_service_preflight_installed", False
+    ):
+        app.add_middleware(ServicePreflightMiddleware)
+        app.state._service_preflight_installed = True
 
     async def admit(request: Request | WebSocket, record: MCPAppRecord) -> ServiceRefusal | None:
         server = request.scope.get("server")
@@ -240,18 +257,50 @@ def register_mcp_app_service_routes(
         resolve(sid, app_id, data_ref)
         return RedirectResponse(f"{data_ref}/", status_code=307)
 
+    def _cached_image_response(
+        sid: str, app_id: str, data_ref: str, upstream_path: str, request: Request
+    ) -> Response | None:
+        from clio_agent.gact.mcp_app_closed_views import cached_service_file  # noqa: PLC0415
+
+        found = cached_service_file(app, sid, app_id, data_ref, upstream_path)
+        if found is None:
+            return None
+        cached_path, mime_type = found
+        cors = {
+            name.decode("latin-1"): value.decode("latin-1")
+            for name, value in _cors_headers(request.headers.get("origin"))
+        }
+        return FileResponse(
+            cached_path,
+            media_type=mime_type,
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "X-Content-Type-Options": "nosniff",
+                "X-CLIO-Cached-Frame": "true",
+                **cors,
+            },
+        )
+
     @app.api_route(_ROUTE + "/{path:path}", methods=_METHODS)
     async def service_http(
         sid: str, app_id: str, data_ref: str, path: str, request: Request
     ) -> Response:
         del path  # the raw path below the route is forwarded unchanged
-        record = resolve(sid, app_id, data_ref)
+        upstream_path = _upstream_target(request.scope, data_ref)
+        try:
+            record = resolve(sid, app_id, data_ref)
+        except HTTPException:
+            if request.method in {"GET", "HEAD"}:
+                cached = _cached_image_response(sid, app_id, data_ref, upstream_path, request)
+                if cached is not None:
+                    return cached
+            raise
         denied = await admit(request, record)
         if denied is not None:
             return _refused(denied, request)
         service = record.service
         assert service is not None  # admitted: service_refusal refuses a record without one
-        target = f"http://127.0.0.1:{service.port}{_upstream_target(request.scope, data_ref)}"
+        target = f"http://127.0.0.1:{service.port}{upstream_path}"
         body = None if request.method in {"GET", "HEAD"} else await request.body()
         fenced = await fenced_target(app, record)
         client = httpx.AsyncClient(
@@ -270,6 +319,10 @@ def register_mcp_app_service_routes(
             upstream = await client.send(outgoing, stream=True)
         except httpx.TransportError as exc:
             await client.aclose()
+            if request.method in {"GET", "HEAD"}:
+                cached = _cached_image_response(sid, app_id, data_ref, upstream_path, request)
+                if cached is not None:
+                    return cached
             record_service_reason(
                 "service_unreachable", app_instance_id=app_id, error=type(exc).__name__
             )
@@ -282,10 +335,31 @@ def register_mcp_app_service_routes(
 
         connections.add(app_id, close_upstream)
 
+        from clio_agent.gact.mcp_app_closed_views import (  # noqa: PLC0415
+            MAX_FRAME_BYTES,
+            save_view_frame,
+        )
+
+        content_type = upstream.headers.get("content-type", "")
+        should_capture = (
+            request.method == "GET"
+            and upstream.status_code == 200
+            and content_type.split(";", 1)[0].strip().lower().startswith("image/")
+        )
+        capture_buf: bytearray | None = bytearray() if should_capture else None
+        capture_complete = False
+
         async def stream() -> AsyncIterator[bytes]:
+            nonlocal capture_buf, capture_complete
             try:
                 async for chunk in upstream.aiter_raw():
+                    if capture_buf is not None:
+                        if len(capture_buf) + len(chunk) <= MAX_FRAME_BYTES:
+                            capture_buf.extend(chunk)
+                        else:
+                            capture_buf = None
                     yield chunk
+                capture_complete = True
             except (httpx.StreamError, httpx.TransportError):
                 return  # the app closed mid-response; the body ends here
 
@@ -293,6 +367,17 @@ def register_mcp_app_service_routes(
             connections.discard(app_id, close_upstream)
             await upstream.aclose()
             await client.aclose()
+            if capture_complete and capture_buf:
+                save_view_frame(
+                    app,
+                    sid,
+                    app_id,
+                    data=bytes(capture_buf),
+                    mime_type=content_type,
+                    source="service",
+                    service_path=upstream_path,
+                    data_ref=data_ref,
+                )
 
         prefix = service_prefix(sid, app_id, data_ref)
         raw: list[tuple[bytes, bytes]] = []

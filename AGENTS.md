@@ -67,7 +67,7 @@ Use `uv` for environment and command execution:
 - `uv sync --extra dev --extra optimizers` installs contributor dependencies.
 - `uv run ruff check src/ tests/ scripts/create_demo_data.py` runs lint checks.
 - `uv run ruff format src/ tests/ scripts/create_demo_data.py` formats code.
-- `uv run --frozen --no-sync python -B scripts/run_tests.py tests/ -m "not integration"` runs the test suite with writable state inside the checkout before pytest plugins load. Coverage is not on by default; CI adds the flags explicitly (see Testing Guidelines).
+- `uv run --frozen --no-sync python -B scripts/run_tests.py tests/ -m "not integration"` runs the contract tests with writable state inside the checkout before pytest plugins load; `uv run python -m pytest e2e` runs the journeys (see Testing Guidelines).
 - `uv run src/clio_agent/ui/cli.py doctor` reports runtime truth for LM, tools, file policy, API, and `clio-core`.
 - `uv run src/clio_agent/ui/cli.py` starts the interactive CLI.
 - `uv run clio-agent serve` starts the unified GACT server (the `/v1` REST/SSE API, health at `/v1/health`) on port 17800, or the `gact.port` in your user `config.yaml`; `--port N` overrides it.
@@ -84,7 +84,21 @@ Ruff is the authoritative linter/formatter (`ruff`, `ruff-format` in pre-commit)
 
 ## Testing Guidelines
 
-Pytest is the test framework (`test_*.py`, `Test*`, `test_*`). Coverage is **not** enabled by default: `pyproject.toml` keeps `addopts = []` so local runs stay lean (#773). CI passes the coverage flags explicitly and runs the suite as 8 deterministic shards per interpreter, each on its own runner with one xdist worker per logical CPU (`.github/workflows/ci.yml`: `--num-shards 8 --shard-id N -n logical --dist worksteal --cov=clio_agent --cov-branch`); a `coverage` job combines the shards and enforces `--fail-under=78`. The floor is anchored just below the measured combined line+branch total and ratchets toward the 80% target as gact code gains tests. Every test runs under a hard per-test limit (`timeout` in `pyproject.toml`, enforced by `tests/_hang_guard.py` on a GIL-independent watchdog): a hung test fails with every thread's stack instead of stalling the job. A test that legitimately needs longer declares `@pytest.mark.timeout(N)` with a comment saying why; prefer making it faster. Add tests in the matching domain folder and prefer deterministic fixtures from `tests/conftest.py`. Integration tests that need LM Studio are already guarded with skip conditions.
+CI is narrow and deep (`.github/workflows/ci.yml`). It runs exact static checks
+(ruff format and lint, mypy, generated-file `--check`s), contract tests in `tests/`
+at real boundaries (wire and schemas shared with gact-tui, relay and clio-core;
+persisted stores and their migrations; the updater signature; the OS fence), and
+journeys in `e2e/` that drive a real `clio-agent serve` with the scripted model
+(`scripts/scripted_model_server.py`) and assert what a person would see, on disk and
+over HTTP/SSE. Packaging smokes (`desktop-bundle-smoke.yml`, `macos-bundle-smoke.yml`,
+`install-matrix.yml`) start the shipped bundle and have it answer a first chat. There
+is no coverage floor.
+
+Add a test only when it guards a real boundary or a person's journey. Do not add a
+regression test per fixed bug, or tests that restate the implementation, check
+constants or wording, or import private helpers. Every test runs under a hard
+per-test limit (`timeout` in `pyproject.toml`); a test that legitimately needs longer
+declares `@pytest.mark.timeout(N)` with a comment saying why.
 
 ## Commit & Pull Request Guidelines
 

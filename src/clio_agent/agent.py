@@ -23,8 +23,6 @@ import time
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, List
 
-import dspy
-
 from clio_agent import conf, paths
 from clio_agent.arc import history_mode
 from clio_agent.arc.memory import ARCMemory
@@ -76,7 +74,7 @@ from clio_agent.tools.reaper import WorkspaceExecutorReaper
 from clio_agent.tools.workspace_root import canonical_workspace_root
 
 
-class ClioAgent(dspy.Module):
+class ClioAgent:
     """CLIO Agent host: providers, tools, ARC, workspaces, and registry.
 
     ClioAgent is the process-level resource host. It binds the provider LM
@@ -148,7 +146,6 @@ class ClioAgent(dspy.Module):
                 discovery (``gact.tool_host``: plugin pages before a model is chosen);
                 :meth:`rebind_lms` binds one later.
         """
-        super().__init__()
         self.verbose = verbose
 
         # ARC Memory: reuse the injected one (the gact server owns the single per-process

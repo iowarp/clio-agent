@@ -272,6 +272,7 @@ def _build_semantic_event(
     payload: Optional[dict[str, Any]] = None,
     live_observed: bool = True,
     detail_level: Optional[str] = None,
+    workspace_id: str = "",
 ) -> SemanticEvent:
     """Build (but do not route) a fully-populated :class:`SemanticEvent`.
 
@@ -284,7 +285,7 @@ def _build_semantic_event(
         sess = state.sessions.get(sid)
     else:
         sess = None
-    workspace_id = str(getattr(sess, "workspace_id", "") or "")
+    resolved_workspace_id = workspace_id or str(getattr(sess, "workspace_id", "") or "")
     # The payload rides verbatim — clio does NOT author UI captions. The event's
     # one-line ``summary`` already rides the envelope; the consumer (TUI) decides
     # how to fold the FULL content.
@@ -292,7 +293,7 @@ def _build_semantic_event(
     return SemanticEvent(
         event_type=event_type,
         session_id=sid,
-        workspace_id=workspace_id,
+        workspace_id=resolved_workspace_id,
         trace_id=trace_id or _semantic_trace_id(turn_id),
         turn_id=turn_id,
         # Auto-nest under the active span (expert/step) unless the caller pins a
@@ -331,6 +332,7 @@ def _emit_semantic_event(
     payload: Optional[dict[str, Any]] = None,
     live_observed: bool = True,
     detail_level: Optional[str] = None,
+    workspace_id: str = "",
 ) -> dict[str, Any]:
     """Emit one semantic event if the app has the semantic sink wired.
 
@@ -368,6 +370,7 @@ def _emit_semantic_event(
         payload=payload,
         live_observed=live_observed,
         detail_level=detail_level,
+        workspace_id=workspace_id,
     )
     # ARC is the SOURCE of the highway: every semantic event enters through ARC, which
     # records it and DERIVES the highway (trace/SSE/hooks) from that record -- never a

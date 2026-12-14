@@ -1,6 +1,6 @@
 [project]
 name = "clio-agent"
-version = "0.9.7.5"
+version = "0.9.7.6"
 description = "CLIO Agent — Autonomous AI agent framework for scientific data management. Part of the IOWarp platform."
 authors = [
     { name = "Jaime Cernuda", email = "jcernudagarcia@illinoistech.edu" },
@@ -61,13 +61,13 @@ dependencies = [
     # never an upper bound. The backend gates new models by client version, so
     # runtimes update this in place past the lock from the provider panel, and
     # the provider-sdk-bump workflow moves the floor + lock weekly.
-    "openai-codex-cli-bin>=0.174.0",
+    "openai-codex-cli-bin>=0.177.3",
     # The direct Codex provider's WebSocket transport (A.6); already present
     # transitively (litellm/fastmcp's own tree), declared explicitly now that
     # first-party code imports it directly.
     "websockets>=13.0",
-    # Develop builds clio-kit from git (the tool.uv.sources entry below); a release
-    # pins the published PyPI version instead (release-clio).
+    # Develop can pin clio-kit from git through tool.uv.sources; a release pins
+    # the published PyPI version instead (release-clio).
     "clio-kit==2.14.0",  # Source-locked scientific MCP components and launcher.
     # web_fetch turns HTML pages into Markdown (clio_agent.search.fetch).
     "trafilatura>=1.12",
@@ -75,9 +75,9 @@ dependencies = [
     "fastmcp-tasks==4.2.4",
     "mcp==2.3.0",  # reviewed native Tasks wire/client contract
     "pydocket==0.31.0",  # fastmcp-tasks 4.2.3+ requires >=0.29.1; native execution owner
-    # Develop builds clio-schemas from git (the tool.uv.sources entry below); a
-    # release pins the published PyPI version instead (release-clio).
-    "clio-schemas==0.9.6",
+    # Develop can pin clio-schemas from git through tool.uv.sources; a release
+    # pins the published PyPI version instead (release-clio).
+    "clio-schemas==0.9.7",
     "pydantic>=2.12,<2.15",
     # A2UI catalog validation: official catalog.json files are validated at runtime
     # with Draft 2020-12 (docs/design/a2ui-compat-campaign-2026-09.md, S2).
@@ -224,7 +224,7 @@ claude-code = [
     # USER-UPDATABLE COMPONENT (providers/components/registry.py): a floor,
     # never an upper bound; updated in place from the provider panel and bumped
     # weekly by the provider-sdk-bump workflow.
-    "claude-agent-sdk>=0.2.190",
+    "claude-agent-sdk>=0.2.193",
 ]
 
 copilot = [
@@ -248,13 +248,10 @@ flowcept = [
 
 dev = [
     "pytest>=9.0.3",
-    "pytest-cov>=4.1.0",
     "pytest-asyncio>=0.24.0",
-    "pytest-xdist>=3.5.0",  # -n / --dist loadfile for the concurrency flake-hunt (#735)
-    "pytest-repeat>=0.9.3",  # --count for the flake-hunt (#735)
+    "pytest-xdist>=3.5.0",  # -n for the contract suite
     "pytest-timeout>=2.3.1",  # per-test hard limit: a hung test fails with every thread's stack
     "hypothesis>=6",  # property-based tests (parser invariants pilot, #773 Slice 16)
-    "pandas>=2.0.0",  # executable reproduce-chain proof (S7 #973): the pandas stage
     "ruff>=0.1.0",
     "mypy>=1.7.0",
 ]
@@ -271,6 +268,8 @@ install-bootstrap = [
     "httpx>=0.28.1",
     "packaging>=23.0",
     "psutil>=5.9.0",  # bounded subprocess-tree cleanup if first Office startup times out
+    # document_runtime reads the runtime-packages layout, whose models are pydantic.
+    "pydantic>=2.12,<2.15",
     "pyyaml>=6.0.3,<7",
     # Injection text is a sandboxed Jinja template (clio_agent.injections.template).
     "jinja2>=3.1.6,<4",
@@ -341,18 +340,14 @@ markers = [
     "real_runtime_release: the test exercises release_runtime_client itself (the harness no-op is skipped)",
     "history_mode: the test may enter the loud DSPy History mode (every other test fails if it does)",
     "integration: marks tests requiring full-stack/external runtime behavior",
+    "e2e: a journey in e2e/ that drives a real `clio-agent serve` over HTTP/SSE with a scripted model",
     "marketplace: reads shipped packs from the pinned external/clio-agent-marketplace submodule; FAILS (never skips) with the fix when the checkout is missing (tests/_marketplace.py)",
     "real_dependency_installer: exercises providers.dependencies' installer itself (subprocess stubbed); exempt from the suite-wide no-real-install guard",
-    "benchmark: marks long real-provider stress benchmark tests",
     "real_case: end-to-end live CLIO blueprint case (a tier above unit/integration; needs CLIO_RUN_LIVE=1)",
     "live: hits a live gact server + external provider (slow; skipped unless CLIO_RUN_LIVE=1)",
-    "concurrency: thread-safety / shared-state tests run under xdist load x3 in the flake-hunt CI job (#735)",
     "linux_fence: OS write-fence sabotage suite (srt/Landlock); auto-skipped where the host cannot run it (#976 B2)",
     "sandbox_conformance: B6 campaign-done conformance gate (#980); asserts a typed mechanism/reason per (seam x tier) — the unit parts run everywhere, the live parts need a resolved fence",
 ]
-# Keep addopts empty: forcing --verbose + coverage (incl. 23MB htmlcov) on
-# every invocation — even --collect-only — punishes local runs. CI passes
-# its coverage flags explicitly in .github/workflows/ci.yml (#773).
 addopts = []
 timeout = 180
 timeout_method = "thread"
@@ -391,12 +386,3 @@ disable_error_code = ["import-untyped"]
 # part of the clio_agent package; their folders repeat module names (tools/runtime.py).
 exclude = ['src/clio_agent/plugins/builtin/[^/]+/ai\.iowarp\.clio/']
 
-[tool.mutmut]
-# Mutation-testing pilot scope (#773 slice 19): the two correctness-critical
-# leaf modules, exercised by the focused runner shims in tests/mutmut_runner/.
-# Run via .github/workflows/mutation.yml (scheduled) or locally on POSIX:
-#   uv pip uninstall clio-agent && PYTHONPATH=src uv run --no-sync mutmut run
-# (the editable install must be removed or its .pth shadows the mutated copy).
-paths_to_mutate = ["src/clio_agent/arc/segments.py", "src/clio_agent/gact/events.py"]
-tests_dir = ["tests/mutmut_runner/"]
-also_copy = ["src/clio_agent/", "tests/"]

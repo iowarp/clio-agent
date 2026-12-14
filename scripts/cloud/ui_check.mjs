@@ -13,7 +13,7 @@
 // --video records the whole session to .cloud-run/shots/<label>.webm (live updates,
 // not just stills).
 //
-// --steps names a module whose default export is `async (page, shot) => {}`; call
+// --steps names a module whose default export is `async (page, shot, { expect }) => {}`; call
 // `await shot("name")` to capture a screenshot at any point. Screenshots land in
 // .cloud-run/shots/<label>-<n>-<name>.png, and the script prints their paths, the
 // browser console errors and any failed requests so the agent can read the images
@@ -32,7 +32,7 @@ import { pathToFileURL } from "node:url";
 const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const web = path.join(root, "external/gact-tui/web");
 const require = createRequire(path.join(web, "package.json"));
-const { chromium } = require("@playwright/test");
+const { chromium, expect } = require("@playwright/test");
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -173,7 +173,7 @@ try {
       throw new Error(`could not connect to ${agentUrl}; is the stack running?`);
     });
   }
-  await page.waitForTimeout(3000);
+  await composer.waitFor({ timeout: 60000 });
   await shot("connected");
 
   if (send) {
@@ -202,7 +202,7 @@ try {
 
   if (stepsFile) {
     const mod = await import(pathToFileURL(path.resolve(stepsFile)).href);
-    await mod.default(page, shot);
+    await mod.default(page, shot, { expect });
   }
 } catch (error) {
   consoleErrors.push(`ui_check: ${error.message.split("\n")[0]}`);

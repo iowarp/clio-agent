@@ -36,6 +36,7 @@ class SessionDefaultsResponse(BaseModel):
     effort: str | None = None
     effort_source: str | None = None
     mode: str = "edit"
+    conversation_mode: str = "science"
     edit_mode: str = "diff"
     routing_mode: str = "auto"
     approval_mode: str = "ask"
@@ -60,6 +61,7 @@ class SessionDefaults(BaseModel):
     #: ``"user"`` when a person picked ``effort``; written only by :meth:`update`.
     effort_source: Literal["user"] | None = None
     mode: Literal["plan", "edit", "architect"] = "edit"
+    conversation_mode: Literal["science", "coding"] = "science"
     edit_mode: Literal["diff", "whole", "patch"] = "diff"
     routing_mode: Literal["auto", "chat", "experts", "reasoning_only"] = "auto"
     approval_mode: Literal["ask", "auto-edits", "bypass", "ai-review", "spotter-ai"] = "ask"
@@ -77,6 +79,7 @@ class UpdateSessionDefaultsRequest(BaseModel):
         None
     )
     mode: Literal["plan", "edit", "architect"] | None = None
+    conversation_mode: Literal["science", "coding"] | None = None
     edit_mode: Literal["diff", "whole", "patch"] | None = None
     routing_mode: Literal["auto", "chat", "experts", "reasoning_only"] | None = None
     approval_mode: Literal["ask", "auto-edits", "bypass", "ai-review", "spotter-ai"] | None = None

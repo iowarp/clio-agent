@@ -2,7 +2,7 @@
 
 # Environment variable reference
 
-Every `CLIO_*` / `ALCF_*` variable the agent reads, derived from the source tree by `scripts/gen_env_reference.py`. Discovery covers `conf.resolve(...)` calls (module-qualified or imported), single-hop config-resolve helpers (a function forwarding its `key`/`env`/`default` into `conf.resolve`, e.g. `_resolve_positive_int(...)`), literal `os.environ` / `os.getenv` reads, single-hop env-read helpers (e.g. `_env_int("CLIO_...")`), and injected env mappings that default to `os.environ`; dynamically named variables (`CLIO_CRED_*`) and variables consumed outside the Python tree are curated. Regenerate after adding or renaming a knob; `tests/test_docs/test_env_reference.py` fails on drift.
+Every `CLIO_*` / `ALCF_*` variable the agent reads, derived from the source tree by `scripts/gen_env_reference.py`. Discovery covers `conf.resolve(...)` calls (module-qualified or imported), single-hop config-resolve helpers (a function forwarding its `key`/`env`/`default` into `conf.resolve`, e.g. `_resolve_positive_int(...)`), literal `os.environ` / `os.getenv` reads, single-hop env-read helpers (e.g. `_env_int("CLIO_...")`), and injected env mappings that default to `os.environ`; dynamically named variables (`CLIO_CRED_*`) and variables consumed outside the Python tree are curated. Regenerate after adding or renaming a knob; CI runs `scripts/gen_env_reference.py --check`, which fails on drift.
 
 ## Configured knobs (config file -> env -> default)
 
@@ -243,6 +243,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_MAX_CONCURRENT_AGENT_TASKS` | `agent_tasks.max_concurrent` | int | `3` | `src/clio_agent/gact/agent_task_limits.py` |
 | `CLIO_MAX_FILE_SIZE_BYTES` | `tools.file_policy.max_file_size_bytes` | str | `1073741824` | `src/clio_agent/tools/file_policy.py` |
 | `CLIO_MAX_FORKS_PER_TASK` | `agent_tasks.max_forks_per_task` | int | `0` | `src/clio_agent/gact/agent_task_limits.py` |
+| `CLIO_MAX_INLINE_RESULT_TOKENS` | `tools.max_inline_result_tokens` | int | `6000` | `src/clio_agent/tools/result_room.py` |
 | `CLIO_MAX_LM_CALL_S` | `limits.lm_call_s` | float | `1800.0` | `src/clio_agent/runtime/lm_activity.py` |
 | `CLIO_MCP_APP_DOWNLOAD_MAX_BYTES` | `gact.mcp_apps.download_max_bytes` | int | `67108864` | `src/clio_agent/gact/mcp_app_downloads.py` |
 | `CLIO_MCP_APP_REGISTRY_LIMIT` | `gact.mcp_apps.registry_limit` | int | `64` | `src/clio_agent/gact/mcp_apps.py` |
@@ -305,6 +306,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_RECALL_INDEX_REBUILD_DELAY_S` | `gact.recall_index.rebuild_delay_s` | float | `2.0` | `src/clio_agent/gact/recall_index.py` |
 | `CLIO_RELEASE_MANIFEST_URL` | `system.release_manifest_url` | str | `https://github.com/iowarp/clio-agent/releases/latest/download/latest-lite.json` | `src/clio_agent/gact/routes/latest_release.py` |
 | `CLIO_RESIDENT_LEDGERS_ACTIVE_ARC_BYTES` | `gact.resident_ledgers.active_session_arc_bytes` | int | `67108864` | `src/clio_agent/gact/resident_ledgers.py` |
+| `CLIO_RESIDENT_LEDGERS_ACTIVE_LEDGER_BYTES` | `gact.resident_ledgers.active_session_ledger_bytes` | int | `67108864` | `src/clio_agent/gact/resident_ledgers.py` |
 | `CLIO_RESIDENT_LEDGERS_MAX` | `gact.resident_ledgers.max_sessions` | int | `512` | `src/clio_agent/gact/resident_ledgers.py` |
 | `CLIO_RESIDENT_LEDGERS_MAX_BYTES` | `gact.resident_ledgers.max_bytes` | int | `536870912` | `src/clio_agent/gact/resident_ledgers.py` |
 | `CLIO_RESIDENT_LEDGERS_SWEEP_S` | `gact.resident_ledgers.sweep_interval_s` | float | `15.0` | `src/clio_agent/gact/resident_ledgers.py` |
@@ -360,6 +362,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_SEMANTIC_TRACE_PATH` | `trace.path` | str | _(unset)_ | `src/clio_agent/gact/provenance/factory.py` |
 | `CLIO_SERVER_CONF` | `arc.server_conf` | str | _(unset)_ | `src/clio_agent/arc/clio_core_liveness.py` |
 | `CLIO_SESSIONS_CACHE_RECORDS` | `sessions.cache_records` | int | `1024` | `src/clio_agent/gact/session_records.py` |
+| `CLIO_SESSIONS_FAST_AUTO_TITLE` | `sessions.fast_auto_title` | bool | `true` | `src/clio_agent/gact/session_auto_title.py` |
 | `CLIO_SESSIONS_PATH` | `paths.sessions` | str | _(unset)_ | `src/clio_agent/gact/sessions.py` |
 | `CLIO_SESSION_DELETE_SETTLE_S` | `sessions.delete_settle_s` | float | `60.0` | `src/clio_agent/gact/routes/session_delete.py` |
 | `CLIO_SESSION_RECALL_MAX_SESSIONS` | `gact.session_recall.max_sessions` | int | `5000` | `src/clio_agent/gact/runtime/session_recall_search.py` |
@@ -395,7 +398,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_TOOLS_FULL_RESULT` | `tools.full_result` | list | `load_skill` | `src/clio_agent/gact/agents/native_result_bound.py` |
 | `CLIO_TOOLS_INSTRUCTIONS_CHARS` | `tools.instructions_chars` | int | `1000` | `src/clio_agent/tools/mcp_server_instructions.py` |
 | `CLIO_TOOLS_INSTRUCTIONS_REFRESH_S` | `tools.instructions_refresh_s` | float | `2.0` | `src/clio_agent/tools/mcp_server_instructions.py` |
-| `CLIO_TOOLS_NEVER_DEFER` | `tools.never_defer` | list | `search_tools,ask_user,load_skill,submit,run_python,run_code,wait_tasks,spawn_agent_task,spawn_agents_parallel,write_todos,plan_enter,plan_update,plan_exit,fs_*,shell_*,memory_search,memory_read,workflow_add_step,workflow_cancel_step` | `src/clio_agent/gact/agents/deferred_tools.py` |
+| `CLIO_TOOLS_NEVER_DEFER` | `tools.never_defer` | list | `search_tools,ask_user,load_skill,submit,run_python,run_code,wait_tasks,spawn_agent_task,spawn_agents_parallel,write_todos,plan_enter,plan_update,plan_exit,fs_*,shell_*,memory_search,memory_read,create_memory,workflow_add_step,workflow_cancel_step` | `src/clio_agent/gact/agents/deferred_tools.py` |
 | `CLIO_TOOLS_PERMISSIONS` | `tools.permissions` | mapping | `{}` _(computed)_ | `src/clio_agent/tools/tool_settings.py` |
 | `CLIO_TOOLS_RECALL_RESULT_CHARS` | `tools.recall_result_chars` | int | `16000` | `src/clio_agent/gact/recall_context_tool.py` |
 | `CLIO_TOOLS_SCRIPT_MEDIA_MAX` | `tools.script_media_max` | int | `8` | `src/clio_agent/gact/model_media.py` |
@@ -408,7 +411,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_TOOLS_WRITE_AHEAD` | `tools.write_ahead` | str | `non_read_only` | `src/clio_agent/gact/external_read_only.py` |
 | `CLIO_TOOL_RESULT_CHARS` | `limits.tool_result_chars` | int | `12000` | `src/clio_agent/gact/assignment_evidence.py` |
 | `CLIO_TOOL_RESULT_SHARE` | `tools.result_share` | float | `0.125` | `src/clio_agent/tools/result_room.py` |
-| `CLIO_TOOL_STRUCTURED_BYTES` | `limits.tool_structured_bytes` | int | `262144` | `src/clio_agent/gact/structured_wire_bound.py` |
+| `CLIO_TOOL_STRUCTURED_BYTES` | `limits.tool_structured_bytes` | int | `32768` | `src/clio_agent/gact/structured_wire_bound.py` |
 | `CLIO_TRANSCRIPT_FILE` | `transcript.file` | bool | `true` | `src/clio_agent/gact/transcript_file.py` |
 | `CLIO_TRANSCRIPT_PAGE_CHARS` | `limits.transcript_page_chars` | int | `1048576` | `src/clio_agent/gact/protocol/v3/tool_reference.py` |
 | `CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS` | `limits.transient_provider_retry_delays` | list | _(unset)_ | `src/clio_agent/agent.py` |
@@ -428,12 +431,15 @@ These deliberately bypass the config store (a shared file must not be able to re
 | Environment variable | Tier | Read in |
 | --- | --- | --- |
 | `ALCF_INFERENCE_TOKEN` | secret | `src/clio_agent/providers/argonne_auth.py`, `src/clio_agent/providers/credentials.py` |
+| `CLIO_AGENT_DATA_DIR` | unmigrated | `src/clio_agent/paths.py` |
 | `CLIO_AGENT_HOME` | unmigrated | `src/clio_agent/arc/clio_core_effective_runtime.py` |
 | `CLIO_AGENT_PACKAGE_OVERLAY` | unmigrated | `src/clio_agent/runtime/package_overlay.py` |
+| `CLIO_AGENT_STATE_DIR` | unmigrated | `src/clio_agent/paths.py` |
 | `CLIO_ARGONNE_TOKEN` | secret | `src/clio_agent/providers/argonne_auth.py`, `src/clio_agent/providers/credentials.py` |
 | `CLIO_AUTH_TOKEN` | secret | `src/clio_agent/gact/auth.py`, `src/clio_agent/gact/desktop_boot.py` |
-| `CLIO_BIN_DIR` | unmigrated | `src/clio_agent/gact/infrastructure/native_service_platform.py`, `src/clio_agent/gact/infrastructure/node_models.py` |
+| `CLIO_BIN_DIR` | unmigrated | `src/clio_agent/gact/infrastructure/native_service_platform.py`, `src/clio_agent/gact/infrastructure/node_models.py`, `src/clio_agent/runtime/tool_isolation.py` |
 | `CLIO_BOOTSTRAP_SYNC_SECONDS` | unmigrated | `src/clio_agent/runtime/office_bootstrap.py` |
+| `CLIO_BUNDLE_EXTRACT_DIR` | unmigrated | `src/clio_agent/gact/browser/driver.py`, `src/clio_agent/runtime/document_stack/process.py` |
 | `CLIO_CODEX_RELEASE_TOKEN` | unmigrated | `src/clio_agent/runtime/codex_windows_helpers.py` |
 | `CLIO_CODEX_VARIANT` | unmigrated | `src/clio_agent/runtime/status.py` |
 | `CLIO_CORE_ATTACH_ONLY` | unmigrated | `src/clio_agent/arc/home_runtime.py` |
@@ -441,7 +447,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_CRED_<PROVIDER>_<ACCOUNT>` | secret | `src/clio_agent/providers/credentials.py` |
 | `CLIO_CTE_POOL` | unmigrated | `src/clio_agent/arc/clio_core_indexer.py` |
 | `CLIO_CTE_POOL_BOUND_BY` | unmigrated | `src/clio_agent/arc/clio_core_indexer.py` |
-| `CLIO_DESKTOP_BOOT_HEARTBEAT` | unmigrated | `src/clio_agent/gact/desktop_boot.py`, `src/clio_agent/tools/desktop_mcp_runtime.py` |
+| `CLIO_DESKTOP_BOOT_HEARTBEAT` | unmigrated | `src/clio_agent/gact/desktop_boot.py` |
 | `CLIO_DESKTOP_MANAGED` | unmigrated | `src/clio_agent/arc/home_runtime.py` |
 | `CLIO_DOCUMENT_CONFINED` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
 | `CLIO_DOCUMENT_OFFICE_PROFILES` | unmigrated | `src/clio_agent/runtime/document_stack/process.py` |
@@ -456,19 +462,25 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_GACT_CAPABILITIES_REFRESH_S` | unmigrated | `src/clio_agent/gact/capabilities_snapshot.py` |
 | `CLIO_GIT` | unmigrated | `src/clio_agent/runtime/git_executable.py` |
 | `CLIO_HOME_IMPORT_EXPORTER` | unmigrated | `src/clio_agent/arc/home_import.py` |
+| `CLIO_HOST_STATE_DIR` | unmigrated | `src/clio_agent/paths.py` |
+| `CLIO_INSTALL_CORE_READY` | unmigrated | `src/clio_agent/runtime/document_install.py` |
+| `CLIO_INSTALL_DEFER_OPTIONAL` | unmigrated | `src/clio_agent/runtime/managed_packages_bg.py` |
 | `CLIO_INSTALL_DOWNLOADS` | unmigrated | `src/clio_agent/runtime/document_stack/office.py` |
 | `CLIO_INSTALL_KIT_READY` | unmigrated | `src/clio_agent/runtime/install_tool_servers.py` |
-| `CLIO_KIT_CACHE_DIR` | unmigrated | `src/clio_agent/connectors/kit_readiness.py`, `src/clio_agent/runtime/disk_gc.py`, `src/clio_agent/runtime/fleet_runtime_paths.py`, `src/clio_agent/tools/desktop_mcp_runtime.py`, `src/clio_agent/tools/mcp_environment.py`, `src/clio_agent/tools/mcp_environment_relocation.py` |
+| `CLIO_KIT_CACHE_DIR` | unmigrated | `src/clio_agent/connectors/kit_readiness.py`, `src/clio_agent/runtime/disk_gc.py`, `src/clio_agent/runtime/fleet_runtime_paths.py`, `src/clio_agent/runtime/sandbox_roots.py`, `src/clio_agent/tools/desktop_mcp_runtime.py`, `src/clio_agent/tools/mcp_environment.py`, `src/clio_agent/tools/mcp_environment_relocation.py` |
 | `CLIO_LM_API_KEY` | secret | `src/clio_agent/config.py`, `src/clio_agent/providers/model_discovery/overlay.py`, `src/clio_agent/runtime/status.py` |
 | `CLIO_LOG` | unmigrated | `src/clio_agent/runtime/log_sources.py` |
+| `CLIO_MCP_APP_MAX_KEPT_FRAMES` | unmigrated | `src/clio_agent/gact/mcp_app_closed_views.py` |
 | `CLIO_PERMISSION_POLICIES` | unmigrated | `src/clio_agent/runtime/read_rules.py` |
 | `CLIO_PERSON_GIT_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PERSON_GIT_SSH_COMMAND` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PERSON_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_RUNTIME_STATE_DIR` | unmigrated | `src/clio_agent/arc/clio_core_config.py`, `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/arc/home_runtime.py` |
+| `CLIO_SANDBOX_MODE` | unmigrated | `src/clio_agent/gact/routes/boot_doctor_cache.py`, `src/clio_agent/gact/sandbox_setup.py` |
 | `CLIO_SECRET_VARIABLES` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py` |
 | `CLIO_SEMANTIC_TRACE_BACKEND` | unmigrated | `src/clio_agent/provenance_config.py` |
 | `CLIO_SHUTDOWN_BUDGET_S` | unmigrated | `src/clio_agent/gact/shutdown_budget.py` |
+| `CLIO_SKIP_BACKGROUND_PACKAGE_PREP` | unmigrated | `src/clio_agent/runtime/managed_packages_bg.py` |
 | `CLIO_STOP_WITH_LAST_CLIENT` | unmigrated | `src/clio_agent/gact/attached_clients.py` |
 | `CLIO_STORAGE_GITHUB_APP_URL` | unmigrated | `src/clio_agent/gact/storage/github_oauth.py` |
 | `CLIO_STORAGE_GITHUB_CLIENT_ID` | unmigrated | `src/clio_agent/gact/storage/github_oauth.py` |

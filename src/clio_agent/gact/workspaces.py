@@ -249,7 +249,7 @@ class WorkspaceStore:
         try:
             import json
 
-            data = json.loads(self._path.read_text(encoding="utf-8"))
+            data = json.loads(self._path.read_text(encoding="utf-8-sig"))
         except Exception:  # noqa: BLE001 - unreadable workspaces store ignored
             return
         for row in data.get("workspaces", []):

@@ -33,9 +33,10 @@ from typing import TYPE_CHECKING, Any, Optional
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from clio_agent.gact.events import Event, heartbeat_event
+from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event, heartbeat_event
 from clio_agent.gact.mcp_app_tools import republish_pending_calls
-from clio_agent.gact.protocol_v3 import format_sse_v3, project_for_request
+from clio_agent.gact.protocol.v3.event import format_sse_v3
+from clio_agent.gact.protocol_v3 import project_for_request
 from clio_agent.gact.routes._body import json_body
 from clio_agent.gact.runtime.constants import GACT_BACKEND_VERSION
 from clio_agent.gact.runtime.globals import _format_sse
@@ -567,5 +568,117 @@ def register_misc_routes(app: FastAPI, deps: "GactDeps") -> None:
                 "Cache-Control": "no-cache",
                 "Connection": "keep-alive",
                 "X-Accel-Buffering": "no",  # nginx: don't buffer SSE
+            },
+        )
+
+    @app.get("/v1/events")
+    async def server_events(
+        request: Request,
+        workspace_id: Optional[str] = None,
+        limit: Optional[int] = None,
+        cursor: Optional[int] = None,
+    ) -> Response:
+        """Server-wide SSE feed (or bounded JSON snapshot) for non-session events."""
+
+        accept = (request.headers.get("accept") or "").lower()
+        wants_json = "text/event-stream" not in accept and (
+            limit is not None or cursor is not None or "application/json" in accept
+        )
+        if wants_json:
+            after_id = max(0, int(cursor)) if cursor is not None else 0
+            recorded = app.state.bus.session_events_since(GLOBAL_EVENT_STREAM, cursor=after_id + 1)
+            if limit is not None:
+                cap = max(1, min(int(limit), 5000))
+                recorded = recorded[-cap:] if cursor is None else recorded[:cap]
+            latest_id = app.state.bus.latest_event_id(GLOBAL_EVENT_STREAM)
+            return JSONResponse(
+                {
+                    "events": [{"id": ev.id, **ev.envelope()} for ev in recorded],
+                    "latest_event_id": latest_id,
+                    "next_cursor": recorded[-1].id if recorded else after_id,
+                }
+            )
+
+        use_v3 = project_for_request(request, v3=lambda: True, v2=lambda: False)
+        default_ws = str(workspace_id or "")
+
+        def _format_global_event(event: Event, *, entity_revision: int | None = None) -> bytes:
+            return project_for_request(
+                request,
+                v3=lambda: format_sse_v3(
+                    event,
+                    session=None,
+                    workspace_id=default_ws,
+                    entity_revision=entity_revision,
+                ),
+                v2=lambda: _format_sse(event),
+            )
+
+        async def global_event_stream() -> AsyncIterator[bytes]:
+            connected = Event(
+                type="server.connected",
+                session_id=GLOBAL_EVENT_STREAM,
+                payload={"server_version": GACT_BACKEND_VERSION},
+            )
+            connected.id = _PREAMBLE_EVENT_ID
+            _frame = _format_global_event(connected)
+            _sse_wire_tap(GLOBAL_EVENT_STREAM, _frame, connected)
+            yield _frame
+
+            try:
+                last_event_id = int(request.headers.get("last-event-id", "0"))
+            except (TypeError, ValueError):
+                last_event_id = 0
+            if use_v3 and last_event_id > app.state.bus.highest_event_id:
+                head = app.state.bus.highest_event_id
+                gap = Event(
+                    type="stream.gap",
+                    session_id=GLOBAL_EVENT_STREAM,
+                    payload={
+                        "reason": "cursor_epoch_reset",
+                        "requested_cursor": str(last_event_id),
+                        "new_timeline_head": str(head),
+                    },
+                )
+                gap.id = _PREAMBLE_EVENT_ID
+                stream_audit(
+                    "sse.stream_gap",
+                    session_id=GLOBAL_EVENT_STREAM,
+                    reason="cursor_epoch_reset",
+                    requested_cursor=last_event_id,
+                    new_timeline_head=head,
+                )
+                _frame = _format_global_event(gap)
+                _sse_wire_tap(GLOBAL_EVENT_STREAM, _frame, gap)
+                yield _frame
+                last_event_id = 0
+
+            sub = app.state.bus.subscribe(GLOBAL_EVENT_STREAM, last_event_id=last_event_id)
+            heartbeat_task: Optional[asyncio.Task] = None
+            try:
+
+                async def _heartbeat() -> None:
+                    while True:
+                        await asyncio.sleep(15)
+                        app.state.bus.publish(heartbeat_event(GLOBAL_EVENT_STREAM))
+
+                heartbeat_task = asyncio.create_task(_heartbeat())
+                async for event in sub:
+                    _frame = _format_global_event(event)
+                    _sse_wire_tap(GLOBAL_EVENT_STREAM, _frame, event)
+                    yield _frame
+            except asyncio.CancelledError:
+                pass
+            finally:
+                if heartbeat_task is not None:
+                    heartbeat_task.cancel()
+
+        return StreamingResponse(
+            global_event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
             },
         )

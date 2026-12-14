@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Mapping
 
-from clio_agent.gact.events import Event
+from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event
 from clio_agent.gact.protocol.v3 import CONNECTION_ID, GACT_V3, Projection
 from clio_agent.gact.protocol.v3.composer import COMPOSER_PROJECTORS
 from clio_agent.gact.protocol.v3.message import (
@@ -69,6 +69,7 @@ def _event_identity(event_type: str, payload: Mapping[str, Any]) -> str | None:
         "queued_message": ("queued_message_id", "id"),
         "pending_steer": ("message_id", "id"),
         "provider_catalog": ("catalog_id", "id"),
+        "memory": ("event_id", "name", "id"),
     }
     family = event_type.split(".", 1)[0]
     for key in keys_by_type.get(family, ("id",)):
@@ -178,6 +179,36 @@ def _message_completed(event: Event, payload: dict[str, Any], session: Any) -> _
     if public := _message_presentation_metadata(_mapping(payload.get("metadata"))):
         projected["metadata"] = public
     return _Projection("message.completed", projected, message_id)
+
+
+def _message_deleted(event: Event, payload: dict[str, Any], session: Any) -> _Projection:
+    del session
+    message_id = str(payload.get("message_id") or payload.get("id") or "")
+    projected: dict[str, Any] = {
+        "id": message_id,
+        "message_id": message_id,
+        "session_id": str(payload.get("session_id") or event.session_id),
+        "deleted_at": event.occurred_at,
+        **({"operation": str(payload["operation"])} if payload.get("operation") else {}),
+    }
+    return _Projection("message.deleted", projected, message_id)
+
+
+def _session_rollback(event: Event, payload: dict[str, Any], session: Any) -> _Projection:
+    del session
+    session_id = str(payload.get("session_id") or event.session_id)
+    deleted_ids = [str(mid) for mid in (payload.get("deleted_message_ids") or []) if mid]
+    operation = event.type.split(".", 1)[1] if "." in event.type else "rewind"
+    projected: dict[str, Any] = {
+        "id": session_id,
+        "session_id": session_id,
+        "operation": operation,
+        "deleted_message_ids": deleted_ids,
+        "target_message_id": str(payload.get("target_message_id") or ""),
+        "include_target": bool(payload.get("include_target", False)),
+        "occurred_at": event.occurred_at,
+    }
+    return _Projection(event.type, projected, session_id)
 
 
 def _tool_started(event: Event, payload: dict[str, Any], session: Any) -> _Projection:
@@ -471,7 +502,10 @@ _EVENT_PROJECTORS: dict[str, _Projector] = {
     "session.snapshot": _session_upsert,
     "session.status_changed": _session_upsert,
     "session.updated": _session_upsert,
+    "session.rewind": _session_rollback,
+    "session.undo": _session_rollback,
     "message.created": _message_upsert,
+    "message.deleted": _message_deleted,
     "message.part.added": _message_block_upsert,
     "message.part.updated": _message_block_upsert,
     "message.part.delta": _message_block_delta,
@@ -534,13 +568,20 @@ def event_to_v3(
             entity_id = projected.entity_id
 
     scope: dict[str, str] = {"connection_id": CONNECTION_ID}
+    effective_sid = "" if event.session_id == GLOBAL_EVENT_STREAM else event.session_id
     effective_workspace = ""
-    if event.session_id:
+    if effective_sid:
         effective_workspace = workspace_id or str(getattr(session, "workspace_id", "") or "")
+    elif workspace_id:
+        effective_workspace = workspace_id
+    elif event_type == "memory.changed":
+        doc_name = str(payload.get("name") or "")
+        if doc_name.startswith("project/") and doc_name.count("/") >= 2:
+            effective_workspace = doc_name.split("/", 2)[1]
     if effective_workspace:
         scope["workspace_id"] = effective_workspace
-    if event.session_id:
-        scope["session_id"] = event.session_id
+    if effective_sid:
+        scope["session_id"] = effective_sid
     run_id = payload.get("run_id") or payload.get("turn_id")
     if run_id:
         scope["run_id"] = str(run_id)

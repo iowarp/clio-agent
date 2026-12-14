@@ -66,9 +66,49 @@ def register_artifact_reference_routes(app: FastAPI) -> None:
             else:
                 resolved = await resolve_reference(app, uri, session_workspace_id=workspace_id)
         except ReferenceResolutionError as exc:
+            if exc.status_code == 404:
+                from clio_agent.gact.mcp_app_closed_views import (  # noqa: PLC0415
+                    closed_view_for_reference,
+                )
+
+                closed_view = closed_view_for_reference(app, sid, uri)
+                if closed_view is not None:
+                    exc.details = {**exc.details, "closed_view": closed_view}
             raise _typed(exc) from exc
         _audit(app, route="resolve_session_reference", session_id=sid, kind=resolved["kind"])
         return resolved
+
+    @app.get("/v1/sessions/{sid}/references/closed-frames/{app_id}/{frame_id}")
+    async def read_closed_reference_frame(sid: str, app_id: str, frame_id: str) -> FileResponse:
+        """Serve a kept frame for an already-closed view referenced from session ``sid``."""
+        if _session_workspace_id(app, sid) is None:
+            raise _artifact_error(
+                status_code=404,
+                error="not_found",
+                message=f"session not found: {sid}",
+                details={"session_id": sid},
+            )
+        from clio_agent.gact.mcp_app_closed_views import (  # noqa: PLC0415
+            read_closed_view_frame_for_session,
+        )
+
+        found = read_closed_view_frame_for_session(app, sid, app_id, frame_id)
+        if found is None:
+            raise _artifact_error(
+                status_code=404,
+                error="not_found",
+                message="closed view frame not found",
+                details={"session_id": sid, "app_instance_id": app_id, "frame_id": frame_id},
+            )
+        target, mime_type = found
+        return FileResponse(
+            target,
+            media_type=mime_type,
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @app.get("/v1/sessions/{sid}/plugin-assets/{plugin}/{path:path}")
     async def read_plugin_asset(sid: str, plugin: str, path: str) -> FileResponse:

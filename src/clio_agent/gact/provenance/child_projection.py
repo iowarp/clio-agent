@@ -171,11 +171,26 @@ def project_child_execution(
     unattributed: dict[str, str] = {}
 
     def _owner(session_id: str) -> dict[str, Any]:
-        """The lineage row for ``session_id``, or a typed unowned stand-in."""
+        """The lineage row for ``session_id``, or a shared/unowned stand-in."""
+        from clio_agent.gact.trace_attribution import (  # noqa: PLC0415
+            WORKSPACE_SHARED_ATTRIBUTION,
+            is_shared_trace_id,
+        )
 
         row = by_session.get(session_id)
         if row is not None:
             return row
+        if is_shared_trace_id(session_id):
+            return {
+                "session_id": session_id,
+                "parent_session_id": root_session_id,
+                "task_id": "",
+                "agent_id": "",
+                "label": session_id,
+                "depth": 0,
+                "task_path": [],
+                "attribution": WORKSPACE_SHARED_ATTRIBUTION,
+            }
         attribution = unattributed.setdefault(session_id, UNATTRIBUTED_SESSION)
         return {
             "session_id": session_id,

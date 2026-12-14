@@ -155,17 +155,23 @@ def installed_tectonic(*, cache_root: Path | None = None) -> Path | None:
 
 def ensure_tectonic(*, cache_root: Path | None = None) -> Path:
     """Install the pinned Tectonic from verified official bytes, or reuse those bytes."""
+    import logging  # noqa: PLC0415
+
+    from clio_agent.runtime.install_lock import tool_install_lock  # noqa: PLC0415
+
     suffix, digest, executable = _installation(cache_root)
     root = executable.parent
     receipt = root / "executable.sha256"
-    with _LOCK:
+    with tool_install_lock(root, thread_lock=_LOCK):
         if installed_tectonic(cache_root=cache_root) is not None:
             return executable
-        root.mkdir(parents=True, exist_ok=True, mode=0o777 if sys.platform == "win32" else 0o700)
         name = f"tectonic-{VERSION}-{suffix}"
         url = (
             "https://github.com/tectonic-typesetting/tectonic/releases/download/"
             f"tectonic%40{VERSION}/{name}"
+        )
+        logging.getLogger(__name__).info(
+            "tool_install_download tool=tectonic version=%s url=%s", VERSION, url
         )
         with httpx.Client(follow_redirects=True, timeout=180) as client:
             with client.stream("GET", url) as response:

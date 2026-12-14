@@ -327,8 +327,22 @@ if (-not $serverPid) {
 }
 # Sweep any leftover server processes started from this prefix (zombies
 # that never registered a pidfile - exactly the state install.ps1 hit).
+# Exclude this uninstaller and its own ancestor chain so launching
+# ``uninstall.ps1`` from inside ``$Prefix`` never kills itself.
+$selfByPid = @{}
+foreach ($proc in $Snapshot) { $selfByPid[[int]$proc.ProcessId] = $proc }
+$selfAncestors = @{}
+$cur = [int]$PID
+for ($d = 0; $cur -and -not $selfAncestors.ContainsKey($cur) -and $d -lt 16; $d++) {
+    $selfAncestors[$cur] = $true
+    $pObj = $selfByPid[$cur]
+    $cur = if ($pObj) { [int]$pObj.ParentProcessId } else { 0 }
+}
 $escaped = [regex]::Escape($Prefix)
-$leftovers = @($Snapshot | Where-Object { $_.CommandLine -and $_.CommandLine -match 'clio-agent(-gact)?' -and $_.CommandLine -match $escaped } | ForEach-Object { [int]$_.ProcessId })
+$leftovers = @($Snapshot | Where-Object {
+    -not $selfAncestors.ContainsKey([int]$_.ProcessId) -and
+    $_.CommandLine -and $_.CommandLine -match 'clio-agent(-gact)?' -and $_.CommandLine -match $escaped
+} | ForEach-Object { [int]$_.ProcessId })
 $Stopped = @(Get-ClioProcessTree (@($serverPid) + $leftovers) $Snapshot)
 if ($serverPid) {
     Say "Stopping CLIO server (pid $serverPid)"

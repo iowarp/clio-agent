@@ -25,11 +25,22 @@ from clio_agent.gact.view_image_tool import VIEW_IMAGE_DESCRIPTOR_TYPE
 from clio_agent.tools.execution import tool_workspace_context
 
 
-def _conversation_open(app: Any, sid: str) -> bool | None:
-    """Whether a CLIO window follows this session's events; None when unknown."""
+def _conversation_open_probe(app: Any, sid: str) -> Any:
+    """Callable reporting whether a CLIO window currently follows this session's events."""
     bus = getattr(app.state, "bus", None)
     count = getattr(bus, "subscriber_count", None)
-    return None if count is None else count(sid) > 0
+    if count is None:
+        return None
+    return lambda: count(sid) > 0
+
+
+def _last_connected_ago_probe(app: Any, sid: str) -> Any:
+    """Callable reporting seconds since the last SSE subscriber detached, or None."""
+    bus = getattr(app.state, "bus", None)
+    disconnected_ago = getattr(bus, "last_subscriber_disconnected_ago", None)
+    if disconnected_ago is None:
+        return None
+    return lambda: disconnected_ago(sid)
 
 
 def build_capture_a2ui_surface_tool() -> Any:
@@ -101,7 +112,8 @@ def build_capture_a2ui_surface_tool() -> Any:
                 viewer_id=viewer_id,
                 view_revision=expected_view_revision,
                 artifact_id=artifact_id,
-                conversation_open=_conversation_open(app, sid),
+                conversation_open=_conversation_open_probe(app, sid),
+                last_connected_ago=_last_connected_ago_probe(app, sid),
                 stopped=make_cancellation_checker(app),  # no time limit; Stop ends the wait
             )
             current = app.state.a2ui_store.get(sid, surface_id)

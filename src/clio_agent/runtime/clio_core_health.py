@@ -587,8 +587,7 @@ def probe_clio_core_daemon_memory(
     state vocabulary has no separate elevated/critical rows).
 
     Args:
-        env: Environment mapping (drives backend selection + port resolution); defaults
-            to the process environment.
+        env: Environment mapping (backend selection + port resolution); default os.environ.
         snapshot: An injected :class:`~clio_agent.arc.clio_core_daemon.DaemonMemorySnapshot`
             (test seam); gathered fresh when ``None``.
 
@@ -632,7 +631,7 @@ def probe_clio_core_daemon_memory(
                 summary=(
                     f"clio-core daemon (pid {snap.pid}) RSS is {human_rss} "
                     f"(committed {human_committed}), {snap.thread_count} threads, "
-                    f"{clients}; within the elevated threshold (~{format_bytes(warn)})."
+                    f"{clients}; within the elevated threshold (~{format_bytes(warn)}).{snap.port_note}"
                 ),
                 config_source="runtime:clio_core_daemon_memory",
                 next_action="No action required.",
@@ -670,6 +669,7 @@ def probe_clio_core_daemon_memory(
                 f"clio-core daemon (pid {snap.pid}) RSS is {human_rss} "
                 f"(committed {human_committed}) — {status.upper()}, over the "
                 f"{status} threshold (~{threshold}); {snap.thread_count} threads, {clients} (#891)."
+                f"{snap.port_note}"
             ),
             config_source="runtime:clio_core_daemon_memory",
             next_action=next_action,

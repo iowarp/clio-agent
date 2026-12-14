@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 __all__ = [
     "bundled_server_tool_rows",
     "handshake_server_row",
+    "installed_server_row",
     "mcp_inventory_row",
 ]
 
@@ -54,7 +55,9 @@ def handshake_server_row(report: "MCPServerReport") -> dict[str, Any]:
     status = report.to_integration_status()
     era = report.execution_era
     extensions = report.declared_extensions
-    return {
+    from clio_agent.tools.mcp_stderr import stderr_log_for_server  # noqa: PLC0415
+
+    row: dict[str, Any] = {
         "name": report.name,
         "reachable": report.ok,
         "state": status.state.value,
@@ -71,6 +74,31 @@ def handshake_server_row(report: "MCPServerReport") -> dict[str, Any]:
         "extensions": list(extensions.extensions) if extensions is not None else None,
         "extensions_era": extensions.era if extensions is not None else None,
     }
+    stderr_log = stderr_log_for_server(report.name)
+    if stderr_log is not None:
+        row["stderr_log"] = stderr_log
+    return row
+
+
+def installed_server_row(sid: str, info: dict[str, Any]) -> dict[str, Any]:
+    """Shape one runtime-installed third-party MCP server row, including stderr log info."""
+    from clio_agent.tools.mcp_redaction import redact_mcp_spec  # noqa: PLC0415
+    from clio_agent.tools.mcp_stderr import stderr_log_for_server  # noqa: PLC0415
+
+    name = str(info.get("name", sid))
+    row: dict[str, Any] = {
+        "id": sid,
+        "name": name,
+        "status": info.get("status", "unknown"),
+        "transport": info.get("transport", "unknown"),
+        "tools_count": len(info.get("tools") or []),
+        "tools": list(info.get("tools") or []),
+        "spec": redact_mcp_spec(info.get("spec", {})),
+    }
+    stderr_log = stderr_log_for_server(name)
+    if stderr_log is not None:
+        row["stderr_log"] = stderr_log
+    return row
 
 
 def bundled_server_tool_rows(short_name: str) -> list[dict[str, Any]]:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -27,6 +28,7 @@ from clio_agent.providers.phase_bounds import (
 __all__ = [
     "abort_copilot_session",
     "drop_copilot_session",
+    "log_copilot_turn_done",
     "open_copilot_session",
     "relay_copilot_send",
     "replace_copilot_tools_bounded",
@@ -35,6 +37,22 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
+
+
+def log_copilot_turn_done(
+    gact_session_id: str, started_at: float, first_output_at: float | None
+) -> None:
+    """Log per-turn Copilot model latency (first output and total to idle)."""
+    now = time.monotonic()
+    ttft = (
+        f"{(first_output_at - started_at) * 1000.0:.0f}" if first_output_at is not None else "none"
+    )
+    logger.info(
+        "copilot_turn_done session=%s first_output_ms=%s model_total_ms=%.0f",
+        gact_session_id,
+        ttft,
+        (now - started_at) * 1000.0,
+    )
 
 
 def _ping_callback(client: Any) -> Callable[[], Any] | None:
@@ -53,6 +71,7 @@ async def start_copilot_client(
     on_stall: Callable[[Any], None] | None = None,
 ) -> None:
     """Start ``client`` under the phase stall ladder; kill any stray child on failure."""
+    t0 = time.monotonic()
     try:
         await await_provider_phase(
             client.start(),
@@ -74,6 +93,11 @@ async def start_copilot_client(
             )
         kill_owned_client_process_tree(client, provider_id="copilot", session_id=gact_session_id)
         raise
+    logger.info(
+        "copilot_client_started session=%s connect_ms=%.0f",
+        gact_session_id,
+        (time.monotonic() - t0) * 1000.0,
+    )
 
 
 async def open_copilot_session(
@@ -88,7 +112,8 @@ async def open_copilot_session(
     on_stall: Callable[[Any], None] | None = None,
 ) -> Any:
     """Create a Copilot SDK session within the configured silence bound."""
-    return await await_provider_phase(
+    t0 = time.monotonic()
+    session = await await_provider_phase(
         client.create_session(session_id=handle, **create_kwargs),
         provider_id="copilot",
         phase="open_session",
@@ -99,6 +124,13 @@ async def open_copilot_session(
         ping=_ping_callback(client),
         on_stall=on_stall,
     )
+    logger.info(
+        "copilot_session_opened session=%s model=%s open_ms=%.0f",
+        gact_session_id,
+        create_kwargs.get("model", ""),
+        (time.monotonic() - t0) * 1000.0,
+    )
+    return session
 
 
 async def replace_copilot_tools_bounded(
@@ -140,6 +172,7 @@ async def relay_copilot_send(
     on_stall: Callable[[Any], None] | None = None,
 ) -> None:
     """Dispatch ``session.send`` and any pending tool answers under the stall ladder."""
+    t0 = time.monotonic()
     ping_cb = _ping_callback(client)
     if answers is None:
         await await_provider_phase(
@@ -152,6 +185,11 @@ async def relay_copilot_send(
             abandon=abandon,
             ping=ping_cb,
             on_stall=on_stall,
+        )
+        logger.info(
+            "copilot_send_ack session=%s send_ack_ms=%.0f",
+            gact_session_id,
+            (time.monotonic() - t0) * 1000.0,
         )
         return
     if payload:

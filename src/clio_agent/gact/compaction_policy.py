@@ -19,10 +19,10 @@ code via the ``compaction.keep.*`` config keys (:func:`keep_policy`).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from clio_agent import conf
@@ -162,7 +162,9 @@ def kept_verbatim(policy: KeepPolicy) -> str:
         n = policy.keep_last_steps
         kept.append("the newest step of work" if n == 1 else f"the newest {n} steps of work")
     if policy.keep_working_state:
-        kept.append("the session plan, todo checklist and session facts when they exist")
+        kept.append(
+            "the session plan, todo checklist, session facts and any loaded skills when they exist"
+        )
     return kept[0] if len(kept) == 1 else ", ".join(kept[:-1]) + " and " + kept[-1]
 
 
@@ -177,6 +179,7 @@ class _Unit:
     source: str = ""  # an injection's source (``todos``, ``plan``, ...)
     typed: bool = False  # a message the requester wrote (a question or a steer)
     seg: Any = None  # a message's segment (the typed-message budget measures its text)
+    loaded_skills: list[str] = field(default_factory=list)  # whole-skill loads in a step
 
 
 def post_compaction_context(
@@ -185,6 +188,7 @@ def post_compaction_context(
     open_turn_id: str,
     policy: KeepPolicy,
     read_content: ReadContent | None = None,
+    active_working_state: Collection[str] | None = None,
 ) -> PostCompactionContext:
     """Split one scope's live segments into what is summarized and what is kept.
 
@@ -195,6 +199,9 @@ def post_compaction_context(
         read_content: Resolves a confirmed input's content reference, so the typed-message
             budget measures the message, not its reference (needed when a typed message
             is held by reference and the budget is above 0).
+        active_working_state: When provided, only working-state sources in this set are
+            kept verbatim across compaction; ended state (such as ``plan_mode`` after
+            approval) is not carried forward.
 
     Raises:
         ContextReadError: a typed message is held by reference and no ``read_content``.
@@ -208,12 +215,24 @@ def post_compaction_context(
     turns = _turn_order(units, open_turn_id)
     kept: set[int] = set()
     # Working state (plan mode, the plan, the todos) is never summarized: its latest
-    # copy per source stays verbatim, and the loop re-offers it after the compaction.
+    # copy per active source stays verbatim, and the loop re-offers it after compaction.
     from clio_agent.gact.working_state import WORKING_STATE_SOURCES  # noqa: PLC0415
 
     if policy.keep_working_state:
-        newest = {u.source: i for i, u in enumerate(units) if u.source in WORKING_STATE_SOURCES}
+        allowed = (
+            WORKING_STATE_SOURCES & frozenset(active_working_state)
+            if active_working_state is not None
+            else WORKING_STATE_SOURCES
+        )
+        newest = {u.source: i for i, u in enumerate(units) if u.source in allowed}
         kept.update(newest.values())
+        # Keep the newest loaded-skill step per skill_id so each loaded skill stays live
+        # as one full copy across compactions instead of being evicted and reloaded.
+        newest_skill: dict[str, int] = {}
+        for i, u in enumerate(units):
+            for skill_id in u.loaded_skills:
+                newest_skill[skill_id] = i
+        kept.update(newest_skill.values())
     if policy.keep_head and open_turn_id:
         heads = [i for i, u in enumerate(units) if u.head and u.turn_id == open_turn_id]
         kept.update(heads[-1:])
@@ -227,11 +246,17 @@ def post_compaction_context(
         kept.update(steps[-policy.keep_last_steps :])
     typed = [i for i, u in enumerate(units) if u.typed]
     budget = policy.keep_user_chars
+    seen_typed: set[str] = set()
     for i in reversed(typed) if budget > 0 else ():  # newest first, each that still fits
+        text = _message_text(units[i].seg, read_content).strip()
+        if text == "Please continue." or (text and text in seen_typed):
+            continue  # synthetic continuation or duplicate prompt: summarize, don't repeat
         size = _message_chars(units[i].seg, read_content)
         if size > budget:
             continue  # too long for what is left: summarized; older ones may still fit
         budget -= size
+        if text:
+            seen_typed.add(text)
         kept.add(i)
     summarize = [sid for i, u in enumerate(units) if i not in kept for sid in u.ids]
     keep = [sid for i, u in enumerate(units) if i in kept for sid in u.ids]
@@ -251,15 +276,42 @@ def newest_step(live: Sequence[Any], *, open_turn_id: str) -> tuple[str, ...]:
     return tuple(units[steps[-1]].ids) if steps else ()
 
 
+def _loaded_skill_id(seg: Any) -> str:
+    """Return the skill id when ``seg`` is a whole-skill ``load_skill`` observation."""
+    if str(getattr(seg, "kind", "")) != "observation":
+        return ""
+    content = getattr(seg, "content", None)
+    if not isinstance(content, Mapping):
+        return ""
+    text = content.get("text")
+    if not isinstance(text, str) or not text.startswith("# Skill: "):
+        return ""
+    first_line = text.splitlines()[0]
+    return first_line[len("# Skill: ") :].strip()
+
+
 def _units(live: Sequence[Any]) -> list[_Unit]:
     units: list[_Unit] = []
+    prev_kind = ""
     for seg in live:
         kind = str(getattr(seg, "kind", ""))
         turn = str(getattr(seg, "turn_id", "") or "")
-        if kind in _STEP_KINDS and kind != "thought" and units and units[-1].kind == "step":
+        if (
+            kind in _STEP_KINDS
+            and kind != "thought"
+            and units
+            and units[-1].kind == "step"
+            and not (kind == "tool_call" and prev_kind == "observation")
+        ):
             units[-1].ids.append(seg.id)
+            skill_id = _loaded_skill_id(seg)
+            if skill_id and skill_id not in units[-1].loaded_skills:
+                units[-1].loaded_skills.append(skill_id)
         elif kind in _STEP_KINDS:
-            units.append(_Unit("step", turn, [seg.id]))
+            skill_id = _loaded_skill_id(seg)
+            units.append(
+                _Unit("step", turn, [seg.id], loaded_skills=[skill_id] if skill_id else [])
+            )
         elif kind == "recipient_input" and seg.content.get("rendered_content"):
             units.append(
                 _Unit(
@@ -289,6 +341,7 @@ def _units(live: Sequence[Any]) -> list[_Unit]:
             )
         else:
             units.append(_Unit("summary", turn, [seg.id]))
+        prev_kind = kind
     return units
 
 
@@ -312,6 +365,29 @@ def _row_role(seg: Any) -> str:
     if seg.kind == "user" and content.get("actor") == "algorithm":
         return ""
     return "user" if seg.kind in {"user", "recipient_input"} else "assistant"
+
+
+def _message_text(seg: Any, read_content: ReadContent | None) -> str:
+    """The text the model reads for one message (its resolved content)."""
+    content = seg.content if isinstance(seg.content, Mapping) else {}
+    references = content.get("rendered_content")
+    if not references:
+        return _text_value(content)
+    if read_content is None:
+        from clio_agent.gact.agents.context_errors import ContextReadError  # noqa: PLC0415
+
+        raise ContextReadError(
+            str(getattr(seg, "scope", "")),
+            ValueError("Confirmed input needs its Core content resolver"),
+        )
+    from clio_agent.arc.task_types import CoreReference  # noqa: PLC0415
+
+    return "\n".join(_text_value(read_content(CoreReference.model_validate(r))) for r in references)
+
+
+def _text_value(content: Any) -> str:
+    text = content.get("text") if isinstance(content, Mapping) else None
+    return text if isinstance(text, str) else str(content)
 
 
 def _message_chars(seg: Any, read_content: ReadContent | None) -> int:

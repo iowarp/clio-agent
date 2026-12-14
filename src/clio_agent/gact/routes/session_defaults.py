@@ -51,9 +51,12 @@ def register_session_defaults_routes(app: FastAPI) -> None:
 
     @app.patch("/v1/session-defaults", response_model=SessionDefaultsResponse)
     async def patch_session_defaults(req: UpdateSessionDefaultsRequest) -> SessionDefaultsResponse:
-        before = app.state.session_defaults.get().agent_ref
+        before = app.state.session_defaults.get()
         value = app.state.session_defaults.update(req)
-        if value.agent_ref != before:
+        if (
+            value.agent_ref != before.agent_ref
+            or value.conversation_mode != before.conversation_mode
+        ):
             from clio_agent.gact.workspace_warmup import start_launch_warmup  # noqa: PLC0415
 
             start_launch_warmup(app)  # the new default agent's servers, listed off this request

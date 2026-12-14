@@ -44,6 +44,24 @@ def start_boot_collection(app: "FastAPI", collect: Callable[["FastAPI"], Runtime
     if not getattr(app.state, "server_boot", False):
         return
 
+    from clio_agent.gact.routes.boot_doctor_cache import (  # noqa: PLC0415
+        compute_boot_doctor_fingerprint,
+        load_cached_boot_report,
+        save_cached_boot_report,
+    )
+
+    fingerprint = compute_boot_doctor_fingerprint()
+    cached = load_cached_boot_report(fingerprint)
+    if cached is not None:
+        import time  # noqa: PLC0415
+
+        from clio_agent.gact import boot_timing  # noqa: PLC0415
+
+        app.state.boot_doctor_cached_report = cached
+        app.state.boot_doctor_cached_until = time.monotonic() + 30.0
+        boot_timing.mark(app, "first_doctor_pass_cached")
+        return
+
     async def _collect() -> None:
         try:
             # Native ARC attachment is required before a turn can run. The full
@@ -54,9 +72,13 @@ def start_boot_collection(app: "FastAPI", collect: Callable[["FastAPI"], Runtime
             arc_boot = getattr(app.state, "arc_boot_runner", None)
             if arc_boot is not None:
                 await asyncio.shield(arc_boot)
-            from clio_agent.gact import boot_timing  # noqa: PLC0415
+            from clio_agent.gact import boot_timing, first_chat_gate  # noqa: PLC0415
 
-            await boot_timing.timed(app, "first_doctor_pass", asyncio.to_thread(collect, app))
+            await first_chat_gate.wait_for_background_slot(app)
+            report = await boot_timing.timed(
+                app, "first_doctor_pass", asyncio.to_thread(collect, app)
+            )
+            save_cached_boot_report(fingerprint, report)
         except Exception as exc:  # noqa: BLE001 - typed log; the next health call collects anew
             logger.warning("health boot collection failed reason=doctor_boot_failed error=%r", exc)
 

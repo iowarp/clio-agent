@@ -20,31 +20,18 @@ import asyncio
 from typing import Any
 
 from clio_agent.providers.handshake import cache
-from clio_agent.providers.handshake.argonne import ArgonneHandshake
 from clio_agent.providers.handshake.base import (
     ConnectivityResult,
     DiscoveryAuthRejected,
     HandshakeContext,
     ProviderHandshake,
 )
-from clio_agent.providers.handshake.cli_catalog import (
-    ClaudeCodeCatalogHandshake,
-    CliCatalogHandshake,
-    CodexCatalogHandshake,
-    CopilotCatalogHandshake,
-)
-from clio_agent.providers.handshake.lmstudio import LMStudioHandshake
-from clio_agent.providers.handshake.mcp import MCPServerReport, handshake_mcp_servers
 from clio_agent.providers.handshake.model import (
     AuthState,
     ConnectivityState,
     DiscoveredModel,
     HandshakeReport,
 )
-from clio_agent.providers.handshake.noop import NoOpHandshake
-from clio_agent.providers.handshake.ollama import OllamaHandshake
-from clio_agent.providers.handshake.openai_compat import OpenAICompatHandshake
-from clio_agent.providers.handshake.sources import resolve_context
 from clio_agent.runtime.fresh_loop import run_in_new_loop
 
 __all__ = [
@@ -69,29 +56,65 @@ __all__ = [
     "run_handshake_sync",
 ]
 
-# provider_kind -> handshake class. Unknown kinds fall through to the
-# OpenAI-compatible handshake, so a new openai-compat provider needs only a
-# registry row (zero handshake code).
-_BY_KIND: dict[str, type[ProviderHandshake]] = {
-    "argonne": ArgonneHandshake,
-    "lm_studio": LMStudioHandshake,
-    "openai": OpenAICompatHandshake,
-    "anthropic": OpenAICompatHandshake,
-    "ollama": OllamaHandshake,
-    "vllm": OpenAICompatHandshake,
-    "openrouter": OpenAICompatHandshake,
-    # #1211: codex/claude_code prefer the refresh-overlay-aware variant (still
-    # zero network calls on this passive read path); NoOpHandshake stays the
-    # registry entry for any OTHER future no-HTTP-surface CLI provider.
-    "codex": CodexCatalogHandshake,
-    "claude_code": ClaudeCodeCatalogHandshake,
-    "copilot": CopilotCatalogHandshake,
+# Lazy module/attribute lookup keeps cold-boot imports off heavy provider SDKs
+# (e.g. argonne/globus_sdk) until a handshake for that provider actually runs.
+_LAZY_EXPORTS: dict[str, tuple[str, str]] = {
+    "ArgonneHandshake": ("clio_agent.providers.handshake.argonne", "ArgonneHandshake"),
+    "ClaudeCodeCatalogHandshake": (
+        "clio_agent.providers.handshake.cli_catalog",
+        "ClaudeCodeCatalogHandshake",
+    ),
+    "CliCatalogHandshake": ("clio_agent.providers.handshake.cli_catalog", "CliCatalogHandshake"),
+    "CodexCatalogHandshake": (
+        "clio_agent.providers.handshake.cli_catalog",
+        "CodexCatalogHandshake",
+    ),
+    "CopilotCatalogHandshake": (
+        "clio_agent.providers.handshake.cli_catalog",
+        "CopilotCatalogHandshake",
+    ),
+    "LMStudioHandshake": ("clio_agent.providers.handshake.lmstudio", "LMStudioHandshake"),
+    "MCPServerReport": ("clio_agent.providers.handshake.mcp", "MCPServerReport"),
+    "handshake_mcp_servers": ("clio_agent.providers.handshake.mcp", "handshake_mcp_servers"),
+    "NoOpHandshake": ("clio_agent.providers.handshake.noop", "NoOpHandshake"),
+    "OllamaHandshake": ("clio_agent.providers.handshake.ollama", "OllamaHandshake"),
+    "OpenAICompatHandshake": (
+        "clio_agent.providers.handshake.openai_compat",
+        "OpenAICompatHandshake",
+    ),
+    "resolve_context": ("clio_agent.providers.handshake.sources", "resolve_context"),
 }
+
+_KIND_TO_EXPORT: dict[str, str] = {
+    "argonne": "ArgonneHandshake",
+    "lm_studio": "LMStudioHandshake",
+    "openai": "OpenAICompatHandshake",
+    "anthropic": "OpenAICompatHandshake",
+    "ollama": "OllamaHandshake",
+    "vllm": "OpenAICompatHandshake",
+    "openrouter": "OpenAICompatHandshake",
+    "codex": "CodexCatalogHandshake",
+    "claude_code": "ClaudeCodeCatalogHandshake",
+    "copilot": "CopilotCatalogHandshake",
+}
+
+
+def __getattr__(name: str) -> Any:
+    target = _LAZY_EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    import importlib  # noqa: PLC0415
+
+    module_name, attr_name = target
+    value = getattr(importlib.import_module(module_name), attr_name)
+    globals()[name] = value
+    return value
 
 
 def get_handshake_for(provider_kind: str, provider: Any = None) -> ProviderHandshake:
     """Return the handshake for a ``provider_kind`` (defaults to OpenAI-compatible)."""
-    cls = _BY_KIND.get(provider_kind, OpenAICompatHandshake)
+    export_name = _KIND_TO_EXPORT.get(provider_kind, "OpenAICompatHandshake")
+    cls = __getattr__(export_name)
     return cls(provider)
 
 

@@ -48,6 +48,62 @@ def _budget() -> int:
     return result_room().chars
 
 
+def _format_mail_body(kind: str, value: Any) -> str:
+    """Render a mail payload concisely without raw MCP/notify protocol envelopes."""
+    if kind in {"human", "composer"} and isinstance(value, dict):
+        return str(value.get("text", ""))
+    if isinstance(value, str):
+        return value
+    if not isinstance(value, dict):
+        return json.dumps(value, ensure_ascii=False)
+    if kind == "approval" and isinstance(value.get("text"), str) and value["text"].strip():
+        return value["text"]
+    if kind == "task_change" and isinstance(value.get("message"), str):
+        return value["message"]
+    if kind == "attention" and value.get("type") == "clio.code.notify":
+        lines: list[str] = []
+        for task in value.get("tasks") or ():
+            if not isinstance(task, dict):
+                continue
+            label = str(task.get("label") or task.get("handle") or "task")
+            for note in task.get("notifies") or ():
+                if not isinstance(note, dict):
+                    continue
+                msg = str(note.get("message") or "").strip()
+                data = note.get("data")
+                line = f"{label}: {msg}" if msg else label
+                if data is not None:
+                    line += f" ({json.dumps(data, ensure_ascii=False, default=str)})"
+                lines.append(line)
+        if lines:
+            return "\n".join(lines)
+    if kind == "task_result":
+        # Strip MCP protocol envelope fields and extract the actual result content.
+        result = value.get("result")
+        parts: list[str] = []
+        if isinstance(result, dict):
+            content = result.get("content")
+            if isinstance(content, list):
+                for item in content:
+                    if isinstance(item, dict) and isinstance(item.get("text"), str):
+                        parts.append(item["text"])
+            if not parts and result.get("structuredContent") is not None:
+                parts.append(
+                    json.dumps(result["structuredContent"], ensure_ascii=False, default=str)
+                )
+        elif isinstance(result, str) and result.strip():
+            parts.append(result)
+        elif isinstance(value.get("message"), str) and value["message"].strip():
+            parts.append(value["message"])
+        elif isinstance(value.get("status_message"), str) and value["status_message"].strip():
+            parts.append(value["status_message"])
+        if value.get("network_refused"):
+            parts.append(str(value["network_refused"]))
+        if parts:
+            return "\n".join(parts)
+    return json.dumps(value, ensure_ascii=False)
+
+
 class MailText(str):
     """A context injection carrying stable Core notification identities."""
 
@@ -113,13 +169,7 @@ class SessionMail:
                     items.append(item)
                     continue
                 value = self.history.read_content(item.content)
-                rendered = (
-                    str(value.get("text", ""))
-                    if item.kind in {"human", "composer"} and isinstance(value, dict)
-                    else value
-                    if isinstance(value, str)
-                    else json.dumps(value, ensure_ascii=False)
-                )
+                rendered = _format_mail_body(item.kind, value)
                 sender = (
                     f"Human {item.sender_human}"
                     if item.sender_human

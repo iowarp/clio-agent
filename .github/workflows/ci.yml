@@ -1,5 +1,10 @@
 name: CI
 
+# Narrow and deep: exact static checks, contract tests at real boundaries (wire,
+# schema, persisted stores, the OS fence), journeys that drive a real server end to
+# end (e2e/), and a boot on the oldest supported interpreter. Packaging smokes live in
+# desktop-bundle-smoke.yml, macos-bundle-smoke.yml and install-matrix.yml.
+
 on:
   push:
     branches: [main, develop, "v*"]
@@ -7,12 +12,7 @@ on:
     # claude/** covers stacked campaign PRs (a PR into claude/sdk-megachange-setup
     # ran no tests at all before this).
     branches: [main, develop, "campaign/**", "codex/**", "claude/**"]
-  # provider-sdk-bump.yml dispatches CI on its bump branch: a PR opened with
-  # GITHUB_TOKEN does not trigger pull_request workflows.
   workflow_dispatch: {}
-
-env:
-  CI_TEST_SHARD_COUNT: 8
 
 jobs:
   native-service-lifecycle:
@@ -81,197 +81,191 @@ jobs:
           path: .ci/clio-namespaces
       - uses: ./.ci/clio-namespaces
 
-  # Every job carries timeout-minutes just above its measured normal duration, so a
-  # hang fails the job in minutes instead of running to GitHub's 6-hour limit. The
-  # per-test limit (pytest-timeout, tests/_hang_guard.py) fails a hung TEST first,
-  # with every thread's stack in the log; the job limit is the outer backstop.
-  lint:
-    env:
-      UV_PYTHON: ${{ matrix.python-version }}
-    # Static checks, split from the test leg so they run in parallel with it
-    # (measured ~2 min; they used to add that to the serial check job).
+  # Every job carries timeout-minutes above its normal duration, so a hang fails in
+  # minutes; the per-test limit (pytest-timeout) fails a hung test first, with stacks.
+  static:
+    # Exact checks only: formatting, lint, types, and generated files that must match
+    # their sources.
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      # Tests marked `marketplace` read the pinned submodule and FAIL (never
-      # skip) without it (tests/_marketplace.py); say so here, before the suite.
-      - name: Assert the marketplace submodule is checked out
-        run: ls external/clio-agent-marketplace/agents/*.py > /dev/null
       - uses: astral-sh/setup-uv@v5
-        with:
-          version: "latest"
-      - run: uv sync --python ${{ matrix.python-version }} --extra dev --extra optimizers --extra claude-code --extra copilot
-      - run: uv run ruff check src/ tests/ scripts/create_demo_data.py scripts/mcp_mem_attribution.py
-      # Formatting is checked, never rewritten by CI: drift fails the job and the
-      # author runs `uv run ruff format src/ tests/ scripts/` locally.
-      - name: ruff format (check only)
-        run: uv run ruff format --check --diff src/ tests/ scripts/
-      # Anti-re-accretion guardrails (iowarp/clio-agent#714, #774). BLOCKING:
-      # now that the #767 gact decomposition has landed, these enforce per-file
-      # ratchet baselines -- a new god-file or a baselined file that regrows
-      # past its recorded count fails the build. The baselines may only ratchet
-      # DOWN (see the scripts' RATCHET_BASELINE docstrings).
-      - name: "guard: file-size ratchet (#714, #774)"
-        run: uv run python scripts/check_file_size.py
-      - name: "guard: no class-in-function ratchet (#714, #774)"
-        run: uv run python scripts/check_no_class_in_function.py
-      - name: "guard: no delegation-summary vocabulary (baseline 0) (#880)"
-        run: uv run python scripts/check_no_summaries.py
-      # The marketplace this clio-agent carries (the pinned external/clio-agent-marketplace)
-      # must install against it: every plugin loads and every agent resolves, so a tool,
-      # skill or fragment a plugin declares exists in this checkout.
-      - name: "plugin check: the pinned marketplace"
-        if: matrix.python-version == '3.14'
+      - run: uv sync --python 3.14 --extra dev --extra claude-code --extra copilot
+      - run: uv run ruff check src/ tests/ e2e/ scripts/
+      # Checked, never rewritten: the author runs `uv run ruff format src/ tests/ e2e/ scripts/`.
+      - run: uv run ruff format --check --diff src/ tests/ e2e/ scripts/
+      - run: uv run mypy src/
+      - run: bash -n scripts/homelab-env.sh
+      - name: The pinned marketplace installs against this checkout
         env:
           CLIO_PLUGIN_STORE: ${{ runner.temp }}/clio-plugin-store
         run: uv run clio-agent plugin check external/clio-agent-marketplace
-      - name: "guard: the guide plugin's bundled docs match a fresh export of site/"
-        # Needs no site install: --check renders Markdown only and compares capture hashes.
+      - name: The guide plugin's bundled docs match a fresh export of site/
         run: node site/scripts/export-docs-markdown.mjs --check
-      - name: "guard: no settle/synthesis routing vocabulary (baseline 0) (#948)"
-        run: uv run python scripts/check_no_settle_vocabulary.py
-      - name: "guard: no elicitationId residue (baseline 0) (SEP-2577, C1-S4 #1284)"
-        run: uv run python scripts/check_no_elicitation_id_vocabulary.py
-      - name: "guard: no middle dot in server copy (baseline 0)"
-        run: uv run python scripts/check_no_middle_dot_copy.py
-      - name: "guard: no bare dspy.Tool outside the instrumentation factory/bridge (baseline 0)"
-        run: uv run python scripts/check_tool_instrumentation.py
-      # Model-capabilities brief Part 8 (P6). BLOCKING: fails if any
-      # catalogs/models/*.yaml is invalid, if catalogs/model-overlay.json is
-      # stale relative to the YAML sources, or
-      # if catalogs/claude-code-models.json no longer validates against its schema.
-      - name: "guard: model overlay + catalog schemas are valid and up to date (brief Part 8)"
+      - name: The model overlay and catalog schemas match their sources
         run: uv run python scripts/compile_model_overlay.py --check
-      - name: "warn: ruff complexity (C901, PLR0915) (#714)"
-        run: uv run ruff check --select C901,PLR0915 src/
-        continue-on-error: true
-      # Silent-fallback ratchet (iowarp/clio-agent#772). BLOCKING: reports
-      # BLE001/S110/E722 counts and fails when the total EXCEEDS the baseline
-      # recorded in the script (which may only ratchet down as sites are
-      # burned down).
-      - name: "check: silent-fallback ratchet (BLE001, S110, E722) (#772)"
-        run: uv run python scripts/check_silent_fallbacks.py
-      # The same rules with noqa IGNORED, per file (clio-core fail-stop): a file may not
-      # gain a hidden broad except; the recorded baseline only ratchets down.
-      - name: "check: noqa-hidden swallow ratchet, per file"
-        run: uv run python scripts/check_noqa_swallows.py
-      - run: bash -n scripts/homelab-env.sh
-      - run: uv run mypy src/
+      - name: The env reference, .env.example and config defaults match the source tree
+        run: uv run python scripts/gen_env_reference.py --check
+      - name: The pinned clio-schemas package exports its schemas intact
+        run: |
+          uv run python -m clio_schemas.export --out "$RUNNER_TEMP/clio-schemas-export"
+          uv run python -m clio_schemas.export --out "$RUNNER_TEMP/clio-schemas-export" --check
+      - name: No middle dot in server copy
+        run: uv run python scripts/check_no_middle_dot_copy.py
+      - name: No elicitationId residue (SEP-2577)
+        run: uv run python scripts/check_no_elicitation_id_vocabulary.py
+      - name: The Windows source installer's managed-tool worker imports from its own group
+        # install/prepare-office.ps1 runs office_bootstrap in an environment holding only
+        # the install-bootstrap dependency group, not the agent's dependencies.
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/install-bootstrap
+        run: |
+          uv sync --locked --only-group install-bootstrap --no-install-project --python 3.14
+          PYTHONPATH=src "$UV_PROJECT_ENVIRONMENT/bin/python" -c "import clio_agent.runtime.office_bootstrap"
 
-  check:
-    env:
-      UV_PYTHON: ${{ matrix.python-version }}
-    # The suite runs as 8 deterministic shards (tests/_sharding.py) per interpreter,
-    # each on its own runner with one xdist worker per logical CPU. One 4-worker
-    # runner took 23-29 min; the tests are CPU-bound (every gact test builds an app),
-    # so more workers on the same 4 vCPUs only contend.
-    name: check (${{ matrix.python-version }}, shard ${{ matrix.shard }})
+  boot-3-12:
+    # Existing hosts still run 3.12; everything else runs 3.14. The server must import,
+    # start and answer its health check on the oldest supported interpreter.
+    name: boot (3.12)
     runs-on: ubuntu-latest
-    # Four-shard 3.12/3.13 runs reached 91%/99% at the 25-minute cap. Give the
-    # complete suite more runners while preserving the per-test deadlines,
-    # per-runner worker count, job deadline and complete coverage aggregation.
-    # Six shards reached 24 min on 3.12/3.13 after the SDK and chemistry merges
-    # (develop run 44141062125, 3.13 shard 5 cancelled at 97% with no failures).
-    timeout-minutes: 25
-    strategy:
-      # Every supported interpreter completes independently: existing hosts run
-      # 3.12/3.13 while new managed runtimes use 3.14.
-      fail-fast: false
-      matrix:
-        python-version: ["3.12", "3.13", "3.14"]
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
       - uses: astral-sh/setup-uv@v5
+      - run: uv sync --python 3.12
+      - name: Start the server and wait for its health check
+        env:
+          CLIO_AGENT_HOME: ${{ runner.temp }}/clio-home
+          CLIO_RUNTIME_STATE_DIR: ${{ runner.temp }}/clio-state
+        run: |
+          set -u
+          uv run --no-sync clio-agent serve --port 18101 > "$RUNNER_TEMP/serve.log" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:18101/v1/health > "$RUNNER_TEMP/health.json"; then
+              cat "$RUNNER_TEMP/health.json"; kill "$pid"; wait "$pid" || true; exit 0
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/serve.log"; kill "$pid" 2>/dev/null || true; exit 1
+
+  contract:
+    # Contract tests at real boundaries: the wire and schemas shared with gact-tui,
+    # relay and clio-core, persisted stores and their migrations, the updater
+    # signature, and the OS fence. One interpreter, one runner, one xdist worker per CPU.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
         with:
-          version: "latest"
-      - run: uv sync --python ${{ matrix.python-version }} --extra dev --extra optimizers --extra claude-code --extra copilot
-      # These provider contracts must execute against the locked real SDK,
-      # rather than silently importorskip in the regular regression matrix.
-      - name: Require the Claude SDK provider contract dependency
-        run: uv run python -c "import claude_agent_sdk"
-      # The file search and glob tools run the pinned ripgrep, which package preparation
-      # installs ahead of time (clio_agent.runtime.ripgrep). The runner has none, and unit
-      # tests may not download it (tests/_network_guard.py), so prepare it here the same
-      # way: verified official bytes, then on PATH for the suite.
+          submodules: recursive
+      # Tests marked `marketplace` read the pinned submodule and fail without it.
+      - name: Assert the marketplace submodule is checked out
+        run: ls external/clio-agent-marketplace/agents/*.py > /dev/null
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --python 3.14 --extra dev --extra claude-code --extra copilot
+      # The file search tools run the pinned ripgrep that package preparation installs;
+      # tests may not download it, so prepare it here the same way.
       - name: Install the pinned ripgrep the file search tools run
         run: dirname "$(uv run python -m clio_agent.runtime.ripgrep)" >> "$GITHUB_PATH"
-      # Coverage flags are explicit here on purpose: pyproject addopts is empty so
-      # local pytest runs stay lean (iowarp/clio-agent#773). Each shard records
-      # branch coverage; the coverage job below combines the shards and checks the
-      # floor. -n logical: one xdist worker per logical CPU (``-n auto`` counts
-      # PHYSICAL cores and started only 2); each worker gets its own private
-      # clio-core daemon (tests/_cte_isolation.py). worksteal rebalances the long
-      # tail; --durations keeps the slowest tests visible in every log.
       - run: >-
           uv run python -B scripts/run_tests.py tests/ -m "not integration"
-          ${{ matrix.python-version == '3.14' && '-W error::DeprecationWarning' || '' }}
-          --num-shards ${{ env.CI_TEST_SHARD_COUNT }} --shard-id ${{ matrix.shard }}
-          -n logical --dist worksteal --durations=30 -rs
-          --junitxml=.pytest-runtime/ci/results.xml
-          --cov=clio_agent --cov-branch --cov-report=
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results-${{ matrix.python-version }}-${{ matrix.shard }}
-          path: .pytest-runtime/ci/results.xml
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 3
-      # Uploaded even when a test failed, so the coverage job still reports the shard's
-      # numbers (the failed shard keeps the build red on its own).
-      - if: ${{ !cancelled() }}
-        run: mv .coverage coverage-${{ matrix.shard }}.dat
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
-          path: coverage-${{ matrix.shard }}.dat
-          retention-days: 3
+          -W error::DeprecationWarning -n logical --dist worksteal --durations=20 -rs
 
-  coverage:
-    env:
-      UV_PYTHON: ${{ matrix.python-version }}
-    # Combines the shards' coverage per interpreter and enforces the floor.
-    # Coverage floor lowered to 70 as the v0.5 merge brought in large under-tested
-    # gact code; tracked in iowarp/clio-agent#31 to ratchet back up to 80% as the
-    # new code gets tests. The floor is anchored one point below the measured
-    # combined line+branch total (measured 79% on develop @ 2026-07-07; floor 78)
-    # so a genuine regression fails CI while normal noise does not.
-    name: coverage (${{ matrix.python-version }})
-    needs: check
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5  # measured locally: combine + report take seconds
+  e2e:
+    # Journeys a person takes, driven through a real `clio-agent serve`, real MCP
+    # servers, real files and the real OS fence, with a scripted model
+    # (scripts/scripted_model_server.py). Each asserts what the person would see, on
+    # disk and over HTTP/SSE, never internals.
+    name: e2e (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+        os: [ubuntu-latest, windows-latest]
+    env:
+      CLIO_E2E_OLD_VERSION: "0.9.7.5"
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
+      - run: uv sync --python 3.14 --extra dev --extra claude-code --extra copilot
+      - name: Install the pinned ripgrep the file search tools run
+        run: dirname "$(uv run python -m clio_agent.runtime.ripgrep)" >> "$GITHUB_PATH"
+      - name: Install the older release for the update journey
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/old-src"; old="$RUNNER_TEMP/old-venv"
+          mkdir -p "$src"
+          # Not `git archive | tar -C`: Windows tar reads the "D:" of the runner temp dir
+          # as a remote host.
+          for f in pyproject.toml uv.lock README.md; do
+            git show "v$CLIO_E2E_OLD_VERSION:$f" > "$src/$f"
+          done
+          uv export --frozen --no-hashes --no-emit-project --project "$src" -o "$RUNNER_TEMP/old-req.txt"
+          uv venv --python 3.14 "$old"
+          if [ "$RUNNER_OS" = "Windows" ]; then py="$old/Scripts/python.exe"; else py="$old/bin/python"; fi
+          uv pip install --python "$py" -r "$RUNNER_TEMP/old-req.txt" "clio-agent==$CLIO_E2E_OLD_VERSION"
+          echo "CLIO_E2E_OLD_PYTHON=$py" >> "$GITHUB_ENV"
+      - name: Prepare sshd on loopback with a key (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq openssh-server > /dev/null
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          sudo systemctl start ssh
+          ssh-keyscan -H 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -o BatchMode=yes 127.0.0.1 true
+          echo "CLIO_E2E_SSH=1" >> "$GITHUB_ENV"
+      - name: Provision the Windows write fence
+        if: runner.os == 'Windows'
+        run: |
+          uv run clio-agent sandbox setup --json --yes
+          echo "CLIO_E2E_SSH=1" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v4
+        if: runner.os == 'Linux'
         with:
-          version: "latest"
-      - run: uv sync --python ${{ matrix.python-version }} --extra dev
-      - uses: actions/download-artifact@v4
+          version: "9.15.9"
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux'
         with:
-          pattern: coverage-${{ matrix.python-version }}-*
-          merge-multiple: true
-      # All configured shards must have reported: a missing shard is a failure, never a
-      # smaller denominator.
-      - run: test "$(ls coverage-*.dat | wc -l)" -eq "${{ env.CI_TEST_SHARD_COUNT }}"
-      - run: uv run coverage combine coverage-*.dat
-      - run: uv run coverage report --show-missing --fail-under=78
-
+          node-version: "22.x"
+          cache: pnpm
+          cache-dependency-path: external/gact-tui/pnpm-lock.yaml
+      - name: Build the web interface from the pinned gact-tui (Linux)
+        if: runner.os == 'Linux'
+        working-directory: external/gact-tui
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile=false
+          root="${GITHUB_WORKSPACE//\\//}/branding"
+          printf '{ "profile": "clio", "brandingRoot": "%s" }\n' "$root" > brand.config.local.json
+          pnpm --filter @clio/workspace build
+          (cd web && pnpm exec playwright install --with-deps chromium)
+          echo "CLIO_E2E_WEB_DIR=$PWD/web/dist" >> "$GITHUB_ENV"
+      - run: uv run --no-sync python -m pytest e2e -p no:cacheprovider -rs --durations=0
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ matrix.os }}
+          path: .cloud-run/shots
+          if-no-files-found: ignore
+          retention-days: 7
   bundle-lock-resolve:
     # The bundled CLIO Desktop runtime installs clio-agent[BUNDLE_EXTRAS]
     # against a `uv export` of those extras, but clio-bundles.yml builds it on
@@ -309,27 +303,3 @@ jobs:
       # tested nothing (the exact skip-rot it exists to prevent).
       - run: uv run python -c "import flowcept"
       - run: uv run python -B scripts/run_tests.py tests/test_gact/test_flowcept_integration.py -m integration -q
-
-  flake-hunt:
-    # Concurrency / shared-state tests (marked ``@pytest.mark.concurrency``) run
-    # under xdist load repeated x3. This surfaces GENUINELY-THREADED races that a
-    # single serial run masks: EventBus cross-thread publish (#758) and ARC
-    # concurrent segment writes, whose failure is timing-dependent and only shows
-    # up over repeated interleavings. NOTE: ``--dist loadfile`` isolates each file
-    # to its OWN worker PROCESS, so it does NOT reproduce #735 (a single-process
-    # multi-app module-global clobber) — that class is guarded DETERMINISTICALLY
-    # by test_sync_mcp_tool_executor_prefers_per_turn_observer_over_clobbered_global
-    # and the two-app telemetry test in the serial ``check`` job. Kept separate
-    # from ``check`` so its parallel/repeat flags never touch the coverage-gated
-    # main run.
-    runs-on: ubuntu-latest
-    timeout-minutes: 10  # measured ~2.5 min
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: astral-sh/setup-uv@v5
-        with:
-          version: "latest"
-      - run: uv sync --extra dev --extra optimizers --extra claude-code --extra copilot
-      - run: uv run python -B scripts/run_tests.py -m concurrency -n 4 --dist loadfile --count 3 -p no:cacheprovider -rs

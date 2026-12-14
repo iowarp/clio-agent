@@ -199,8 +199,7 @@ and supporting files before relying on a recalled claim.
 - [Summary projection and memory routes](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/gact/routes/session_recall.py): constructs the overview from retained messages and records policy decisions.
 - [Transcript search](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/gact/runtime/session_recall_search.py): word matching, ranking and bounded excerpts.
 - [Agent memory tools](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/gact/session_recall_tools.py): the callable tools, scope and supplied user-intent checks.
-- [Memory route tests](https://github.com/iowarp/clio-agent/blob/develop/tests/test_gact/test_memory_stats.py) and [summary contract tests](https://github.com/iowarp/clio-agent/blob/develop/tests/test_gact/test_memory_summary_contract.py).
-- [Compaction model selection](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/gact/compaction_lm.py) and its [tests](https://github.com/iowarp/clio-agent/blob/develop/tests/test_gact/test_compaction_lm.py).
+- [Compaction model selection](https://github.com/iowarp/clio-agent/blob/develop/src/clio_agent/gact/compaction_lm.py).
 
 The service checks the scope and intent supplied by the calling tool. These
 fields are not a separate human approval mechanism.

@@ -19,7 +19,7 @@ from clio_agent.arc.task_types import TaskSnapshot
 from clio_agent.gact.evidence import _bounded_tool_call_result
 from clio_agent.gact.mcp_apps import call_tool_result_to_observer
 from clio_agent.gact.protocol.v3.tool_reference import bound_input
-from clio_agent.gact.task_access import TaskAccess, TaskCaller
+from clio_agent.gact.task_access import TaskAccess, TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_history import TaskHistory
 from clio_agent.gact.tool_result_presentation import media_content, project_presentation
 from clio_agent.tools.result_errors import structured_tool_result_error
@@ -82,7 +82,15 @@ def own_execution_tasks(
             or task.backend.owner not in {"native", "external_mcp"}
         ):
             continue
-        access.require(handle, "read")
+        try:
+            access.require(handle, "read")
+        except TaskAccessDenied:
+            logger.warning(
+                "tool_execution_projection skipped_inaccessible_task handle=%s session=%s",
+                handle,
+                session_id,
+            )
+            continue
         result[task.invocation_id] = (*result.get(task.invocation_id, ()), task)
     return result
 

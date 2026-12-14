@@ -11,8 +11,8 @@ home is this top-level module; ``gact/provenance/factory.py`` re-exports its
 public names unchanged.
 
 The DEFAULT (``["jsonl"]`` — durable native provenance on) is decided HERE
-and mirrored by ``config.defaults.yaml`` (drift-tested by
-``tests/test_docs/test_env_reference.py``); change them together.
+and mirrored by ``config.defaults.yaml`` (drift-checked in CI by
+``scripts/gen_env_reference.py --check``); change them together.
 """
 
 from __future__ import annotations

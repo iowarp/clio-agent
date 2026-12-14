@@ -414,7 +414,7 @@ limits.tool_result_chars: 12000
 # larger payloads show an envelope with reason
 # structured_content_over_wire_cap. The call's tool.call.completed event in
 # clio-core keeps the whole value.
-limits.tool_structured_bytes: 262144
+limits.tool_structured_bytes: 32768
 
 # CLIO_TRANSCRIPT_PAGE_CHARS  (int)  <- src/clio_agent/gact/protocol/v3/tool_reference.py
 # Size bound (characters of projected rows) on one paged GACT 0.3 transcript
@@ -862,6 +862,9 @@ gact.recall_index.rebuild_delay_s: 2.0
 # needed.
 gact.resident_ledgers.active_session_arc_bytes: 67108864
 
+# CLIO_RESIDENT_LEDGERS_ACTIVE_LEDGER_BYTES  (int)  <- src/clio_agent/gact/resident_ledgers.py
+gact.resident_ledgers.active_session_ledger_bytes: 67108864
+
 # CLIO_RESIDENT_LEDGERS_TTL_S  (float)  <- src/clio_agent/gact/resident_ledgers.py
 # Seconds a session nobody views and nothing runs in keeps its transcript
 # and context in memory before release (re-read from clio-core on next use);
@@ -990,6 +993,12 @@ sessions.cache_records: 1024
 # settle before refusing with 409; raise for servers that take long to
 # cancel.
 sessions.delete_settle_s: 60.0
+
+# CLIO_SESSIONS_FAST_AUTO_TITLE  (bool)  <- src/clio_agent/gact/session_auto_title.py
+# Run a fast model in parallel to replace the first-line placeholder title
+# when a conversation's first human message is long; turn off to keep the
+# first-line cut.
+sessions.fast_auto_title: true
 
 # CLIO_TRANSCRIPT_FILE  (bool)  <- src/clio_agent/gact/transcript_file.py
 # Keep the per-session messages/<sid>.json copy of every transcript next to
@@ -1694,6 +1703,9 @@ tools.instructions_chars: 1000
 # described as it is now; 0 turns the refresh off.
 tools.instructions_refresh_s: 2.0
 
+# CLIO_MAX_INLINE_RESULT_TOKENS  (int)  <- src/clio_agent/tools/result_room.py
+tools.max_inline_result_tokens: 6000
+
 # CLIO_MCP_CALL_TIMEOUT_S  (float)  <- src/clio_agent/tools/execution.py
 # Runaway backstop seconds for one synchronous MCP tool call before it's
 # abandoned; not the real per-tool clock -- raise only if tools hit it.
@@ -1867,7 +1879,7 @@ tools.mcp_cache.temp_max_age_days: 3.0
 # CLIO_TOOLS_NEVER_DEFER  (list)  <- src/clio_agent/gact/agents/deferred_tools.py
 # Tools never deferred behind search_tools whatever a plugin declares (the
 # core loop); an entry ending in * names a prefix, such as fs_*.
-tools.never_defer: ["search_tools", "ask_user", "load_skill", "submit", "run_python", "run_code", "wait_tasks", "spawn_agent_task", "spawn_agents_parallel", "write_todos", "plan_enter", "plan_update", "plan_exit", "fs_*", "shell_*", "memory_search", "memory_read", "workflow_add_step", "workflow_cancel_step"]
+tools.never_defer: ["search_tools", "ask_user", "load_skill", "submit", "run_python", "run_code", "wait_tasks", "spawn_agent_task", "spawn_agents_parallel", "write_todos", "plan_enter", "plan_update", "plan_exit", "fs_*", "shell_*", "memory_search", "memory_read", "create_memory", "workflow_add_step", "workflow_cancel_step"]
 
 # CLIO_TOOLS_PERMISSIONS  (mapping)  <- src/clio_agent/tools/tool_settings.py
 # The deployment's default permission per tool name: allow, ask or deny.

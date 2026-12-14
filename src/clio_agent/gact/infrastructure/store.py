@@ -14,6 +14,7 @@ from clio_schemas.connected_resources import HostStorageLocations
 from clio_agent.gact.infrastructure import saved_ssh_config
 from clio_agent.gact.infrastructure.model_registry import ModelAcquisition
 from clio_agent.gact.infrastructure.models import (
+    LOCAL_TARGET_LABEL_KEY,
     CreateTargetRequest,
     ExternalServiceConnection,
     InfrastructureOperation,
@@ -38,6 +39,7 @@ class InfrastructureStore:
             "local": InfrastructureTarget(
                 id="local",
                 label="This CLIO's computer",
+                label_key=LOCAL_TARGET_LABEL_KEY,
                 kind="local",
                 transport_state="connected",
             )
@@ -424,6 +426,7 @@ class InfrastructureStore:
         self._targets["local"] = InfrastructureTarget(
             id="local",
             label="This CLIO's computer",
+            label_key=LOCAL_TARGET_LABEL_KEY,
             kind="local",
             transport_state="connected",
             storage=local_storage,

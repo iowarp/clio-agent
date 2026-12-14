@@ -59,6 +59,7 @@ from clio_agent.providers.copilot.runtime import runtime_path
 from clio_agent.providers.copilot.session_lifecycle import (
     abort_copilot_session,
     drop_copilot_session,
+    log_copilot_turn_done,
     open_copilot_session,
     relay_copilot_send,
     replace_copilot_tools_bounded,
@@ -382,6 +383,7 @@ class CopilotEntry:
         events: asyncio.Queue[Any] = asyncio.Queue()
         loop = asyncio.get_running_loop()
         unsubscribe = session.on(lambda event: loop.call_soon_threadsafe(events.put_nowait, event))
+        t_send, first_out = time.monotonic(), None
         try:
             await relay_copilot_send(
                 self._client,
@@ -423,6 +425,7 @@ class CopilotEntry:
                 kind = event_type(event)
                 if kind in MODEL_OUTPUT_EVENTS:
                     last_output = time.monotonic()
+                    first_out = first_out or last_output
                     ladder = stall_waits(stall_wait_s)
                     check_at = last_output + next(ladder)
                 if kind == _ERROR:
@@ -430,6 +433,7 @@ class CopilotEntry:
                         getattr(event, "data", None), resets_at=premium_resets_at()
                     )
                 if kind == _IDLE:
+                    log_copilot_turn_done(gact_session_id, t_send, first_out)
                     return
                 put(event)
                 if tool_round.note(kind, getattr(event, "data", None)):

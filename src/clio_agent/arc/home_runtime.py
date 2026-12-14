@@ -129,16 +129,26 @@ def is_default_home() -> bool:
 def pinned_state_dir() -> Path | None:
     """The ``CLIO_RUNTIME_STATE_DIR`` pin, or ``None`` when selection decides.
 
-    Desktop pins the host dir only to name the machine's shared daemon; that pin is left
-    to selection so a Desktop boot recovers from an orphaned daemon as the CLI does.
+    Desktop pins a shared ``core-hosts/<host>`` dir only for legacy discovery; ignore
+    that pin so each Desktop home — and any explicit home on another Windows drive —
+    keeps its own daemon and state inside its own home.
     """
     override = os.environ.get(RUNTIME_STATE_DIR_ENV, "").strip()
     if not override:
         return None
     pinned = Path(override).expanduser()
-    if desktop_managed() and not attach_only():
-        if _norm(pinned) == _norm(host_runtime_dir(create=False)):
+    if not attach_only():
+        is_host_pin = _norm(pinned) == _norm(host_runtime_dir(create=False)) or (
+            pinned.parent.name.lower() == "core-hosts"
+        )
+        if desktop_managed() and is_host_pin:
             return None
+        if is_host_pin and pinned.drive:
+            from clio_agent import paths  # noqa: PLC0415 - avoid import cycle
+
+            home_drive = paths.user_data_dir().drive
+            if home_drive and home_drive.lower() != pinned.drive.lower():
+                return None
     return pinned
 
 
@@ -186,17 +196,9 @@ def _decide() -> Selection:
     host = host_runtime_dir(create=False)
     host_live = _live(host)
     record = read_daemon_version(host) if host_live else None
-    mine = host_live and record_is_mine(record)
-    if is_default_home():
-        # Share the machine daemon as before; move off only when attaching is refused.
-        if host_live and record is None:
-            return Selection(MODE_HOME, own, "host_daemon_unrecorded")
-        if host_live and not mine and not _config_known(record):
-            return Selection(MODE_HOME, own, "host_daemon_config_unknown")
-        return Selection(MODE_HOST, host, "default_home")
-    if mine:
+    if host_live and record_is_mine(record):
         return Selection(MODE_HOST, host, "host_daemon_on_this_store")
-    return Selection(MODE_HOME, own, "explicit_home")
+    return Selection(MODE_HOME, own, "home_daemon")
 
 
 def selection() -> Selection:

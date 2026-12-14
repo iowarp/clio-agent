@@ -64,12 +64,14 @@ const clioViewSnapshot = (() => {
   }
   const up = (el) => el.parentElement || (el.parentNode && el.parentNode.host) || null;
 
-  // Every window of the view this document may read, with its offset in the view.
+  // Every visible window of the view this document may read, with its offset in the view.
   function windows(win, x, y, out, skipped) {
     out.push({ win, x, y });
-    for (const element of win.document.querySelectorAll('iframe, frame')) {
+    for (const element of deepAll(win.document, 'iframe, frame')) {
       const box = element.getBoundingClientRect();
-      if (!box.width || !box.height) continue;
+      if (box.width < 1 || box.height < 1) continue;
+      if (box.right <= 0 || box.bottom <= 0 || box.left >= win.innerWidth || box.top >= win.innerHeight) continue;
+      if (!shown(element, box, win)) continue;
       let child;
       try {
         child = element.contentWindow;
@@ -196,13 +198,24 @@ const clioViewSnapshot = (() => {
     return '';
   }
 
+  function visible(element, win) {
+    if (element.checkVisibility &&
+      !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const own = win.getComputedStyle(element);
+    if (own.visibility === 'hidden' || own.visibility === 'collapse' || Number(own.opacity) === 0) return false;
+    for (let el = up(element); el; el = up(el)) {
+      const style = win.getComputedStyle(el);
+      if (style.display === 'none' || Number(style.opacity) === 0) return false;
+    }
+    return true;
+  }
+
   // HTML is drawn approximately: boxes with a background, and text that sits on one line.
   // What of an element's box the person sees: nothing when it or an ancestor is hidden or
   // fully transparent, else the box cut by every ancestor that clips its overflow and
   // contains it (a collapsed panel with its content still laid out inside shows nothing).
   function shown(element, box, win) {
-    if (element.checkVisibility &&
-      !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
+    if (!visible(element, win)) return null;
     let left = box.left, top = box.top, right = box.right, bottom = box.bottom;
     let mode = win.getComputedStyle(element).position;
     for (let el = up(element); el && mode !== 'fixed'; el = up(el)) {
@@ -216,6 +229,50 @@ const clioViewSnapshot = (() => {
       mode = style.position;
     }
     return { left, top, width: right - left, height: bottom - top };
+  }
+
+  function radiusPx(token, size) {
+    if (!token) return 0;
+    const n = parseFloat(token);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return token.endsWith('%') ? (n / 100) * size : n;
+  }
+
+  function cornerRadii(style, box) {
+    const props = [
+      style.borderTopLeftRadius,
+      style.borderTopRightRadius,
+      style.borderBottomRightRadius,
+      style.borderBottomLeftRadius,
+    ];
+    const out = [];
+    let any = false;
+    for (const raw of props) {
+      const parts = String(raw || '').trim().split(/\s+/);
+      const rx = radiusPx(parts[0], box.width);
+      const ry = radiusPx(parts[1] || parts[0], box.height);
+      if (rx > 0 && ry > 0) any = true;
+      out.push({ x: rx, y: ry });
+    }
+    if (!any) return null;
+    const scale = Math.min(
+      1,
+      box.width / Math.max(box.width, out[0].x + out[1].x, out[3].x + out[2].x),
+      box.height / Math.max(box.height, out[0].y + out[3].y, out[1].y + out[2].y),
+    );
+    if (scale < 1) {
+      for (const c of out) { c.x *= scale; c.y *= scale; }
+    }
+    return out;
+  }
+
+  function borderSide(style, side) {
+    const bs = style[`border${side}Style`];
+    if (!bs || bs === 'none' || bs === 'hidden') return null;
+    const w = parseFloat(style[`border${side}Width`]) || 0;
+    const color = style[`border${side}Color`];
+    if (w < 0.5 || clear(color)) return null;
+    return { w, color };
   }
 
   function paintBackgrounds(context, frames, media) {
@@ -236,17 +293,151 @@ const clioViewSnapshot = (() => {
         const element = all[i];
         if (media.has(element) || element.closest('svg')) continue;
         const style = win.getComputedStyle(element);
-        if (style.visibility === 'hidden' || clear(style.backgroundColor)) continue;
+        if (style.visibility === 'hidden') continue;
+        const hasBg = !clear(style.backgroundColor);
+        const top = borderSide(style, 'Top');
+        const right = borderSide(style, 'Right');
+        const bottom = borderSide(style, 'Bottom');
+        const left = borderSide(style, 'Left');
+        const hasBorder = Boolean(top || right || bottom || left);
+        if (!hasBg && !hasBorder) continue;
         const box = element.getBoundingClientRect();
         if (box.width < 1 || box.height < 1) continue;
         const seen = shown(element, box, win);
         if (!seen) continue;
-        context.fillStyle = style.backgroundColor;
-        context.fillRect(x + seen.left, y + seen.top, seen.width, seen.height);
+        const radii = cornerRadii(style, box);
+        if (!radii && !hasBorder) {
+          context.fillStyle = style.backgroundColor;
+          context.fillRect(x + seen.left, y + seen.top, seen.width, seen.height);
+          count += 1;
+          continue;
+        }
+        context.save();
+        context.beginPath();
+        context.rect(x + seen.left, y + seen.top, seen.width, seen.height);
+        context.clip();
+        if (radii && context.roundRect) {
+          context.beginPath();
+          context.roundRect(x + box.left, y + box.top, box.width, box.height, radii);
+          context.clip();
+        }
+        if (hasBg) {
+          context.fillStyle = style.backgroundColor;
+          context.fillRect(x + seen.left, y + seen.top, seen.width, seen.height);
+        }
+        if (hasBorder) {
+          const uniform = top && right && bottom && left
+            && Math.abs(top.w - right.w) < 0.05 && Math.abs(top.w - bottom.w) < 0.05
+            && Math.abs(top.w - left.w) < 0.05
+            && top.color === right.color && top.color === bottom.color && top.color === left.color;
+          if (uniform) {
+            const bw = top.w;
+            if (box.width <= bw || box.height <= bw) {
+              context.fillStyle = top.color;
+              context.fillRect(x + box.left, y + box.top, box.width, box.height);
+            } else {
+              const half = bw / 2;
+              context.beginPath();
+              if (radii && context.roundRect) {
+                const inner = radii.map((c) => ({ x: Math.max(0, c.x - half), y: Math.max(0, c.y - half) }));
+                context.roundRect(x + box.left + half, y + box.top + half, box.width - bw, box.height - bw, inner);
+              } else {
+                context.rect(x + box.left + half, y + box.top + half, box.width - bw, box.height - bw);
+              }
+              context.lineWidth = bw;
+              context.strokeStyle = top.color;
+              context.stroke();
+            }
+          } else {
+            if (top) {
+              context.fillStyle = top.color;
+              context.fillRect(x + box.left, y + box.top, box.width, top.w);
+            }
+            if (bottom) {
+              context.fillStyle = bottom.color;
+              context.fillRect(x + box.left, y + box.bottom - bottom.w, box.width, bottom.w);
+            }
+            if (left) {
+              context.fillStyle = left.color;
+              context.fillRect(x + box.left, y + box.top, left.w, box.height);
+            }
+            if (right) {
+              context.fillStyle = right.color;
+              context.fillRect(x + box.right - right.w, y + box.top, right.w, box.height);
+            }
+          }
+        }
+        context.restore();
         count += 1;
       }
       context.restore();
     }
+  }
+
+  function singleLineBox(range) {
+    const rects = range.getClientRects();
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    let cy0 = 0, h0 = 0, count = 0;
+    for (const r of rects) {
+      if (r.width < 0.5 || r.height < 0.5) continue;
+      const cy = (r.top + r.bottom) / 2;
+      if (count === 0) {
+        cy0 = cy;
+        h0 = r.height;
+      } else if (Math.abs(cy - cy0) > Math.max(2, Math.min(r.height, h0) * 0.45)) {
+        return false;
+      }
+      if (r.left < left) left = r.left;
+      if (r.top < top) top = r.top;
+      if (r.right > right) right = r.right;
+      if (r.bottom > bottom) bottom = r.bottom;
+      count += 1;
+    }
+    return count ? { left, top, right, bottom, width: right - left, height: bottom - top } : null;
+  }
+
+  // Split a wrapped text node into one piece per visual line so scripts without
+  // spaces (e.g. CJK) and long unspaced tokens paint whole instead of dropping.
+  function linePieces(node, range) {
+    const raw = node.nodeValue || '';
+    const stops = [0];
+    for (let i = 0; i < raw.length; ) {
+      const step = (raw.charCodeAt(i) & 0xFC00) === 0xD800 && i + 1 < raw.length ? 2 : 1;
+      i += step;
+      stops.push(i);
+    }
+    const n = stops.length - 1;
+    const out = [];
+    let pos = 0;
+    while (pos < n) {
+      while (pos < n && /\s/.test(raw.slice(stops[pos], stops[pos + 1]))) pos += 1;
+      if (pos >= n) break;
+      range.setStart(node, stops[pos]);
+      range.setEnd(node, stops[n]);
+      let end = n;
+      if (singleLineBox(range) === false) {
+        let lo = pos + 1, hi = n - 1;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          range.setStart(node, stops[pos]);
+          range.setEnd(node, stops[mid]);
+          if (singleLineBox(range) !== false) lo = mid;
+          else hi = mid - 1;
+        }
+        end = lo;
+      }
+      let trimEnd = end;
+      while (trimEnd > pos && /\s/.test(raw.slice(stops[trimEnd - 1], stops[trimEnd]))) trimEnd -= 1;
+      if (trimEnd > pos) {
+        range.setStart(node, stops[pos]);
+        range.setEnd(node, stops[trimEnd]);
+        const box = singleLineBox(range);
+        const piece = raw.slice(stops[pos], stops[trimEnd]).replace(/\s+/g, ' ').trim();
+        if (box && piece) out.push({ text: piece, box });
+      }
+      pos = Math.max(end, pos + 1);
+    }
+    return out;
   }
 
   function paintText(context, frames) {
@@ -271,19 +462,8 @@ const clioViewSnapshot = (() => {
         range.selectNodeContents(node);
         const rects = range.getClientRects();
         if (!rects.length) continue;
-        // A run that sits on one line is drawn whole; a wrapped run word by word, each word
-        // at its own line box (a word broken across lines is the one gap left).
-        let pieces = [{ text, box: rects[0] }];
-        if (rects.length > 1) {
-          pieces = [];
-          for (const match of node.nodeValue.matchAll(/\S+/g)) {
-            range.setStart(node, match.index);
-            range.setEnd(node, match.index + match[0].length);
-            const words = range.getClientRects();
-            if (words.length === 1) pieces.push({ text: match[0], box: words[0] });
-            else if (words.length > 1) missed += 1;
-          }
-        }
+        // A run on one line is drawn whole; a wrapped run is split per visual line via Range rects.
+        const pieces = rects.length === 1 ? [{ text, box: rects[0] }] : linePieces(node, range);
         context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
         context.fillStyle = style.color;
         context.textBaseline = 'middle';

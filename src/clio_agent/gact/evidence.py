@@ -32,7 +32,10 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from clio_agent.tools.mcp_result_projection import transcript_tool_result_chars
+from clio_agent.tools.mcp_result_projection import (
+    head_tail_preview,
+    transcript_tool_result_chars,
+)
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -143,7 +146,7 @@ def _bounded_tool_call_result(value: Any, *, max_result_chars: int | None = None
         max_result_chars,
     )
     return {
-        "preview": preview[:max_result_chars].rstrip(),
+        "preview": head_tail_preview(preview, max_result_chars),
         "truncated": True,
         "original_chars": len(preview),
     }

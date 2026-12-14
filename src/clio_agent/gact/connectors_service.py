@@ -283,11 +283,12 @@ async def _live_tools(
     of its own: joining a start in flight waits on that start, whose connect reports
     stalls."""
 
+    from clio_agent.gact import tool_host  # noqa: PLC0415
     from clio_agent.gact.connector_rebind import live_owners  # noqa: PLC0415
 
     app_state = getattr(app, "state", None)
     external = getattr(app_state, "external_tasks", None)
-    agent = getattr(app_state, "agent", None)
+    agent = tool_host.fleet_host(app)
     if external is None or agent is None:
         return None
     # Off the loop: it takes the workspace-fleet lock, which a fleet being built
@@ -645,7 +646,10 @@ async def apply(
     """
 
     from clio_agent.gact.connector_follow import follow_in_open_sessions  # noqa: PLC0415
-    from clio_agent.gact.connector_rebind import rebind_namespace  # noqa: PLC0415
+    from clio_agent.gact.connector_rebind import (  # noqa: PLC0415
+        install_rebound_namespace,
+        relist_rebound_namespace,
+    )
     from clio_agent.gact.routes.mcp_configuration import (  # noqa: PLC0415
         _refresh_agent_tool_gateway,
     )
@@ -675,11 +679,17 @@ async def apply(
             and cached.get("status") == "ready"
             and cached.get("key") == _probe_key(found, choice)
         )
-        agent = getattr(app.state, "agent", None)
+        from clio_agent.gact import tool_host  # noqa: PLC0415
+
+        agent = tool_host.fleet_host(app)
         steps: list[Coroutine[Any, Any, Any]] = []
         relist_failed: dict[str, str] = {}
         if agent is not None:
-            steps.append(asyncio.to_thread(rebind_namespace, agent, found.id, saved, relist_failed))
+            rebound = await asyncio.to_thread(install_rebound_namespace, agent, found.id, saved)
+            if rebound:
+                steps.append(
+                    asyncio.to_thread(relist_rebound_namespace, found.id, rebound, relist_failed)
+                )
         # A server already checked under these exact choices is not started again to check it.
         needs_probe = not checked and not any(
             need.kind != "sign-in" for need in missing(found, choice)
@@ -792,12 +802,10 @@ async def set_values(
         await asyncio.to_thread(secrets.save, found.id, secret)
     if plain:
         await asyncio.to_thread(state.update, found.id, values=plain)
-    return await apply(app, found)
+    return await apply(app, found, keep_if_unchanged=True)
 
 
-async def enable(
-    app: Any, connector_id: str, *, wait_for_probe: bool = True
-) -> dict[str, Any]:
+async def enable(app: Any, connector_id: str, *, wait_for_probe: bool = True) -> dict[str, Any]:
     """Install and ready the connector; it joins no conversation by itself (CN10)."""
 
     found = entry(connector_id)
@@ -812,9 +820,7 @@ async def enable(
             )
     was_enabled = state.choice(found.id).enabled
     await asyncio.to_thread(state.update, found.id, enabled=True)
-    return await apply(
-        app, found, keep_if_unchanged=was_enabled, wait_for_probe=wait_for_probe
-    )
+    return await apply(app, found, keep_if_unchanged=was_enabled, wait_for_probe=wait_for_probe)
 
 
 async def disable(app: Any, connector_id: str) -> dict[str, Any]:
@@ -830,9 +836,7 @@ async def disable(app: Any, connector_id: str) -> dict[str, Any]:
     return await apply(app, found)
 
 
-async def remove_custom(
-    app: Any, connector_id: str, *, remove_saved: bool = True
-) -> None:
+async def remove_custom(app: Any, connector_id: str, *, remove_saved: bool = True) -> None:
     """Remove a custom connector and its saved MCP server together (S3)."""
 
     from clio_agent.gact.mcp_user_configuration import remove_user_mcp_server  # noqa: PLC0415

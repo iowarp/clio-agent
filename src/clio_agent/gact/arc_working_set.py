@@ -33,9 +33,28 @@ __all__ = [
     "ScopeShed",
     "SessionScopes",
     "bound_working_sets",
+    "plan_active_ledger_sheds",
     "plan_scope_sheds",
     "shed_scopes_off_loop",
 ]
+
+
+def plan_active_ledger_sheds(
+    ledgers: Mapping[str, tuple[int, float]],
+    *,
+    now: float,
+    grace_s: float,
+    budget_bytes: int,
+    protect: str = "",
+) -> list[tuple[str, int]]:
+    """Return ``(session_id, nbytes)`` for active ledgers exceeding ``budget_bytes`` past ``grace_s``."""
+    if budget_bytes <= 0:
+        return []
+    return [
+        (sid, nbytes)
+        for sid, (nbytes, last_access) in ledgers.items()
+        if sid != protect and nbytes > budget_bytes and (now - last_access) >= grace_s
+    ]
 
 
 @dataclass(frozen=True)
@@ -134,3 +153,35 @@ def shed_scopes_off_loop(
             )
 
     schedule_off_loop(run, label="resident_ledger.scope_shed")
+
+
+def shed_oversized_active_ledgers(
+    lock: Any,
+    resident: dict[str, Any],
+    *,
+    now: float,
+    grace_s: float,
+    budget_bytes: int,
+    protect: str,
+    on_drop: Callable[[int], None],
+    audit: Callable[[dict[str, Any]], None],
+) -> int:
+    """Drop full in-RAM message lists for active sessions above the ledger budget."""
+
+    shed_entries: list[tuple[str, int]] = []
+    with lock:
+        snap = {sid: (e.nbytes, e.last_access) for sid, e in resident.items()}
+        for sid, _ in plan_active_ledger_sheds(
+            snap, now=now, grace_s=grace_s, budget_bytes=budget_bytes, protect=protect
+        ):
+            entry = resident.pop(sid, None)
+            if entry is not None:
+                on_drop(entry.nbytes)
+                shed_entries.append((sid, entry.nbytes))
+    for sid, nbytes in shed_entries:
+        audit(
+            resident_ledger_reason_payload(
+                "active_ledger_shed", session_id=sid, bytes=nbytes, budget_bytes=budget_bytes
+            )
+        )
+    return len(shed_entries)

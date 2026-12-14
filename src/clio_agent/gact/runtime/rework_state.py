@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI
+from starlette.datastructures import State
+
+_A2UI_STATE_KEYS = frozenset(
+    {
+        "a2ui_store",
+        "a2ui_catalogs",
+        "a2ui_surface_index",
+        "a2ui_ledger_degradation",
+    }
+)
 
 
 def initialize_a2ui_store(app: FastAPI, state_root: Path) -> None:
@@ -41,6 +53,38 @@ def initialize_a2ui_store(app: FastAPI, state_root: Path) -> None:
     # session's surfaces never loads its whole message ledger.
     app.state.a2ui_surface_index = A2UISurfaceIndex(state_root / INDEX_DIRNAME)
     app.state.a2ui_store = A2UIStore(app=app, bus=app.state.bus)
+
+
+class _LazyA2UIState(State):
+    """Starlette ``State`` that materializes the A2UI stack on first attribute access.
+
+    Importing ``clio_schemas`` and ``a2ui_catalogs`` takes ~1.1 s on cold start
+    while A2UI routes are deferred to Tier 2. Materializing on first access keeps
+    ``build_app()`` fast without changing any caller contract.
+    """
+
+    def __init__(self, app: FastAPI, state_root: Path, initial: dict[str, Any]) -> None:
+        super().__init__(initial)
+        self.__dict__["_a2ui_app"] = app
+        self.__dict__["_a2ui_state_root"] = state_root
+        self.__dict__["_a2ui_lock"] = threading.RLock()
+        self.__dict__["_a2ui_initialized"] = False
+
+    def __getattr__(self, key: str) -> Any:
+        if key in _A2UI_STATE_KEYS and not self.__dict__["_a2ui_initialized"]:
+            with self.__dict__["_a2ui_lock"]:
+                if not self.__dict__["_a2ui_initialized"]:
+                    initialize_a2ui_store(
+                        self.__dict__["_a2ui_app"], self.__dict__["_a2ui_state_root"]
+                    )
+                    self.__dict__["_a2ui_initialized"] = True
+        return super().__getattr__(key)
+
+
+def install_lazy_a2ui_store(app: FastAPI, state_root: Path) -> None:
+    """Wrap ``app.state`` so A2UI state initializes lazily on first access."""
+    existing = dict(getattr(app.state, "_state", {}))
+    app.state = _LazyA2UIState(app, state_root, existing)
 
 
 def initialize_session_defaults(app: FastAPI, sessions_path: Path | None) -> None:

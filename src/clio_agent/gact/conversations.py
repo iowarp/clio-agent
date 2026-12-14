@@ -29,6 +29,7 @@ from clio_agent.gact import (
     conversation_assignments,
     conversation_controls,
     conversation_recovery,
+    conversation_restart_hold,
     conversation_stop_hold,
 )
 from clio_agent.gact.agent_task_limits import max_inference_concurrency
@@ -39,7 +40,12 @@ from clio_agent.gact.flow_restart import to_latest_flow_assignment
 from clio_agent.gact.native_work import now
 from clio_agent.gact.owner_loop import on_owner_loop
 from clio_agent.gact.runtime.turn_cancellation_info import ended_by_shutdown
-from clio_agent.gact.session_input import admission_trigger, input_delivery
+from clio_agent.gact.session_input import (
+    admission_trigger,
+    describe_wake_trigger,
+    harness_wake_text,
+    input_delivery,
+)
 from clio_agent.gact.session_mail import WRITTEN_INPUT_KINDS, SessionMail, StagedInput
 from clio_agent.gact.sessions import SessionStore
 from clio_agent.gact.spawn_context import PrepareChild
@@ -58,6 +64,8 @@ class _InferenceGroup:
 
 
 RunSegment = Callable[[ConversationSegment], Awaitable[ConversationOutcome]]
+
+
 CancelWork = Callable[[TaskSnapshot], Awaitable[dict[str, Any]]]
 ExecutionGate = Callable[[str], str | None]
 
@@ -96,8 +104,16 @@ class Conversations:
         self._pause_tokens: dict[str, str] = {}
         self._deadlines: dict[str, asyncio.TimerHandle] = {}
         self._restoring = True
+        self._boot_id = uuid4().hex
+        self._boot_started_at = now()
         self.obligations: Any = None  # holds conversations with open work (gact/obligations.py)
         self._closing = False
+
+    def _is_recovering_startup(self) -> bool:
+        """Whether initial startup recovery is still marking sessions with pending work."""
+        return self._restoring or (
+            self.obligations is not None and not getattr(self.obligations, "done", True)
+        )
 
     def _input_committed(self, staged: StagedInput) -> None:
         """Delegate to the same conversation owner\'s recovery implementation."""
@@ -156,6 +172,17 @@ class Conversations:
             return False
         if conversation_stop_hold.holds(self.sessions, self.history, sid, item):
             return False  # stopped by the person: waits for their next message
+        if conversation_restart_hold.holds(
+            self.app,
+            self.sessions,
+            self.history,
+            sid,
+            item,
+            boot_id=self._boot_id,
+            boot_started_at=self._boot_started_at,
+            recovering=self._is_recovering_startup(),
+        ):
+            return False  # restarted with pending work: waits for the person to act
         if item.kind == "delegation" and item.handle:
             delegated = self.history.task_snapshot(item.handle)
             if delegated is None or delegated.terminal_at is not None:
@@ -298,13 +325,16 @@ class Conversations:
                 trigger = admission_trigger(sid, staged.items, latest, self.history.read_content)
                 if trigger is None:
                     return None
+                if conversation_restart_hold.is_held(self.sessions, sid):
+                    conversation_restart_hold.release(self.sessions, sid, boot_id=self._boot_id)
+                    staged = self.mail.stage(caller)
                 value = self.history.read_content(trigger.content)
                 input_text = (
                     value.get("text", "")
                     if trigger.kind in WRITTEN_INPUT_KINDS and isinstance(value, dict)
                     else value
                     if trigger.kind in {"human", "composer"} and isinstance(value, str)
-                    else "Continue the retained assignment using the queued messages and task outcomes."
+                    else harness_wake_text(trigger)
                 )
                 if not isinstance(input_text, str):
                     self.history.update_mail(
@@ -313,16 +343,13 @@ class Conversations:
                     )
                     raise ValueError("Queued input text must be a string")
                 text = input_text
+                wake = describe_wake_trigger(self.history, trigger, value, text)
                 assignment = self.history.latest_assignment(sid)
                 if assignment is None or assignment.terminal_at is not None:
                     description = (
                         text
                         if trigger.kind in {"human", "composer", "goal", "loop", "schedule", "hook"}
-                        else (
-                            assignment.description
-                            if assignment is not None
-                            else "Process the authorized queued work in this session."
-                        )
+                        else (wake or "Process the authorized queued work in this session.")
                     )
                     is_scheduled = trigger.kind == "schedule"
                     schedule_label: str | None = None
@@ -339,9 +366,15 @@ class Conversations:
                         invocation_id=trigger.id,
                         tool="schedule" if is_scheduled else "conversation",
                         label=schedule_label,
+                        wake_trigger=wake or None,
                     )
                 if assignment.cancellation_requested_at is not None:
                     return None
+                if wake and assignment.wake_trigger != wake:
+                    assignment = assignment.model_copy(
+                        update={"wake_trigger": wake, "updated_at": now()}
+                    )
+                    self.history.record_snapshot(assignment, observation_id=uuid4().hex)
                 turn_id = "turn_" + uuid4().hex
                 trigger = self.history.update_mail(
                     trigger.model_copy(
@@ -384,6 +417,8 @@ class Conversations:
                         or self.history.requires_recovery
                         or self.execution_gate(sid) is not None
                         or self.sessions.startup_retirement_error(sid) is not None
+                        or self._is_recovering_startup()
+                        or conversation_restart_hold.is_held(self.sessions, sid)
                     ):
                         return
                     if self.mail.stage(self.caller(sid)).items:

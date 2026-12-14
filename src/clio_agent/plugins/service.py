@@ -33,13 +33,38 @@ from clio_agent.plugins.store import (
     StoreError,
     UserAgent,
 )
-from clio_agent.sdk.agent import AgentSpec
+from clio_agent.sdk.agent import (
+    BUILDER_PLUGIN,
+    CORE_PLUGIN,
+    GUIDE_PLUGIN,
+    MEMORY_PLUGIN,
+    Agent,
+    AgentSpec,
+)
 from clio_agent.sdk.versions import PluginRef
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_MARKETPLACE = "clio"
 DEFAULT_AGENT = "clio/standard"
+
+
+class _BootstrapStandardAgent(Agent):
+    """Built-in fallback for ``clio/standard`` while the default marketplace syncs."""
+
+    id = "standard"
+    version = "1.0.0"
+    name = "CLIO"
+    role = "a general research assistant"
+    description = "CLIO general assistant (built-in plugins while marketplace plugins sync in the background)."
+    flow = "react"
+    plugins = [CORE_PLUGIN, MEMORY_PLUGIN, GUIDE_PLUGIN, BUILDER_PLUGIN]
+
+
+def _bootstrap_standard_entry() -> AgentEntry:
+    return AgentEntry(DEFAULT_AGENT, DEFAULT_MARKETPLACE, _BootstrapStandardAgent.spec())
+
+
 DEFAULT_MARKETPLACE_URL = "https://github.com/iowarp/clio-agent-marketplace.git"
 DEFAULT_MARKETPLACE_BRANCH = "main"
 # Shipped starting point and offline floor: installed when nothing is installed or the
@@ -168,7 +193,41 @@ class PluginService:
         )
         self._ready_lock = threading.Lock()
         self._ready = False
+        self._background_sync_active = False
         self.ready_error: dict[str, Any] | None = None
+
+    def mark_background_sync_started(self) -> None:
+        """Record that server boot is running :meth:`ready` in the background.
+
+        While active, catalog/agent reads serve installed and built-in plugins
+        immediately instead of blocking the first chat on marketplace sync.
+        """
+        self._background_sync_active = True
+
+    def _ensure_ready_for_read(self) -> None:
+        if self._ready or self._background_sync_active or self.ready_error is not None:
+            return
+        self.ready()
+
+    def _use_bootstrap_standard(self) -> bool:
+        return self._install_default and (
+            self._background_sync_active or self.ready_error is not None
+        )
+
+    @staticmethod
+    def is_bootstrap_standard(resolution: Resolution) -> bool:
+        """Whether ``resolution`` was pinned to the temporary built-in ``clio/standard``."""
+        agent = resolution.agent
+        return (
+            str(agent.get("ref") or "") == DEFAULT_AGENT
+            and str(agent.get("spec_checksum") or "") == _BootstrapStandardAgent.spec().checksum
+        )
+
+    def has_installed_default_agent(self) -> bool:
+        """Whether the full default marketplace ``clio/standard`` is now installed."""
+        if self._background_sync_active or self.ready_error is not None:
+            return False
+        return DEFAULT_AGENT in self.store.agent_specs()
 
     def ready(self) -> None:
         """Install or refresh the default marketplace once (idempotent, thread-safe).
@@ -182,43 +241,46 @@ class PluginService:
         with self._ready_lock:
             if self._ready:
                 return
-            for result in self.store.reread_installed():
-                if result.get("error"):
-                    logger.error(
-                        "installed marketplace re-read failed reason=%s marketplace=%s: %s",
-                        result["error"],
-                        result["marketplace"],
-                        result.get("message", ""),
-                    )
-                else:
-                    # An upgrade whose reader reads its snapshot differently (``follows``).
-                    logger.info(
-                        "installed marketplace re-read reason=reader_changed marketplace=%s "
-                        "plugins=%d diagnostics=%d",
-                        result["marketplace"],
-                        len(result.get("plugins") or []),
-                        len(result.get("diagnostics") or []),
-                    )
-            self._migrate_authored()
-            if not self._install_default:
-                self._ready = True
-                return
             try:
-                self.ensure_default_marketplace()
-                self.ready_error = None
-            except (OSError, ValueError, RuntimeError) as exc:
-                self.ready_error = {
-                    "reason": "default_marketplace_unavailable",
-                    "source": default_marketplace_source(),
-                    "message": str(exc),
-                }
-                logger.error(
-                    "default marketplace install failed reason=default_marketplace_unavailable "
-                    "source=%s error=%r",
-                    default_marketplace_source(),
-                    exc,
-                )
-            self._ready = True
+                for result in self.store.reread_installed():
+                    if result.get("error"):
+                        logger.error(
+                            "installed marketplace re-read failed reason=%s marketplace=%s: %s",
+                            result["error"],
+                            result["marketplace"],
+                            result.get("message", ""),
+                        )
+                    else:
+                        # An upgrade whose reader reads its snapshot differently (``follows``).
+                        logger.info(
+                            "installed marketplace re-read reason=reader_changed marketplace=%s "
+                            "plugins=%d diagnostics=%d",
+                            result["marketplace"],
+                            len(result.get("plugins") or []),
+                            len(result.get("diagnostics") or []),
+                        )
+                self._migrate_authored()
+                if not self._install_default:
+                    self._ready = True
+                    return
+                try:
+                    self.ensure_default_marketplace()
+                    self.ready_error = None
+                except (OSError, ValueError, RuntimeError) as exc:
+                    self.ready_error = {
+                        "reason": "default_marketplace_unavailable",
+                        "source": default_marketplace_source(),
+                        "message": str(exc),
+                    }
+                    logger.error(
+                        "default marketplace install failed reason=default_marketplace_unavailable "
+                        "source=%s error=%r",
+                        default_marketplace_source(),
+                        exc,
+                    )
+                self._ready = True
+            finally:
+                self._background_sync_active = False
 
     def retry_ready(self) -> None:
         """Run :meth:`ready` again after its default-marketplace install failed.
@@ -250,7 +312,7 @@ class PluginService:
 
     # ---------------------------------------------------------------- catalog
     def catalog(self, extra: list[PluginRecord] | None = None) -> Catalog:
-        self.ready()
+        self._ensure_ready_for_read()
         records = self.store.records()
         # Every enabled connector's carrier is a plugin the person can add (CN9 *Amended*).
         from clio_agent.connectors.follow import carriers  # noqa: PLC0415
@@ -371,8 +433,10 @@ class PluginService:
 
     # ----------------------------------------------------------------- agents
     def agents(self) -> list[AgentEntry]:
-        self.ready()
+        self._ensure_ready_for_read()
         specs = self.store.agent_specs()
+        if DEFAULT_AGENT not in specs and self._use_bootstrap_standard():
+            specs[DEFAULT_AGENT] = _bootstrap_standard_entry().spec
         out = [AgentEntry(ref, ref.split("/", 1)[0], spec) for ref, spec in sorted(specs.items())]
         for ref, user_agent in sorted(self.store.user_agents().items()):
             try:
@@ -385,7 +449,7 @@ class PluginService:
     def lookup(self, ref: str, *, _seen: frozenset[str] = frozenset()) -> AgentEntry:
         """Find an agent by ``market/id``, ``id`` or ``user/id``, honoring ``@range``."""
 
-        self.ready()
+        self._ensure_ready_for_read()
         text = str(ref or "").strip() or DEFAULT_AGENT
         name, _, version_range = text.partition("@")
         if name.startswith(f"{USER_MARKETPLACE}/"):
@@ -406,6 +470,8 @@ class PluginService:
                 if len(preferred) != 1:
                     raise AgentNotFound(text, reason="agent_ambiguous")
                 matches = preferred
+        if not matches and name in (DEFAULT_AGENT, "standard") and self._use_bootstrap_standard():
+            matches = [(DEFAULT_AGENT, _bootstrap_standard_entry().spec)]
         if not matches:
             raise AgentNotFound(text)
         key, spec = matches[0]
@@ -424,15 +490,53 @@ class PluginService:
         return delta.then(own), root
 
     # ------------------------------------------------------------- resolution
+    def _effective_mode(
+        self, mode: str | None, *, root: AgentEntry, catalog: Catalog
+    ) -> str | None:
+        """Apply ``mode`` except on the temporary bootstrap fallback or an offline/minimal store."""
+        from clio_agent.plugins.modes import mode_layer  # noqa: PLC0415
+
+        layer = mode_layer(mode)
+        if layer is None or not layer.plugins:
+            return None
+        if root.spec.checksum == _BootstrapStandardAgent.spec().checksum:
+            logger.info(
+                "conversation mode layer deferred reason=bootstrap_standard mode=%s",
+                layer.id,
+            )
+            return None
+        if self._install_default and self.ready_error is not None:
+            logger.info(
+                "conversation mode layer deferred reason=default_marketplace_unavailable mode=%s",
+                layer.id,
+            )
+            return None
+        if not self._install_default:
+            missing = [
+                PluginRef.parse(raw).id
+                for raw in layer.plugins
+                if not catalog.candidates(PluginRef.parse(raw).id)
+            ]
+            if missing:
+                logger.info(
+                    "conversation mode layer skipped reason=mode_plugins_not_installed "
+                    "mode=%s missing=%s",
+                    layer.id,
+                    ",".join(missing),
+                )
+                return None
+        return layer.id
+
     def resolve(
         self,
         ref: str,
         *,
         delta: Delta = NO_DELTA,
+        mode: str | None = None,
         extra: list[PluginRecord] | None = None,
         pin: bool = True,
     ) -> Resolution:
-        """Resolve an agent (with a session delta) and pin the result."""
+        """Resolve an agent (with optional conversation mode and session delta) and pin it."""
 
         entry = self.lookup(ref)
         user_delta, root = self._user_delta(entry)
@@ -449,12 +553,15 @@ class PluginService:
         from clio_agent.connectors.follow import drop_off  # noqa: PLC0415
 
         applied, dropped = drop_off(user_delta.then(delta), self.store.records())
+        catalog = self.catalog(extra)
+        effective_mode = self._effective_mode(mode, root=root, catalog=catalog)
         resolution = resolve_agent(
-            self.catalog(extra),
+            catalog,
             root.spec,
             marketplace=root.marketplace,
             delta=applied,
             identity=identity,
+            mode=effective_mode,
         )
         if dropped:
             resolution.removed = [*resolution.removed, *dropped]
@@ -491,12 +598,14 @@ class PluginService:
         return Resolution.from_dict(data) if data is not None else None
 
     def preview_removal(
-        self, ref: str, plugin_id: str, *, delta: Delta = NO_DELTA
+        self, ref: str, plugin_id: str, *, delta: Delta = NO_DELTA, mode: str | None = None
     ) -> dict[str, Any]:
         """What else leaves if ``plugin_id`` is removed: the + menu's cascade preview."""
 
-        before = self.resolve(ref, delta=delta, pin=False)
-        after = self.resolve(ref, delta=delta.then(Delta(remove=(plugin_id,))), pin=False)
+        before = self.resolve(ref, delta=delta, mode=mode, pin=False)
+        after = self.resolve(
+            ref, delta=delta.then(Delta(remove=(plugin_id,))), mode=mode, pin=False
+        )
         kept = set(after.plugin_ids)
         leaving = [row for row in before.plugins if row["id"] not in kept]
         return {

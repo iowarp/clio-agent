@@ -197,6 +197,7 @@ def _new_assignment(
     fork_of: str | None = None,
     tool: str = "conversation",
     label: str | None = None,
+    wake_trigger: str | None = None,
 ) -> TaskSnapshot:
     startup_error = self.sessions.startup_retirement_error(sid)
     if startup_error:
@@ -275,6 +276,7 @@ def _new_assignment(
         details=details,
         resource_id=predecessor.resource_id if predecessor is not None else None,
         fork_of=fork_of,
+        wake_trigger=wake_trigger,
         supported_actions=(
             "observe",
             "wait",
@@ -338,6 +340,7 @@ def _finish_segment(
         attempted = self.history.mail_item(segment.session_id, segment.trigger.id)
         if (
             reason
+            and attempted is not None
             and attempted == segment.trigger
             and attempted.delivery == "eligible"
             and attempted.id not in self.history.acknowledged_notifications(segment.session_id)
@@ -612,6 +615,7 @@ async def spawn(
         with self.history.serialized(writing=True):
             validate_assignment_evidence(self.history, caller, pins)
             existing = self.history.task_snapshot(handle)
+            session = None
             if existing is not None:
                 session = self.sessions.get(existing.owner.session_id)
                 if (

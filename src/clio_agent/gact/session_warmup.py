@@ -124,9 +124,14 @@ def _warm(app: Any, sid: str, trigger: str) -> None:
     try:
         with _gact_app_context(app), _tool_session_context(sid):
             # Opening a conversation does not restart a server that failed: that is
-            # what reconnect (or the conversation's next turn) is for.
+            # what reconnect (or the conversation's next turn) is for. Only
+            # ``page_prestart`` connects already-listed servers up front (and holds
+            # its fleet); conversation warm-ups provision known servers without
+            # spawning processes until a turn or call needs them.
             report = warm_session_servers(
-                app.state.agent, retry_failed=trigger != "conversation_opened"
+                app.state.agent,
+                retry_failed=trigger != "conversation_opened",
+                connect_known=trigger == "page_prestart",
             )
     except Exception:  # noqa: BLE001 - a warm-up never fails a session; the turn retries
         logger.exception("session_warmup_failed session=%s trigger=%s", sid, trigger)
@@ -140,14 +145,17 @@ def _warm(app: Any, sid: str, trigger: str) -> None:
     )
 
 
-def warm_session_servers(agent: Any, *, retry_failed: bool = True) -> dict[str, str]:
+def warm_session_servers(
+    agent: Any, *, retry_failed: bool = True, connect_known: bool = False
+) -> dict[str, str]:
     """Know the bound workspace's plugin server tools, and build their environments.
 
     Runs inside a session or draft tool context (workspace root, server set). A server
     whose tools are already known (listed by this fleet, or persisted by an earlier
     listing) is not started: only its environment is provisioned, and the server starts
-    when a call needs it. A server with no listing is started once to list its tools --
-    the same preparation a turn would otherwise join
+    when a call needs it (unless ``connect_known=True``, used by ``page_prestart``).
+    A server with no listing is started once to list its tools -- the same preparation
+    a turn would otherwise join
     (:func:`clio_agent.gact.mcp_background_prepare.prepare_in_background`).
     ``retry_failed=False`` leaves a server whose last preparation failed as it is.
 
@@ -199,23 +207,33 @@ def warm_session_servers(agent: Any, *, retry_failed: bool = True) -> dict[str, 
     ]
     report = {ns: _failed(ns) for ns in namespaces if ns not in known and not retry_failed}
     report = {ns: reason for ns, reason in report.items() if reason}
-    unlisted = {ns: specs[ns] for ns in namespaces if ns not in known and ns not in report}
-    with ThreadPoolExecutor(
-        max_workers=max(1, len(known)), thread_name_prefix="clio-provision-ahead"
-    ) as pool:
-        provisions = {
-            ns: pool.submit(contextvars.copy_context().run, _provision_ahead, ns, specs[ns])
-            for ns in known
+    if connect_known:
+        to_prepare = {
+            ns: specs[ns]
+            for ns in namespaces
+            if ns not in report and (retry_failed or not _failed(ns))
         }
         mounted, failures = mcp_readiness.mount_namespaces_for_session(
-            executor, unlisted, connect=True
+            executor, to_prepare, connect=True
         )
-        report.update({ns: future.result() for ns, future in provisions.items()})
+    else:
+        unlisted = {ns: specs[ns] for ns in namespaces if ns not in known and ns not in report}
+        with ThreadPoolExecutor(
+            max_workers=max(1, len(known)), thread_name_prefix="clio-provision-ahead"
+        ) as pool:
+            provisions = {
+                ns: pool.submit(contextvars.copy_context().run, _provision_ahead, ns, specs[ns])
+                for ns in known
+            }
+            mounted, failures = mcp_readiness.mount_namespaces_for_session(
+                executor, unlisted, connect=True
+            )
+            report.update({ns: future.result() for ns, future in provisions.items()})
     report.update(dict.fromkeys(mounted, READY))
     report.update(failures)
     setattr(executor, _WARMED_ATTR, frozenset(namespaces))
     executor._clio_warmed_server_set = server_set
-    return {ns: report[ns] for ns in namespaces}
+    return {ns: report[ns] for ns in namespaces if ns in report}
 
 
 def _provision_ahead(namespace: str, spec: Any) -> str:
@@ -312,3 +330,10 @@ def release_session_fleet(sid: str) -> None:
     stack, timer = held
     timer.cancel()
     stack.close()
+
+
+def held_sessions() -> tuple[str, ...]:
+    """Session IDs whose workspace fleet is currently pinned by a warmup hold."""
+
+    with _holds_lock:
+        return tuple(_holds)

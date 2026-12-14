@@ -186,6 +186,7 @@ def create_branch(
         agent={key: value for key, value in source.agent.items() if key != "mode"},
         metadata=metadata,
         mode=source.mode,
+        conversation_mode=getattr(source, "conversation_mode", "science"),
         edit_mode=source.edit_mode,
         routing_mode=source.routing_mode,
         approval_mode=source.approval_mode,

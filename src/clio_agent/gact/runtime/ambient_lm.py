@@ -132,6 +132,9 @@ def install_process_default_lm(lm: Any, adapter: Any = None) -> bool:
     if lm is None:
         return False
     try:
+        from clio_agent.gact.server_boot import ensure_dspy_preloaded  # noqa: PLC0415
+
+        ensure_dspy_preloaded()
         from dspy.dsp.utils.settings import main_thread_config  # noqa: PLC0415
     except Exception:  # noqa: BLE001 - dspy shape drift must not break the bind
         logger.warning("process-default LM install skipped: dspy settings module unavailable")
@@ -156,7 +159,9 @@ def active_lm() -> tuple[Any, bool]:
         # measuring its output, 2026-11).
         return None, True
     try:
-        import dspy  # noqa: PLC0415
+        from clio_agent.gact.server_boot import ensure_dspy_preloaded  # noqa: PLC0415
+
+        dspy = ensure_dspy_preloaded()
     except Exception:  # noqa: BLE001 - metering is best-effort
         return None, True
     ambient = not _context_lm_bound()

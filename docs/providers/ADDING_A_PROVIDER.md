@@ -76,11 +76,9 @@ Example: imagine adding **`groq`** for Groq Cloud.
    the catalog handle gact shows; the kind drives LiteLLM model-string
    construction.
 
-2. **Update `PROVIDER_DEFAULTS` test.** If your new wire kind doesn't
+2. **Check `PROVIDER_DEFAULTS`.** If your new wire kind doesn't
    already have an `is_kind_default=True` row (Groq does — `"openai"`
-   is already covered), no test change needed. Otherwise add it to
-   `test_provider_defaults_keys_match_kinds` in
-   `tests/test_core/test_provider_catalog.py`.
+   is already covered), add one.
 
 3. **Done.** `dspy.LM(model="openai/llama-3.1-70b-versatile",
    api_base="https://api.groq.com/openai/v1", api_key=...)` already
@@ -220,18 +218,12 @@ ProviderKind = Literal[
 
 ### 6. Tests
 
-Add `tests/test_core/test_myprovider_provider.py`. At minimum:
-
-- Idempotent registration (`ensure_registered` called twice doesn't
-  duplicate the entry in `litellm.custom_provider_map`).
-- Mock the upstream and assert `CustomLLM.completion` returns a
-  well-formed `ModelResponse`.
-- If you have an optional extra, test the "extra not installed" path
-  raises an actionable error.
-
-Update `tests/test_core/test_provider_catalog.py`'s
-`test_provider_defaults_keys_match_kinds` to include the new wire
-kind.
+Prove the provider against the real service, not a mocked upstream:
+run a live CLIO turn on it (`clio-agent serve`, one conversation that
+calls a tool), then run the live provider contract against that backend
+(`CLIO_INTEGRATION_BASE=<url> uv run pytest tests/test_integration_contract -m integration`).
+If you have an optional extra, check by hand that the "extra not
+installed" path raises an actionable error.
 
 ### 7. (Optional) Document it
 
@@ -279,8 +271,7 @@ Build the SDK client and session kwargs in ONE module
 vendor feature that can act on the machine or read ambient state:
 built-in/custom/MCP tools, skills, memory, hooks, instruction files,
 config discovery, git, session stores, autopilot and compaction. Never
-let the SDK read the machine's own vendor login. Pin every flag in a
-test (`tests/test_providers/test_copilot_options.py`).
+let the SDK read the machine's own vendor login.
 
 ### 3. Engine pair and sessions
 
@@ -356,11 +347,9 @@ the update-before-refresh path. Bump `external/gact-tui`.
 
 ### 9. Tests and docs
 
-- A fake SDK (`tests/_fake_copilot_sdk.py`) installed in `sys.modules`,
-  so no test needs the vendor package, a network or a sign-in.
-- Options, engine/session, auth/discovery, route/readiness and usage
-  tests (`tests/test_providers/test_copilot_*.py`,
-  `tests/test_gact/test_copilot_provider_routes.py`).
+- A live turn through the real SDK (sign-in, model list, one
+  conversation that calls a tool), then the live provider contract
+  (`tests/test_integration_contract`) against that backend.
 - `docs/providers/<kind>.md` (setup, prerequisites outside CLIO,
   troubleshooting) and a row in [README.md](README.md).
 

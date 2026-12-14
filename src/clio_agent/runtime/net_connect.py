@@ -42,6 +42,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from urllib.parse import unquote, urlsplit
 
 #: Tools this launcher wraps; the shim directory holds one shim for each.
@@ -82,6 +83,7 @@ class ProxyRefused(OSError):
     """The proxy answered ``CONNECT`` with anything but ``200``.
 
     ``fence_error`` is Codex's ``x-proxy-error`` when the Linux fence's own proxy refused.
+    ``clio_error`` is CLIO's ``x-clio-error`` when the chokepoint carried a specific dial error.
     """
 
     def __init__(self, status: int, line: str) -> None:
@@ -89,6 +91,7 @@ class ProxyRefused(OSError):
         self.status = status
         self.line = line
         self.fence_error = ""
+        self.clio_error = ""
 
 
 def _say(message: str) -> None:
@@ -114,29 +117,66 @@ def _authority(host: str, port: int) -> str:
     return f"[{host}]:{port}" if ":" in host and not host.startswith("[") else f"{host}:{port}"
 
 
+def _status_code(head: bytes) -> tuple[int, str]:
+    status_line = head.split(b"\r\n", 1)[0].decode("latin-1", "replace").strip()
+    fields = status_line.split()
+    status = int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else 0
+    return status, status_line
+
+
+def _emit_wait_notice(waiting_for: str, approval_pending: bool) -> None:
+    if approval_pending:
+        _say(f"waiting for CLIO to allow {waiting_for} (approval prompt pending)")
+    else:
+        _say(f"waiting for CLIO's proxy to reach {waiting_for}")
+
+
 def _read_head(sock: socket.socket, waiting_for: str = "") -> tuple[bytes, bytes]:
     """Read a reply head up to the blank line; return ``(head, bytes after it)``.
 
-    With ``waiting_for`` set, a slow reply is reported once and then awaited without a limit.
+    Interim ``1xx`` heads from CLIO's chokepoint update whether an allow prompt is actually
+    pending for ``waiting_for`` before the final status arrives. With ``waiting_for`` set, a
+    slow reply is reported once and then awaited without a limit.
     """
     data = b""
-    while b"\r\n\r\n" not in data:
-        try:
-            chunk = sock.recv(4096)
-        except TimeoutError:
-            if not waiting_for:
-                raise
-            _say(f"waiting for CLIO's proxy to open {waiting_for} (it may be asking to allow it)")
-            waiting_for = ""
-            sock.settimeout(None)
-            continue
-        if not chunk:
-            break
-        data += chunk
-        if len(data) > _MAX_REPLY_HEAD:
-            raise ProxyRefused(0, "the proxy reply head is too large")
-    head, _sep, rest = data.partition(b"\r\n\r\n")
-    return head, rest
+    approval_pending = False
+    deadline = (time.monotonic() + _APPROVAL_NOTICE_S) if waiting_for else None
+    while True:
+        while b"\r\n\r\n" not in data:
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    _emit_wait_notice(waiting_for, approval_pending)
+                    deadline = None
+                    sock.settimeout(None)
+                else:
+                    sock.settimeout(remaining)
+            try:
+                chunk = sock.recv(4096)
+            except TimeoutError:
+                if deadline is None:
+                    raise
+                _emit_wait_notice(waiting_for, approval_pending)
+                deadline = None
+                sock.settimeout(None)
+                continue
+            if not chunk:
+                break
+            data += chunk
+            if len(data) > _MAX_REPLY_HEAD:
+                raise ProxyRefused(0, "the proxy reply head is too large")
+        head, sep, rest = data.partition(b"\r\n\r\n")
+        if sep:
+            status, _line = _status_code(head)
+            if 100 <= status < 200:
+                wait_state = _header(head, "x-clio-wait").lower()
+                if wait_state == "approval":
+                    approval_pending = True
+                elif wait_state == "dialing":
+                    approval_pending = False
+                data = rest
+                continue
+        return head, rest
 
 
 def _http_connect(proxy: str, host: str, port: int, relay: str = "") -> tuple[socket.socket, bytes]:
@@ -162,15 +202,16 @@ def _http_connect(proxy: str, host: str, port: int, relay: str = "") -> tuple[so
 def _connect_request(sock: socket.socket, target: str, auth: list[str], *, wait: bool) -> bytes:
     """Send ``CONNECT target`` on ``sock`` and return the bytes after a ``200`` reply head."""
     lines = [f"CONNECT {target} HTTP/1.1", f"Host: {target}", *auth]
+    if wait:
+        lines.append("X-Clio-Wait-Notice: 1")
     sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
     sock.settimeout(_APPROVAL_NOTICE_S if wait else _DIAL_TIMEOUT_S)
     head, rest = _read_head(sock, waiting_for=target if wait else "")
-    status_line = head.split(b"\r\n", 1)[0].decode("latin-1", "replace").strip()
-    fields = status_line.split()
-    status = int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else 0
+    status, status_line = _status_code(head)
     if status != 200:
         refused = ProxyRefused(status, status_line or "the proxy closed the connection")
         refused.fence_error = _header(head, "x-proxy-error")
+        refused.clio_error = _header(head, "x-clio-error")
         raise refused
     if not wait and rest:
         raise ProxyRefused(0, "the relay tunnel sent data before the real CONNECT")
@@ -295,6 +336,8 @@ def connect_main(host: str, port_text: str) -> int:
                 "reaches only public hosts, through CLIO's proxy; loopback, private and "
                 "unresolvable addresses are blocked"
             )
+        elif exc.clio_error:
+            _say(exc.clio_error)
         elif exc.status == 403 and relay:
             _say(
                 f"CLIO refused {_authority(host, port)}: its network policy does not allow it, "
@@ -409,14 +452,14 @@ def _is_proxy_option(flag: str, value: str) -> bool:
     return key in {"proxyjump", "proxycommand"}
 
 
-def _effective_config(real_ssh: str, args: list[str]) -> dict[str, str]:
+def _effective_config(real_ssh: str, args: list[str], config: list[str]) -> dict[str, str]:
     """``ssh -G``'s view of these arguments; empty when ssh cannot say."""
     options, rest = split_ssh_args(args)
     if not rest:
         return {}
     try:
         done = subprocess.run(
-            [real_ssh, "-G", *options, rest[0]],
+            [real_ssh, *config, "-G", *options, rest[0]],
             capture_output=True,
             text=True,
             timeout=30,
@@ -425,12 +468,138 @@ def _effective_config(real_ssh: str, args: list[str]) -> dict[str, str]:
     except (OSError, subprocess.SubprocessError):
         return {}
     if done.returncode != 0:
+        _say(f"ssh could not read its configuration: {done.stderr.strip()}")
         return {}
-    config: dict[str, str] = {}
+    effective: dict[str, str] = {}
     for line in done.stdout.splitlines():
         key, _sep, value = line.partition(" ")
-        config.setdefault(key.lower(), value.strip())
-    return config
+        effective.setdefault(key.lower(), value.strip())
+    return effective
+
+
+#: OpenSSH's system-wide client configuration on Linux.
+_SYSTEM_SSH_DIR = "/etc/ssh"
+#: OpenSSH's own limit on nested ``Include``s.
+_MAX_INCLUDE_DEPTH = 16
+#: Stands for the copy's directory until it is known; cannot occur in a config file.
+_DIR = "\0clio-ssh-dir\0"
+
+
+def _include_targets(text: str, base: str) -> list[str] | None:
+    """The files an ``Include`` line's arguments name, in ssh's order; ``None`` if unreadable."""
+    try:
+        patterns = shlex.split(text)
+    except ValueError:
+        return None
+    import glob  # noqa: PLC0415 - only for the fenced system config
+
+    found: list[str] = []
+    for pattern in patterns:
+        pattern = os.path.expanduser(pattern)
+        if not os.path.isabs(pattern):
+            pattern = os.path.join(base, pattern)
+        found.extend(sorted(glob.glob(pattern)))
+    return found
+
+
+def _render_config(source: str, rendered: dict[str, str], depth: int = 0) -> str:
+    """Render ``source`` into ``rendered`` (name to text), its ``Include``s naming copies too."""
+    if depth > _MAX_INCLUDE_DEPTH:
+        raise OSError(f"{source}: Include nested too deeply")
+    name = f"{len(rendered):03d}-{os.path.basename(source)}"
+    rendered[name] = ""
+    with open(source, encoding="utf-8", errors="surrogateescape") as handle:
+        lines = handle.read().splitlines()
+    out: list[str] = []
+    for line in lines:
+        key, _sep, rest = line.strip().replace("=", " ", 1).partition(" ")
+        if key.lower() != "include":
+            out.append(line)
+            continue
+        targets = _include_targets(rest, _SYSTEM_SSH_DIR)
+        if targets is None:
+            out.append(line)
+            continue
+        copies = [
+            _render_config(path, rendered, depth + 1) for path in targets if os.path.isfile(path)
+        ]
+        if copies:
+            out.append("Include " + " ".join(f'"{_DIR}/{copy}"' for copy in copies))
+    rendered[name] = "\n".join(out) + "\n"
+    return name
+
+
+def _private_dir() -> str:
+    """A directory only this user owns and can write, for the copied ssh configuration."""
+    import stat  # noqa: PLC0415 - only for the fenced system config
+    import tempfile  # noqa: PLC0415 - only for the fenced system config
+
+    base = os.path.join(tempfile.gettempdir(), f"clio-ssh-config-{os.getuid()}")
+    os.makedirs(base, mode=0o700, exist_ok=True)
+    info = os.lstat(base)
+    if stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077:
+        return base
+    return tempfile.mkdtemp(prefix="clio-ssh-config-")
+
+
+def _write_mirror(rendered: dict[str, str], top: str) -> str:
+    """Write the rendered files once into a directory named by their content; the entry file."""
+    import hashlib  # noqa: PLC0415 - only for the fenced system config
+    import shutil as _shutil  # noqa: PLC0415
+
+    digest = hashlib.sha256()
+    for name, text in sorted(rendered.items()):
+        digest.update(name.encode() + b"\0" + text.encode("utf-8", "surrogateescape") + b"\0")
+    base = _private_dir()
+    final = os.path.join(base, digest.hexdigest()[:16])
+    entry = os.path.join(final, "config")
+    if os.path.isfile(entry):
+        return entry
+    import tempfile  # noqa: PLC0415 - only for the fenced system config
+
+    staging = tempfile.mkdtemp(prefix=".staging-", dir=base)
+    try:
+        files = {**rendered, "config": f'Include ~/.ssh/config\nInclude "{_DIR}/{top}"\n'}
+        for name, text in files.items():
+            path = os.path.join(staging, name)
+            with open(path, "w", encoding="utf-8", errors="surrogateescape") as handle:
+                handle.write(text.replace(_DIR, final))
+            os.chmod(path, 0o600)
+        try:
+            os.rename(staging, final)
+        except OSError:
+            if not os.path.isfile(entry):  # not a concurrent writer that got there first
+                raise
+    finally:
+        _shutil.rmtree(staging, ignore_errors=True)
+    return entry
+
+
+def fenced_config_args(options: list[str]) -> list[str]:
+    """``-F <copy>`` when the fence makes ssh refuse its own system configuration.
+
+    A user namespace (the Linux fence) maps only the person's uid, so root's files read as
+    owned by the overflow uid. OpenSSH refuses any file its system configuration ``Include``s
+    unless root or the person owns it ("Bad owner or permissions on
+    /etc/ssh/ssh_config.d/..."), which stops every fenced ssh on a host that ships such a file.
+    The returned configuration reads the person's ``~/.ssh/config`` first and then a private copy
+    of the system configuration, which is what ssh reads without ``-F``. Empty off Linux, when
+    the person passed ``-F``, or when root's files keep their owner.
+    """
+    if not sys.platform.startswith("linux"):
+        return []
+    if any(flag == "F" for flag, _value, _raw in _option_items(options)):
+        return []
+    system = os.path.join(_SYSTEM_SSH_DIR, "ssh_config")
+    try:
+        if os.stat(system).st_uid in {0, os.getuid()}:
+            return []
+        rendered: dict[str, str] = {}
+        top = _render_config(system, rendered)
+        return ["-F", _write_mirror(rendered, top)]
+    except OSError as exc:
+        _say(f"ssh keeps the system configuration as is ({exc})")
+        return []
 
 
 def _quote_command(argv: list[str]) -> str:
@@ -457,14 +626,15 @@ def _hop_destination(hop: str) -> str:
 def ssh_argv(real_ssh: str, shim_dir: str, args: list[str]) -> list[str]:
     """The real ssh argv: the helper as ``ProxyCommand``, or the jump chain through the shims."""
     options, rest = split_ssh_args(args)
+    fenced = fenced_config_args(options)
     flags = "".join(option[1:] for option in options if option.startswith("-"))
     if not rest or "G" in flags or "V" in flags:
-        return [real_ssh, *args]
-    config = _effective_config(real_ssh, args)
+        return [real_ssh, *fenced, *args]
+    config = _effective_config(real_ssh, args, fenced)
     proxy_command = config.get("proxycommand", "none")
     if proxy_command.lower() != "none":
         # A configured ProxyCommand stays; one that runs `ssh -W` meets these shims on PATH.
-        return [real_ssh, *args]
+        return [real_ssh, *fenced, *args]
     shim = shim_ssh(shim_dir)
     jump = config.get("proxyjump", "none")
     if jump.lower() != "none":
@@ -489,6 +659,7 @@ def ssh_argv(real_ssh: str, shim_dir: str, args: list[str]) -> list[str]:
             kept.extend(raw)
     return [
         real_ssh,
+        *fenced,
         "-o",
         "ProxyJump=none",
         "-o",
@@ -750,7 +921,10 @@ def _bridge(client: socket.socket, host: str, port: int, proxy: str, relay: str)
     try:
         upstream, first = open_tunnel(host, port, proxy, relay)
     except ProxyRefused as exc:
-        _say(f"CLIO did not open {_authority(host, port)} ({exc.line})")
+        if exc.clio_error:
+            _say(exc.clio_error)
+        else:
+            _say(f"CLIO did not open {_authority(host, port)} ({exc.line})")
         client.close()
         return
     except OSError as exc:

@@ -28,6 +28,7 @@ This engine carries the typed request across:
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
 import re
@@ -177,8 +178,10 @@ class AsyncClaudeCodeEngine:
     async def _query(
         self, request: Request, system: str, cwd: str, identity: tuple[str, ...], kept: bool
     ) -> AsyncGenerator[Any, None]:
-        # The one SDK import seam: installs once when absent, else a typed
-        # ClaudeCodeCLIUnavailableError -- never a raw ImportError mid-call.
+        # The one SDK import seam: installs once when absent (joining any background
+        # worker install via tool_install_lock), else a typed ClaudeCodeCLIUnavailableError.
+        if importlib.util.find_spec("claude_agent_sdk") is None:
+            logger.info("Preparing Claude Code support (waiting for install if in progress)...")
         await asyncio.to_thread(require_claude_agent_sdk)
         gact_session = _active_gact_session_id()
         # One-shot calls run on the session's side client: never on an agent's conversation.

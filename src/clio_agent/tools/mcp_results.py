@@ -48,6 +48,8 @@ _MISSING = object()
 
 #: Typed reason recorded on an elided content block (never a silent drop).
 CONTENT_BLOCK_ELISION_REASON = "content_block_oversize"
+#: Typed reason recorded when inline binary bytes are spilled to a file reference.
+CONTENT_BLOCK_BINARY_REF_REASON = "content_block_binary_ref"
 
 #: Live-wire cap for one MCP content block's decoded binary payload (an
 #: ImageContent/AudioContent ``data`` field, or an EmbeddedResource's
@@ -248,18 +250,106 @@ def _drop_serialization_twin_blocks(blocks: Sequence[Any], structured: Any) -> l
     return kept
 
 
+def _spill_wire_binary_field(block: Mapping[str, Any], field: str) -> dict[str, Any]:
+    """Replace inline base64 ``block[field]`` with a disk file reference for transcripts.
+
+    Transcript messages carry references to binary media (images, audio, blobs), never
+    inline base64 bytes. If spilling to disk fails, emits a warning + trace and still
+    strips the inline payload (never silent, never writes bulk raw bytes to the lane).
+    """
+    import base64  # noqa: PLC0415
+    import logging  # noqa: PLC0415
+
+    from clio_agent.runtime import trace  # noqa: PLC0415
+    from clio_agent.tools.mcp_result_projection import save_tool_binary  # noqa: PLC0415
+
+    value = block.get(field)
+    if not isinstance(value, str) or not value:
+        return dict(block)
+    out = {key: item for key, item in block.items() if key != field}
+    mime_type = str(block.get("mimeType") or "")
+    try:
+        raw = base64.b64decode(value, validate=False)
+        saved = save_tool_binary(raw, mime_type=mime_type)
+    except (OSError, ValueError) as exc:
+        size = _base64_decoded_length(value)
+        logging.getLogger(__name__).warning(
+            "wire binary block spill failed reason=%s bytes=%d error=%r",
+            CONTENT_BLOCK_ELISION_REASON,
+            size,
+            exc,
+        )
+        trace.event(
+            "TOOLS",
+            "wire_binary_block_spill_failed bytes=%d error=%r",
+            size,
+            exc,
+        )
+        out["elided"] = CONTENT_BLOCK_ELISION_REASON
+        out["bytes"] = size
+        return out
+    out["path"] = str(saved)
+    out["bytes"] = len(raw)
+    out["elided"] = CONTENT_BLOCK_BINARY_REF_REASON
+    return out
+
+
+def _bound_wire_content_block(block: Any, limit: int) -> Any:
+    """Bound text payloads (head+tail) and spill inline binary payloads to file references."""
+    from clio_agent.tools.mcp_result_projection import head_tail_preview  # noqa: PLC0415
+
+    if not isinstance(block, Mapping):
+        return block
+    block_type = block.get("type")
+    if block_type == "text":
+        text = block.get("text")
+        if isinstance(text, str) and len(text) > limit:
+            return {
+                **block,
+                "text": head_tail_preview(text, limit),
+                "truncated": True,
+                "original_chars": len(text),
+            }
+    elif block_type in ("image", "audio"):
+        return _spill_wire_binary_field(block, "data")
+    elif block_type == "resource" and isinstance(block.get("resource"), Mapping):
+        resource = dict(block["resource"])
+        changed = False
+        text = resource.get("text")
+        if isinstance(text, str) and len(text) > limit:
+            resource["text"] = head_tail_preview(text, limit)
+            resource["truncated"] = True
+            resource["original_chars"] = len(text)
+            changed = True
+        if isinstance(resource.get("blob"), str) and resource.get("blob"):
+            resource = _spill_wire_binary_field(resource, "blob")
+            changed = True
+        if changed:
+            return {**block, "resource": resource}
+    return block
+
+
 def content_blocks_for_wire(observer_result: Any) -> list[dict[str, Any]] | None:
     """Return one observer projection's content blocks for a wire ``Part``.
 
     ``observer_result`` is the dict :func:`call_tool_result_to_observer`
-    produced (already bounded/elided). A native tool's plain return is never
+    produced. Text blocks exceeding ``limits.tool_result_chars`` are head+tail
+    bounded and inline ``image``/``audio``/``resource.blob`` bytes are spilled
+    to disk as file references so persisted transcripts never hold bulk raw
+    data or inline base64 images. A native tool's plain return is never
     MCP-shaped, and an MCP result with an EMPTY ``content`` list both yield
     ``None`` -- never an invented empty list on the wire (mirrors
     ``gact/parts.py``'s ``Part.content_blocks`` field, which this feeds).
     """
+    from clio_agent.tools.mcp_result_projection import (  # noqa: PLC0415
+        transcript_tool_result_chars,
+    )
 
     content = observer_result.get("content") if isinstance(observer_result, Mapping) else None
-    return list(content) if isinstance(content, list) and content else None
+    if not isinstance(content, list) or not content:
+        return None
+    limit = transcript_tool_result_chars()
+    return [_bound_wire_content_block(block, limit) for block in content]
 
 
 def call_tool_result_to_observer(result: Any) -> dict[str, Any]:

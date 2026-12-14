@@ -45,12 +45,16 @@ class OperationStep(BaseModel):
 
     id: str
     label: str
+    label_key: str | None = None
+    label_params: dict[str, str] | None = None
     state: StepState = "pending"
     started_at: str | None = None
     finished_at: str | None = None
     elapsed_seconds: float | None = None
     progress: StepProgress | None = None
     message: str = ""
+    message_key: str | None = None
+    message_params: dict[str, str] | None = None
 
 
 class ReuseReport(BaseModel):

@@ -10,6 +10,7 @@ import sys
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -97,43 +98,72 @@ def prepare_managed_packages(
             with progress_lock:
                 progress(message)
 
-    def prepare_office() -> str:
-        report("Preparing and checking the Office renderer...")
-        office = prepare_office_runtime(timings=timings)
-        report("Office rendering is ready.")
-        return office
+    components = {
+        "office": "Office",
+        "packages": "Document tools",
+        "gh": "GitHub CLI",
+        "rg": "File search",
+        "tectonic": "LaTeX",
+    }
 
-    def prepare_github() -> Path:
-        report("Preparing and checking the GitHub command-line tool...")
-        github = ensure_github_cli()
-        report("GitHub command-line tool is ready.")
-        return github
+    with package_preparation.preparing(cache_root, components=components) as tracker:
 
-    def prepare_ripgrep() -> Path:
-        report("Preparing and checking ripgrep for file search...")
-        ripgrep = ensure_ripgrep()
-        report("ripgrep is ready.")
-        return ripgrep
+        def run_tool(key: str, start_msg: str, done_msg: str, fn: Callable[[], Path]) -> Path:
+            report(start_msg)
+            tracker.update(key, "preparing", detail="Setting up...")
+            path = fn()
+            tracker.update(key, "ready")
+            report(done_msg)
+            return path
 
-    def prepare_tectonic() -> Path:
-        report("Preparing and checking Tectonic for LaTeX builds...")
-        tectonic = ensure_tectonic()
-        report("Tectonic is ready.")
-        return tectonic
+        def prepare_office() -> str:
+            report("Preparing and checking the Office renderer...")
+            tracker.update(
+                "office", "preparing", detail="Getting Office ready (first time only)..."
+            )
+            office = prepare_office_runtime(
+                timings=timings,
+                progress=lambda msg: tracker.update("office", "preparing", detail=msg),
+            )
+            tracker.update("office", "ready")
+            report("Office rendering is ready.")
+            return office
 
-    with package_preparation.preparing(cache_root):
+        def report_packages(message: str) -> None:
+            report(message)
+            tracker.update("packages", "preparing", detail="Setting up document tools...")
+
         with ThreadPoolExecutor(max_workers=4, thread_name_prefix="clio-install") as workers:
             office_job = workers.submit(_timed, timings, "office", prepare_office)
-            github_job = workers.submit(_timed, timings, "gh", prepare_github)
-            ripgrep_job = workers.submit(_timed, timings, "rg", prepare_ripgrep)
-            tectonic_job = workers.submit(_timed, timings, "tectonic", prepare_tectonic)
+            tool_specs = (
+                ("gh", "GitHub command-line tool", ensure_github_cli),
+                ("rg", "ripgrep for file search", ensure_ripgrep),
+                ("tectonic", "Tectonic for LaTeX builds", ensure_tectonic),
+            )
+            tool_jobs = {
+                key: workers.submit(
+                    _timed,
+                    timings,
+                    key,
+                    lambda k=key, lbl=label, fn=fn: run_tool(
+                        k, f"Preparing and checking {lbl}...", f"{lbl} is ready.", fn
+                    ),
+                )
+                for key, label, fn in tool_specs
+            }
+            github_job, ripgrep_job, tectonic_job = (
+                tool_jobs["gh"],
+                tool_jobs["rg"],
+                tool_jobs["tectonic"],
+            )
+            tracker.update("packages", "preparing", detail="Setting up document tools...")
             result = _timed(
                 timings,
                 "packages",
                 lambda: prepare_document_runtime(
                     workspace,
                     cache_root=cache_root,
-                    progress=report,
+                    progress=report_packages,
                     office_checked=True,
                     timings=timings,
                 ),
@@ -142,6 +172,7 @@ def prepare_managed_packages(
                 raise DocumentRuntimeError(
                     f"Node/pnpm package installation failed: {result['javascript']}"
                 )
+            tracker.update("packages", "ready")
             office = office_job.result()
             github = github_job.result()
             ripgrep = ripgrep_job.result()
@@ -170,6 +201,12 @@ def install_document_runtime(
 ) -> dict[str, Any]:
     """Verify packages and protection before publishing a complete installation receipt."""
     workspace.mkdir(parents=True, exist_ok=True)
+    if cache_root is None:
+        from clio_agent.runtime.legacy_cache_cleanup import (  # noqa: PLC0415
+            start_legacy_cache_cleanup,
+        )
+
+        start_legacy_cache_cleanup()
     result = (
         reuse_install_receipt(workspace, cache_root=cache_root)
         if reuse_installed and not setup_protected_execution
@@ -212,7 +249,9 @@ def install_document_runtime(
         for name in ("output", "javascript"):
             policy.validate_write(str(scratch / name / "manifest.json"), create_parent=True)
         cache = document_runtime_cache_root(cache_root) / result["runtime_id"]
-        publish_environment(workspace, result, cache)
+        # A verified reuse settles a stale failed or interrupted record (a person's Retry).
+        with package_preparation.ensure_recorded(cache_root) if reused else nullcontext():
+            publish_environment(workspace, result, cache)
         if progress is not None and reused:
             progress(
                 "Verified installation unchanged; reusing Office, Python, Node.js and GitHub packages."
@@ -377,11 +416,30 @@ def _main() -> None:
             f"installer's clio-kit when {KIT_READY_ENV} names its signal file."
         ),
     )
+    parser.add_argument(
+        "--defer-optional",
+        action="store_true",
+        help=(
+            "Finish only startup essentials synchronously (protected execution, store "
+            "migrations, default marketplace, provider support) and launch heavy optional "
+            "packages (LibreOffice, document stack, gh/rg/tectonic, Chromium) in a detached "
+            "background worker."
+        ),
+    )
+    parser.add_argument(
+        "--background-worker",
+        action="store_true",
+        help="Internal: run only the deferred optional package preparation in the background.",
+    )
     args = parser.parse_args()
+    from clio_agent.runtime import managed_packages_bg  # noqa: PLC0415
+
     if args.prefetch_only:
         # The full step that follows finds all three ready and only checks them.
         with ThreadPoolExecutor(max_workers=3, thread_name_prefix="clio-prefetch") as fetching:
-            browser = fetching.submit(_prepare_browser, args, print)
+            browser = fetching.submit(
+                managed_packages_bg.prepare_browser, args.reuse_installed, print
+            )
             marketplace = fetching.submit(_prepare_default_marketplace, args, print)
             providers = fetching.submit(_prepare_provider_support, args, print)
             print(
@@ -413,6 +471,13 @@ def _main() -> None:
         with output_lock:
             print(message, flush=True)
 
+    if managed_packages_bg.should_defer_optional(args):
+        managed_packages_bg.run_deferred_essentials(args, emit)
+        return
+    if args.background_worker:
+        managed_packages_bg.run_background_worker(args, emit)
+        return
+
     # The install-time prepare (not the per-start reuse check) also upgrades the store,
     # so the desktop's first start after an install or upgrade only checks the markers.
     # The store reads none of the packages, so it is upgraded while they are prepared.
@@ -430,9 +495,15 @@ def _main() -> None:
     # The agents' clio-kit tool servers each build an environment on first use (minutes
     # for a cold cache), so an install that asks for them builds them here, once the
     # marketplace that declares them is installed. The Python they pin does not depend
+    # Move a bundled documents/python tree into its permanent cache path before browser
+    # and document workers start in parallel, so Playwright never launches node.exe from
+    # inside the temporary staging folder while _python_runtime tries to rename it.
+    from clio_agent.runtime.document_runtime import adopt_prelaid_python  # noqa: PLC0415
+
+    adopt_prelaid_python()
     # on the marketplace, so it is installed from the start.
     with ThreadPoolExecutor(max_workers=7, thread_name_prefix="clio-packages") as installing:
-        browser = installing.submit(_prepare_browser, args, emit)
+        browser = installing.submit(managed_packages_bg.prepare_browser, args.reuse_installed, emit)
         server_python = installing.submit(_prefetch_server_python, args, emit)
         marketplace = installing.submit(_prepare_default_marketplace, args, emit)
         tool_servers = installing.submit(_prepare_tool_servers, args, marketplace, emit)
@@ -466,6 +537,7 @@ def _main() -> None:
             # 0.4-1.4 s after them).
             maintenance["mcp_cache"] = prune_after_install()
             maintenance["marketplace_snapshots"] = collect_snapshots_after_install()
+        _signal_core_ready(migrations, marketplace_result)
         result = installation.result()
         browser_result = browser.result()
         prewarm_result = prewarm.result()
@@ -486,27 +558,30 @@ def _main() -> None:
     print(json.dumps(summary), flush=True)
 
 
-def _prepare_browser(args: argparse.Namespace, emit: Callable[[str], None]) -> dict[str, Any]:
-    """The browser's Node.js driver and Chromium, fetched during an install, reported typed.
+CORE_READY_ENV = "CLIO_INSTALL_CORE_READY"
 
-    A per-launch check (``--reuse-installed``) never downloads; a failure here does not
-    fail the install, and the first browser use retries it.
+
+def _signal_core_ready(migrations: dict[str, Any], marketplace: dict[str, Any]) -> None:
+    """Tell the installer that store migrations and marketplace adoption are complete.
+
+    When the installer is also launching CLIO (``install.ps1 -Start``), the server's
+    cold boot can now overlap with the remaining Office/Chromium unpack while the
+    installer still waits for all of them before returning.
     """
-    if args.reuse_installed:
-        return {"status": "skipped", "reason": "reuse_installed"}
-    import time  # noqa: PLC0415
-
-    from clio_agent.gact.browser.install import prepare_at_install  # noqa: PLC0415
-
-    emit("Downloading the browser for web pages (Chromium)...")
-    started = time.monotonic()
-    outcome = prepare_at_install()
-    outcome["seconds"] = round(time.monotonic() - started, 1)
-    if outcome["status"] == "ready":
-        emit("The browser is ready.")
-    elif outcome["status"] == "failed":
-        emit(f"The browser download failed; its first use will retry: {outcome['error']}")
-    return outcome
+    target = os.environ.get(CORE_READY_ENV, "").strip()
+    if not target:
+        return
+    if migrations.get("status") not in {"done", "skipped"}:
+        return
+    if marketplace.get("status") not in {"ready", "installed", "reused", "skipped"}:
+        return
+    path = Path(target)
+    partial = path.with_name(f"{path.name}.partial")
+    try:
+        partial.write_text('{"status":"ready"}\n', encoding="utf-8")
+        os.replace(partial, path)
+    except OSError:
+        partial.unlink(missing_ok=True)
 
 
 def _prepare_default_marketplace(
@@ -539,7 +614,7 @@ def _prepare_default_marketplace(
     return {"status": "ready", "seconds": seconds}
 
 
-_PREWARM_SUFFIXES = (".pyd", ".dll", ".so", ".dylib", ".zip")
+_PREWARM_SUFFIXES = (".pyd", ".dll", ".so", ".dylib", ".zip", ".exe")
 # The files a server start opens, recorded by scripts/record_server_imports.py: one path
 # per line, relative to the import-path folder that holds it, with "/" separators.
 SERVER_IMPORTS = Path(__file__).with_name("server_imports.txt")
@@ -620,6 +695,31 @@ def _prepare_provider_support(
     return {"status": "failed" if failed else "ready", "providers": outcomes}
 
 
+def _core_runtime_binaries() -> list[str]:
+    """Return ``clio-run`` / ``iowarp_core/bin`` and bundled Copilot binaries to prewarm."""
+    import importlib.util  # noqa: PLC0415
+
+    files: list[str] = []
+    spec = importlib.util.find_spec("iowarp_core")
+    roots: list[str] = []
+    if spec and spec.submodule_search_locations:
+        roots.extend(os.path.join(loc, "bin") for loc in spec.submodule_search_locations)
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for name in os.listdir(root):
+            path = os.path.join(root, name)
+            if os.path.isfile(path):
+                files.append(path)
+    copilot_dir = os.path.join(os.path.dirname(sys.prefix), "copilot-runtime")
+    if os.path.isdir(copilot_dir):
+        for folder, _, names in os.walk(copilot_dir):
+            for name in names:
+                if name.endswith((".exe", ".node", ".dll", ".so", ".dylib")):
+                    files.append(os.path.join(folder, name))
+    return files
+
+
 def _runtime_code_files() -> list[str]:
     """The files a server start opens: ``SERVER_IMPORTS``, or else the whole runtime.
 
@@ -637,7 +737,7 @@ def _runtime_code_files() -> list[str]:
     import_path = [os.path.abspath(p) for p in sys.path if p]
     listed = _server_import_files(import_path)
     if listed is not None:
-        return [p for p in import_path if os.path.isfile(p)] + listed
+        return [p for p in import_path if os.path.isfile(p)] + listed + _core_runtime_binaries()
     tag = sys.implementation.cache_tag
     suffix = f".{tag}.pyc"
     prefixes = {
@@ -682,6 +782,49 @@ def _open_once(path: str) -> bool:
     return True
 
 
+def _prewarm_marker_path() -> Path:
+    """Per-runtime marker in user cache so each installed runtime prewarms once."""
+    import hashlib  # noqa: PLC0415
+
+    from clio_agent import paths  # noqa: PLC0415
+
+    prefix = os.path.normcase(os.path.realpath(sys.prefix))
+    runtime_json = Path(prefix).parent / "runtime.json"
+    stamp = ""
+    try:
+        st = runtime_json.stat()
+        stamp = f":{st.st_mtime_ns}:{st.st_size}"
+    except OSError:
+        pass
+    digest = hashlib.sha256(f"{prefix}{stamp}".encode("utf-8")).hexdigest()[:16]
+    return paths.user_cache_dir() / f"prewarm-{digest}.done"
+
+
+def prewarm_runtime_if_cold() -> None:
+    """Parallel-open server import files on Windows if this runtime wasn't prewarmed yet.
+
+    Standalone installers (``install.ps1``) already call ``_prewarm_runtime_files``
+    during install and write the marker, so this returns immediately. A Desktop NSIS
+    install unpacks the runtime directly without running ``document_install``; doing
+    an 8-thread parallel read here turns a 30-42 s single-threaded Defender scan on
+    first launch into ~3 s, and never runs again for that runtime.
+    """
+    if sys.platform != "win32":
+        return
+    marker = _prewarm_marker_path()
+    if marker.is_file():
+        return
+    files = _runtime_code_files()
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="clio-prewarm") as opening:
+        for _ in opening.map(_open_once, files):
+            pass
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("ok\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
 def _prewarm_runtime_files(args: argparse.Namespace) -> dict[str, Any]:
     """Open the runtime's code files once, in parallel, during an install.
 
@@ -698,6 +841,12 @@ def _prewarm_runtime_files(args: argparse.Namespace) -> dict[str, Any]:
     files = _runtime_code_files()
     with ThreadPoolExecutor(max_workers=8, thread_name_prefix="clio-prewarm") as opening:
         opened = sum(opening.map(_open_once, files))
+    marker = _prewarm_marker_path()
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("ok\n", encoding="utf-8")
+    except OSError:
+        pass
     return {
         "status": "done",
         "files": opened,

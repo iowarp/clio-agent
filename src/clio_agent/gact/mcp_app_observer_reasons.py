@@ -7,9 +7,8 @@ with ZERO trace. The live #1308 symptom (a real session turn's ui-bearing
 tool call succeeded, the turn went idle, and no ``mcp_app`` Part landed) was
 undiagnosable for exactly that reason.
 
-This is a NEW owner module (no-accretion: ``mcp_apps.py`` is already at its
-file-size ratchet baseline -- see the ``#947 DEBT`` block in
-``scripts/check_file_size.py``) mirroring ``tools.execution``'s
+This is a NEW owner module (no-accretion: ``mcp_apps.py`` is already large)
+mirroring ``tools.execution``'s
 ``_TOOL_RUNTIME_REASON_DEFINITIONS`` / ``_emit_tool_runtime_reason``
 reason-catalog style: a typed definition, a ``stream_audit`` JSONL row, and
 a bounded in-process ring queryable after the fact

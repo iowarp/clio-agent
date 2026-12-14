@@ -1432,6 +1432,10 @@ KEY_NOTES: dict[str, str] = {
         "Seconds deleting a conversation waits for the turn and tasks it stopped to settle "
         "before refusing with 409; raise for servers that take long to cancel."
     ),
+    "sessions.fast_auto_title": (
+        "Run a fast model in parallel to replace the first-line placeholder title when a "
+        "conversation's first human message is long; turn off to keep the first-line cut."
+    ),
     "spotter.clearance_progress_timeout_s": (
         "No-progress window (seconds) between observable SPOTTER watcher signals before a "
         "protected tool call fails closed; active checks never trip it."

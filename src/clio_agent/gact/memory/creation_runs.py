@@ -5,7 +5,8 @@ from __future__ import annotations
 import base64
 import json
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
@@ -14,6 +15,7 @@ from clio_agent.arc.store_protocol import ARCStore
 from clio_agent.gact.memory.store import CREATION_RUNS
 
 _LOCK = threading.RLock()
+_DETAIL_LIMIT = 500
 
 
 def failed_memory_tool_count(messages: Iterable[Any]) -> int:
@@ -51,11 +53,16 @@ def begin_run(
     source_session: str = "",
     workspace_id: str = "",
     started_at: str | None = None,
+    targets: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Create an extracting row once, preserving a previous attempt on replay."""
+    initial_targets = [target for item in targets if (target := str(item).strip())]
     with _LOCK:
         current = _read(store, run_id)
         if current is not None:
+            if initial_targets and not _strings(current.get("targets")):
+                current["targets"] = initial_targets
+                _write(store, current)
             return current
         row: dict[str, Any] = {
             "id": run_id,
@@ -66,17 +73,92 @@ def begin_run(
             "handle": "",
             "state": "extracting",
             "reason": "",
+            "detail": "",
             "started_at": started_at or _stamp(),
             "completed_at": "",
             "models": {"extract": None, "curator": None},
             "extract": None,
             "proposal_counts": {"accepted": 0, "pending": 0, "rejected": 0},
-            "targets": [],
+            "targets": initial_targets,
             "_extract_usage": _empty_usage(known=False),
             "_curator_usage": _empty_usage(known=False),
         }
         _write(store, row)
         return row
+
+
+def failure_reason(error: BaseException) -> str:
+    """Return a typed failure code or exception class."""
+    return str(getattr(error, "error_type", "") or type(error).__name__)
+
+
+def _bound_detail(text: str, *, limit: int = _DETAIL_LIMIT) -> str:
+    normalized = " ".join(text.split())
+    if not normalized or len(normalized) <= limit:
+        return normalized
+    if limit <= 1:
+        return "…"
+    keep = limit - 1
+    head = keep // 2
+    tail = keep - head
+    return f"{normalized[:head].rstrip()}…{normalized[-tail:].lstrip()}"
+
+
+def failure_detail(error: BaseException, *, limit: int = _DETAIL_LIMIT) -> str:
+    """Return the error's message bounded to head and tail with ``…`` when cut."""
+    return _bound_detail(str(error), limit=limit)
+
+
+def fail_run(
+    store: ARCStore,
+    run_id: str,
+    error: BaseException,
+    *,
+    patch: Mapping[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Record a failed terminal state for ``run_id`` from ``error``."""
+    update: dict[str, Any] = {
+        "state": "failed",
+        "reason": failure_reason(error),
+        "detail": failure_detail(error),
+        "completed_at": _stamp(),
+    }
+    if patch:
+        update.update(patch)
+    return update_run(store, run_id, update)
+
+
+@contextmanager
+def tracked_run(
+    store: ARCStore,
+    *,
+    run_id: str,
+    origin: str,
+    source_session: str = "",
+    workspace_id: str = "",
+    started_at: str | None = None,
+    targets: Iterable[str] = (),
+    on_error_patch: Mapping[str, Any] | None = None,
+) -> Iterator[dict[str, Any]]:
+    """Begin a creation run and guarantee any unhandled exception marks it failed."""
+    row = begin_run(
+        store,
+        run_id=run_id,
+        origin=origin,
+        source_session=source_session,
+        workspace_id=workspace_id,
+        started_at=started_at,
+        targets=targets,
+    )
+    try:
+        yield row
+    except BaseException as error:
+        with _LOCK:
+            current = _read(store, run_id)
+            state = str(current.get("state") or "") if current is not None else ""
+            if state not in {"completed", "failed", "skipped"}:
+                fail_run(store, run_id, error, patch=on_error_patch)
+        raise
 
 
 def update_run(store: ARCStore, run_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
@@ -255,6 +337,7 @@ def _legacy_session_row(session: Any, state: dict[str, Any], *, current: bool) -
         "handle": str(state.get("handle") or ""),
         "state": "running" if current else ("completed" if no_candidates else status),
         "reason": "no_candidates" if no_candidates else str(state.get("reason") or ""),
+        "detail": "" if current or no_candidates else _bound_detail(str(state.get("error") or "")),
         "started_at": "",
         "completed_at": "" if current else str(state.get("at") or ""),
         "models": {"extract": _model(report.get("model")), "curator": None},
@@ -263,6 +346,44 @@ def _legacy_session_row(session: Any, state: dict[str, Any], *, current: bool) -
         "targets": [],
         "_extract_usage": _normalize_usage(report.get("usage")),
         "_curator_usage": known_zero_usage() if no_candidates else _empty_usage(known=False),
+    }
+
+
+def _estimated_stage_cost(usage: dict[str, Any], model: Any) -> float | None:
+    """Reported USD cost when known, else list-price estimate from measured tokens."""
+    if usage["cost_known"]:
+        return round(float(usage["cost_usd"] or 0.0), 8)
+    if not (usage["input_known"] and usage["output_known"]):
+        return None
+    inp = int(usage["input_tokens"] or 0)
+    out = int(usage["output_tokens"] or 0)
+    if inp == 0 and out == 0:
+        return 0.0
+    if not isinstance(model, dict):
+        return None
+    provider_id = str(model.get("provider_id") or "").strip()
+    model_id = str(model.get("model_id") or "").strip()
+    if not model_id:
+        return None
+    from clio_agent.gact.usage import _estimate_cost_usd, _price_table_match  # noqa: PLC0415
+
+    candidates = [f"{provider_id}/{model_id}"] if provider_id else []
+    candidates.append(model_id)
+    if "/" in model_id:
+        candidates.append(model_id.split("/", 1)[-1])
+    for candidate in candidates:
+        if _price_table_match(candidate) is not None:
+            return round(_estimate_cost_usd(candidate, inp, out), 8)
+    return None
+
+
+def _stage_usage_view(usage: dict[str, Any], model: Any) -> dict[str, Any]:
+    return {
+        "input_tokens": usage["input_tokens"] if usage["input_known"] else None,
+        "output_tokens": usage["output_tokens"] if usage["output_known"] else None,
+        "cost_usd": round(float(usage["cost_usd"] or 0.0), 8) if usage["cost_known"] else None,
+        "cost_known": bool(usage["cost_known"]),
+        "estimated_cost_usd": _estimated_stage_cost(usage, model),
     }
 
 
@@ -287,6 +408,22 @@ def public_run(row: dict[str, Any]) -> dict[str, Any]:
     )
     raw_models = row.get("models")
     models = raw_models if isinstance(raw_models, dict) else {}
+    extract_stage = _stage_usage_view(extract_usage, models.get("extract"))
+    curator_stage = _stage_usage_view(curator_usage, models.get("curator"))
+    estimated_cost = (
+        cost
+        if cost_known
+        else (
+            round(
+                float(extract_stage["estimated_cost_usd"])
+                + float(curator_stage["estimated_cost_usd"]),
+                8,
+            )
+            if extract_stage["estimated_cost_usd"] is not None
+            and curator_stage["estimated_cost_usd"] is not None
+            else None
+        )
+    )
     extract = row.get("extract")
     return {
         "id": str(row.get("id") or ""),
@@ -297,6 +434,7 @@ def public_run(row: dict[str, Any]) -> dict[str, Any]:
         "handle": str(row.get("handle") or ""),
         "state": str(row.get("state") or "unknown"),
         "reason": str(row.get("reason") or ""),
+        "detail": str(row.get("detail") or ""),
         "started_at": str(row.get("started_at") or ""),
         "completed_at": str(row.get("completed_at") or ""),
         "models": {"extract": models.get("extract"), "curator": models.get("curator")},
@@ -314,9 +452,54 @@ def public_run(row: dict[str, Any]) -> dict[str, Any]:
             "cost_usd": cost,
             "cost_known": cost_known,
         },
+        "estimated_cost_usd": estimated_cost,
+        "stage_usage": {"extract": extract_stage, "curator": curator_stage},
         "extract": extract if isinstance(extract, dict) else None,
         "proposal_counts": _counts(row.get("proposal_counts")),
         "targets": _strings(row.get("targets")),
+    }
+
+
+def run_cost_summary(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Compact cost-per-pass summary stored on ``memory_last_pass`` and logged."""
+    if row is None:
+        return None
+    public = public_run(row)
+    return {
+        "models": public.get("models"),
+        "usage": public.get("usage"),
+        "estimated_cost_usd": public.get("estimated_cost_usd"),
+        "stage_usage": public.get("stage_usage"),
+    }
+
+
+def session_curator_usage(session: Any) -> dict[str, Any]:
+    """The curator's existing session rollup; preserve unknown cost as unknown."""
+    if session is None:
+        return {
+            "input_tokens": None,
+            "output_tokens": None,
+            "input_known": False,
+            "output_known": False,
+            "cost_usd": None,
+            "cost_known": False,
+        }
+    known = bool(getattr(session, "cost_known", False))
+    by_model = getattr(session, "usage_by_model", None) or {}
+    tokens_known = bool(by_model) or bool(
+        getattr(session, "tokens_input", 0) or getattr(session, "tokens_output", 0)
+    )
+    return {
+        "input_tokens": max(0, int(getattr(session, "tokens_input", 0) or 0))
+        if tokens_known
+        else None,
+        "output_tokens": max(0, int(getattr(session, "tokens_output", 0) or 0))
+        if tokens_known
+        else None,
+        "input_known": tokens_known,
+        "output_known": tokens_known,
+        "cost_usd": float(getattr(session, "cost_usd", 0) or 0) if known else None,
+        "cost_known": known,
     }
 
 
@@ -431,6 +614,9 @@ def _decode_cursor(cursor: str) -> tuple[str, str]:
 __all__ = [
     "begin_run",
     "creation_run_id",
+    "fail_run",
+    "failure_detail",
+    "failure_reason",
     "list_run_rows",
     "load_run_rows",
     "legacy_run_rows",
@@ -440,5 +626,6 @@ __all__ = [
     "proposal_summaries",
     "proposal_targets",
     "record_extract",
+    "tracked_run",
     "update_run",
 ]

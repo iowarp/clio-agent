@@ -89,4 +89,11 @@ class PendingSignIn:
     declared_scopes: tuple[str, ...] = ()
 
 
-__all__ = ["OAuthApplication", "PendingSignIn", "application"]
+class SignInUnknownError(ValueError):
+    """The sign-in flow is not one this server holds: never started, finished, or restarted.
+
+    It is not a failure of that flow. A caller reports the account's real state instead.
+    """
+
+
+__all__ = ["OAuthApplication", "PendingSignIn", "SignInUnknownError", "application"]

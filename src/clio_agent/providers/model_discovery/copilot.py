@@ -51,12 +51,15 @@ NO_ENABLED_MODELS_MESSAGE = "The signed-in GitHub account lists no enabled Copil
 
 async def _list_models() -> list[Any]:
     """Start a short-lived runtime under CLIO's GitHub token and read its model list."""
+    from clio_agent.gact.server_boot import ensure_dspy_preloaded  # noqa: PLC0415
     from clio_agent.providers.copilot.auth import github_token  # noqa: PLC0415
     from clio_agent.providers.copilot.options import (  # noqa: PLC0415
         client_kwargs,
         copilot_home,
     )
     from clio_agent.providers.copilot.runtime import runtime_path  # noqa: PLC0415
+
+    ensure_dspy_preloaded()
     from clio_agent.providers.copilot.sessions import require_copilot_sdk  # noqa: PLC0415
 
     copilot = require_copilot_sdk()
