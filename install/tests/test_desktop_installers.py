@@ -242,8 +242,9 @@ exit $LASTEXITCODE
 def test_shell_desktop_release_parser_skips_drafts() -> None:
     """Exercise the shipped Desktop parser on GitHub's pretty JSON using native awk."""
     source = (ROOT / "install/install.sh").read_text()
-    function = (
-        "desktop_tag() {" + source.split("desktop_tag() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+    function = "".join(
+        f"{name}() {{" + source.split(f"\n{name}() {{", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+        for name in ("github_releases", "desktop_tag")
     )
     bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else shutil.which("bash")
     assert bash
