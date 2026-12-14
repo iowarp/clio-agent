@@ -14,7 +14,7 @@ msgstr ""
 #. placeholder {0}: formatCompact(summary.cache_read_tokens, locale)
 #: src/components/dashboard/kpi-strip.tsx:226
 msgid "{0} cached"
-msgstr "{0} en cach?"
+msgstr "{0} en caché"
 
 #. placeholder {0}: formatInt(summary.degraded_hosts, locale)
 #: src/components/dashboard/kpi-strip.tsx:346
@@ -24,7 +24,7 @@ msgstr "{0} degradados"
 #. placeholder {0}: formatInt(ring.policy_drift_count, locale)
 #: src/components/dashboard/fleet-grid.tsx:357
 msgid "{0} drift"
-msgstr "{0} con desv?o"
+msgstr "{0} con desvío"
 
 #. placeholder {0}: formatInt(summary.failed_turns, locale)
 #: src/components/dashboard/kpi-strip.tsx:165
@@ -133,7 +133,7 @@ msgstr "Todos los sistemas operativos"
 
 #: src/components/dashboard/models-grid.tsx:341
 msgid "Budget share by cohort"
-msgstr "Distribuci?n del gasto por cohorte"
+msgstr "Distribución del gasto por cohorte"
 
 #. placeholder {0}: formatPercent(row.cache_hit_ratio, locale)
 #. placeholder {0}: formatPercent(summary.cache_hit_ratio, locale)
@@ -163,7 +163,7 @@ msgstr "Lecturas de caché"
 #. placeholder {0}: formatCompact(totals.cache, locale)
 #: src/components/dashboard/trend-charts.tsx:363
 msgid "Cache reads {0}"
-msgstr "Lecturas de cach? {0}"
+msgstr "Lecturas de caché {0}"
 
 #: src/components/dashboard/detail-pane.tsx:85
 msgid "Cache write tokens"
@@ -227,7 +227,7 @@ msgstr "Adaptadores de cómputo"
 
 #: src/components/dashboard/header-bar.tsx:111
 msgid "Connected to the Organization Hub aggregating metadata-only OTLP rollups"
-msgstr "Conectado al Hub de organizaci?n que agrega res?menes OTLP solo de metadatos"
+msgstr "Conectado al Hub de organización que agrega resúmenes OTLP solo de metadatos"
 
 #: src/App.tsx:347
 msgid "Cost & Models"
@@ -378,7 +378,7 @@ msgstr "Invocaciones"
 
 #: src/components/dashboard/kpi-strip.tsx:120
 msgid "Key operational metrics"
-msgstr "M?tricas operativas clave"
+msgstr "Métricas operativas clave"
 
 #: src/components/dashboard/header-bar.tsx:208
 #: src/components/dashboard/header-bar.tsx:214
@@ -431,7 +431,7 @@ msgstr "Ocurrencia más reciente"
 
 #: src/components/dashboard/capabilities-grid.tsx:200
 msgid "Most used capabilities"
-msgstr "Capacidades m?s utilizadas"
+msgstr "Capacidades más utilizadas"
 
 #: src/components/reui/data-grid.tsx:226
 msgid "Next page"
@@ -699,7 +699,7 @@ msgstr "Gasto"
 
 #: src/components/dashboard/models-grid.tsx:268
 msgid "Spend share by model"
-msgstr "Distribuci?n del gasto por modelo"
+msgstr "Distribución del gasto por modelo"
 
 #: src/components/dashboard/models-grid.tsx:403
 msgid "Spend, cache efficiency, and latency by model"

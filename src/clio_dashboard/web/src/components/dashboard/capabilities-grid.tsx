@@ -166,19 +166,28 @@ export function CapabilitiesGrid({
     return cols;
   }, [scope, locale, t]);
 
-  const topCapabilities = useMemo(
-    () =>
-      [...rows]
-        .sort((a, b) => b.invocations - a.invocations)
-        .slice(0, 6)
-        .map((r) => ({
+  const topCapabilities = useMemo(() => {
+    const byName = new Map<
+      string,
+      { name: string; invocations: number; failures: number }
+    >();
+    for (const r of rows) {
+      const existing = byName.get(r.capability_name);
+      if (existing) {
+        existing.invocations += r.invocations;
+        existing.failures += r.failure_count;
+      } else {
+        byName.set(r.capability_name, {
           name: r.capability_name,
           invocations: r.invocations,
           failures: r.failure_count,
-          duration_p50_ms: r.duration_p50_ms,
-        })),
-    [rows],
-  );
+        });
+      }
+    }
+    return [...byName.values()]
+      .sort((a, b) => b.invocations - a.invocations)
+      .slice(0, 6);
+  }, [rows]);
 
   const adoptionChartConfig: ChartConfig = {
     invocations: {

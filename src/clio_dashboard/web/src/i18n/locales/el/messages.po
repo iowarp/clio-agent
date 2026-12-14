@@ -14,7 +14,7 @@ msgstr ""
 #. placeholder {0}: formatCompact(summary.cache_read_tokens, locale)
 #: src/components/dashboard/kpi-strip.tsx:226
 msgid "{0} cached"
-msgstr "{0} ??? ????? ?????"
+msgstr "{0} από κρυφή μνήμη"
 
 #. placeholder {0}: formatInt(summary.degraded_hosts, locale)
 #: src/components/dashboard/kpi-strip.tsx:346
@@ -24,7 +24,7 @@ msgstr "{0} υποβαθμισμένοι"
 #. placeholder {0}: formatInt(ring.policy_drift_count, locale)
 #: src/components/dashboard/fleet-grid.tsx:357
 msgid "{0} drift"
-msgstr "{0} ??????????"
+msgstr "{0} αποκλίσεις"
 
 #. placeholder {0}: formatInt(summary.failed_turns, locale)
 #: src/components/dashboard/kpi-strip.tsx:165
@@ -34,7 +34,7 @@ msgstr "{0} αποτυχημένοι"
 #. placeholder {0}: formatInt(row.request_count, locale)
 #: src/components/dashboard/models-grid.tsx:322
 msgid "{0} requests"
-msgstr "{0} ????????"
+msgstr "{0} αιτήματα"
 
 #. placeholder {0}: formatInt(row.active_seats, locale)
 #. placeholder {0}: formatInt(summary.active_seats, locale)
@@ -60,7 +60,7 @@ msgstr "{0} tokens"
 #. placeholder {0}: formatInt(row.turns, locale)
 #: src/components/dashboard/models-grid.tsx:385
 msgid "{0} turns"
-msgstr "{0} ??????"
+msgstr "{0} γύροι"
 
 #: src/components/dashboard/filter-toolbar.tsx:66
 msgid "24h"
@@ -129,11 +129,11 @@ msgstr "Όλοι οι δακτύλιοι"
 
 #: src/components/dashboard/kpi-strip.tsx:350
 msgid "All systems nominal"
-msgstr "??? ?? ????????? ????????"
+msgstr "Όλα τα συστήματα κανονικά"
 
 #: src/components/dashboard/models-grid.tsx:341
 msgid "Budget share by cohort"
-msgstr "???????? ??????? ??? ?????"
+msgstr "Κατανομή δαπάνης ανά ομάδα"
 
 #. placeholder {0}: formatPercent(row.cache_hit_ratio, locale)
 #. placeholder {0}: formatPercent(summary.cache_hit_ratio, locale)
@@ -163,7 +163,7 @@ msgstr "Αναγνώσεις cache"
 #. placeholder {0}: formatCompact(totals.cache, locale)
 #: src/components/dashboard/trend-charts.tsx:363
 msgid "Cache reads {0}"
-msgstr "?????????? ?????? ?????? {0}"
+msgstr "Αναγνώσεις cache {0}"
 
 #: src/components/dashboard/detail-pane.tsx:85
 msgid "Cache write tokens"
@@ -227,7 +227,7 @@ msgstr "Προσαρμογείς υπολογισμού"
 
 #: src/components/dashboard/header-bar.tsx:111
 msgid "Connected to the Organization Hub aggregating metadata-only OTLP rollups"
-msgstr "??????????? ??? ?????? ?????????? ??? ???????????? ???????? OTLP ???? ?????????????"
+msgstr "Συνδεδεμένο στο Κέντρο Οργανισμού που συγκεντρώνει συνόψεις OTLP μόνο μεταδεδομένων"
 
 #: src/App.tsx:347
 msgid "Cost & Models"
@@ -354,12 +354,12 @@ msgstr "Υγιές"
 
 #: src/components/dashboard/header-bar.tsx:114
 msgid "Hub connected"
-msgstr "?????? ???????????"
+msgstr "Κέντρο συνδεδεμένο"
 
 #. placeholder {0}: formatCompact(totals.input, locale)
 #: src/components/dashboard/trend-charts.tsx:360
 msgid "Input {0}"
-msgstr "??????? {0}"
+msgstr "Είσοδος {0}"
 
 #: src/components/dashboard/detail-pane.tsx:82
 #: src/components/dashboard/trend-charts.tsx:62
@@ -378,7 +378,7 @@ msgstr "Κλήσεις"
 
 #: src/components/dashboard/kpi-strip.tsx:120
 msgid "Key operational metrics"
-msgstr "??????? ???????????? ???????"
+msgstr "Βασικοί λειτουργικοί δείκτες"
 
 #: src/components/dashboard/header-bar.tsx:208
 #: src/components/dashboard/header-bar.tsx:214
@@ -404,7 +404,7 @@ msgstr "Μόνο τοπική συγκέντρωση. Η απομακρυσμέ�
 
 #: src/components/dashboard/header-bar.tsx:124
 msgid "Metadata only"
-msgstr "???? ????????????"
+msgstr "Μόνο μεταδεδομένα"
 
 #: src/components/dashboard/detail-pane.tsx:142
 #: src/components/dashboard/filter-toolbar.tsx:227
@@ -431,7 +431,7 @@ msgstr "Πιο πρόσφατη εμφάνιση"
 
 #: src/components/dashboard/capabilities-grid.tsx:200
 msgid "Most used capabilities"
-msgstr "??? ????? ????????????????? ???????????"
+msgstr "Πιο συχνά χρησιμοποιούμενες δυνατότητες"
 
 #: src/components/reui/data-grid.tsx:226
 msgid "Next page"
@@ -514,7 +514,7 @@ msgstr "Συγκέντρωση οργανωτικής ομάδας"
 #. placeholder {0}: formatCompact(totals.output, locale)
 #: src/components/dashboard/trend-charts.tsx:366
 msgid "Output {0}"
-msgstr "?????? {0}"
+msgstr "Έξοδος {0}"
 
 #: src/components/dashboard/detail-pane.tsx:83
 #: src/components/dashboard/trend-charts.tsx:70
@@ -699,7 +699,7 @@ msgstr "Κόστος"
 
 #: src/components/dashboard/models-grid.tsx:268
 msgid "Spend share by model"
-msgstr "???????? ??????? ??? ???????"
+msgstr "Κατανομή δαπάνης ανά μοντέλο"
 
 #: src/components/dashboard/models-grid.tsx:403
 msgid "Spend, cache efficiency, and latency by model"
@@ -861,4 +861,4 @@ msgstr "Προβολείς"
 
 #: src/components/dashboard/header-bar.tsx:119
 msgid "Zero prompts, tool outputs, file paths, or personal data are collected or stored."
-msgstr "??? ??????????? ???? ????????????? ?????????, ?????? ?????????, ????????? ??????? ? ????????? ????????."
+msgstr "Δεν συλλέγονται ούτε αποθηκεύονται προτροπές, έξοδοι εργαλείων, διαδρομές αρχείων ή προσωπικά δεδομένα."
