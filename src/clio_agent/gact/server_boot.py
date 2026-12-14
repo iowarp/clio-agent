@@ -111,10 +111,12 @@ _MARKETPLACE_RETRY_BACKOFF_S: tuple[float, ...] = (2.0, 5.0)
 def start_plugin_sync(app: FastAPI) -> asyncio.Task:
     """Install or refresh the shipped default marketplace in the background.
 
-    Does not hold ``/v1/health`` readiness or the first chat: ``PluginService``
-    serves installed and built-in plugins immediately while this task syncs
-    marketplace plugins off the event loop, with bounded automatic retries on
-    transient failure and visible status on ``/v1/health``.
+    Does not hold ``/v1/health`` readiness: ``PluginService`` serves installed and
+    built-in plugins immediately while this task syncs marketplace plugins off the event
+    loop, with bounded automatic retries on transient failure and visible status on
+    ``/v1/health``. It waits behind the first-chat gate, which a new conversation's first
+    message opens at once because that message waits for this sync
+    (``message_submission.await_toolset_upgrade``).
     """
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 

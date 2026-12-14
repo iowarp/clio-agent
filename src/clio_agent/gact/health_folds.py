@@ -54,9 +54,9 @@ def agent_rows(app: Any) -> list[IntegrationStatus]:
 def default_marketplace_rows(app: Any) -> list[IntegrationStatus]:
     """Status of the shipped default marketplace (syncs in the background).
 
-    The first chat runs immediately on the built-in ``clio/standard`` agent while
-    marketplace plugins install in the background. While syncing, this row exposes
-    live progress; on failure, it reports ``degraded`` with the retry endpoint.
+    A new conversation's first message waits (bounded) for this sync, which upgrades it
+    from the built-in bootstrap agent. While syncing, this row exposes live progress; on
+    failure, it reports ``degraded`` with the retry endpoint.
     """
     service = getattr(app.state, "plugin_service", None)
     task = getattr(app.state, "plugin_sync_task", None)
@@ -68,7 +68,7 @@ def default_marketplace_rows(app: Any) -> list[IntegrationStatus]:
                 name="default_marketplace",
                 state=IntegrationState.DEGRADED,
                 summary="Setting up additional skills and tools in the background; "
-                "you can chat now.",
+                "a new conversation's first message waits for it.",
                 config_source="plugin store (default marketplace)",
                 next_action="",
                 details={
