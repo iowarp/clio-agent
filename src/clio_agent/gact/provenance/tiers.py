@@ -364,51 +364,133 @@ class ProjectedMetadataEvent:
         agent_map = event.agent if isinstance(event.agent, Mapping) else {}
         raw_usage = payload.get("usage")
         usage: Mapping[str, Any] = raw_usage if isinstance(raw_usage, Mapping) else {}
+        raw_tokens = payload.get("tokens")
+        tokens_map: Mapping[str, Any] = raw_tokens if isinstance(raw_tokens, Mapping) else {}
+        raw_prompt_details = usage.get("prompt_tokens_details") or usage.get("input_tokens_details")
+        prompt_details: Mapping[str, Any] = (
+            raw_prompt_details if isinstance(raw_prompt_details, Mapping) else {}
+        )
+        raw_completion_details = usage.get("completion_tokens_details") or usage.get(
+            "output_tokens_details"
+        )
+        completion_details: Mapping[str, Any] = (
+            raw_completion_details if isinstance(raw_completion_details, Mapping) else {}
+        )
+
+        def _pick_first(sources: tuple[Mapping[str, Any], ...], *keys: str) -> Any:
+            for src in sources:
+                val = _first_present(src, *keys)
+                if val is not None:
+                    return val
+            return None
 
         provider_id = _safe_catalog_id(
-            _first_present(provider_map, "provider_id", "id", "name")
-            or _first_present(payload, "provider_id", "provider")
+            _pick_first((provider_map, payload), "provider_id", "id", "name", "provider")
         )
-        request_model = _safe_catalog_id(
-            _first_present(provider_map, "request_model", "model", "model_id")
-            or _first_present(payload, "request_model", "model", "model_id")
+        raw_request_model = _pick_first(
+            (provider_map, payload), "request_model", "model", "model_id"
         )
-        response_model = _safe_catalog_id(
-            _first_present(provider_map, "response_model")
-            or _first_present(payload, "response_model")
-            or request_model
-        )
+        raw_response_model = _pick_first((provider_map, payload), "response_model")
+        # lm.call and LiteLLM/DSPy often encode "provider/model" in model_id with no
+        # separate provider_id; split once so provider and model stay normalized.
+        if not provider_id and isinstance(raw_request_model, str) and "/" in raw_request_model:
+            p_part, m_part = raw_request_model.split("/", 1)
+            provider_id = _safe_catalog_id(p_part)
+            raw_request_model = m_part
+        if (
+            isinstance(raw_response_model, str)
+            and provider_id
+            and raw_response_model.startswith(f"{provider_id}/")
+        ):
+            raw_response_model = raw_response_model[len(provider_id) + 1 :]
+
+        request_model = _safe_catalog_id(raw_request_model)
+        response_model = _safe_catalog_id(raw_response_model or raw_request_model)
         finish_reason = _safe_catalog_id(_first_present(payload, "finish_reason", "stop_reason"))
 
         input_tokens = _as_int(
-            _first_present(usage, "input_tokens", "prompt_tokens")
-            or _first_present(payload, "input_tokens", "prompt_tokens")
+            _pick_first((usage, tokens_map, payload), "input_tokens", "prompt_tokens", "input")
         )
         output_tokens = _as_int(
-            _first_present(usage, "output_tokens", "completion_tokens")
-            or _first_present(payload, "output_tokens", "completion_tokens")
+            _pick_first(
+                (usage, tokens_map, payload), "output_tokens", "completion_tokens", "output"
+            )
         )
         cache_read_tokens = _as_int(
-            _first_present(usage, "cache_read_input_tokens", "cache_read_tokens", "cached_tokens")
-            or _first_present(payload, "cache_read_input_tokens", "cache_read_tokens")
+            _pick_first(
+                (usage, prompt_details, tokens_map, payload),
+                "cache_read_input_tokens",
+                "cache_read_tokens",
+                "cached_tokens",
+                "cache_read",
+            )
         )
         cache_creation_tokens = _as_int(
-            _first_present(usage, "cache_creation_input_tokens", "cache_creation_tokens")
-            or _first_present(payload, "cache_creation_input_tokens", "cache_creation_tokens")
+            _pick_first(
+                (usage, prompt_details, tokens_map, payload),
+                "cache_creation_input_tokens",
+                "cache_creation_tokens",
+                "cache_write_input_tokens",
+                "cache_write_tokens",
+                "cache_write",
+            )
         )
         reasoning_tokens = _as_int(
-            _first_present(usage, "reasoning_tokens") or _first_present(payload, "reasoning_tokens")
+            _pick_first(
+                (usage, completion_details, tokens_map, payload),
+                "reasoning_tokens",
+                "reasoning",
+            )
         )
-        total_tokens = _as_int(
-            _first_present(usage, "total_tokens") or _first_present(payload, "total_tokens")
-        )
-        if total_tokens is None and (input_tokens is not None or output_tokens is not None):
-            total_tokens = (input_tokens or 0) + (output_tokens or 0)
+        total_tokens = _as_int(_pick_first((usage, tokens_map, payload), "total_tokens", "total"))
+        if total_tokens is None and any(
+            v is not None
+            for v in (
+                input_tokens,
+                output_tokens,
+                cache_read_tokens,
+                cache_creation_tokens,
+                reasoning_tokens,
+            )
+        ):
+            total_tokens = (
+                (input_tokens or 0)
+                + (output_tokens or 0)
+                + (cache_read_tokens or 0)
+                + (cache_creation_tokens or 0)
+                + (reasoning_tokens or 0)
+            )
 
         cost_usd = _as_float(
-            _first_present(usage, "cost_usd", "estimated_cost_usd")
-            or _first_present(payload, "cost_usd", "estimated_cost_usd")
+            _pick_first(
+                (usage, payload),
+                "cost_usd",
+                "estimated_cost_usd",
+                "total_cost",
+                "cost",
+            )
         )
+        if (
+            cost_usd is None
+            and event.event_type in {"lm.call", "lm.call.completed", "lm.call.failed"}
+            and ((input_tokens or 0) > 0 or (output_tokens or 0) > 0)
+        ):
+            # Per-call cost estimate using the same LiteLLM pricing catalog as
+            # turn_usage.py so per-model and per-cohort costs sum to turn cost.
+            from clio_agent.gact.usage import _estimate_cost_usd, _price_table_match  # noqa: PLC0415
+
+            candidates = []
+            if provider_id and request_model:
+                candidates.append(f"{provider_id}/{request_model}")
+            if request_model:
+                candidates.append(request_model)
+            for cand in candidates:
+                if _price_table_match(cand) is not None:
+                    cost_usd = _estimate_cost_usd(
+                        cand, int(input_tokens or 0), int(output_tokens or 0)
+                    )
+                    break
+
         duration_ms = _as_float(_first_present(payload, "duration_ms", "elapsed_ms", "latency_ms"))
 
         raw_tool = _first_present(payload, "tool_name", "tool")
@@ -451,9 +533,13 @@ class ProjectedMetadataEvent:
             capability_kind = "tool"
             capability_name = tool_name
 
-        error_code = _safe_catalog_id(
-            _first_present(payload, "error_code", "error_type", "reason_code", "reason")
+        raw_error_code = _first_present(
+            payload, "error_code", "error_type", "reason_code", "reason"
         )
+        if raw_error_code is None and isinstance(payload.get("error"), str):
+            # lm.call records "ExceptionType: message"; keep only the type name.
+            raw_error_code = payload["error"].split(":", 1)[0].strip()
+        error_code = _safe_catalog_id(raw_error_code)
         http_status = _as_int(_first_present(payload, "http_status", "status_code"))
 
         event_id = str(getattr(event, "event_id", "") or event.span_id)

@@ -479,12 +479,13 @@ class HubTelemetryStore(OperationalRollupStore):
         s_ts, e_ts = start_dt.timestamp(), end_dt.timestamp()
         with self._lock, self._connect() as conn:
             turns = conn.execute(
-                "SELECT org_unit, seat_id, status FROM turn_rollups "
+                "SELECT org_unit, seat_id, status, total_tokens, cost_usd FROM turn_rollups "
                 "WHERE occurred_ts >= ? AND occurred_ts <= ?",
                 (s_ts, e_ts),
             ).fetchall()
             llms = conn.execute(
-                "SELECT org_unit, input_tokens, output_tokens, cache_read_tokens, cost_usd "
+                "SELECT org_unit, input_tokens, output_tokens, cache_read_tokens, "
+                "cache_creation_tokens, reasoning_tokens, cost_usd "
                 "FROM llm_rollups WHERE occurred_ts >= ? AND occurred_ts <= ?",
                 (s_ts, e_ts),
             ).fetchall()
@@ -492,20 +493,44 @@ class HubTelemetryStore(OperationalRollupStore):
         for r in turns:
             ou = str(r["org_unit"] or "unassigned")
             g = grouped.setdefault(
-                ou, {"turns": 0, "failed": 0, "seats": set(), "tokens": 0, "cost": 0.0}
+                ou,
+                {
+                    "turns": 0,
+                    "failed": 0,
+                    "seats": set(),
+                    "tokens": 0,
+                    "turn_tokens": 0,
+                    "cost": 0.0,
+                    "turn_cost": 0.0,
+                },
             )
             g["turns"] += 1
             if r["status"] == "failed":
                 g["failed"] += 1
             if r["seat_id"]:
                 g["seats"].add(r["seat_id"])
+            g["turn_tokens"] += int(r["total_tokens"])
+            g["turn_cost"] += float(r["cost_usd"])
         for r in llms:
             ou = str(r["org_unit"] or "unassigned")
             g = grouped.setdefault(
-                ou, {"turns": 0, "failed": 0, "seats": set(), "tokens": 0, "cost": 0.0}
+                ou,
+                {
+                    "turns": 0,
+                    "failed": 0,
+                    "seats": set(),
+                    "tokens": 0,
+                    "turn_tokens": 0,
+                    "cost": 0.0,
+                    "turn_cost": 0.0,
+                },
             )
             g["tokens"] += (
-                int(r["input_tokens"]) + int(r["output_tokens"]) + int(r["cache_read_tokens"])
+                int(r["input_tokens"])
+                + int(r["output_tokens"])
+                + int(r["cache_read_tokens"])
+                + int(r["cache_creation_tokens"])
+                + int(r["reasoning_tokens"])
             )
             g["cost"] += float(r["cost_usd"])
         return [
@@ -514,8 +539,8 @@ class HubTelemetryStore(OperationalRollupStore):
                 "active_seats": len(g["seats"]),
                 "turns": g["turns"],
                 "failed_turns": g["failed"],
-                "total_tokens": g["tokens"],
-                "estimated_cost_usd": round(g["cost"], 6),
+                "total_tokens": g["tokens"] if g["tokens"] > 0 else g["turn_tokens"],
+                "estimated_cost_usd": round(g["cost"] if g["cost"] > 0.0 else g["turn_cost"], 6),
             }
             for ou, g in sorted(grouped.items(), key=lambda kv: kv[1]["turns"], reverse=True)
         ]
