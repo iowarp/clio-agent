@@ -767,13 +767,18 @@ function ConvertFrom-ClioReleaseTag([string]$Tag) {
 # of every asset into an object, about 5 s; compressed it is ~0.7 MB, and only these
 # fields are read. Each field is matched as a key (quotes inside JSON strings are
 # escaped); a list they do not account for is read with Invoke-RestMethod instead.
+# The anonymous API quota is 60 requests an hour per address, which shared addresses
+# (labs, CI runners) exhaust; GITHUB_TOKEN or GH_TOKEN, when set, is sent to raise it.
 function Get-ClioReleaseList {
     $uri = 'https://api.github.com/repos/iowarp/clio-agent/releases?per_page=100'
+    $token = if ($env:GITHUB_TOKEN) { $env:GITHUB_TOKEN } else { $env:GH_TOKEN }
     $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($curl) {
         $file = Join-Path ([IO.Path]::GetTempPath()) ("clio-releases-" + [guid]::NewGuid() + '.json')
         try {
-            & $curl.Source --proto '=https' --tlsv1.2 --fail --silent --show-error --location --compressed --retry 3 --output $file $uri
+            $auth = @()
+            if ($token) { $auth = @('-H', "Authorization: Bearer $token") }
+            & $curl.Source --proto '=https' --tlsv1.2 --fail --silent --show-error --location --compressed --retry 3 @auth --output $file $uri
             if ($LASTEXITCODE -eq 0) {
                 $text = [IO.File]::ReadAllText($file)
                 $fields = [regex]::Matches($text, '"tag_name":\s*"([^"\\]*)"[\s\S]*?"draft":\s*(true|false)[\s\S]*?"published_at":\s*(?:"([^"\\]*)"|null)')
@@ -787,6 +792,9 @@ function Get-ClioReleaseList {
         } finally {
             Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
         }
+    }
+    if ($token) {
+        return Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers @{ Authorization = "Bearer $token" }
     }
     return Invoke-RestMethod -UseBasicParsing -Uri $uri
 }

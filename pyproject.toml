@@ -268,6 +268,8 @@ install-bootstrap = [
     "httpx>=0.28.1",
     "packaging>=23.0",
     "psutil>=5.9.0",  # bounded subprocess-tree cleanup if first Office startup times out
+    # document_runtime reads the runtime-packages layout, whose models are pydantic.
+    "pydantic>=2.12,<2.15",
     "pyyaml>=6.0.3,<7",
     # Injection text is a sandboxed Jinja template (clio_agent.injections.template).
     "jinja2>=3.1.6,<4",

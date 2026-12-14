@@ -97,6 +97,7 @@ def _refuse_old_store(store: Any) -> None:
 def _attach_app(core: Any) -> Any:
     """Build the app state the migrations read around the attached store, without booting."""
     from clio_agent.gact.app import build_app  # noqa: PLC0415
+    from clio_agent.gact.lazy_routes import ensure_group_mounted  # noqa: PLC0415
     from clio_agent.gact.runtime.globals import _set_app_arc  # noqa: PLC0415
     from clio_agent.gact.workspaces import (  # noqa: PLC0415
         _default_store_path as workspaces_store_path,
@@ -114,6 +115,9 @@ def _attach_app(core: Any) -> Any:
     app.state.transcript_boot_ready.set()
     _set_app_arc(app, core.state.arc)
     app.state.task_history = core.state.task_history
+    # Connected storage is a lazily mounted route group; the storage migrations and
+    # the human principal read its service.
+    ensure_group_mounted(app, "connected_storage")
     app.state.human_principal = "human:" + str(app.state.connected_storage.store.clio_id)
     return app
 
