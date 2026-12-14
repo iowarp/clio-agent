@@ -44,7 +44,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from clio_schemas.secret_storage import CredentialLocationInfo
+
+from clio_agent.secrets import (
+    SecretStoreBlockedError,
+    SecretVaultLockedError,
+    get_secret_store,
+)
+
 logger = logging.getLogger("clio_agent.providers.argonne_auth")
+
+_SCOPE_KEY = "provider-oauth/argonne/default"
 
 # ---------------------------------------------------------------------------
 # Constants — match alcf-agentics-workflow exactly so tokens are shared.
@@ -189,17 +199,96 @@ def _domain_error_handler(app: Any, error: Any, *, allow_interactive: bool = Tru
 # ---------------------------------------------------------------------------
 
 
+def _load_stored_argonne_map() -> dict[str, dict[str, Any]]:
+    import json  # noqa: PLC0415
+
+    store = get_secret_store()
+    try:
+        raw = store.get_secret(_SCOPE_KEY, resource_server=GATEWAY_CLIENT_ID)
+    except (SecretStoreBlockedError, SecretVaultLockedError):
+        return {}
+    if not raw:
+        return {}
+    try:
+        loaded = json.loads(raw)
+    except ValueError:
+        return {}
+    if isinstance(loaded, dict):
+        # Accept either flat ``{rs: {...}}`` or legacy Globus ``{"by_resource_server": ...}``
+        by_rs = loaded.get("by_resource_server")
+        if isinstance(by_rs, dict):
+            return {str(k): dict(v) for k, v in by_rs.items() if isinstance(v, dict)}
+        return {str(k): dict(v) for k, v in loaded.items() if isinstance(v, dict)}
+    return {}
+
+
+def _save_stored_argonne_map(by_rs: dict[str, dict[str, Any]]) -> None:
+    import json  # noqa: PLC0415
+
+    store = get_secret_store()
+    if not by_rs:
+        store.delete_secret(_SCOPE_KEY)
+        return
+    exp: float | None = None
+    gw = by_rs.get(GATEWAY_CLIENT_ID)
+    if isinstance(gw, dict) and isinstance(gw.get("expires_at_seconds"), (int, float)):
+        exp = float(gw["expires_at_seconds"])
+    payload = json.dumps(by_rs, separators=(",", ":"), sort_keys=True)
+    store.set_secret(
+        _SCOPE_KEY,
+        payload,
+        metadata={
+            "provider": "argonne",
+            "export_class": "access_token_only",
+            "expires_at": exp,
+            "label": "Argonne / ALCF Globus OAuth",
+        },
+    )
+
+
+def _build_token_storage(globus_sdk: Any) -> Any:
+    """Return a Globus ``TokenStorage`` backed by CLIO's :class:`SecretStore`."""
+    from globus_sdk.tokenstorage import TokenData, TokenStorage  # type: ignore[import-not-found]
+
+    class _SecretStoreGlobusTokenStorage(TokenStorage):
+        def __init__(self) -> None:
+            super().__init__(namespace="DEFAULT")
+
+        def store_token_data_by_resource_server(self, token_data_by_resource_server: Any) -> None:
+            current = _load_stored_argonne_map()
+            for rs, td in token_data_by_resource_server.items():
+                if hasattr(td, "to_dict"):
+                    current[str(rs)] = dict(td.to_dict())
+                elif isinstance(td, dict):
+                    current[str(rs)] = dict(td)
+            _save_stored_argonne_map(current)
+
+        def get_token_data_by_resource_server(self) -> dict[str, Any]:
+            raw_map = _load_stored_argonne_map()
+            out: dict[str, Any] = {}
+            for rs, item in raw_map.items():
+                try:
+                    out[rs] = TokenData.from_dict(item)
+                except Exception:  # noqa: BLE001
+                    continue
+            return out
+
+        def remove_token_data(self, resource_server: str) -> bool:
+            current = _load_stored_argonne_map()
+            if resource_server not in current:
+                return False
+            del current[resource_server]
+            _save_stored_argonne_map(current)
+            return True
+
+    return _SecretStoreGlobusTokenStorage()
+
+
 def _build_user_app(force: bool = False, *, allow_interactive: bool = True) -> Any:
     """Instantiate (and optionally re-login) the Globus ``UserApp``.
 
-    The UserApp persists tokens at ``TOKENS_PATH`` (managed by Globus
-    SDK). On first call without an existing token, the SDK prints a
-    URL the user must visit and paste back a code; afterwards the
-    refresh token keeps things going for ~6 months.
-
-    ``allow_interactive`` is threaded into the token-validation error
-    handler so passive callers (health / doctor / handshake) get a
-    ``reason=argonne_login_required`` error instead of a blocking login.
+    Tokens are persisted in CLIO's :class:`SecretStore` via a custom Globus
+    ``TokenStorage`` adapter instead of plaintext ``~/.globus/app/.../tokens.json``.
     """
     globus_sdk = _require_globus()
 
@@ -213,6 +302,7 @@ def _build_user_app(force: bool = False, *, allow_interactive: bool = True) -> A
         scope_requirements={GATEWAY_CLIENT_ID: [GATEWAY_SCOPE]},
         config=globus_sdk.GlobusAppConfig(
             request_refresh_tokens=True,
+            token_storage=_build_token_storage(globus_sdk),
             token_validation_error_handler=_Handler(),
         ),
     )
@@ -274,8 +364,21 @@ def token_paths() -> tuple[str, ...]:
 
 
 def tokens_exist() -> bool:
-    """Whether stored tokens exist on disk (cheap, no globus import)."""
+    """Whether stored ALCF tokens exist in the active ``SecretStore`` (or legacy path)."""
+    store = get_secret_store()
+    if store.get_metadata(_SCOPE_KEY) is not None:
+        return True
+    try:
+        if store.get_secret(_SCOPE_KEY):
+            return True
+    except (SecretStoreBlockedError, SecretVaultLockedError):
+        return False
     return any(os.path.isfile(path) for path in token_paths())
+
+
+def credential_location() -> CredentialLocationInfo:
+    """Return non-secret provenance describing where ALCF Globus tokens live."""
+    return get_secret_store().location_for(_SCOPE_KEY)
 
 
 def readiness() -> tuple[str, str, bool]:
@@ -347,6 +450,22 @@ def sign_out() -> None:
             app.logout()
         except Exception as exc:  # noqa: BLE001 - best-effort revoke, deletion still proceeds
             logger.warning("ALCF token revocation failed (removing local tokens anyway): %s", exc)
+    else:
+        # Even without globus-sdk installed, attempt direct RFC 7009 revocation
+        # of any tokens held in SecretStore before purging them.
+        stored_map = _load_stored_argonne_map()
+        if stored_map:
+            from clio_agent.secrets.revocation import revoke_globus_bundle  # noqa: PLC0415
+
+            for rs_tokens in stored_map.values():
+                try:
+                    revoke_globus_bundle(rs_tokens, client_id=AUTH_CLIENT_ID)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("ALCF fallback revocation failed: %s", exc)
+    try:
+        get_secret_store().delete_secret(_SCOPE_KEY)
+    except (SecretStoreBlockedError, SecretVaultLockedError):
+        pass
     for path in token_paths():
         try:
             os.remove(path)

@@ -23,6 +23,7 @@ import tempfile
 from pathlib import Path
 
 from clio_agent import paths
+from clio_agent.secrets.windows_acl import restrict_to_current_user
 
 HOST = "github.com"
 #: gh's configuration schema version: "1" means gh's multi-account migration has run.
@@ -66,11 +67,14 @@ def hosts_document(token: str, user: str = "") -> str:
 def _write(path: Path, text: str) -> None:
     descriptor, temporary = tempfile.mkstemp(prefix=".gh-", dir=path.parent)
     try:
-        if os.name == "posix":
-            os.fchmod(descriptor, 0o600)
+        fchmod = getattr(os, "fchmod", None)
+        if os.name == "posix" and fchmod is not None:
+            fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
+        restrict_to_current_user(Path(temporary))
         os.replace(temporary, path)
+        restrict_to_current_user(path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
@@ -81,8 +85,7 @@ def write_account(token: str, user: str = "") -> bool:
 
     root = account_config_dir()
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if os.name == "posix":
-        root.chmod(0o700)
+    restrict_to_current_user(root)
     changed = False
     for name, text in (
         (CONFIG_FILE, f'version: "{CONFIG_VERSION}"\n'),

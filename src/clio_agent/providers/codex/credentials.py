@@ -23,6 +23,8 @@ import threading
 import time
 from pathlib import Path
 
+from clio_schemas.secret_storage import CredentialLocationInfo
+
 from clio_agent import paths
 from clio_agent.providers.codex import constants as c
 from clio_agent.providers.codex.errors import (
@@ -37,32 +39,64 @@ from clio_agent.providers.codex.oauth import (
 from clio_agent.providers.codex.oauth import (
     refresh_token as _refresh_token_request,
 )
-from clio_agent.tools.atomic_json_store import AtomicJsonFileStore
+from clio_agent.secrets import (
+    SecretStore,
+    SecretStoreBlockedError,
+    SecretVaultLockedError,
+    get_secret_store,
+    migrate_legacy_secrets,
+)
 
 __all__ = ["CodexCredentialStore"]
 
-_SCHEMA = "clio-agent.codex-credential.v1"
 _FILE_BASENAME = "codex_credential.json"
-_ENTRY_KEY = "default"
+_SCOPE_KEY = "provider-oauth/codex/default"
 
 
 def _default_path() -> Path:
     return paths.secret_file(_FILE_BASENAME)
 
 
+def _resolve_store(path: Path | None) -> tuple[SecretStore, Path]:
+    target_path = path or _default_path()
+    try:
+        default_dir = paths.secret_store_dir().resolve()
+    except paths.HomeDirectoryUnavailable:
+        default_dir = None
+    if path is not None and (default_dir is None or path.parent.resolve() != default_dir):
+        return SecretStore(secret_dir=path.parent, override="file"), target_path
+    return get_secret_store(), target_path
+
+
 class CodexCredentialStore:
     """Load, persist, refresh, and delete the machine's Codex credential."""
 
     def __init__(self, *, path: Path | None = None) -> None:
-        self._store = AtomicJsonFileStore(
-            path or _default_path(), schema=_SCHEMA, trace_tag="PROVIDERS"
-        )
+        self._explicit_path = path
         self._refresh_lock = threading.Lock()
+
+    def _secret_store(self) -> SecretStore:
+        store, legacy_path = _resolve_store(self._explicit_path)
+        if legacy_path.is_file():
+            migrate_legacy_secrets(store, config_dir=legacy_path.parent.parent)
+        return store
 
     def load(self) -> CodexCredential | None:
         """Return the stored credential, or ``None`` when never signed in / logged out."""
-
-        raw = self._store.read_entries().get(_ENTRY_KEY)
+        store = self._secret_store()
+        try:
+            payload = store.get_secret(
+                _SCOPE_KEY,
+                min_ttl_s=max(0, int(c.REFRESH_MARGIN_MS // 1000)),
+            )
+        except (SecretStoreBlockedError, SecretVaultLockedError):
+            return None
+        if not payload:
+            return None
+        try:
+            raw = json.loads(payload)
+        except ValueError:
+            return None
         if not isinstance(raw, dict):
             return None
         credential = CodexCredential.from_dict(raw)
@@ -72,17 +106,37 @@ class CodexCredentialStore:
 
     def save(self, credential: CodexCredential) -> None:
         """Persist ``credential``, atomically replacing any previous one."""
-
-        entries = self._store.read_entries()
-        entries[_ENTRY_KEY] = credential.to_dict()
-        self._store.write_entries(entries)
+        store = self._secret_store()
+        payload = json.dumps(credential.to_dict(), separators=(",", ":"), sort_keys=True)
+        store.set_secret(
+            _SCOPE_KEY,
+            payload,
+            metadata={
+                "provider": "codex",
+                "account_id": credential.account_id,
+                "export_class": "access_token_only",
+                "expires_at": float(credential.expires_at_ms) / 1000.0,
+                "label": "Codex OAuth",
+            },
+        )
 
     def logout(self) -> None:
-        """Delete the stored credential (A.4). A no-op when already signed out."""
+        """Delete the stored CLIO Codex credential (leaves ``~/.codex/auth.json`` untouched)."""
+        store = self._secret_store()
+        store.delete_secret(_SCOPE_KEY)
 
-        entries = self._store.read_entries()
-        if entries.pop(_ENTRY_KEY, None) is not None:
-            self._store.write_entries(entries)
+    def location(self) -> CredentialLocationInfo:
+        """Return non-secret provenance for the active Codex credential."""
+        store = self._secret_store()
+        if self.is_signed_in():
+            return store.location_for(_SCOPE_KEY)
+        if codex_cli_signed_in():
+            return CredentialLocationInfo(
+                backend="external_cli",
+                store_label=f"External CLI ({codex_cli_auth_path()})",
+                scope=_SCOPE_KEY,
+            )
+        return store.location_for(_SCOPE_KEY)
 
     def is_signed_in(self) -> bool:
         return self.load() is not None

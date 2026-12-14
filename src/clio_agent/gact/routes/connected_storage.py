@@ -193,8 +193,16 @@ def register_connected_storage_routes(app: FastAPI) -> None:
             link_available = link_available and (
                 not record.configuration.target_id or record.configuration.ssh_origin == "clio"
             )
+        cred_loc = service.auth.credential_location(record)
+        if cred_loc is None and record.source.provider == "obsidian":
+            cred_loc = service.obsidian_account.credential_location()
         return {
             **record.source.model_dump(mode="json"),
+            **(
+                {"credential_location": cred_loc.model_dump(mode="json")}
+                if cred_loc is not None
+                else {}
+            ),
             **({"account_url": account_url()} if record.source.provider == "github" else {}),
             "connected": record.connected,
             "origin": record.origin,
@@ -486,7 +494,7 @@ def register_connected_storage_routes(app: FastAPI) -> None:
                 if body.private_key
                 else "configured"
             )
-            service.auth.save_sftp_credentials(record, body)
+            service.auth.save_sftp_credentials(record, body, remember=body.remember)
             try:
                 with service.adapter(record):
                     pass

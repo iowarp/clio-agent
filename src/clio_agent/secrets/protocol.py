@@ -247,6 +247,24 @@ def _sanitize_metadata_map(raw: Mapping[str, Any]) -> dict[str, Any]:
     return clean
 
 
+_AUTH_SCHEME_PREFIXES = ("bearer ", "basic ", "token ", "apikey ")
+
+
+def _add_secret_candidate(out: set[str], text: str) -> None:
+    if len(text) < _MIN_REDACTION_SECRET_LEN:
+        return
+    if text.startswith(("http://", "https://", "urn:")):
+        return
+    out.add(text)
+    lower = text.lower()
+    for prefix in _AUTH_SCHEME_PREFIXES:
+        if lower.startswith(prefix):
+            tail = text[len(prefix) :].strip()
+            if len(tail) >= _MIN_REDACTION_SECRET_LEN:
+                out.add(tail)
+            break
+
+
 def extract_secret_strings(raw_value: str) -> set[str]:
     """Extract secret string values from a raw secret or JSON token bundle for redaction."""
     found: set[str] = set()
@@ -264,8 +282,7 @@ def extract_secret_strings(raw_value: str) -> set[str]:
             if found:
                 return found
 
-    if len(stripped) >= _MIN_REDACTION_SECRET_LEN:
-        found.add(stripped)
+    _add_secret_candidate(found, stripped)
     return found
 
 
@@ -280,12 +297,7 @@ def _walk_json_secrets(node: Any, out: set[str], *, parent_key: str = "") -> Non
         for item in node:
             _walk_json_secrets(item, out, parent_key=parent_key)
     elif isinstance(node, str):
-        text = node.strip()
-        if len(text) < _MIN_REDACTION_SECRET_LEN:
-            return
-        if text.startswith(("http://", "https://", "urn:")):
-            return
-        out.add(text)
+        _add_secret_candidate(out, node.strip())
 
 
 class SecretStoreProtocol(Protocol):
