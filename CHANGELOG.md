@@ -6,6 +6,17 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+### Fixed
+
+- The first message of a new conversation no longer comes back as
+  `503 agent_bootstrap_syncing` while the default marketplace syncs, and no
+  longer delays that sync by up to 90 s. `POST /v1/sessions/{id}/messages`
+  starts the sync at once and holds the message (up to 20 s) until the
+  conversation is upgraded; only a longer sync returns the typed, recoverable
+  503.
+- After an in-app update, a provider whose support packages are being restored
+  no longer reads as signed out or replaces the person's chosen default model.
+
 ## [0.9.7.7] - 2026-12-14
 
 ### Fixed
