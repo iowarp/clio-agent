@@ -269,7 +269,151 @@ def reload_managed_policy() -> PolicyEnvelope | None:
     with _CACHE_LOCK:
         _CACHED_ENVELOPE, _CACHED_SOURCE_PATH = load_managed_policy()
         _CACHED_LOADED = True
-        return _CACHED_ENVELOPE
+        env = _CACHED_ENVELOPE
+    try:
+        from clio_agent.secrets.protocol import reset_secret_store  # noqa: PLC0415
+
+        reset_secret_store()
+    except Exception:  # noqa: BLE001
+        pass
+    return env
+
+
+def active_secret_storage_policy() -> tuple[Any, bool]:
+    """Return ``(SecretStoragePolicy, policy_locked)`` from the active managed policy/config."""
+    from clio_schemas.secret_storage import SecretStoragePolicy  # noqa: PLC0415
+
+    env = active_managed_policy()
+    if env is not None:
+        ss = env.profile.security.secret_storage
+        locked = env.locked
+        mode = str(locked.get("secrets.mode", ss.mode))
+        forbid_plain = bool(
+            locked.get("secrets.forbid_plaintext_file_fallback", ss.forbid_plaintext_file_fallback)
+        )
+        allow_env = bool(
+            locked.get("secrets.allow_env_credential_seeding", ss.allow_env_credential_seeding)
+        )
+        require_revoke = bool(
+            locked.get("secrets.require_revoke_on_signout", ss.require_revoke_on_signout)
+        )
+        is_locked = any(k.startswith("secrets.") for k in locked)
+        return (
+            SecretStoragePolicy(
+                mode=mode,  # type: ignore[arg-type]
+                forbid_plaintext_file_fallback=forbid_plain,
+                allow_env_credential_seeding=allow_env,
+                require_revoke_on_signout=require_revoke,
+            ),
+            is_locked,
+        )
+
+    try:
+        from clio_agent import conf  # noqa: PLC0415
+
+        raw_mode = conf.resolve(
+            "secrets.mode",
+            env="CLIO_SECRETS_MODE",
+            default="os_preferred",
+            cast=conf.as_str,
+        )
+        mode = (
+            raw_mode
+            if raw_mode in {"os_preferred", "os_required", "encrypted_or_os"}
+            else "os_preferred"
+        )
+        forbid_plain = bool(
+            conf.resolve(
+                "secrets.forbid_plaintext_file_fallback",
+                env="CLIO_SECRETS_FORBID_PLAINTEXT_FILE_FALLBACK",
+                default=False,
+                cast=conf.as_bool,
+            )
+        )
+        allow_env = bool(
+            conf.resolve(
+                "secrets.allow_env_credential_seeding",
+                env="CLIO_SECRETS_ALLOW_ENV_CREDENTIAL_SEEDING",
+                default=True,
+                cast=conf.as_bool,
+            )
+        )
+        require_revoke = bool(
+            conf.resolve(
+                "secrets.require_revoke_on_signout",
+                env="CLIO_SECRETS_REQUIRE_REVOKE_ON_SIGNOUT",
+                default=True,
+                cast=conf.as_bool,
+            )
+        )
+        return (
+            SecretStoragePolicy(
+                mode=mode,  # type: ignore[arg-type]
+                forbid_plaintext_file_fallback=forbid_plain,
+                allow_env_credential_seeding=allow_env,
+                require_revoke_on_signout=require_revoke,
+            ),
+            False,
+        )
+    except Exception:  # noqa: BLE001
+        return SecretStoragePolicy(), False
+
+
+def resolve_hub_enrollment_token() -> str:
+    """Resolve the Hub policy-enrollment bearer token from SecretStore or env."""
+    try:
+        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
+        stored = get_secret_store().get_secret("hub/enrollment_token")
+        if stored and stored.strip():
+            return stored.strip()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("hub_enrollment_token_secret_store_unavailable error=%r", exc)
+    return (os.environ.get("CLIO_HUB_ENROLLMENT_TOKEN") or "").strip()
+
+
+def fetch_enrolled_policy(
+    hub_url: str,
+    *,
+    seat_id: str = "",
+    timeout_s: float = 5.0,
+) -> PolicyEnvelope | None:
+    """Poll ``GET <hub_url>/v1/org/policy`` using the SecretStore enrollment token.
+
+    Persists the validated secret-free envelope to ``<data_dir>/policy/enrolled.json``
+    and refreshes the in-process policy cache.
+    """
+    import httpx  # noqa: PLC0415
+
+    base = hub_url.strip().rstrip("/")
+    if not base:
+        return None
+    url = f"{base}/v1/org/policy"
+    headers: dict[str, str] = {}
+    token = resolve_hub_enrollment_token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    params = {"seat_id": seat_id} if seat_id else None
+    resp = httpx.get(url, params=params, headers=headers, timeout=timeout_s)
+    resp.raise_for_status()
+    payload = resp.json()
+    if not isinstance(payload, dict):
+        return None
+    envelope_doc = payload.get("envelope")
+    if not isinstance(envelope_doc, dict):
+        return None
+    env = _parse_policy_document(envelope_doc, source="hub_enrollment")
+    if env is None:
+        return None
+    enrolled_path = paths.user_data_dir() / "policy" / "enrolled.json"
+    enrolled_path.parent.mkdir(parents=True, exist_ok=True)
+    # Enrolled policy file is strictly secret-free: only the validated PolicyEnvelope JSON.
+    enrolled_path.write_text(
+        json.dumps(env.model_dump(mode="json"), indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    reload_managed_policy()
+    return env
 
 
 def locked_keys() -> dict[str, Any]:
@@ -339,7 +483,9 @@ def recent_policy_violations() -> list[dict[str, Any]]:
 __all__ = [
     "active_managed_policy",
     "active_managed_policy_source_path",
+    "active_secret_storage_policy",
     "canonical_policy_sha256",
+    "fetch_enrolled_policy",
     "is_key_locked",
     "load_managed_policy",
     "lock_reason",
@@ -348,4 +494,5 @@ __all__ = [
     "recent_policy_violations",
     "record_policy_violation",
     "reload_managed_policy",
+    "resolve_hub_enrollment_token",
 ]

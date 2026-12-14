@@ -458,6 +458,10 @@ def register_system_routes(app: FastAPI, deps: "GactDeps") -> None:
         # stays fast even on a cold psutil box (the cheap reaper + child_processes
         # rows were already collected inline).
         integrations = integrations + _folded_orphan_scan_rows(app) + health_folds.folded_rows(app)
+        if not any(item.name == "secret_store" for item in integrations):
+            from clio_agent.runtime.doctor_rows import probe_secret_store  # noqa: PLC0415
+
+            integrations.append(probe_secret_store())
         report = RuntimeReport(integrations=integrations)
 
         overall = _health_overall(report)
