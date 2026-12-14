@@ -117,6 +117,14 @@ jobs:
         run: uv run python scripts/check_no_middle_dot_copy.py
       - name: No elicitationId residue (SEP-2577)
         run: uv run python scripts/check_no_elicitation_id_vocabulary.py
+      - name: The Windows source installer's managed-tool worker imports from its own group
+        # install/prepare-office.ps1 runs office_bootstrap in an environment holding only
+        # the install-bootstrap dependency group, not the agent's dependencies.
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/install-bootstrap
+        run: |
+          uv sync --locked --only-group install-bootstrap --no-install-project --python 3.14
+          PYTHONPATH=src "$UV_PROJECT_ENVIRONMENT/bin/python" -c "import clio_agent.runtime.office_bootstrap"
 
   boot-3-12:
     # Existing hosts still run 3.12; everything else runs 3.14. The server must import,

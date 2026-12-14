@@ -213,6 +213,8 @@ jobs:
       # The existing helper verifier uses this only for public release metadata.
       # Shared hosted-runner IPs exhaust GitHub's anonymous quota during installs.
       CLIO_CODEX_RELEASE_TOKEN: ${{ github.token }}
+      # The installers send it when they list the published releases (same quota).
+      GITHUB_TOKEN: ${{ github.token }}
     strategy:
       fail-fast: false
       matrix:
@@ -518,10 +520,16 @@ jobs:
         if: always() && steps.scope.outputs.run == 'true'
         with:
           name: desktop-install-${{ matrix.os }}
+          # Named files only: an evidence directory holds the live core's AF_UNIX
+          # sockets, which the upload cannot stat on Windows.
           path: |
             ${{ runner.temp }}/install-events.jsonl
             ${{ runner.temp }}/install.log
-            ${{ runner.temp }}/evidence-*/
+            ${{ runner.temp }}/evidence-*/receipt.json
+            ${{ runner.temp }}/evidence-*/failure.json
+            ${{ runner.temp }}/evidence-*/desktop.log
+            ${{ runner.temp }}/evidence-*/backend.json
+            ${{ runner.temp }}/evidence-*/boot.log
           if-no-files-found: ignore
 
   desktop:
