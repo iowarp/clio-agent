@@ -51,7 +51,19 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
         "memory_context",
     ),
     (("/v1/connected-storage", "/v1/storage", "/v1/sources"), "connected_storage"),
-    (("/v1/schedules", "/v1/infrastructure", "/v1/sandbox", "/v1/dashboard"), "session_extras"),
+    (
+        (
+            "/v1/schedules",
+            "/v1/infrastructure",
+            "/v1/sandbox",
+            "/v1/dashboard",
+            "/v1/policy",
+            "/v1/telemetry",
+            "/v1/otel",
+            "/v1/org",
+        ),
+        "session_extras",
+    ),
 )
 
 
@@ -191,6 +203,7 @@ def mount_tier2_group(
         from clio_agent.gact.routes.infrastructure import (  # noqa: PLC0415
             register_infrastructure_routes,
         )
+        from clio_agent.gact.routes.policy import register_policy_routes  # noqa: PLC0415
         from clio_agent.gact.routes.provider_models_refresh import (  # noqa: PLC0415
             register_provider_models_refresh_routes,
         )
@@ -213,8 +226,13 @@ def mount_tier2_group(
         from clio_agent.gact.routes.turn_retry import (  # noqa: PLC0415
             register_turn_retry_routes,
         )
+        from clio_agent.hub.routes import register_hub_routes  # noqa: PLC0415
+        from clio_agent.telemetry.routes import register_telemetry_routes  # noqa: PLC0415
 
         register_sandbox_setup_routes(app)
+        register_policy_routes(app)
+        register_telemetry_routes(app)
+        register_hub_routes(app)
         register_session_export_routes(app)
         register_dashboard_report_routes(app)
         register_session_fork_route(app)

@@ -1,0 +1,308 @@
+"""Configuration, seat identity, and OTel resource attributes for Plane B telemetry."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import platform
+import secrets
+import sys
+import threading
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as pkg_version
+from pathlib import Path
+from typing import Any, Literal
+
+from clio_agent import conf, paths
+from clio_agent.policy.loader import active_managed_policy
+
+IdentityMode = Literal["anonymous", "pseudonymous_cohort", "attributed"]
+DeploymentMode = Literal["personal", "managed_client", "hub"]
+RolloutRing = Literal["canary", "pilot", "general"]
+
+_SALT_LOCK = threading.Lock()
+_CACHED_SALT: str | None = None
+
+
+def _clio_version() -> str:
+    try:
+        return pkg_version("clio-agent")
+    except PackageNotFoundError:
+        return "0.0.0-dev"
+
+
+def _os_type() -> Literal["windows", "darwin", "linux"]:
+    if sys.platform == "win32":
+        return "windows"
+    if sys.platform == "darwin":
+        return "darwin"
+    return "linux"
+
+
+def _host_arch() -> str:
+    machine = (platform.machine() or "").lower()
+    if machine in {"amd64", "x86_64"}:
+        return "x86_64"
+    if machine in {"arm64", "aarch64"}:
+        return "arm64"
+    return machine or "unknown"
+
+
+def _telemetry_dir() -> Path:
+    return paths.user_data_dir() / "telemetry"
+
+
+def _load_or_create_salt() -> str:
+    """Return a per-installation random salt persisted under user_data_dir/telemetry."""
+    global _CACHED_SALT  # noqa: PLW0603
+    with _SALT_LOCK:
+        salt_path = _telemetry_dir() / "seat.salt"
+        if _CACHED_SALT is not None and salt_path.exists():
+            return _CACHED_SALT
+        try:
+            if salt_path.exists():
+                existing = salt_path.read_text(encoding="utf-8").strip()
+                if len(existing) >= 32:
+                    _CACHED_SALT = existing
+                    return existing
+            salt_path.parent.mkdir(parents=True, exist_ok=True)
+            generated = secrets.token_hex(32)
+            salt_path.write_text(generated, encoding="utf-8")
+            _CACHED_SALT = generated
+            return generated
+        except OSError:
+            if _CACHED_SALT is None:
+                _CACHED_SALT = secrets.token_hex(32)
+            return _CACHED_SALT
+
+
+def resolve_seat_id(
+    identity_mode: IdentityMode,
+    *,
+    org_unit: str = "",
+    subject_id: str = "",
+    now: datetime | None = None,
+) -> str:
+    """Derive a privacy-respecting ``clio.seat.id`` (never hostname or OS username).
+
+    - ``anonymous``: daily-rotating HMAC digest.
+    - ``pseudonymous_cohort``: stable installation-salted cohort HMAC digest.
+    - ``attributed``: configured institutional OIDC/subject ID (falls back to cohort HMAC).
+    """
+    if identity_mode == "attributed" and subject_id.strip():
+        return subject_id.strip()[:128]
+    salt = _load_or_create_salt()
+    if identity_mode == "anonymous":
+        day = (now or datetime.now(UTC)).strftime("%Y-%m-%d")
+        digest = hashlib.blake2b(
+            f"clio.seat.anon:{day}:{salt}".encode(),
+            digest_size=12,
+        ).hexdigest()
+        return f"anon_{digest}"
+    digest = hashlib.blake2b(
+        f"clio.seat.cohort:{org_unit.strip()}:{salt}".encode(),
+        digest_size=12,
+    ).hexdigest()
+    return f"seat_{digest}"
+
+
+@dataclass(frozen=True)
+class TelemetryConfig:
+    """Resolved runtime configuration for Plane B OpenTelemetry."""
+
+    enabled: bool
+    collector_url: str
+    signals: tuple[str, ...]
+    identity_mode: IdentityMode
+    org_unit: str
+    rollout_ring: RolloutRing
+    subject_id: str
+    spool_max_mb: int
+    spool_max_age_days: int
+    flush_interval_s: float
+    export_timeout_s: float
+    auth_token: str
+    deployment_mode: DeploymentMode
+    hub_enabled: bool
+
+    def signal_endpoint(self, signal: Literal["traces", "metrics", "logs"]) -> str:
+        """Build the OTLP/HTTP 1.3 JSON endpoint URL for ``signal``."""
+        base = self.collector_url.rstrip("/")
+        if not base:
+            return ""
+        if base.endswith(f"/v1/{signal}"):
+            return base
+        if base.endswith("/v1/otel"):
+            return f"{base}/v1/{signal}"
+        if base.endswith("/v1"):
+            return f"{base}/{signal}"
+        return f"{base}/v1/{signal}"
+
+
+def load_telemetry_config() -> TelemetryConfig:
+    """Resolve Plane B telemetry configuration through the 6-layer precedence store."""
+    enabled = conf.resolve(
+        "telemetry.enabled",
+        env="CLIO_TELEMETRY_ENABLED",
+        default=False,
+        cast=conf.as_bool,
+    )
+    collector_url = conf.resolve(
+        "telemetry.collector_url",
+        env="CLIO_TELEMETRY_COLLECTOR_URL",
+        default="",
+        cast=conf.as_str,
+    ).strip()
+    raw_signals = conf.resolve(
+        "telemetry.signals",
+        env="CLIO_TELEMETRY_SIGNALS",
+        default="metrics,traces,logs",
+        cast=conf.as_str,
+    )
+    signals = tuple(
+        s.strip().lower()
+        for s in conf.as_csv(raw_signals)
+        if s.strip().lower() in {"metrics", "traces", "logs"}
+    ) or ("metrics", "traces", "logs")
+
+    raw_identity = (
+        conf.resolve(
+            "telemetry.identity_mode",
+            env="CLIO_TELEMETRY_IDENTITY_MODE",
+            default="anonymous",
+            cast=conf.as_str,
+        )
+        .strip()
+        .lower()
+    )
+    identity_mode: IdentityMode = (
+        raw_identity  # type: ignore[assignment]
+        if raw_identity in {"anonymous", "pseudonymous_cohort", "attributed"}
+        else "anonymous"
+    )
+
+    org_unit = conf.resolve(
+        "telemetry.org_unit",
+        env="CLIO_TELEMETRY_ORG_UNIT",
+        default="",
+        cast=conf.as_str,
+    ).strip()
+
+    raw_ring = (
+        conf.resolve(
+            "telemetry.rollout_ring",
+            env="CLIO_TELEMETRY_ROLLOUT_RING",
+            default="general",
+            cast=conf.as_str,
+        )
+        .strip()
+        .lower()
+    )
+    rollout_ring: RolloutRing = (
+        raw_ring  # type: ignore[assignment]
+        if raw_ring in {"canary", "pilot", "general"}
+        else "general"
+    )
+
+    subject_id = conf.resolve(
+        "telemetry.subject_id",
+        env="CLIO_TELEMETRY_SUBJECT_ID",
+        default="",
+        cast=conf.as_str,
+    ).strip()
+
+    spool_max_mb = max(
+        1,
+        conf.resolve(
+            "telemetry.spool.max_mb",
+            env="CLIO_TELEMETRY_SPOOL_MAX_MB",
+            default=128,
+            cast=conf.as_int,
+        ),
+    )
+    spool_max_age_days = max(
+        1,
+        conf.resolve(
+            "telemetry.spool.max_age_days",
+            env="CLIO_TELEMETRY_SPOOL_MAX_AGE_DAYS",
+            default=7,
+            cast=conf.as_int,
+        ),
+    )
+    flush_interval_s = max(
+        1.0,
+        conf.resolve(
+            "telemetry.flush_interval_s",
+            env="CLIO_TELEMETRY_FLUSH_INTERVAL_S",
+            default=15.0,
+            cast=conf.as_float,
+        ),
+    )
+    export_timeout_s = max(
+        0.5,
+        conf.resolve(
+            "telemetry.export_timeout_s",
+            env="CLIO_TELEMETRY_EXPORT_TIMEOUT_S",
+            default=5.0,
+            cast=conf.as_float,
+        ),
+    )
+    auth_token = os.environ.get("CLIO_TELEMETRY_AUTH_TOKEN", "").strip()
+
+    hub_enabled = conf.resolve(
+        "hub.enabled",
+        env="CLIO_HUB_ENABLED",
+        default=False,
+        cast=conf.as_bool,
+    )
+    envelope = active_managed_policy()
+    deployment_mode: DeploymentMode = (
+        "hub" if hub_enabled else ("managed_client" if envelope is not None else "personal")
+    )
+
+    return TelemetryConfig(
+        enabled=bool(enabled and collector_url),
+        collector_url=collector_url,
+        signals=signals,
+        identity_mode=identity_mode,
+        org_unit=org_unit,
+        rollout_ring=rollout_ring,
+        subject_id=subject_id,
+        spool_max_mb=spool_max_mb,
+        spool_max_age_days=spool_max_age_days,
+        flush_interval_s=flush_interval_s,
+        export_timeout_s=export_timeout_s,
+        auth_token=auth_token,
+        deployment_mode=deployment_mode,
+        hub_enabled=hub_enabled,
+    )
+
+
+def build_resource_attributes(cfg: TelemetryConfig) -> list[dict[str, Any]]:
+    """Build OTLP 1.3 JSON ``resource.attributes`` list (zero hostname/username)."""
+    envelope = active_managed_policy()
+    profile_id = envelope.profile.profile_id if envelope is not None else "unmanaged-personal"
+    policy_version = envelope.profile.version if envelope is not None else "0"
+    seat_id = resolve_seat_id(
+        cfg.identity_mode,
+        org_unit=cfg.org_unit,
+        subject_id=cfg.subject_id,
+    )
+    pairs: list[tuple[str, str]] = [
+        ("service.name", "clio-agent"),
+        ("service.version", _clio_version()),
+        ("telemetry.sdk.name", "clio-otel"),
+        ("telemetry.sdk.version", "1.0.0"),
+        ("os.type", _os_type()),
+        ("host.arch", _host_arch()),
+        ("clio.deployment.mode", cfg.deployment_mode),
+        ("clio.policy.profile_id", profile_id),
+        ("clio.policy.version", policy_version),
+        ("clio.rollout.ring", cfg.rollout_ring),
+        ("clio.seat.id", seat_id),
+    ]
+    if cfg.org_unit:
+        pairs.append(("clio.org.unit", cfg.org_unit))
+    return [{"key": k, "value": {"stringValue": v}} for k, v in pairs]

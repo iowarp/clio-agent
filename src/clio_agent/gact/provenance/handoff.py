@@ -32,7 +32,11 @@ import yaml
 from clio_agent import conf, paths
 from clio_agent.gact.infrastructure.service_paths import this_host_counterpart
 from clio_agent.platform_paths import atomic_write_text
-from clio_agent.provenance_config import attention_capture_enabled, configured_provider_names
+from clio_agent.provenance_config import (
+    attention_capture_enabled,
+    configured_agentic_store,
+    configured_provider_names,
+)
 
 #: No agentic provenance provider is configured, so there is no store to query.
 PROBLEM_NO_AGENTIC_PROVIDER = "provenance_agentic_disabled"
@@ -144,35 +148,35 @@ def build_provenance_handoff(app: Any, *, workspace_root: Path | None) -> Proven
     """
 
     problems: list[HandoffProblem] = []
+    store = configured_agentic_store()
     providers = configured_provider_names()
-    query_default = _text(
-        "provenance.agentic.query_default", "CLIO_PROVENANCE_QUERY_DEFAULT", "native"
-    ).lower()
+    # Exclusive store selector: query_default aligns automatically to store.
+    query_default = store if store in {"native", "flowcept"} else "native"
     query_is_native = query_default in _NATIVE_ALIASES
-    agentic: dict[str, Any] = {"providers": list(providers), "query_default": query_default}
+    agentic: dict[str, Any] = {
+        "store": store,
+        "providers": list(providers),
+        "query_default": query_default,
+    }
 
-    if not providers:
+    if store == "none" or not providers:
         problems.append(HandoffProblem(PROBLEM_NO_AGENTIC_PROVIDER))
-    elif (query_is_native and "jsonl" not in providers) or (
-        not query_is_native and query_default not in providers
-    ):
-        problems.append(HandoffProblem(PROBLEM_QUERY_PROVIDER_NOT_ENABLED))
 
-    if "jsonl" in providers:
+    if store == "native":
         journal = _journal_root(app)
         if journal is not None:
             agentic["jsonl"] = {"path": str(journal)}
-        elif query_is_native:
+        else:
             problems.append(HandoffProblem(PROBLEM_JSONL_JOURNAL_UNAVAILABLE))
 
-    if "flowcept" in providers or query_default == "flowcept":
+    if store == "flowcept":
         settings_path = this_host_counterpart(
             _text("provenance.agentic.flowcept.settings_path", "FLOWCEPT_SETTINGS_PATH"),
             live_service=True,
         )
         if settings_path:
             agentic["flowcept"] = {"settings_path": str(Path(settings_path).expanduser())}
-        elif query_default == "flowcept":
+        else:
             problems.append(HandoffProblem(PROBLEM_FLOWCEPT_SETTINGS_MISSING))
 
     artifact_backend = getattr(getattr(app, "state", None), "artifact_provenance_backend", None)

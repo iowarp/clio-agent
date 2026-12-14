@@ -333,6 +333,7 @@ class SemanticEvent:
     detail_level: str = DEFAULT_DETAIL_LEVEL
     occurred_at: str = field(default_factory=_utcnow_iso)
     schema_version: str = SCHEMA_VERSION
+    event_id: str = field(default_factory=_event_id)
 
     def to_dict(self, projection: str = "full") -> dict[str, Any]:
         """Serialize the event at the requested projection.
@@ -347,7 +348,7 @@ class SemanticEvent:
         detail_level = normalize_detail_level(self.detail_level)
         envelope = {
             "schema_version": self.schema_version,
-            "event_id": self.span_id,
+            "event_id": self.event_id or self.span_id,
             "event_type": self.event_type,
             "session_id": self.session_id,
             "workspace_id": self.workspace_id,
