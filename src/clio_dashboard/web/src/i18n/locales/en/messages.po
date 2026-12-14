@@ -1,0 +1,866 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-12-14 14:08-0600\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: en\n"
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: \n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"Plural-Forms: \n"
+
+#. placeholder {0}: formatCompact(summary.cache_read_tokens, locale)
+#: src/components/dashboard/kpi-strip.tsx:226
+msgid "{0} cached"
+msgstr "{0} cached"
+
+#. placeholder {0}: formatInt(summary.degraded_hosts, locale)
+#: src/components/dashboard/kpi-strip.tsx:346
+msgid "{0} degraded"
+msgstr "{0} degraded"
+
+#. placeholder {0}: formatInt(ring.policy_drift_count, locale)
+#: src/components/dashboard/fleet-grid.tsx:357
+msgid "{0} drift"
+msgstr "{0} drift"
+
+#. placeholder {0}: formatInt(summary.failed_turns, locale)
+#: src/components/dashboard/kpi-strip.tsx:165
+msgid "{0} failed"
+msgstr "{0} failed"
+
+#. placeholder {0}: formatInt(row.request_count, locale)
+#: src/components/dashboard/models-grid.tsx:322
+msgid "{0} requests"
+msgstr "{0} requests"
+
+#. placeholder {0}: formatInt(row.active_seats, locale)
+#. placeholder {0}: formatInt(summary.active_seats, locale)
+#: src/components/dashboard/kpi-strip.tsx:162
+#: src/components/dashboard/models-grid.tsx:382
+msgid "{0} seats"
+msgstr "{0} seats"
+
+#. placeholder {0}: formatInt(summary.active_sessions, locale)
+#: src/components/dashboard/kpi-strip.tsx:163
+msgid "{0} sessions"
+msgstr "{0} sessions"
+
+#. placeholder {0}: formatCompact(row.total_tokens, locale)
+#. placeholder {0}: formatCompact(summary.total_tokens, locale)
+#. placeholder {0}: formatCompact(tokens, locale)
+#: src/components/dashboard/kpi-strip.tsx:201
+#: src/components/dashboard/models-grid.tsx:325
+#: src/components/dashboard/models-grid.tsx:388
+msgid "{0} tokens"
+msgstr "{0} tokens"
+
+#. placeholder {0}: formatInt(row.turns, locale)
+#: src/components/dashboard/models-grid.tsx:385
+msgid "{0} turns"
+msgstr "{0} turns"
+
+#: src/components/dashboard/filter-toolbar.tsx:66
+msgid "24h"
+msgstr "24h"
+
+#: src/components/dashboard/filter-toolbar.tsx:70
+msgid "30d"
+msgstr "30d"
+
+#: src/components/dashboard/filter-toolbar.tsx:68
+msgid "7d"
+msgstr "7d"
+
+#: src/components/dashboard/filter-toolbar.tsx:72
+msgid "90d"
+msgstr "90d"
+
+#: src/components/dashboard/capabilities-grid.tsx:160
+#: src/components/dashboard/detail-pane.tsx:96
+#: src/components/dashboard/detail-pane.tsx:131
+#: src/components/dashboard/fleet-grid.tsx:93
+#: src/components/dashboard/fleet-grid.tsx:315
+#: src/components/dashboard/models-grid.tsx:164
+msgid "Active seats"
+msgstr "Active seats"
+
+#: src/components/dashboard/detail-pane.tsx:148
+#: src/components/dashboard/failures-grid.tsx:106
+msgid "Affected seats"
+msgstr "Affected seats"
+
+#: src/components/dashboard/detail-pane.tsx:168
+#: src/components/dashboard/fleet-grid.tsx:210
+msgid "Aligned"
+msgstr "Aligned"
+
+#: src/components/dashboard/filter-toolbar.tsx:260
+#: src/components/dashboard/filter-toolbar.tsx:264
+msgid "All capabilities"
+msgstr "All capabilities"
+
+#: src/components/dashboard/filter-toolbar.tsx:301
+#: src/components/dashboard/filter-toolbar.tsx:305
+msgid "All cohorts"
+msgstr "All cohorts"
+
+#: src/components/dashboard/filter-toolbar.tsx:369
+#: src/components/dashboard/filter-toolbar.tsx:373
+msgid "All errors"
+msgstr "All errors"
+
+#: src/components/dashboard/filter-toolbar.tsx:230
+#: src/components/dashboard/filter-toolbar.tsx:234
+msgid "All models"
+msgstr "All models"
+
+#: src/components/dashboard/filter-toolbar.tsx:201
+#: src/components/dashboard/filter-toolbar.tsx:205
+msgid "All providers"
+msgstr "All providers"
+
+#: src/components/dashboard/filter-toolbar.tsx:333
+#: src/components/dashboard/filter-toolbar.tsx:337
+msgid "All rings"
+msgstr "All rings"
+
+#: src/components/dashboard/kpi-strip.tsx:350
+msgid "All systems nominal"
+msgstr "All systems nominal"
+
+#: src/components/dashboard/models-grid.tsx:341
+msgid "Budget share by cohort"
+msgstr "Budget share by cohort"
+
+#. placeholder {0}: formatPercent(row.cache_hit_ratio, locale)
+#. placeholder {0}: formatPercent(summary.cache_hit_ratio, locale)
+#: src/components/dashboard/kpi-strip.tsx:223
+#: src/components/dashboard/models-grid.tsx:328
+msgid "Cache {0}"
+msgstr "Cache {0}"
+
+#: src/components/dashboard/models-grid.tsx:117
+#: src/components/dashboard/models-grid.tsx:188
+msgid "Cache hit"
+msgstr "Cache hit"
+
+#: src/components/dashboard/detail-pane.tsx:81
+#: src/components/dashboard/detail-pane.tsx:103
+msgid "Cache hit ratio"
+msgstr "Cache hit ratio"
+
+#: src/components/dashboard/detail-pane.tsx:84
+msgid "Cache read tokens"
+msgstr "Cache read tokens"
+
+#: src/components/dashboard/trend-charts.tsx:66
+msgid "Cache reads"
+msgstr "Cache reads"
+
+#. placeholder {0}: formatCompact(totals.cache, locale)
+#: src/components/dashboard/trend-charts.tsx:363
+msgid "Cache reads {0}"
+msgstr "Cache reads {0}"
+
+#: src/components/dashboard/detail-pane.tsx:85
+msgid "Cache write tokens"
+msgstr "Cache write tokens"
+
+#: src/components/dashboard/filter-toolbar.tsx:340
+#: src/components/dashboard/fleet-grid.tsx:52
+msgid "Canary"
+msgstr "Canary"
+
+#: src/App.tsx:350
+msgid "Capabilities & Workloads"
+msgstr "Capabilities & Workloads"
+
+#: src/components/dashboard/capabilities-grid.tsx:70
+#: src/components/dashboard/detail-pane.tsx:143
+msgid "Capability"
+msgstr "Capability"
+
+#: src/components/dashboard/filter-toolbar.tsx:257
+msgid "Capability kind"
+msgstr "Capability kind"
+
+#: src/components/dashboard/capabilities-grid.tsx:86
+#: src/components/dashboard/detail-pane.tsx:122
+msgid "Category"
+msgstr "Category"
+
+#: src/components/dashboard/filter-toolbar.tsx:110
+msgid "Choose custom UTC date range"
+msgstr "Choose custom UTC date range"
+
+#: src/components/dashboard/fleet-grid.tsx:396
+msgid "Clients configured to export OTLP telemetry to this Hub will appear here by pseudonymous seat ID."
+msgstr "Clients configured to export OTLP telemetry to this Hub will appear here by pseudonymous seat ID."
+
+#: src/components/dashboard/header-bar.tsx:80
+msgid "CLIO Telemetry"
+msgstr "CLIO Telemetry"
+
+#: src/components/dashboard/capabilities-grid.tsx:98
+#: src/components/dashboard/detail-pane.tsx:147
+#: src/components/dashboard/failures-grid.tsx:82
+#: src/components/dashboard/filter-toolbar.tsx:298
+#: src/components/dashboard/models-grid.tsx:77
+#: src/components/dashboard/models-grid.tsx:155
+msgid "Cohort"
+msgstr "Cohort"
+
+#: src/components/dashboard/trend-charts.tsx:486
+msgid "Completed turns will appear here with median and P95 latency alongside error counts."
+msgstr "Completed turns will appear here with median and P95 latency alongside error counts."
+
+#: src/components/dashboard/capabilities-grid.tsx:63
+msgid "Compute adapter"
+msgstr "Compute adapter"
+
+#: src/components/dashboard/filter-toolbar.tsx:279
+msgid "Compute adapters"
+msgstr "Compute adapters"
+
+#: src/components/dashboard/header-bar.tsx:111
+msgid "Connected to the Organization Hub aggregating metadata-only OTLP rollups"
+msgstr "Connected to the Organization Hub aggregating metadata-only OTLP rollups"
+
+#: src/App.tsx:347
+msgid "Cost & Models"
+msgstr "Cost & Models"
+
+#: src/components/dashboard/filter-toolbar.tsx:74
+#: src/components/dashboard/filter-toolbar.tsx:123
+msgid "Custom"
+msgstr "Custom"
+
+#: src/components/dashboard/filter-toolbar.tsx:131
+msgid "Custom time range"
+msgstr "Custom time range"
+
+#: src/components/dashboard/fleet-grid.tsx:65
+#: src/components/dashboard/kpi-strip.tsx:82
+msgid "Degraded"
+msgstr "Degraded"
+
+#: src/components/dashboard/fleet-grid.tsx:133
+msgid "Degraded hosts"
+msgstr "Degraded hosts"
+
+#: src/components/dashboard/detail-pane.tsx:168
+#: src/components/dashboard/fleet-grid.tsx:209
+msgid "Drifted"
+msgstr "Drifted"
+
+#: src/components/dashboard/filter-toolbar.tsx:157
+msgid "End"
+msgstr "End"
+
+#: src/components/dashboard/fleet-grid.tsx:378
+msgid "Enrolled clients report their version and rollout ring automatically on startup and turn completion."
+msgstr "Enrolled clients report their version and rollout ring automatically on startup and turn completion."
+
+#: src/components/dashboard/models-grid.tsx:434
+msgid "Enrolled seats reporting an org unit or cohort label will roll up here."
+msgstr "Enrolled seats reporting an org unit or cohort label will roll up here."
+
+#: src/components/dashboard/fleet-grid.tsx:387
+msgid "Enrolled seats, policy alignment, and runtime posture"
+msgstr "Enrolled seats, policy alignment, and runtime posture"
+
+#: src/components/dashboard/fleet-grid.tsx:67
+#: src/components/dashboard/kpi-strip.tsx:84
+msgid "Error"
+msgstr "Error"
+
+#: src/components/dashboard/failures-grid.tsx:46
+#: src/components/dashboard/filter-toolbar.tsx:366
+msgid "Error code"
+msgstr "Error code"
+
+#: src/components/dashboard/detail-pane.tsx:87
+#: src/components/dashboard/models-grid.tsx:135
+#: src/components/dashboard/trend-charts.tsx:93
+msgid "Errors"
+msgstr "Errors"
+
+#: src/components/dashboard/models-grid.tsx:95
+#: src/components/dashboard/models-grid.tsx:176
+msgid "Est. spend"
+msgstr "Est. spend"
+
+#: src/components/dashboard/detail-pane.tsx:80
+#: src/components/dashboard/detail-pane.tsx:101
+#: src/components/dashboard/trend-charts.tsx:78
+#: src/components/dashboard/trend-charts.tsx:401
+#: src/components/dashboard/trend-charts.tsx:449
+msgid "Estimated spend"
+msgstr "Estimated spend"
+
+#: src/components/dashboard/kpi-strip.tsx:177
+msgid "Estimated spend and tokens"
+msgstr "Estimated spend and tokens"
+
+#: src/components/dashboard/trend-charts.tsx:129
+msgid "Estimated spend over time"
+msgstr "Estimated spend over time"
+
+#: src/components/dashboard/header-bar.tsx:103
+msgid "Export active"
+msgstr "Export active"
+
+#: src/components/dashboard/detail-pane.tsx:126
+msgid "Failed"
+msgstr "Failed"
+
+#: src/components/dashboard/detail-pane.tsx:98
+msgid "Failed turns"
+msgstr "Failed turns"
+
+#: src/components/dashboard/capabilities-grid.tsx:132
+#: src/components/dashboard/capabilities-grid.tsx:189
+msgid "Failures"
+msgstr "Failures"
+
+#: src/components/dashboard/detail-pane.tsx:123
+msgid "Family"
+msgstr "Family"
+
+#: src/components/dashboard/detail-pane.tsx:240
+msgid "First seen in window"
+msgstr "First seen in window"
+
+#: src/App.tsx:357
+msgid "Fleet & Rollouts"
+msgstr "Fleet & Rollouts"
+
+#: src/components/dashboard/filter-toolbar.tsx:346
+#: src/components/dashboard/fleet-grid.tsx:56
+msgid "General"
+msgstr "General"
+
+#: src/components/dashboard/failures-grid.tsx:137
+msgid "Grouped failure signatures and tail-latency outliers"
+msgstr "Grouped failure signatures and tail-latency outliers"
+
+#: src/components/dashboard/fleet-grid.tsx:63
+#: src/components/dashboard/kpi-strip.tsx:80
+msgid "Healthy"
+msgstr "Healthy"
+
+#: src/components/dashboard/header-bar.tsx:114
+msgid "Hub connected"
+msgstr "Hub connected"
+
+#. placeholder {0}: formatCompact(totals.input, locale)
+#: src/components/dashboard/trend-charts.tsx:360
+msgid "Input {0}"
+msgstr "Input {0}"
+
+#: src/components/dashboard/detail-pane.tsx:82
+#: src/components/dashboard/trend-charts.tsx:62
+msgid "Input tokens"
+msgstr "Input tokens"
+
+#: src/components/dashboard/detail-pane.tsx:273
+msgid "Inspect the full execution timeline and evidence in CLIO without leaving your local workspace."
+msgstr "Inspect the full execution timeline and evidence in CLIO without leaving your local workspace."
+
+#: src/components/dashboard/capabilities-grid.tsx:110
+#: src/components/dashboard/capabilities-grid.tsx:185
+#: src/components/dashboard/detail-pane.tsx:124
+msgid "Invocations"
+msgstr "Invocations"
+
+#: src/components/dashboard/kpi-strip.tsx:120
+msgid "Key operational metrics"
+msgstr "Key operational metrics"
+
+#: src/components/dashboard/header-bar.tsx:208
+#: src/components/dashboard/header-bar.tsx:214
+msgid "Language"
+msgstr "Language"
+
+#: src/components/dashboard/failures-grid.tsx:120
+#: src/components/dashboard/fleet-grid.tsx:249
+msgid "Last seen"
+msgstr "Last seen"
+
+#: src/components/dashboard/detail-pane.tsx:305
+msgid "Latest telemetry heartbeat"
+msgstr "Latest telemetry heartbeat"
+
+#: src/components/dashboard/header-bar.tsx:104
+msgid "Local only"
+msgstr "Local only"
+
+#: src/components/dashboard/header-bar.tsx:87
+msgid "Local rollup only. Remote OTLP export is off."
+msgstr "Local rollup only. Remote OTLP export is off."
+
+#: src/components/dashboard/header-bar.tsx:124
+msgid "Metadata only"
+msgstr "Metadata only"
+
+#: src/components/dashboard/detail-pane.tsx:142
+#: src/components/dashboard/filter-toolbar.tsx:227
+#: src/components/dashboard/models-grid.tsx:60
+msgid "Model"
+msgstr "Model"
+
+#: src/components/dashboard/failures-grid.tsx:67
+msgid "Model or capability"
+msgstr "Model or capability"
+
+#. placeholder {0}: formatDurationMs(summary.llm_latency_p50_ms, locale)
+#: src/components/dashboard/kpi-strip.tsx:285
+msgid "Model P50 {0}"
+msgstr "Model P50 {0}"
+
+#: src/components/dashboard/models-grid.tsx:412
+msgid "Model token counts, spend estimates, and latency percentiles will appear after agent turns run."
+msgstr "Model token counts, spend estimates, and latency percentiles will appear after agent turns run."
+
+#: src/components/dashboard/detail-pane.tsx:257
+msgid "Most recent occurrence"
+msgstr "Most recent occurrence"
+
+#: src/components/dashboard/capabilities-grid.tsx:200
+msgid "Most used capabilities"
+msgstr "Most used capabilities"
+
+#: src/components/reui/data-grid.tsx:226
+msgid "Next page"
+msgstr "Next page"
+
+#: src/components/dashboard/trend-charts.tsx:164
+msgid "No activity in this window"
+msgstr "No activity in this window"
+
+#: src/components/dashboard/capabilities-grid.tsx:266
+msgid "No capability invocations in this window"
+msgstr "No capability invocations in this window"
+
+#: src/components/dashboard/models-grid.tsx:433
+msgid "No cohort rollups yet"
+msgstr "No cohort rollups yet"
+
+#: src/components/dashboard/fleet-grid.tsx:395
+msgid "No enrolled clients in this window"
+msgstr "No enrolled clients in this window"
+
+#: src/components/dashboard/trend-charts.tsx:485
+msgid "No latency samples yet"
+msgstr "No latency samples yet"
+
+#: src/components/dashboard/models-grid.tsx:411
+msgid "No model requests recorded"
+msgstr "No model requests recorded"
+
+#: src/components/dashboard/failures-grid.tsx:145
+msgid "No operational failures in this window"
+msgstr "No operational failures in this window"
+
+#: src/components/dashboard/fleet-grid.tsx:377
+msgid "No rollout rings reported"
+msgstr "No rollout rings reported"
+
+#: src/components/dashboard/detail-pane.tsx:230
+msgid "Observation window"
+msgstr "Observation window"
+
+#: src/components/dashboard/detail-pane.tsx:140
+#: src/components/dashboard/failures-grid.tsx:94
+msgid "Occurrences"
+msgstr "Occurrences"
+
+#: src/components/dashboard/detail-pane.tsx:284
+msgid "Open session in CLIO"
+msgstr "Open session in CLIO"
+
+#: src/components/dashboard/detail-pane.tsx:160
+msgid "Operating system"
+msgstr "Operating system"
+
+#: src/components/dashboard/detail-pane.tsx:139
+#: src/components/dashboard/failures-grid.tsx:57
+msgid "Operation"
+msgstr "Operation"
+
+#: src/components/dashboard/header-bar.tsx:130
+msgid "Operational cost, latency, capability adoption, and fleet health"
+msgstr "Operational cost, latency, capability adoption, and fleet health"
+
+#: src/components/dashboard/detail-pane.tsx:137
+msgid "Operational failure signature"
+msgstr "Operational failure signature"
+
+#: src/components/dashboard/header-bar.tsx:183
+msgid "Organization"
+msgstr "Organization"
+
+#: src/components/dashboard/header-bar.tsx:166
+msgid "Organization rollups require a CLIO Hub instance"
+msgstr "Organization rollups require a CLIO Hub instance"
+
+#: src/components/dashboard/detail-pane.tsx:94
+msgid "Organizational cohort rollup"
+msgstr "Organizational cohort rollup"
+
+#. placeholder {0}: formatCompact(totals.output, locale)
+#: src/components/dashboard/trend-charts.tsx:366
+msgid "Output {0}"
+msgstr "Output {0}"
+
+#: src/components/dashboard/detail-pane.tsx:83
+#: src/components/dashboard/trend-charts.tsx:70
+msgid "Output tokens"
+msgstr "Output tokens"
+
+#: src/components/dashboard/capabilities-grid.tsx:145
+#: src/components/dashboard/detail-pane.tsx:128
+msgid "P50 duration"
+msgstr "P50 duration"
+
+#: src/components/dashboard/detail-pane.tsx:88
+#: src/components/dashboard/models-grid.tsx:123
+#: src/components/dashboard/trend-charts.tsx:85
+msgid "P50 latency"
+msgstr "P50 latency"
+
+#. placeholder {0}: formatDurationMs(summary.llm_latency_p95_ms, locale)
+#. placeholder {0}: formatDurationMs(summary.turn_latency_p95_ms, locale)
+#: src/components/dashboard/kpi-strip.tsx:263
+#: src/components/dashboard/kpi-strip.tsx:288
+msgid "P95 {0}"
+msgstr "P95 {0}"
+
+#: src/components/dashboard/capabilities-grid.tsx:151
+#: src/components/dashboard/detail-pane.tsx:129
+msgid "P95 duration"
+msgstr "P95 duration"
+
+#: src/components/dashboard/detail-pane.tsx:89
+#: src/components/dashboard/detail-pane.tsx:110
+#: src/components/dashboard/fleet-grid.tsx:124
+#: src/components/dashboard/models-grid.tsx:129
+#: src/components/dashboard/models-grid.tsx:213
+#: src/components/dashboard/trend-charts.tsx:89
+msgid "P95 latency"
+msgstr "P95 latency"
+
+#. placeholder {0}: formatDurationMs(selection.row.latency_p99_ms, locale)
+#: src/components/dashboard/detail-pane.tsx:262
+msgid "P99 duration {0}"
+msgstr "P99 duration {0}"
+
+#: src/components/dashboard/detail-pane.tsx:144
+#: src/components/dashboard/failures-grid.tsx:114
+msgid "P99 latency"
+msgstr "P99 latency"
+
+#. placeholder {0}: data.length
+#: src/components/reui/data-grid.tsx:206
+msgid "Page {currentPage} of {pageCount} ({0} rows)"
+msgstr "Page {currentPage} of {pageCount} ({0} rows)"
+
+#: src/components/dashboard/filter-toolbar.tsx:343
+#: src/components/dashboard/fleet-grid.tsx:54
+msgid "Pilot"
+msgstr "Pilot"
+
+#: src/components/dashboard/fleet-grid.tsx:203
+msgid "Policy"
+msgstr "Policy"
+
+#: src/components/dashboard/detail-pane.tsx:164
+#: src/components/dashboard/fleet-grid.tsx:334
+msgid "Policy alignment"
+msgstr "Policy alignment"
+
+#: src/components/dashboard/fleet-grid.tsx:146
+msgid "Policy drift"
+msgstr "Policy drift"
+
+#: src/components/dashboard/detail-pane.tsx:161
+msgid "Policy profile"
+msgstr "Policy profile"
+
+#: src/components/dashboard/detail-pane.tsx:162
+msgid "Policy version"
+msgstr "Policy version"
+
+#: src/components/reui/data-grid.tsx:215
+msgid "Previous page"
+msgstr "Previous page"
+
+#: src/components/dashboard/detail-pane.tsx:78
+#: src/components/dashboard/detail-pane.tsx:141
+#: src/components/dashboard/filter-toolbar.tsx:198
+msgid "Provider"
+msgstr "Provider"
+
+#: src/components/dashboard/detail-pane.tsx:191
+msgid "Queue posture"
+msgstr "Queue posture"
+
+#: src/components/dashboard/detail-pane.tsx:199
+msgid "Queued OTLP spool"
+msgstr "Queued OTLP spool"
+
+#: src/components/dashboard/trend-charts.tsx:74
+msgid "Reasoning"
+msgstr "Reasoning"
+
+#: src/components/dashboard/detail-pane.tsx:86
+msgid "Reasoning tokens"
+msgstr "Reasoning tokens"
+
+#: src/components/dashboard/header-bar.tsx:190
+#: src/components/dashboard/header-bar.tsx:196
+msgid "Refresh telemetry data"
+msgstr "Refresh telemetry data"
+
+#: src/components/dashboard/capabilities-grid.tsx:267
+msgid "Registered tools, skills, format viewers, and compute adapters will be counted here without recording user data."
+msgstr "Registered tools, skills, format viewers, and compute adapters will be counted here without recording user data."
+
+#: src/App.tsx:353
+msgid "Reliability & Failures"
+msgstr "Reliability & Failures"
+
+#. placeholder {0}: formatBytes(spoolBytes, locale)
+#: src/components/dashboard/header-bar.tsx:86
+msgid "Remote OTLP export active. Queued spool: {0}"
+msgstr "Remote OTLP export active. Queued spool: {0}"
+
+#: src/components/dashboard/detail-pane.tsx:79
+#: src/components/dashboard/models-grid.tsx:89
+msgid "Requests"
+msgstr "Requests"
+
+#: src/components/dashboard/filter-toolbar.tsx:399
+msgid "Reset"
+msgstr "Reset"
+
+#: src/components/dashboard/filter-toolbar.tsx:389
+msgid "Reset all filters"
+msgstr "Reset all filters"
+
+#: src/components/dashboard/fleet-grid.tsx:75
+#: src/components/dashboard/fleet-grid.tsx:194
+msgid "Ring"
+msgstr "Ring"
+
+#: src/components/dashboard/detail-pane.tsx:159
+#: src/components/dashboard/filter-toolbar.tsx:330
+msgid "Rollout ring"
+msgstr "Rollout ring"
+
+#: src/components/dashboard/fleet-grid.tsx:369
+msgid "Rollout rings and release health"
+msgstr "Rollout rings and release health"
+
+#: src/components/dashboard/trend-charts.tsx:165
+msgid "Run a session or widen the time range to populate token and spend trends."
+msgstr "Run a session or widen the time range to populate token and spend trends."
+
+#: src/components/dashboard/fleet-grid.tsx:217
+msgid "Sandbox"
+msgstr "Sandbox"
+
+#: src/components/dashboard/detail-pane.tsx:173
+msgid "Sandbox posture"
+msgstr "Sandbox posture"
+
+#: src/components/dashboard/fleet-grid.tsx:166
+msgid "Seat"
+msgstr "Seat"
+
+#: src/components/dashboard/detail-pane.tsx:310
+msgid "Seat reported metadata-only operational metrics to the Hub."
+msgstr "Seat reported metadata-only operational metrics to the Hub."
+
+#: src/components/dashboard/capabilities-grid.tsx:59
+msgid "Skill"
+msgstr "Skill"
+
+#: src/components/dashboard/filter-toolbar.tsx:270
+msgid "Skills"
+msgstr "Skills"
+
+#: src/components/dashboard/trend-charts.tsx:155
+msgid "Spend"
+msgstr "Spend"
+
+#: src/components/dashboard/models-grid.tsx:268
+msgid "Spend share by model"
+msgstr "Spend share by model"
+
+#: src/components/dashboard/models-grid.tsx:403
+msgid "Spend, cache efficiency, and latency by model"
+msgstr "Spend, cache efficiency, and latency by model"
+
+#: src/components/dashboard/fleet-grid.tsx:237
+msgid "Spool"
+msgstr "Spool"
+
+#: src/components/dashboard/header-bar.tsx:101
+msgid "Spool retrying"
+msgstr "Spool retrying"
+
+#: src/components/dashboard/filter-toolbar.tsx:135
+msgid "Start"
+msgstr "Start"
+
+#: src/components/dashboard/fleet-grid.tsx:227
+msgid "Storage"
+msgstr "Storage"
+
+#: src/components/dashboard/detail-pane.tsx:182
+msgid "Storage posture"
+msgstr "Storage posture"
+
+#: src/components/dashboard/detail-pane.tsx:125
+msgid "Succeeded"
+msgstr "Succeeded"
+
+#: src/components/dashboard/capabilities-grid.tsx:116
+#: src/components/dashboard/detail-pane.tsx:99
+#: src/components/dashboard/detail-pane.tsx:127
+#: src/components/dashboard/fleet-grid.tsx:105
+#: src/components/dashboard/models-grid.tsx:197
+msgid "Success rate"
+msgstr "Success rate"
+
+#: src/components/dashboard/kpi-strip.tsx:301
+msgid "Success rate and host posture"
+msgstr "Success rate and host posture"
+
+#: src/components/dashboard/header-bar.tsx:246
+#: src/components/dashboard/header-bar.tsx:257
+msgid "Switch to Dark theme"
+msgstr "Switch to Dark theme"
+
+#: src/components/dashboard/header-bar.tsx:245
+#: src/components/dashboard/header-bar.tsx:256
+msgid "Switch to Light theme"
+msgstr "Switch to Light theme"
+
+#: src/App.tsx:307
+msgid "Telemetry endpoint unavailable"
+msgstr "Telemetry endpoint unavailable"
+
+#: src/components/dashboard/filter-toolbar.tsx:80
+msgid "Telemetry filters"
+msgstr "Telemetry filters"
+
+#: src/components/dashboard/header-bar.tsx:141
+msgid "Telemetry scope"
+msgstr "Telemetry scope"
+
+#: src/components/dashboard/header-bar.tsx:158
+msgid "This CLIO"
+msgstr "This CLIO"
+
+#: src/components/dashboard/trend-charts.tsx:127
+msgid "Token volume over time"
+msgstr "Token volume over time"
+
+#: src/components/dashboard/models-grid.tsx:111
+#: src/components/dashboard/models-grid.tsx:182
+#: src/components/dashboard/trend-charts.tsx:143
+msgid "Tokens"
+msgstr "Tokens"
+
+#: src/components/dashboard/capabilities-grid.tsx:57
+msgid "Tool"
+msgstr "Tool"
+
+#: src/components/dashboard/filter-toolbar.tsx:267
+msgid "Tools"
+msgstr "Tools"
+
+#: src/components/dashboard/capabilities-grid.tsx:258
+msgid "Tools, skills, viewers, and compute adapters"
+msgstr "Tools, skills, viewers, and compute adapters"
+
+#: src/components/dashboard/detail-pane.tsx:100
+msgid "Total tokens"
+msgstr "Total tokens"
+
+#: src/components/dashboard/trend-charts.tsx:477
+msgid "Turn latency and errors over time"
+msgstr "Turn latency and errors over time"
+
+#: src/components/dashboard/kpi-strip.tsx:239
+msgid "Turn latency P50 and P95"
+msgstr "Turn latency P50 and P95"
+
+#: src/components/dashboard/detail-pane.tsx:97
+#: src/components/dashboard/fleet-grid.tsx:99
+#: src/components/dashboard/fleet-grid.tsx:243
+#: src/components/dashboard/fleet-grid.tsx:323
+#: src/components/dashboard/models-grid.tsx:170
+msgid "Turns"
+msgstr "Turns"
+
+#: src/components/dashboard/kpi-strip.tsx:128
+msgid "Turns and active seats"
+msgstr "Turns and active seats"
+
+#: src/components/dashboard/kpi-strip.tsx:130
+msgid "Turns and sessions"
+msgstr "Turns and sessions"
+
+#: src/components/dashboard/detail-pane.tsx:200
+msgid "Turns in window"
+msgstr "Turns in window"
+
+#: src/components/dashboard/failures-grid.tsx:146
+msgid "Typed error codes, rate limits, timeouts, and sandbox or storage alerts will be grouped here when they occur."
+msgstr "Typed error codes, rate limits, timeouts, and sandbox or storage alerts will be grouped here when they occur."
+
+#: src/components/dashboard/detail-pane.tsx:245
+msgid "Typed operational error recorded without prompt or payload content."
+msgstr "Typed operational error recorded without prompt or payload content."
+
+#: src/components/dashboard/models-grid.tsx:158
+#: src/components/dashboard/models-grid.tsx:360
+msgid "Unassigned"
+msgstr "Unassigned"
+
+#: src/components/dashboard/detail-pane.tsx:93
+msgid "Unassigned cohort"
+msgstr "Unassigned cohort"
+
+#: src/components/dashboard/models-grid.tsx:425
+msgid "Usage and spend by cohort"
+msgstr "Usage and spend by cohort"
+
+#: src/components/dashboard/fleet-grid.tsx:84
+#: src/components/dashboard/fleet-grid.tsx:180
+msgid "Version"
+msgstr "Version"
+
+#: src/components/dashboard/header-bar.tsx:165
+msgid "View institution-wide Hub rollups across enrolled seats"
+msgstr "View institution-wide Hub rollups across enrolled seats"
+
+#: src/components/dashboard/capabilities-grid.tsx:61
+msgid "Viewer"
+msgstr "Viewer"
+
+#: src/components/dashboard/filter-toolbar.tsx:273
+msgid "Viewers"
+msgstr "Viewers"
+
+#: src/components/dashboard/header-bar.tsx:119
+msgid "Zero prompts, tool outputs, file paths, or personal data are collected or stored."
+msgstr "Zero prompts, tool outputs, file paths, or personal data are collected or stored."

@@ -1,0 +1,137 @@
+/*
+ * CLIO Notebook Light and Dark theme tokens.
+ * Mirrors gact-tui's visual-language contract so the standalone dashboard
+ * matches CLIO Desktop and Web seamlessly.
+ */
+
+:root {
+  color-scheme: light;
+}
+:root.dark {
+  color-scheme: dark;
+}
+
+:root,
+:root[data-theme="light"] {
+  --background: #f3efe6;
+  --foreground: #2b2a26;
+  --card: #fbf8f1;
+  --card-foreground: #2b2a26;
+  --popover: #fffdf8;
+  --popover-foreground: #2b2a26;
+  --secondary: #ede7da;
+  --secondary-foreground: #2b2a26;
+  --muted: #ede7da;
+  --muted-foreground: #675f53;
+  --faint: #8a8378;
+  --hover: #ece6da;
+  --menu-highlight: #e3dccd;
+  --accent: #dcebe7;
+  --accent-foreground: #1f4f4b;
+  --accent-border: #a9cdc6;
+  --border: #ddd6c8;
+  --input: #c9c0ae;
+  --ring: #2f6f6a;
+  --invert: #2b2a26;
+  --invert-foreground: #f3efe6;
+  --tooltip: #2b2a26;
+  --tooltip-foreground: #f3efe6;
+  --link: #2f6f6a;
+  --primary: #2f6f6a;
+  --primary-foreground: #fbf8f1;
+  --action: #9a4a12;
+  --destructive: #b3261e;
+  --destructive-foreground: #8c1d18;
+  --destructive-text: #b3261e;
+  --info: #3a6690;
+  --info-foreground: #234b70;
+  --success: #2f6f6a;
+  --success-foreground: #1f4f4b;
+  --warning: #8a5d10;
+  --warning-foreground: #6e4e12;
+  --chart-1: #2f6f6a;
+  --chart-2: #b07a1e;
+  --chart-3: #a8472f;
+  --chart-4: #4f6d8f;
+  --chart-5: #847c6d;
+  --category-1: #2f6f6a;
+  --category-2: #b07a1e;
+  --category-3: #a8472f;
+  --category-4: #4f6d8f;
+  --category-5: #847c6d;
+  --category-6: #6b8e4e;
+  --category-7: #8c5a7a;
+  --category-8: #3f7c8c;
+  --category-9: #c08a5b;
+  --category-10: #5e6e3a;
+  --category-11: #c98593;
+  --category-12: #6a5f8e;
+  --scrim: rgb(43 42 38 / 18%);
+  --shadow-color: rgb(43 42 38 / 30%);
+  --typeface-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --typeface-heading: "Literata Variable", "Literata", "Iowan Old Style", Georgia, serif;
+  --typeface-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --radius: 0.5rem;
+}
+
+:root[data-theme="dark"] {
+  --background: #1e1c19;
+  --foreground: #ece6da;
+  --card: #26231f;
+  --card-foreground: #ece6da;
+  --popover: #2f2c26;
+  --popover-foreground: #ece6da;
+  --secondary: #2a2823;
+  --secondary-foreground: #ece6da;
+  --muted: #2a2823;
+  --muted-foreground: #9c9588;
+  --faint: #6f695f;
+  --hover: #25231f;
+  --menu-highlight: #38342d;
+  --accent: #21403d;
+  --accent-foreground: #9fd3cb;
+  --accent-border: #2f5e58;
+  --border: #3a3630;
+  --input: #4a453d;
+  --ring: #5fa8a0;
+  --invert: #4a453d;
+  --invert-foreground: #f3efe6;
+  --tooltip: #f1ece2;
+  --tooltip-foreground: #1e1c19;
+  --link: #74b8b0;
+  --primary: #5fa8a0;
+  --primary-foreground: #16211f;
+  --action: #e8a05f;
+  --destructive: #e5675c;
+  --destructive-foreground: #f2b8b5;
+  --destructive-text: #ef9a90;
+  --info: #8db4da;
+  --info-foreground: #a9c7e6;
+  --success: #5fa8a0;
+  --success-foreground: #9fd3cb;
+  --warning: #e8c27a;
+  --warning-foreground: #e8c27a;
+  --chart-1: #5fa8a0;
+  --chart-2: #e8c27a;
+  --chart-3: #e8a595;
+  --chart-4: #8db4da;
+  --chart-5: #b3ac9f;
+  --category-1: #5fa8a0;
+  --category-2: #e8c27a;
+  --category-3: #e8a595;
+  --category-4: #8db4da;
+  --category-5: #b3ac9f;
+  --category-6: #a3c585;
+  --category-7: #c99ab8;
+  --category-8: #7fbccb;
+  --category-9: #ddb48c;
+  --category-10: #b5c27c;
+  --category-11: #d68c9a;
+  --category-12: #ab9fd6;
+  --scrim: rgb(10 9 8 / 62%);
+  --shadow-color: rgb(0 0 0 / 60%);
+  --typeface-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --typeface-heading: "Literata Variable", "Literata", "Iowan Old Style", Georgia, serif;
+  --typeface-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --radius: 0.5rem;
+}

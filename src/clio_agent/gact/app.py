@@ -1331,6 +1331,12 @@ def build_app(
     # The Exception backstop is registered by install_error_envelope above,
     # paired with the middleware it must agree with.
 
+    # Telemetry dashboard (`src/clio_dashboard`), mounted at /dashboard before the
+    # optional web UI catch-all so /dashboard works with or without CLIO_WEB_DIR.
+    from clio_dashboard import mount_dashboard  # noqa: PLC0415
+
+    mount_dashboard(app)
+
     # Optional web UI (`clio web`, CLIO_WEB_DIR), mounted LAST so every /v1 route wins.
     from clio_agent.gact.web_mount import mount_web_ui  # noqa: PLC0415
 

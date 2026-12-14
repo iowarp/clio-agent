@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-theme="dark" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232e8a7d'/%3E%3Cpath d='M8 22V14h4v8H8zm6 0V10h4v12h-4zm6 0v-6h4v6h-4z' fill='%23faf8f3'/%3E%3C/svg%3E"
+    />
+    <title>CLIO Telemetry</title>
+    <script>
+      (function () {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var paramTheme = params.get("theme");
+          var stored = window.localStorage.getItem("clio-dashboard-theme");
+          var theme =
+            paramTheme === "light" || paramTheme === "dark"
+              ? paramTheme
+              : stored === "light" || stored === "dark"
+                ? stored
+                : "dark";
+          var root = document.documentElement;
+          root.setAttribute("data-theme", theme);
+          if (theme === "dark") {
+            root.classList.add("dark");
+          } else {
+            root.classList.remove("dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <script type="module" crossorigin src="/dashboard/assets/index-Cxdirv08.js"></script>
+    <link rel="modulepreload" crossorigin href="/dashboard/assets/charts-DDS3Tmdi.js">
+    <link rel="modulepreload" crossorigin href="/dashboard/assets/table-D7O_9c2x.js">
+    <link rel="stylesheet" crossorigin href="/dashboard/assets/index-DIH23duL.css">
+  </head>
+  <body class="bg-background text-foreground antialiased">
+    <div id="root"></div>
+  </body>
+</html>
