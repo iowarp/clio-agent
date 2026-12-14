@@ -103,18 +103,13 @@ export function ReliabilityPage({
             return <span className="text-muted-foreground">{t`Unassigned`}</span>;
           }
           return (
-            <div className="flex flex-wrap gap-1">
-              {teams.slice(0, 2).map((team) => (
-                <span
-                  key={team}
-                  className="rounded border border-border bg-muted/50 px-1.5 py-0.5 text-caption text-foreground"
-                >
-                  {team}
-                </span>
-              ))}
-              {teams.length > 2 ? (
+            <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap">
+              <span className="rounded border border-border bg-muted/50 px-1.5 py-0.5 text-caption text-foreground">
+                {teams[0]}
+              </span>
+              {teams.length > 1 ? (
                 <span className="rounded bg-muted px-1.5 py-0.5 text-caption font-medium text-muted-foreground">
-                  +{teams.length - 2}
+                  +{teams.length - 1}
                 </span>
               ) : null}
             </div>
@@ -321,7 +316,7 @@ export function ReliabilityPage({
                 <div className="text-caption font-medium text-muted-foreground">
                   {t`Sample trace metadata (content & PII stripped at ingest)`}
                 </div>
-                <dl className="grid grid-cols-2 gap-3 text-caption sm:grid-cols-5">
+                <dl className="flex flex-wrap gap-x-8 gap-y-3 text-caption">
                   <div>
                     <dt className="text-muted-foreground">{t`Error code`}</dt>
                     <dd className="font-mono text-foreground">
@@ -331,47 +326,89 @@ export function ReliabilityPage({
                         : ""}
                     </dd>
                   </div>
-                  <div>
-                    <dt className="text-muted-foreground">{t`Models`}</dt>
-                    <dd className="font-mono text-foreground">
-                      {row.models.length > 0 ? row.models.join(", ") : "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">{t`Capability`}</dt>
-                    <dd className="font-mono text-foreground">{row.capability_name || "—"}</dd>
-                  </div>
+                  {row.models.length > 0 ? (
+                    <div className="max-w-sm">
+                      <dt className="text-muted-foreground">{t`Models`}</dt>
+                      <dd className="flex flex-wrap gap-x-1 text-foreground leading-relaxed">
+                        {row.models.map((m, i) => (
+                          <span key={m}>
+                            {m}
+                            {i < row.models.length - 1 ? "," : ""}
+                          </span>
+                        ))}
+                      </dd>
+                    </div>
+                  ) : null}
+                  {row.capability_name ? (
+                    <div>
+                      <dt className="text-muted-foreground">{t`Capability`}</dt>
+                      <dd className="font-mono text-foreground">{row.capability_name}</dd>
+                    </div>
+                  ) : null}
                   <div>
                     <dt className="text-muted-foreground">{t`First seen`}</dt>
                     <dd className="text-foreground">{formatRelativeTime(row.first_seen_at)}</dd>
                   </div>
-                  <div>
+                  <div className="max-w-sm">
                     <dt className="text-muted-foreground">{t`Affected teams`}</dt>
-                    <dd className="text-foreground">
+                    <dd className="text-foreground leading-relaxed">
                       {row.teams.length > 0 ? row.teams.join(", ") : t`Unassigned`}
                     </dd>
                   </div>
                 </dl>
                 {row.sample_traces.length > 0 ? (
-                  <div className="divide-y divide-border/60 rounded-md border border-border/70">
-                    {row.sample_traces.map((tr, idx) => (
-                      <div
-                        key={`${tr.org_unit}-${tr.sample_session_id ?? idx}`}
-                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-caption"
-                      >
-                        <span className="font-medium text-foreground">{tr.org_unit}</span>
-                        <span className="text-muted-foreground">
-                          {tr.model_id ? `${tr.provider_id} / ${tr.model_id}` : "—"}
-                        </span>
-                        <span className="font-mono text-muted-foreground truncate">
-                          {tr.sample_session_id || "—"}
-                        </span>
-                        <span className="tabular-nums font-medium text-status-error">
-                          {tr.occurrences}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  <>
+                    <div className="hidden overflow-x-auto rounded-md border border-border/70 sm:block">
+                      <table className="w-full border-collapse text-caption">
+                        <thead>
+                          <tr className="border-b border-border/70 bg-muted/30 text-left text-muted-foreground">
+                            <th className="px-3 py-1.5 font-medium">{t`Team`}</th>
+                            <th className="px-3 py-1.5 font-medium">{t`Model`}</th>
+                            <th className="px-3 py-1.5 text-right font-medium">{t`Events`}</th>
+                            <th className="px-3 py-1.5 text-right font-medium">{t`Last seen`}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/60">
+                          {row.sample_traces.map((tr) => (
+                            <tr key={tr.org_unit}>
+                              <td className="px-3 py-1.5 font-medium text-foreground whitespace-nowrap">
+                                {tr.org_unit}
+                              </td>
+                              <td className="px-3 py-1.5 text-muted-foreground">
+                                {tr.models.length > 0 ? tr.models.join(", ") : "—"}
+                              </td>
+                              <td className="px-3 py-1.5 text-right tabular-nums font-medium text-status-error whitespace-nowrap">
+                                {tr.occurrences}
+                              </td>
+                              <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground whitespace-nowrap">
+                                {formatRelativeTime(tr.last_seen_at)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="divide-y divide-border/60 rounded-md border border-border/70 sm:hidden">
+                      {row.sample_traces.map((tr) => (
+                        <div key={tr.org_unit} className="space-y-1 px-3 py-2 text-caption">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium text-foreground">{tr.org_unit}</span>
+                            <span className="tabular-nums font-medium text-status-error">
+                              {tr.occurrences}
+                            </span>
+                          </div>
+                          <div className="flex items-start justify-between gap-2 text-muted-foreground">
+                            <span className="min-w-0 break-words">
+                              {tr.models.length > 0 ? tr.models.join(", ") : "—"}
+                            </span>
+                            <span className="shrink-0 tabular-nums">
+                              {formatRelativeTime(tr.last_seen_at)}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
                 ) : null}
               </div>
             )}

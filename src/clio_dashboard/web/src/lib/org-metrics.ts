@@ -79,6 +79,7 @@ export interface GroupedFailureIssue {
     operation_name: string;
     provider_id: string;
     model_id: string;
+    models: string[];
     occurrences: number;
     sample_session_id: string | null;
     last_seen_at: string;
@@ -275,7 +276,19 @@ export function groupFailuresIntoIssues(
       latency_p95_ms: number;
       first_seen_at: string;
       last_seen_at: string;
-      sample_traces: GroupedFailureIssue["sample_traces"];
+      by_team: Map<
+        string,
+        {
+          org_unit: string;
+          operation_name: string;
+          provider_id: string;
+          model_id: string;
+          models: Set<string>;
+          occurrences: number;
+          sample_session_id: string | null;
+          last_seen_at: string;
+        }
+      >;
     }
   >();
 
@@ -283,6 +296,12 @@ export function groupFailuresIntoIssues(
     // Group by error code + capability so rows that differ only by span
     // (e.g. clio.turn vs chat for rate_limit or timeout) merge into one issue.
     const key = `${f.error_code}::${f.capability_name || ""}`;
+    const teamKey = f.org_unit || "unassigned";
+    const modelLabel = f.model_id
+      ? f.provider_id
+        ? `${f.provider_id} / ${f.model_id}`
+        : f.model_id
+      : "";
     const existing = map.get(key);
     if (!existing) {
       const teams = new Set<string>();
@@ -291,6 +310,19 @@ export function groupFailuresIntoIssues(
       if (f.operation_name) operation_names.add(f.operation_name);
       const models = new Set<string>();
       if (f.model_id) models.add(f.model_id);
+      const teamModels = new Set<string>();
+      if (modelLabel) teamModels.add(modelLabel);
+      const by_team = new Map();
+      by_team.set(teamKey, {
+        org_unit: teamKey,
+        operation_name: f.operation_name,
+        provider_id: f.provider_id,
+        model_id: f.model_id,
+        models: teamModels,
+        occurrences: f.occurrences,
+        sample_session_id: f.sample_session_id,
+        last_seen_at: f.last_seen_at,
+      });
       map.set(key, {
         error_code: f.error_code,
         operation_name: f.operation_name,
@@ -305,17 +337,7 @@ export function groupFailuresIntoIssues(
         latency_p95_ms: f.latency_p99_ms,
         first_seen_at: f.first_seen_at,
         last_seen_at: f.last_seen_at,
-        sample_traces: [
-          {
-            org_unit: f.org_unit || "unassigned",
-            operation_name: f.operation_name,
-            provider_id: f.provider_id,
-            model_id: f.model_id,
-            occurrences: f.occurrences,
-            sample_session_id: f.sample_session_id,
-            last_seen_at: f.last_seen_at,
-          },
-        ],
+        by_team,
       });
     } else {
       existing.occurrences += f.occurrences;
@@ -336,15 +358,34 @@ export function groupFailuresIntoIssues(
         existing.provider_id = f.provider_id;
         existing.model_id = f.model_id;
       }
-      existing.sample_traces.push({
-        org_unit: f.org_unit || "unassigned",
-        operation_name: f.operation_name,
-        provider_id: f.provider_id,
-        model_id: f.model_id,
-        occurrences: f.occurrences,
-        sample_session_id: f.sample_session_id,
-        last_seen_at: f.last_seen_at,
-      });
+      const teamAcc = existing.by_team.get(teamKey);
+      if (!teamAcc) {
+        const teamModels = new Set<string>();
+        if (modelLabel) teamModels.add(modelLabel);
+        existing.by_team.set(teamKey, {
+          org_unit: teamKey,
+          operation_name: f.operation_name,
+          provider_id: f.provider_id,
+          model_id: f.model_id,
+          models: teamModels,
+          occurrences: f.occurrences,
+          sample_session_id: f.sample_session_id,
+          last_seen_at: f.last_seen_at,
+        });
+      } else {
+        teamAcc.occurrences += f.occurrences;
+        if (modelLabel) teamAcc.models.add(modelLabel);
+        if (!teamAcc.model_id && f.model_id) {
+          teamAcc.provider_id = f.provider_id;
+          teamAcc.model_id = f.model_id;
+        }
+        if (f.last_seen_at && (!teamAcc.last_seen_at || f.last_seen_at > teamAcc.last_seen_at)) {
+          teamAcc.last_seen_at = f.last_seen_at;
+        }
+        if (!teamAcc.sample_session_id && f.sample_session_id) {
+          teamAcc.sample_session_id = f.sample_session_id;
+        }
+      }
     }
   }
 
@@ -364,9 +405,18 @@ export function groupFailuresIntoIssues(
       latency_p95_ms: acc.latency_p95_ms,
       first_seen_at: acc.first_seen_at,
       last_seen_at: acc.last_seen_at,
-      sample_traces: acc.sample_traces
-        .sort((a, b) => b.occurrences - a.occurrences)
-        .slice(0, 8),
+      sample_traces: Array.from(acc.by_team.values())
+        .map((tr) => ({
+          org_unit: tr.org_unit,
+          operation_name: tr.operation_name,
+          provider_id: tr.provider_id,
+          model_id: tr.model_id,
+          models: Array.from(tr.models).sort(),
+          occurrences: tr.occurrences,
+          sample_session_id: tr.sample_session_id,
+          last_seen_at: tr.last_seen_at,
+        }))
+        .sort((a, b) => b.occurrences - a.occurrences || a.org_unit.localeCompare(b.org_unit)),
     }))
     .sort((a, b) => b.occurrences - a.occurrences);
 }
