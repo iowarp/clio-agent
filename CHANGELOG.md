@@ -6,6 +6,10 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+### Fixed
+
+- The Windows installer unpacks the release runtime again when the console uses UTF-8 (chcp 65001 or Windows' "Use Unicode UTF-8" setting). It used to fall back to a slower PyPI install. A setup step that ended on its own no longer aborts the install, and running the installer again after an interrupted install now works.
+
 ## [0.9.7.5] - 2026-12-10
 
 Version 0.9.7.4 was tagged but not released: only its ghcr.io container images were published, from the same source with outdated built-in guide pages. 0.9.7.5 ships the changes below with the guide pages re-exported.
