@@ -190,6 +190,9 @@ def _operation_to_raw_job(
         "qos": plan_map.get("qos"),
         "phase": phase,
         "outcome": outcome,
+        "exit_code": doc.get("exit_code") if isinstance(doc.get("exit_code"), int) else None,
+        "jarvis_state": result_map.get("jarvis_state"),
+        "native_state": result_map.get("native_state"),
         "state": normalized_state,
         "started_at": result_map.get("started_at"),
         "ended_at": result_map.get("ended_at")
@@ -411,6 +414,9 @@ def reconcile_relay_job_card(
         native_state = str(res_map.get("native_state") or "").strip()
         if native_state:
             updated_card["native_state"] = native_state
+        jarvis_state = str(res_map.get("jarvis_state") or "").strip()
+        if jarvis_state:
+            updated_card["jarvis_state"] = jarvis_state
         if isinstance(card_service, str):
             updated_card["service"] = op_state
         elif isinstance(card_service, Mapping):

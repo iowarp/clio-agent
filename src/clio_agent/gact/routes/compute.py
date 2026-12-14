@@ -511,6 +511,7 @@ def _normalize_job_dict(
         "phase": effective_phase,
         "outcome": None if unverified_active else outcome,
         "exit_code": None if unverified_active else exit_code,
+        "jarvis_state": _str(raw.get("jarvis_state")),
         "native_state": _str(raw.get("native_state")),
         "state": state,
         "state_source": state_source,
