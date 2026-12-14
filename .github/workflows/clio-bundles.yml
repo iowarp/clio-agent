@@ -954,7 +954,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          # A frozen-tag verify_macos dispatch must validate the published DMG
+          # with the current smoke tooling from the dispatch ref.
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || env.RELEASE_TAG }}
       - uses: astral-sh/setup-uv@v5
       - name: Verify and boot the release DMG
         env:
