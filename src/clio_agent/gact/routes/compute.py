@@ -262,9 +262,6 @@ def _read_sites(app: FastAPI) -> dict[str, Any]:
 
 
 def _normalize_job_state(phase: str | None, outcome: str | None, raw_state: str | None) -> str:
-    o = (outcome or "").strip().lower()
-    if o == "needs_decision":
-        return "completed"
     state = (raw_state or "").strip().lower()
     if state in {
         "queued",
