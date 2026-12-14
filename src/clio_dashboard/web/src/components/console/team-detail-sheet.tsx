@@ -10,6 +10,7 @@ import type {
 import { useFailurePresentation } from "@/components/dashboard/failure-labels";
 import { PostureBadge } from "@/components/dashboard/posture-badge";
 import { DetailSheet } from "@/components/shared/detail-sheet";
+import { StatusIndicator } from "@/components/shared/status-indicator";
 import { Button } from "@/components/ui/button";
 import {
   formatCompactNumber,
@@ -18,7 +19,7 @@ import {
   formatPercent,
   formatRelativeTime,
 } from "@/lib/format";
-import type { EnrichedTeamRow } from "@/lib/org-metrics";
+import { describeTeamStatus, type EnrichedTeamRow } from "@/lib/org-metrics";
 import { cn } from "@/lib/utils";
 
 interface TeamDetailSheetProps {
@@ -65,6 +66,7 @@ export function TeamDetailSheet({
     .sort((a, b) => b.occurrences - a.occurrences);
 
   const utilPct = team.budget_utilization_pct ?? 0;
+  const teamStatus = describeTeamStatus(team);
 
   return (
     <DetailSheet
@@ -78,15 +80,7 @@ export function TeamDetailSheet({
     >
       <div className="flex flex-col gap-5">
         <div className="flex items-center justify-between gap-2">
-          <PostureBadge
-            posture={
-              team.health === "critical"
-                ? "error"
-                : team.health === "warning"
-                  ? "degraded"
-                  : "healthy"
-            }
-          />
+          <StatusIndicator tone={teamStatus.tone} label={teamStatus.label} />
           <Button
             type="button"
             variant="outline"

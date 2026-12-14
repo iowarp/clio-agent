@@ -4,19 +4,21 @@ import { Check, Save } from "lucide-react";
 import type {
   ConsoleBudgetsConfig,
   TeamBudgetConfig,
+  TelemetryTimeseriesPoint,
   TimeWindowPreset,
 } from "@/api/contracts";
 import { saveConsoleBudgets } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/format";
-import { type EnrichedTeamRow, projectMonthlySpend } from "@/lib/org-metrics";
+import { type EnrichedTeamRow, forecastMonthlySpend } from "@/lib/org-metrics";
 import { cn } from "@/lib/utils";
 
 interface BudgetsPageProps {
   budgets: ConsoleBudgetsConfig;
   teams: EnrichedTeamRow[];
   totalSpend: number;
+  timeseries: TelemetryTimeseriesPoint[];
   window: TimeWindowPreset;
   onBudgetsSaved: (updated: ConsoleBudgetsConfig) => void;
 }
@@ -25,6 +27,7 @@ export function BudgetsPage({
   budgets,
   teams,
   totalSpend,
+  timeseries,
   window,
   onBudgetsSaved,
 }: BudgetsPageProps) {
@@ -67,7 +70,7 @@ export function BudgetsPage({
     (acc, row) => acc + (Number(row.licensed_seats) || 0),
     0,
   );
-  const projectedTotal = projectMonthlySpend(totalSpend, window);
+  const projectedTotal = forecastMonthlySpend(totalSpend, timeseries, window);
   const overBudgetCount = draft.teams.filter((row) => {
     const spent = spendByTeam.get(row.org_unit) ?? 0;
     return row.monthly_budget_usd > 0 && spent >= row.monthly_budget_usd;

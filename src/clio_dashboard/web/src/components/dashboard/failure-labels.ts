@@ -34,7 +34,12 @@ export function useFailurePresentation() {
   const { t } = useLingui();
 
   return useCallback(
-    (row: FailureHotspotRow): FailurePresentation => {
+    (
+      row: Pick<
+        FailureHotspotRow,
+        "error_code" | "operation_name" | "capability_name"
+      > & { provider_id?: string; model_id?: string },
+    ): FailurePresentation => {
       const code = row.error_code || "unknown_error";
       const lower = code.toLowerCase();
       const target = humanizeIdentifier(

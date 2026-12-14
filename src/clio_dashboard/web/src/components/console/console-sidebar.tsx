@@ -85,7 +85,7 @@ export function ConsoleSidebar({
   };
 
   const navBody = (
-    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border">
+    <div className="flex h-full w-full flex-col bg-sidebar text-sidebar-foreground">
       <div className="flex items-center justify-between gap-2 px-4 py-4 border-b border-sidebar-border">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
@@ -215,8 +215,10 @@ export function ConsoleSidebar({
 
   return (
     <>
-      <aside className="hidden lg:block lg:w-60 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen">
-        {navBody}
+      <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:self-stretch bg-sidebar text-sidebar-foreground border-r border-sidebar-border">
+        <div className="sticky top-0 flex h-screen w-full flex-col">
+          {navBody}
+        </div>
       </aside>
 
       {mobileOpen ? (
@@ -227,7 +229,7 @@ export function ConsoleSidebar({
             onClick={onCloseMobile}
             className="fixed inset-0 bg-foreground/25 backdrop-blur-[1px]"
           />
-          <aside className="relative z-10 w-64 max-w-[85vw] h-full shadow-xl">
+          <aside className="relative z-10 w-64 max-w-[85vw] h-full border-r border-sidebar-border shadow-xl">
             {navBody}
           </aside>
         </div>

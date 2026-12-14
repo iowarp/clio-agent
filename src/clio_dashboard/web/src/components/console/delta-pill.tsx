@@ -6,6 +6,7 @@ interface DeltaPillProps {
   value: number | null;
   suffix?: "%" | " pts";
   invertGood?: boolean;
+  comparison?: string;
   hint?: string;
 }
 
@@ -13,6 +14,7 @@ export function DeltaPill({
   value,
   suffix = "%",
   invertGood = false,
+  comparison,
   hint,
 }: DeltaPillProps) {
   if (value === null || !Number.isFinite(value)) {
@@ -24,7 +26,7 @@ export function DeltaPill({
   const isNeutral = Math.abs(value) < 0.1;
   const isPositiveOutcome = isNeutral ? true : invertGood ? !isUp : isUp;
 
-  const badge = (
+  const pill = (
     <span
       className={cn(
         "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-caption font-medium tabular-nums",
@@ -50,6 +52,17 @@ export function DeltaPill({
     </span>
   );
 
-  if (!hint) return badge;
-  return <HintTooltip label={hint}>{badge}</HintTooltip>;
+  const wrapped = comparison ? (
+    <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+      {pill}
+      <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+        {comparison}
+      </span>
+    </span>
+  ) : (
+    pill
+  );
+
+  if (!hint) return wrapped;
+  return <HintTooltip label={hint}>{wrapped}</HintTooltip>;
 }

@@ -10,6 +10,8 @@ import {
 import {
   Area,
   AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
   Cell,
   Pie,
@@ -48,7 +50,10 @@ import {
   computePctDelta,
   computePointDelta,
   type EnrichedTeamRow,
-  projectMonthlySpend,
+  forecastMonthlySpend,
+  summarizeClientVersions,
+  summarizeReleaseGroups,
+  windowComparisonLabel,
 } from "@/lib/org-metrics";
 import { cn } from "@/lib/utils";
 
@@ -89,7 +94,6 @@ export function OverviewPage({
   teams,
   models,
   clients,
-  rollouts,
   budgets,
   attentionItems,
   window,
@@ -117,10 +121,20 @@ export function OverviewPage({
   }, [budgets.org_monthly_budget_usd, teams]);
 
   const currentSpend = summary?.estimated_cost_usd ?? 0;
-  const projectedSpend = projectMonthlySpend(currentSpend, window);
+  const projectedSpend = useMemo(
+    () => forecastMonthlySpend(currentSpend, timeseries, window),
+    [currentSpend, timeseries, window],
+  );
   const budgetUsedPct =
     orgBudget > 0 ? Math.min(100, (currentSpend / orgBudget) * 100) : 0;
+  const forecastPct =
+    orgBudget > 0 ? Math.min(100, (projectedSpend / orgBudget) * 100) : 0;
   const budgetOver = orgBudget > 0 && currentSpend > orgBudget;
+  const forecastOver = orgBudget > 0 && projectedSpend > orgBudget;
+  const deltaComparison = windowComparisonLabel(window);
+
+  const releaseGroups = useMemo(() => summarizeReleaseGroups(clients), [clients]);
+  const clientVersions = useMemo(() => summarizeClientVersions(clients), [clients]);
 
   const budgetDonutData = useMemo(() => {
     if (orgBudget <= 0) {
@@ -161,7 +175,9 @@ export function OverviewPage({
       acc.input += m.input_tokens;
       byModel.set(key, acc);
     }
-    const sorted = Array.from(byModel.values()).sort((a, b) => b.cost - a.cost);
+    const sorted = Array.from(byModel.values())
+      .filter((item) => item.cost > 0)
+      .sort((a, b) => b.cost - a.cost);
     const total = sorted.reduce((acc, item) => acc + item.cost, 0);
     return sorted.slice(0, 5).map((item, idx) => ({
       ...item,
@@ -245,6 +261,7 @@ export function OverviewPage({
               </CardTitle>
               <DeltaPill
                 value={seatsDelta}
+                comparison={deltaComparison}
                 hint={t`Change in active seats compared to the previous period`}
               />
             </div>
@@ -305,6 +322,7 @@ export function OverviewPage({
               <DeltaPill
                 value={spendDelta}
                 invertGood={true}
+                comparison={deltaComparison}
                 hint={t`Change in estimated spend compared to the previous period`}
               />
             </div>
@@ -316,8 +334,8 @@ export function OverviewPage({
                   <Pie
                     data={budgetDonutData}
                     dataKey="value"
-                    innerRadius={30}
-                    outerRadius={42}
+                    innerRadius={32}
+                    outerRadius={44}
                     startAngle={90}
                     endAngle={-270}
                     stroke="none"
@@ -328,26 +346,72 @@ export function OverviewPage({
                   </Pie>
                 </PieChart>
               </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <span className="text-caption font-semibold tabular-nums text-foreground">
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center leading-tight">
+                <span className="text-meta font-semibold tabular-nums text-foreground">
                   {orgBudget > 0 ? `${Math.round(budgetUsedPct)}%` : "—"}
                 </span>
+                {orgBudget > 0 ? (
+                  <span className="text-[10px] text-muted-foreground">
+                    {t`used`}
+                  </span>
+                ) : null}
               </div>
             </div>
-            <div className="min-w-0 flex-1 space-y-1.5">
-              <div className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-                {formatCurrency(currentSpend)}
+            <div className="min-w-0 flex-1 space-y-2">
+              <div>
+                <div className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                  {formatCurrency(currentSpend)}
+                </div>
+                <div className="text-caption text-muted-foreground tabular-nums">
+                  {orgBudget > 0
+                    ? t`of ${formatCurrency(orgBudget)} monthly budget`
+                    : t`No budget cap set`}
+                </div>
               </div>
-              <div className="text-caption text-muted-foreground tabular-nums">
-                {orgBudget > 0
-                  ? t`Budget: ${formatCurrency(orgBudget)}`
-                  : t`No budget cap set`}
-              </div>
-              <div className="flex items-center justify-between pt-1 text-caption">
-                <span className="text-muted-foreground">
-                  {t`30d forecast: ${formatCurrency(projectedSpend)}`}
-                </span>
-              </div>
+              {orgBudget > 0 ? (
+                <div className="space-y-1">
+                  <div className="relative h-2 w-full rounded-full bg-muted">
+                    <div
+                      className={cn(
+                        "h-full rounded-full transition-all",
+                        budgetOver
+                          ? "bg-status-error"
+                          : budgetUsedPct >= 85
+                            ? "bg-status-warn"
+                            : "bg-chart-1",
+                      )}
+                      style={{ width: `${Math.min(100, budgetUsedPct)}%` }}
+                    />
+                    <span
+                      aria-label={t`End-of-period forecast: ${formatCurrency(projectedSpend)}`}
+                      className={cn(
+                        "absolute -top-0.5 h-3 w-0.5 rounded-full",
+                        forecastOver ? "bg-status-error" : "bg-foreground",
+                      )}
+                      style={{
+                        left: `calc(${Math.min(99, Math.max(2, forecastPct))}% - 1px)`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                    <span
+                      className={cn(
+                        "font-medium",
+                        forecastOver ? "text-status-error" : "text-muted-foreground",
+                      )}
+                    >
+                      {t`Period forecast: ${formatCurrency(projectedSpend)}`}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {Math.round((projectedSpend / orgBudget) * 100)}%
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-caption text-muted-foreground tabular-nums">
+                  {t`Period forecast: ${formatCurrency(projectedSpend)}`}
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -362,6 +426,7 @@ export function OverviewPage({
               <DeltaPill
                 value={successDelta}
                 suffix=" pts"
+                comparison={deltaComparison}
                 hint={t`Percentage-point change in turn success rate vs previous period`}
               />
             </div>
@@ -470,69 +535,103 @@ export function OverviewPage({
             ) : (
               <div className="h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={trendData}
-                    margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
-                  >
-                    <defs>
-                      <linearGradient id="overviewTrendFill" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="var(--chart-1)" stopOpacity={0.28} />
-                        <stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke="var(--border)"
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
-                      tickLine={false}
-                      axisLine={false}
-                      width={52}
-                      domain={trendMetric === "success" ? [0, 100] : ["auto", "auto"]}
-                      tickFormatter={(v: number) =>
-                        trendMetric === "spend"
-                          ? formatCurrency(v)
-                          : trendMetric === "success"
-                            ? `${v}%`
+                  {trendMetric === "success" ? (
+                    <AreaChart
+                      data={trendData}
+                      margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                    >
+                      <defs>
+                        <linearGradient id="overviewTrendFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="var(--chart-1)" stopOpacity={0.28} />
+                          <stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke="var(--border)"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                        tickLine={false}
+                        axisLine={false}
+                        width={52}
+                        domain={[0, 100]}
+                        tickFormatter={(v: number) => `${v}%`}
+                      />
+                      <RechartsTooltip
+                        content={
+                          <ChartTooltip
+                            valueFormatter={(val) => `${val.toFixed(1)}%`}
+                          />
+                        }
+                      />
+                      <Area
+                        type="linear"
+                        dataKey="success"
+                        name={t`Success rate`}
+                        stroke="var(--chart-1)"
+                        strokeWidth={2}
+                        fill="url(#overviewTrendFill)"
+                      />
+                    </AreaChart>
+                  ) : (
+                    <BarChart
+                      data={trendData}
+                      margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke="var(--border)"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                        tickLine={false}
+                        axisLine={false}
+                        width={52}
+                        tickFormatter={(v: number) =>
+                          trendMetric === "spend"
+                            ? formatCurrency(v)
                             : formatCompactNumber(v)
-                      }
-                    />
-                    <RechartsTooltip
-                      content={
-                        <ChartTooltip
-                          valueFormatter={(val) =>
-                            trendMetric === "spend"
-                              ? formatCurrency(val)
-                              : trendMetric === "success"
-                                ? `${val.toFixed(1)}%`
+                        }
+                      />
+                      <RechartsTooltip
+                        content={
+                          <ChartTooltip
+                            valueFormatter={(val) =>
+                              trendMetric === "spend"
+                                ? formatCurrency(val)
                                 : formatCompactNumber(val)
-                          }
-                        />
-                      }
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey={trendMetric}
-                      name={
-                        trendMetric === "spend"
-                          ? t`Estimated spend`
-                          : trendMetric === "success"
-                            ? t`Success rate`
+                            }
+                          />
+                        }
+                      />
+                      <Bar
+                        dataKey={trendMetric}
+                        name={
+                          trendMetric === "spend"
+                            ? t`Estimated spend`
                             : t`Total tokens`
-                      }
-                      stroke="var(--chart-1)"
-                      strokeWidth={2}
-                      fill="url(#overviewTrendFill)"
-                    />
-                  </AreaChart>
+                        }
+                        fill="var(--chart-1)"
+                        radius={[3, 3, 0, 0]}
+                        maxBarSize={22}
+                      />
+                    </BarChart>
+                  )}
                 </ResponsiveContainer>
               </div>
             )}
@@ -630,23 +729,23 @@ export function OverviewPage({
               </button>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent>
             {modelMix.length === 0 ? (
               <EmptyState
-                heading={t`No model calls yet`}
-                description={t`Model spend breakdown appears once turns complete.`}
+                heading={t`No paid model spend yet`}
+                description={t`Model spend breakdown appears once metered turns complete.`}
               />
             ) : (
-              <>
-                <div className="h-36 w-full">
+              <div className="flex flex-col items-center gap-4 sm:flex-row">
+                <div className="h-28 w-28 shrink-0">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
                         data={modelMix}
                         dataKey="cost"
                         nameKey="model_id"
-                        innerRadius={38}
-                        outerRadius={58}
+                        innerRadius={28}
+                        outerRadius={46}
                         paddingAngle={2}
                         stroke="none"
                       >
@@ -664,28 +763,34 @@ export function OverviewPage({
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
-                <ul className="space-y-1.5 text-caption">
-                  {modelMix.map((m) => (
-                    <li
-                      key={`${m.provider_id}-${m.model_id}`}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
+                <ul className="min-w-0 flex-1 w-full space-y-2.5 text-caption">
+                  {modelMix.map((m) => {
+                    const pctLabel =
+                      m.share > 0 && m.share < 0.01
+                        ? "<1%"
+                        : `${Math.round(m.share * 100)}%`;
+                    return (
+                      <li
+                        key={`${m.provider_id}-${m.model_id}`}
+                        className="flex items-start gap-2"
+                      >
                         <span
-                          className="size-2.5 rounded-sm shrink-0"
+                          className="mt-1 size-2.5 rounded-sm shrink-0"
                           style={{ backgroundColor: m.fill }}
                         />
-                        <span className="truncate font-medium text-foreground">
-                          {m.model_id}
-                        </span>
-                      </span>
-                      <span className="tabular-nums text-muted-foreground shrink-0">
-                        {formatCurrency(m.cost)} ({Math.round(m.share * 100)}%)
-                      </span>
-                    </li>
-                  ))}
+                        <div className="min-w-0 flex-1 leading-tight">
+                          <div className="truncate font-medium text-foreground">
+                            {m.model_id}
+                          </div>
+                          <div className="mt-0.5 tabular-nums text-muted-foreground">
+                            {formatCurrency(m.cost)} ({pctLabel})
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
-              </>
+              </div>
             )}
           </CardContent>
         </Card>
@@ -755,12 +860,12 @@ export function OverviewPage({
           </CardContent>
         </Card>
 
-        {/* Fleet posture & rollout summary */}
+        {/* Fleet posture & versions summary */}
         <Card className="lg:col-span-4">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between gap-2">
               <CardTitle className="text-heading font-semibold text-foreground">
-                {t`Fleet posture & rings`}
+                {t`Fleet posture & versions`}
               </CardTitle>
               <button
                 type="button"
@@ -808,24 +913,44 @@ export function OverviewPage({
                 </dd>
               </div>
             </dl>
-            {rollouts.length > 0 ? (
-              <div className="space-y-1.5">
-                {rollouts.slice(0, 3).map((r) => (
-                  <div
-                    key={`${r.rollout_ring}-${r.client_version}`}
-                    className="flex items-center justify-between text-caption"
-                  >
-                    <span className="capitalize text-foreground font-medium">
-                      {r.rollout_ring} ({r.client_version})
-                    </span>
-                    <span className="tabular-nums text-muted-foreground">
-                      {plural(r.active_seats, {
-                        one: "# seat",
-                        other: "# seats",
-                      })}
-                    </span>
+            {fleetCounts.total > 0 ? (
+              <div className="grid grid-cols-2 gap-3 border-t border-border/70 pt-3 text-caption">
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    {t`Release groups`}
                   </div>
-                ))}
+                  {releaseGroups.map((g) => (
+                    <div
+                      key={g.release_group}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="capitalize text-foreground font-medium">
+                        {g.release_group}
+                      </span>
+                      <span className="tabular-nums text-muted-foreground">
+                        {g.active_seats}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    {t`Versions`}
+                  </div>
+                  {clientVersions.map((v) => (
+                    <div
+                      key={v.client_version}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="font-mono text-foreground font-medium">
+                        {v.client_version}
+                      </span>
+                      <span className="tabular-nums text-muted-foreground">
+                        {v.active_seats}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
             ) : null}
           </CardContent>
