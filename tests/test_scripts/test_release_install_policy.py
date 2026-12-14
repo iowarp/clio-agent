@@ -632,7 +632,10 @@ def test_release_macos_gate_can_read_and_recheck_draft_assets() -> None:
     assert "failure" in startup["if"]
     assert startup["env"]["RELEASE_TAG"] == "${{ inputs.tag || github.ref_name }}"
     checkout = startup["steps"][0]
-    assert checkout["with"]["ref"] == "${{ env.RELEASE_TAG }}"
+    # A dispatched re-check runs the current smoke tooling against the tag's assets.
+    assert checkout["with"]["ref"] == (
+        "${{ github.event_name == 'workflow_dispatch' && github.sha || env.RELEASE_TAG }}"
+    )
     boot = next(step for step in startup["steps"] if "run" in step)
     assert boot["run"].count('gh release download "$RELEASE_TAG"') == 2
     assert "shasum -a 256 --check" in boot["run"]

@@ -8,8 +8,9 @@ for CPU, disk, and network.
 
 This gate gives the first chat uncontested priority on real servers
 (``app.state.server_boot``): optional background jobs wait until either
-1. the first assistant reply starts streaming (or the first turn settles), or
-2. the server stays idle with no active user turn for ``idle_delay_s``.
+1. the first assistant reply starts streaming (or the first turn settles),
+2. the server stays idle with no active user turn for ``idle_delay_s``, or
+3. the first message of a new conversation waits for the marketplace toolset.
 
 In-process test apps (``server_boot`` unset) pass through immediately.
 """
@@ -62,6 +63,17 @@ def note_message_submitted(app: Any) -> None:
     if app is None or not getattr(app.state, "server_boot", False):
         return
     app.state.first_chat_message_submitted = True
+
+
+def note_first_chat_needs_toolset(app: Any) -> None:
+    """Start the deferred marketplace sync now: the person's first message waits for it.
+
+    A brand-new conversation is held until the default marketplace has upgraded it from
+    the bootstrap agent, so keeping that sync behind the first reply would stall both.
+    """
+    if app is None or not getattr(app.state, "server_boot", False):
+        return
+    _release(app, "first_chat_needs_toolset")
 
 
 def note_turn_started(app: Any) -> None:

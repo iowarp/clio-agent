@@ -512,6 +512,34 @@ def _bootstrap_sync_in_progress(app: FastAPI, sid: str) -> bool:
     return service.is_bootstrap_standard(current)
 
 
+#: How long a new conversation's first message waits for the toolset upgrade before the
+#: typed ``agent_bootstrap_syncing`` refusal; under the clients' 30 s request timeout.
+TOOLSET_UPGRADE_WAIT_S = 20.0
+
+
+async def await_toolset_upgrade(app: FastAPI, sid: str) -> None:
+    """Hold a new conversation's first message until the marketplace has upgraded it.
+
+    Starts the deferred sync at once (it otherwise waits behind the first reply) and
+    waits, bounded, for the sync task, which also upgrades bootstrap sessions. When the
+    sync outlasts the bound, acceptance refuses with the typed recoverable 503.
+    """
+
+    if not await asyncio.to_thread(_bootstrap_sync_in_progress, app, sid):
+        return
+    task = getattr(app.state, "plugin_sync_task", None)
+    if task is None:
+        return
+    from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+
+    first_chat_gate.note_first_chat_needs_toolset(app)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + TOOLSET_UPGRADE_WAIT_S
+    # Polled rather than awaited: the sync task may belong to another loop.
+    while not task.done() and loop.time() < deadline:
+        await asyncio.sleep(0.1)
+
+
 def prepare_references_sync(
     app: FastAPI, session: Session, req: PostMessageRequest
 ) -> PreparedReferences:
@@ -792,6 +820,7 @@ async def accept_message_async(
 
     summons = await summon.plan_for_request(app, sid, req)
     await ensure_host_agent(app, sid, req)
+    await await_toolset_upgrade(app, sid)
     await reprobe_for_message(app, sid, req)
     await refresh_for_selected_model(app, sid, req)
     prepared = await prepare_references(app, sid, req)

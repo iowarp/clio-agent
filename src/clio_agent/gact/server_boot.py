@@ -111,10 +111,12 @@ _MARKETPLACE_RETRY_BACKOFF_S: tuple[float, ...] = (2.0, 5.0)
 def start_plugin_sync(app: FastAPI) -> asyncio.Task:
     """Install or refresh the shipped default marketplace in the background.
 
-    Does not hold ``/v1/health`` readiness or the first chat: ``PluginService``
-    serves installed and built-in plugins immediately while this task syncs
-    marketplace plugins off the event loop, with bounded automatic retries on
-    transient failure and visible status on ``/v1/health``.
+    Does not hold ``/v1/health`` readiness: ``PluginService`` serves installed and
+    built-in plugins immediately while this task syncs marketplace plugins off the event
+    loop, with bounded automatic retries on transient failure and visible status on
+    ``/v1/health``. It waits behind the first-chat gate, which a new conversation's first
+    message opens at once because that message waits for this sync
+    (``message_submission.await_toolset_upgrade``).
     """
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 
@@ -443,11 +445,11 @@ def start_task_runtime(
 
 
 def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.Task[None]:
-    """Start optional background prep only after ``task_runtime_ready`` completes.
+    """Start background prep only after ``task_runtime_ready`` completes.
 
-    Starting Chromium, Office/document-stack preparation, provider support restores,
-    and ``openai``/``numpy``/``pyarrow`` preload after the conversation screen is live
-    keeps 100% of CPU, disk, and scanner capacity for first-launch boot on every OS.
+    Provider support restores start at once: a recorded provider's chat needs them.
+    Chromium, Office/document-stack preparation and bundled archives also wait for
+    the first chat (``first_chat_gate``), so they never compete with first-launch boot.
     """
 
     async def _run() -> None:
@@ -457,17 +459,19 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
             raise
         except Exception:  # noqa: BLE001
             return
-        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+        from clio_agent.gact import first_chat_gate, provider_support_boot  # noqa: PLC0415
 
+        # Restoring the support a recorded provider lost (an update replaced the
+        # runtime) is what the person's first chat needs, so it is not queued
+        # behind the first chat with the optional work.
+        provider_support_boot.run_claimed(app)
         await first_chat_gate.wait_for_background_slot(app)
-        from clio_agent.gact import provider_support_boot  # noqa: PLC0415
         from clio_agent.runtime import bundled_archives  # noqa: PLC0415
 
         app.state.bundled_archives_task = asyncio.get_running_loop().create_task(
             asyncio.to_thread(bundled_archives.extract_all_bundled_archives),
             name="clio-bundled-archives",
         )
-        provider_support_boot.run_claimed(app)
         start_browser_prepare(app)
         start_managed_packages_prepare(app)
 
