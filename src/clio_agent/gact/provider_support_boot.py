@@ -45,11 +45,28 @@ def _update(provider_kind: str) -> Any:
     return UPDATER.run(provider_kind, live_update_environment())
 
 
+def _retire_runtime_evidence(app: "FastAPI") -> None:
+    """Drop every answer about provider support that the restore just made stale.
+
+    The installer wrote new packages, so Python's import caches (``find_spec``) are
+    refreshed, and the health report (the boot doctor's cached copy and the shared
+    in-process result) is collected again instead of serving "not installed".
+    """
+    from clio_agent.gact import shared_result  # noqa: PLC0415
+    from clio_agent.runtime.import_caches import invalidate_import_caches  # noqa: PLC0415
+
+    invalidate_import_caches()
+    app.state.boot_doctor_cached_report = None
+    app.state.boot_doctor_cached_until = 0.0
+    shared_result.invalidate(app, "health_report")
+
+
 def _retire_catalog_evidence(app: "FastAPI", job: RestoreJob) -> None:
     """Mark every catalog provider of the restored kind for re-discovery (on the app loop)."""
     from clio_agent.gact.provider_catalog_snapshot import invalidate_provider  # noqa: PLC0415
     from clio_agent.providers.catalog import iter_providers  # noqa: PLC0415
 
+    _retire_runtime_evidence(app)
     ids = [p.id for p in iter_providers() if p.provider_kind == job.provider_kind]
     loop = getattr(app.state, "mcp_app_loop", None)
     for provider_id in ids:
@@ -57,12 +74,9 @@ def _retire_catalog_evidence(app: "FastAPI", job: RestoreJob) -> None:
             loop.call_soon_threadsafe(invalidate_provider, app, provider_id)
         else:
             invalidate_provider(app, provider_id)
-    if (
-        job.state == "done"
-        and getattr(app.state, "agent", None) is None
-        and loop is not None
-        and not loop.is_closed()
-    ):
+    if getattr(app.state, "agent", None) is None and loop is not None and not loop.is_closed():
+        # The default waited for the restore to settle; it decides again now and
+        # still defers to the person's own choice.
         from clio_agent.gact.providers.auto_default import (  # noqa: PLC0415
             select_first_ready_provider_if_unconfigured,
         )
