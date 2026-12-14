@@ -155,6 +155,20 @@ class TelemetryService:
             with self._lock:
                 self._accumulator.record_runtime_health(subsystem, posture)
 
+    def record_secret_store_health(self) -> str:
+        """Record the active ``secret_store`` subsystem posture for Fleet Health."""
+        try:
+            from clio_agent.secrets import (  # noqa: PLC0415
+                get_secret_store,
+                runtime_health_posture,
+            )
+
+            posture = runtime_health_posture(get_secret_store().posture())
+        except Exception:  # noqa: BLE001
+            posture = "error"
+        self.record_runtime_health("secret_store", posture)
+        return posture
+
     def _send_otlp(
         self,
         cfg: TelemetryConfig,

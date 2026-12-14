@@ -49,6 +49,14 @@ _GOVERNANCE_KEYS: tuple[tuple[str, str, Any], ...] = (
     ("telemetry.org_unit", "CLIO_TELEMETRY_ORG_UNIT", ""),
     ("sandbox.enabled", "CLIO_SANDBOX_ENABLED", True),
     ("hooks.allow_managed_only", "CLIO_HOOKS_ALLOW_MANAGED_ONLY", False),
+    ("secrets.mode", "CLIO_SECRETS_MODE", "os_preferred"),
+    (
+        "secrets.forbid_plaintext_file_fallback",
+        "CLIO_SECRETS_FORBID_PLAINTEXT_FILE_FALLBACK",
+        False,
+    ),
+    ("secrets.allow_env_credential_seeding", "CLIO_SECRETS_ALLOW_ENV_CREDENTIAL_SEEDING", True),
+    ("secrets.require_revoke_on_signout", "CLIO_SECRETS_REQUIRE_REVOKE_ON_SIGNOUT", True),
     ("models.require_approved_providers", "CLIO_MODELS_REQUIRE_APPROVED_PROVIDERS", False),
     ("models.allowed_providers", "CLIO_MODELS_ALLOWED_PROVIDERS", []),
     ("workspace.require_data_classification", "CLIO_WORKSPACE_REQUIRE_DATA_CLASSIFICATION", False),
@@ -91,6 +99,12 @@ def register_policy_routes(app: FastAPI) -> None:
         if reload:
             reload_managed_policy()
             conf.reload()
+            try:
+                from clio_agent.telemetry.exporter import get_telemetry_service  # noqa: PLC0415
+
+                get_telemetry_service().record_secret_store_health()
+            except Exception:  # noqa: BLE001
+                pass
         envelope = active_managed_policy()
         store = conf.store()
         effective: dict[str, dict[str, Any]] = {}

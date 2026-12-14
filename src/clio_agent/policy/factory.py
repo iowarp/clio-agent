@@ -254,6 +254,25 @@ class PolicyFactory:
                 lock_reasons["sandbox.enabled"] = f"{base_reason}: OS sandbox is mandatory."
             if profile.security.hooks_managed_only:
                 locked["hooks.allow_managed_only"] = True
+            ss = profile.security.secret_storage
+            if ss.mode != "os_preferred" or ss.forbid_plaintext_file_fallback:
+                effective_mode = "os_required" if ss.mode == "os_required" else "encrypted_or_os"
+                locked["secrets.mode"] = effective_mode
+                lock_reasons["secrets.mode"] = (
+                    f"{base_reason}: secret storage mode is locked to {effective_mode}."
+                )
+            if ss.forbid_plaintext_file_fallback:
+                locked["secrets.forbid_plaintext_file_fallback"] = True
+                lock_reasons["secrets.forbid_plaintext_file_fallback"] = (
+                    f"{base_reason}: unencrypted file secret fallback is forbidden."
+                )
+            if not ss.allow_env_credential_seeding:
+                locked["secrets.allow_env_credential_seeding"] = False
+                lock_reasons["secrets.allow_env_credential_seeding"] = (
+                    f"{base_reason}: environment credential seeding is disabled."
+                )
+            if ss.require_revoke_on_signout:
+                defaults["secrets.require_revoke_on_signout"] = True
             if profile.models.require_approved_providers:
                 locked["models.require_approved_providers"] = True
                 locked["models.allowed_providers"] = list(profile.models.allowed_providers)
@@ -264,9 +283,14 @@ class PolicyFactory:
             if profile.academic.disclosure_footer:
                 defaults["academic.disclosure_footer"] = True
         else:
+            ss = profile.security.secret_storage
             defaults["provenance.agentic.store"] = profile.provenance.agentic.store
             defaults["provenance.artifacts.provider"] = profile.provenance.artifacts.provider
             defaults["telemetry.enabled"] = profile.telemetry.enabled
+            defaults["secrets.mode"] = ss.mode
+            defaults["secrets.forbid_plaintext_file_fallback"] = ss.forbid_plaintext_file_fallback
+            defaults["secrets.allow_env_credential_seeding"] = ss.allow_env_credential_seeding
+            defaults["secrets.require_revoke_on_signout"] = ss.require_revoke_on_signout
 
         defaults["provenance.agentic.native.max_segment_mb"] = (
             profile.provenance.agentic.native.max_segment_mb

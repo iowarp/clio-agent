@@ -6,17 +6,19 @@ Active when ``hub.enabled = true`` (``CLIO_HUB_ENABLED=true``).
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import os
 import secrets
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Request
 
 from clio_agent import conf, paths
 from clio_agent.hub.ingest import ingest_otlp_logs, ingest_otlp_metrics, ingest_otlp_traces
 from clio_agent.hub.store import get_hub_store
-from clio_agent.policy.loader import active_managed_policy
+from clio_agent.policy.loader import active_managed_policy, resolve_hub_enrollment_token
 from clio_agent.runtime.report_redaction import Redactor
 
 
@@ -35,6 +37,50 @@ def _require_hub() -> None:
                 "message": "Hub mode is disabled (set hub.enabled=true or CLIO_HUB_ENABLED=true).",
             },
         )
+
+
+def _resolve_hub_ingest_token() -> str:
+    try:
+        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
+        stored = get_secret_store().get_secret("hub/ingest_token")
+        if stored and stored.strip():
+            return stored.strip()
+    except Exception:  # noqa: BLE001
+        pass
+    return (os.environ.get("CLIO_HUB_INGEST_TOKEN") or "").strip()
+
+
+def _require_bearer_token(request: Request, expected: str, *, realm: str) -> None:
+    if not expected:
+        return
+    auth_header = (request.headers.get("authorization") or "").strip()
+    prefix = "Bearer "
+    if not auth_header.startswith(prefix):
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "error": "unauthorized",
+                "message": f"Missing Bearer token for {realm}.",
+            },
+        )
+    supplied = auth_header[len(prefix) :].strip()
+    if not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "error": "unauthorized",
+                "message": f"Invalid Bearer token for {realm}.",
+            },
+        )
+
+
+def _require_hub_ingest_auth(request: Request) -> None:
+    _require_bearer_token(request, _resolve_hub_ingest_token(), realm="Hub OTLP ingest")
+
+
+def _require_hub_enrollment_auth(request: Request) -> None:
+    _require_bearer_token(request, resolve_hub_enrollment_token(), realm="Hub policy enrollment")
 
 
 def _assign_ring(seat_id: str) -> str:
@@ -66,18 +112,30 @@ def register_hub_routes(app: FastAPI) -> None:
         }
 
     @app.post("/v1/otel/v1/traces")
-    async def post_otlp_traces(payload: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+    async def post_otlp_traces(
+        request: Request,
+        payload: Annotated[dict[str, Any], Body()],
+    ) -> dict[str, Any]:
         _require_hub()
+        _require_hub_ingest_auth(request)
         return ingest_otlp_traces(get_hub_store(), payload)
 
     @app.post("/v1/otel/v1/metrics")
-    async def post_otlp_metrics(payload: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+    async def post_otlp_metrics(
+        request: Request,
+        payload: Annotated[dict[str, Any], Body()],
+    ) -> dict[str, Any]:
         _require_hub()
+        _require_hub_ingest_auth(request)
         return ingest_otlp_metrics(get_hub_store(), payload)
 
     @app.post("/v1/otel/v1/logs")
-    async def post_otlp_logs(payload: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+    async def post_otlp_logs(
+        request: Request,
+        payload: Annotated[dict[str, Any], Body()],
+    ) -> dict[str, Any]:
         _require_hub()
+        _require_hub_ingest_auth(request)
         return ingest_otlp_logs(get_hub_store(), payload)
 
     @app.get("/v1/org/telemetry/summary")
@@ -211,9 +269,10 @@ def register_hub_routes(app: FastAPI) -> None:
         return {"status": "ok", "parquet_files": written}
 
     @app.get("/v1/org/policy")
-    async def get_org_policy(seat_id: str = "") -> dict[str, Any]:
+    async def get_org_policy(request: Request, seat_id: str = "") -> dict[str, Any]:
         """Serve the Hub's active signed/versioned org policy + rollout ring assignment."""
         _require_hub()
+        _require_hub_enrollment_auth(request)
         envelope = active_managed_policy()
         return {
             "managed": envelope is not None,

@@ -478,6 +478,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Collect the capabilities snapshot now, so the first probe already finds it.
     capabilities_snapshot.start(app)
 
+    try:
+        from clio_agent.telemetry.exporter import get_telemetry_service  # noqa: PLC0415
+
+        get_telemetry_service().record_secret_store_health()
+    except Exception:  # noqa: BLE001
+        pass
+
     readiness: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     app.state.task_runtime_start = readiness
     # Optional background preparation (Chromium, Office/document stack, provider restores,
