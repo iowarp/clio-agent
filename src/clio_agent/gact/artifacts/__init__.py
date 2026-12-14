@@ -105,7 +105,10 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "ArtifactRegistry": ("clio_agent.gact.artifacts.registry", "ArtifactRegistry"),
     "FoldResult": ("clio_agent.gact.artifacts.registry", "FoldResult"),
     "get_registry": ("clio_agent.gact.artifacts.registry", "get_registry"),
-    "rebuild_registry_at_boot": ("clio_agent.gact.artifacts.registry", "rebuild_registry_at_boot"),
+    "rebuild_registry_at_boot": (
+        "clio_agent.gact.artifacts.registry_boot",
+        "rebuild_registry_at_boot",
+    ),
     # reproduce
     "ArtifactNode": ("clio_agent.gact.artifacts.reproduce", "ArtifactNode"),
     "ReproduceScript": ("clio_agent.gact.artifacts.reproduce", "ReproduceScript"),

@@ -780,7 +780,9 @@ def get_registry(app: "FastAPI") -> ArtifactRegistry:
         # Double-check under the lock: a racing first-accessor may have built it.
         registry = getattr(app.state, "artifact_registry", None)
         if registry is None:
-            registry = rebuild_registry_at_boot(app)
+            from clio_agent.gact.artifacts import registry_boot  # noqa: PLC0415 — import cycle
+
+            registry = registry_boot.rebuild_registry_at_boot(app)
     return registry
 
 
@@ -799,14 +801,5 @@ __all__ = [
     "build_session_index",
     "get_registry",
     "patch_session_index",
-    "rebuild_registry_at_boot",
     "rehydrate_session_index",
 ]
-
-# Boot fold lives in its own owner module (no-accretion); re-exported here so the
-# lazy first-access rebuild + existing ``from registry import rebuild_registry_at_boot``
-# callers stay green. The bottom import is safe: ``ArtifactRegistry`` and
-# ``_FOLD_EVENT_TYPES`` are defined above, so ``registry_boot`` imports cleanly.
-from clio_agent.gact.artifacts.registry_boot import (  # noqa: E402,F401
-    rebuild_registry_at_boot,
-)
