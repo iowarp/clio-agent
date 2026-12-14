@@ -309,6 +309,13 @@ class ProvenanceDispatcher:
             )
             for provider in providers
         }
+        # Thin hook: wire Plane B OpenTelemetry subscriber (metadata-only allow-list).
+        try:
+            from clio_agent.telemetry.exporter import get_telemetry_service  # noqa: PLC0415
+
+            self.subscribe_metadata(get_telemetry_service().on_metadata_event)
+        except Exception as exc:
+            logger.debug("telemetry_subscriber_attach_skipped error=%s", exc)
 
     def subscribe_metadata(self, consumer: Callable[[ProjectedMetadataEvent], None]) -> None:
         """Attach a Plane B telemetry consumer that receives ``ProjectedMetadataEvent`` only.

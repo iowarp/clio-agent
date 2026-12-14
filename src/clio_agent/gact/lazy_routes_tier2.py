@@ -226,9 +226,13 @@ def mount_tier2_group(
         from clio_agent.gact.routes.turn_retry import (  # noqa: PLC0415
             register_turn_retry_routes,
         )
+        from clio_agent.hub.routes import register_hub_routes  # noqa: PLC0415
+        from clio_agent.telemetry.routes import register_telemetry_routes  # noqa: PLC0415
 
         register_sandbox_setup_routes(app)
         register_policy_routes(app)
+        register_telemetry_routes(app)
+        register_hub_routes(app)
         register_session_export_routes(app)
         register_dashboard_report_routes(app)
         register_session_fork_route(app)
