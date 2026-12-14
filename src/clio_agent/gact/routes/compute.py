@@ -262,6 +262,9 @@ def _read_sites(app: FastAPI) -> dict[str, Any]:
 
 
 def _normalize_job_state(phase: str | None, outcome: str | None, raw_state: str | None) -> str:
+    o = (outcome or "").strip().lower()
+    if o == "needs_decision":
+        return "completed"
     state = (raw_state or "").strip().lower()
     if state in {
         "queued",
@@ -445,10 +448,11 @@ def _normalize_job_dict(
     observed_state = _normalize_job_state(
         phase, outcome, _str(raw.get("state") or raw.get("status"))
     )
+    submitted_at = _str(raw.get("submitted_at"))
     started_at = _str(raw.get("started_at"))
     ended_at = _str(raw.get("ended_at"))
     updated_at = _str(raw.get("updated_at")) or _str(raw.get("observed_at"))
-    observed_at = updated_at or ended_at or started_at or fallback_observed_at
+    observed_at = updated_at or ended_at or started_at or submitted_at or fallback_observed_at
     # A recorded active state is never presented as current: only live cluster
     # confirmation may report running/queued/ending.
     unverified_active = state_source != "live" and observed_state in _ACTIVE_STATES
@@ -486,6 +490,12 @@ def _normalize_job_dict(
         or fallback_label
         or (f"Job {job_id}" if job_id else operation_id)
     )
+    exit_raw = raw.get("exit_code")
+    exit_code = (
+        int(exit_raw) if isinstance(exit_raw, int) and not isinstance(exit_raw, bool) else None
+    )
+    clocks = dict(raw["clocks"]) if isinstance(raw.get("clocks"), Mapping) else None
+    current = raw.get("current") if isinstance(raw.get("current"), bool) else None
     return {
         "operation_id": operation_id,
         "job_id": job_id,
@@ -503,6 +513,8 @@ def _normalize_job_dict(
         "kind": _str(raw.get("kind")),
         "phase": effective_phase,
         "outcome": None if unverified_active else outcome,
+        "exit_code": None if unverified_active else exit_code,
+        "native_state": _str(raw.get("native_state")),
         "state": state,
         "state_source": state_source,
         "last_seen_state": observed_state,
@@ -510,8 +522,12 @@ def _normalize_job_dict(
         "state_label": state_label,
         "step": step,
         "progress": progress,
+        "submitted_at": submitted_at,
         "started_at": started_at,
         "ended_at": ended_at,
+        "clocks": clocks,
+        "log": _str(raw.get("log")),
+        "current": current,
         "updated_at": observed_at,
         "time_used_s": time_used_s,
         "time_limit_s": time_limit_s,
@@ -572,34 +588,41 @@ def _jobs_from_task_history(app: FastAPI) -> list[dict[str, Any]]:
                 or _str(getattr(task, "terminal_at", None))
                 or _str(getattr(task, "created_at", None))
             )
-            normalized = _normalize_job_dict(
-                job_raw,
-                handle=str(getattr(task, "handle", "") or "") or None,
-                session_id=sid or None,
-                session_title=session_title,
-                workspace_id=workspace_id,
-                fallback_label=_str(getattr(task, "label", None)),
-                state_source="recorded",
-                fallback_observed_at=fallback_observed_at,
-            )
-            if normalized is not None:
-                jobs.append(normalized)
+            from clio_agent.gact.relay_job_runs import expand_card_to_raw_jobs  # noqa: PLC0415
+
+            for expanded in expand_card_to_raw_jobs(job_raw):
+                normalized = _normalize_job_dict(
+                    expanded,
+                    handle=str(getattr(task, "handle", "") or "") or None,
+                    session_id=sid or None,
+                    session_title=session_title,
+                    workspace_id=workspace_id,
+                    fallback_label=_str(getattr(task, "label", None)),
+                    state_source="recorded",
+                    fallback_observed_at=fallback_observed_at,
+                )
+                if normalized is not None:
+                    jobs.append(normalized)
     return jobs
 
 
 def _jobs_from_recorded_sources(app: FastAPI) -> tuple[list[dict[str, Any]], bool]:
     """Merge recorded jobs from ``task_history`` and ``clio-relay``'s operation store."""
+    from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
+        compute_job_key,
+        drop_superseded_placeholders,
+    )
     from clio_agent.gact.routes._compute_operations import read_relay_operations  # noqa: PLC0415
 
     task_jobs = _jobs_from_task_history(app)
     op_jobs, has_store = read_relay_operations(app, normalize_job_fn=_normalize_job_dict)
     by_op: dict[str, dict[str, Any]] = {}
     for job in task_jobs:
-        key = job["operation_id"] or job.get("job_id") or ""
+        key = compute_job_key(job)
         if key:
             by_op[key] = dict(job)
     for job in op_jobs:
-        key = job["operation_id"] or job.get("job_id") or ""
+        key = compute_job_key(job)
         if not key:
             continue
         existing = by_op.get(key)
@@ -625,6 +648,7 @@ def _jobs_from_recorded_sources(app: FastAPI) -> tuple[list[dict[str, Any]], boo
             for field in ("job_id", "kind", "scheduler", "partition", "account", "started_at"):
                 if not existing.get(field) and job.get(field):
                     existing[field] = job[field]
+    drop_superseded_placeholders(by_op)
     return list(by_op.values()), has_store
 
 
@@ -676,16 +700,21 @@ async def _query_relay_jobs_live(
 def _merge_jobs(
     recorded: list[dict[str, Any]], live_jobs: list[dict[str, Any]], site: str | None
 ) -> list[dict[str, Any]]:
+    from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
+        compute_job_key,
+        drop_superseded_placeholders,
+    )
+
     by_key: dict[str, dict[str, Any]] = {}
     job_id_index: dict[tuple[str, str], str] = {}
     for job in recorded:
-        key = job["operation_id"] or job.get("job_id") or ""
+        key = compute_job_key(job)
         if key:
             by_key[key] = dict(job)
             if job.get("job_id"):
                 job_id_index[((job.get("site_id") or "").lower(), str(job["job_id"]))] = key
     for job in live_jobs:
-        key = job["operation_id"] or job.get("job_id") or ""
+        key = compute_job_key(job)
         if not key:
             continue
         existing_key = key if key in by_key else None
@@ -713,6 +742,7 @@ def _merge_jobs(
                     if existing_val is not None and existing_val != "" and existing_val != []:
                         merged[meta_field] = existing_val
             by_key[key] = merged
+    drop_superseded_placeholders(by_key)
     result = list(by_key.values())
     if site:
         needle = site.strip().lower()
@@ -845,17 +875,21 @@ def register_compute_routes(app: FastAPI) -> None:
                 for s in site_entries
                 if s.get("id") or s.get("name")
             }
-            open_ops = [
-                (str(job.get("site_id") or "") or None, str(job.get("operation_id") or ""))
-                for job in sorted(
-                    recorded,
-                    key=lambda item: str(item.get("last_seen_at") or item.get("updated_at") or ""),
-                    reverse=True,
+            open_ops = list(
+                dict.fromkeys(
+                    (str(job.get("site_id") or "") or None, str(job.get("operation_id") or ""))
+                    for job in sorted(
+                        recorded,
+                        key=lambda item: str(
+                            item.get("last_seen_at") or item.get("updated_at") or ""
+                        ),
+                        reverse=True,
+                    )
+                    if job.get("operation_id")
+                    and str(job.get("phase") or "") != "planned"
+                    and str(job.get("last_seen_state") or "") in (_ACTIVE_STATES | {"unknown"})
                 )
-                if job.get("operation_id")
-                and str(job.get("phase") or "") != "planned"
-                and str(job.get("last_seen_state") or "") in (_ACTIVE_STATES | {"unknown"})
-            ]
+            )
             if known_sites or sites_info.get("server_ready") or recorded:
                 live_jobs, live_error, site_errors = await _query_relay_jobs_live(
                     app,

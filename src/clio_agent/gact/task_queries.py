@@ -312,8 +312,26 @@ def query_tasks(
         ):
             raise TaskAccessDenied("Task query visibility changed; restart the query")
     latest_updated_at = max((task.updated_at for task in page), default=updated_since)
+    projected: list[dict[str, Any]] = []
+    from clio_agent.gact.relay_job_runs import expand_relay_job_runs  # noqa: PLC0415
+
+    expand_runs = handle is None and relation != "direct"
+    for task in page:
+        task_view = access.view(task)
+        projected.append(task_view)
+        if expand_runs:
+            projected.extend(
+                expand_relay_job_runs(
+                    task_view,
+                    active_only=active_only,
+                    underway_only=underway_only,
+                    status_filter=status,
+                    updated_since_raw=updated_since,
+                    updated_since_dt=updated_since_dt,
+                )
+            )
     value = {
-        "tasks": [access.view(task) for task in page],
+        "tasks": projected,
         "total": total,
         "cursor": next_cursor,
         "revision": self.history.revision,
