@@ -208,9 +208,3 @@ run counts only if it ended with a final answer.
 
 While the server boots it answers `503 task_runtime_starting`; the client waits
 that out for up to three minutes.
-
-## Tests
-
-```sh
-uv run --frozen --no-sync python -B scripts/run_tests.py tests/test_eval
-```

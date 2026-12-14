@@ -66,7 +66,10 @@ A script's sessions are *unattended*:
 
 - Every permission is granted: the run's sessions run under `bypass`, and a folder
   outside the workspace is granted for it (printed and listed in `RunResult.approved`).
-  A person's explicit deny rules still apply.
+  A person's explicit deny rules still apply. A connection from a fenced program to a
+  private, link-local or loopback host (an SSH login node, say) is the exception: it
+  always needs the person's consent, so it waits on a `network_egress` permission
+  (`client.permissions.respond`) unless a network rule in Settings already allows it.
 - A question (`ask_user`, a flow's `ctx.ask`) is answered at once: the user is not
   available, go ahead on your best judgment. A choice-only question is declined with
   that reply (`ctx.ask(..., schema=bool)` returns `False`).

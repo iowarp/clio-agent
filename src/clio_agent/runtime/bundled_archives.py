@@ -12,15 +12,25 @@ extracts them locally (zero network downloads) with bounded automatic retry and
 structured status visible on ``/v1/health``. Any runtime path that needs a
 bundle before background extraction finishes calls :func:`ensure_bundled_archive`
 and joins the same single in-flight extraction.
+
+The trees extract beside ``optional/`` only when the runtime is writable and is
+not inside a macOS ``.app`` (whose signature covers every file). A read-only
+install (a Linux package under ``/usr/lib``, a signed app bundle) extracts into
+CLIO's cache instead, one folder per runtime. Callers use the path
+:func:`ensure_bundled_archive` returns, never ``<runtime>/<name>``; child
+processes find the folder through :data:`EXTRACT_DIR_ENV`.
 """
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import logging
 import os
 import shutil
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -33,6 +43,10 @@ logger = logging.getLogger(__name__)
 
 OPTIONAL_DIR = "optional"
 EXTRACTED_STAMP = ".clio-bundle-extracted"
+#: The folder this process extracts bundles into, for child processes. The runtime's
+#: ``_clio_site_extras`` hook reads it at startup, so it needs no CLIO import to find
+#: site-extras. Name kept in step with ``install/pack_site_extras.py``.
+EXTRACT_DIR_ENV = "CLIO_BUNDLE_EXTRACT_DIR"
 # Priority order: copilot-runtime first (first Copilot turn), then site-extras
 # (non-chat Python packages), then git, then documents.
 KNOWN_BUNDLES: tuple[str, ...] = ("copilot-runtime", "site-extras", "git", "documents")
@@ -94,6 +108,55 @@ def archive_path(name: str, runtime: Path | None = None) -> Path | None:
     return candidate if candidate.is_file() else None
 
 
+def _inside_app_bundle(root: Path) -> bool:
+    return any(part.endswith(".app") for part in root.parts)
+
+
+def _writable(root: Path) -> bool:
+    """Whether a file can be created in ``root`` (``os.access`` ignores Windows ACLs)."""
+    try:
+        handle, probe = tempfile.mkstemp(prefix=".clio-write-probe-", dir=root)
+    except OSError:
+        return False
+    os.close(handle)
+    try:
+        os.unlink(probe)
+    except OSError:
+        pass
+    return True
+
+
+@functools.cache
+def _resolved_extraction_root(root: Path) -> tuple[Path, str]:
+    if _inside_app_bundle(root):
+        reason = "macos_app_bundle"
+    elif _writable(root):
+        return root, "runtime_writable"
+    else:
+        reason = "runtime_read_only"
+    from clio_agent import paths  # noqa: PLC0415
+
+    digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:12]
+    folder = paths.user_cache_dir() / "runtime-bundles" / digest
+    logger.info("Bundled archives extract outside the runtime reason=%s dir=%s", reason, folder)
+    return folder, reason
+
+
+def extraction_root(runtime: Path | None = None) -> tuple[Path, str] | None:
+    """The folder bundles extract into for this runtime, and why it was chosen.
+
+    The reason is ``runtime_writable`` (beside ``optional/``), ``runtime_read_only`` or
+    ``macos_app_bundle`` (CLIO's cache). Resolving it exports :data:`EXTRACT_DIR_ENV`
+    so processes started afterwards find the extracted trees.
+    """
+    root = runtime_root_for_archives(runtime)
+    if root is None:
+        return None
+    folder, reason = _resolved_extraction_root(root)
+    os.environ[EXTRACT_DIR_ENV] = str(folder)
+    return folder, reason
+
+
 def _thread_lock(root: Path, name: str) -> threading.Lock:
     key = (str(root), name)
     with _THREAD_LOCKS_GUARD:
@@ -144,11 +207,12 @@ def _extract_once(root: Path, name: str, archive: Path) -> Path:
         source = extracted_root if extracted_root.is_dir() else staging
         _write_stamp(source, archive)
         if target.exists():
-            backup = root / f".{name}.old-{os.getpid()}-{threading.get_ident()}"
-            if backup.exists():
-                shutil.rmtree(backup, ignore_errors=True)
+            old = root / f".{name}.old-{os.getpid()}-{threading.get_ident()}"
+            if old.exists():
+                shutil.rmtree(old, ignore_errors=True)
+            backup: Path | None = old
             try:
-                target.rename(backup)
+                target.rename(old)
             except OSError:
                 shutil.rmtree(target, ignore_errors=True)
                 backup = None
@@ -169,33 +233,53 @@ def _extract_once(root: Path, name: str, archive: Path) -> Path:
     return target
 
 
-def ensure_bundled_archive(name: str, runtime: Path | None = None) -> Path | None:
-    """Ensure ``<runtime>/<name>`` is extracted from ``optional/<name>.tar``.
+def _expose_site_extras(name: str, tree: Path) -> None:
+    """Put an extracted site-extras tree on ``sys.path`` (other bundles are not imported)."""
+    if name != "site-extras":
+        return
+    import importlib  # noqa: PLC0415
 
-    Returns the extracted directory path when an archive exists (or when
-    ``<runtime>/<name>`` already exists unpacked), or ``None`` when neither
-    exists. Concurrent callers join the same extraction lock.
+    extras_str = str(tree)
+    if extras_str not in sys.path:
+        sys.path.append(extras_str)
+        importlib.invalidate_caches()
+
+
+def ensure_bundled_archive(name: str, runtime: Path | None = None) -> Path | None:
+    """Ensure ``optional/<name>.tar`` is extracted and return the extracted tree.
+
+    The tree is in :func:`extraction_root`'s folder. Returns ``<runtime>/<name>`` when
+    the runtime ships it unpacked, or ``None`` when neither exists. Concurrent callers,
+    in this process or another, join the same extraction lock.
     """
     root = runtime_root_for_archives(runtime)
     if root is None:
         return None
-    target = root / name
     archive = root / OPTIONAL_DIR / f"{name}.tar"
     if not archive.is_file():
-        return target if target.is_dir() else None
+        unpacked = root / name
+        return unpacked if unpacked.is_dir() else None
+    resolved = extraction_root(root)
+    assert resolved is not None  # ``root`` is already resolved.
+    folder, _reason = resolved
+    target = folder / name
     if _is_extracted(target, archive):
         with _STATE_GUARD:
             st = _BUNDLE_STATES.setdefault(name, _BundleState(size_bytes=archive.stat().st_size))
             st.status = "ready"
+        _expose_site_extras(name, target)
         return target
 
-    tlock = _thread_lock(root, name)
-    lock_file = root / OPTIONAL_DIR / f".{name}.lock"
+    tlock = _thread_lock(folder, name)
+    lock_file = folder / f".{name}.lock"
     with tlock:
         if _is_extracted(target, archive):
+            _expose_site_extras(name, target)
             return target
+        folder.mkdir(parents=True, exist_ok=True)
         with FileLock(str(lock_file), timeout=120):
             if _is_extracted(target, archive):
+                _expose_site_extras(name, target)
                 return target
             started = time.monotonic()
             size_bytes = archive.stat().st_size
@@ -210,14 +294,8 @@ def ensure_bundled_archive(name: str, runtime: Path | None = None) -> Path | Non
                 with _STATE_GUARD:
                     st.attempts = attempt
                 try:
-                    result = _extract_once(root, name, archive)
-                    if name == "site-extras":
-                        import importlib  # noqa: PLC0415
-
-                        extras_str = str(result)
-                        if extras_str not in sys.path:
-                            sys.path.append(extras_str)
-                        importlib.invalidate_caches()
+                    result = _extract_once(folder, name, archive)
+                    _expose_site_extras(name, result)
                     elapsed = round(time.monotonic() - started, 3)
                     with _STATE_GUARD:
                         st.status = "ready"
@@ -306,6 +384,7 @@ def bundled_archives_status(runtime: Path | None = None) -> dict[str, Any]:
     """Structured status snapshot for ``/v1/health`` and UI progress indicators."""
     names = list_bundled_archives(runtime)
     root = runtime_root_for_archives(runtime)
+    resolved = extraction_root(root) if names and root is not None else None
     items: dict[str, dict[str, Any]] = {}
     ready_count = 0
     failed_count = 0
@@ -313,9 +392,9 @@ def bundled_archives_status(runtime: Path | None = None) -> dict[str, Any]:
     with _STATE_GUARD:
         for name in names:
             st = _BUNDLE_STATES.get(name)
-            if st is None and root is not None:
+            if st is None and root is not None and resolved is not None:
                 archive = root / OPTIONAL_DIR / f"{name}.tar"
-                target = root / name
+                target = resolved[0] / name
                 status = "ready" if _is_extracted(target, archive) else "pending"
                 size = archive.stat().st_size if archive.is_file() else 0
                 items[name] = {
@@ -355,4 +434,6 @@ def bundled_archives_status(runtime: Path | None = None) -> dict[str, Any]:
         "total_count": len(names),
         "extracting": extracting,
         "bundles": items,
+        "location": str(resolved[0]) if resolved is not None else None,
+        "location_reason": resolved[1] if resolved is not None else None,
     }

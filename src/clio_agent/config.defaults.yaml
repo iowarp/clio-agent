@@ -862,6 +862,9 @@ gact.recall_index.rebuild_delay_s: 2.0
 # needed.
 gact.resident_ledgers.active_session_arc_bytes: 67108864
 
+# CLIO_RESIDENT_LEDGERS_ACTIVE_LEDGER_BYTES  (int)  <- src/clio_agent/gact/resident_ledgers.py
+gact.resident_ledgers.active_session_ledger_bytes: 67108864
+
 # CLIO_RESIDENT_LEDGERS_TTL_S  (float)  <- src/clio_agent/gact/resident_ledgers.py
 # Seconds a session nobody views and nothing runs in keeps its transcript
 # and context in memory before release (re-read from clio-core on next use);
@@ -1699,6 +1702,9 @@ tools.instructions_chars: 1000
 # connection), so a server whose instructions change while it runs is
 # described as it is now; 0 turns the refresh off.
 tools.instructions_refresh_s: 2.0
+
+# CLIO_MAX_INLINE_RESULT_TOKENS  (int)  <- src/clio_agent/tools/result_room.py
+tools.max_inline_result_tokens: 6000
 
 # CLIO_MCP_CALL_TIMEOUT_S  (float)  <- src/clio_agent/tools/execution.py
 # Runaway backstop seconds for one synchronous MCP tool call before it's

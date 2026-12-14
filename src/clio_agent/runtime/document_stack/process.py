@@ -511,6 +511,9 @@ def find_native(name: str) -> str | None:
         )
         if bundled := os.environ.get("GACT_BUNDLED_RUNTIME_DIR"):
             roots.append(Path(bundled) / "documents" / "office")
+        # Where a read-only runtime's bundles were extracted (bundled_archives.EXTRACT_DIR_ENV).
+        if extracted := os.environ.get("CLIO_BUNDLE_EXTRACT_DIR"):
+            roots.append(Path(extracted) / "documents" / "office")
         roots.extend(
             parent / "documents" / "office" for parent in Path(sys.executable).resolve().parents[:4]
         )

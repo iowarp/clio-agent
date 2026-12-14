@@ -79,7 +79,10 @@ def _branch_has_active_run(app: Any, session_id: str) -> bool:
     if hasattr(history, "descendant_handles"):
         for handle in history.descendant_handles(task.handle):
             child = history.task_snapshot(handle)
-            if child is not None and str(getattr(child, "status", "") or "").lower() in _ACTIVE_TASK_STATUSES:
+            if (
+                child is not None
+                and str(getattr(child, "status", "") or "").lower() in _ACTIVE_TASK_STATUSES
+            ):
                 return True
     return False
 
@@ -89,7 +92,9 @@ def _reconcile_running_experiments(
 ) -> list[dict[str, Any]]:
     """Flag experiments still marked ``running`` when their branch has no active run."""
 
-    active_by_branch = {branch_id: _branch_has_active_run(app, branch_id) for branch_id in branch_ids}
+    active_by_branch = {
+        branch_id: _branch_has_active_run(app, branch_id) for branch_id in branch_ids
+    }
     reconciled: list[dict[str, Any]] = []
     for entry in entries:
         if entry.get("type") == "experiment" and entry.get("status") == "running":

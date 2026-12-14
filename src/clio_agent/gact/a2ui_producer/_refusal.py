@@ -232,10 +232,9 @@ _DEFAULT_HINTS: dict[str, str] = {
 #: Every refusal reason the producer package can emit through :func:`refusal`
 #: (not through :class:`~clio_agent.gact.a2ui_capability_selection.
 #: CatalogSelection`, which is exhaustively handled by
-#: :func:`catalog_selection_refusal`). A completeness test
-#: (``tests/test_gact/test_a2ui_producer.py``) asserts every one of these has
-#: a non-empty default hint — a new reason added without wording it here is a
-#: regression back to the un-actionable refusals issue #1374 fixed.
+#: :func:`catalog_selection_refusal`). Each one needs a non-empty default
+#: hint — a new reason added without wording it here is a regression back to
+#: the un-actionable refusals issue #1374 fixed.
 KNOWN_REFUSAL_REASONS: frozenset[str] = frozenset(
     {
         "a2ui_session_unavailable",

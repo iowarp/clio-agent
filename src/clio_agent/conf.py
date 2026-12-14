@@ -33,8 +33,8 @@ on a file-backed knob would be shadowed by that file).
 
 The committed-defaults layer sits BELOW the environment (env still overrides it)
 and ABOVE the in-code default. Because ``config.defaults.yaml`` is generated
-from — and drift-tested against — the very same in-code ``default=`` arguments
-(``tests/test_docs/test_env_reference.py``), layers 3 and 4 return identical
+from — and drift-checked in CI (``scripts/gen_env_reference.py --check``) against —
+the very same in-code ``default=`` arguments, layers 3 and 4 return identical
 values, so introducing the base layer changes no observable behaviour: it is a
 readable, committed mirror of the in-code defaults, not a new source of truth.
 The in-code ``default=`` remains operative — if the packaged file is missing or

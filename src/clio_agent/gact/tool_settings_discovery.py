@@ -47,9 +47,7 @@ def _read_cache() -> dict[str, dict[str, Any]]:
         if not isinstance(raw, dict):
             return {}
         return {
-            str(k): dict(v)
-            for k, v in raw.items()
-            if isinstance(k, str) and isinstance(v, Mapping)
+            str(k): dict(v) for k, v in raw.items() if isinstance(k, str) and isinstance(v, Mapping)
         }
 
 
@@ -120,9 +118,7 @@ def _plugin_server_spec(
         entry = connector_entries.load_catalog().entries.get(connection)
         if entry is not None and not connector_state.choice(connection).enabled:
             host = getattr(record, "host", None)
-            plugin_title = (
-                str(host.get("title") or "").strip() if isinstance(host, Mapping) else ""
-            )
+            plugin_title = str(host.get("title") or "").strip() if isinstance(host, Mapping) else ""
             display_name = plugin_title or (entry.name or "").strip() or connection
             msg = f"Enable {display_name} in Extensions to use its tools."
             return (
@@ -238,9 +234,7 @@ def _manifest_candidates(record: Any) -> list[Path]:
     return candidates
 
 
-def load_plugin_tools_manifest(
-    record: Any, server: str
-) -> tuple[dict[str, dict[str, Any]], str]:
+def load_plugin_tools_manifest(record: Any, server: str) -> tuple[dict[str, dict[str, Any]], str]:
     """Read an installed plugin's ``tools.json`` (beside ``plugin.json``) for ``server``.
 
     Returns ``(prefixed_definitions, plugin_version)``. Missing or malformed files
@@ -259,13 +253,15 @@ def load_plugin_tools_manifest(
         plugin_version = str(data.get("plugin_version") or "").strip()
         servers_map = data.get("servers")
         if isinstance(servers_map, Mapping) and isinstance(servers_map.get(server), list):
-            raw_tools = [t for t in servers_map[server] if isinstance(t, Mapping)]
+            raw_tools = [dict(t) for t in servers_map[server] if isinstance(t, Mapping)]
             return _prefix_tools(server, raw_tools), plugin_version
         raw_list = data.get("tools")
         if not isinstance(raw_list, list):
             return {}, plugin_version
         mcp_servers = getattr(record, "mcp_servers", None)
-        server_count = len(mcp_servers) if isinstance(mcp_servers, Mapping) else len(mcp_servers or ())
+        server_count = (
+            len(mcp_servers) if isinstance(mcp_servers, Mapping) else len(mcp_servers or ())
+        )
         prefix = f"{server}_"
         matched: list[dict[str, Any]] = []
         for entry in raw_list:
@@ -344,9 +340,7 @@ def _inflight_map(app: Any) -> dict[str, asyncio.Task[_ProbeOutcome]]:
     return inflight
 
 
-async def _probe_and_cache(
-    server: str, spec: Mapping[str, Any], fingerprint: str
-) -> _ProbeOutcome:
+async def _probe_and_cache(server: str, spec: Mapping[str, Any], fingerprint: str) -> _ProbeOutcome:
     from clio_agent.gact.routes.mcp_configuration import (  # noqa: PLC0415
         _probe_user_mcp_server_result,
     )

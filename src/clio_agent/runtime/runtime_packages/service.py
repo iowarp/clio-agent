@@ -9,7 +9,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack, ExitStack
-from typing import Any
+from typing import Any, Literal
 
 from anyio.to_thread import run_sync
 from filelock import FileLock
@@ -312,7 +312,7 @@ class RuntimePackagesService:
         params: dict[str, str],
         ecosystems: tuple[EcosystemId, ...],
     ) -> InfrastructureOperation:
-        initiator = "agent" if actor.kind == "agent" else "person"
+        initiator: Literal["agent", "person"] = "agent" if actor.kind == "agent" else "person"
         running_now = not any(self._locks[eco].locked() for eco in ecosystems)
         extra: dict[str, Any]
         if running_now:

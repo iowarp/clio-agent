@@ -13,9 +13,8 @@ execution" row:
   post-setup verdict plus the re-probed row. Off-Windows there is nothing to provision (typed
   501); a concurrent call while one is already in flight is a typed 409.
 
-New module rather than an addition to ``routes/system.py`` — that file sits near its
-``scripts/check_file_size.py`` line-count ratchet, so a new route belongs in its own owner module
-(repo CLAUDE.md, no-accretion).
+New module rather than an addition to ``routes/system.py`` — that file is already large,
+so a new route belongs in its own owner module (repo CLAUDE.md, no-accretion).
 """
 
 from __future__ import annotations

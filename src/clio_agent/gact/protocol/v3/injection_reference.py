@@ -95,6 +95,28 @@ def injection_reference(block: dict[str, Any], message_id: str) -> dict[str, Any
     return row
 
 
+def _bounded_child_parts(children: list[Any]) -> list[Any]:
+    """The leading child parts that fit the inline budget, the last one's text cut to fit."""
+
+    budget = TOOL_INLINE_CHARS
+    kept: list[Any] = []
+    for child in children:
+        if budget <= 0:
+            break
+        text = child.get("text") if isinstance(child, Mapping) else None
+        if isinstance(text, str):
+            row = {**child, "text": text[:budget]}
+            budget -= len(text)
+            kept.append(row)
+            continue
+        size = approximate_chars(child, budget)
+        if size > budget:
+            break
+        budget -= size
+        kept.append(child)
+    return kept
+
+
 def _bound_v2_part(part: Mapping[str, Any], session_id: str, message_id: str) -> dict[str, Any]:
     part_type = str(part.get("type") or "")
     if part_type == "injection":
@@ -135,6 +157,14 @@ def _bound_v2_part(part: Mapping[str, Any], session_id: str, message_id: str) ->
                 row[field_name] = val[:TOOL_INLINE_CHARS]
                 row["truncated"] = True
                 row["full_chars"] = max(int(row.get("full_chars") or 0), len(val))
+                deferred = True
+            elif isinstance(val, list) and approximate_chars(val, TOOL_INLINE_CHARS) > (
+                TOOL_INLINE_CHARS
+            ):
+                # ``content`` is a list of parts on the wire; the preview stays one.
+                row[field_name] = _bounded_child_parts(val)
+                row["truncated"] = True
+                row["full_chars"] = max(int(row.get("full_chars") or 0), approximate_chars(val))
                 deferred = True
             elif val is not None and approximate_chars(val, TOOL_INLINE_CHARS) > TOOL_INLINE_CHARS:
                 row[field_name] = str(val)[:TOOL_INLINE_CHARS]

@@ -660,6 +660,45 @@ _LAZY_CONFIG_REEXPORTS: dict[str, tuple[str, str]] = {
     for name in names.split()
 }
 
+if TYPE_CHECKING:  # pragma: no cover
+    # The lazy re-exports above, typed for checkers (runtime stays lazy).
+    from clio_agent.lm.adapters import (
+        _ContextOverflowError as _ContextOverflowError,
+    )
+    from clio_agent.lm.adapters import (
+        _fix_guided_schema as _fix_guided_schema,
+    )
+    from clio_agent.lm.adapters import (
+        _guided_output_enabled as _guided_output_enabled,
+    )
+    from clio_agent.lm.adapters import (
+        _signature_strict_response_format as _signature_strict_response_format,
+    )
+    from clio_agent.lm.adapters import (
+        _strict_guided_json_adapter_cls as _strict_guided_json_adapter_cls,
+    )
+    from clio_agent.lm.adapters import create_chat_adapter as create_chat_adapter
+    from clio_agent.lm.factory import _construct_lm as _construct_lm
+    from clio_agent.lm.factory import _is_argonne_sophia as _is_argonne_sophia
+    from clio_agent.lm.factory import (
+        _resolve_lm_studio_model_if_needed as _resolve_lm_studio_model_if_needed,
+    )
+    from clio_agent.lm.factory import _resolve_model_name as _resolve_model_name
+    from clio_agent.lm.factory import create_lm as create_lm
+    from clio_agent.lm.request_builder import build_request_kwargs as build_request_kwargs
+    from clio_agent.providers.lmstudio_discovery import (
+        LMStudioDiscoveryError as LMStudioDiscoveryError,
+    )
+    from clio_agent.providers.lmstudio_discovery import (
+        _openai_compatible_api_base as _openai_compatible_api_base,
+    )
+    from clio_agent.providers.lmstudio_discovery import (
+        list_lm_studio_models as list_lm_studio_models,
+    )
+    from clio_agent.providers.lmstudio_discovery import (
+        select_models_for_agents as select_models_for_agents,
+    )
+
 
 def __getattr__(name: str) -> Any:
     target = _LAZY_CONFIG_REEXPORTS.get(name)

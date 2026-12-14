@@ -1,4 +1,4 @@
-"""Remove files the laid-out document stack never reads from a Windows runtime.
+"""Remove files the laid-out document stack never reads from a runtime pack.
 
 Every file in the runtime pack is written and scanned by Windows Defender at install,
 about 1,000 files a second (gact-tui#739). What goes, after ``build_document_env.py``
@@ -8,9 +8,10 @@ and ``lay_office.py``:
   3,400 files, mostly pandas and numpy) and type stubs, which only pytest and type
   checkers read. ``testing`` modules stay: libraries import ``numpy.testing``;
 * npm's own documentation, man pages, tests and test snapshots inside ``nodejs_wheel``,
-  and corepack, which nothing runs. npm itself stays, as one ``npm.tar`` beside where it
-  was: only the Obsidian client's ``npm ci`` (node-gyp included) and the pnpm fallback
-  run it, and they lay it out first (``document_stack/npm_package.managed_npm``);
+  and corepack, which nothing runs. On Windows npm itself stays as one ``npm.tar`` beside
+  where it was: only the Obsidian client's ``npm ci`` (node-gyp included) and the pnpm
+  fallback run it, and they lay it out first (``document_stack/npm_package.managed_npm``).
+  Elsewhere ``nodejs_wheel/bin`` links into npm's tree, so it stays laid out;
 * C build inputs: headers, Cython sources and import libraries that only a compiler
   reads (``pymupdf/mupdf-devel``, lxml and numpy includes). cffi keeps its headers,
   which it reads when it compiles at run time;
@@ -81,14 +82,25 @@ def pack_npm(npm: Path) -> int:
     return files - 1
 
 
+def document_site_packages(documents: Path) -> Path:
+    """The document environment's site-packages: ``Lib/`` on Windows, ``lib/pythonX.Y/``
+    elsewhere."""
+    python = documents / "python"
+    found = [python / "Lib" / "site-packages", *python.glob("lib/python3*/site-packages")]
+    sites = [site for site in found if site.is_dir()]
+    if len(sites) != 1:
+        raise SystemExit(
+            f"{python} has {len(sites)} site-packages directories; run build_document_env.py first"
+        )
+    return sites[0]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--runtime", type=Path, required=True)
     args = parser.parse_args()
     documents = args.runtime.resolve() / "documents"
-    site = documents / "python" / "Lib" / "site-packages"
-    if not site.is_dir():
-        raise SystemExit(f"{site} is missing; run build_document_env.py first")
+    site = document_site_packages(documents)
     removed = 0
     # Top-down, so a removed test tree is not walked again.
     for directory in sorted(
@@ -105,10 +117,13 @@ def main() -> int:
     removed += _remove(npm.parent / "corepack")
     removed += prune_build_inputs(site)
     removed += prune_node_packages(npm.parent)
-    removed += pack_npm(npm)
+    packed = sys.platform == "win32"
+    if packed:
+        removed += pack_npm(npm)
     if (documents / "node_modules").is_dir():
         removed += prune_node_packages(documents / "node_modules")
-    print(f"[prune-documents] removed {removed} files (npm packed as {NPM_ARCHIVE})", flush=True)
+    note = f" (npm packed as {NPM_ARCHIVE})" if packed else ""
+    print(f"[prune-documents] removed {removed} files{note}", flush=True)
     return 0
 
 

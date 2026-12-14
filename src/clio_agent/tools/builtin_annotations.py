@@ -23,12 +23,16 @@ def resolve_shell_backend() -> ResolvedShell:
     """Resolve the shell executable and its matching human title in one place."""
 
     if os.name == "nt":
-        backend = conf.resolve(
-            "tools.shell.windows_backend",
-            env="CLIO_WINDOWS_SHELL_BACKEND",
-            default="powershell",
-            cast=conf.as_str,
-        ).strip().lower()
+        backend = (
+            conf.resolve(
+                "tools.shell.windows_backend",
+                env="CLIO_WINDOWS_SHELL_BACKEND",
+                default="powershell",
+                cast=conf.as_str,
+            )
+            .strip()
+            .lower()
+        )
         if backend not in {"powershell", "bash", "cmd"}:
             backend = "powershell"
         if backend == "bash":
@@ -55,6 +59,7 @@ def shell_tool_title() -> str:
         return resolve_shell_backend().title
     except RuntimeError:
         return "Run Shell"
+
 
 _READ_FILE_ANNOTATIONS: dict[str, Any] = {"readOnlyHint": True, "openWorldHint": False}
 #: fs_write_file / fs_edit_file change the file on disk: a bounded, closed-world

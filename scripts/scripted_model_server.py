@@ -31,7 +31,10 @@ A request matches the first rule whose ``when`` holds:
 * ``user``: case-insensitive substring of the latest person message;
 * ``step``: how many model replies this turn already has (0 = the turn's first call);
 * ``after_tool``: the latest message is the result of this tool (``"*"``: any tool);
-* ``system``: case-insensitive substring of the system prompt.
+* ``system``: case-insensitive substring of the system prompt;
+* ``history``: case-insensitive substring of everything the request carries before the
+  latest person message (system prompt and earlier turns), which proves earlier context
+  reached the model.
 
 A reply's ``calls`` name a tool by its exact name or by the unique offered tool whose name
 ends with it (``read_file`` matches ``fs_read_file``). A rule whose calls name a tool the
@@ -99,6 +102,7 @@ class Conversation:
         )
         last_user = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=-1)
         self.user = _text_of(messages[last_user].get("content")) if last_user >= 0 else ""
+        self.history = "\n".join(_text_of(m.get("content")) for m in messages[: max(last_user, 0)])
         self.step = sum(1 for m in messages[last_user + 1 :] if m.get("role") == "assistant")
         self.last = messages[-1] if messages else {}
         self.after_tool = ""
@@ -119,6 +123,8 @@ class Conversation:
         if "user" in when and str(when["user"]).lower() not in self.user.lower():
             return False
         if "system" in when and str(when["system"]).lower() not in self.system.lower():
+            return False
+        if "history" in when and str(when["history"]).lower() not in self.history.lower():
             return False
         if "step" in when and int(when["step"]) != self.step:
             return False
