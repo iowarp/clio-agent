@@ -103,25 +103,30 @@ export function FleetGrid({
       {
         accessorKey: "success_rate",
         header: t`Success rate`,
-        cell: ({ row }) => (
-          <StatusIndicator
-            tone={
-              row.original.success_rate >= 0.95
-                ? "healthy"
-                : row.original.success_rate >= 0.85
-                  ? "degraded"
-                  : "error"
-            }
-            label={formatPercent(row.original.success_rate, locale)}
-          />
-        ),
+        cell: ({ row }) =>
+          row.original.success_rate !== null ? (
+            <StatusIndicator
+              tone={
+                row.original.success_rate >= 0.95
+                  ? "healthy"
+                  : row.original.success_rate >= 0.85
+                    ? "degraded"
+                    : "error"
+              }
+              label={formatPercent(row.original.success_rate, locale)}
+            />
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
       },
       {
         accessorKey: "turn_latency_p95_ms",
         header: t`P95 latency`,
         meta: { align: "right" },
         cell: ({ row }) =>
-          formatDurationMs(row.original.turn_latency_p95_ms, locale),
+          row.original.turn_latency_p95_ms !== null
+            ? formatDurationMs(row.original.turn_latency_p95_ms, locale)
+            : "—",
       },
       {
         accessorKey: "degraded_hosts",

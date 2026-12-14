@@ -199,7 +199,30 @@ export async function fetchCohorts(
     "/v1/org/telemetry/cohorts",
     buildWindowParams(filters),
   );
-  return unwrapArray<CohortUsageRow>(data, ["cohorts", "items", "rows"]);
+  const raw = unwrapArray<Record<string, unknown>>(data, ["cohorts", "items", "rows"]);
+  return raw.map((r) => {
+    const turns = Number(r.turns ?? 0);
+    const failed = Number(r.failed_turns ?? 0);
+    const successRate =
+      typeof r.success_rate === "number"
+        ? r.success_rate
+        : turns > 0
+          ? Math.max(0, (turns - failed) / turns)
+          : 1;
+    return {
+      org_unit: String(r.org_unit ?? ""),
+      active_seats: Number(r.active_seats ?? 0),
+      turns,
+      failed_turns: failed,
+      success_rate: successRate,
+      total_tokens: Number(r.total_tokens ?? 0),
+      estimated_cost_usd: Number(r.estimated_cost_usd ?? 0),
+      cache_hit_ratio:
+        typeof r.cache_hit_ratio === "number" ? r.cache_hit_ratio : null,
+      turn_latency_p95_ms:
+        typeof r.turn_latency_p95_ms === "number" ? r.turn_latency_p95_ms : null,
+    };
+  });
 }
 
 export async function fetchClients(
@@ -219,20 +242,25 @@ export async function fetchRollouts(
     "/v1/org/telemetry/rollouts",
     buildWindowParams(filters),
   );
-  return unwrapArray<RolloutRingSummary>(data, ["rollouts", "items", "rows"]);
+  const raw = unwrapArray<Record<string, unknown>>(data, ["rollouts", "items", "rows"]);
+  return raw.map((r) => ({
+    rollout_ring: (String(r.rollout_ring ?? "general") as RolloutRingSummary["rollout_ring"]),
+    client_version: String(r.client_version ?? ""),
+    active_seats: Number(r.active_seats ?? r.seats ?? 0),
+    turns: Number(r.turns ?? 0),
+    success_rate: typeof r.success_rate === "number" ? r.success_rate : null,
+    turn_latency_p95_ms:
+      typeof r.turn_latency_p95_ms === "number" ? r.turn_latency_p95_ms : null,
+    degraded_hosts: Number(r.degraded_hosts ?? r.degraded_seats ?? 0),
+    policy_drift_count: Number(r.policy_drift_count ?? r.policy_drift_seats ?? 0),
+  }));
 }
 
 export async function probeOrgScope(): Promise<boolean> {
   try {
-    await fetchJson<TelemetrySummary>(
-      "/v1/org/telemetry/summary",
-      buildWindowParams({ window: "24h" }),
-    );
-    return true;
-  } catch (err) {
-    if (err instanceof TelemetryApiError && (err.status === 404 || err.status === 501)) {
-      return false;
-    }
+    const health = await fetchJson<{ hub_enabled?: boolean }>("/v1/otel/health");
+    return Boolean(health?.hub_enabled);
+  } catch {
     return false;
   }
 }

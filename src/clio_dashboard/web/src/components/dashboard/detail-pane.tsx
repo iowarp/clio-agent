@@ -99,8 +99,20 @@ export function DetailPane({
       { label: t`Success rate`, value: formatPercent(r.success_rate, locale) },
       { label: t`Total tokens`, value: formatCompact(r.total_tokens, locale) },
       { label: t`Estimated spend`, value: formatUsd(r.estimated_cost_usd, locale) },
-      { label: t`Cache hit ratio`, value: formatPercent(r.cache_hit_ratio, locale) },
-      { label: t`P95 latency`, value: formatDurationMs(r.turn_latency_p95_ms, locale) },
+      {
+        label: t`Cache hit ratio`,
+        value:
+          r.cache_hit_ratio !== null
+            ? formatPercent(r.cache_hit_ratio, locale)
+            : "—",
+      },
+      {
+        label: t`P95 latency`,
+        value:
+          r.turn_latency_p95_ms !== null
+            ? formatDurationMs(r.turn_latency_p95_ms, locale)
+            : "—",
+      },
     ];
   } else if (selection?.kind === "capability") {
     const r = selection.row;

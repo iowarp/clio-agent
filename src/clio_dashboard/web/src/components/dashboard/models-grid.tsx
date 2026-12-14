@@ -187,7 +187,10 @@ export function ModelsGrid({
         accessorKey: "cache_hit_ratio",
         header: t`Cache hit`,
         meta: { align: "right" },
-        cell: ({ row }) => formatPercent(row.original.cache_hit_ratio, locale),
+        cell: ({ row }) =>
+          row.original.cache_hit_ratio !== null
+            ? formatPercent(row.original.cache_hit_ratio, locale)
+            : "—",
       },
       {
         accessorKey: "success_rate",
@@ -210,7 +213,9 @@ export function ModelsGrid({
         header: t`P95 latency`,
         meta: { align: "right" },
         cell: ({ row }) =>
-          formatDurationMs(row.original.turn_latency_p95_ms, locale),
+          row.original.turn_latency_p95_ms !== null
+            ? formatDurationMs(row.original.turn_latency_p95_ms, locale)
+            : "—",
       },
     ],
     [locale, t],

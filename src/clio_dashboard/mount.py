@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -56,8 +56,11 @@ def mount_dashboard(
     clean_path = "/" + mount_path.strip("/")
 
     @app.get(clean_path, include_in_schema=False)
-    async def _redirect_dashboard_root() -> RedirectResponse:
-        return RedirectResponse(url=f"{clean_path}/", status_code=307)
+    async def _redirect_dashboard_root(request: Request) -> RedirectResponse:
+        target = f"{clean_path}/"
+        if request.url.query:
+            target = f"{target}?{request.url.query}"
+        return RedirectResponse(url=target, status_code=307)
 
     app.mount(
         clean_path,

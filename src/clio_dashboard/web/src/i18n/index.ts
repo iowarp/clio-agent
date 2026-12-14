@@ -26,7 +26,7 @@ const STORAGE_KEY = "clio-dashboard-locale";
 export function resolveInitialLocale(): DashboardLocale {
   try {
     const params = new URLSearchParams(window.location.search);
-    const fromQuery = params.get("locale")?.toLowerCase();
+    const fromQuery = (params.get("locale") ?? params.get("lang"))?.toLowerCase();
     if (fromQuery && (SUPPORTED_LOCALES as readonly string[]).includes(fromQuery)) {
       return fromQuery as DashboardLocale;
     }

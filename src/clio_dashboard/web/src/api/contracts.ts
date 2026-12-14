@@ -152,9 +152,9 @@ export interface CohortUsageRow {
   failed_turns: number;
   total_tokens: number;
   estimated_cost_usd: number;
-  cache_hit_ratio: number;
+  cache_hit_ratio: number | null;
   success_rate: number;
-  turn_latency_p95_ms: number;
+  turn_latency_p95_ms: number | null;
 }
 
 export interface RolloutRingSummary {
@@ -162,8 +162,8 @@ export interface RolloutRingSummary {
   client_version: string;
   active_seats: number;
   turns: number;
-  success_rate: number;
-  turn_latency_p95_ms: number;
+  success_rate: number | null;
+  turn_latency_p95_ms: number | null;
   degraded_hosts: number;
   policy_drift_count: number;
 }
