@@ -308,10 +308,17 @@ exclude = [
     "docs/ref",
     "benchmark",
     ".grind",
+    "src/clio_dashboard/web/node_modules",
+]
+artifacts = [
+    "src/clio_dashboard/dist/**",
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/clio_agent", "src/clio"]
+packages = ["src/clio_agent", "src/clio", "src/clio_dashboard"]
+exclude = [
+    "src/clio_dashboard/web",
+]
 
 [tool.hatch.build.targets.wheel.force-include]
 # Connector entries and their logos ship with the release (connectors.entries.shipped_dir).
@@ -325,6 +332,7 @@ packages = ["src/clio_agent", "src/clio"]
 include = [
     "src/clio_agent",
     "src/clio",
+    "src/clio_dashboard",
     "catalogs/connectors",
     "pyproject.toml",
     "README.md",

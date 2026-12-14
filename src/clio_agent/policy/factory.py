@@ -44,12 +44,12 @@ def _now_iso() -> str:
 def _presets() -> list[PolicyProfile]:
     return [
         PolicyProfile(
-            profile_id="personal-default",
-            name="Personal Default",
+            profile_id="personal",
+            name="Personal",
             version="1.0.0",
             description=(
-                "Individual researcher defaults: local native execution provenance, "
-                "operational telemetry off, no locked settings."
+                "Defaults for an individual user: activity stays on this computer, "
+                "telemetry is off, and no settings are locked."
             ),
             organization="Personal",
             provenance=ProvenancePolicy(
@@ -59,17 +59,17 @@ def _presets() -> list[PolicyProfile]:
             telemetry=TelemetryPolicy(enabled=False, max_tier="metadata"),
         ),
         PolicyProfile(
-            profile_id="iit-university-pilot",
-            name="IIT University Pilot",
+            profile_id="university",
+            name="University",
             version="1.0.0",
             description=(
-                "Campus research pilot: local native provenance, pseudonymous cohort "
-                "operational telemetry, IIT campus ID redaction, required OS sandbox, "
-                "and academic AI disclosure footer."
+                "Campus research setup: activity stays on each computer, cohort-level usage "
+                "telemetry is shared without user names, the OS sandbox is required, and "
+                "AI disclosure notes are enabled."
             ),
-            organization="Illinois Institute of Technology",
-            contact_email="security@iit.edu",
-            reason="Managed by Illinois Tech Research Computing pilot policy",
+            organization="University",
+            contact_email="security@university.example",
+            reason="Managed by University research computing policy",
             provenance=ProvenancePolicy(
                 agentic=AgenticProvenancePolicy(
                     store="native",
@@ -84,28 +84,28 @@ def _presets() -> list[PolicyProfile]:
                 allow_external_collectors=False,
                 max_tier="metadata",
                 identity_mode="pseudonymous_cohort",
-                org_unit="iit-pilot",
+                org_unit="research",
             ),
             models=ModelGovernancePolicy(
                 require_approved_providers=True,
                 allowed_providers=["copilot", "alcf", "anthropic", "openai"],
             ),
-            privacy=PrivacyRedactionPolicy(org_id_patterns=[r"\bA\d{8}\b"]),
+            privacy=PrivacyRedactionPolicy(org_id_patterns=[]),
             security=SecurityGovernancePolicy(sandbox_required=True, hooks_managed_only=False),
             academic=AcademicDisclosurePolicy(disclosure_footer=True),
         ),
         PolicyProfile(
-            profile_id="national-lab-restricted",
-            name="National Lab Restricted",
+            profile_id="national-lab",
+            name="National lab",
             version="1.0.0",
             description=(
-                "DOE / national lab posture: Flowcept institutional provenance capped at "
-                "metadata tier, OTel metrics+logs only (no duplicate step spans), required "
-                "workspace classification, OS sandbox, and managed-only hooks."
+                "Restricted research facility setup: centralized run tracking with metadata-only "
+                "remote sharing, metrics and logs telemetry, approved facility or local models, "
+                "required workspace classification, OS sandbox, and managed-only hooks."
             ),
             organization="National Laboratory",
-            contact_email="cybersecurity@lab.gov",
-            reason="Enforced by National Lab scientific computing policy",
+            contact_email="security@lab.example",
+            reason="Enforced by National lab computing policy",
             provenance=ProvenancePolicy(
                 agentic=AgenticProvenancePolicy(
                     store="flowcept",
@@ -134,17 +134,17 @@ def _presets() -> list[PolicyProfile]:
             security=SecurityGovernancePolicy(sandbox_required=True, hooks_managed_only=True),
         ),
         PolicyProfile(
-            profile_id="enterprise-regulated",
-            name="Enterprise Regulated",
+            profile_id="enterprise",
+            name="Enterprise",
             version="1.0.0",
             description=(
-                "Enterprise governed deployment: local native provenance with remote "
-                "metadata ceiling, attributed institutional telemetry to internal Hub, "
-                "approved model providers only, required sandbox and workspace classification."
+                "Company-managed setup: activity stays on each computer, attributed usage "
+                "telemetry goes to the internal Hub, only approved model providers are allowed, "
+                "and the OS sandbox and workspace classification are required."
             ),
-            organization="Enterprise IT",
+            organization="Enterprise",
             contact_email="ai-governance@company.example",
-            reason="Locked by Enterprise AI Governance policy",
+            reason="Locked by Enterprise AI governance policy",
             provenance=ProvenancePolicy(
                 agentic=AgenticProvenancePolicy(
                     store="native",
@@ -218,7 +218,7 @@ class PolicyFactory:
     ) -> PolicyEnvelope:
         """Compile ``profile`` into a signed-ready ``PolicyEnvelope`` with locked keys."""
         cls.validate_profile(profile)
-        is_personal = profile.profile_id == "personal-default"
+        is_personal = profile.profile_id in {"personal", "personal-default"}
         locked: dict[str, Any] = {}
         defaults: dict[str, Any] = {}
         lock_reasons: dict[str, str] = {}
