@@ -7,7 +7,11 @@ import type { FleetClientRow, RolloutRingSummary } from "@/api/contracts";
 import { PostureBadge } from "@/components/dashboard/posture-badge";
 import { DataGrid } from "@/components/reui/data-grid";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatLatencyMs, formatPercent, formatRelativeTime } from "@/lib/format";
+import { formatRelativeTime } from "@/lib/format";
+import {
+  summarizeClientVersions,
+  summarizeReleaseGroups,
+} from "@/lib/org-metrics";
 import { cn } from "@/lib/utils";
 
 interface FleetPageProps {
@@ -16,15 +20,18 @@ interface FleetPageProps {
   isLoading: boolean;
 }
 
-export function FleetPage({ clients, rollouts, isLoading }: FleetPageProps) {
+export function FleetPage({ clients, isLoading }: FleetPageProps) {
   const { t } = useLingui();
   const [query, setQuery] = useState("");
-  const [ringFilter, setRingFilter] = useState("");
+  const [groupFilter, setGroupFilter] = useState("");
+
+  const releaseGroups = useMemo(() => summarizeReleaseGroups(clients), [clients]);
+  const clientVersions = useMemo(() => summarizeClientVersions(clients), [clients]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return clients.filter((c) => {
-      if (ringFilter && c.rollout_ring !== ringFilter) return false;
+      if (groupFilter && c.rollout_ring !== groupFilter) return false;
       if (!q) return true;
       return (
         c.seat_id.toLowerCase().includes(q) ||
@@ -32,7 +39,7 @@ export function FleetPage({ clients, rollouts, isLoading }: FleetPageProps) {
         c.client_version.toLowerCase().includes(q)
       );
     });
-  }, [clients, query, ringFilter]);
+  }, [clients, query, groupFilter]);
 
   const columns = useMemo<ColumnDef<FleetClientRow, unknown>[]>(
     () => [
@@ -117,53 +124,116 @@ export function FleetPage({ clients, rollouts, isLoading }: FleetPageProps) {
 
   return (
     <div className="flex flex-col gap-5">
-      {rollouts.length > 0 ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {rollouts.map((r) => (
-            <Card key={`${r.rollout_ring}-${r.client_version}`}>
-              <CardHeader className="pb-2">
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="capitalize text-meta font-semibold text-foreground">
-                    {r.rollout_ring} ({r.client_version})
-                  </CardTitle>
-                  <span
-                    className={cn(
-                      "size-2 rounded-full",
-                      r.degraded_hosts > 0 || r.policy_drift_count > 0
-                        ? "bg-status-warn"
-                        : "bg-status-ok",
-                    )}
-                  />
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-1.5 text-caption">
-                <div className="text-xl font-semibold tabular-nums text-foreground">
-                  {plural(r.active_seats, {
-                    one: "# seat",
-                    other: "# seats",
+      {clients.length > 0 ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-heading font-semibold text-foreground">
+                  {t`By release group`}
+                </CardTitle>
+                <span className="text-caption tabular-nums text-muted-foreground">
+                  {plural(clients.length, {
+                    one: "# seat total",
+                    other: "# seats total",
                   })}
-                </div>
-                <div className="flex items-center justify-between text-muted-foreground">
-                  <span>
-                    {r.success_rate !== null
-                      ? t`Success: ${formatPercent(r.success_rate)}`
-                      : t`Success: —`}
-                  </span>
-                  <span>
-                    {r.turn_latency_p95_ms !== null
-                      ? t`P95: ${formatLatencyMs(r.turn_latency_p95_ms)}`
-                      : t`P95: —`}
-                  </span>
-                </div>
-                <div className="text-muted-foreground">
-                  {plural(r.policy_drift_count, {
-                    one: "# seat with policy drift",
-                    other: "# seats with policy drift",
+                </span>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              {releaseGroups.map((g) => {
+                const pct =
+                  clients.length > 0 ? (g.active_seats / clients.length) * 100 : 0;
+                return (
+                  <div key={g.release_group} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-caption">
+                      <span className="flex items-center gap-2">
+                        <span
+                          className={cn(
+                            "size-2 rounded-full shrink-0",
+                            g.degraded_hosts > 0 || g.policy_drift_count > 0
+                              ? "bg-status-warn"
+                              : "bg-status-ok",
+                          )}
+                        />
+                        <span className="capitalize font-medium text-foreground">
+                          {g.release_group}
+                        </span>
+                      </span>
+                      <span className="tabular-nums text-muted-foreground">
+                        {plural(g.active_seats, {
+                          one: "# seat",
+                          other: "# seats",
+                        })}{" "}
+                        ({Math.round(pct)}%)
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-chart-1"
+                        style={{ width: `${Math.max(3, pct)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-heading font-semibold text-foreground">
+                  {t`By CLIO version`}
+                </CardTitle>
+                <span className="text-caption tabular-nums text-muted-foreground">
+                  {plural(clients.length, {
+                    one: "# seat total",
+                    other: "# seats total",
                   })}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                </span>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              {clientVersions.map((v, idx) => {
+                const pct =
+                  clients.length > 0 ? (v.active_seats / clients.length) * 100 : 0;
+                return (
+                  <div key={v.client_version} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-caption">
+                      <span className="flex items-center gap-2">
+                        <span
+                          className={cn(
+                            "size-2 rounded-full shrink-0",
+                            idx === 0 ? "bg-status-ok" : "bg-status-warn",
+                          )}
+                        />
+                        <span className="font-mono font-medium text-foreground">
+                          {v.client_version}
+                        </span>
+                      </span>
+                      <span className="tabular-nums text-muted-foreground">
+                        {plural(v.active_seats, {
+                          one: "# seat",
+                          other: "# seats",
+                        })}{" "}
+                        ({Math.round(pct)}%)
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className={cn(
+                          "h-full rounded-full",
+                          idx === 0 ? "bg-chart-2" : "bg-status-warn",
+                        )}
+                        style={{ width: `${Math.max(3, pct)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
         </div>
       ) : null}
 
@@ -175,12 +245,12 @@ export function FleetPage({ clients, rollouts, isLoading }: FleetPageProps) {
             </CardTitle>
             <div className="flex flex-wrap items-center gap-2">
               <select
-                aria-label={t`Filter by rollout ring`}
-                value={ringFilter}
-                onChange={(e) => setRingFilter(e.target.value)}
+                aria-label={t`Filter by release group`}
+                value={groupFilter}
+                onChange={(e) => setGroupFilter(e.target.value)}
                 className="h-8 cursor-pointer rounded-md border border-border bg-card px-2.5 text-caption text-foreground"
               >
-                <option value="">{t`All rings`}</option>
+                <option value="">{t`All release groups`}</option>
                 <option value="canary">{t`Canary`}</option>
                 <option value="pilot">{t`Pilot`}</option>
                 <option value="general">{t`General`}</option>

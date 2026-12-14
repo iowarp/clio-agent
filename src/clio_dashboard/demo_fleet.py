@@ -11,7 +11,7 @@ Default profile:
 - 4 models across 4 providers (copilot, anthropic, openai, local)
 - 8 capabilities (tools + compute adapters)
 - Realistic tool, model, timeout, and sandbox failures
-- Mixed CLIO versions (0.9.7.8, 0.9.7.6, 0.9.6.2) and rollout rings
+- Mixed CLIO versions (0.9.7.8, 0.9.7.7, 0.9.7.5) and release groups
 - Policy drift and degraded secret-store / sandbox hosts
 - 2 teams over monthly budget (when ``--configure-budgets`` is enabled)
 - 2 defense-in-depth probe spans carrying forbidden keys (stripped by Hub)
@@ -159,9 +159,9 @@ def generate_and_send(
             if ring == "canary":
                 version = "0.9.7.8"
             elif ring == "pilot":
-                version = "0.9.7.8" if seat_idx % 2 == 0 else "0.9.7.6"
+                version = "0.9.7.8" if seat_idx % 2 == 0 else "0.9.7.7"
             else:
-                version = rng.choices(["0.9.7.8", "0.9.7.6", "0.9.6.2"], weights=[60, 26, 14])[0]
+                version = rng.choices(["0.9.7.8", "0.9.7.7", "0.9.7.5"], weights=[60, 26, 14])[0]
             os_type = rng.choices(["linux", "darwin", "windows"], weights=[52, 30, 18])[0]
             arch = "arm64" if os_type == "darwin" else "x86_64"
             policy_version = "2026.07.1" if rng.random() > 0.11 else "2026.06.4"

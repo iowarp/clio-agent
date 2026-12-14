@@ -242,15 +242,15 @@ export function App({ locale, onLocaleChange }: AppProps) {
         visibleTeams,
         failuresQ.data ?? [],
         visibleClients,
-        rolloutsQ.data ?? [],
         summaryQ.data ?? null,
+        settingsQ.data ?? null,
       ),
     [
       visibleTeams,
       failuresQ.data,
       visibleClients,
-      rolloutsQ.data,
       summaryQ.data,
+      settingsQ.data,
     ],
   );
 
@@ -416,6 +416,7 @@ export function App({ locale, onLocaleChange }: AppProps) {
               budgets={budgets}
               teams={enrichedTeams}
               totalSpend={summaryQ.data?.estimated_cost_usd ?? 0}
+              timeseries={timeseriesQ.data ?? []}
               window={windowPreset}
               onBudgetsSaved={(updated) => {
                 queryClient.setQueryData(["org-console-budgets"], updated);

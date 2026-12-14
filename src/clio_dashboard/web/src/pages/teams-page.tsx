@@ -2,8 +2,8 @@ import { useMemo, useState } from "react";
 import { useLingui } from "@lingui/react/macro";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Search } from "lucide-react";
-import { PostureBadge } from "@/components/dashboard/posture-badge";
 import { DataGrid } from "@/components/reui/data-grid";
+import { StatusIndicator } from "@/components/shared/status-indicator";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   formatCompactNumber,
@@ -11,7 +11,7 @@ import {
   formatLatencyMs,
   formatPercent,
 } from "@/lib/format";
-import type { EnrichedTeamRow } from "@/lib/org-metrics";
+import { describeTeamStatus, type EnrichedTeamRow } from "@/lib/org-metrics";
 import { cn } from "@/lib/utils";
 
 interface TeamsPageProps {
@@ -132,17 +132,10 @@ export function TeamsPage({
       {
         accessorKey: "health",
         header: t`Status`,
-        cell: ({ row }) => (
-          <PostureBadge
-            posture={
-              row.original.health === "critical"
-                ? "error"
-                : row.original.health === "warning"
-                  ? "degraded"
-                  : "healthy"
-            }
-          />
-        ),
+        cell: ({ row }) => {
+          const status = describeTeamStatus(row.original);
+          return <StatusIndicator tone={status.tone} label={status.label} />;
+        },
       },
     ],
     [t],

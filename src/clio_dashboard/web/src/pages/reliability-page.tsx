@@ -26,6 +26,10 @@ import {
   formatLatencyMs,
   formatRelativeTime,
 } from "@/lib/format";
+import {
+  type GroupedFailureIssue,
+  groupFailuresIntoIssues,
+} from "@/lib/org-metrics";
 
 interface ReliabilityPageProps {
   failures: FailureHotspotRow[];
@@ -52,13 +56,12 @@ export function ReliabilityPage({
     [failures],
   );
 
-  const filtered = useMemo(
-    () =>
-      errorCodeFilter
-        ? failures.filter((f) => f.error_code === errorCodeFilter)
-        : failures,
-    [failures, errorCodeFilter],
-  );
+  const groupedIssues = useMemo(() => {
+    const filtered = errorCodeFilter
+      ? failures.filter((f) => f.error_code === errorCodeFilter)
+      : failures;
+    return groupFailuresIntoIssues(filtered);
+  }, [failures, errorCodeFilter]);
 
   const chartData = useMemo(
     () =>
@@ -71,7 +74,7 @@ export function ReliabilityPage({
     [timeseries, window],
   );
 
-  const columns = useMemo<ColumnDef<FailureHotspotRow, unknown>[]>(
+  const columns = useMemo<ColumnDef<GroupedFailureIssue, unknown>[]>(
     () => [
       {
         accessorKey: "error_code",
@@ -89,9 +92,31 @@ export function ReliabilityPage({
         },
       },
       {
-        accessorKey: "org_unit",
-        header: t`Team`,
-        cell: ({ row }) => row.original.org_unit || t`Unassigned`,
+        accessorKey: "teams",
+        header: t`Affected teams`,
+        cell: ({ row }) => {
+          const teams = row.original.teams;
+          if (teams.length === 0) {
+            return <span className="text-muted-foreground">{t`Unassigned`}</span>;
+          }
+          return (
+            <div className="flex flex-wrap gap-1">
+              {teams.slice(0, 2).map((team) => (
+                <span
+                  key={team}
+                  className="rounded border border-border bg-muted/50 px-1.5 py-0.5 text-caption text-foreground"
+                >
+                  {team}
+                </span>
+              ))}
+              {teams.length > 2 ? (
+                <span className="rounded bg-muted px-1.5 py-0.5 text-caption font-medium text-muted-foreground">
+                  +{teams.length - 2}
+                </span>
+              ) : null}
+            </div>
+          );
+        },
       },
       {
         accessorKey: "occurrences",
@@ -109,10 +134,10 @@ export function ReliabilityPage({
         meta: { align: "right" },
       },
       {
-        accessorKey: "latency_p99_ms",
-        header: t`P99 latency`,
+        accessorKey: "latency_p95_ms",
+        header: t`P95 latency`,
         meta: { align: "right" },
-        cell: ({ row }) => formatLatencyMs(row.original.latency_p99_ms),
+        cell: ({ row }) => formatLatencyMs(row.original.latency_p95_ms),
       },
       {
         accessorKey: "last_seen_at",
@@ -128,9 +153,34 @@ export function ReliabilityPage({
     <div className="flex flex-col gap-5">
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-heading font-semibold text-foreground">
-            {t`Turn latency & tool errors`}
-          </CardTitle>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-heading font-semibold text-foreground">
+              {t`Turn latency & tool errors`}
+            </CardTitle>
+            <div className="flex flex-wrap items-center gap-4 text-caption text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-0.5 w-4 rounded-full bg-chart-1"
+                  aria-hidden="true"
+                />
+                <span>{t`P95 latency (s)`}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-0.5 w-4 rounded-full bg-chart-2"
+                  aria-hidden="true"
+                />
+                <span>{t`P50 latency (s)`}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="size-2.5 rounded-[2px] bg-status-error/45"
+                  aria-hidden="true"
+                />
+                <span>{t`Tool errors (count)`}</span>
+              </span>
+            </div>
+          </div>
         </CardHeader>
         <CardContent>
           {chartData.length === 0 ? (
@@ -143,7 +193,7 @@ export function ReliabilityPage({
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
                   data={chartData}
-                  margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                  margin={{ top: 8, right: 16, left: 8, bottom: 0 }}
                 >
                   <CartesianGrid
                     strokeDasharray="3 3"
@@ -161,8 +211,14 @@ export function ReliabilityPage({
                     tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                     tickLine={false}
                     axisLine={false}
-                    width={46}
+                    width={58}
                     tickFormatter={(v: number) => `${v} s`}
+                    label={{
+                      value: t`Latency (s)`,
+                      angle: -90,
+                      position: "insideLeft",
+                      style: { fontSize: 11, fill: "var(--muted-foreground)" },
+                    }}
                   />
                   <YAxis
                     yAxisId="err"
@@ -171,7 +227,13 @@ export function ReliabilityPage({
                     tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                     tickLine={false}
                     axisLine={false}
-                    width={36}
+                    width={54}
+                    label={{
+                      value: t`Tool errors`,
+                      angle: 90,
+                      position: "insideRight",
+                      style: { fontSize: 11, fill: "var(--muted-foreground)" },
+                    }}
                   />
                   <RechartsTooltip
                     content={
@@ -195,7 +257,7 @@ export function ReliabilityPage({
                   />
                   <Line
                     yAxisId="lat"
-                    type="monotone"
+                    type="linear"
                     dataKey="p95Sec"
                     name={t`P95 latency`}
                     stroke="var(--chart-1)"
@@ -204,7 +266,7 @@ export function ReliabilityPage({
                   />
                   <Line
                     yAxisId="lat"
-                    type="monotone"
+                    type="linear"
                     dataKey="p50Sec"
                     name={t`P50 latency`}
                     stroke="var(--chart-2)"
@@ -241,21 +303,19 @@ export function ReliabilityPage({
         </CardHeader>
         <CardContent>
           <DataGrid
-            data={filtered}
+            data={groupedIssues}
             columns={columns}
             isLoading={isLoading}
             emptyHeading={t`No failure hotspots recorded`}
             emptyDescription={t`No errors match the current filters in this time window.`}
-            getRowKey={(row, idx) =>
-              `${row.error_code}-${row.operation_name}-${row.org_unit}-${idx}`
-            }
+            getRowKey={(row) => row.key}
             initialSorting={[{ id: "occurrences", desc: true }]}
             renderExpandedRow={(row) => (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <div className="text-caption font-medium text-muted-foreground">
                   {t`Sample trace metadata (content & PII stripped at ingest)`}
                 </div>
-                <dl className="grid grid-cols-2 gap-3 text-caption sm:grid-cols-5">
+                <dl className="grid grid-cols-2 gap-3 text-caption sm:grid-cols-4">
                   <div>
                     <dt className="text-muted-foreground">{t`Operation`}</dt>
                     <dd className="font-mono text-foreground">{row.operation_name || "—"}</dd>
@@ -265,22 +325,37 @@ export function ReliabilityPage({
                     <dd className="font-mono text-foreground">{row.capability_name || "—"}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">{t`Provider / model`}</dt>
-                    <dd className="text-foreground">
-                      {row.model_id ? `${row.provider_id} / ${row.model_id}` : "—"}
-                    </dd>
-                  </div>
-                  <div>
                     <dt className="text-muted-foreground">{t`First seen`}</dt>
                     <dd className="text-foreground">{formatRelativeTime(row.first_seen_at)}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">{t`Sample session ID`}</dt>
-                    <dd className="font-mono text-foreground truncate">
-                      {row.sample_session_id || "—"}
+                    <dt className="text-muted-foreground">{t`Affected teams`}</dt>
+                    <dd className="text-foreground">
+                      {row.teams.length > 0 ? row.teams.join(", ") : t`Unassigned`}
                     </dd>
                   </div>
                 </dl>
+                {row.sample_traces.length > 0 ? (
+                  <div className="divide-y divide-border/60 rounded-md border border-border/70">
+                    {row.sample_traces.map((tr, idx) => (
+                      <div
+                        key={`${tr.org_unit}-${tr.sample_session_id ?? idx}`}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-caption"
+                      >
+                        <span className="font-medium text-foreground">{tr.org_unit}</span>
+                        <span className="text-muted-foreground">
+                          {tr.model_id ? `${tr.provider_id} / ${tr.model_id}` : "—"}
+                        </span>
+                        <span className="font-mono text-muted-foreground truncate">
+                          {tr.sample_session_id || "—"}
+                        </span>
+                        <span className="tabular-nums font-medium text-status-error">
+                          {tr.occurrences}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             )}
           />

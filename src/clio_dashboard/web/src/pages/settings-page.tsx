@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useLingui } from "@lingui/react/macro";
-import { Check, Copy, Lock, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Check, Copy, Lock, ShieldCheck } from "lucide-react";
 import type { ConsoleSettings } from "@/api/contracts";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Button } from "@/components/ui/button";
@@ -61,7 +61,7 @@ service:
         <Card className="lg:col-span-7">
           <CardHeader className="pb-2">
             <CardTitle className="text-heading font-semibold text-foreground">
-              {t`OTLP data source & ingest posture`}
+              {t`Where data comes from`}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -88,13 +88,25 @@ service:
               </div>
               <div className="rounded-lg border border-border p-3">
                 <dt className="text-muted-foreground">{t`Ingest authentication`}</dt>
-                <dd className="mt-0.5 flex items-center gap-1.5 font-medium text-foreground">
-                  <Lock className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                  <span>
-                    {settings.ingest_auth_required
-                      ? t`Bearer token enforced`
-                      : t`Open (private network mode)`}
-                  </span>
+                <dd className="mt-0.5 flex items-center gap-1.5 font-medium">
+                  {settings.ingest_auth_required ? (
+                    <>
+                      <Lock className="size-3.5 text-status-ok" aria-hidden="true" />
+                      <span className="text-foreground">
+                        {t`Bearer token required`}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <AlertTriangle
+                        className="size-3.5 text-status-warn shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span className="text-status-warn">
+                        {t`No token set (warning)`}
+                      </span>
+                    </>
+                  )}
                 </dd>
               </div>
             </dl>
@@ -107,19 +119,19 @@ service:
                 </dd>
               </div>
               <div className="rounded-md bg-muted/40 p-2.5">
-                <dt className="text-muted-foreground">{t`Accepted spans`}</dt>
+                <dt className="text-muted-foreground">{t`Spans received`}</dt>
                 <dd className="mt-0.5 text-meta font-semibold tabular-nums text-foreground">
                   {formatCompactNumber(settings.totals.spans)}
                 </dd>
               </div>
               <div className="rounded-md bg-muted/40 p-2.5">
-                <dt className="text-muted-foreground">{t`Accepted metrics`}</dt>
+                <dt className="text-muted-foreground">{t`Metrics received`}</dt>
                 <dd className="mt-0.5 text-meta font-semibold tabular-nums text-foreground">
                   {formatCompactNumber(settings.totals.metrics)}
                 </dd>
               </div>
               <div className="rounded-md bg-muted/40 p-2.5">
-                <dt className="text-muted-foreground">{t`Stripped attrs`}</dt>
+                <dt className="text-muted-foreground">{t`Fields removed for privacy`}</dt>
                 <dd className="mt-0.5 text-meta font-semibold tabular-nums text-status-warn">
                   {formatCompactNumber(settings.totals.stripped_forbidden_attributes)}
                 </dd>
@@ -196,8 +208,8 @@ service:
                     <th className="py-2 px-3">{t`Source host`}</th>
                     <th className="py-2 px-3">{t`Collector / agent`}</th>
                     <th className="py-2 px-3 text-right">{t`Batches`}</th>
-                    <th className="py-2 px-3 text-right">{t`Accepted items`}</th>
-                    <th className="py-2 px-3 text-right">{t`Stripped attrs`}</th>
+                    <th className="py-2 px-3 text-right">{t`Records received`}</th>
+                    <th className="py-2 px-3 text-right">{t`Fields removed for privacy`}</th>
                     <th className="py-2 px-3 text-right">{t`Last seen`}</th>
                   </tr>
                 </thead>
