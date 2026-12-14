@@ -29,6 +29,9 @@ from clio_agent.gact.message_submission_errors import (
     a2ui_client_metadata_error as _a2ui_client_metadata_error,
 )
 from clio_agent.gact.message_submission_errors import (
+    bootstrap_syncing as _bootstrap_syncing,
+)
+from clio_agent.gact.message_submission_errors import (
     session_not_found as _session_not_found,
 )
 from clio_agent.gact.messaging import _user_message_parts, raise_on_reserved_metadata
@@ -329,6 +332,8 @@ def _validate_provider_and_payload(
             status_code=503,
             detail=deps.agent_not_available_error(app, sid).model_dump(exclude_none=True),
         )
+    if _bootstrap_sync_in_progress(app, sid):
+        raise _bootstrap_syncing(sid)
 
     selected_model = _selected_model(app, deps, sess, req)
     _source = "per_message" if req.model is not None else "session"
@@ -486,6 +491,25 @@ def _validate_provider_and_payload(
     if prepared is None:
         resolved_parts = authorize_context_reference_parts_sync(app, sess, resolved_parts)
     return sess, selected_model, text, images, resolved_parts
+
+
+def _bootstrap_sync_in_progress(app: FastAPI, sid: str) -> bool:
+    """Whether a brand-new session still runs on bootstrap-standard while syncing."""
+
+    if app.state.messages.get(sid, []):
+        return False
+    from clio_agent.gact.agents import resolution as session_resolution  # noqa: PLC0415
+
+    service = session_resolution.plugin_service(app)
+    if not getattr(service, "_background_sync_active", False):
+        return False
+    if getattr(service, "ready_error", None) is not None:
+        return False
+    try:
+        current = session_resolution.session_resolution(app, sid)
+    except session_resolution.SessionAgentUnavailable:
+        return False
+    return service.is_bootstrap_standard(current)
 
 
 def prepare_references_sync(
