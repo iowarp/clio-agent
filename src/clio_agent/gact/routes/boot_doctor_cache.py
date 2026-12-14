@@ -23,7 +23,7 @@ from clio_agent.runtime.status import IntegrationState, IntegrationStatus, Runti
 
 logger = logging.getLogger(__name__)
 
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2
 _CACHE_FILENAME = "boot_doctor_cache.json"
 
 
@@ -35,11 +35,33 @@ def _stat_token(path: Path) -> str:
     return f"{st.st_mtime_ns}:{st.st_size}"
 
 
+def _overlay_token() -> str:
+    """The managed-package overlay's installed entries (support installs land there)."""
+    from clio_agent.runtime import package_overlay  # noqa: PLC0415
+
+    try:
+        if not package_overlay.overlay_in_use():
+            return "unused"
+        directory = package_overlay.overlay_dir()
+        names = sorted(entry.name for entry in directory.iterdir())
+    except OSError:
+        return "missing"
+    return hashlib.sha256("\n".join(names).encode("utf-8")).hexdigest()[:16]
+
+
+def provider_support_restoring() -> bool:
+    """Whether provider support is being restored, so a doctor report would go stale."""
+    from clio_agent.providers.support_restore import RESTORER  # noqa: PLC0415
+
+    return any(job.state == "restoring" for job in RESTORER.jobs())
+
+
 def compute_boot_doctor_fingerprint() -> str:
-    """Return a cheap fingerprint covering installation, config, and plugin state."""
+    """Return a cheap fingerprint covering installation, config, packages and plugin state."""
     parts = [
         f"v={__version__}",
         f"py={os.path.normcase(os.path.realpath(sys.executable))}:{_stat_token(Path(sys.executable))}",
+        f"overlay={_overlay_token()}",
         f"cfg={_stat_token(paths.user_config_dir() / 'config.yaml')}",
         f"plugins={_stat_token(paths.user_data_dir() / 'plugins' / 'state.json')}",
         f"sandbox={os.environ.get('CLIO_SANDBOX_MODE', '')}",

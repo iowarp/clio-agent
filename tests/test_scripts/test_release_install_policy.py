@@ -22,10 +22,10 @@ import yaml
 # A cold node start under a fully loaded xdist worker has taken over 10 s on CI runners.
 NODE_TIMEOUT_S = 60
 ROOT = Path(__file__).resolve().parents[2]
-EXPECTED_VERSION = "0.9.7.7"
+EXPECTED_VERSION = "0.9.7.8"
 #: The release the install docs name: the latest stable one. A beta changes the
 #: package version only; users opt into it explicitly.
-DOCUMENTED_VERSION = "0.9.7.7"
+DOCUMENTED_VERSION = "0.9.7.8"
 #: This tree's exact SDK roots (pyproject.toml), which the release workflow smokes
 #: against the wheel it builds from this tree.
 EXPECTED_DSPY = "dspy==3.4.0"
@@ -632,7 +632,10 @@ def test_release_macos_gate_can_read_and_recheck_draft_assets() -> None:
     assert "failure" in startup["if"]
     assert startup["env"]["RELEASE_TAG"] == "${{ inputs.tag || github.ref_name }}"
     checkout = startup["steps"][0]
-    assert checkout["with"]["ref"] == "${{ env.RELEASE_TAG }}"
+    # A dispatched re-check runs the current smoke tooling against the tag's assets.
+    assert checkout["with"]["ref"] == (
+        "${{ github.event_name == 'workflow_dispatch' && github.sha || env.RELEASE_TAG }}"
+    )
     boot = next(step for step in startup["steps"] if "run" in step)
     assert boot["run"].count('gh release download "$RELEASE_TAG"') == 2
     assert "shasum -a 256 --check" in boot["run"]
