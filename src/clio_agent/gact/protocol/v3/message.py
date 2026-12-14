@@ -487,6 +487,7 @@ class _TranscriptProjection:
     subagent_links: Mapping[str, Mapping[str, Any]]
     active_message_ids: frozenset[str] | None = None
     bodies: bool = True
+    artifact_created_at: Callable[[str], str | None] | None = None
     tools: dict[str, dict[str, Any]] = field(default_factory=dict)
     tasks: dict[str, dict[str, Any]] = field(default_factory=dict)
     subagents: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -630,9 +631,20 @@ def subagent_from_part(part: Mapping[str, Any], session_id: str) -> dict[str, An
 def _project_artifact(
     context: _TranscriptProjection, part: Mapping[str, Any], part_id: str
 ) -> None:
+    metadata = _mapping(part.get("metadata"))
+    artifact_id_hint = str(metadata.get("artifact_id") or part.get("uri") or part_id)
+    resolved_created_at = (
+        context.artifact_created_at(artifact_id_hint)
+        if context.artifact_created_at is not None and artifact_id_hint
+        else None
+    )
     created_at = str(context.wire.get("created_at") or utcnow_iso())
     artifact_id, entity = artifact_entity(
-        part, part_id, session_id=context.session_id, created_at=created_at
+        part,
+        part_id,
+        session_id=context.session_id,
+        created_at=created_at,
+        artifact_created_at=resolved_created_at,
     )
     context.artifacts[artifact_id] = entity
 
@@ -656,6 +668,7 @@ def transcript_entities(
     catalogs: "CatalogResolver | None" = None,
     active_message_ids: frozenset[str] | None = None,
     bodies: bool = True,
+    artifact_created_at: Callable[[str], str | None] | None = None,
 ) -> dict[str, Any]:
     """Return a normalized transcript snapshot and its referenced entities.
 
@@ -701,6 +714,7 @@ def transcript_entities(
             subagent_links=subagent_links or {},
             active_message_ids=active_message_ids,
             bodies=bodies,
+            artifact_created_at=artifact_created_at,
         )
         raw_parts = _list(wire.get("parts"))
         created_at = str(projected.get("created_at") or wire.get("created_at") or "")
