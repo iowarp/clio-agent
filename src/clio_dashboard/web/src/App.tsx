@@ -1,421 +1,442 @@
 import { useEffect, useMemo, useState } from "react";
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 import {
   fetchCapabilities,
   fetchClients,
   fetchCohorts,
+  fetchConsoleBudgets,
+  fetchConsoleSettings,
   fetchFailures,
-  fetchLocalStatus,
   fetchModels,
+  fetchPreviousOrgSummary,
   fetchRollouts,
   fetchSummary,
   fetchTimeseries,
-  probeOrgScope,
   TelemetryApiError,
 } from "@/api/client";
 import type {
+  ConsoleBudgetsConfig,
+  ConsolePageId,
   TelemetryQueryFilters,
-  TelemetryScope,
   TimeWindowPreset,
 } from "@/api/contracts";
-import {
-  CapabilitiesGrid,
-  capabilityRowKey,
-} from "@/components/dashboard/capabilities-grid";
-import {
-  DetailPane,
-  type DetailSelection,
-} from "@/components/dashboard/detail-pane";
-import {
-  failureRowKey,
-  FailuresGrid,
-} from "@/components/dashboard/failures-grid";
-import { FleetGrid, fleetRowKey } from "@/components/dashboard/fleet-grid";
-import { FilterToolbar } from "@/components/dashboard/filter-toolbar";
-import { HeaderBar } from "@/components/dashboard/header-bar";
-import { KpiStrip } from "@/components/dashboard/kpi-strip";
-import {
-  cohortRowKey,
-  modelRowKey,
-  ModelsGrid,
-} from "@/components/dashboard/models-grid";
-import { TrendCharts } from "@/components/dashboard/trend-charts";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ConsoleSidebar } from "@/components/console/console-sidebar";
+import { ConsoleTopbar } from "@/components/console/console-topbar";
+import { TeamDetailSheet } from "@/components/console/team-detail-sheet";
+import { Button } from "@/components/ui/button";
 import type { DashboardLocale } from "@/i18n";
+import { buildAttentionItems, enrichTeams } from "@/lib/org-metrics";
+import { BudgetsPage } from "@/pages/budgets-page";
+import { CapabilitiesPage } from "@/pages/capabilities-page";
+import { FleetPage } from "@/pages/fleet-page";
+import { ModelsPage } from "@/pages/models-page";
+import { OverviewPage } from "@/pages/overview-page";
+import { ReliabilityPage } from "@/pages/reliability-page";
+import { SettingsPage } from "@/pages/settings-page";
+import { TeamsPage } from "@/pages/teams-page";
 import { useTheme } from "@/theme/use-theme";
 
-type DashboardTab = "models" | "capabilities" | "failures" | "fleet";
+const VALID_PAGES: ConsolePageId[] = [
+  "overview",
+  "teams",
+  "models",
+  "capabilities",
+  "reliability",
+  "fleet",
+  "budgets",
+  "settings",
+];
+
+const VALID_WINDOWS: TimeWindowPreset[] = ["24h", "7d", "30d", "90d"];
+
+function readInitialUrlState(): {
+  page: ConsolePageId;
+  window: TimeWindowPreset;
+  orgUnit: string;
+  errorCode: string;
+} {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const p = params.get("page") as ConsolePageId | null;
+    const w = params.get("window") as TimeWindowPreset | null;
+    return {
+      page: p && VALID_PAGES.includes(p) ? p : "overview",
+      window: w && VALID_WINDOWS.includes(w) ? w : "30d",
+      orgUnit: params.get("org_unit") ?? "",
+      errorCode: params.get("error_code") ?? "",
+    };
+  } catch {
+    return { page: "overview", window: "30d", orgUnit: "", errorCode: "" };
+  }
+}
 
 interface AppProps {
   locale: DashboardLocale;
-  onLocaleChange: (locale: DashboardLocale) => void;
-}
-
-function readInitialScope(): TelemetryScope {
-  const params = new URLSearchParams(window.location.search);
-  return params.get("scope") === "organization" ? "organization" : "local";
-}
-
-function readInitialTab(): DashboardTab {
-  const params = new URLSearchParams(window.location.search);
-  const raw = params.get("tab");
-  if (
-    raw === "models" ||
-    raw === "capabilities" ||
-    raw === "failures" ||
-    raw === "fleet"
-  ) {
-    return raw;
-  }
-  return "models";
-}
-
-function readInitialWindow(): TimeWindowPreset {
-  const params = new URLSearchParams(window.location.search);
-  const raw = params.get("window");
-  if (
-    raw === "24h" ||
-    raw === "7d" ||
-    raw === "30d" ||
-    raw === "90d" ||
-    raw === "custom"
-  ) {
-    return raw;
-  }
-  return "24h";
-}
-
-function selectionKey(selection: DetailSelection | null): string | null {
-  if (!selection) return null;
-  switch (selection.kind) {
-    case "model":
-      return modelRowKey(selection.row);
-    case "cohort":
-      return cohortRowKey(selection.row);
-    case "capability":
-      return capabilityRowKey(selection.row);
-    case "failure":
-      return failureRowKey(selection.row);
-    case "client":
-      return fleetRowKey(selection.row);
-  }
+  onLocaleChange: (next: DashboardLocale) => void;
 }
 
 export function App({ locale, onLocaleChange }: AppProps) {
   const { t } = useLingui();
-  const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
+  const queryClient = useQueryClient();
 
-  const [scope, setScope] = useState<TelemetryScope>(readInitialScope);
-  const [tab, setTab] = useState<DashboardTab>(readInitialTab);
-  const [filters, setFilters] = useState<TelemetryQueryFilters>({
-    window: readInitialWindow(),
-  });
-  const [selection, setSelection] = useState<DetailSelection | null>(null);
+  const initial = useMemo(() => readInitialUrlState(), []);
+  const [activePage, setActivePage] = useState<ConsolePageId>(initial.page);
+  const [windowPreset, setWindowPreset] = useState<TimeWindowPreset>(
+    initial.window,
+  );
+  const [orgUnitFilter, setOrgUnitFilter] = useState<string>(initial.orgUnit);
+  const [errorCodeFilter, setErrorCodeFilter] = useState<string>(
+    initial.errorCode,
+  );
+  const [sheetTeamId, setSheetTeamId] = useState<string | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const statusQuery = useQuery({
-    queryKey: ["telemetry", "local", "status"],
-    queryFn: () => fetchLocalStatus(),
-    staleTime: 30_000,
-    retry: 1,
-  });
-
-  const orgProbeQuery = useQuery({
-    queryKey: ["telemetry", "org", "probe"],
-    queryFn: () => probeOrgScope(),
-    staleTime: 60_000,
-    retry: 0,
-  });
-
-  const orgAvailable = Boolean(orgProbeQuery.data);
-
+  // Sync navigation & active filters to the URL query string.
   useEffect(() => {
-    if (orgProbeQuery.isSuccess && !orgAvailable && scope === "organization") {
-      setScope("local");
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("page", activePage);
+      url.searchParams.set("window", windowPreset);
+      if (orgUnitFilter) url.searchParams.set("org_unit", orgUnitFilter);
+      else url.searchParams.delete("org_unit");
+      if (errorCodeFilter) url.searchParams.set("error_code", errorCodeFilter);
+      else url.searchParams.delete("error_code");
+      window.history.replaceState({}, "", url.toString());
+    } catch {
+      // Ignore history errors.
     }
-  }, [orgProbeQuery.isSuccess, orgAvailable, scope]);
+  }, [activePage, windowPreset, orgUnitFilter, errorCodeFilter]);
 
-  useEffect(() => {
-    if (scope === "local" && tab === "fleet") {
-      setTab("models");
-    }
-  }, [scope, tab]);
+  const filters: TelemetryQueryFilters = useMemo(
+    () => ({
+      window: windowPreset,
+      orgUnit: orgUnitFilter || undefined,
+      errorCode: errorCodeFilter || undefined,
+    }),
+    [windowPreset, orgUnitFilter, errorCodeFilter],
+  );
 
-  const summaryQuery = useQuery({
-    queryKey: ["telemetry", scope, "summary", filters],
-    queryFn: () => fetchSummary(scope, filters),
-    staleTime: 15_000,
-    retry: 1,
+  // Unfiltered org-level cohort filters for pinned sidebar teams.
+  const orgWideFilters: TelemetryQueryFilters = useMemo(
+    () => ({ window: windowPreset }),
+    [windowPreset],
+  );
+
+  const summaryQ = useQuery({
+    queryKey: ["org-summary", filters],
+    queryFn: () => fetchSummary("organization", filters),
   });
 
-  const timeseriesQuery = useQuery({
-    queryKey: ["telemetry", scope, "timeseries", filters],
-    queryFn: () => fetchTimeseries(scope, filters),
-    staleTime: 15_000,
-    retry: 1,
+  const prevSummaryQ = useQuery({
+    queryKey: ["org-summary-prev", filters],
+    queryFn: () => fetchPreviousOrgSummary(filters),
   });
 
-  const modelsQuery = useQuery({
-    queryKey: ["telemetry", scope, "models", filters],
-    queryFn: () => fetchModels(scope, filters),
-    staleTime: 15_000,
-    retry: 1,
+  const timeseriesQ = useQuery({
+    queryKey: ["org-timeseries", filters],
+    queryFn: () => fetchTimeseries("organization", filters),
   });
 
-  const cohortsQuery = useQuery({
-    queryKey: ["telemetry", "organization", "cohorts", filters],
-    queryFn: () => fetchCohorts(filters),
-    enabled: scope === "organization",
-    staleTime: 15_000,
-    retry: 1,
+  const cohortsQ = useQuery({
+    queryKey: ["org-cohorts", orgWideFilters],
+    queryFn: () => fetchCohorts(orgWideFilters),
   });
 
-  const capabilitiesQuery = useQuery({
-    queryKey: ["telemetry", scope, "capabilities", filters],
-    queryFn: () => fetchCapabilities(scope, filters),
-    staleTime: 15_000,
-    retry: 1,
+  const modelsQ = useQuery({
+    queryKey: ["org-models", filters],
+    queryFn: () => fetchModels("organization", filters),
   });
 
-  const failuresQuery = useQuery({
-    queryKey: ["telemetry", scope, "failures", filters],
-    queryFn: () => fetchFailures(scope, filters),
-    staleTime: 15_000,
-    retry: 1,
+  const allModelsQ = useQuery({
+    queryKey: ["org-models-all", orgWideFilters],
+    queryFn: () => fetchModels("organization", orgWideFilters),
   });
 
-  const clientsQuery = useQuery({
-    queryKey: ["telemetry", "organization", "clients", filters],
-    queryFn: () => fetchClients(filters),
-    enabled: scope === "organization",
-    staleTime: 15_000,
-    retry: 1,
+  const capabilitiesQ = useQuery({
+    queryKey: ["org-capabilities", filters],
+    queryFn: () => fetchCapabilities("organization", filters),
   });
 
-  const rolloutsQuery = useQuery({
-    queryKey: ["telemetry", "organization", "rollouts", filters],
-    queryFn: () => fetchRollouts(filters),
-    enabled: scope === "organization",
-    staleTime: 15_000,
-    retry: 1,
+  const failuresQ = useQuery({
+    queryKey: ["org-failures", filters],
+    queryFn: () => fetchFailures("organization", filters),
   });
 
-  const filterOptions = useMemo(() => {
-    const providers = new Set<string>();
-    const models = new Set<string>();
-    const cohorts = new Set<string>();
-    const errorCodes = new Set<string>();
+  const clientsQ = useQuery({
+    queryKey: ["org-clients", orgWideFilters],
+    queryFn: () => fetchClients(orgWideFilters),
+  });
 
-    for (const row of modelsQuery.data ?? []) {
-      if (row.provider_id) providers.add(row.provider_id);
-      if (row.model_id) models.add(row.model_id);
-      if (row.org_unit) cohorts.add(row.org_unit);
-    }
-    for (const row of cohortsQuery.data ?? []) {
-      if (row.org_unit) cohorts.add(row.org_unit);
-    }
-    for (const row of clientsQuery.data ?? []) {
-      if (row.org_unit) cohorts.add(row.org_unit);
-    }
-    for (const row of failuresQuery.data ?? []) {
-      if (row.error_code) errorCodes.add(row.error_code);
-    }
+  const rolloutsQ = useQuery({
+    queryKey: ["org-rollouts", orgWideFilters],
+    queryFn: () => fetchRollouts(orgWideFilters),
+  });
 
-    return {
-      providers: Array.from(providers).sort(),
-      models: Array.from(models).sort(),
-      cohorts: Array.from(cohorts).sort(),
-      errorCodes: Array.from(errorCodes).sort(),
-    };
-  }, [modelsQuery.data, cohortsQuery.data, clientsQuery.data, failuresQuery.data]);
+  const settingsQ = useQuery({
+    queryKey: ["org-console-settings"],
+    queryFn: fetchConsoleSettings,
+  });
+
+  const budgetsQ = useQuery({
+    queryKey: ["org-console-budgets"],
+    queryFn: fetchConsoleBudgets,
+  });
+
+  const budgets: ConsoleBudgetsConfig = useMemo(
+    () =>
+      budgetsQ.data ?? {
+        currency: "USD",
+        period: "monthly",
+        org_monthly_budget_usd: 0,
+        org_licensed_seats: 0,
+        default_alert_threshold_pct: 85,
+        teams: [],
+        updated_at: null,
+      },
+    [budgetsQ.data],
+  );
+
+  const enrichedTeams = useMemo(
+    () =>
+      enrichTeams(
+        cohortsQ.data ?? [],
+        allModelsQ.data ?? modelsQ.data ?? [],
+        clientsQ.data ?? [],
+        failuresQ.data ?? [],
+        budgets,
+        windowPreset,
+      ),
+    [
+      cohortsQ.data,
+      allModelsQ.data,
+      modelsQ.data,
+      clientsQ.data,
+      failuresQ.data,
+      budgets,
+      windowPreset,
+    ],
+  );
+
+  const visibleTeams = useMemo(
+    () =>
+      orgUnitFilter
+        ? enrichedTeams.filter((row) => row.org_unit === orgUnitFilter)
+        : enrichedTeams,
+    [enrichedTeams, orgUnitFilter],
+  );
+
+  const visibleClients = useMemo(
+    () =>
+      orgUnitFilter
+        ? (clientsQ.data ?? []).filter((c) => c.org_unit === orgUnitFilter)
+        : (clientsQ.data ?? []),
+    [clientsQ.data, orgUnitFilter],
+  );
+
+  const attentionItems = useMemo(
+    () =>
+      buildAttentionItems(
+        visibleTeams,
+        failuresQ.data ?? [],
+        visibleClients,
+        rolloutsQ.data ?? [],
+        summaryQ.data ?? null,
+      ),
+    [
+      visibleTeams,
+      failuresQ.data,
+      visibleClients,
+      rolloutsQ.data,
+      summaryQ.data,
+    ],
+  );
+
+  const selectedSheetTeam = useMemo(
+    () =>
+      sheetTeamId
+        ? enrichedTeams.find((row) => row.org_unit === sheetTeamId) ?? null
+        : null,
+    [enrichedTeams, sheetTeamId],
+  );
 
   const isRefreshing =
-    statusQuery.isFetching ||
-    summaryQuery.isFetching ||
-    timeseriesQuery.isFetching ||
-    modelsQuery.isFetching ||
-    capabilitiesQuery.isFetching ||
-    failuresQuery.isFetching ||
-    (scope === "organization" &&
-      (cohortsQuery.isFetching ||
-        clientsQuery.isFetching ||
-        rolloutsQuery.isFetching));
-
-  const primaryError =
-    summaryQuery.error ??
-    timeseriesQuery.error ??
-    modelsQuery.error ??
-    capabilitiesQuery.error ??
-    failuresQuery.error;
-
-  const errorMessage = primaryError
-    ? primaryError instanceof TelemetryApiError
-      ? `${primaryError.message} (${primaryError.code})`
-      : primaryError instanceof Error
-        ? primaryError.message
-        : String(primaryError)
-    : null;
+    summaryQ.isFetching ||
+    timeseriesQ.isFetching ||
+    modelsQ.isFetching ||
+    cohortsQ.isFetching;
 
   const handleRefresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["telemetry"] });
+    void queryClient.invalidateQueries();
   };
 
-  const handleResetFilters = () => {
-    setFilters({ window: "24h" });
-  };
-
-  const handleScopeChange = (next: TelemetryScope) => {
-    setScope(next);
-    setSelection(null);
-    if (next === "local") {
-      setFilters((prev) => ({
-        ...prev,
-        orgUnit: undefined,
-        rolloutRing: undefined,
-      }));
+  const handleNavigate = (
+    page: ConsolePageId,
+    nextFilters?: { orgUnit?: string; errorCode?: string },
+  ) => {
+    setActivePage(page);
+    if (nextFilters?.orgUnit !== undefined) {
+      setOrgUnitFilter(nextFilters.orgUnit);
+    }
+    if (nextFilters?.errorCode !== undefined) {
+      setErrorCodeFilter(nextFilters.errorCode);
     }
   };
 
-  const selectedKey = selectionKey(selection);
+  const ingestActive = Boolean(
+    settingsQ.data?.last_received_at ||
+      (summaryQ.data && summaryQ.data.total_turns > 0),
+  );
+
+  const primaryError = summaryQ.error as TelemetryApiError | Error | null;
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
-      <HeaderBar
-        scope={scope}
-        orgAvailable={orgAvailable}
-        onScopeChange={handleScopeChange}
-        localStatus={statusQuery.data}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        locale={locale}
-        onLocaleChange={onLocaleChange}
-        onRefresh={handleRefresh}
-        isRefreshing={isRefreshing}
+    <div className="flex min-h-screen bg-background text-foreground">
+      <ConsoleSidebar
+        activePage={activePage}
+        onSelectPage={setActivePage}
+        pinnedTeams={enrichedTeams}
+        selectedTeam={sheetTeamId}
+        onSelectTeam={(orgUnit) => setSheetTeamId(orgUnit)}
+        attentionCount={attentionItems.length}
+        ingestActive={ingestActive}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
       />
 
-      <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 sm:px-6 py-5 flex flex-col gap-5">
-        {errorMessage ? (
-          <div
-            role="alert"
-            className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-meta text-destructive-text"
-          >
-            <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="flex flex-col gap-0.5 min-w-0">
-              <span className="font-medium">
-                <Trans>Telemetry endpoint unavailable</Trans>
-              </span>
-              <span className="text-caption break-words">{errorMessage}</span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <ConsoleTopbar
+          activePage={activePage}
+          activeOrgUnit={orgUnitFilter || undefined}
+          onClearOrgUnit={() => setOrgUnitFilter("")}
+          window={windowPreset}
+          onWindowChange={setWindowPreset}
+          onRefresh={handleRefresh}
+          isRefreshing={isRefreshing}
+          locale={locale}
+          onLocaleChange={onLocaleChange}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+        />
+
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 sm:px-6">
+          {primaryError ? (
+            <div
+              role="alert"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-error/40 bg-status-error/10 px-4 py-3 text-ui"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <AlertTriangle
+                  className="size-4 shrink-0 text-status-error"
+                  aria-hidden="true"
+                />
+                <span className="text-foreground">
+                  {t`Unable to load organization telemetry: ${primaryError.message}`}
+                </span>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleRefresh}
+              >
+                {t`Retry`}
+              </Button>
             </div>
-          </div>
-        ) : null}
-
-        <FilterToolbar
-          scope={scope}
-          filters={filters}
-          options={filterOptions}
-          onChange={setFilters}
-          onReset={handleResetFilters}
-        />
-
-        <KpiStrip
-          scope={scope}
-          summary={summaryQuery.data}
-          points={timeseriesQuery.data ?? []}
-          isLoading={summaryQuery.isLoading}
-          locale={locale}
-        />
-
-        <TrendCharts
-          points={timeseriesQuery.data ?? []}
-          isLoading={timeseriesQuery.isLoading}
-          locale={locale}
-          windowPreset={filters.window}
-        />
-
-        <Tabs
-          value={tab}
-          onValueChange={(v) => {
-            setTab(v as DashboardTab);
-            setSelection(null);
-          }}
-          className="flex flex-col gap-4"
-        >
-          <TabsList className="w-full justify-start overflow-x-auto h-auto flex-wrap sm:flex-nowrap gap-1 bg-muted/60 p-1">
-            <TabsTrigger value="models" className="cursor-pointer">
-              {t`Cost & Models`}
-            </TabsTrigger>
-            <TabsTrigger value="capabilities" className="cursor-pointer">
-              {t`Capabilities & Workloads`}
-            </TabsTrigger>
-            <TabsTrigger value="failures" className="cursor-pointer">
-              {t`Reliability & Failures`}
-            </TabsTrigger>
-            {scope === "organization" ? (
-              <TabsTrigger value="fleet" className="cursor-pointer">
-                {t`Fleet & Rollouts`}
-              </TabsTrigger>
-            ) : null}
-          </TabsList>
-
-          <TabsContent value="models" className="mt-0">
-            <ModelsGrid
-              scope={scope}
-              rows={modelsQuery.data ?? []}
-              cohorts={cohortsQuery.data ?? []}
-              isLoading={modelsQuery.isLoading}
-              locale={locale}
-              selectedKey={selectedKey}
-              onSelectModel={(row) => setSelection({ kind: "model", row })}
-              onSelectCohort={(row) => setSelection({ kind: "cohort", row })}
-            />
-          </TabsContent>
-
-          <TabsContent value="capabilities" className="mt-0">
-            <CapabilitiesGrid
-              scope={scope}
-              rows={capabilitiesQuery.data ?? []}
-              isLoading={capabilitiesQuery.isLoading}
-              locale={locale}
-              selectedKey={selectedKey}
-              onSelectCapability={(row) =>
-                setSelection({ kind: "capability", row })
-              }
-            />
-          </TabsContent>
-
-          <TabsContent value="failures" className="mt-0">
-            <FailuresGrid
-              scope={scope}
-              rows={failuresQuery.data ?? []}
-              isLoading={failuresQuery.isLoading}
-              locale={locale}
-              selectedKey={selectedKey}
-              onSelectFailure={(row) => setSelection({ kind: "failure", row })}
-            />
-          </TabsContent>
-
-          {scope === "organization" ? (
-            <TabsContent value="fleet" className="mt-0">
-              <FleetGrid
-                clients={clientsQuery.data ?? []}
-                rollouts={rolloutsQuery.data ?? []}
-                isLoading={clientsQuery.isLoading || rolloutsQuery.isLoading}
-                locale={locale}
-                selectedKey={selectedKey}
-                onSelectClient={(row) => setSelection({ kind: "client", row })}
-              />
-            </TabsContent>
           ) : null}
-        </Tabs>
-      </main>
 
-      <DetailPane
-        scope={scope}
-        selection={selection}
-        onClose={() => setSelection(null)}
-        locale={locale}
+          {activePage === "overview" ? (
+            <OverviewPage
+              summary={summaryQ.data ?? null}
+              previousSummary={prevSummaryQ.data ?? null}
+              timeseries={timeseriesQ.data ?? []}
+              teams={visibleTeams}
+              models={modelsQ.data ?? []}
+              clients={visibleClients}
+              rollouts={rolloutsQ.data ?? []}
+              failures={failuresQ.data ?? []}
+              budgets={budgets}
+              attentionItems={attentionItems}
+              window={windowPreset}
+              isLoading={summaryQ.isLoading}
+              onNavigate={handleNavigate}
+              onSelectTeam={(orgUnit) => setSheetTeamId(orgUnit)}
+            />
+          ) : null}
+
+          {activePage === "teams" ? (
+            <TeamsPage
+              teams={visibleTeams}
+              isLoading={cohortsQ.isLoading}
+              selectedTeam={sheetTeamId}
+              onSelectTeam={(orgUnit) => setSheetTeamId(orgUnit)}
+            />
+          ) : null}
+
+          {activePage === "models" ? (
+            <ModelsPage
+              models={modelsQ.data ?? []}
+              timeseries={timeseriesQ.data ?? []}
+              window={windowPreset}
+              isLoading={modelsQ.isLoading}
+            />
+          ) : null}
+
+          {activePage === "capabilities" ? (
+            <CapabilitiesPage
+              capabilities={capabilitiesQ.data ?? []}
+              isLoading={capabilitiesQ.isLoading}
+            />
+          ) : null}
+
+          {activePage === "reliability" ? (
+            <ReliabilityPage
+              failures={failuresQ.data ?? []}
+              timeseries={timeseriesQ.data ?? []}
+              window={windowPreset}
+              errorCodeFilter={errorCodeFilter}
+              onErrorCodeChange={setErrorCodeFilter}
+              isLoading={failuresQ.isLoading}
+            />
+          ) : null}
+
+          {activePage === "fleet" ? (
+            <FleetPage
+              clients={visibleClients}
+              rollouts={rolloutsQ.data ?? []}
+              isLoading={clientsQ.isLoading}
+            />
+          ) : null}
+
+          {activePage === "budgets" ? (
+            <BudgetsPage
+              budgets={budgets}
+              teams={enrichedTeams}
+              totalSpend={summaryQ.data?.estimated_cost_usd ?? 0}
+              window={windowPreset}
+              onBudgetsSaved={(updated) => {
+                queryClient.setQueryData(["org-console-budgets"], updated);
+              }}
+            />
+          ) : null}
+
+          {activePage === "settings" ? (
+            <SettingsPage settings={settingsQ.data ?? null} />
+          ) : null}
+        </main>
+      </div>
+
+      <TeamDetailSheet
+        team={selectedSheetTeam}
+        onClose={() => setSheetTeamId(null)}
+        onFilterToTeam={(orgUnit) => setOrgUnitFilter(orgUnit)}
+        models={allModelsQ.data ?? modelsQ.data ?? []}
+        capabilities={capabilitiesQ.data ?? []}
+        clients={clientsQ.data ?? []}
+        failures={failuresQ.data ?? []}
       />
     </div>
   );

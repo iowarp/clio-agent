@@ -11,854 +11,1107 @@ msgstr ""
 "Content-Transfer-Encoding: \n"
 "Plural-Forms: \n"
 
-#. placeholder {0}: formatCompact(summary.cache_read_tokens, locale)
-#: src/components/dashboard/kpi-strip.tsx:226
-msgid "{0} cached"
-msgstr "{0} en caché"
+#. placeholder {0}: team.active_seats
+#: src/components/console/team-detail-sheet.tsx:74
+msgid "{0, plural, one {# active seat} other {# active seats}}"
+msgstr "{0, plural, one {# puesto activo} other {# puestos activos}}"
 
-#. placeholder {0}: formatInt(summary.degraded_hosts, locale)
-#: src/components/dashboard/kpi-strip.tsx:346
-msgid "{0} degraded"
-msgstr "{0} degradados"
+#. placeholder {0}: teams.length
+#: src/pages/overview-page.tsx:281
+msgid "{0, plural, one {# active team} other {# active teams}}"
+msgstr "{0, plural, one {# equipo activo} other {# equipos activos}}"
 
-#. placeholder {0}: formatInt(ring.policy_drift_count, locale)
-#: src/components/dashboard/fleet-grid.tsx:357
-msgid "{0} drift"
-msgstr "{0} con desvío"
+#. placeholder {0}: r.policy_drift_count
+#: src/pages/fleet-page.tsx:159
+msgid "{0, plural, one {# seat with policy drift} other {# seats with policy drift}}"
+msgstr "{0, plural, one {# puesto con desvío de política} other {# puestos con desvío de política}}"
 
-#. placeholder {0}: formatInt(summary.failed_turns, locale)
-#: src/components/dashboard/kpi-strip.tsx:165
-msgid "{0} failed"
-msgstr "{0} fallidos"
+#. placeholder {0}: r.active_seats
+#: src/pages/fleet-page.tsx:141
+#: src/pages/overview-page.tsx:822
+msgid "{0, plural, one {# seat} other {# seats}}"
+msgstr "{0, plural, one {# puesto} other {# puestos}}"
 
-#. placeholder {0}: formatInt(row.request_count, locale)
-#: src/components/dashboard/models-grid.tsx:322
-msgid "{0} requests"
-msgstr "{0} solicitudes"
+#. placeholder {0}: summary.total_turns
+#: src/pages/overview-page.tsx:374
+msgid "{0, plural, one {# turn} other {# turns}}"
+msgstr "{0, plural, one {# turno} other {# turnos}}"
 
-#. placeholder {0}: formatInt(row.active_seats, locale)
-#. placeholder {0}: formatInt(summary.active_seats, locale)
-#: src/components/dashboard/kpi-strip.tsx:162
-#: src/components/dashboard/models-grid.tsx:382
-msgid "{0} seats"
-msgstr "{0} puestos"
+#. placeholder {0}: team.org_unit
+#: src/lib/org-metrics.ts:218
+msgid "{0} approaching budget"
+msgstr "{0} cerca del presupuesto"
 
-#. placeholder {0}: formatInt(summary.active_sessions, locale)
-#: src/components/dashboard/kpi-strip.tsx:163
-msgid "{0} sessions"
-msgstr "{0} sesiones"
+#. placeholder {0}: topFailure.occurrences
+#. placeholder {1}: topFailure.affected_seats
+#: src/lib/org-metrics.ts:247
+msgid "{0} events across {1} seats"
+msgstr "{0} eventos en {1} puestos"
 
-#. placeholder {0}: formatCompact(row.total_tokens, locale)
-#. placeholder {0}: formatCompact(summary.total_tokens, locale)
-#. placeholder {0}: formatCompact(tokens, locale)
-#: src/components/dashboard/kpi-strip.tsx:201
-#: src/components/dashboard/models-grid.tsx:325
-#: src/components/dashboard/models-grid.tsx:388
-msgid "{0} tokens"
-msgstr "{0} tokens"
+#. placeholder {0}: team.org_unit
+#: src/lib/org-metrics.ts:202
+msgid "{0} over monthly budget"
+msgstr "{0} sobre el presupuesto mensual"
 
-#. placeholder {0}: formatInt(row.turns, locale)
-#: src/components/dashboard/models-grid.tsx:385
-msgid "{0} turns"
-msgstr "{0} turnos"
+#. placeholder {0}: rollouts.length
+#. placeholder {1}: versions.length
+#: src/lib/org-metrics.ts:295
+msgid "{0} rollout rings active across {1} versions"
+msgstr "{0} anillos activos en {1} versiones"
 
-#: src/components/dashboard/filter-toolbar.tsx:66
-msgid "24h"
-msgstr "24h"
+#: src/lib/org-metrics.ts:265
+msgid "{degradedCount} hosts with degraded posture"
+msgstr "{degradedCount} nodos con estado degradado"
 
-#: src/components/dashboard/filter-toolbar.tsx:70
-msgid "30d"
-msgstr "30d"
+#: src/lib/org-metrics.ts:278
+msgid "{driftCount} hosts with policy drift"
+msgstr "{driftCount} nodos con desvío de política"
 
-#: src/components/dashboard/filter-toolbar.tsx:68
-msgid "7d"
-msgstr "7d"
+#: src/lib/org-metrics.ts:294
+msgid "{outdated} hosts behind {newest}"
+msgstr "{outdated} nodos detrás de {newest}"
 
-#: src/components/dashboard/filter-toolbar.tsx:72
-msgid "90d"
-msgstr "90d"
+#: src/lib/org-metrics.ts:203
+#: src/lib/org-metrics.ts:219
+msgid "{pct}% of ${cap} used"
+msgstr "{pct}% de ${cap} usado"
 
-#: src/components/dashboard/capabilities-grid.tsx:160
-#: src/components/dashboard/detail-pane.tsx:96
-#: src/components/dashboard/detail-pane.tsx:131
-#: src/components/dashboard/fleet-grid.tsx:93
-#: src/components/dashboard/fleet-grid.tsx:315
-#: src/components/dashboard/models-grid.tsx:164
-msgid "Active seats"
-msgstr "Puestos activos"
+#. placeholder {0}: formatCurrency(projectedSpend)
+#: src/pages/overview-page.tsx:348
+msgid "30d forecast: {0}"
+msgstr "Pronóstico 30 d: {0}"
 
-#: src/components/dashboard/detail-pane.tsx:148
-#: src/components/dashboard/failures-grid.tsx:106
+#: src/pages/settings-page.tsx:199
+msgid "Accepted items"
+msgstr "Elementos aceptados"
+
+#: src/pages/settings-page.tsx:116
+msgid "Accepted metrics"
+msgstr "Métricas aceptadas"
+
+#: src/pages/settings-page.tsx:110
+msgid "Accepted spans"
+msgstr "Tramos aceptados"
+
+#: src/pages/teams-page.tsx:65
+msgid "Active / Licensed"
+msgstr "Activos / Licenciados"
+
+#: src/pages/budgets-page.tsx:200
+msgid "Actual spend"
+msgstr "Gasto real"
+
+#: src/pages/reliability-page.tsx:108
 msgid "Affected seats"
 msgstr "Puestos afectados"
 
-#: src/components/dashboard/detail-pane.tsx:168
-#: src/components/dashboard/fleet-grid.tsx:210
-msgid "Aligned"
-msgstr "Alineada"
+#: src/pages/budgets-page.tsx:203
+msgid "Alert threshold (%)"
+msgstr "Umbral de alerta (%)"
 
-#: src/components/dashboard/filter-toolbar.tsx:260
-#: src/components/dashboard/filter-toolbar.tsx:264
-msgid "All capabilities"
-msgstr "Todas las capacidades"
+#. placeholder {0}: row.org_unit
+#: src/pages/budgets-page.tsx:262
+msgid "Alert threshold for {0}"
+msgstr "Umbral de alerta para {0}"
 
-#: src/components/dashboard/filter-toolbar.tsx:301
-#: src/components/dashboard/filter-toolbar.tsx:305
-msgid "All cohorts"
-msgstr "Todas las cohortes"
+#: src/pages/reliability-page.tsx:233
+msgid "All error codes"
+msgstr "Todos los códigos de error"
 
-#: src/components/dashboard/filter-toolbar.tsx:369
-#: src/components/dashboard/filter-toolbar.tsx:373
-msgid "All errors"
-msgstr "Todos los errores"
+#: src/pages/capabilities-page.tsx:116
+msgid "All kinds"
+msgstr "Todos los tipos"
 
-#: src/components/dashboard/filter-toolbar.tsx:230
-#: src/components/dashboard/filter-toolbar.tsx:234
+#: src/pages/overview-page.tsx:629
 msgid "All models"
 msgstr "Todos los modelos"
 
-#: src/components/dashboard/filter-toolbar.tsx:201
-#: src/components/dashboard/filter-toolbar.tsx:205
+#: src/pages/models-page.tsx:295
 msgid "All providers"
 msgstr "Todos los proveedores"
 
-#: src/components/dashboard/filter-toolbar.tsx:333
-#: src/components/dashboard/filter-toolbar.tsx:337
+#: src/pages/fleet-page.tsx:183
 msgid "All rings"
 msgstr "Todos los anillos"
 
-#: src/components/dashboard/kpi-strip.tsx:350
-msgid "All systems nominal"
-msgstr "Todos los sistemas operativos"
+#: src/pages/overview-page.tsx:705
+msgid "All teams"
+msgstr "Todos los equipos"
 
-#: src/components/dashboard/models-grid.tsx:341
-msgid "Budget share by cohort"
-msgstr "Distribución del gasto por cohorte"
+#: src/pages/overview-page.tsx:559
+msgid "All teams and hosts within thresholds"
+msgstr "Todos los equipos y nodos dentro de los umbrales"
 
-#. placeholder {0}: formatPercent(row.cache_hit_ratio, locale)
-#. placeholder {0}: formatPercent(summary.cache_hit_ratio, locale)
-#: src/components/dashboard/kpi-strip.tsx:223
-#: src/components/dashboard/models-grid.tsx:328
-msgid "Cache {0}"
-msgstr "Caché {0}"
+#: src/components/console/console-sidebar.tsx:106
+msgid "Awaiting OTLP"
+msgstr "Esperando OTLP"
 
-#: src/components/dashboard/models-grid.tsx:117
-#: src/components/dashboard/models-grid.tsx:188
+#: src/pages/settings-page.tsx:104
+#: src/pages/settings-page.tsx:198
+msgid "Batches"
+msgstr "Lotes"
+
+#: src/pages/settings-page.tsx:95
+msgid "Bearer token enforced"
+msgstr "Token Bearer obligatorio"
+
+#: src/pages/settings-page.tsx:153
+msgid "Bind address"
+msgstr "Dirección de escucha"
+
+#: src/pages/settings-page.tsx:161
+msgid "Blocked attributes stripped at ingest"
+msgstr "Atributos bloqueados eliminados al ingerir"
+
+#: src/components/console/console-topbar.tsx:75
+msgid "Breadcrumb"
+msgstr "Ruta de navegación"
+
+#: src/pages/teams-page.tsx:87
+msgid "Budget used"
+msgstr "Presupuesto usado"
+
+#. placeholder {0}: formatCurrency(orgBudget)
+#: src/pages/overview-page.tsx:343
+msgid "Budget: {0}"
+msgstr "Presupuesto: {0}"
+
+#: src/components/console/console-sidebar.tsx:76
+#: src/components/console/console-topbar.tsx:57
+msgid "Budgets & alerts"
+msgstr "Presupuestos y alertas"
+
+#: src/pages/models-page.tsx:247
+msgid "Cache efficiency by model"
+msgstr "Eficiencia de caché por modelo"
+
+#: src/components/console/team-detail-sheet.tsx:147
+#: src/pages/models-page.tsx:133
+#: src/pages/teams-page.tsx:110
 msgid "Cache hit"
 msgstr "Acierto caché"
 
-#: src/components/dashboard/detail-pane.tsx:81
-#: src/components/dashboard/detail-pane.tsx:103
-msgid "Cache hit ratio"
-msgstr "Tasa de acierto de caché"
+#: src/pages/models-page.tsx:254
+msgid "Cache hit ratios appear once model calls are recorded."
+msgstr "Las tasas de acierto de caché aparecen al registrar llamadas de modelos."
 
-#: src/components/dashboard/detail-pane.tsx:84
-msgid "Cache read tokens"
-msgstr "Tokens de lectura de caché"
+#: src/pages/models-page.tsx:214
+#: src/pages/models-page.tsx:328
+msgid "Cache read"
+msgstr "Lectura de caché"
 
-#: src/components/dashboard/trend-charts.tsx:66
-msgid "Cache reads"
-msgstr "Lecturas de caché"
+#: src/pages/models-page.tsx:121
+msgid "Calls"
+msgstr "Llamadas"
 
-#. placeholder {0}: formatCompact(totals.cache, locale)
-#: src/components/dashboard/trend-charts.tsx:363
-msgid "Cache reads {0}"
-msgstr "Lecturas de caché {0}"
-
-#: src/components/dashboard/detail-pane.tsx:85
-msgid "Cache write tokens"
-msgstr "Tokens de escritura de caché"
-
-#: src/components/dashboard/filter-toolbar.tsx:340
-#: src/components/dashboard/fleet-grid.tsx:52
+#: src/pages/fleet-page.tsx:184
 msgid "Canary"
 msgstr "Canary"
 
-#: src/App.tsx:350
-msgid "Capabilities & Workloads"
-msgstr "Capacidades y cargas"
+#: src/components/console/console-sidebar.tsx:58
+#: src/components/console/console-topbar.tsx:54
+msgid "Capabilities"
+msgstr "Capacidades"
 
-#: src/components/dashboard/capabilities-grid.tsx:70
-#: src/components/dashboard/detail-pane.tsx:143
+#: src/pages/capabilities-page.tsx:42
+#: src/pages/reliability-page.tsx:264
 msgid "Capability"
 msgstr "Capacidad"
 
-#: src/components/dashboard/filter-toolbar.tsx:257
+#: src/pages/capabilities-page.tsx:111
 msgid "Capability kind"
 msgstr "Tipo de capacidad"
 
-#: src/components/dashboard/capabilities-grid.tsx:86
-#: src/components/dashboard/detail-pane.tsx:122
-msgid "Category"
-msgstr "Categoría"
+#: src/pages/capabilities-page.tsx:172
+msgid "Capability usage by team"
+msgstr "Uso de capacidades por equipo"
 
-#: src/components/dashboard/filter-toolbar.tsx:110
-msgid "Choose custom UTC date range"
-msgstr "Elegir rango de fechas UTC personalizado"
+#: src/pages/overview-page.tsx:248
+msgid "Change in active seats compared to the previous period"
+msgstr "Cambio en puestos activos respecto al periodo anterior"
 
-#: src/components/dashboard/fleet-grid.tsx:396
-msgid "Clients configured to export OTLP telemetry to this Hub will appear here by pseudonymous seat ID."
-msgstr "Los clientes configurados para exportar telemetría OTLP a este Hub aparecerán aquí por ID de puesto seudónimo."
+#: src/pages/overview-page.tsx:308
+msgid "Change in estimated spend compared to the previous period"
+msgstr "Cambio en el gasto estimado respecto al periodo anterior"
 
-#: src/components/dashboard/header-bar.tsx:80
-msgid "CLIO Telemetry"
-msgstr "Telemetría de CLIO"
+#: src/lib/org-metrics.ts:279
+msgid "Client policy version differs from org baseline"
+msgstr "La política del cliente difiere de la base de la org."
 
-#: src/components/dashboard/capabilities-grid.tsx:98
-#: src/components/dashboard/detail-pane.tsx:147
-#: src/components/dashboard/failures-grid.tsx:82
-#: src/components/dashboard/filter-toolbar.tsx:298
-#: src/components/dashboard/models-grid.tsx:77
-#: src/components/dashboard/models-grid.tsx:155
-msgid "Cohort"
-msgstr "Cohorte"
+#: src/components/console/console-sidebar.tsx:96
+msgid "CLIO Console"
+msgstr "Consola CLIO"
 
-#: src/components/dashboard/trend-charts.tsx:486
-msgid "Completed turns will appear here with median and P95 latency alongside error counts."
-msgstr "Los turnos completados aparecerán aquí con latencia mediana y P95 junto con el recuento de errores."
+#: src/components/shared/detail-sheet.tsx:61
+msgid "Close"
+msgstr "Cerrar"
 
-#: src/components/dashboard/capabilities-grid.tsx:63
-msgid "Compute adapter"
-msgstr "Adaptador de cómputo"
+#: src/components/shared/detail-sheet.tsx:42
+msgid "Close detail sheet"
+msgstr "Cerrar panel de detalle"
 
-#: src/components/dashboard/filter-toolbar.tsx:279
-msgid "Compute adapters"
-msgstr "Adaptadores de cómputo"
+#: src/components/console/console-sidebar.tsx:114
+#: src/components/console/console-sidebar.tsx:226
+msgid "Close navigation"
+msgstr "Cerrar navegación"
 
-#: src/components/dashboard/header-bar.tsx:111
-msgid "Connected to the Organization Hub aggregating metadata-only OTLP rollups"
-msgstr "Conectado al Hub de organización que agrega resúmenes OTLP solo de metadatos"
+#: src/pages/settings-page.tsx:197
+msgid "Collector / agent"
+msgstr "Colector / agente"
 
-#: src/App.tsx:347
-msgid "Cost & Models"
-msgstr "Coste y modelos"
+#: src/pages/fleet-page.tsx:82
+msgid "Compliant"
+msgstr "Conforme"
 
-#: src/components/dashboard/filter-toolbar.tsx:74
-#: src/components/dashboard/filter-toolbar.tsx:123
-msgid "Custom"
-msgstr "Personalizado"
+#: src/pages/capabilities-page.tsx:118
+msgid "Compute & clusters"
+msgstr "Cómputo y clústeres"
 
-#: src/components/dashboard/filter-toolbar.tsx:131
-msgid "Custom time range"
-msgstr "Rango temporal personalizado"
+#: src/pages/settings-page.tsx:182
+msgid "Connected OTel collectors & senders"
+msgstr "Colectores y emisores OTel conectados"
 
-#: src/components/dashboard/fleet-grid.tsx:65
-#: src/components/dashboard/kpi-strip.tsx:82
+#: src/components/console/console-sidebar.tsx:122
+msgid "Console sections"
+msgstr "Secciones de la consola"
+
+#: src/pages/settings-page.tsx:51
+msgid "Console settings unavailable"
+msgstr "Configuración de consola no disponible"
+
+#: src/pages/settings-page.tsx:241
+msgid "Copied"
+msgstr "Copiado"
+
+#: src/pages/settings-page.tsx:241
+msgid "Copy YAML"
+msgstr "Copiar YAML"
+
+#: src/pages/settings-page.tsx:149
+msgid "days"
+msgstr "días"
+
+#: src/components/dashboard/posture-badge.tsx:16
 msgid "Degraded"
 msgstr "Degradado"
 
-#: src/components/dashboard/fleet-grid.tsx:133
+#: src/pages/overview-page.tsx:799
 msgid "Degraded hosts"
 msgstr "Equipos degradados"
 
-#: src/components/dashboard/detail-pane.tsx:168
-#: src/components/dashboard/fleet-grid.tsx:209
-msgid "Drifted"
-msgstr "Desalineada"
+#. placeholder {0}: row.original.policy_version
+#: src/pages/fleet-page.tsx:78
+msgid "Drift ({0})"
+msgstr "Desvío ({0})"
 
-#: src/components/dashboard/filter-toolbar.tsx:157
-msgid "End"
-msgstr "Fin"
+#: src/pages/fleet-page.tsx:174
+msgid "Enrolled hosts & compliance"
+msgstr "Nodos inscritos y cumplimiento"
 
-#: src/components/dashboard/fleet-grid.tsx:378
-msgid "Enrolled clients report their version and rollout ring automatically on startup and turn completion."
-msgstr "Los clientes inscritos informan automáticamente su versión y anillo de despliegue al iniciar y completar turnos."
-
-#: src/components/dashboard/models-grid.tsx:434
-msgid "Enrolled seats reporting an org unit or cohort label will roll up here."
-msgstr "Los puestos inscritos que informen una unidad organizativa o cohorte se agregarán aquí."
-
-#: src/components/dashboard/fleet-grid.tsx:387
-msgid "Enrolled seats, policy alignment, and runtime posture"
-msgstr "Puestos inscritos, alineación de políticas y estado de ejecución"
-
-#: src/components/dashboard/fleet-grid.tsx:67
-#: src/components/dashboard/kpi-strip.tsx:84
+#: src/components/dashboard/posture-badge.tsx:14
 msgid "Error"
 msgstr "Error"
 
-#: src/components/dashboard/failures-grid.tsx:46
-#: src/components/dashboard/filter-toolbar.tsx:366
-msgid "Error code"
-msgstr "Código de error"
-
-#: src/components/dashboard/detail-pane.tsx:87
-#: src/components/dashboard/models-grid.tsx:135
-#: src/components/dashboard/trend-charts.tsx:93
-msgid "Errors"
-msgstr "Errores"
-
-#: src/components/dashboard/models-grid.tsx:95
-#: src/components/dashboard/models-grid.tsx:176
+#: src/pages/models-page.tsx:127
+#: src/pages/teams-page.tsx:81
 msgid "Est. spend"
 msgstr "Gasto est."
 
-#: src/components/dashboard/detail-pane.tsx:80
-#: src/components/dashboard/detail-pane.tsx:101
-#: src/components/dashboard/trend-charts.tsx:78
-#: src/components/dashboard/trend-charts.tsx:401
-#: src/components/dashboard/trend-charts.tsx:449
+#: src/pages/overview-page.tsx:526
 msgid "Estimated spend"
 msgstr "Gasto estimado"
 
-#: src/components/dashboard/kpi-strip.tsx:177
-msgid "Estimated spend and tokens"
-msgstr "Gasto estimado y tokens"
-
-#: src/components/dashboard/trend-charts.tsx:129
+#: src/pages/overview-page.tsx:429
 msgid "Estimated spend over time"
 msgstr "Gasto estimado a lo largo del tiempo"
 
-#: src/components/dashboard/header-bar.tsx:103
-msgid "Export active"
-msgstr "Exportación activa"
+#: src/pages/reliability-page.tsx:98
+msgid "Events"
+msgstr "Eventos"
 
-#: src/components/dashboard/detail-pane.tsx:126
-msgid "Failed"
-msgstr "Fallidos"
+#: src/components/reui/data-grid.tsx:206
+msgid "Expand"
+msgstr "Expandir"
 
-#: src/components/dashboard/detail-pane.tsx:98
+#: src/pages/budgets-page.tsx:104
+msgid "Failed to save budget configuration."
+msgstr "No se pudo guardar la configuración de presupuesto."
+
+#: src/pages/overview-page.tsx:400
 msgid "Failed turns"
 msgstr "Turnos fallidos"
 
-#: src/components/dashboard/capabilities-grid.tsx:132
-#: src/components/dashboard/capabilities-grid.tsx:189
-msgid "Failures"
-msgstr "Fallos"
+#: src/lib/org-metrics.ts:246
+msgid "Failure hotspot: {label}"
+msgstr "Foco de fallos: {label}"
 
-#: src/components/dashboard/detail-pane.tsx:123
-msgid "Family"
-msgstr "Familia"
+#: src/pages/reliability-page.tsx:225
+msgid "Failure issues"
+msgstr "Incidencias de fallos"
 
-#: src/components/dashboard/detail-pane.tsx:240
-msgid "First seen in window"
-msgstr "Visto por primera vez en la ventana"
+#: src/pages/reliability-page.tsx:228
+msgid "Filter by error code"
+msgstr "Filtrar por código de error"
 
-#: src/App.tsx:357
-msgid "Fleet & Rollouts"
-msgstr "Flota y despliegues"
+#: src/pages/models-page.tsx:290
+msgid "Filter by provider"
+msgstr "Filtrar por proveedor"
 
-#: src/components/dashboard/filter-toolbar.tsx:346
-#: src/components/dashboard/fleet-grid.tsx:56
+#: src/pages/fleet-page.tsx:178
+msgid "Filter by rollout ring"
+msgstr "Filtrar por anillo de despliegue"
+
+#: src/components/console/team-detail-sheet.tsx:100
+msgid "Filter console to team"
+msgstr "Filtrar consola por equipo"
+
+#: src/pages/reliability-page.tsx:274
+msgid "First seen"
+msgstr "Primera detección"
+
+#: src/components/console/console-sidebar.tsx:70
+#: src/components/console/console-topbar.tsx:56
+msgid "Fleet"
+msgstr "Flota"
+
+#: src/pages/overview-page.tsx:763
+msgid "Fleet posture & rings"
+msgstr "Estado de flota y anillos"
+
+#: src/pages/fleet-page.tsx:186
 msgid "General"
 msgstr "General"
 
-#: src/components/dashboard/failures-grid.tsx:137
-msgid "Grouped failure signatures and tail-latency outliers"
-msgstr "Firmas de fallos agrupadas y valores atípicos de latencia"
+#: src/components/console/console-sidebar.tsx:74
+msgid "Governance"
+msgstr "Gobernanza"
 
-#: src/components/dashboard/fleet-grid.tsx:63
-#: src/components/dashboard/kpi-strip.tsx:80
+#: src/components/dashboard/posture-badge.tsx:17
 msgid "Healthy"
 msgstr "Saludable"
 
-#: src/components/dashboard/header-bar.tsx:114
-msgid "Hub connected"
-msgstr "Hub conectado"
+#: src/pages/overview-page.tsx:780
+msgid "healthy hosts"
+msgstr "nodos saludables"
 
-#. placeholder {0}: formatCompact(totals.input, locale)
-#: src/components/dashboard/trend-charts.tsx:360
-msgid "Input {0}"
-msgstr "Entrada {0}"
+#: src/pages/settings-page.tsx:90
+msgid "Ingest authentication"
+msgstr "Autenticación de ingesta"
 
-#: src/components/dashboard/detail-pane.tsx:82
-#: src/components/dashboard/trend-charts.tsx:62
+#: src/pages/models-page.tsx:223
+#: src/pages/models-page.tsx:316
 msgid "Input tokens"
 msgstr "Tokens de entrada"
 
-#: src/components/dashboard/detail-pane.tsx:273
-msgid "Inspect the full execution timeline and evidence in CLIO without leaving your local workspace."
-msgstr "Inspecciona la línea de tiempo completa y la evidencia en CLIO sin salir de tu espacio local."
+#: src/pages/overview-page.tsx:605
+msgid "Inspect"
+msgstr "Inspeccionar"
 
-#: src/components/dashboard/capabilities-grid.tsx:110
-#: src/components/dashboard/capabilities-grid.tsx:185
-#: src/components/dashboard/detail-pane.tsx:124
+#: src/pages/overview-page.tsx:770
+msgid "Inspect fleet"
+msgstr "Inspeccionar flota"
+
+#: src/pages/capabilities-page.tsx:61
 msgid "Invocations"
 msgstr "Invocaciones"
 
-#: src/components/dashboard/kpi-strip.tsx:120
-msgid "Key operational metrics"
-msgstr "Métricas operativas clave"
+#: src/pages/reliability-page.tsx:78
+msgid "Issue"
+msgstr "Incidencia"
 
-#: src/components/dashboard/header-bar.tsx:208
-#: src/components/dashboard/header-bar.tsx:214
+#: src/components/console/console-topbar.tsx:146
 msgid "Language"
 msgstr "Idioma"
 
-#: src/components/dashboard/failures-grid.tsx:120
-#: src/components/dashboard/fleet-grid.tsx:249
+#: src/pages/fleet-page.tsx:110
+msgid "Last check-in"
+msgstr "Último reporte"
+
+#: src/pages/reliability-page.tsx:119
+#: src/pages/settings-page.tsx:201
 msgid "Last seen"
 msgstr "Última vez"
 
-#: src/components/dashboard/detail-pane.tsx:305
-msgid "Latest telemetry heartbeat"
-msgstr "Último pulso de telemetría"
+#: src/pages/settings-page.tsx:82
+msgid "Last signal received"
+msgstr "Última señal recibida"
 
-#: src/components/dashboard/header-bar.tsx:104
-msgid "Local only"
-msgstr "Solo local"
+#: src/pages/reliability-page.tsx:139
+msgid "Latency percentiles and tool error counts appear as turns complete."
+msgstr "Los percentiles de latencia y errores de herramientas aparecen al completarse los turnos."
 
-#: src/components/dashboard/header-bar.tsx:87
-msgid "Local rollup only. Remote OTLP export is off."
-msgstr "Solo agregación local. La exportación remota OTLP está desactivada."
+#: src/pages/overview-page.tsx:256
+msgid "licensed"
+msgstr "licenciados"
 
-#: src/components/dashboard/header-bar.tsx:124
-msgid "Metadata only"
-msgstr "Solo metadatos"
+#: src/pages/budgets-page.tsx:202
+msgid "Licensed seats"
+msgstr "Puestos licenciados"
 
-#: src/components/dashboard/detail-pane.tsx:142
-#: src/components/dashboard/filter-toolbar.tsx:227
-#: src/components/dashboard/models-grid.tsx:60
+#. placeholder {0}: row.org_unit
+#: src/pages/budgets-page.tsx:244
+msgid "Licensed seats for {0}"
+msgstr "Puestos licenciados para {0}"
+
+#: src/pages/settings-page.tsx:76
+msgid "Metrics endpoint"
+msgstr "Endpoint de métricas"
+
+#: src/pages/models-page.tsx:104
 msgid "Model"
 msgstr "Modelo"
 
-#: src/components/dashboard/failures-grid.tsx:67
-msgid "Model or capability"
-msgstr "Modelo o capacidad"
+#: src/pages/models-page.tsx:145
+msgid "Model errors"
+msgstr "Errores de modelo"
 
-#. placeholder {0}: formatDurationMs(summary.llm_latency_p50_ms, locale)
-#: src/components/dashboard/kpi-strip.tsx:285
-msgid "Model P50 {0}"
-msgstr "P50 modelo {0}"
+#: src/components/dashboard/failure-labels.ts:70
+msgid "Model request failed"
+msgstr "Falló la solicitud al modelo"
 
-#: src/components/dashboard/models-grid.tsx:412
-msgid "Model token counts, spend estimates, and latency percentiles will appear after agent turns run."
-msgstr "Los conteos de tokens, estimaciones de gasto y percentiles de latencia aparecerán al ejecutarse turnos."
+#: src/components/dashboard/failure-labels.ts:69
+msgid "Model request failed: {target}"
+msgstr "Falló la solicitud al modelo: {target}"
 
-#: src/components/dashboard/detail-pane.tsx:257
-msgid "Most recent occurrence"
-msgstr "Ocurrencia más reciente"
+#: src/pages/overview-page.tsx:637
+msgid "Model spend breakdown appears once turns complete."
+msgstr "El desglose de gasto por modelo aparece al completarse los turnos."
 
-#: src/components/dashboard/capabilities-grid.tsx:200
-msgid "Most used capabilities"
-msgstr "Capacidades más utilizadas"
+#: src/pages/models-page.tsx:287
+msgid "Model usage & latency"
+msgstr "Uso y latencia de modelos"
 
-#: src/components/reui/data-grid.tsx:226
+#: src/components/console/console-sidebar.tsx:57
+#: src/components/console/console-topbar.tsx:53
+msgid "Models & providers"
+msgstr "Modelos y proveedores"
+
+#: src/components/console/team-detail-sheet.tsx:212
+msgid "Models used"
+msgstr "Modelos usados"
+
+#: src/components/console/console-sidebar.tsx:53
+msgid "Monitor"
+msgstr "Monitoreo"
+
+#: src/components/console/team-detail-sheet.tsx:107
+msgid "Monthly budget"
+msgstr "Presupuesto mensual"
+
+#: src/pages/budgets-page.tsx:201
+msgid "Monthly budget (USD)"
+msgstr "Presupuesto mensual (USD)"
+
+#. placeholder {0}: row.org_unit
+#: src/pages/budgets-page.tsx:227
+msgid "Monthly budget for {0}"
+msgstr "Presupuesto mensual para {0}"
+
+#: src/pages/overview-page.tsx:547
+msgid "Needs attention"
+msgstr "Requiere atención"
+
+#: src/components/reui/data-grid.tsx:370
 msgid "Next page"
 msgstr "Página siguiente"
 
-#: src/components/dashboard/trend-charts.tsx:164
-msgid "No activity in this window"
-msgstr "Sin actividad en esta ventana"
+#: src/pages/overview-page.tsx:344
+msgid "No budget cap set"
+msgstr "Sin límite de presupuesto"
 
-#: src/components/dashboard/capabilities-grid.tsx:266
-msgid "No capability invocations in this window"
-msgstr "Sin invocaciones de capacidades en esta ventana"
+#: src/pages/overview-page.tsx:562
+msgid "No budget overruns, failure spikes, degraded hosts, or policy drift detected in this window."
+msgstr "No se detectaron excesos de presupuesto, picos de fallos, nodos degradados ni desvíos de política en esta ventana."
 
-#: src/components/dashboard/models-grid.tsx:433
-msgid "No cohort rollups yet"
-msgstr "Aún no hay agregaciones por cohorte"
+#: src/pages/capabilities-page.tsx:127
+msgid "No capability invocations recorded"
+msgstr "Sin invocaciones de capacidades registradas"
 
-#: src/components/dashboard/fleet-grid.tsx:395
-msgid "No enrolled clients in this window"
-msgstr "No hay clientes inscritos en esta ventana"
+#: src/pages/capabilities-page.tsx:180
+msgid "No capability rows"
+msgstr "Sin filas de capacidades"
 
-#: src/components/dashboard/trend-charts.tsx:485
-msgid "No latency samples yet"
-msgstr "Aún no hay muestras de latencia"
+#: src/pages/settings-page.tsx:188
+msgid "No collectors have sent signals yet"
+msgstr "Ningún colector ha enviado señales aún"
 
-#: src/components/dashboard/models-grid.tsx:411
-msgid "No model requests recorded"
-msgstr "No hay solicitudes de modelos registradas"
+#: src/pages/fleet-page.tsx:211
+msgid "No enrolled clients reported in this time window."
+msgstr "Ningún cliente inscrito reportó en esta ventana de tiempo."
 
-#: src/components/dashboard/failures-grid.tsx:145
-msgid "No operational failures in this window"
-msgstr "Sin fallos operativos en esta ventana"
+#: src/pages/reliability-page.tsx:248
+msgid "No errors match the current filters in this time window."
+msgstr "Ningún error coincide con los filtros actuales en esta ventana."
 
-#: src/components/dashboard/fleet-grid.tsx:377
-msgid "No rollout rings reported"
-msgstr "No se informaron anillos de despliegue"
+#: src/pages/reliability-page.tsx:247
+msgid "No failure hotspots recorded"
+msgstr "Sin focos de fallos registrados"
 
-#: src/components/dashboard/detail-pane.tsx:230
-msgid "Observation window"
-msgstr "Ventana de observación"
+#: src/components/console/team-detail-sheet.tsx:170
+msgid "No host check-ins recorded for this team in the selected window."
+msgstr "No hay reportes de nodos registrados para este equipo en la ventana seleccionada."
 
-#: src/components/dashboard/detail-pane.tsx:140
-#: src/components/dashboard/failures-grid.tsx:94
-msgid "Occurrences"
-msgstr "Ocurrencias"
+#: src/pages/fleet-page.tsx:210
+msgid "No hosts match your filter"
+msgstr "Ningún nodo coincide con tu filtro"
 
-#: src/components/dashboard/detail-pane.tsx:284
-msgid "Open session in CLIO"
-msgstr "Abrir sesión en CLIO"
+#: src/pages/reliability-page.tsx:138
+msgid "No latency data yet"
+msgstr "Aún sin datos de latencia"
 
-#: src/components/dashboard/detail-pane.tsx:160
-msgid "Operating system"
-msgstr "Sistema operativo"
+#: src/pages/models-page.tsx:309
+msgid "No model calls recorded"
+msgstr "Sin llamadas de modelos registradas"
 
-#: src/components/dashboard/detail-pane.tsx:139
-#: src/components/dashboard/failures-grid.tsx:57
+#: src/pages/overview-page.tsx:636
+msgid "No model calls yet"
+msgstr "Aún sin llamadas de modelos"
+
+#: src/pages/models-page.tsx:310
+msgid "No model requests match the active filters."
+msgstr "Ninguna solicitud de modelo coincide con los filtros activos."
+
+#: src/pages/models-page.tsx:253
+msgid "No model rows"
+msgstr "Sin filas de modelos"
+
+#: src/pages/settings-page.tsx:86
+msgid "No signals received yet"
+msgstr "Aún no se recibieron señales"
+
+#: src/pages/teams-page.tsx:180
+msgid "No teams match your filter"
+msgstr "Ningún equipo coincide con tu filtro"
+
+#: src/pages/overview-page.tsx:712
+msgid "No teams reporting"
+msgstr "Sin equipos reportando"
+
+#: src/pages/overview-page.tsx:467
+msgid "No timeseries data yet"
+msgstr "Aún sin datos de serie temporal"
+
+#: src/pages/models-page.tsx:175
+msgid "No token data yet"
+msgstr "Aún sin datos de tokens"
+
+#: src/pages/overview-page.tsx:468
+msgid "Once OTLP signals arrive, daily spend and reliability trends appear here."
+msgstr "Cuando lleguen señales OTLP, aparecerán aquí las tendencias diarias de gasto y fiabilidad."
+
+#: src/pages/settings-page.tsx:96
+msgid "Open (private network mode)"
+msgstr "Abierto (modo red privada)"
+
+#: src/components/console/console-topbar.tsx:68
+msgid "Open navigation"
+msgstr "Abrir navegación"
+
+#: src/pages/reliability-page.tsx:260
 msgid "Operation"
 msgstr "Operación"
 
-#: src/components/dashboard/header-bar.tsx:130
-msgid "Operational cost, latency, capability adoption, and fleet health"
-msgstr "Coste operativo, latencia, adopción de capacidades y salud de la flota"
+#: src/components/dashboard/failure-labels.ts:56
+#: src/lib/org-metrics.ts:238
+msgid "Operation timed out"
+msgstr "Tiempo de espera agotado"
 
-#: src/components/dashboard/detail-pane.tsx:137
-msgid "Operational failure signature"
-msgstr "Firma de fallo operativo"
+#: src/components/dashboard/failure-labels.ts:55
+msgid "Operation timed out: {target}"
+msgstr "Tiempo de espera agotado: {target}"
 
-#: src/components/dashboard/header-bar.tsx:183
+#: src/components/dashboard/failure-labels.ts:75
+msgid "Operational error"
+msgstr "Error operativo"
+
+#: src/pages/settings-page.tsx:143
+msgid "Operational metadata only. Prompts, responses, tool arguments, file paths, and PII are dropped at ingest and never persisted."
+msgstr "Solo metadatos operativos. Prompts, respuestas, argumentos, rutas de archivos y PII se descartan al ingerir y nunca se almacenan."
+
+#: src/components/console/console-sidebar.tsx:62
+msgid "Operations"
+msgstr "Operaciones"
+
+#: src/pages/budgets-page.tsx:117
+msgid "Org monthly budget"
+msgstr "Presupuesto mensual de la org."
+
+#: src/components/console/console-topbar.tsx:79
 msgid "Organization"
 msgstr "Organización"
 
-#: src/components/dashboard/header-bar.tsx:166
-msgid "Organization rollups require a CLIO Hub instance"
-msgstr "Las agregaciones de organización requieren una instancia de CLIO Hub"
+#: src/pages/teams-page.tsx:157
+msgid "Organization teams"
+msgstr "Equipos de la organización"
 
-#: src/components/dashboard/detail-pane.tsx:94
-msgid "Organizational cohort rollup"
-msgstr "Agregación por cohorte organizativa"
+#: src/pages/settings-page.tsx:233
+msgid "OTel Collector exporter configuration"
+msgstr "Configuración del exportador OTel Collector"
 
-#. placeholder {0}: formatCompact(totals.output, locale)
-#: src/components/dashboard/trend-charts.tsx:366
-msgid "Output {0}"
-msgstr "Salida {0}"
+#: src/components/console/console-sidebar.tsx:106
+msgid "OTLP connected"
+msgstr "OTLP conectado"
 
-#: src/components/dashboard/detail-pane.tsx:83
-#: src/components/dashboard/trend-charts.tsx:70
+#: src/pages/settings-page.tsx:64
+msgid "OTLP data source & ingest posture"
+msgstr "Fuente de datos OTLP y estado de ingesta"
+
+#: src/pages/models-page.tsx:232
+#: src/pages/models-page.tsx:322
 msgid "Output tokens"
 msgstr "Tokens de salida"
 
-#: src/components/dashboard/capabilities-grid.tsx:145
-#: src/components/dashboard/detail-pane.tsx:128
-msgid "P50 duration"
-msgstr "Duración P50"
+#: src/components/console/console-sidebar.tsx:55
+#: src/components/console/console-topbar.tsx:51
+msgid "Overview"
+msgstr "Resumen"
 
-#: src/components/dashboard/detail-pane.tsx:88
-#: src/components/dashboard/models-grid.tsx:123
-#: src/components/dashboard/trend-charts.tsx:85
+#: src/pages/models-page.tsx:334
+#: src/pages/overview-page.tsx:406
+#: src/pages/reliability-page.tsx:209
 msgid "P50 latency"
 msgstr "Latencia P50"
 
-#. placeholder {0}: formatDurationMs(summary.llm_latency_p95_ms, locale)
-#. placeholder {0}: formatDurationMs(summary.turn_latency_p95_ms, locale)
-#: src/components/dashboard/kpi-strip.tsx:263
-#: src/components/dashboard/kpi-strip.tsx:288
-msgid "P95 {0}"
-msgstr "P95 {0}"
-
-#: src/components/dashboard/capabilities-grid.tsx:151
-#: src/components/dashboard/detail-pane.tsx:129
+#: src/pages/capabilities-page.tsx:89
 msgid "P95 duration"
 msgstr "Duración P95"
 
-#: src/components/dashboard/detail-pane.tsx:89
-#: src/components/dashboard/detail-pane.tsx:110
-#: src/components/dashboard/fleet-grid.tsx:124
-#: src/components/dashboard/models-grid.tsx:129
-#: src/components/dashboard/models-grid.tsx:213
-#: src/components/dashboard/trend-charts.tsx:89
+#: src/components/console/team-detail-sheet.tsx:155
+#: src/pages/models-page.tsx:139
+#: src/pages/overview-page.tsx:412
+#: src/pages/reliability-page.tsx:200
+#: src/pages/teams-page.tsx:119
 msgid "P95 latency"
 msgstr "Latencia P95"
 
-#. placeholder {0}: formatDurationMs(selection.row.latency_p99_ms, locale)
-#: src/components/dashboard/detail-pane.tsx:262
-msgid "P99 duration {0}"
-msgstr "Duración P99 {0}"
+#: src/pages/fleet-page.tsx:155
+msgid "P95: —"
+msgstr "P95: —"
 
-#: src/components/dashboard/detail-pane.tsx:144
-#: src/components/dashboard/failures-grid.tsx:114
+#. placeholder {0}: formatLatencyMs(r.turn_latency_p95_ms)
+#: src/pages/fleet-page.tsx:154
+msgid "P95: {0}"
+msgstr "P95: {0}"
+
+#: src/pages/reliability-page.tsx:113
 msgid "P99 latency"
 msgstr "Latencia P99"
 
 #. placeholder {0}: data.length
-#: src/components/reui/data-grid.tsx:206
-msgid "Page {currentPage} of {pageCount} ({0} rows)"
-msgstr "Página {currentPage} de {pageCount} ({0} filas)"
+#: src/components/reui/data-grid.tsx:350
+msgid "Page {currentPage} of {pageCount} ({0, plural, one {# row} other {# rows}})"
+msgstr "Página {currentPage} de {pageCount} ({0, plural, one {# fila} other {# filas}})"
 
-#: src/components/dashboard/filter-toolbar.tsx:343
-#: src/components/dashboard/fleet-grid.tsx:54
+#: src/pages/overview-page.tsx:365
+msgid "Percentage-point change in turn success rate vs previous period"
+msgstr "Cambio en puntos porcentuales de la tasa de éxito respecto al periodo anterior"
+
+#: src/pages/budgets-page.tsx:169
+msgid "Persisted in console storage and used to compute utilization and Needs Attention alerts."
+msgstr "Persistido en la consola y usado para calcular la utilización y las alertas."
+
+#: src/pages/fleet-page.tsx:185
 msgid "Pilot"
 msgstr "Piloto"
 
-#: src/components/dashboard/fleet-grid.tsx:203
+#: src/components/console/console-sidebar.tsx:167
+msgid "Pinned teams"
+msgstr "Equipos fijados"
+
+#: src/pages/settings-page.tsx:189
+msgid "Point your organization's OTel Collector at POST /v1/otel/v1/traces to begin streaming."
+msgstr "Apunta el OTel Collector de tu organización a POST /v1/otel/v1/traces para iniciar el envío."
+
+#: src/pages/fleet-page.tsx:74
 msgid "Policy"
 msgstr "Política"
 
-#: src/components/dashboard/detail-pane.tsx:164
-#: src/components/dashboard/fleet-grid.tsx:334
-msgid "Policy alignment"
-msgstr "Alineación de política"
-
-#: src/components/dashboard/fleet-grid.tsx:146
+#: src/pages/overview-page.tsx:805
 msgid "Policy drift"
 msgstr "Desviación de política"
 
-#: src/components/dashboard/detail-pane.tsx:161
+#: src/pages/fleet-page.tsx:235
 msgid "Policy profile"
 msgstr "Perfil de política"
 
-#: src/components/dashboard/detail-pane.tsx:162
-msgid "Policy version"
-msgstr "Versión de política"
+#: src/pages/fleet-page.tsx:88
+msgid "Posture"
+msgstr "Estado"
 
-#: src/components/reui/data-grid.tsx:215
+#: src/components/reui/data-grid.tsx:359
 msgid "Previous page"
 msgstr "Página anterior"
 
-#: src/components/dashboard/detail-pane.tsx:78
-#: src/components/dashboard/detail-pane.tsx:141
-#: src/components/dashboard/filter-toolbar.tsx:198
-msgid "Provider"
-msgstr "Proveedor"
+#: src/pages/settings-page.tsx:137
+msgid "Privacy & retention"
+msgstr "Privacidad y retención"
 
-#: src/components/dashboard/detail-pane.tsx:191
-msgid "Queue posture"
-msgstr "Estado de la cola"
+#: src/pages/budgets-page.tsx:137
+msgid "Projected 30d spend"
+msgstr "Gasto proyectado 30 d"
 
-#: src/components/dashboard/detail-pane.tsx:199
-msgid "Queued OTLP spool"
-msgstr "Búfer OTLP en cola"
+#. placeholder {0}: formatCurrency(team.projected_monthly_spend_usd)
+#: src/components/console/team-detail-sheet.tsx:127
+msgid "Projected 30d: {0}"
+msgstr "Proyección 30 d: {0}"
 
-#: src/components/dashboard/trend-charts.tsx:74
-msgid "Reasoning"
-msgstr "Razonamiento"
+#: src/pages/reliability-page.tsx:268
+msgid "Provider / model"
+msgstr "Proveedor / modelo"
 
-#: src/components/dashboard/detail-pane.tsx:86
+#: src/components/dashboard/failure-labels.ts:62
+msgid "Provider authentication failed"
+msgstr "Falló la autenticación del proveedor"
+
+#: src/components/dashboard/failure-labels.ts:52
+#: src/lib/org-metrics.ts:236
+msgid "Provider rate limit reached"
+msgstr "Límite de tasa del proveedor alcanzado"
+
+#: src/components/dashboard/failure-labels.ts:51
+msgid "Provider rate limit: {target}"
+msgstr "Límite de tasa del proveedor: {target}"
+
+#. placeholder {0}: teamClients.length
+#: src/components/console/team-detail-sheet.tsx:166
+msgid "Pseudonymous seats ({0})"
+msgstr "Puestos seudónimos ({0})"
+
+#: src/pages/models-page.tsx:340
 msgid "Reasoning tokens"
 msgstr "Tokens de razonamiento"
 
-#: src/components/dashboard/header-bar.tsx:190
-#: src/components/dashboard/header-bar.tsx:196
-msgid "Refresh telemetry data"
-msgstr "Actualizar datos de telemetría"
+#: src/components/console/team-detail-sheet.tsx:266
+msgid "Recent failures"
+msgstr "Fallos recientes"
 
-#: src/components/dashboard/capabilities-grid.tsx:267
-msgid "Registered tools, skills, format viewers, and compute adapters will be counted here without recording user data."
-msgstr "Las herramientas, habilidades, visores y adaptadores registrados se contarán aquí sin registrar datos de usuario."
+#: src/components/console/console-topbar.tsx:131
+#: src/components/console/console-topbar.tsx:137
+msgid "Refresh telemetry"
+msgstr "Actualizar telemetría"
 
-#: src/App.tsx:353
-msgid "Reliability & Failures"
-msgstr "Fiabilidad y fallos"
+#: src/components/console/console-sidebar.tsx:66
+#: src/components/console/console-topbar.tsx:55
+msgid "Reliability"
+msgstr "Fiabilidad"
 
-#. placeholder {0}: formatBytes(spoolBytes, locale)
-#: src/components/dashboard/header-bar.tsx:86
-msgid "Remote OTLP export active. Queued spool: {0}"
-msgstr "Exportación remota OTLP activa. Búfer en cola: {0}"
+#: src/pages/overview-page.tsx:141
+msgid "Remaining"
+msgstr "Restante"
 
-#: src/components/dashboard/detail-pane.tsx:79
-#: src/components/dashboard/models-grid.tsx:89
-msgid "Requests"
-msgstr "Solicitudes"
+#: src/pages/settings-page.tsx:147
+msgid "Retention"
+msgstr "Retención"
 
-#: src/components/dashboard/filter-toolbar.tsx:399
-msgid "Reset"
-msgstr "Restablecer"
+#: src/App.tsx:346
+msgid "Retry"
+msgstr "Reintentar"
 
-#: src/components/dashboard/filter-toolbar.tsx:389
-msgid "Reset all filters"
-msgstr "Restablecer todos los filtros"
+#: src/pages/overview-page.tsx:605
+msgid "Review"
+msgstr "Revisar"
 
-#: src/components/dashboard/fleet-grid.tsx:75
-#: src/components/dashboard/fleet-grid.tsx:194
-msgid "Ring"
-msgstr "Anillo"
+#: src/pages/reliability-page.tsx:278
+msgid "Sample session ID"
+msgstr "ID de sesión de muestra"
 
-#: src/components/dashboard/detail-pane.tsx:159
-#: src/components/dashboard/filter-toolbar.tsx:330
-msgid "Rollout ring"
-msgstr "Anillo de despliegue"
+#: src/pages/reliability-page.tsx:256
+msgid "Sample trace metadata (content & PII stripped at ingest)"
+msgstr "Metadatos de traza de muestra (contenido y PII eliminados al ingerir)"
 
-#: src/components/dashboard/fleet-grid.tsx:369
-msgid "Rollout rings and release health"
-msgstr "Anillos de despliegue y salud de versiones"
+#: src/components/dashboard/failure-labels.ts:66
+msgid "Sandbox policy blocked action"
+msgstr "La política del entorno aislado bloqueó la acción"
 
-#: src/components/dashboard/trend-charts.tsx:165
-msgid "Run a session or widen the time range to populate token and spend trends."
-msgstr "Ejecuta una sesión o amplía el rango temporal para mostrar tendencias de tokens y gasto."
+#: src/components/dashboard/failure-labels.ts:65
+msgid "Sandbox policy blocked: {target}"
+msgstr "Bloqueado por política de entorno aislado: {target}"
 
-#: src/components/dashboard/fleet-grid.tsx:217
-msgid "Sandbox"
-msgstr "Entorno aislado"
+#: src/lib/org-metrics.ts:240
+msgid "Sandbox policy denied"
+msgstr "Política de sandbox denegada"
 
-#: src/components/dashboard/detail-pane.tsx:173
+#: src/pages/fleet-page.tsx:217
 msgid "Sandbox posture"
 msgstr "Estado del entorno aislado"
 
-#: src/components/dashboard/fleet-grid.tsx:166
-msgid "Seat"
-msgstr "Puesto"
+#: src/lib/org-metrics.ts:266
+msgid "Sandbox, secret-store, or queue checks require review"
+msgstr "Sandbox, almacén de secretos o cola requieren revisión"
 
-#: src/components/dashboard/detail-pane.tsx:310
-msgid "Seat reported metadata-only operational metrics to the Hub."
-msgstr "El puesto envió métricas operativas de solo metadatos al Hub."
+#: src/pages/budgets-page.tsx:186
+msgid "Save budgets"
+msgstr "Guardar presupuestos"
 
-#: src/components/dashboard/capabilities-grid.tsx:59
-msgid "Skill"
-msgstr "Habilidad"
+#: src/pages/budgets-page.tsx:176
+msgid "Saved"
+msgstr "Guardado"
 
-#: src/components/dashboard/filter-toolbar.tsx:270
+#: src/pages/budgets-page.tsx:186
+msgid "Saving..."
+msgstr "Guardando..."
+
+#: src/pages/fleet-page.tsx:198
+msgid "Search enrolled hosts"
+msgstr "Buscar nodos inscritos"
+
+#: src/pages/fleet-page.tsx:197
+msgid "Search seat or team..."
+msgstr "Buscar puesto o equipo..."
+
+#: src/pages/teams-page.tsx:169
+msgid "Search teams"
+msgstr "Buscar equipos"
+
+#: src/pages/teams-page.tsx:168
+msgid "Search teams..."
+msgstr "Buscar equipos..."
+
+#: src/pages/overview-page.tsx:244
+msgid "Seat adoption"
+msgstr "Adopción de puestos"
+
+#: src/pages/fleet-page.tsx:41
+msgid "Seat ID"
+msgstr "ID de puesto"
+
+#: src/pages/capabilities-page.tsx:95
+msgid "Seats"
+msgstr "Puestos"
+
+#: src/pages/fleet-page.tsx:223
+msgid "Secret store / core"
+msgstr "Almacén de secretos / núcleo"
+
+#: src/components/console/console-sidebar.tsx:77
+#: src/components/console/console-topbar.tsx:58
+msgid "Settings"
+msgstr "Configuración"
+
+#: src/pages/capabilities-page.tsx:119
 msgid "Skills"
 msgstr "Habilidades"
 
-#: src/components/dashboard/trend-charts.tsx:155
+#: src/pages/settings-page.tsx:196
+msgid "Source host"
+msgstr "Host origen"
+
+#: src/pages/overview-page.tsx:127
+#: src/pages/overview-page.tsx:441
 msgid "Spend"
 msgstr "Gasto"
 
-#: src/components/dashboard/models-grid.tsx:268
-msgid "Spend share by model"
-msgstr "Distribución del gasto por modelo"
+#: src/pages/budgets-page.tsx:127
+msgid "Spend in window"
+msgstr "Gasto en la ventana"
 
-#: src/components/dashboard/models-grid.tsx:403
-msgid "Spend, cache efficiency, and latency by model"
-msgstr "Gasto, eficiencia de caché y latencia por modelo"
+#: src/pages/overview-page.tsx:303
+msgid "Spend vs monthly budget"
+msgstr "Gasto vs presupuesto mensual"
 
-#: src/components/dashboard/fleet-grid.tsx:237
-msgid "Spool"
-msgstr "Búfer"
+#: src/pages/teams-page.tsx:134
+msgid "Status"
+msgstr "Estado"
 
-#: src/components/dashboard/header-bar.tsx:101
-msgid "Spool retrying"
-msgstr "Reintentando búfer"
+#: src/pages/settings-page.tsx:122
+#: src/pages/settings-page.tsx:200
+msgid "Stripped attrs"
+msgstr "Atrib. eliminados"
 
-#: src/components/dashboard/filter-toolbar.tsx:135
-msgid "Start"
-msgstr "Inicio"
+#: src/pages/capabilities-page.tsx:83
+#: src/pages/overview-page.tsx:442
+#: src/pages/teams-page.tsx:128
+msgid "Success"
+msgstr "Éxito"
 
-#: src/components/dashboard/fleet-grid.tsx:227
-msgid "Storage"
-msgstr "Almacenamiento"
-
-#: src/components/dashboard/detail-pane.tsx:182
-msgid "Storage posture"
-msgstr "Estado del almacenamiento"
-
-#: src/components/dashboard/detail-pane.tsx:125
-msgid "Succeeded"
-msgstr "Exitosos"
-
-#: src/components/dashboard/capabilities-grid.tsx:116
-#: src/components/dashboard/detail-pane.tsx:99
-#: src/components/dashboard/detail-pane.tsx:127
-#: src/components/dashboard/fleet-grid.tsx:105
-#: src/components/dashboard/models-grid.tsx:197
+#: src/components/console/team-detail-sheet.tsx:141
+#: src/pages/overview-page.tsx:528
 msgid "Success rate"
 msgstr "Tasa de éxito"
 
-#: src/components/dashboard/kpi-strip.tsx:301
-msgid "Success rate and host posture"
-msgstr "Tasa de éxito y estado de equipos"
+#: src/pages/fleet-page.tsx:150
+msgid "Success: —"
+msgstr "Éxito: —"
 
-#: src/components/dashboard/header-bar.tsx:246
-#: src/components/dashboard/header-bar.tsx:257
-msgid "Switch to Dark theme"
+#. placeholder {0}: formatPercent(r.success_rate)
+#: src/pages/fleet-page.tsx:149
+msgid "Success: {0}"
+msgstr "Éxito: {0}"
+
+#: src/components/console/console-topbar.tsx:162
+msgid "Switch to dark theme"
 msgstr "Cambiar a tema oscuro"
 
-#: src/components/dashboard/header-bar.tsx:245
-#: src/components/dashboard/header-bar.tsx:256
-msgid "Switch to Light theme"
+#: src/components/console/console-topbar.tsx:161
+msgid "Switch to light theme"
 msgstr "Cambiar a tema claro"
 
-#: src/App.tsx:307
-msgid "Telemetry endpoint unavailable"
-msgstr "Endpoint de telemetría no disponible"
+#: src/pages/budgets-page.tsx:199
+#: src/pages/capabilities-page.tsx:56
+#: src/pages/fleet-page.tsx:55
+#: src/pages/models-page.tsx:116
+#: src/pages/reliability-page.tsx:93
+#: src/pages/teams-page.tsx:43
+msgid "Team"
+msgstr "Equipo"
 
-#: src/components/dashboard/filter-toolbar.tsx:80
-msgid "Telemetry filters"
-msgstr "Filtros de telemetría"
+#: src/pages/budgets-page.tsx:166
+msgid "Team budget caps & alert thresholds"
+msgstr "Límites de presupuesto y umbrales de alerta"
 
-#: src/components/dashboard/header-bar.tsx:141
-msgid "Telemetry scope"
-msgstr "Ámbito de telemetría"
+#: src/pages/overview-page.tsx:713
+msgid "Team cohorts appear once OTLP resource attributes include org_unit."
+msgstr "Los equipos aparecen cuando los atributos OTLP incluyen org_unit."
 
-#: src/components/dashboard/header-bar.tsx:158
-msgid "This CLIO"
-msgstr "Este CLIO"
+#: src/components/console/console-sidebar.tsx:56
+#: src/components/console/console-topbar.tsx:52
+msgid "Teams"
+msgstr "Equipos"
 
-#: src/components/dashboard/trend-charts.tsx:127
+#: src/pages/budgets-page.tsx:147
+msgid "Teams over budget"
+msgstr "Equipos sobre presupuesto"
+
+#: src/pages/fleet-page.tsx:229
+msgid "Telemetry queue"
+msgstr "Cola de telemetría"
+
+#: src/pages/settings-page.tsx:52
+msgid "The server did not expose /v1/org/console/settings."
+msgstr "El servidor no expuso /v1/org/console/settings."
+
+#: src/components/console/console-topbar.tsx:110
+msgid "Time window"
+msgstr "Ventana de tiempo"
+
+#: src/components/console/console-topbar.tsx:170
+msgid "Toggle color theme"
+msgstr "Cambiar tema de color"
+
+#: src/pages/models-page.tsx:176
+msgid "Token breakdown appears as model calls complete."
+msgstr "El desglose de tokens aparece al completarse las llamadas."
+
+#: src/pages/models-page.tsx:169
+msgid "Token mix over time"
+msgstr "Mezcla de tokens en el tiempo"
+
+#: src/pages/overview-page.tsx:432
 msgid "Token volume over time"
 msgstr "Volumen de tokens a lo largo del tiempo"
 
-#: src/components/dashboard/models-grid.tsx:111
-#: src/components/dashboard/models-grid.tsx:182
-#: src/components/dashboard/trend-charts.tsx:143
+#: src/pages/overview-page.tsx:443
 msgid "Tokens"
 msgstr "Tokens"
 
-#: src/components/dashboard/capabilities-grid.tsx:57
-msgid "Tool"
-msgstr "Herramienta"
+#: src/components/dashboard/failure-labels.ts:48
+#: src/lib/org-metrics.ts:234
+msgid "Tool call failed"
+msgstr "Falló la llamada a herramienta"
 
-#: src/components/dashboard/filter-toolbar.tsx:267
+#: src/lib/org-metrics.ts:233
+msgid "Tool call failed: {cap}"
+msgstr "Fallo de herramienta: {cap}"
+
+#: src/components/dashboard/failure-labels.ts:47
+msgid "Tool call failed: {target}"
+msgstr "Falló la llamada a herramienta: {target}"
+
+#: src/pages/capabilities-page.tsx:67
+#: src/pages/reliability-page.tsx:190
+msgid "Tool errors"
+msgstr "Errores de herramientas"
+
+#: src/pages/capabilities-page.tsx:128
+msgid "Tool, skill, and compute adapter counts appear here once turns execute."
+msgstr "Los conteos de herramientas, habilidades y adaptadores aparecen al ejecutarse turnos."
+
+#: src/pages/capabilities-page.tsx:117
 msgid "Tools"
 msgstr "Herramientas"
 
-#: src/components/dashboard/capabilities-grid.tsx:258
-msgid "Tools, skills, viewers, and compute adapters"
-msgstr "Herramientas, habilidades, visores y adaptadores de cómputo"
+#: src/components/console/team-detail-sheet.tsx:243
+msgid "Top capabilities"
+msgstr "Capacidades principales"
 
-#: src/components/dashboard/detail-pane.tsx:100
+#: src/pages/overview-page.tsx:622
+msgid "Top models by spend"
+msgstr "Modelos principales por gasto"
+
+#: src/pages/overview-page.tsx:698
+msgid "Top teams by spend"
+msgstr "Equipos principales por gasto"
+
+#: src/pages/capabilities-page.tsx:108
+msgid "Top tools, skills & compute adapters"
+msgstr "Principales herramientas, habilidades y cómputo"
+
+#: src/pages/overview-page.tsx:529
 msgid "Total tokens"
 msgstr "Tokens totales"
 
-#: src/components/dashboard/trend-charts.tsx:477
-msgid "Turn latency and errors over time"
-msgstr "Latencia de turnos y errores en el tiempo"
+#: src/pages/settings-page.tsx:70
+msgid "Traces endpoint"
+msgstr "Endpoint de trazas"
 
-#: src/components/dashboard/kpi-strip.tsx:239
-msgid "Turn latency P50 and P95"
-msgstr "Latencia de turno P50 y P95"
+#: src/pages/overview-page.tsx:436
+msgid "Trend metric"
+msgstr "Métrica de tendencia"
 
-#: src/components/dashboard/detail-pane.tsx:97
-#: src/components/dashboard/fleet-grid.tsx:99
-#: src/components/dashboard/fleet-grid.tsx:243
-#: src/components/dashboard/fleet-grid.tsx:323
-#: src/components/dashboard/models-grid.tsx:170
+#: src/pages/capabilities-page.tsx:181
+msgid "Try changing the capability kind filter or widening the time window."
+msgstr "Prueba cambiar el filtro de tipo de capacidad o ampliar la ventana."
+
+#: src/pages/teams-page.tsx:181
+msgid "Try clearing the search box or widening the time window."
+msgstr "Prueba limpiar la búsqueda o ampliar la ventana de tiempo."
+
+#: src/pages/reliability-page.tsx:132
+msgid "Turn latency & tool errors"
+msgstr "Latencia de turnos y errores de herramientas"
+
+#: src/pages/overview-page.tsx:360
+msgid "Turn success & latency"
+msgstr "Éxito y latencia de turnos"
+
+#: src/pages/overview-page.tsx:431
+msgid "Turn success rate over time"
+msgstr "Tasa de éxito de turnos en el tiempo"
+
+#: src/components/console/team-detail-sheet.tsx:135
+#: src/pages/fleet-page.tsx:105
+#: src/pages/teams-page.tsx:75
 msgid "Turns"
 msgstr "Turnos"
 
-#: src/components/dashboard/kpi-strip.tsx:128
-msgid "Turns and active seats"
-msgstr "Turnos y puestos activos"
+#. placeholder {0}: primaryError.message
+#: src/App.tsx:337
+msgid "Unable to load organization telemetry: {0}"
+msgstr "No se pudo cargar la telemetría de la organización: {0}"
 
-#: src/components/dashboard/kpi-strip.tsx:130
-msgid "Turns and sessions"
-msgstr "Turnos y sesiones"
-
-#: src/components/dashboard/detail-pane.tsx:200
-msgid "Turns in window"
-msgstr "Turnos en la ventana"
-
-#: src/components/dashboard/failures-grid.tsx:146
-msgid "Typed error codes, rate limits, timeouts, and sandbox or storage alerts will be grouped here when they occur."
-msgstr "Los códigos de error tipados, límites de tasa, tiempos de espera y alertas aparecerán agrupados aquí."
-
-#: src/components/dashboard/detail-pane.tsx:245
-msgid "Typed operational error recorded without prompt or payload content."
-msgstr "Error operativo tipado registrado sin contenido de prompts ni cargas útiles."
-
-#: src/components/dashboard/models-grid.tsx:158
-#: src/components/dashboard/models-grid.tsx:360
+#: src/pages/capabilities-page.tsx:57
+#: src/pages/fleet-page.tsx:56
+#: src/pages/models-page.tsx:117
+#: src/pages/reliability-page.tsx:94
 msgid "Unassigned"
 msgstr "Sin asignar"
 
-#: src/components/dashboard/detail-pane.tsx:93
-msgid "Unassigned cohort"
-msgstr "Cohorte sin asignar"
+#: src/pages/overview-page.tsx:133
+msgid "Used"
+msgstr "Usado"
 
-#: src/components/dashboard/models-grid.tsx:425
-msgid "Usage and spend by cohort"
-msgstr "Uso y gasto por cohorte"
+#: src/pages/budgets-page.tsx:204
+msgid "Utilization"
+msgstr "Utilización"
 
-#: src/components/dashboard/fleet-grid.tsx:84
-#: src/components/dashboard/fleet-grid.tsx:180
+#: src/pages/fleet-page.tsx:60
 msgid "Version"
 msgstr "Versión"
 
-#: src/components/dashboard/header-bar.tsx:165
-msgid "View institution-wide Hub rollups across enrolled seats"
-msgstr "Ver agregaciones institucionales del Hub entre puestos inscritos"
+#: src/pages/overview-page.tsx:291
+msgid "View teams"
+msgstr "Ver equipos"
 
-#: src/components/dashboard/capabilities-grid.tsx:61
-msgid "Viewer"
-msgstr "Visor"
-
-#: src/components/dashboard/filter-toolbar.tsx:273
+#: src/pages/capabilities-page.tsx:120
 msgid "Viewers"
 msgstr "Visores"
-
-#: src/components/dashboard/header-bar.tsx:119
-msgid "Zero prompts, tool outputs, file paths, or personal data are collected or stored."
-msgstr "No se recopilan ni almacenan prompts, salidas de herramientas, rutas de archivos ni datos personales."

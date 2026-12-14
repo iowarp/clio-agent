@@ -11,854 +11,1107 @@ msgstr ""
 "Content-Transfer-Encoding: \n"
 "Plural-Forms: \n"
 
-#. placeholder {0}: formatCompact(summary.cache_read_tokens, locale)
-#: src/components/dashboard/kpi-strip.tsx:226
-msgid "{0} cached"
-msgstr "{0} από κρυφή μνήμη"
+#. placeholder {0}: team.active_seats
+#: src/components/console/team-detail-sheet.tsx:74
+msgid "{0, plural, one {# active seat} other {# active seats}}"
+msgstr "{0, plural, one {# ενεργή θέση} other {# ενεργές θέσεις}}"
 
-#. placeholder {0}: formatInt(summary.degraded_hosts, locale)
-#: src/components/dashboard/kpi-strip.tsx:346
-msgid "{0} degraded"
-msgstr "{0} υποβαθμισμένοι"
+#. placeholder {0}: teams.length
+#: src/pages/overview-page.tsx:281
+msgid "{0, plural, one {# active team} other {# active teams}}"
+msgstr "{0, plural, one {# ενεργή ομάδα} other {# ενεργές ομάδες}}"
 
-#. placeholder {0}: formatInt(ring.policy_drift_count, locale)
-#: src/components/dashboard/fleet-grid.tsx:357
-msgid "{0} drift"
-msgstr "{0} αποκλίσεις"
+#. placeholder {0}: r.policy_drift_count
+#: src/pages/fleet-page.tsx:159
+msgid "{0, plural, one {# seat with policy drift} other {# seats with policy drift}}"
+msgstr "{0, plural, one {# θέση με απόκλιση πολιτικής} other {# θέσεις με απόκλιση πολιτικής}}"
 
-#. placeholder {0}: formatInt(summary.failed_turns, locale)
-#: src/components/dashboard/kpi-strip.tsx:165
-msgid "{0} failed"
-msgstr "{0} αποτυχημένοι"
+#. placeholder {0}: r.active_seats
+#: src/pages/fleet-page.tsx:141
+#: src/pages/overview-page.tsx:822
+msgid "{0, plural, one {# seat} other {# seats}}"
+msgstr "{0, plural, one {# θέση} other {# θέσεις}}"
 
-#. placeholder {0}: formatInt(row.request_count, locale)
-#: src/components/dashboard/models-grid.tsx:322
-msgid "{0} requests"
-msgstr "{0} αιτήματα"
+#. placeholder {0}: summary.total_turns
+#: src/pages/overview-page.tsx:374
+msgid "{0, plural, one {# turn} other {# turns}}"
+msgstr "{0, plural, one {# γύρος} other {# γύροι}}"
 
-#. placeholder {0}: formatInt(row.active_seats, locale)
-#. placeholder {0}: formatInt(summary.active_seats, locale)
-#: src/components/dashboard/kpi-strip.tsx:162
-#: src/components/dashboard/models-grid.tsx:382
-msgid "{0} seats"
-msgstr "{0} θέσεις"
+#. placeholder {0}: team.org_unit
+#: src/lib/org-metrics.ts:218
+msgid "{0} approaching budget"
+msgstr "{0} πλησιάζει το όριο"
 
-#. placeholder {0}: formatInt(summary.active_sessions, locale)
-#: src/components/dashboard/kpi-strip.tsx:163
-msgid "{0} sessions"
-msgstr "{0} συνεδρίες"
+#. placeholder {0}: topFailure.occurrences
+#. placeholder {1}: topFailure.affected_seats
+#: src/lib/org-metrics.ts:247
+msgid "{0} events across {1} seats"
+msgstr "{0} συμβάντα σε {1} θέσεις"
 
-#. placeholder {0}: formatCompact(row.total_tokens, locale)
-#. placeholder {0}: formatCompact(summary.total_tokens, locale)
-#. placeholder {0}: formatCompact(tokens, locale)
-#: src/components/dashboard/kpi-strip.tsx:201
-#: src/components/dashboard/models-grid.tsx:325
-#: src/components/dashboard/models-grid.tsx:388
-msgid "{0} tokens"
-msgstr "{0} tokens"
+#. placeholder {0}: team.org_unit
+#: src/lib/org-metrics.ts:202
+msgid "{0} over monthly budget"
+msgstr "{0} πάνω από τον προϋπολογισμό"
 
-#. placeholder {0}: formatInt(row.turns, locale)
-#: src/components/dashboard/models-grid.tsx:385
-msgid "{0} turns"
-msgstr "{0} γύροι"
+#. placeholder {0}: rollouts.length
+#. placeholder {1}: versions.length
+#: src/lib/org-metrics.ts:295
+msgid "{0} rollout rings active across {1} versions"
+msgstr "{0} δακτύλιοι σε {1} εκδόσεις"
 
-#: src/components/dashboard/filter-toolbar.tsx:66
-msgid "24h"
-msgstr "24ώ"
+#: src/lib/org-metrics.ts:265
+msgid "{degradedCount} hosts with degraded posture"
+msgstr "{degradedCount} κόμβοι σε υποβαθμισμένη κατάσταση"
 
-#: src/components/dashboard/filter-toolbar.tsx:70
-msgid "30d"
-msgstr "30η"
+#: src/lib/org-metrics.ts:278
+msgid "{driftCount} hosts with policy drift"
+msgstr "{driftCount} κόμβοι με απόκλιση πολιτικής"
 
-#: src/components/dashboard/filter-toolbar.tsx:68
-msgid "7d"
-msgstr "7η"
+#: src/lib/org-metrics.ts:294
+msgid "{outdated} hosts behind {newest}"
+msgstr "{outdated} κόμβοι πίσω από {newest}"
 
-#: src/components/dashboard/filter-toolbar.tsx:72
-msgid "90d"
-msgstr "90η"
+#: src/lib/org-metrics.ts:203
+#: src/lib/org-metrics.ts:219
+msgid "{pct}% of ${cap} used"
+msgstr "{pct}% από ${cap} σε χρήση"
 
-#: src/components/dashboard/capabilities-grid.tsx:160
-#: src/components/dashboard/detail-pane.tsx:96
-#: src/components/dashboard/detail-pane.tsx:131
-#: src/components/dashboard/fleet-grid.tsx:93
-#: src/components/dashboard/fleet-grid.tsx:315
-#: src/components/dashboard/models-grid.tsx:164
-msgid "Active seats"
-msgstr "Ενεργές θέσεις"
+#. placeholder {0}: formatCurrency(projectedSpend)
+#: src/pages/overview-page.tsx:348
+msgid "30d forecast: {0}"
+msgstr "Πρόβλεψη 30ημ: {0}"
 
-#: src/components/dashboard/detail-pane.tsx:148
-#: src/components/dashboard/failures-grid.tsx:106
+#: src/pages/settings-page.tsx:199
+msgid "Accepted items"
+msgstr "Αποδεκτά στοιχεία"
+
+#: src/pages/settings-page.tsx:116
+msgid "Accepted metrics"
+msgstr "Αποδεκτές μετρικές"
+
+#: src/pages/settings-page.tsx:110
+msgid "Accepted spans"
+msgstr "Αποδεκτά spans"
+
+#: src/pages/teams-page.tsx:65
+msgid "Active / Licensed"
+msgstr "Ενεργές / Αδειοδοτημένες"
+
+#: src/pages/budgets-page.tsx:200
+msgid "Actual spend"
+msgstr "Πραγματική δαπάνη"
+
+#: src/pages/reliability-page.tsx:108
 msgid "Affected seats"
 msgstr "Επηρεασμένες θέσεις"
 
-#: src/components/dashboard/detail-pane.tsx:168
-#: src/components/dashboard/fleet-grid.tsx:210
-msgid "Aligned"
-msgstr "Ευθυγραμμισμένη"
+#: src/pages/budgets-page.tsx:203
+msgid "Alert threshold (%)"
+msgstr "Όριο ειδοποίησης (%)"
 
-#: src/components/dashboard/filter-toolbar.tsx:260
-#: src/components/dashboard/filter-toolbar.tsx:264
-msgid "All capabilities"
-msgstr "Όλες οι δυνατότητες"
+#. placeholder {0}: row.org_unit
+#: src/pages/budgets-page.tsx:262
+msgid "Alert threshold for {0}"
+msgstr "Όριο ειδοποίησης για {0}"
 
-#: src/components/dashboard/filter-toolbar.tsx:301
-#: src/components/dashboard/filter-toolbar.tsx:305
-msgid "All cohorts"
-msgstr "Όλες οι ομάδες"
+#: src/pages/reliability-page.tsx:233
+msgid "All error codes"
+msgstr "Όλοι οι κωδικοί σφαλμάτων"
 
-#: src/components/dashboard/filter-toolbar.tsx:369
-#: src/components/dashboard/filter-toolbar.tsx:373
-msgid "All errors"
-msgstr "Όλα τα σφάλματα"
+#: src/pages/capabilities-page.tsx:116
+msgid "All kinds"
+msgstr "Όλοι οι τύποι"
 
-#: src/components/dashboard/filter-toolbar.tsx:230
-#: src/components/dashboard/filter-toolbar.tsx:234
+#: src/pages/overview-page.tsx:629
 msgid "All models"
 msgstr "Όλα τα μοντέλα"
 
-#: src/components/dashboard/filter-toolbar.tsx:201
-#: src/components/dashboard/filter-toolbar.tsx:205
+#: src/pages/models-page.tsx:295
 msgid "All providers"
 msgstr "Όλοι οι πάροχοι"
 
-#: src/components/dashboard/filter-toolbar.tsx:333
-#: src/components/dashboard/filter-toolbar.tsx:337
+#: src/pages/fleet-page.tsx:183
 msgid "All rings"
 msgstr "Όλοι οι δακτύλιοι"
 
-#: src/components/dashboard/kpi-strip.tsx:350
-msgid "All systems nominal"
-msgstr "Όλα τα συστήματα κανονικά"
+#: src/pages/overview-page.tsx:705
+msgid "All teams"
+msgstr "Όλες οι ομάδες"
 
-#: src/components/dashboard/models-grid.tsx:341
-msgid "Budget share by cohort"
-msgstr "Κατανομή δαπάνης ανά ομάδα"
+#: src/pages/overview-page.tsx:559
+msgid "All teams and hosts within thresholds"
+msgstr "Όλες οι ομάδες και οι κόμβοι εντός ορίων"
 
-#. placeholder {0}: formatPercent(row.cache_hit_ratio, locale)
-#. placeholder {0}: formatPercent(summary.cache_hit_ratio, locale)
-#: src/components/dashboard/kpi-strip.tsx:223
-#: src/components/dashboard/models-grid.tsx:328
-msgid "Cache {0}"
-msgstr "Κρυφή μνήμη {0}"
+#: src/components/console/console-sidebar.tsx:106
+msgid "Awaiting OTLP"
+msgstr "Αναμονή OTLP"
 
-#: src/components/dashboard/models-grid.tsx:117
-#: src/components/dashboard/models-grid.tsx:188
+#: src/pages/settings-page.tsx:104
+#: src/pages/settings-page.tsx:198
+msgid "Batches"
+msgstr "Δέσμες"
+
+#: src/pages/settings-page.tsx:95
+msgid "Bearer token enforced"
+msgstr "Υποχρεωτικό Bearer token"
+
+#: src/pages/settings-page.tsx:153
+msgid "Bind address"
+msgstr "Διεύθυνση ακρόασης"
+
+#: src/pages/settings-page.tsx:161
+msgid "Blocked attributes stripped at ingest"
+msgstr "Απαγορευμένα πεδία που αφαιρούνται"
+
+#: src/components/console/console-topbar.tsx:75
+msgid "Breadcrumb"
+msgstr "Διαδρομή πλοήγησης"
+
+#: src/pages/teams-page.tsx:87
+msgid "Budget used"
+msgstr "Χρήση προϋπολογισμού"
+
+#. placeholder {0}: formatCurrency(orgBudget)
+#: src/pages/overview-page.tsx:343
+msgid "Budget: {0}"
+msgstr "Προϋπολογισμός: {0}"
+
+#: src/components/console/console-sidebar.tsx:76
+#: src/components/console/console-topbar.tsx:57
+msgid "Budgets & alerts"
+msgstr "Προϋπολογισμοί και ειδοποιήσεις"
+
+#: src/pages/models-page.tsx:247
+msgid "Cache efficiency by model"
+msgstr "Απόδοση cache ανά μοντέλο"
+
+#: src/components/console/team-detail-sheet.tsx:147
+#: src/pages/models-page.tsx:133
+#: src/pages/teams-page.tsx:110
 msgid "Cache hit"
 msgstr "Επιτυχία cache"
 
-#: src/components/dashboard/detail-pane.tsx:81
-#: src/components/dashboard/detail-pane.tsx:103
-msgid "Cache hit ratio"
-msgstr "Ποσοστό επιτυχίας cache"
+#: src/pages/models-page.tsx:254
+msgid "Cache hit ratios appear once model calls are recorded."
+msgstr "Τα ποσοστά cache εμφανίζονται μόλις καταγραφούν κλήσεις μοντέλων."
 
-#: src/components/dashboard/detail-pane.tsx:84
-msgid "Cache read tokens"
-msgstr "Tokens ανάγνωσης cache"
+#: src/pages/models-page.tsx:214
+#: src/pages/models-page.tsx:328
+msgid "Cache read"
+msgstr "Ανάγνωση cache"
 
-#: src/components/dashboard/trend-charts.tsx:66
-msgid "Cache reads"
-msgstr "Αναγνώσεις cache"
+#: src/pages/models-page.tsx:121
+msgid "Calls"
+msgstr "Κλήσεις"
 
-#. placeholder {0}: formatCompact(totals.cache, locale)
-#: src/components/dashboard/trend-charts.tsx:363
-msgid "Cache reads {0}"
-msgstr "Αναγνώσεις cache {0}"
-
-#: src/components/dashboard/detail-pane.tsx:85
-msgid "Cache write tokens"
-msgstr "Tokens εγγραφής cache"
-
-#: src/components/dashboard/filter-toolbar.tsx:340
-#: src/components/dashboard/fleet-grid.tsx:52
+#: src/pages/fleet-page.tsx:184
 msgid "Canary"
 msgstr "Canary"
 
-#: src/App.tsx:350
-msgid "Capabilities & Workloads"
-msgstr "Δυνατότητες & Φόρτοι"
+#: src/components/console/console-sidebar.tsx:58
+#: src/components/console/console-topbar.tsx:54
+msgid "Capabilities"
+msgstr "Δυνατότητες"
 
-#: src/components/dashboard/capabilities-grid.tsx:70
-#: src/components/dashboard/detail-pane.tsx:143
+#: src/pages/capabilities-page.tsx:42
+#: src/pages/reliability-page.tsx:264
 msgid "Capability"
 msgstr "Δυνατότητα"
 
-#: src/components/dashboard/filter-toolbar.tsx:257
+#: src/pages/capabilities-page.tsx:111
 msgid "Capability kind"
 msgstr "Είδος δυνατότητας"
 
-#: src/components/dashboard/capabilities-grid.tsx:86
-#: src/components/dashboard/detail-pane.tsx:122
-msgid "Category"
-msgstr "Κατηγορία"
+#: src/pages/capabilities-page.tsx:172
+msgid "Capability usage by team"
+msgstr "Χρήση δυνατοτήτων ανά ομάδα"
 
-#: src/components/dashboard/filter-toolbar.tsx:110
-msgid "Choose custom UTC date range"
-msgstr "Επιλογή προσαρμοσμένου εύρους ημερομηνιών UTC"
+#: src/pages/overview-page.tsx:248
+msgid "Change in active seats compared to the previous period"
+msgstr "Μεταβολή ενεργών θέσεων σε σχέση με την προηγούμενη περίοδο"
 
-#: src/components/dashboard/fleet-grid.tsx:396
-msgid "Clients configured to export OTLP telemetry to this Hub will appear here by pseudonymous seat ID."
-msgstr "Οι πελάτες που εξάγουν τηλεμετρία OTLP σε αυτό το Hub θα εμφανιστούν εδώ με ψευδώνυμο ID θέσης."
+#: src/pages/overview-page.tsx:308
+msgid "Change in estimated spend compared to the previous period"
+msgstr "Μεταβολή εκτιμώμενης δαπάνης σε σχέση με την προηγούμενη περίοδο"
 
-#: src/components/dashboard/header-bar.tsx:80
-msgid "CLIO Telemetry"
-msgstr "Τηλεμετρία CLIO"
+#: src/lib/org-metrics.ts:279
+msgid "Client policy version differs from org baseline"
+msgstr "Η έκδοση πολιτικής διαφέρει από τη βάση του οργανισμού"
 
-#: src/components/dashboard/capabilities-grid.tsx:98
-#: src/components/dashboard/detail-pane.tsx:147
-#: src/components/dashboard/failures-grid.tsx:82
-#: src/components/dashboard/filter-toolbar.tsx:298
-#: src/components/dashboard/models-grid.tsx:77
-#: src/components/dashboard/models-grid.tsx:155
-msgid "Cohort"
-msgstr "Ομάδα"
+#: src/components/console/console-sidebar.tsx:96
+msgid "CLIO Console"
+msgstr "Κονσόλα CLIO"
 
-#: src/components/dashboard/trend-charts.tsx:486
-msgid "Completed turns will appear here with median and P95 latency alongside error counts."
-msgstr "Οι ολοκληρωμένοι γύροι θα εμφανίζονται εδώ με διάμεσο και P95 λανθάνοντα χρόνο και πλήθος σφαλμάτων."
+#: src/components/shared/detail-sheet.tsx:61
+msgid "Close"
+msgstr "Κλείσιμο"
 
-#: src/components/dashboard/capabilities-grid.tsx:63
-msgid "Compute adapter"
-msgstr "Προσαρμογέας υπολογισμού"
+#: src/components/shared/detail-sheet.tsx:42
+msgid "Close detail sheet"
+msgstr "Κλείσιμο πανέλ λεπτομερειών"
 
-#: src/components/dashboard/filter-toolbar.tsx:279
-msgid "Compute adapters"
-msgstr "Προσαρμογείς υπολογισμού"
+#: src/components/console/console-sidebar.tsx:114
+#: src/components/console/console-sidebar.tsx:226
+msgid "Close navigation"
+msgstr "Κλείσιμο πλοήγησης"
 
-#: src/components/dashboard/header-bar.tsx:111
-msgid "Connected to the Organization Hub aggregating metadata-only OTLP rollups"
-msgstr "Συνδεδεμένο στο Κέντρο Οργανισμού που συγκεντρώνει συνόψεις OTLP μόνο μεταδεδομένων"
+#: src/pages/settings-page.tsx:197
+msgid "Collector / agent"
+msgstr "Συλλέκτης / πράκτορας"
 
-#: src/App.tsx:347
-msgid "Cost & Models"
-msgstr "Κόστος & Μοντέλα"
+#: src/pages/fleet-page.tsx:82
+msgid "Compliant"
+msgstr "Συμμορφωμένο"
 
-#: src/components/dashboard/filter-toolbar.tsx:74
-#: src/components/dashboard/filter-toolbar.tsx:123
-msgid "Custom"
-msgstr "Προσαρμοσμένο"
+#: src/pages/capabilities-page.tsx:118
+msgid "Compute & clusters"
+msgstr "Υπολογισμός και συστάδες"
 
-#: src/components/dashboard/filter-toolbar.tsx:131
-msgid "Custom time range"
-msgstr "Προσαρμοσμένο χρονικό εύρος"
+#: src/pages/settings-page.tsx:182
+msgid "Connected OTel collectors & senders"
+msgstr "Συνδεδεμένοι συλλέκτες και αποστολείς OTel"
 
-#: src/components/dashboard/fleet-grid.tsx:65
-#: src/components/dashboard/kpi-strip.tsx:82
+#: src/components/console/console-sidebar.tsx:122
+msgid "Console sections"
+msgstr "Ενότητες κονσόλας"
+
+#: src/pages/settings-page.tsx:51
+msgid "Console settings unavailable"
+msgstr "Οι ρυθμίσεις κονσόλας δεν είναι διαθέσιμες"
+
+#: src/pages/settings-page.tsx:241
+msgid "Copied"
+msgstr "Αντιγράφηκε"
+
+#: src/pages/settings-page.tsx:241
+msgid "Copy YAML"
+msgstr "Αντιγραφή YAML"
+
+#: src/pages/settings-page.tsx:149
+msgid "days"
+msgstr "ημέρες"
+
+#: src/components/dashboard/posture-badge.tsx:16
 msgid "Degraded"
 msgstr "Υποβαθμισμένο"
 
-#: src/components/dashboard/fleet-grid.tsx:133
+#: src/pages/overview-page.tsx:799
 msgid "Degraded hosts"
 msgstr "Υποβαθμισμένοι κόμβοι"
 
-#: src/components/dashboard/detail-pane.tsx:168
-#: src/components/dashboard/fleet-grid.tsx:209
-msgid "Drifted"
-msgstr "Αποκλίνουσα"
+#. placeholder {0}: row.original.policy_version
+#: src/pages/fleet-page.tsx:78
+msgid "Drift ({0})"
+msgstr "Απόκλιση ({0})"
 
-#: src/components/dashboard/filter-toolbar.tsx:157
-msgid "End"
-msgstr "Τέλος"
+#: src/pages/fleet-page.tsx:174
+msgid "Enrolled hosts & compliance"
+msgstr "Εγγεγραμμένοι κόμβοι και συμμόρφωση"
 
-#: src/components/dashboard/fleet-grid.tsx:378
-msgid "Enrolled clients report their version and rollout ring automatically on startup and turn completion."
-msgstr "Οι εγγεγραμμένοι πελάτες αναφέρουν αυτόματα έκδοση και δακτύλιο κυκλοφορίας κατά την εκκίνηση και κάθε γύρο."
-
-#: src/components/dashboard/models-grid.tsx:434
-msgid "Enrolled seats reporting an org unit or cohort label will roll up here."
-msgstr "Οι εγγεγραμμένες θέσεις που αναφέρουν οργανωτική μονάδα ή ομάδα συγκεντρώνονται εδώ."
-
-#: src/components/dashboard/fleet-grid.tsx:387
-msgid "Enrolled seats, policy alignment, and runtime posture"
-msgstr "Εγγεγραμμένες θέσεις, συμμόρφωση πολιτικής και κατάσταση εκτέλεσης"
-
-#: src/components/dashboard/fleet-grid.tsx:67
-#: src/components/dashboard/kpi-strip.tsx:84
+#: src/components/dashboard/posture-badge.tsx:14
 msgid "Error"
 msgstr "Σφάλμα"
 
-#: src/components/dashboard/failures-grid.tsx:46
-#: src/components/dashboard/filter-toolbar.tsx:366
-msgid "Error code"
-msgstr "Κωδικός σφάλματος"
-
-#: src/components/dashboard/detail-pane.tsx:87
-#: src/components/dashboard/models-grid.tsx:135
-#: src/components/dashboard/trend-charts.tsx:93
-msgid "Errors"
-msgstr "Σφάλματα"
-
-#: src/components/dashboard/models-grid.tsx:95
-#: src/components/dashboard/models-grid.tsx:176
+#: src/pages/models-page.tsx:127
+#: src/pages/teams-page.tsx:81
 msgid "Est. spend"
 msgstr "Εκτ. κόστος"
 
-#: src/components/dashboard/detail-pane.tsx:80
-#: src/components/dashboard/detail-pane.tsx:101
-#: src/components/dashboard/trend-charts.tsx:78
-#: src/components/dashboard/trend-charts.tsx:401
-#: src/components/dashboard/trend-charts.tsx:449
+#: src/pages/overview-page.tsx:526
 msgid "Estimated spend"
 msgstr "Εκτιμώμενο κόστος"
 
-#: src/components/dashboard/kpi-strip.tsx:177
-msgid "Estimated spend and tokens"
-msgstr "Εκτιμώμενο κόστος και tokens"
-
-#: src/components/dashboard/trend-charts.tsx:129
+#: src/pages/overview-page.tsx:429
 msgid "Estimated spend over time"
 msgstr "Εκτιμώμενο κόστος στον χρόνο"
 
-#: src/components/dashboard/header-bar.tsx:103
-msgid "Export active"
-msgstr "Εξαγωγή ενεργή"
+#: src/pages/reliability-page.tsx:98
+msgid "Events"
+msgstr "Συμβάντα"
 
-#: src/components/dashboard/detail-pane.tsx:126
-msgid "Failed"
-msgstr "Αποτυχημένα"
+#: src/components/reui/data-grid.tsx:206
+msgid "Expand"
+msgstr "Ανάπτυξη"
 
-#: src/components/dashboard/detail-pane.tsx:98
+#: src/pages/budgets-page.tsx:104
+msgid "Failed to save budget configuration."
+msgstr "Αποτυχία αποθήκευσης προϋπολογισμού."
+
+#: src/pages/overview-page.tsx:400
 msgid "Failed turns"
 msgstr "Αποτυχημένοι γύροι"
 
-#: src/components/dashboard/capabilities-grid.tsx:132
-#: src/components/dashboard/capabilities-grid.tsx:189
-msgid "Failures"
-msgstr "Αποτυχίες"
+#: src/lib/org-metrics.ts:246
+msgid "Failure hotspot: {label}"
+msgstr "Εστία σφαλμάτων: {label}"
 
-#: src/components/dashboard/detail-pane.tsx:123
-msgid "Family"
-msgstr "Οικογένεια"
+#: src/pages/reliability-page.tsx:225
+msgid "Failure issues"
+msgstr "Ζητήματα αποτυχιών"
 
-#: src/components/dashboard/detail-pane.tsx:240
-msgid "First seen in window"
-msgstr "Πρώτη εμφάνιση στο παράθυρο"
+#: src/pages/reliability-page.tsx:228
+msgid "Filter by error code"
+msgstr "Φίλτρο κωδικού σφάλματος"
 
-#: src/App.tsx:357
-msgid "Fleet & Rollouts"
-msgstr "Στόλος & Κυκλοφορίες"
+#: src/pages/models-page.tsx:290
+msgid "Filter by provider"
+msgstr "Φίλτρο παρόχου"
 
-#: src/components/dashboard/filter-toolbar.tsx:346
-#: src/components/dashboard/fleet-grid.tsx:56
+#: src/pages/fleet-page.tsx:178
+msgid "Filter by rollout ring"
+msgstr "Φίλτρο δακτυλίου διάθεσης"
+
+#: src/components/console/team-detail-sheet.tsx:100
+msgid "Filter console to team"
+msgstr "Φιλτράρισμα στην ομάδα"
+
+#: src/pages/reliability-page.tsx:274
+msgid "First seen"
+msgstr "Πρώτη εμφάνιση"
+
+#: src/components/console/console-sidebar.tsx:70
+#: src/components/console/console-topbar.tsx:56
+msgid "Fleet"
+msgstr "Στόλος"
+
+#: src/pages/overview-page.tsx:763
+msgid "Fleet posture & rings"
+msgstr "Κατάσταση στόλου και δακτύλιοι"
+
+#: src/pages/fleet-page.tsx:186
 msgid "General"
 msgstr "Γενικός"
 
-#: src/components/dashboard/failures-grid.tsx:137
-msgid "Grouped failure signatures and tail-latency outliers"
-msgstr "Ομαδοποιημένα σφάλματα και ακραίοι χρόνοι απόκρισης"
+#: src/components/console/console-sidebar.tsx:74
+msgid "Governance"
+msgstr "Διακυβέρνηση"
 
-#: src/components/dashboard/fleet-grid.tsx:63
-#: src/components/dashboard/kpi-strip.tsx:80
+#: src/components/dashboard/posture-badge.tsx:17
 msgid "Healthy"
 msgstr "Υγιές"
 
-#: src/components/dashboard/header-bar.tsx:114
-msgid "Hub connected"
-msgstr "Κέντρο συνδεδεμένο"
+#: src/pages/overview-page.tsx:780
+msgid "healthy hosts"
+msgstr "υγιείς κόμβοι"
 
-#. placeholder {0}: formatCompact(totals.input, locale)
-#: src/components/dashboard/trend-charts.tsx:360
-msgid "Input {0}"
-msgstr "Είσοδος {0}"
+#: src/pages/settings-page.tsx:90
+msgid "Ingest authentication"
+msgstr "Ταυτοποίηση εισαγωγής"
 
-#: src/components/dashboard/detail-pane.tsx:82
-#: src/components/dashboard/trend-charts.tsx:62
+#: src/pages/models-page.tsx:223
+#: src/pages/models-page.tsx:316
 msgid "Input tokens"
 msgstr "Tokens εισόδου"
 
-#: src/components/dashboard/detail-pane.tsx:273
-msgid "Inspect the full execution timeline and evidence in CLIO without leaving your local workspace."
-msgstr "Επιθεωρήστε το πλήρες χρονολόγιο εκτέλεσης και τα τεκμήρια στο CLIO χωρίς να φύγετε από τον τοπικό χώρο εργασίας."
+#: src/pages/overview-page.tsx:605
+msgid "Inspect"
+msgstr "Επιθεώρηση"
 
-#: src/components/dashboard/capabilities-grid.tsx:110
-#: src/components/dashboard/capabilities-grid.tsx:185
-#: src/components/dashboard/detail-pane.tsx:124
+#: src/pages/overview-page.tsx:770
+msgid "Inspect fleet"
+msgstr "Επιθεώρηση στόλου"
+
+#: src/pages/capabilities-page.tsx:61
 msgid "Invocations"
 msgstr "Κλήσεις"
 
-#: src/components/dashboard/kpi-strip.tsx:120
-msgid "Key operational metrics"
-msgstr "Βασικοί λειτουργικοί δείκτες"
+#: src/pages/reliability-page.tsx:78
+msgid "Issue"
+msgstr "Ζήτημα"
 
-#: src/components/dashboard/header-bar.tsx:208
-#: src/components/dashboard/header-bar.tsx:214
+#: src/components/console/console-topbar.tsx:146
 msgid "Language"
 msgstr "Γλώσσα"
 
-#: src/components/dashboard/failures-grid.tsx:120
-#: src/components/dashboard/fleet-grid.tsx:249
+#: src/pages/fleet-page.tsx:110
+msgid "Last check-in"
+msgstr "Τελευταίος έλεγχος"
+
+#: src/pages/reliability-page.tsx:119
+#: src/pages/settings-page.tsx:201
 msgid "Last seen"
 msgstr "Τελευταία εμφάνιση"
 
-#: src/components/dashboard/detail-pane.tsx:305
-msgid "Latest telemetry heartbeat"
-msgstr "Τελευταίος παλμός τηλεμετρίας"
+#: src/pages/settings-page.tsx:82
+msgid "Last signal received"
+msgstr "Τελευταίο σήμα"
 
-#: src/components/dashboard/header-bar.tsx:104
-msgid "Local only"
-msgstr "Μόνο τοπικά"
+#: src/pages/reliability-page.tsx:139
+msgid "Latency percentiles and tool error counts appear as turns complete."
+msgstr "Τα ποσοστημόρια καθυστέρησης και τα σφάλματα εργαλείων εμφανίζονται μόλις ολοκληρωθούν γύροι."
 
-#: src/components/dashboard/header-bar.tsx:87
-msgid "Local rollup only. Remote OTLP export is off."
-msgstr "Μόνο τοπική συγκέντρωση. Η απομακρυσμένη εξαγωγή OTLP είναι ανενεργή."
+#: src/pages/overview-page.tsx:256
+msgid "licensed"
+msgstr "με άδεια"
 
-#: src/components/dashboard/header-bar.tsx:124
-msgid "Metadata only"
-msgstr "Μόνο μεταδεδομένα"
+#: src/pages/budgets-page.tsx:202
+msgid "Licensed seats"
+msgstr "Αδειοδοτημένες θέσεις"
 
-#: src/components/dashboard/detail-pane.tsx:142
-#: src/components/dashboard/filter-toolbar.tsx:227
-#: src/components/dashboard/models-grid.tsx:60
+#. placeholder {0}: row.org_unit
+#: src/pages/budgets-page.tsx:244
+msgid "Licensed seats for {0}"
+msgstr "Αδειοδοτημένες θέσεις για {0}"
+
+#: src/pages/settings-page.tsx:76
+msgid "Metrics endpoint"
+msgstr "Endpoint μετρικών"
+
+#: src/pages/models-page.tsx:104
 msgid "Model"
 msgstr "Μοντέλο"
 
-#: src/components/dashboard/failures-grid.tsx:67
-msgid "Model or capability"
-msgstr "Μοντέλο ή δυνατότητα"
+#: src/pages/models-page.tsx:145
+msgid "Model errors"
+msgstr "Σφάλματα μοντέλου"
 
-#. placeholder {0}: formatDurationMs(summary.llm_latency_p50_ms, locale)
-#: src/components/dashboard/kpi-strip.tsx:285
-msgid "Model P50 {0}"
-msgstr "Μοντέλο P50 {0}"
+#: src/components/dashboard/failure-labels.ts:70
+msgid "Model request failed"
+msgstr "Αποτυχία αιτήματος μοντέλου"
 
-#: src/components/dashboard/models-grid.tsx:412
-msgid "Model token counts, spend estimates, and latency percentiles will appear after agent turns run."
-msgstr "Τα tokens, οι εκτιμήσεις κόστους και τα εκατοστημόρια λανθάνοντος χρόνου εμφανίζονται μετά τους γύρους."
+#: src/components/dashboard/failure-labels.ts:69
+msgid "Model request failed: {target}"
+msgstr "Αποτυχία αιτήματος μοντέλου: {target}"
 
-#: src/components/dashboard/detail-pane.tsx:257
-msgid "Most recent occurrence"
-msgstr "Πιο πρόσφατη εμφάνιση"
+#: src/pages/overview-page.tsx:637
+msgid "Model spend breakdown appears once turns complete."
+msgstr "Η ανάλυση δαπάνης μοντέλων εμφανίζεται μόλις ολοκληρωθούν γύροι."
 
-#: src/components/dashboard/capabilities-grid.tsx:200
-msgid "Most used capabilities"
-msgstr "Πιο συχνά χρησιμοποιούμενες δυνατότητες"
+#: src/pages/models-page.tsx:287
+msgid "Model usage & latency"
+msgstr "Χρήση και καθυστέρηση μοντέλων"
 
-#: src/components/reui/data-grid.tsx:226
+#: src/components/console/console-sidebar.tsx:57
+#: src/components/console/console-topbar.tsx:53
+msgid "Models & providers"
+msgstr "Μοντέλα και πάροχοι"
+
+#: src/components/console/team-detail-sheet.tsx:212
+msgid "Models used"
+msgstr "Μοντέλα σε χρήση"
+
+#: src/components/console/console-sidebar.tsx:53
+msgid "Monitor"
+msgstr "Παρακολούθηση"
+
+#: src/components/console/team-detail-sheet.tsx:107
+msgid "Monthly budget"
+msgstr "Μηνιαίος προϋπολογισμός"
+
+#: src/pages/budgets-page.tsx:201
+msgid "Monthly budget (USD)"
+msgstr "Μηνιαίος προϋπολογισμός (USD)"
+
+#. placeholder {0}: row.org_unit
+#: src/pages/budgets-page.tsx:227
+msgid "Monthly budget for {0}"
+msgstr "Μηνιαίος προϋπολογισμός για {0}"
+
+#: src/pages/overview-page.tsx:547
+msgid "Needs attention"
+msgstr "Χρειάζεται προσοχή"
+
+#: src/components/reui/data-grid.tsx:370
 msgid "Next page"
 msgstr "Επόμενη σελίδα"
 
-#: src/components/dashboard/trend-charts.tsx:164
-msgid "No activity in this window"
-msgstr "Καμία δραστηριότητα σε αυτό το παράθυρο"
+#: src/pages/overview-page.tsx:344
+msgid "No budget cap set"
+msgstr "Χωρίς όριο προϋπολογισμού"
 
-#: src/components/dashboard/capabilities-grid.tsx:266
-msgid "No capability invocations in this window"
-msgstr "Καμία κλήση δυνατοτήτων σε αυτό το παράθυρο"
+#: src/pages/overview-page.tsx:562
+msgid "No budget overruns, failure spikes, degraded hosts, or policy drift detected in this window."
+msgstr "Δεν εντοπίστηκαν υπερβάσεις προϋπολογισμού, αιχμές σφαλμάτων ή αποκλίσεις πολιτικής."
 
-#: src/components/dashboard/models-grid.tsx:433
-msgid "No cohort rollups yet"
-msgstr "Δεν υπάρχουν ακόμη συγκεντρώσεις ομάδων"
+#: src/pages/capabilities-page.tsx:127
+msgid "No capability invocations recorded"
+msgstr "Δεν καταγράφηκαν κλήσεις δυνατοτήτων"
 
-#: src/components/dashboard/fleet-grid.tsx:395
-msgid "No enrolled clients in this window"
-msgstr "Δεν υπάρχουν εγγεγραμμένοι πελάτες σε αυτό το παράθυρο"
+#: src/pages/capabilities-page.tsx:180
+msgid "No capability rows"
+msgstr "Χωρίς εγγραφές δυνατοτήτων"
 
-#: src/components/dashboard/trend-charts.tsx:485
-msgid "No latency samples yet"
-msgstr "Δεν υπάρχουν ακόμη δείγματα καθυστέρησης"
+#: src/pages/settings-page.tsx:188
+msgid "No collectors have sent signals yet"
+msgstr "Κανένας συλλέκτης δεν έχει στείλει σήματα ακόμα"
 
-#: src/components/dashboard/models-grid.tsx:411
-msgid "No model requests recorded"
-msgstr "Δεν καταγράφηκαν αιτήματα μοντέλων"
+#: src/pages/fleet-page.tsx:211
+msgid "No enrolled clients reported in this time window."
+msgstr "Κανένας εγγεγραμμένος πελάτης δεν ανέφερε σε αυτό το παράθυρο."
 
-#: src/components/dashboard/failures-grid.tsx:145
-msgid "No operational failures in this window"
-msgstr "Κανένα λειτουργικό σφάλμα σε αυτό το παράθυρο"
+#: src/pages/reliability-page.tsx:248
+msgid "No errors match the current filters in this time window."
+msgstr "Κανένα σφάλμα δεν ταιριάζει με τα φίλτρα."
 
-#: src/components/dashboard/fleet-grid.tsx:377
-msgid "No rollout rings reported"
-msgstr "Δεν αναφέρθηκαν δακτύλιοι κυκλοφορίας"
+#: src/pages/reliability-page.tsx:247
+msgid "No failure hotspots recorded"
+msgstr "Δεν καταγράφηκαν εστίες σφαλμάτων"
 
-#: src/components/dashboard/detail-pane.tsx:230
-msgid "Observation window"
-msgstr "Παράθυρο παρατήρησης"
+#: src/components/console/team-detail-sheet.tsx:170
+msgid "No host check-ins recorded for this team in the selected window."
+msgstr "Δεν υπάρχουν αναφορές κόμβων για αυτή την ομάδα."
 
-#: src/components/dashboard/detail-pane.tsx:140
-#: src/components/dashboard/failures-grid.tsx:94
-msgid "Occurrences"
-msgstr "Εμφανίσεις"
+#: src/pages/fleet-page.tsx:210
+msgid "No hosts match your filter"
+msgstr "Κανένας κόμβος δεν ταιριάζει με το φίλτρο"
 
-#: src/components/dashboard/detail-pane.tsx:284
-msgid "Open session in CLIO"
-msgstr "Άνοιγμα συνεδρίας στο CLIO"
+#: src/pages/reliability-page.tsx:138
+msgid "No latency data yet"
+msgstr "Δεν υπάρχουν ακόμα δεδομένα καθυστέρησης"
 
-#: src/components/dashboard/detail-pane.tsx:160
-msgid "Operating system"
-msgstr "Λειτουργικό σύστημα"
+#: src/pages/models-page.tsx:309
+msgid "No model calls recorded"
+msgstr "Δεν καταγράφηκαν κλήσεις μοντέλων"
 
-#: src/components/dashboard/detail-pane.tsx:139
-#: src/components/dashboard/failures-grid.tsx:57
+#: src/pages/overview-page.tsx:636
+msgid "No model calls yet"
+msgstr "Δεν υπάρχουν ακόμα κλήσεις μοντέλων"
+
+#: src/pages/models-page.tsx:310
+msgid "No model requests match the active filters."
+msgstr "Καμία κλήση μοντέλου δεν ταιριάζει με τα φίλτρα."
+
+#: src/pages/models-page.tsx:253
+msgid "No model rows"
+msgstr "Χωρίς εγγραφές μοντέλων"
+
+#: src/pages/settings-page.tsx:86
+msgid "No signals received yet"
+msgstr "Δεν ελήφθησαν σήματα ακόμα"
+
+#: src/pages/teams-page.tsx:180
+msgid "No teams match your filter"
+msgstr "Καμία ομάδα δεν ταιριάζει με το φίλτρο"
+
+#: src/pages/overview-page.tsx:712
+msgid "No teams reporting"
+msgstr "Καμία ομάδα δεν αναφέρει"
+
+#: src/pages/overview-page.tsx:467
+msgid "No timeseries data yet"
+msgstr "Δεν υπάρχουν ακόμα χρονοσειρές"
+
+#: src/pages/models-page.tsx:175
+msgid "No token data yet"
+msgstr "Δεν υπάρχουν ακόμα δεδομένα token"
+
+#: src/pages/overview-page.tsx:468
+msgid "Once OTLP signals arrive, daily spend and reliability trends appear here."
+msgstr "Μόλις φτάσουν σήματα OTLP, εμφανίζονται εδώ οι ημερήσιες τάσεις."
+
+#: src/pages/settings-page.tsx:96
+msgid "Open (private network mode)"
+msgstr "Ανοιχτό (ιδιωτικό δίκτυο)"
+
+#: src/components/console/console-topbar.tsx:68
+msgid "Open navigation"
+msgstr "Άνοιγμα πλοήγησης"
+
+#: src/pages/reliability-page.tsx:260
 msgid "Operation"
 msgstr "Λειτουργία"
 
-#: src/components/dashboard/header-bar.tsx:130
-msgid "Operational cost, latency, capability adoption, and fleet health"
-msgstr "Λειτουργικό κόστος, καθυστέρηση, χρήση δυνατοτήτων και υγεία στόλου"
+#: src/components/dashboard/failure-labels.ts:56
+#: src/lib/org-metrics.ts:238
+msgid "Operation timed out"
+msgstr "Λήξη χρονικού ορίου λειτουργίας"
 
-#: src/components/dashboard/detail-pane.tsx:137
-msgid "Operational failure signature"
-msgstr "Υπογραφή λειτουργικού σφάλματος"
+#: src/components/dashboard/failure-labels.ts:55
+msgid "Operation timed out: {target}"
+msgstr "Λήξη χρονικού ορίου: {target}"
 
-#: src/components/dashboard/header-bar.tsx:183
+#: src/components/dashboard/failure-labels.ts:75
+msgid "Operational error"
+msgstr "Λειτουργικό σφάλμα"
+
+#: src/pages/settings-page.tsx:143
+msgid "Operational metadata only. Prompts, responses, tool arguments, file paths, and PII are dropped at ingest and never persisted."
+msgstr "Μόνο λειτουργικά μεταδεδομένα. Prompts, απαντήσεις, ορίσματα, διαδρομές και PII απορρίπτονται κατά την εισαγωγή."
+
+#: src/components/console/console-sidebar.tsx:62
+msgid "Operations"
+msgstr "Λειτουργίες"
+
+#: src/pages/budgets-page.tsx:117
+msgid "Org monthly budget"
+msgstr "Μηνιαίος προϋπολογισμός οργανισμού"
+
+#: src/components/console/console-topbar.tsx:79
 msgid "Organization"
 msgstr "Οργανισμός"
 
-#: src/components/dashboard/header-bar.tsx:166
-msgid "Organization rollups require a CLIO Hub instance"
-msgstr "Οι συγκεντρώσεις οργανισμού απαιτούν ένα CLIO Hub"
+#: src/pages/teams-page.tsx:157
+msgid "Organization teams"
+msgstr "Ομάδες οργανισμού"
 
-#: src/components/dashboard/detail-pane.tsx:94
-msgid "Organizational cohort rollup"
-msgstr "Συγκέντρωση οργανωτικής ομάδας"
+#: src/pages/settings-page.tsx:233
+msgid "OTel Collector exporter configuration"
+msgstr "Ρύθμιση exporter OTel Collector"
 
-#. placeholder {0}: formatCompact(totals.output, locale)
-#: src/components/dashboard/trend-charts.tsx:366
-msgid "Output {0}"
-msgstr "Έξοδος {0}"
+#: src/components/console/console-sidebar.tsx:106
+msgid "OTLP connected"
+msgstr "OTLP συνδεδεμένο"
 
-#: src/components/dashboard/detail-pane.tsx:83
-#: src/components/dashboard/trend-charts.tsx:70
+#: src/pages/settings-page.tsx:64
+msgid "OTLP data source & ingest posture"
+msgstr "Πηγή OTLP και κατάσταση εισαγωγής"
+
+#: src/pages/models-page.tsx:232
+#: src/pages/models-page.tsx:322
 msgid "Output tokens"
 msgstr "Tokens εξόδου"
 
-#: src/components/dashboard/capabilities-grid.tsx:145
-#: src/components/dashboard/detail-pane.tsx:128
-msgid "P50 duration"
-msgstr "Διάρκεια P50"
+#: src/components/console/console-sidebar.tsx:55
+#: src/components/console/console-topbar.tsx:51
+msgid "Overview"
+msgstr "Επισκόπηση"
 
-#: src/components/dashboard/detail-pane.tsx:88
-#: src/components/dashboard/models-grid.tsx:123
-#: src/components/dashboard/trend-charts.tsx:85
+#: src/pages/models-page.tsx:334
+#: src/pages/overview-page.tsx:406
+#: src/pages/reliability-page.tsx:209
 msgid "P50 latency"
 msgstr "Καθυστέρηση P50"
 
-#. placeholder {0}: formatDurationMs(summary.llm_latency_p95_ms, locale)
-#. placeholder {0}: formatDurationMs(summary.turn_latency_p95_ms, locale)
-#: src/components/dashboard/kpi-strip.tsx:263
-#: src/components/dashboard/kpi-strip.tsx:288
-msgid "P95 {0}"
-msgstr "P95 {0}"
-
-#: src/components/dashboard/capabilities-grid.tsx:151
-#: src/components/dashboard/detail-pane.tsx:129
+#: src/pages/capabilities-page.tsx:89
 msgid "P95 duration"
 msgstr "Διάρκεια P95"
 
-#: src/components/dashboard/detail-pane.tsx:89
-#: src/components/dashboard/detail-pane.tsx:110
-#: src/components/dashboard/fleet-grid.tsx:124
-#: src/components/dashboard/models-grid.tsx:129
-#: src/components/dashboard/models-grid.tsx:213
-#: src/components/dashboard/trend-charts.tsx:89
+#: src/components/console/team-detail-sheet.tsx:155
+#: src/pages/models-page.tsx:139
+#: src/pages/overview-page.tsx:412
+#: src/pages/reliability-page.tsx:200
+#: src/pages/teams-page.tsx:119
 msgid "P95 latency"
 msgstr "Καθυστέρηση P95"
 
-#. placeholder {0}: formatDurationMs(selection.row.latency_p99_ms, locale)
-#: src/components/dashboard/detail-pane.tsx:262
-msgid "P99 duration {0}"
-msgstr "Διάρκεια P99 {0}"
+#: src/pages/fleet-page.tsx:155
+msgid "P95: —"
+msgstr "P95: —"
 
-#: src/components/dashboard/detail-pane.tsx:144
-#: src/components/dashboard/failures-grid.tsx:114
+#. placeholder {0}: formatLatencyMs(r.turn_latency_p95_ms)
+#: src/pages/fleet-page.tsx:154
+msgid "P95: {0}"
+msgstr "P95: {0}"
+
+#: src/pages/reliability-page.tsx:113
 msgid "P99 latency"
 msgstr "Καθυστέρηση P99"
 
 #. placeholder {0}: data.length
-#: src/components/reui/data-grid.tsx:206
-msgid "Page {currentPage} of {pageCount} ({0} rows)"
-msgstr "Σελίδα {currentPage} από {pageCount} ({0} γραμμές)"
+#: src/components/reui/data-grid.tsx:350
+msgid "Page {currentPage} of {pageCount} ({0, plural, one {# row} other {# rows}})"
+msgstr "Σελίδα {currentPage} από {pageCount} ({0, plural, one {# γραμμή} other {# γραμμές}})"
 
-#: src/components/dashboard/filter-toolbar.tsx:343
-#: src/components/dashboard/fleet-grid.tsx:54
+#: src/pages/overview-page.tsx:365
+msgid "Percentage-point change in turn success rate vs previous period"
+msgstr "Μεταβολή ποσοστού επιτυχίας έναντι προηγούμενης περιόδου"
+
+#: src/pages/budgets-page.tsx:169
+msgid "Persisted in console storage and used to compute utilization and Needs Attention alerts."
+msgstr "Αποθηκεύεται στην κονσόλα για υπολογισμό χρήσης και ειδοποιήσεων."
+
+#: src/pages/fleet-page.tsx:185
 msgid "Pilot"
 msgstr "Πιλοτικός"
 
-#: src/components/dashboard/fleet-grid.tsx:203
+#: src/components/console/console-sidebar.tsx:167
+msgid "Pinned teams"
+msgstr "Καρφιτσωμένες ομάδες"
+
+#: src/pages/settings-page.tsx:189
+msgid "Point your organization's OTel Collector at POST /v1/otel/v1/traces to begin streaming."
+msgstr "Στρέψτε τον OTel Collector στο POST /v1/otel/v1/traces για να ξεκινήσει η ροή."
+
+#: src/pages/fleet-page.tsx:74
 msgid "Policy"
 msgstr "Πολιτική"
 
-#: src/components/dashboard/detail-pane.tsx:164
-#: src/components/dashboard/fleet-grid.tsx:334
-msgid "Policy alignment"
-msgstr "Συμμόρφωση πολιτικής"
-
-#: src/components/dashboard/fleet-grid.tsx:146
+#: src/pages/overview-page.tsx:805
 msgid "Policy drift"
 msgstr "Απόκλιση πολιτικής"
 
-#: src/components/dashboard/detail-pane.tsx:161
+#: src/pages/fleet-page.tsx:235
 msgid "Policy profile"
 msgstr "Προφίλ πολιτικής"
 
-#: src/components/dashboard/detail-pane.tsx:162
-msgid "Policy version"
-msgstr "Έκδοση πολιτικής"
+#: src/pages/fleet-page.tsx:88
+msgid "Posture"
+msgstr "Κατάσταση"
 
-#: src/components/reui/data-grid.tsx:215
+#: src/components/reui/data-grid.tsx:359
 msgid "Previous page"
 msgstr "Προηγούμενη σελίδα"
 
-#: src/components/dashboard/detail-pane.tsx:78
-#: src/components/dashboard/detail-pane.tsx:141
-#: src/components/dashboard/filter-toolbar.tsx:198
-msgid "Provider"
-msgstr "Πάροχος"
+#: src/pages/settings-page.tsx:137
+msgid "Privacy & retention"
+msgstr "Απόρρητο και διατήρηση"
 
-#: src/components/dashboard/detail-pane.tsx:191
-msgid "Queue posture"
-msgstr "Κατάσταση ουράς"
+#: src/pages/budgets-page.tsx:137
+msgid "Projected 30d spend"
+msgstr "Προβλεπόμενη δαπάνη 30ημ"
 
-#: src/components/dashboard/detail-pane.tsx:199
-msgid "Queued OTLP spool"
-msgstr "Ουρά OTLP σε αναμονή"
+#. placeholder {0}: formatCurrency(team.projected_monthly_spend_usd)
+#: src/components/console/team-detail-sheet.tsx:127
+msgid "Projected 30d: {0}"
+msgstr "Πρόβλεψη 30ημ: {0}"
 
-#: src/components/dashboard/trend-charts.tsx:74
-msgid "Reasoning"
-msgstr "Συλλογισμός"
+#: src/pages/reliability-page.tsx:268
+msgid "Provider / model"
+msgstr "Πάροχος / μοντέλο"
 
-#: src/components/dashboard/detail-pane.tsx:86
+#: src/components/dashboard/failure-labels.ts:62
+msgid "Provider authentication failed"
+msgstr "Αποτυχία ταυτοποίησης παρόχου"
+
+#: src/components/dashboard/failure-labels.ts:52
+#: src/lib/org-metrics.ts:236
+msgid "Provider rate limit reached"
+msgstr "Επιτεύχθηκε το όριο ρυθμού παρόχου"
+
+#: src/components/dashboard/failure-labels.ts:51
+msgid "Provider rate limit: {target}"
+msgstr "Όριο ρυθμού παρόχου: {target}"
+
+#. placeholder {0}: teamClients.length
+#: src/components/console/team-detail-sheet.tsx:166
+msgid "Pseudonymous seats ({0})"
+msgstr "Ψευδώνυμες θέσεις ({0})"
+
+#: src/pages/models-page.tsx:340
 msgid "Reasoning tokens"
 msgstr "Tokens συλλογισμού"
 
-#: src/components/dashboard/header-bar.tsx:190
-#: src/components/dashboard/header-bar.tsx:196
-msgid "Refresh telemetry data"
-msgstr "Ανανέωση δεδομένων τηλεμετρίας"
+#: src/components/console/team-detail-sheet.tsx:266
+msgid "Recent failures"
+msgstr "Πρόσφατες αποτυχίες"
 
-#: src/components/dashboard/capabilities-grid.tsx:267
-msgid "Registered tools, skills, format viewers, and compute adapters will be counted here without recording user data."
-msgstr "Καταχωρημένα εργαλεία, δεξιότητες, προβολείς και προσαρμογείς μετρώνται εδώ χωρίς δεδομένα χρήστη."
+#: src/components/console/console-topbar.tsx:131
+#: src/components/console/console-topbar.tsx:137
+msgid "Refresh telemetry"
+msgstr "Ανανέωση τηλεμετρίας"
 
-#: src/App.tsx:353
-msgid "Reliability & Failures"
-msgstr "Αξιοπιστία & Σφάλματα"
+#: src/components/console/console-sidebar.tsx:66
+#: src/components/console/console-topbar.tsx:55
+msgid "Reliability"
+msgstr "Αξιοπιστία"
 
-#. placeholder {0}: formatBytes(spoolBytes, locale)
-#: src/components/dashboard/header-bar.tsx:86
-msgid "Remote OTLP export active. Queued spool: {0}"
-msgstr "Η απομακρυσμένη εξαγωγή OTLP είναι ενεργή. Ουρά: {0}"
+#: src/pages/overview-page.tsx:141
+msgid "Remaining"
+msgstr "Υπόλοιπο"
 
-#: src/components/dashboard/detail-pane.tsx:79
-#: src/components/dashboard/models-grid.tsx:89
-msgid "Requests"
-msgstr "Αιτήματα"
+#: src/pages/settings-page.tsx:147
+msgid "Retention"
+msgstr "Διατήρηση"
 
-#: src/components/dashboard/filter-toolbar.tsx:399
-msgid "Reset"
-msgstr "Επαναφορά"
+#: src/App.tsx:346
+msgid "Retry"
+msgstr "Επανάληψη"
 
-#: src/components/dashboard/filter-toolbar.tsx:389
-msgid "Reset all filters"
-msgstr "Επαναφορά όλων των φίλτρων"
+#: src/pages/overview-page.tsx:605
+msgid "Review"
+msgstr "Έλεγχος"
 
-#: src/components/dashboard/fleet-grid.tsx:75
-#: src/components/dashboard/fleet-grid.tsx:194
-msgid "Ring"
-msgstr "Δακτύλιος"
+#: src/pages/reliability-page.tsx:278
+msgid "Sample session ID"
+msgstr "Δειγματικό ID συνεδρίας"
 
-#: src/components/dashboard/detail-pane.tsx:159
-#: src/components/dashboard/filter-toolbar.tsx:330
-msgid "Rollout ring"
-msgstr "Δακτύλιος κυκλοφορίας"
+#: src/pages/reliability-page.tsx:256
+msgid "Sample trace metadata (content & PII stripped at ingest)"
+msgstr "Δειγματικά μεταδεδομένα trace (περιεχόμενο και PII αφαιρέθηκαν)"
 
-#: src/components/dashboard/fleet-grid.tsx:369
-msgid "Rollout rings and release health"
-msgstr "Δακτύλιοι κυκλοφορίας και υγεία εκδόσεων"
+#: src/components/dashboard/failure-labels.ts:66
+msgid "Sandbox policy blocked action"
+msgstr "Η πολιτική απομόνωσης απέκλεισε την ενέργεια"
 
-#: src/components/dashboard/trend-charts.tsx:165
-msgid "Run a session or widen the time range to populate token and spend trends."
-msgstr "Εκτελέστε μια συνεδρία ή διευρύνετε το χρονικό εύρος για τάσεις tokens και κόστους."
+#: src/components/dashboard/failure-labels.ts:65
+msgid "Sandbox policy blocked: {target}"
+msgstr "Αποκλεισμός από πολιτική απομόνωσης: {target}"
 
-#: src/components/dashboard/fleet-grid.tsx:217
-msgid "Sandbox"
-msgstr "Περιβάλλον απομόνωσης"
+#: src/lib/org-metrics.ts:240
+msgid "Sandbox policy denied"
+msgstr "Άρνηση πολιτικής sandbox"
 
-#: src/components/dashboard/detail-pane.tsx:173
+#: src/pages/fleet-page.tsx:217
 msgid "Sandbox posture"
 msgstr "Κατάσταση απομόνωσης"
 
-#: src/components/dashboard/fleet-grid.tsx:166
-msgid "Seat"
-msgstr "Θέση"
+#: src/lib/org-metrics.ts:266
+msgid "Sandbox, secret-store, or queue checks require review"
+msgstr "Απαιτείται έλεγχος sandbox, μυστικών ή ουράς"
 
-#: src/components/dashboard/detail-pane.tsx:310
-msgid "Seat reported metadata-only operational metrics to the Hub."
-msgstr "Η θέση έστειλε λειτουργικές μετρήσεις μόνο μεταδεδομένων στο Hub."
+#: src/pages/budgets-page.tsx:186
+msgid "Save budgets"
+msgstr "Αποθήκευση προϋπολογισμών"
 
-#: src/components/dashboard/capabilities-grid.tsx:59
-msgid "Skill"
-msgstr "Δεξιότητα"
+#: src/pages/budgets-page.tsx:176
+msgid "Saved"
+msgstr "Αποθηκεύτηκε"
 
-#: src/components/dashboard/filter-toolbar.tsx:270
+#: src/pages/budgets-page.tsx:186
+msgid "Saving..."
+msgstr "Αποθήκευση..."
+
+#: src/pages/fleet-page.tsx:198
+msgid "Search enrolled hosts"
+msgstr "Αναζήτηση εγγεγραμμένων κόμβων"
+
+#: src/pages/fleet-page.tsx:197
+msgid "Search seat or team..."
+msgstr "Αναζήτηση θέσης ή ομάδας..."
+
+#: src/pages/teams-page.tsx:169
+msgid "Search teams"
+msgstr "Αναζήτηση ομάδων"
+
+#: src/pages/teams-page.tsx:168
+msgid "Search teams..."
+msgstr "Αναζήτηση ομάδων..."
+
+#: src/pages/overview-page.tsx:244
+msgid "Seat adoption"
+msgstr "Υιοθέτηση θέσεων"
+
+#: src/pages/fleet-page.tsx:41
+msgid "Seat ID"
+msgstr "ID θέσης"
+
+#: src/pages/capabilities-page.tsx:95
+msgid "Seats"
+msgstr "Θέσεις"
+
+#: src/pages/fleet-page.tsx:223
+msgid "Secret store / core"
+msgstr "Αποθήκη μυστικών / πυρήνας"
+
+#: src/components/console/console-sidebar.tsx:77
+#: src/components/console/console-topbar.tsx:58
+msgid "Settings"
+msgstr "Ρυθμίσεις"
+
+#: src/pages/capabilities-page.tsx:119
 msgid "Skills"
 msgstr "Δεξιότητες"
 
-#: src/components/dashboard/trend-charts.tsx:155
+#: src/pages/settings-page.tsx:196
+msgid "Source host"
+msgstr "Κόμβος πηγής"
+
+#: src/pages/overview-page.tsx:127
+#: src/pages/overview-page.tsx:441
 msgid "Spend"
 msgstr "Κόστος"
 
-#: src/components/dashboard/models-grid.tsx:268
-msgid "Spend share by model"
-msgstr "Κατανομή δαπάνης ανά μοντέλο"
+#: src/pages/budgets-page.tsx:127
+msgid "Spend in window"
+msgstr "Δαπάνη περιόδου"
 
-#: src/components/dashboard/models-grid.tsx:403
-msgid "Spend, cache efficiency, and latency by model"
-msgstr "Κόστος, απόδοση cache και καθυστέρηση ανά μοντέλο"
+#: src/pages/overview-page.tsx:303
+msgid "Spend vs monthly budget"
+msgstr "Δαπάνη έναντι προϋπολογισμού"
 
-#: src/components/dashboard/fleet-grid.tsx:237
-msgid "Spool"
-msgstr "Ουρά"
+#: src/pages/teams-page.tsx:134
+msgid "Status"
+msgstr "Κατάσταση"
 
-#: src/components/dashboard/header-bar.tsx:101
-msgid "Spool retrying"
-msgstr "Επανάληψη ουράς"
+#: src/pages/settings-page.tsx:122
+#: src/pages/settings-page.tsx:200
+msgid "Stripped attrs"
+msgstr "Αφαιρ. πεδία"
 
-#: src/components/dashboard/filter-toolbar.tsx:135
-msgid "Start"
-msgstr "Έναρξη"
+#: src/pages/capabilities-page.tsx:83
+#: src/pages/overview-page.tsx:442
+#: src/pages/teams-page.tsx:128
+msgid "Success"
+msgstr "Επιτυχία"
 
-#: src/components/dashboard/fleet-grid.tsx:227
-msgid "Storage"
-msgstr "Αποθήκευση"
-
-#: src/components/dashboard/detail-pane.tsx:182
-msgid "Storage posture"
-msgstr "Κατάσταση αποθήκευσης"
-
-#: src/components/dashboard/detail-pane.tsx:125
-msgid "Succeeded"
-msgstr "Επιτυχημένα"
-
-#: src/components/dashboard/capabilities-grid.tsx:116
-#: src/components/dashboard/detail-pane.tsx:99
-#: src/components/dashboard/detail-pane.tsx:127
-#: src/components/dashboard/fleet-grid.tsx:105
-#: src/components/dashboard/models-grid.tsx:197
+#: src/components/console/team-detail-sheet.tsx:141
+#: src/pages/overview-page.tsx:528
 msgid "Success rate"
 msgstr "Ποσοστό επιτυχίας"
 
-#: src/components/dashboard/kpi-strip.tsx:301
-msgid "Success rate and host posture"
-msgstr "Ποσοστό επιτυχίας και κατάσταση κόμβων"
+#: src/pages/fleet-page.tsx:150
+msgid "Success: —"
+msgstr "Επιτυχία: —"
 
-#: src/components/dashboard/header-bar.tsx:246
-#: src/components/dashboard/header-bar.tsx:257
-msgid "Switch to Dark theme"
-msgstr "Εναλλαγή σε σκοτεινό θέμα"
+#. placeholder {0}: formatPercent(r.success_rate)
+#: src/pages/fleet-page.tsx:149
+msgid "Success: {0}"
+msgstr "Επιτυχία: {0}"
 
-#: src/components/dashboard/header-bar.tsx:245
-#: src/components/dashboard/header-bar.tsx:256
-msgid "Switch to Light theme"
+#: src/components/console/console-topbar.tsx:162
+msgid "Switch to dark theme"
+msgstr "Εναλλαγή σε σκούρο θέμα"
+
+#: src/components/console/console-topbar.tsx:161
+msgid "Switch to light theme"
 msgstr "Εναλλαγή σε φωτεινό θέμα"
 
-#: src/App.tsx:307
-msgid "Telemetry endpoint unavailable"
-msgstr "Το endpoint τηλεμετρίας δεν είναι διαθέσιμο"
+#: src/pages/budgets-page.tsx:199
+#: src/pages/capabilities-page.tsx:56
+#: src/pages/fleet-page.tsx:55
+#: src/pages/models-page.tsx:116
+#: src/pages/reliability-page.tsx:93
+#: src/pages/teams-page.tsx:43
+msgid "Team"
+msgstr "Ομάδα"
 
-#: src/components/dashboard/filter-toolbar.tsx:80
-msgid "Telemetry filters"
-msgstr "Φίλτρα τηλεμετρίας"
+#: src/pages/budgets-page.tsx:166
+msgid "Team budget caps & alert thresholds"
+msgstr "Όρια προϋπολογισμού ομάδων και ειδοποιήσεις"
 
-#: src/components/dashboard/header-bar.tsx:141
-msgid "Telemetry scope"
-msgstr "Εύρος τηλεμετρίας"
+#: src/pages/overview-page.tsx:713
+msgid "Team cohorts appear once OTLP resource attributes include org_unit."
+msgstr "Οι ομάδες εμφανίζονται όταν τα πεδία OTLP περιλαμβάνουν org_unit."
 
-#: src/components/dashboard/header-bar.tsx:158
-msgid "This CLIO"
-msgstr "Αυτό το CLIO"
+#: src/components/console/console-sidebar.tsx:56
+#: src/components/console/console-topbar.tsx:52
+msgid "Teams"
+msgstr "Ομάδες"
 
-#: src/components/dashboard/trend-charts.tsx:127
+#: src/pages/budgets-page.tsx:147
+msgid "Teams over budget"
+msgstr "Ομάδες πάνω από όριο"
+
+#: src/pages/fleet-page.tsx:229
+msgid "Telemetry queue"
+msgstr "Ουρά τηλεμετρίας"
+
+#: src/pages/settings-page.tsx:52
+msgid "The server did not expose /v1/org/console/settings."
+msgstr "Ο διακομιστής δεν εξέθεσε το /v1/org/console/settings."
+
+#: src/components/console/console-topbar.tsx:110
+msgid "Time window"
+msgstr "Χρονικό παράθυρο"
+
+#: src/components/console/console-topbar.tsx:170
+msgid "Toggle color theme"
+msgstr "Εναλλαγή θέματος"
+
+#: src/pages/models-page.tsx:176
+msgid "Token breakdown appears as model calls complete."
+msgstr "Η ανάλυση token εμφανίζεται μόλις ολοκληρωθούν κλήσεις."
+
+#: src/pages/models-page.tsx:169
+msgid "Token mix over time"
+msgstr "Μείγμα token στον χρόνο"
+
+#: src/pages/overview-page.tsx:432
 msgid "Token volume over time"
 msgstr "Όγκος tokens στον χρόνο"
 
-#: src/components/dashboard/models-grid.tsx:111
-#: src/components/dashboard/models-grid.tsx:182
-#: src/components/dashboard/trend-charts.tsx:143
+#: src/pages/overview-page.tsx:443
 msgid "Tokens"
 msgstr "Tokens"
 
-#: src/components/dashboard/capabilities-grid.tsx:57
-msgid "Tool"
-msgstr "Εργαλείο"
+#: src/components/dashboard/failure-labels.ts:48
+#: src/lib/org-metrics.ts:234
+msgid "Tool call failed"
+msgstr "Αποτυχία κλήσης εργαλείου"
 
-#: src/components/dashboard/filter-toolbar.tsx:267
+#: src/lib/org-metrics.ts:233
+msgid "Tool call failed: {cap}"
+msgstr "Αποτυχία εργαλείου: {cap}"
+
+#: src/components/dashboard/failure-labels.ts:47
+msgid "Tool call failed: {target}"
+msgstr "Αποτυχία κλήσης εργαλείου: {target}"
+
+#: src/pages/capabilities-page.tsx:67
+#: src/pages/reliability-page.tsx:190
+msgid "Tool errors"
+msgstr "Σφάλματα εργαλείων"
+
+#: src/pages/capabilities-page.tsx:128
+msgid "Tool, skill, and compute adapter counts appear here once turns execute."
+msgstr "Οι μετρήσεις εργαλείων και προσαρμογέων εμφανίζονται εδώ."
+
+#: src/pages/capabilities-page.tsx:117
 msgid "Tools"
 msgstr "Εργαλεία"
 
-#: src/components/dashboard/capabilities-grid.tsx:258
-msgid "Tools, skills, viewers, and compute adapters"
-msgstr "Εργαλεία, δεξιότητες, προβολείς και προσαρμογείς υπολογισμού"
+#: src/components/console/team-detail-sheet.tsx:243
+msgid "Top capabilities"
+msgstr "Κορυφαίες δυνατότητες"
 
-#: src/components/dashboard/detail-pane.tsx:100
+#: src/pages/overview-page.tsx:622
+msgid "Top models by spend"
+msgstr "Κορυφαία μοντέλα κατά δαπάνη"
+
+#: src/pages/overview-page.tsx:698
+msgid "Top teams by spend"
+msgstr "Κορυφαίες ομάδες κατά δαπάνη"
+
+#: src/pages/capabilities-page.tsx:108
+msgid "Top tools, skills & compute adapters"
+msgstr "Κορυφαία εργαλεία, δεξιότητες και υπολογισμός"
+
+#: src/pages/overview-page.tsx:529
 msgid "Total tokens"
 msgstr "Σύνολο tokens"
 
-#: src/components/dashboard/trend-charts.tsx:477
-msgid "Turn latency and errors over time"
-msgstr "Καθυστέρηση γύρων και σφάλματα στον χρόνο"
+#: src/pages/settings-page.tsx:70
+msgid "Traces endpoint"
+msgstr "Endpoint ιχνών (traces)"
 
-#: src/components/dashboard/kpi-strip.tsx:239
-msgid "Turn latency P50 and P95"
-msgstr "Καθυστέρηση γύρου P50 και P95"
+#: src/pages/overview-page.tsx:436
+msgid "Trend metric"
+msgstr "Μετρική τάσης"
 
-#: src/components/dashboard/detail-pane.tsx:97
-#: src/components/dashboard/fleet-grid.tsx:99
-#: src/components/dashboard/fleet-grid.tsx:243
-#: src/components/dashboard/fleet-grid.tsx:323
-#: src/components/dashboard/models-grid.tsx:170
+#: src/pages/capabilities-page.tsx:181
+msgid "Try changing the capability kind filter or widening the time window."
+msgstr "Δοκιμάστε αλλαγή φίλτρου ή μεγαλύτερο χρονικό παράθυρο."
+
+#: src/pages/teams-page.tsx:181
+msgid "Try clearing the search box or widening the time window."
+msgstr "Δοκιμάστε καθαρισμό αναζήτησης ή μεγαλύτερο παράθυρο."
+
+#: src/pages/reliability-page.tsx:132
+msgid "Turn latency & tool errors"
+msgstr "Καθυστέρηση γύρων και σφάλματα εργαλείων"
+
+#: src/pages/overview-page.tsx:360
+msgid "Turn success & latency"
+msgstr "Επιτυχία και καθυστέρηση γύρων"
+
+#: src/pages/overview-page.tsx:431
+msgid "Turn success rate over time"
+msgstr "Ποσοστό επιτυχίας γύρων στον χρόνο"
+
+#: src/components/console/team-detail-sheet.tsx:135
+#: src/pages/fleet-page.tsx:105
+#: src/pages/teams-page.tsx:75
 msgid "Turns"
 msgstr "Γύροι"
 
-#: src/components/dashboard/kpi-strip.tsx:128
-msgid "Turns and active seats"
-msgstr "Γύροι και ενεργές θέσεις"
+#. placeholder {0}: primaryError.message
+#: src/App.tsx:337
+msgid "Unable to load organization telemetry: {0}"
+msgstr "Αδυναμία φόρτωσης τηλεμετρίας οργανισμού: {0}"
 
-#: src/components/dashboard/kpi-strip.tsx:130
-msgid "Turns and sessions"
-msgstr "Γύροι και συνεδρίες"
-
-#: src/components/dashboard/detail-pane.tsx:200
-msgid "Turns in window"
-msgstr "Γύροι στο παράθυρο"
-
-#: src/components/dashboard/failures-grid.tsx:146
-msgid "Typed error codes, rate limits, timeouts, and sandbox or storage alerts will be grouped here when they occur."
-msgstr "Τυποποιημένοι κωδικοί σφάλματος, όρια ρυθμού, λήξεις χρόνου και ειδοποιήσεις συγκεντρώνονται εδώ."
-
-#: src/components/dashboard/detail-pane.tsx:245
-msgid "Typed operational error recorded without prompt or payload content."
-msgstr "Καταγράφηκε τυποποιημένο λειτουργικό σφάλμα χωρίς περιεχόμενο προτροπής ή δεδομένων."
-
-#: src/components/dashboard/models-grid.tsx:158
-#: src/components/dashboard/models-grid.tsx:360
+#: src/pages/capabilities-page.tsx:57
+#: src/pages/fleet-page.tsx:56
+#: src/pages/models-page.tsx:117
+#: src/pages/reliability-page.tsx:94
 msgid "Unassigned"
 msgstr "Μη ανατεθειμένο"
 
-#: src/components/dashboard/detail-pane.tsx:93
-msgid "Unassigned cohort"
-msgstr "Μη ανατεθειμένη ομάδα"
+#: src/pages/overview-page.tsx:133
+msgid "Used"
+msgstr "Χρησιμοποιήθηκε"
 
-#: src/components/dashboard/models-grid.tsx:425
-msgid "Usage and spend by cohort"
-msgstr "Χρήση και κόστος ανά ομάδα"
+#: src/pages/budgets-page.tsx:204
+msgid "Utilization"
+msgstr "Αξιοποίηση"
 
-#: src/components/dashboard/fleet-grid.tsx:84
-#: src/components/dashboard/fleet-grid.tsx:180
+#: src/pages/fleet-page.tsx:60
 msgid "Version"
 msgstr "Έκδοση"
 
-#: src/components/dashboard/header-bar.tsx:165
-msgid "View institution-wide Hub rollups across enrolled seats"
-msgstr "Προβολή συγκεντρώσεων Hub σε όλο τον οργανισμό"
+#: src/pages/overview-page.tsx:291
+msgid "View teams"
+msgstr "Προβολή ομάδων"
 
-#: src/components/dashboard/capabilities-grid.tsx:61
-msgid "Viewer"
-msgstr "Προβολέας"
-
-#: src/components/dashboard/filter-toolbar.tsx:273
+#: src/pages/capabilities-page.tsx:120
 msgid "Viewers"
 msgstr "Προβολείς"
-
-#: src/components/dashboard/header-bar.tsx:119
-msgid "Zero prompts, tool outputs, file paths, or personal data are collected or stored."
-msgstr "Δεν συλλέγονται ούτε αποθηκεύονται προτροπές, έξοδοι εργαλείων, διαδρομές αρχείων ή προσωπικά δεδομένα."

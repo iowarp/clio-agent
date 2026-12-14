@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useState } from "react";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
   type ColumnDef,
@@ -13,6 +14,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -30,6 +32,7 @@ interface DataGridProps<TData> {
   onRowClick?: (row: TData) => void;
   selectedRowKey?: string | null;
   getRowKey?: (row: TData, index: number) => string;
+  renderExpandedRow?: (row: TData) => ReactNode;
   initialSorting?: SortingState;
   pageSize?: number;
 }
@@ -43,11 +46,17 @@ export function DataGrid<TData>({
   onRowClick,
   selectedRowKey,
   getRowKey,
+  renderExpandedRow,
   initialSorting = [],
   pageSize = 12,
 }: DataGridProps<TData>) {
   const { t } = useLingui();
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
+  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
+
+  const toggleExpanded = (key: string) => {
+    setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const table = useReactTable({
     data,
@@ -86,16 +95,116 @@ export function DataGrid<TData>({
     );
   }
 
+  const headerGroups = table.getHeaderGroups();
+  const headerByColId = new Map<string, string>();
+  for (const hg of headerGroups) {
+    for (const h of hg.headers) {
+      if (typeof h.column.columnDef.header === "string") {
+        headerByColId.set(h.column.id, h.column.columnDef.header);
+      }
+    }
+  }
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="w-full overflow-x-auto">
+      {/* Stacked cards on narrow viewports (< 640px) so every metric is readable without clipping */}
+      <div className="flex flex-col gap-2.5 sm:hidden">
+        {rows.map((row, index) => {
+          const rowKey = getRowKey ? getRowKey(row.original, index) : row.id;
+          const isSelected = Boolean(selectedRowKey && selectedRowKey === rowKey);
+          const isExpanded = Boolean(renderExpandedRow && expandedKeys[rowKey]);
+          const cells = row.getVisibleCells();
+          const [primaryCell, ...restCells] = cells;
+          const handleActivate = () => {
+            if (renderExpandedRow) {
+              toggleExpanded(rowKey);
+            }
+            if (onRowClick) {
+              onRowClick(row.original);
+            }
+          };
+          const interactive = Boolean(onRowClick || renderExpandedRow);
+          return (
+            <div
+              key={row.id}
+              onClick={interactive ? handleActivate : undefined}
+              onKeyDown={
+                interactive
+                  ? (e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleActivate();
+                      }
+                    }
+                  : undefined
+              }
+              role={interactive ? "button" : undefined}
+              tabIndex={interactive ? 0 : undefined}
+              aria-expanded={renderExpandedRow ? isExpanded : undefined}
+              className={cn(
+                "flex flex-col gap-2.5 rounded-lg border border-border/80 bg-card p-3 transition-colors",
+                interactive &&
+                  "cursor-pointer hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isSelected && "bg-accent/60 border-primary/40",
+              )}
+            >
+              {primaryCell ? (
+                <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-2 text-meta">
+                  <div className="min-w-0 flex-1">
+                    {flexRender(
+                      primaryCell.column.columnDef.cell,
+                      primaryCell.getContext(),
+                    )}
+                  </div>
+                  {renderExpandedRow ? (
+                    <ChevronDown
+                      className={cn(
+                        "size-4 shrink-0 text-muted-foreground transition-transform",
+                        isExpanded && "rotate-180 text-foreground",
+                      )}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-caption">
+                {restCells.map((cell) => {
+                  const label = headerByColId.get(cell.column.id) ?? cell.column.id;
+                  return (
+                    <div key={cell.id} className="flex flex-col gap-0.5 min-w-0">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="font-medium tabular-nums text-foreground break-words">
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+              {isExpanded && renderExpandedRow ? (
+                <div
+                  className="mt-1 rounded-md border border-border/70 bg-muted/40 p-2.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {renderExpandedRow(row.original)}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Full sortable table on sm+ viewports */}
+      <div className="hidden sm:block w-full overflow-x-auto">
         <table className="w-full border-collapse text-left text-ui">
           <thead>
-            {table.getHeaderGroups().map((headerGroup) => (
+            {headerGroups.map((headerGroup) => (
               <tr
                 key={headerGroup.id}
                 className="border-b border-border text-caption font-medium text-muted-foreground"
               >
+                {renderExpandedRow ? (
+                  <th scope="col" className="w-8 py-2.5 pl-2 pr-1" aria-label={t`Expand`} />
+                ) : null}
                 {headerGroup.headers.map((header) => {
                   const canSort = header.column.getCanSort();
                   const sortDir = header.column.getIsSorted();
@@ -154,46 +263,81 @@ export function DataGrid<TData>({
             {rows.map((row, index) => {
               const rowKey = getRowKey ? getRowKey(row.original, index) : row.id;
               const isSelected = Boolean(selectedRowKey && selectedRowKey === rowKey);
+              const isExpanded = Boolean(renderExpandedRow && expandedKeys[rowKey]);
+              const interactive = Boolean(onRowClick || renderExpandedRow);
+              const handleActivate = () => {
+                if (renderExpandedRow) {
+                  toggleExpanded(rowKey);
+                }
+                if (onRowClick) {
+                  onRowClick(row.original);
+                }
+              };
+              const visibleCells = row.getVisibleCells();
               return (
-                <tr
-                  key={row.id}
-                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                  onKeyDown={
-                    onRowClick
-                      ? (e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            onRowClick(row.original);
+                <Fragment key={row.id}>
+                  <tr
+                    onClick={interactive ? handleActivate : undefined}
+                    onKeyDown={
+                      interactive
+                        ? (e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              handleActivate();
+                            }
                           }
-                        }
-                      : undefined
-                  }
-                  tabIndex={onRowClick ? 0 : undefined}
-                  className={cn(
-                    "transition-colors",
-                    onRowClick &&
-                      "cursor-pointer hover:bg-hover focus-visible:outline-none focus-visible:bg-accent/50",
-                    isSelected && "bg-accent/60",
-                  )}
-                >
-                  {row.getVisibleCells().map((cell) => {
-                    const alignRight = Boolean(
-                      (cell.column.columnDef.meta as { align?: string } | undefined)
-                        ?.align === "right",
-                    );
-                    return (
-                      <td
-                        key={cell.id}
-                        className={cn(
-                          "py-2.5 px-3 whitespace-nowrap",
-                          alignRight && "text-right tabular-nums",
-                        )}
-                      >
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        : undefined
+                    }
+                    tabIndex={interactive ? 0 : undefined}
+                    aria-expanded={renderExpandedRow ? isExpanded : undefined}
+                    className={cn(
+                      "transition-colors",
+                      interactive &&
+                        "cursor-pointer hover:bg-hover focus-visible:outline-none focus-visible:bg-accent/50",
+                      isSelected && "bg-accent/60",
+                      isExpanded && "bg-muted/30",
+                    )}
+                  >
+                    {renderExpandedRow ? (
+                      <td className="w-8 py-2.5 pl-2 pr-1">
+                        <ChevronDown
+                          className={cn(
+                            "size-3.5 text-muted-foreground transition-transform",
+                            isExpanded && "rotate-180 text-foreground",
+                          )}
+                          aria-hidden="true"
+                        />
                       </td>
-                    );
-                  })}
-                </tr>
+                    ) : null}
+                    {visibleCells.map((cell) => {
+                      const alignRight = Boolean(
+                        (cell.column.columnDef.meta as { align?: string } | undefined)
+                          ?.align === "right",
+                      );
+                      return (
+                        <td
+                          key={cell.id}
+                          className={cn(
+                            "py-2.5 px-3 whitespace-nowrap",
+                            alignRight && "text-right tabular-nums",
+                          )}
+                        >
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                  {isExpanded && renderExpandedRow ? (
+                    <tr className="bg-muted/25">
+                      <td
+                        colSpan={visibleCells.length + 1}
+                        className="px-4 py-3 border-t border-border/50"
+                      >
+                        {renderExpandedRow(row.original)}
+                      </td>
+                    </tr>
+                  ) : null}
+                </Fragment>
               );
             })}
           </tbody>
@@ -203,7 +347,7 @@ export function DataGrid<TData>({
       {pageCount > 1 ? (
         <div className="flex items-center justify-between gap-2 pt-1 text-caption text-muted-foreground">
           <span>
-            {t`Page ${currentPage} of ${pageCount} (${data.length} rows)`}
+            {t`Page ${currentPage} of ${pageCount} (${plural(data.length, { one: "# row", other: "# rows" })})`}
           </span>
           <div className="inline-flex items-center gap-1">
             <Button

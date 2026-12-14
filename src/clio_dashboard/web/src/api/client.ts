@@ -1,6 +1,8 @@
 import type {
   CapabilityUsageRow,
   CohortUsageRow,
+  ConsoleBudgetsConfig,
+  ConsoleSettings,
   FailureHotspotRow,
   FleetClientRow,
   ModelUsageRow,
@@ -85,19 +87,59 @@ function buildWindowParams(filters: TelemetryQueryFilters): URLSearchParams {
   return params;
 }
 
-async function fetchJson<T>(path: string, params?: URLSearchParams): Promise<T> {
+function buildPreviousWindowParams(filters: TelemetryQueryFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  const now = new Date();
+  let start: Date;
+  let end = now;
+
+  if (filters.window === "custom" && filters.startIso && filters.endIso) {
+    start = new Date(filters.startIso);
+    end = new Date(filters.endIso);
+  } else {
+    const hours =
+      filters.window === "24h"
+        ? 24
+        : filters.window === "7d"
+          ? 24 * 7
+          : filters.window === "30d"
+            ? 24 * 30
+            : 24 * 90;
+    start = new Date(now.getTime() - hours * 3600 * 1000);
+  }
+
+  const spanMs = Math.max(3600 * 1000, end.getTime() - start.getTime());
+  const prevEnd = start;
+  const prevStart = new Date(start.getTime() - spanMs);
+
+  params.set("window", "custom");
+  params.set("start", prevStart.toISOString());
+  params.set("end", prevEnd.toISOString());
+  if (filters.orgUnit) params.set("org_unit", filters.orgUnit);
+  if (filters.providerId) params.set("provider_id", filters.providerId);
+  if (filters.modelId) params.set("model_id", filters.modelId);
+  if (filters.rolloutRing) params.set("rollout_ring", filters.rolloutRing);
+  return params;
+}
+
+async function fetchJson<T>(
+  path: string,
+  params?: URLSearchParams,
+  init?: RequestInit,
+): Promise<T> {
   const base = readApiBase();
   const qs = params && params.toString() ? `?${params.toString()}` : "";
   const url = `${base}${path}${qs}`;
   const headers: Record<string, string> = {
     Accept: "application/json",
+    ...(init?.body ? { "Content-Type": "application/json" } : {}),
   };
   const token = readAuthToken();
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(url, { headers });
+  const response = await fetch(url, { ...init, headers });
   if (!response.ok) {
     let code = `http_${response.status}`;
     let message = response.statusText || `HTTP ${response.status}`;
@@ -142,6 +184,52 @@ export async function fetchSummary(
     `${prefixFor(scope)}/summary`,
     buildWindowParams(filters),
   );
+}
+
+export async function fetchPreviousOrgSummary(
+  filters: TelemetryQueryFilters,
+): Promise<TelemetrySummary | null> {
+  try {
+    return await fetchJson<TelemetrySummary>(
+      "/v1/org/telemetry/summary",
+      buildPreviousWindowParams(filters),
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchConsoleSettings(): Promise<ConsoleSettings | null> {
+  try {
+    return await fetchJson<ConsoleSettings>("/v1/org/console/settings");
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchConsoleBudgets(): Promise<ConsoleBudgetsConfig> {
+  try {
+    return await fetchJson<ConsoleBudgetsConfig>("/v1/org/console/budgets");
+  } catch {
+    return {
+      currency: "USD",
+      period: "monthly",
+      org_monthly_budget_usd: 0,
+      org_licensed_seats: 0,
+      default_alert_threshold_pct: 85,
+      teams: [],
+      updated_at: null,
+    };
+  }
+}
+
+export async function saveConsoleBudgets(
+  payload: ConsoleBudgetsConfig,
+): Promise<ConsoleBudgetsConfig> {
+  return fetchJson<ConsoleBudgetsConfig>("/v1/org/console/budgets", undefined, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function fetchTimeseries(

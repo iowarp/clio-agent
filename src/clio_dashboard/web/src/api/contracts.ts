@@ -170,6 +170,16 @@ export interface RolloutRingSummary {
 
 export type TimeWindowPreset = "24h" | "7d" | "30d" | "90d" | "custom";
 
+export type ConsolePageId =
+  | "overview"
+  | "teams"
+  | "models"
+  | "capabilities"
+  | "reliability"
+  | "fleet"
+  | "budgets"
+  | "settings";
+
 export interface TelemetryQueryFilters {
   window: TimeWindowPreset;
   startIso?: string;
@@ -180,4 +190,67 @@ export interface TelemetryQueryFilters {
   capabilityKind?: CapabilityKind | "";
   rolloutRing?: RolloutRing | "";
   errorCode?: string;
+  search?: string;
+}
+
+export interface CollectorSourceRow {
+  source: string;
+  user_agent: string;
+  batches: number;
+  accepted_items: number;
+  stripped_attributes: number;
+  last_seen_at: string;
+}
+
+export interface RecentIngestBatch {
+  received_at: string;
+  signal: string;
+  source: string;
+  accepted: number;
+  stripped_forbidden_attributes: number;
+}
+
+export interface ConsoleSettings {
+  mode: string;
+  privacy_mode: string;
+  bind_address: string;
+  storage_dir: string;
+  retention_days: number;
+  ingest_auth_required: boolean;
+  started_at: string;
+  last_received_at: string | null;
+  otlp_endpoints: {
+    traces: string;
+    metrics: string;
+    logs: string;
+    health: string;
+  };
+  totals: {
+    batches: number;
+    spans: number;
+    metrics: number;
+    logs: number;
+    stripped_forbidden_attributes: number;
+    rejected_auth_requests: number;
+  };
+  collectors: CollectorSourceRow[];
+  recent_batches: RecentIngestBatch[];
+  forbidden_attributes_blocked: string[];
+}
+
+export interface TeamBudgetConfig {
+  org_unit: string;
+  monthly_budget_usd: number;
+  licensed_seats: number;
+  alert_threshold_pct: number;
+}
+
+export interface ConsoleBudgetsConfig {
+  currency: string;
+  period: string;
+  org_monthly_budget_usd: number;
+  org_licensed_seats: number;
+  default_alert_threshold_pct: number;
+  teams: TeamBudgetConfig[];
+  updated_at: string | null;
 }
