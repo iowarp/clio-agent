@@ -664,6 +664,12 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                             links[handle] = {"child_session_id": task.owner.session_id}
                 return links
 
+            from clio_agent.gact.protocol.v3.artifact_projection import (  # noqa: PLC0415
+                artifact_created_at_lookup,
+            )
+
+            artifact_created_at = artifact_created_at_lookup(app)
+
             def project(
                 page_rows: list[Message],
                 *,
@@ -679,6 +685,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                     catalogs=catalogs,
                     active_message_ids=active_ids,
                     bodies=False,
+                    artifact_created_at=artifact_created_at,
                 )
 
             # A paged read is bounded by size as well as count: one message holds
@@ -698,6 +705,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                         catalogs=catalogs,
                         active_message_ids=active_ids,
                         bodies=False,
+                        artifact_created_at=artifact_created_at,
                     )
                     tool_rows = {str(tool["id"]): tool for tool in single["tools"]}
                     size = 0
