@@ -518,10 +518,16 @@ jobs:
         if: always() && steps.scope.outputs.run == 'true'
         with:
           name: desktop-install-${{ matrix.os }}
+          # Named files only: an evidence directory holds the live core's AF_UNIX
+          # sockets, which the upload cannot stat on Windows.
           path: |
             ${{ runner.temp }}/install-events.jsonl
             ${{ runner.temp }}/install.log
-            ${{ runner.temp }}/evidence-*/
+            ${{ runner.temp }}/evidence-*/receipt.json
+            ${{ runner.temp }}/evidence-*/failure.json
+            ${{ runner.temp }}/evidence-*/desktop.log
+            ${{ runner.temp }}/evidence-*/backend.json
+            ${{ runner.temp }}/evidence-*/boot.log
           if-no-files-found: ignore
 
   desktop:
