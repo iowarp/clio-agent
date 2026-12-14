@@ -147,9 +147,9 @@ export function OverviewPage({
         name: t`Used`,
         value: used,
         fill: budgetOver
-          ? "var(--status-error)"
+          ? "var(--destructive)"
           : budgetUsedPct >= 85
-            ? "var(--status-warn)"
+            ? "var(--warning)"
             : "var(--chart-1)",
       },
       { name: t`Remaining`, value: remaining, fill: "var(--muted)" },
@@ -421,7 +421,7 @@ export function OverviewPage({
           <CardHeader className="pb-2">
             <div className="flex items-start justify-between gap-2">
               <CardTitle className="text-meta font-medium text-muted-foreground">
-                {t`Turn success & latency`}
+                {t`Turn success`}
               </CardTitle>
               <DeltaPill
                 value={successDelta}

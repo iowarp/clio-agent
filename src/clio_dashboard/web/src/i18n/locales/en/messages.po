@@ -42,41 +42,41 @@ msgid "{0, plural, one {# turn} other {# turns}}"
 msgstr "{0, plural, one {# turn} other {# turns}}"
 
 #. placeholder {0}: team.org_unit
-#: src/lib/org-metrics.ts:517
+#: src/lib/org-metrics.ts:536
 msgid "{0} approaching budget"
 msgstr "{0} approaching budget"
 
 #. placeholder {0}: topFailure.occurrences
 #. placeholder {1}: topFailure.affected_seats
-#: src/lib/org-metrics.ts:547
+#: src/lib/org-metrics.ts:566
 msgid "{0} events across {1} seats"
 msgstr "{0} events across {1} seats"
 
 #. placeholder {0}: team.org_unit
-#: src/lib/org-metrics.ts:501
+#: src/lib/org-metrics.ts:520
 msgid "{0} over monthly budget"
 msgstr "{0} over monthly budget"
 
 #. placeholder {0}: groupRows.length
 #. placeholder {1}: versionRows.length
-#: src/lib/org-metrics.ts:596
+#: src/lib/org-metrics.ts:615
 msgid "{0} release groups active across {1} versions"
 msgstr "{0} release groups active across {1} versions"
 
-#: src/lib/org-metrics.ts:565
+#: src/lib/org-metrics.ts:584
 msgid "{degradedCount} hosts with degraded posture"
 msgstr "{degradedCount} hosts with degraded posture"
 
-#: src/lib/org-metrics.ts:578
+#: src/lib/org-metrics.ts:597
 msgid "{driftCount} hosts with policy drift"
 msgstr "{driftCount} hosts with policy drift"
 
-#: src/lib/org-metrics.ts:595
+#: src/lib/org-metrics.ts:614
 msgid "{outdated} hosts behind {newest}"
 msgstr "{outdated} hosts behind {newest}"
 
-#: src/lib/org-metrics.ts:502
-#: src/lib/org-metrics.ts:518
+#: src/lib/org-metrics.ts:521
+#: src/lib/org-metrics.ts:537
 msgid "{pct}% of ${cap} used"
 msgstr "{pct}% of ${cap} used"
 
@@ -88,12 +88,12 @@ msgstr "Active / Licensed"
 msgid "Actual spend"
 msgstr "Actual spend"
 
-#: src/pages/reliability-page.tsx:137
+#: src/pages/reliability-page.tsx:136
 msgid "Affected seats"
 msgstr "Affected seats"
 
-#: src/pages/reliability-page.tsx:100
-#: src/pages/reliability-page.tsx:336
+#: src/pages/reliability-page.tsx:99
+#: src/pages/reliability-page.tsx:346
 msgid "Affected teams"
 msgstr "Affected teams"
 
@@ -106,7 +106,7 @@ msgstr "Alert threshold (%)"
 msgid "Alert threshold for {0}"
 msgstr "Alert threshold for {0}"
 
-#: src/pages/reliability-page.tsx:299
+#: src/pages/reliability-page.tsx:298
 msgid "All error codes"
 msgstr "All error codes"
 
@@ -209,7 +209,7 @@ msgid "Capabilities"
 msgstr "Capabilities"
 
 #: src/pages/capabilities-page.tsx:42
-#: src/pages/reliability-page.tsx:328
+#: src/pages/reliability-page.tsx:338
 msgid "Capability"
 msgstr "Capability"
 
@@ -229,7 +229,7 @@ msgstr "Change in active seats compared to the previous period"
 msgid "Change in estimated spend compared to the previous period"
 msgstr "Change in estimated spend compared to the previous period"
 
-#: src/lib/org-metrics.ts:579
+#: src/lib/org-metrics.ts:598
 msgid "Client policy version differs from org baseline"
 msgstr "Client policy version differs from org baseline"
 
@@ -254,7 +254,7 @@ msgstr "Close navigation"
 msgid "Collector / agent"
 msgstr "Collector / agent"
 
-#: src/pages/fleet-page.tsx:89
+#: src/pages/fleet-page.tsx:90
 msgid "Compliant"
 msgstr "Compliant"
 
@@ -290,21 +290,21 @@ msgstr "days"
 msgid "Degraded"
 msgstr "Degraded"
 
-#: src/lib/org-metrics.ts:158
+#: src/lib/org-metrics.ts:161
 msgid "Degraded host"
 msgstr "Degraded host"
 
-#: src/lib/org-metrics.ts:149
+#: src/lib/org-metrics.ts:152
 #: src/pages/overview-page.tsx:904
 msgid "Degraded hosts"
 msgstr "Degraded hosts"
 
 #. placeholder {0}: row.original.policy_version
-#: src/pages/fleet-page.tsx:85
+#: src/pages/fleet-page.tsx:87
 msgid "Drift ({0})"
 msgstr "Drift ({0})"
 
-#: src/lib/org-metrics.ts:164
+#: src/lib/org-metrics.ts:167
 msgid "Elevated errors"
 msgstr "Elevated errors"
 
@@ -321,6 +321,10 @@ msgstr "Enrolled hosts & compliance"
 msgid "Error"
 msgstr "Error"
 
+#: src/pages/reliability-page.tsx:323
+msgid "Error code"
+msgstr "Error code"
+
 #: src/pages/models-page.tsx:127
 #: src/pages/teams-page.tsx:81
 msgid "Est. spend"
@@ -334,7 +338,7 @@ msgstr "Estimated spend"
 msgid "Estimated spend over time"
 msgstr "Estimated spend over time"
 
-#: src/pages/reliability-page.tsx:127
+#: src/pages/reliability-page.tsx:126
 msgid "Events"
 msgstr "Events"
 
@@ -350,11 +354,11 @@ msgstr "Failed to save budget configuration."
 msgid "Failed turns"
 msgstr "Failed turns"
 
-#: src/lib/org-metrics.ts:546
+#: src/lib/org-metrics.ts:565
 msgid "Failure hotspot: {label}"
 msgstr "Failure hotspot: {label}"
 
-#: src/pages/reliability-page.tsx:291
+#: src/pages/reliability-page.tsx:290
 msgid "Failure issues"
 msgstr "Failure issues"
 
@@ -363,7 +367,7 @@ msgstr "Failure issues"
 msgid "Fields removed for privacy"
 msgstr "Fields removed for privacy"
 
-#: src/pages/reliability-page.tsx:294
+#: src/pages/reliability-page.tsx:293
 msgid "Filter by error code"
 msgstr "Filter by error code"
 
@@ -379,7 +383,7 @@ msgstr "Filter by release group"
 msgid "Filter console to team"
 msgstr "Filter console to team"
 
-#: src/pages/reliability-page.tsx:332
+#: src/pages/reliability-page.tsx:342
 msgid "First seen"
 msgstr "First seen"
 
@@ -401,7 +405,7 @@ msgid "Governance"
 msgstr "Governance"
 
 #: src/components/dashboard/posture-badge.tsx:17
-#: src/lib/org-metrics.ts:166
+#: src/lib/org-metrics.ts:169
 msgid "Healthy"
 msgstr "Healthy"
 
@@ -413,7 +417,7 @@ msgstr "healthy hosts"
 msgid "Ingest authentication"
 msgstr "Ingest authentication"
 
-#: src/lib/org-metrics.ts:608
+#: src/lib/org-metrics.ts:627
 msgid "Ingest endpoint has no token configured"
 msgstr "Ingest endpoint has no token configured"
 
@@ -446,7 +450,7 @@ msgstr "Language"
 msgid "Last check-in"
 msgstr "Last check-in"
 
-#: src/pages/reliability-page.tsx:148
+#: src/pages/reliability-page.tsx:147
 #: src/pages/settings-page.tsx:213
 msgid "Last seen"
 msgstr "Last seen"
@@ -455,11 +459,11 @@ msgstr "Last seen"
 msgid "Last signal received"
 msgstr "Last signal received"
 
-#: src/pages/reliability-page.tsx:221
+#: src/pages/reliability-page.tsx:220
 msgid "Latency (s)"
 msgstr "Latency (s)"
 
-#: src/pages/reliability-page.tsx:193
+#: src/pages/reliability-page.tsx:192
 msgid "Latency percentiles and tool error counts appear as turns complete."
 msgstr "Latency percentiles and tool error counts appear as turns complete."
 
@@ -476,7 +480,7 @@ msgstr "Licensed seats"
 msgid "Licensed seats for {0}"
 msgstr "Licensed seats for {0}"
 
-#: src/lib/org-metrics.ts:146
+#: src/lib/org-metrics.ts:149
 msgid "Low success rate"
 msgstr "Low success rate"
 
@@ -496,11 +500,11 @@ msgstr "Model"
 msgid "Model errors"
 msgstr "Model errors"
 
-#: src/components/dashboard/failure-labels.ts:70
+#: src/components/dashboard/failure-labels.ts:73
 msgid "Model request failed"
 msgstr "Model request failed"
 
-#: src/components/dashboard/failure-labels.ts:69
+#: src/components/dashboard/failure-labels.ts:72
 msgid "Model request failed: {target}"
 msgstr "Model request failed: {target}"
 
@@ -511,6 +515,10 @@ msgstr "Model spend breakdown appears once metered turns complete."
 #: src/pages/models-page.tsx:287
 msgid "Model usage & latency"
 msgstr "Model usage & latency"
+
+#: src/pages/reliability-page.tsx:332
+msgid "Models"
+msgstr "Models"
 
 #: src/components/console/console-sidebar.tsx:57
 #: src/components/console/console-topbar.tsx:53
@@ -538,7 +546,7 @@ msgstr "Monthly budget (USD)"
 msgid "Monthly budget for {0}"
 msgstr "Monthly budget for {0}"
 
-#: src/lib/org-metrics.ts:155
+#: src/lib/org-metrics.ts:158
 msgid "Near budget"
 msgstr "Near budget"
 
@@ -574,11 +582,11 @@ msgstr "No collectors have sent signals yet"
 msgid "No enrolled clients reported in this time window."
 msgstr "No enrolled clients reported in this time window."
 
-#: src/pages/reliability-page.tsx:314
+#: src/pages/reliability-page.tsx:313
 msgid "No errors match the current filters in this time window."
 msgstr "No errors match the current filters in this time window."
 
-#: src/pages/reliability-page.tsx:313
+#: src/pages/reliability-page.tsx:312
 msgid "No failure hotspots recorded"
 msgstr "No failure hotspots recorded"
 
@@ -590,7 +598,7 @@ msgstr "No host check-ins recorded for this team in the selected window."
 msgid "No hosts match your filter"
 msgstr "No hosts match your filter"
 
-#: src/pages/reliability-page.tsx:192
+#: src/pages/reliability-page.tsx:191
 msgid "No latency data yet"
 msgstr "No latency data yet"
 
@@ -647,20 +655,16 @@ msgstr "Once OTLP signals arrive, daily spend and reliability trends appear here
 msgid "Open navigation"
 msgstr "Open navigation"
 
-#: src/pages/reliability-page.tsx:324
-msgid "Operation"
-msgstr "Operation"
-
-#: src/components/dashboard/failure-labels.ts:56
-#: src/lib/org-metrics.ts:538
+#: src/components/dashboard/failure-labels.ts:59
+#: src/lib/org-metrics.ts:557
 msgid "Operation timed out"
 msgstr "Operation timed out"
 
-#: src/components/dashboard/failure-labels.ts:55
+#: src/components/dashboard/failure-labels.ts:58
 msgid "Operation timed out: {target}"
 msgstr "Operation timed out: {target}"
 
-#: src/components/dashboard/failure-labels.ts:75
+#: src/components/dashboard/failure-labels.ts:78
 msgid "Operational error"
 msgstr "Operational error"
 
@@ -697,7 +701,7 @@ msgstr "OTLP connected"
 msgid "Output tokens"
 msgstr "Output tokens"
 
-#: src/lib/org-metrics.ts:143
+#: src/lib/org-metrics.ts:146
 msgid "Over budget"
 msgstr "Over budget"
 
@@ -708,11 +712,11 @@ msgstr "Overview"
 
 #: src/pages/models-page.tsx:334
 #: src/pages/overview-page.tsx:471
-#: src/pages/reliability-page.tsx:275
+#: src/pages/reliability-page.tsx:274
 msgid "P50 latency"
 msgstr "P50 latency"
 
-#: src/pages/reliability-page.tsx:177
+#: src/pages/reliability-page.tsx:176
 msgid "P50 latency (s)"
 msgstr "P50 latency (s)"
 
@@ -723,13 +727,13 @@ msgstr "P95 duration"
 #: src/components/console/team-detail-sheet.tsx:149
 #: src/pages/models-page.tsx:139
 #: src/pages/overview-page.tsx:477
-#: src/pages/reliability-page.tsx:142
-#: src/pages/reliability-page.tsx:266
+#: src/pages/reliability-page.tsx:141
+#: src/pages/reliability-page.tsx:265
 #: src/pages/teams-page.tsx:119
 msgid "P95 latency"
 msgstr "P95 latency"
 
-#: src/pages/reliability-page.tsx:170
+#: src/pages/reliability-page.tsx:169
 msgid "P95 latency (s)"
 msgstr "P95 latency (s)"
 
@@ -764,11 +768,11 @@ msgstr "Pinned teams"
 msgid "Point your organization's OTel Collector at POST /v1/otel/v1/traces to begin streaming."
 msgstr "Point your organization's OTel Collector at POST /v1/otel/v1/traces to begin streaming."
 
-#: src/pages/fleet-page.tsx:81
+#: src/pages/fleet-page.tsx:82
 msgid "Policy"
 msgstr "Policy"
 
-#: src/lib/org-metrics.ts:161
+#: src/lib/org-metrics.ts:164
 #: src/pages/overview-page.tsx:910
 msgid "Policy drift"
 msgstr "Policy drift"
@@ -798,16 +802,16 @@ msgstr "Projected 30d spend"
 msgid "Projected 30d: {0}"
 msgstr "Projected 30d: {0}"
 
-#: src/components/dashboard/failure-labels.ts:62
+#: src/components/dashboard/failure-labels.ts:65
 msgid "Provider authentication failed"
 msgstr "Provider authentication failed"
 
-#: src/components/dashboard/failure-labels.ts:52
-#: src/lib/org-metrics.ts:536
+#: src/components/dashboard/failure-labels.ts:55
+#: src/lib/org-metrics.ts:555
 msgid "Provider rate limit reached"
 msgstr "Provider rate limit reached"
 
-#: src/components/dashboard/failure-labels.ts:51
+#: src/components/dashboard/failure-labels.ts:54
 msgid "Provider rate limit: {target}"
 msgstr "Provider rate limit: {target}"
 
@@ -858,19 +862,19 @@ msgstr "Retry"
 msgid "Review"
 msgstr "Review"
 
-#: src/pages/reliability-page.tsx:320
+#: src/pages/reliability-page.tsx:319
 msgid "Sample trace metadata (content & PII stripped at ingest)"
 msgstr "Sample trace metadata (content & PII stripped at ingest)"
 
-#: src/components/dashboard/failure-labels.ts:66
+#: src/components/dashboard/failure-labels.ts:69
 msgid "Sandbox policy blocked action"
 msgstr "Sandbox policy blocked action"
 
-#: src/components/dashboard/failure-labels.ts:65
+#: src/components/dashboard/failure-labels.ts:68
 msgid "Sandbox policy blocked: {target}"
 msgstr "Sandbox policy blocked: {target}"
 
-#: src/lib/org-metrics.ts:540
+#: src/lib/org-metrics.ts:559
 msgid "Sandbox policy denied"
 msgstr "Sandbox policy denied"
 
@@ -878,7 +882,7 @@ msgstr "Sandbox policy denied"
 msgid "Sandbox posture"
 msgstr "Sandbox posture"
 
-#: src/lib/org-metrics.ts:566
+#: src/lib/org-metrics.ts:585
 msgid "Sandbox, secret-store, or queue checks require review"
 msgstr "Sandbox, secret-store, or queue checks require review"
 
@@ -914,7 +918,7 @@ msgstr "Search teams..."
 msgid "Seat adoption"
 msgstr "Seat adoption"
 
-#: src/pages/fleet-page.tsx:48
+#: src/pages/fleet-page.tsx:49
 msgid "Seat ID"
 msgstr "Seat ID"
 
@@ -926,7 +930,7 @@ msgstr "Seats"
 msgid "Secret store / core"
 msgstr "Secret store / core"
 
-#: src/lib/org-metrics.ts:609
+#: src/lib/org-metrics.ts:628
 msgid "Set CLIO_CONSOLE_INGEST_TOKEN to require Bearer auth"
 msgstr "Set CLIO_CONSOLE_INGEST_TOKEN to require Bearer auth"
 
@@ -985,7 +989,7 @@ msgstr "Switch to light theme"
 
 #: src/pages/budgets-page.tsx:202
 #: src/pages/capabilities-page.tsx:56
-#: src/pages/fleet-page.tsx:62
+#: src/pages/fleet-page.tsx:63
 #: src/pages/models-page.tsx:116
 #: src/pages/teams-page.tsx:43
 msgid "Team"
@@ -1040,26 +1044,26 @@ msgstr "Token volume over time"
 msgid "Tokens"
 msgstr "Tokens"
 
-#: src/components/dashboard/failure-labels.ts:48
-#: src/lib/org-metrics.ts:534
+#: src/components/dashboard/failure-labels.ts:51
+#: src/lib/org-metrics.ts:553
 msgid "Tool call failed"
 msgstr "Tool call failed"
 
-#: src/lib/org-metrics.ts:533
+#: src/lib/org-metrics.ts:552
 msgid "Tool call failed: {cap}"
 msgstr "Tool call failed: {cap}"
 
-#: src/components/dashboard/failure-labels.ts:47
+#: src/components/dashboard/failure-labels.ts:50
 msgid "Tool call failed: {target}"
 msgstr "Tool call failed: {target}"
 
 #: src/pages/capabilities-page.tsx:67
-#: src/pages/reliability-page.tsx:236
-#: src/pages/reliability-page.tsx:256
+#: src/pages/reliability-page.tsx:235
+#: src/pages/reliability-page.tsx:255
 msgid "Tool errors"
 msgstr "Tool errors"
 
-#: src/pages/reliability-page.tsx:184
+#: src/pages/reliability-page.tsx:183
 msgid "Tool errors (count)"
 msgstr "Tool errors (count)"
 
@@ -1107,13 +1111,13 @@ msgstr "Try changing the capability kind filter or widening the time window."
 msgid "Try clearing the search box or widening the time window."
 msgstr "Try clearing the search box or widening the time window."
 
-#: src/pages/reliability-page.tsx:162
+#: src/pages/reliability-page.tsx:161
 msgid "Turn latency & tool errors"
 msgstr "Turn latency & tool errors"
 
 #: src/pages/overview-page.tsx:424
-msgid "Turn success & latency"
-msgstr "Turn success & latency"
+msgid "Turn success"
+msgstr "Turn success"
 
 #: src/pages/overview-page.tsx:496
 msgid "Turn success rate over time"
@@ -1131,10 +1135,10 @@ msgid "Unable to load organization telemetry: {0}"
 msgstr "Unable to load organization telemetry: {0}"
 
 #: src/pages/capabilities-page.tsx:57
-#: src/pages/fleet-page.tsx:63
+#: src/pages/fleet-page.tsx:64
 #: src/pages/models-page.tsx:117
-#: src/pages/reliability-page.tsx:104
-#: src/pages/reliability-page.tsx:338
+#: src/pages/reliability-page.tsx:103
+#: src/pages/reliability-page.tsx:348
 msgid "Unassigned"
 msgstr "Unassigned"
 
@@ -1150,7 +1154,7 @@ msgstr "Used"
 msgid "Utilization"
 msgstr "Utilization"
 
-#: src/pages/fleet-page.tsx:67
+#: src/pages/fleet-page.tsx:68
 msgid "Version"
 msgstr "Version"
 
@@ -1166,23 +1170,23 @@ msgstr "View teams"
 msgid "Viewers"
 msgstr "Viewers"
 
-#: src/lib/org-metrics.ts:93
+#: src/lib/org-metrics.ts:96
 msgid "vs previous 24 hours"
 msgstr "vs previous 24 hours"
 
-#: src/lib/org-metrics.ts:96
+#: src/lib/org-metrics.ts:99
 msgid "vs previous 30 days"
 msgstr "vs previous 30 days"
 
-#: src/lib/org-metrics.ts:94
+#: src/lib/org-metrics.ts:97
 msgid "vs previous 7 days"
 msgstr "vs previous 7 days"
 
-#: src/lib/org-metrics.ts:95
+#: src/lib/org-metrics.ts:98
 msgid "vs previous 90 days"
 msgstr "vs previous 90 days"
 
-#: src/lib/org-metrics.ts:97
+#: src/lib/org-metrics.ts:100
 msgid "vs previous period"
 msgstr "vs previous period"
 

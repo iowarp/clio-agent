@@ -63,9 +63,11 @@ export interface GroupedFailureIssue {
   key: string;
   error_code: string;
   operation_name: string;
+  operation_names: string[];
   capability_name: string;
   provider_id: string;
   model_id: string;
+  models: string[];
   occurrences: number;
   affected_seats: number;
   teams: string[];
@@ -74,6 +76,7 @@ export interface GroupedFailureIssue {
   last_seen_at: string;
   sample_traces: Array<{
     org_unit: string;
+    operation_name: string;
     provider_id: string;
     model_id: string;
     occurrences: number;
@@ -261,9 +264,11 @@ export function groupFailuresIntoIssues(
     {
       error_code: string;
       operation_name: string;
+      operation_names: Set<string>;
       capability_name: string;
       provider_id: string;
       model_id: string;
+      models: Set<string>;
       occurrences: number;
       affected_seats: number;
       teams: Set<string>;
@@ -275,17 +280,25 @@ export function groupFailuresIntoIssues(
   >();
 
   for (const f of failures) {
-    const key = `${f.error_code}::${f.operation_name}::${f.capability_name}`;
+    // Group by error code + capability so rows that differ only by span
+    // (e.g. clio.turn vs chat for rate_limit or timeout) merge into one issue.
+    const key = `${f.error_code}::${f.capability_name || ""}`;
     const existing = map.get(key);
     if (!existing) {
       const teams = new Set<string>();
       if (f.org_unit) teams.add(f.org_unit);
+      const operation_names = new Set<string>();
+      if (f.operation_name) operation_names.add(f.operation_name);
+      const models = new Set<string>();
+      if (f.model_id) models.add(f.model_id);
       map.set(key, {
         error_code: f.error_code,
         operation_name: f.operation_name,
+        operation_names,
         capability_name: f.capability_name,
         provider_id: f.provider_id,
         model_id: f.model_id,
+        models,
         occurrences: f.occurrences,
         affected_seats: f.affected_seats,
         teams,
@@ -295,6 +308,7 @@ export function groupFailuresIntoIssues(
         sample_traces: [
           {
             org_unit: f.org_unit || "unassigned",
+            operation_name: f.operation_name,
             provider_id: f.provider_id,
             model_id: f.model_id,
             occurrences: f.occurrences,
@@ -307,6 +321,8 @@ export function groupFailuresIntoIssues(
       existing.occurrences += f.occurrences;
       existing.affected_seats += f.affected_seats;
       if (f.org_unit) existing.teams.add(f.org_unit);
+      if (f.operation_name) existing.operation_names.add(f.operation_name);
+      if (f.model_id) existing.models.add(f.model_id);
       if (f.latency_p99_ms > existing.latency_p95_ms) {
         existing.latency_p95_ms = f.latency_p99_ms;
       }
@@ -322,6 +338,7 @@ export function groupFailuresIntoIssues(
       }
       existing.sample_traces.push({
         org_unit: f.org_unit || "unassigned",
+        operation_name: f.operation_name,
         provider_id: f.provider_id,
         model_id: f.model_id,
         occurrences: f.occurrences,
@@ -336,9 +353,11 @@ export function groupFailuresIntoIssues(
       key,
       error_code: acc.error_code,
       operation_name: acc.operation_name,
+      operation_names: Array.from(acc.operation_names).sort(),
       capability_name: acc.capability_name,
       provider_id: acc.provider_id,
       model_id: acc.model_id,
+      models: Array.from(acc.models).sort(),
       occurrences: acc.occurrences,
       affected_seats: acc.affected_seats,
       teams: Array.from(acc.teams).sort(),
@@ -347,7 +366,7 @@ export function groupFailuresIntoIssues(
       last_seen_at: acc.last_seen_at,
       sample_traces: acc.sample_traces
         .sort((a, b) => b.occurrences - a.occurrences)
-        .slice(0, 6),
+        .slice(0, 8),
     }))
     .sort((a, b) => b.occurrences - a.occurrences);
 }

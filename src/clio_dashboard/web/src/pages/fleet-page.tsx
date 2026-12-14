@@ -6,6 +6,7 @@ import { Search } from "lucide-react";
 import type { FleetClientRow, RolloutRingSummary } from "@/api/contracts";
 import { PostureBadge } from "@/components/dashboard/posture-badge";
 import { DataGrid } from "@/components/reui/data-grid";
+import { StatusIndicator } from "@/components/shared/status-indicator";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatRelativeTime } from "@/lib/format";
 import {
@@ -81,13 +82,12 @@ export function FleetPage({ clients, isLoading }: FleetPageProps) {
         header: t`Policy`,
         cell: ({ row }) =>
           row.original.policy_drift ? (
-            <span className="inline-flex items-center rounded-full bg-status-warn/15 px-2 py-0.5 text-caption font-medium text-status-warn">
-              {t`Drift (${row.original.policy_version})`}
-            </span>
+            <StatusIndicator
+              tone="degraded"
+              label={t`Drift (${row.original.policy_version})`}
+            />
           ) : (
-            <span className="inline-flex items-center rounded-full bg-status-ok/15 px-2 py-0.5 text-caption font-medium text-status-ok">
-              {t`Compliant`}
-            </span>
+            <StatusIndicator tone="healthy" label={t`Compliant`} />
           ),
       },
       {
