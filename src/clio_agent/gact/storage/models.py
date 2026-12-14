@@ -77,6 +77,7 @@ class SftpCredentials(StorageModel):
     password: SecretStr | None = Field(default=None, exclude=True, repr=False)
     private_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     passphrase: SecretStr | None = Field(default=None, exclude=True, repr=False)
+    remember: bool = False
 
 
 class CreateSource(StorageModel):

@@ -46,8 +46,8 @@ __all__ = [
 
 MIGRATION_RECEIPT_FILENAME = "migration_receipt.json"
 MCP_SERVER_SECRETS_ENTRY = "clio-server-secrets"
-ARGONNE_AUTH_CLIENT_ID = "58fdd3bc-a335-445e-a16a-f4d36a353345"
-ARGONNE_APP_NAME = "clio-agent-alcf"
+ARGONNE_AUTH_CLIENT_ID = "58fdd3bc-e1c3-4ce5-80ea-8d6b87cfb944"
+ARGONNE_APP_NAME = "alcf_agentics_workflow"
 
 NON_SECRET_HTTP_HEADERS = frozenset({"accept", "content-type", "user-agent"})
 _SECRET_REF_RE = re.compile(r"^\$\{secret\.[A-Za-z0-9._-]+\}$")
@@ -97,13 +97,13 @@ def _read_json_file(path: Path) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def _migrate_storage_credentials(store: SecretStore, path: Path) -> int:
+def _migrate_storage_credentials(store: SecretStore, path: Path) -> int | None:
     raw = _read_json_file(path)
     if raw is None or raw.get("schema") != "clio-agent.storage-credentials.v1":
-        return 0
+        return None
     entries = raw.get("entries")
     if not isinstance(entries, dict):
-        return 0
+        return None
 
     count = 0
     for entry_key, entry_val in entries.items():
@@ -127,6 +127,10 @@ def _migrate_storage_credentials(store: SecretStore, path: Path) -> int:
             count += 1
         elif key_str.startswith("account_"):
             provider = str(entry_val.get("provider") or "unknown")
+            tokens_obj = entry_val.get("tokens")
+            exp_val = entry_val.get("expires_at")
+            if exp_val is None and isinstance(tokens_obj, dict):
+                exp_val = tokens_obj.get("expires_at")
             payload = json.dumps(entry_val, separators=(",", ":"), sort_keys=True)
             _write_and_verify(
                 store,
@@ -136,19 +140,31 @@ def _migrate_storage_credentials(store: SecretStore, path: Path) -> int:
                     "provider": provider,
                     "account_id": key_str,
                     "export_class": "access_token_only",
-                    "expires_at": entry_val.get("expires_at"),
-                    "scopes": entry_val.get("scopes") or [],
+                    "expires_at": exp_val,
+                    "scopes": entry_val.get("scopes") or entry_val.get("declared_scopes") or [],
                     "label": f"{provider} ({key_str})",
                     "extra": {
                         "principal": entry_val.get("principal", ""),
                         "clio_id": entry_val.get("clio_id", ""),
                         "host_id": entry_val.get("host_id", ""),
+                        "root": entry_val.get("root", ""),
+                        "mode": entry_val.get("mode", ""),
+                        "saved_at": entry_val.get("saved_at"),
+                        "invalid": bool(entry_val.get("invalid", False)),
                     },
                 },
             )
             count += 1
-        elif "access_token" in entry_val or "refresh_token" in entry_val:
+        elif (
+            "access_token" in entry_val
+            or "refresh_token" in entry_val
+            or isinstance(entry_val.get("tokens"), dict)
+        ):
             provider = str(entry_val.get("provider") or "unknown")
+            tokens_obj = entry_val.get("tokens")
+            exp_val = entry_val.get("expires_at")
+            if exp_val is None and isinstance(tokens_obj, dict):
+                exp_val = tokens_obj.get("expires_at")
             payload = json.dumps(entry_val, separators=(",", ":"), sort_keys=True)
             _write_and_verify(
                 store,
@@ -158,13 +174,13 @@ def _migrate_storage_credentials(store: SecretStore, path: Path) -> int:
                     "provider": provider,
                     "source_id": key_str,
                     "export_class": "access_token_only",
-                    "expires_at": entry_val.get("expires_at"),
+                    "expires_at": exp_val,
                     "scopes": entry_val.get("scopes") or [],
                     "label": f"{provider} ({key_str})",
                 },
             )
             count += 1
-        elif entry_val.get("account_id"):
+        elif entry_val.get("account_id") or entry_val.get("provider"):
             # Pure source -> account binding (non-secret) goes into index.json only.
             provider = str(entry_val.get("provider") or "")
             store.set_metadata(
@@ -172,25 +188,29 @@ def _migrate_storage_credentials(store: SecretStore, path: Path) -> int:
                 {
                     "provider": provider,
                     "source_id": key_str,
-                    "account_id": str(entry_val["account_id"]),
+                    "account_id": str(entry_val.get("account_id") or ""),
                     "extra": {
                         "principal": entry_val.get("principal", ""),
                         "clio_id": entry_val.get("clio_id", ""),
                         "host_id": entry_val.get("host_id", ""),
+                        "root": entry_val.get("root", ""),
+                        "mode": entry_val.get("mode", ""),
                         "consent_required": bool(entry_val.get("consent_required", False)),
+                        "consent_scopes": entry_val.get("consent_scopes") or [],
+                        "disconnected": bool(entry_val.get("disconnected", False)),
                     },
                 },
             )
     return count
 
 
-def _migrate_provider_api_keys(store: SecretStore, path: Path) -> int:
+def _migrate_provider_api_keys(store: SecretStore, path: Path) -> int | None:
     raw = _read_json_file(path)
     if raw is None or raw.get("schema") != "clio-agent.provider-api-keys.v1":
-        return 0
+        return None
     entries = raw.get("entries")
     if not isinstance(entries, dict):
-        return 0
+        return None
 
     count = 0
     for provider_id, entry_val in entries.items():
@@ -213,13 +233,13 @@ def _migrate_provider_api_keys(store: SecretStore, path: Path) -> int:
     return count
 
 
-def _migrate_codex_credential(store: SecretStore, path: Path) -> int:
+def _migrate_codex_credential(store: SecretStore, path: Path) -> int | None:
     raw = _read_json_file(path)
     if raw is None or raw.get("schema") != "clio-agent.codex-credential.v1":
-        return 0
+        return None
     entries = raw.get("entries")
     if not isinstance(entries, dict):
-        return 0
+        return None
     cred = entries.get("default")
     if not isinstance(cred, dict):
         return 0
@@ -243,13 +263,13 @@ def _migrate_codex_credential(store: SecretStore, path: Path) -> int:
     return 1
 
 
-def _migrate_mcp_oauth_tokens(store: SecretStore, path: Path) -> int:
+def _migrate_mcp_oauth_tokens(store: SecretStore, path: Path) -> int | None:
     raw = _read_json_file(path)
     if raw is None or raw.get("schema") != "clio-agent.mcp-oauth-tokens.v1":
-        return 0
+        return None
     entries = raw.get("entries")
     if not isinstance(entries, dict):
-        return 0
+        return None
 
     count = 0
     for entry_key, entry_val in entries.items():
@@ -273,10 +293,62 @@ def _migrate_mcp_oauth_tokens(store: SecretStore, path: Path) -> int:
                 count += 1
             continue
 
+        # DurableFileTokenStorage("clio-server-secrets", connection_id=server) encodes
+        # entry keys as JSON `["clio-server-secrets", "<server>"]` with `secrets: {...}`.
+        parsed_key: Any = None
+        if key_str.startswith("["):
+            try:
+                parsed_key = json.loads(key_str)
+            except ValueError:
+                parsed_key = None
+        if (
+            isinstance(parsed_key, list)
+            and len(parsed_key) == 2
+            and parsed_key[0] == MCP_SERVER_SECRETS_ENTRY
+        ):
+            server_name = str(parsed_key[1])
+            sec_map = entry_val.get("secrets")
+            if isinstance(sec_map, dict):
+                for secret_name, secret_val in sec_map.items():
+                    if not isinstance(secret_val, str) or not secret_val:
+                        continue
+                    _write_and_verify(
+                        store,
+                        f"mcp-secret/{server_name}/{secret_name}",
+                        secret_val,
+                        metadata={
+                            "provider": "mcp",
+                            "source_id": server_name,
+                            "export_class": "static_secret",
+                            "label": f"MCP secret ({server_name}/{secret_name})",
+                        },
+                    )
+                    count += 1
+            continue
+
+        sec_map = entry_val.get("secrets")
+        if isinstance(sec_map, dict):
+            for secret_name, secret_val in sec_map.items():
+                if not isinstance(secret_val, str) or not secret_val:
+                    continue
+                _write_and_verify(
+                    store,
+                    f"mcp-secret/{key_str}/{secret_name}",
+                    secret_val,
+                    metadata={
+                        "provider": "mcp",
+                        "source_id": key_str,
+                        "export_class": "static_secret",
+                        "label": f"MCP secret ({key_str}/{secret_name})",
+                    },
+                )
+                count += 1
+
         tokens = entry_val.get("tokens")
         if tokens is not None:
             token_blob = dict(entry_val)
             token_blob.pop("client_info", None)
+            token_blob.pop("secrets", None)
             payload = json.dumps(token_blob, separators=(",", ":"), sort_keys=True)
             _write_and_verify(
                 store,
@@ -285,6 +357,7 @@ def _migrate_mcp_oauth_tokens(store: SecretStore, path: Path) -> int:
                 metadata={
                     "provider": "mcp",
                     "export_class": "access_token_only",
+                    "expires_at": entry_val.get("token_expires_at"),
                     "label": f"MCP OAuth tokens ({key_str})",
                 },
             )
@@ -377,39 +450,46 @@ def _migrate_mcp_yaml_headers(store: SecretStore, mcp_path: Path) -> tuple[int, 
         return 0, False
     if not isinstance(loaded, dict):
         return 0, False
-    servers = loaded.get("servers")
-    if not isinstance(servers, dict):
-        return 0, False
 
     migrated = 0
     changed = False
-    for server_name, server_cfg in servers.items():
-        if not isinstance(server_cfg, dict):
+    for top_key in ("mcp_servers", "servers"):
+        servers = loaded.get(top_key)
+        if not isinstance(servers, dict):
             continue
-        headers = server_cfg.get("headers")
-        if not isinstance(headers, dict):
-            continue
-        for header_name, header_val in list(headers.items()):
-            if not isinstance(header_val, str) or not header_val.strip():
+        for server_name, server_cfg in servers.items():
+            if not isinstance(server_cfg, dict):
                 continue
-            if str(header_name).lower() in NON_SECRET_HTTP_HEADERS:
+            headers = server_cfg.get("headers")
+            if not isinstance(headers, dict):
                 continue
-            if _SECRET_REF_RE.match(header_val.strip()):
-                continue
-            secret_key = _sanitize_secret_key(str(server_name), str(header_name))
-            _write_and_verify(
-                store,
-                f"mcp-secret/{secret_key}",
-                header_val,
-                metadata={
-                    "provider": "mcp",
-                    "export_class": "static_secret",
-                    "label": f"MCP header ({server_name}/{header_name})",
-                },
-            )
-            headers[header_name] = f"${{secret.{secret_key}}}"
-            migrated += 1
-            changed = True
+            for header_name, header_val in list(headers.items()):
+                if not isinstance(header_val, str) or not header_val.strip():
+                    continue
+                if str(header_name).lower() in NON_SECRET_HTTP_HEADERS:
+                    continue
+                if _SECRET_REF_RE.match(header_val.strip()) or "${" in header_val:
+                    continue
+                if top_key == "mcp_servers":
+                    ref_key = re.sub(r"[^A-Za-z0-9_.-]", "_", f"headers.{header_name}")
+                    scope_key = f"mcp-secret/{server_name}/{ref_key}"
+                else:
+                    ref_key = _sanitize_secret_key(str(server_name), str(header_name))
+                    scope_key = f"mcp-secret/{ref_key}"
+                _write_and_verify(
+                    store,
+                    scope_key,
+                    header_val,
+                    metadata={
+                        "provider": "mcp",
+                        "source_id": str(server_name),
+                        "export_class": "static_secret",
+                        "label": f"MCP header ({server_name}/{header_name})",
+                    },
+                )
+                headers[header_name] = f"${{secret.{ref_key}}}"
+                migrated += 1
+                changed = True
 
     if changed:
         write_private_text(mcp_path, yaml.safe_dump(loaded, sort_keys=False))
@@ -473,6 +553,8 @@ def migrate_legacy_secrets(
         for basename, handler in legacy_json_specs:
             for candidate in _candidate_files(secret_dir, cfg_dir, basename):
                 migrated_n = handler(store, candidate)
+                if migrated_n is None:
+                    continue
                 counts[basename] = counts.get(basename, 0) + migrated_n
                 files_to_unlink.append(candidate)
 

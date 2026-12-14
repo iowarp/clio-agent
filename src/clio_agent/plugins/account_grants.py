@@ -25,6 +25,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from clio_agent.secrets.windows_acl import restrict_to_current_user
+
 GRANT_FILE_VERSION = 1
 _TOKEN_FIELDS = ("resource_server", "access_token", "token_type", "expires_at", "scopes")
 
@@ -45,10 +47,9 @@ def grant_path(plugin: str, provider: str) -> Path:
 
 def _private_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
-    if os.name == "posix":
-        for folder in (grants_root(), path):
-            if folder.exists():
-                folder.chmod(0o700)
+    for folder in (grants_root(), path):
+        if folder.exists():
+            restrict_to_current_user(folder)
 
 
 def grant_document(provider: str, tokens: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -86,11 +87,14 @@ def write_grant(plugin: str, provider: str, tokens: Sequence[Mapping[str, Any]])
     _private_dir(path.parent)
     descriptor, temporary = tempfile.mkstemp(prefix=".grant-", dir=path.parent)
     try:
-        if os.name == "posix":
-            os.fchmod(descriptor, 0o600)
+        fchmod = getattr(os, "fchmod", None)
+        if os.name == "posix" and fchmod is not None:
+            fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(document, handle, separators=(",", ":"))
+        restrict_to_current_user(Path(temporary))
         os.replace(temporary, path)
+        restrict_to_current_user(path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
@@ -106,6 +110,24 @@ def remove_grant(plugin: str, provider: str) -> bool:
     except FileNotFoundError:
         return False
     return True
+
+
+def remove_grants_for_provider(provider: str) -> int:
+    """Delete every plugin's grant file for ``provider`` (called on provider sign-out)."""
+    root = grants_root()
+    if not root.is_dir():
+        return 0
+    removed = 0
+    for plugin_dir in root.iterdir():
+        if not plugin_dir.is_dir():
+            continue
+        candidate = plugin_dir / f"{provider}.json"
+        try:
+            candidate.unlink()
+            removed += 1
+        except FileNotFoundError:
+            continue
+    return removed
 
 
 def read_grant(plugin: str, provider: str) -> dict[str, Any] | None:
@@ -124,5 +146,6 @@ __all__ = [
     "grants_root",
     "read_grant",
     "remove_grant",
+    "remove_grants_for_provider",
     "write_grant",
 ]

@@ -73,6 +73,14 @@ def register_storage_account_routes(
                     and service.auth.account_connected(
                         service.principal, service.store.clio_id, identifier
                     ),
+                    **(
+                        {
+                            "credential_location": loc.model_dump(mode="json"),
+                        }
+                        if browser
+                        and (loc := service.auth.account_location(identifier)) is not None
+                        else {}
+                    ),
                     "capabilities": provider_capabilities(identifier).model_dump(),
                     "setup_requirement": None
                     if configured
@@ -82,21 +90,22 @@ def register_storage_account_routes(
         return {"clio_id": service.store.clio_id, "host_id": "local", "providers": definitions}
 
     @app.delete("/v1/storage/accounts/{provider}")
-    async def sign_out_account(provider: str) -> dict[str, bool]:
+    async def sign_out_account(provider: str) -> dict[str, Any]:
         """Sign this user out of a provider on this CLIO, across workspaces."""
         if provider not in {"google_drive", "globus", "github", "ndp"}:
             raise HTTPException(404, "Connected account not found")
 
-        def sign_out() -> None:
+        def sign_out() -> list[dict[str, Any]]:
             for record in service.store.list("source", SourceRecord):
                 if record.principal == service.principal and record.source.provider == provider:
                     service.require_idle(record)
-            service.auth.sign_out(service.principal, service.store.clio_id, provider)
+            outcomes = service.auth.sign_out(service.principal, service.store.clio_id, provider)
             if provider == "github":
                 service.github.clear()
+            return [outcome.model_dump(mode="json") for outcome in outcomes]
 
-        await change_access(sign_out)
-        return {"signed_out": True}
+        revocation = await change_access(sign_out)
+        return {"signed_out": True, "revocation": revocation}
 
     @app.post("/v1/storage/accounts/{provider}/auth/start")
     async def start_account_auth(

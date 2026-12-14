@@ -479,6 +479,13 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     capabilities_snapshot.start(app)
 
     try:
+        from clio_agent.secrets import get_secret_store, migrate_legacy_secrets  # noqa: PLC0415
+
+        migrate_legacy_secrets(get_secret_store())
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Secret store startup migration skipped: %s", exc)
+
+    try:
         from clio_agent.telemetry.exporter import get_telemetry_service  # noqa: PLC0415
 
         get_telemetry_service().record_secret_store_health()
