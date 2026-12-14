@@ -807,6 +807,8 @@ async def _pull_relay_results(
                 args: dict[str, Any] = {}
                 if body.site:
                     args["site"] = body.site
+                if candidate in ("files_read", "files"):
+                    args["op"] = "read" if body.path else "list"
                 if body.path:
                     args["path"] = body.path
                 elif candidate == "describe":
