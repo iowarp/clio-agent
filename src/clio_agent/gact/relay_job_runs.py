@@ -144,6 +144,7 @@ def doc_jobs_to_card_entries(
                     "exit_code": item.get("exit_code")
                     if isinstance(item.get("exit_code"), int)
                     else None,
+                    "jarvis_state": _str(item.get("jarvis_state")),
                     "native_state": _str(item.get("native_state")),
                     "submitted_at": _str(item.get("submitted_at")),
                     "started_at": _str(item.get("started_at")),
@@ -196,6 +197,7 @@ def doc_jobs_to_card_entries(
                 "exit_code": doc.get("exit_code")
                 if isinstance(doc.get("exit_code"), int)
                 else None,
+                "jarvis_state": _str(result_map.get("jarvis_state")),
                 "native_state": _str(result_map.get("native_state")),
                 "submitted_at": _str(doc.get("created_at")),
                 "started_at": started_at,
@@ -237,10 +239,12 @@ def merge_card_jobs(
         if jid and jid in by_id:
             cur = existing[by_id[jid]]
             merged = dict(cur)
+            became_ended = doc_item.get("phase") == "ended" and cur.get("phase") != "ended"
             for key in (
                 "phase",
                 "outcome",
                 "exit_code",
+                "jarvis_state",
                 "native_state",
                 "started_at",
                 "ended_at",
@@ -249,11 +253,10 @@ def merge_card_jobs(
             ):
                 new_val = doc_item.get(key)
                 cur_val = merged.get(key)
-                if new_val is not None and (
-                    cur_val is None
-                    or (key == "phase" and new_val == "ended" and cur_val != "ended")
-                ):
+                if new_val is not None and (cur_val is None or became_ended):
                     merged[key] = new_val
+            if became_ended and doc_item.get("native_state") is None:
+                merged["native_state"] = None
             if not merged.get("clocks") and doc_item.get("clocks"):
                 merged["clocks"] = doc_item["clocks"]
             if merged != cur:
@@ -411,6 +414,7 @@ def expand_relay_job_runs(
             "exit_code": entry.get("exit_code")
             if isinstance(entry.get("exit_code"), int)
             else None,
+            "jarvis_state": _str(entry.get("jarvis_state")),
             "native_state": _str(entry.get("native_state")),
             "submitted_at": submitted_at,
             "started_at": started_at,
@@ -483,6 +487,7 @@ def expand_card_to_raw_jobs(card: Mapping[str, Any]) -> list[dict[str, Any]]:
             "status",
             "outcome",
             "exit_code",
+            "jarvis_state",
             "native_state",
             "submitted_at",
             "started_at",
@@ -516,6 +521,7 @@ def expand_card_to_raw_jobs(card: Mapping[str, Any]) -> list[dict[str, Any]]:
             "exit_code": entry.get("exit_code")
             if isinstance(entry.get("exit_code"), int)
             else None,
+            "jarvis_state": _str(entry.get("jarvis_state")),
             "native_state": _str(entry.get("native_state")),
             "submitted_at": _str(entry.get("submitted_at")),
             "started_at": _str(entry.get("started_at")),
