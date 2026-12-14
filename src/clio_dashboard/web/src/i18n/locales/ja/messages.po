@@ -11,854 +11,1107 @@ msgstr ""
 "Content-Transfer-Encoding: \n"
 "Plural-Forms: \n"
 
-#. placeholder {0}: formatCompact(summary.cache_read_tokens, locale)
-#: src/components/dashboard/kpi-strip.tsx:226
-msgid "{0} cached"
-msgstr "{0} キャッシュ済み"
+#. placeholder {0}: team.active_seats
+#: src/components/console/team-detail-sheet.tsx:74
+msgid "{0, plural, one {# active seat} other {# active seats}}"
+msgstr "{0, plural, other {# アクティブ席}}"
 
-#. placeholder {0}: formatInt(summary.degraded_hosts, locale)
-#: src/components/dashboard/kpi-strip.tsx:346
-msgid "{0} degraded"
-msgstr "{0} 低下"
+#. placeholder {0}: teams.length
+#: src/pages/overview-page.tsx:281
+msgid "{0, plural, one {# active team} other {# active teams}}"
+msgstr "{0, plural, other {# アクティブチーム}}"
 
-#. placeholder {0}: formatInt(ring.policy_drift_count, locale)
-#: src/components/dashboard/fleet-grid.tsx:357
-msgid "{0} drift"
-msgstr "{0} ドリフト"
+#. placeholder {0}: r.policy_drift_count
+#: src/pages/fleet-page.tsx:159
+msgid "{0, plural, one {# seat with policy drift} other {# seats with policy drift}}"
+msgstr "{0, plural, other {ポリシー乖離 # 席}}"
 
-#. placeholder {0}: formatInt(summary.failed_turns, locale)
-#: src/components/dashboard/kpi-strip.tsx:165
-msgid "{0} failed"
-msgstr "{0} 失敗"
+#. placeholder {0}: r.active_seats
+#: src/pages/fleet-page.tsx:141
+#: src/pages/overview-page.tsx:822
+msgid "{0, plural, one {# seat} other {# seats}}"
+msgstr "{0, plural, other {# 席}}"
 
-#. placeholder {0}: formatInt(row.request_count, locale)
-#: src/components/dashboard/models-grid.tsx:322
-msgid "{0} requests"
-msgstr "{0} リクエスト"
+#. placeholder {0}: summary.total_turns
+#: src/pages/overview-page.tsx:374
+msgid "{0, plural, one {# turn} other {# turns}}"
+msgstr "{0, plural, other {# ターン}}"
 
-#. placeholder {0}: formatInt(row.active_seats, locale)
-#. placeholder {0}: formatInt(summary.active_seats, locale)
-#: src/components/dashboard/kpi-strip.tsx:162
-#: src/components/dashboard/models-grid.tsx:382
-msgid "{0} seats"
-msgstr "{0} シート"
+#. placeholder {0}: team.org_unit
+#: src/lib/org-metrics.ts:218
+msgid "{0} approaching budget"
+msgstr "{0} が予算上限に接近"
 
-#. placeholder {0}: formatInt(summary.active_sessions, locale)
-#: src/components/dashboard/kpi-strip.tsx:163
-msgid "{0} sessions"
-msgstr "{0} セッション"
+#. placeholder {0}: topFailure.occurrences
+#. placeholder {1}: topFailure.affected_seats
+#: src/lib/org-metrics.ts:247
+msgid "{0} events across {1} seats"
+msgstr "{1} 席で {0} 件のイベント"
 
-#. placeholder {0}: formatCompact(row.total_tokens, locale)
-#. placeholder {0}: formatCompact(summary.total_tokens, locale)
-#. placeholder {0}: formatCompact(tokens, locale)
-#: src/components/dashboard/kpi-strip.tsx:201
-#: src/components/dashboard/models-grid.tsx:325
-#: src/components/dashboard/models-grid.tsx:388
-msgid "{0} tokens"
-msgstr "{0} トークン"
+#. placeholder {0}: team.org_unit
+#: src/lib/org-metrics.ts:202
+msgid "{0} over monthly budget"
+msgstr "{0} が月次予算を超過"
 
-#. placeholder {0}: formatInt(row.turns, locale)
-#: src/components/dashboard/models-grid.tsx:385
-msgid "{0} turns"
-msgstr "{0} ターン"
+#. placeholder {0}: rollouts.length
+#. placeholder {1}: versions.length
+#: src/lib/org-metrics.ts:295
+msgid "{0} rollout rings active across {1} versions"
+msgstr "{1} バージョンで {0} リングが稼働中"
 
-#: src/components/dashboard/filter-toolbar.tsx:66
-msgid "24h"
-msgstr "24時間"
+#: src/lib/org-metrics.ts:265
+msgid "{degradedCount} hosts with degraded posture"
+msgstr "劣化状態のホスト {degradedCount} 台"
 
-#: src/components/dashboard/filter-toolbar.tsx:70
-msgid "30d"
-msgstr "30日"
+#: src/lib/org-metrics.ts:278
+msgid "{driftCount} hosts with policy drift"
+msgstr "ポリシー乖離のホスト {driftCount} 台"
 
-#: src/components/dashboard/filter-toolbar.tsx:68
-msgid "7d"
-msgstr "7日"
+#: src/lib/org-metrics.ts:294
+msgid "{outdated} hosts behind {newest}"
+msgstr "{outdated} ホストが {newest} 未満"
 
-#: src/components/dashboard/filter-toolbar.tsx:72
-msgid "90d"
-msgstr "90日"
+#: src/lib/org-metrics.ts:203
+#: src/lib/org-metrics.ts:219
+msgid "{pct}% of ${cap} used"
+msgstr "${cap} 中 {pct}% 使用済"
 
-#: src/components/dashboard/capabilities-grid.tsx:160
-#: src/components/dashboard/detail-pane.tsx:96
-#: src/components/dashboard/detail-pane.tsx:131
-#: src/components/dashboard/fleet-grid.tsx:93
-#: src/components/dashboard/fleet-grid.tsx:315
-#: src/components/dashboard/models-grid.tsx:164
-msgid "Active seats"
-msgstr "アクティブシート"
+#. placeholder {0}: formatCurrency(projectedSpend)
+#: src/pages/overview-page.tsx:348
+msgid "30d forecast: {0}"
+msgstr "30日予測: {0}"
 
-#: src/components/dashboard/detail-pane.tsx:148
-#: src/components/dashboard/failures-grid.tsx:106
+#: src/pages/settings-page.tsx:199
+msgid "Accepted items"
+msgstr "受理件数"
+
+#: src/pages/settings-page.tsx:116
+msgid "Accepted metrics"
+msgstr "受理メトリクス"
+
+#: src/pages/settings-page.tsx:110
+msgid "Accepted spans"
+msgstr "受理スパン"
+
+#: src/pages/teams-page.tsx:65
+msgid "Active / Licensed"
+msgstr "アクティブ / ライセンス"
+
+#: src/pages/budgets-page.tsx:200
+msgid "Actual spend"
+msgstr "実績支出"
+
+#: src/pages/reliability-page.tsx:108
 msgid "Affected seats"
 msgstr "影響シート数"
 
-#: src/components/dashboard/detail-pane.tsx:168
-#: src/components/dashboard/fleet-grid.tsx:210
-msgid "Aligned"
-msgstr "整合済み"
+#: src/pages/budgets-page.tsx:203
+msgid "Alert threshold (%)"
+msgstr "アラート閾値 (%)"
 
-#: src/components/dashboard/filter-toolbar.tsx:260
-#: src/components/dashboard/filter-toolbar.tsx:264
-msgid "All capabilities"
-msgstr "すべての機能"
+#. placeholder {0}: row.org_unit
+#: src/pages/budgets-page.tsx:262
+msgid "Alert threshold for {0}"
+msgstr "{0} のアラート閾値"
 
-#: src/components/dashboard/filter-toolbar.tsx:301
-#: src/components/dashboard/filter-toolbar.tsx:305
-msgid "All cohorts"
-msgstr "すべてのコホート"
+#: src/pages/reliability-page.tsx:233
+msgid "All error codes"
+msgstr "すべてのエラーコード"
 
-#: src/components/dashboard/filter-toolbar.tsx:369
-#: src/components/dashboard/filter-toolbar.tsx:373
-msgid "All errors"
-msgstr "すべてのエラー"
+#: src/pages/capabilities-page.tsx:116
+msgid "All kinds"
+msgstr "すべての種別"
 
-#: src/components/dashboard/filter-toolbar.tsx:230
-#: src/components/dashboard/filter-toolbar.tsx:234
+#: src/pages/overview-page.tsx:629
 msgid "All models"
 msgstr "すべてのモデル"
 
-#: src/components/dashboard/filter-toolbar.tsx:201
-#: src/components/dashboard/filter-toolbar.tsx:205
+#: src/pages/models-page.tsx:295
 msgid "All providers"
 msgstr "すべてのプロバイダー"
 
-#: src/components/dashboard/filter-toolbar.tsx:333
-#: src/components/dashboard/filter-toolbar.tsx:337
+#: src/pages/fleet-page.tsx:183
 msgid "All rings"
 msgstr "すべてのリング"
 
-#: src/components/dashboard/kpi-strip.tsx:350
-msgid "All systems nominal"
-msgstr "全システム正常"
+#: src/pages/overview-page.tsx:705
+msgid "All teams"
+msgstr "すべてのチーム"
 
-#: src/components/dashboard/models-grid.tsx:341
-msgid "Budget share by cohort"
-msgstr "コホート別予算割合"
+#: src/pages/overview-page.tsx:559
+msgid "All teams and hosts within thresholds"
+msgstr "全チーム・ホストが閾値内です"
 
-#. placeholder {0}: formatPercent(row.cache_hit_ratio, locale)
-#. placeholder {0}: formatPercent(summary.cache_hit_ratio, locale)
-#: src/components/dashboard/kpi-strip.tsx:223
-#: src/components/dashboard/models-grid.tsx:328
-msgid "Cache {0}"
-msgstr "キャッシュ {0}"
+#: src/components/console/console-sidebar.tsx:106
+msgid "Awaiting OTLP"
+msgstr "OTLP待機中"
 
-#: src/components/dashboard/models-grid.tsx:117
-#: src/components/dashboard/models-grid.tsx:188
+#: src/pages/settings-page.tsx:104
+#: src/pages/settings-page.tsx:198
+msgid "Batches"
+msgstr "バッチ"
+
+#: src/pages/settings-page.tsx:95
+msgid "Bearer token enforced"
+msgstr "Bearerトークン必須"
+
+#: src/pages/settings-page.tsx:153
+msgid "Bind address"
+msgstr "バインドアドレス"
+
+#: src/pages/settings-page.tsx:161
+msgid "Blocked attributes stripped at ingest"
+msgstr "取込時に除外される禁止属性"
+
+#: src/components/console/console-topbar.tsx:75
+msgid "Breadcrumb"
+msgstr "パンくずリスト"
+
+#: src/pages/teams-page.tsx:87
+msgid "Budget used"
+msgstr "予算消化率"
+
+#. placeholder {0}: formatCurrency(orgBudget)
+#: src/pages/overview-page.tsx:343
+msgid "Budget: {0}"
+msgstr "予算: {0}"
+
+#: src/components/console/console-sidebar.tsx:76
+#: src/components/console/console-topbar.tsx:57
+msgid "Budgets & alerts"
+msgstr "予算とアラート"
+
+#: src/pages/models-page.tsx:247
+msgid "Cache efficiency by model"
+msgstr "モデル別キャッシュ効率"
+
+#: src/components/console/team-detail-sheet.tsx:147
+#: src/pages/models-page.tsx:133
+#: src/pages/teams-page.tsx:110
 msgid "Cache hit"
 msgstr "キャッシュ率"
 
-#: src/components/dashboard/detail-pane.tsx:81
-#: src/components/dashboard/detail-pane.tsx:103
-msgid "Cache hit ratio"
-msgstr "キャッシュヒット率"
+#: src/pages/models-page.tsx:254
+msgid "Cache hit ratios appear once model calls are recorded."
+msgstr "モデル呼出しが記録されるとキャッシュヒット率が表示されます。"
 
-#: src/components/dashboard/detail-pane.tsx:84
-msgid "Cache read tokens"
-msgstr "キャッシュ読取トークン"
-
-#: src/components/dashboard/trend-charts.tsx:66
-msgid "Cache reads"
+#: src/pages/models-page.tsx:214
+#: src/pages/models-page.tsx:328
+msgid "Cache read"
 msgstr "キャッシュ読取"
 
-#. placeholder {0}: formatCompact(totals.cache, locale)
-#: src/components/dashboard/trend-charts.tsx:363
-msgid "Cache reads {0}"
-msgstr "キャッシュ読取 {0}"
+#: src/pages/models-page.tsx:121
+msgid "Calls"
+msgstr "呼出し"
 
-#: src/components/dashboard/detail-pane.tsx:85
-msgid "Cache write tokens"
-msgstr "キャッシュ書込トークン"
-
-#: src/components/dashboard/filter-toolbar.tsx:340
-#: src/components/dashboard/fleet-grid.tsx:52
+#: src/pages/fleet-page.tsx:184
 msgid "Canary"
 msgstr "カナリア"
 
-#: src/App.tsx:350
-msgid "Capabilities & Workloads"
-msgstr "機能とワークロード"
+#: src/components/console/console-sidebar.tsx:58
+#: src/components/console/console-topbar.tsx:54
+msgid "Capabilities"
+msgstr "機能・ツール"
 
-#: src/components/dashboard/capabilities-grid.tsx:70
-#: src/components/dashboard/detail-pane.tsx:143
+#: src/pages/capabilities-page.tsx:42
+#: src/pages/reliability-page.tsx:264
 msgid "Capability"
 msgstr "機能"
 
-#: src/components/dashboard/filter-toolbar.tsx:257
+#: src/pages/capabilities-page.tsx:111
 msgid "Capability kind"
 msgstr "機能種別"
 
-#: src/components/dashboard/capabilities-grid.tsx:86
-#: src/components/dashboard/detail-pane.tsx:122
-msgid "Category"
-msgstr "カテゴリ"
+#: src/pages/capabilities-page.tsx:172
+msgid "Capability usage by team"
+msgstr "チーム別機能利用"
 
-#: src/components/dashboard/filter-toolbar.tsx:110
-msgid "Choose custom UTC date range"
-msgstr "カスタムUTC期間を選択"
+#: src/pages/overview-page.tsx:248
+msgid "Change in active seats compared to the previous period"
+msgstr "前期比のアクティブ席変化"
 
-#: src/components/dashboard/fleet-grid.tsx:396
-msgid "Clients configured to export OTLP telemetry to this Hub will appear here by pseudonymous seat ID."
-msgstr "このHubへOTLPテレメトリを送信するクライアントが仮名シートIDで表示されます。"
+#: src/pages/overview-page.tsx:308
+msgid "Change in estimated spend compared to the previous period"
+msgstr "前期比の推定支出変化"
 
-#: src/components/dashboard/header-bar.tsx:80
-msgid "CLIO Telemetry"
-msgstr "CLIO テレメトリ"
+#: src/lib/org-metrics.ts:279
+msgid "Client policy version differs from org baseline"
+msgstr "クライアントのポリシー版が組織基準と異なります"
 
-#: src/components/dashboard/capabilities-grid.tsx:98
-#: src/components/dashboard/detail-pane.tsx:147
-#: src/components/dashboard/failures-grid.tsx:82
-#: src/components/dashboard/filter-toolbar.tsx:298
-#: src/components/dashboard/models-grid.tsx:77
-#: src/components/dashboard/models-grid.tsx:155
-msgid "Cohort"
-msgstr "コホート"
+#: src/components/console/console-sidebar.tsx:96
+msgid "CLIO Console"
+msgstr "CLIO コンソール"
 
-#: src/components/dashboard/trend-charts.tsx:486
-msgid "Completed turns will appear here with median and P95 latency alongside error counts."
-msgstr "完了したターンの中央値・P95レイテンシとエラー数がここに表示されます。"
+#: src/components/shared/detail-sheet.tsx:61
+msgid "Close"
+msgstr "閉じる"
 
-#: src/components/dashboard/capabilities-grid.tsx:63
-msgid "Compute adapter"
-msgstr "計算アダプター"
+#: src/components/shared/detail-sheet.tsx:42
+msgid "Close detail sheet"
+msgstr "詳細シートを閉じる"
 
-#: src/components/dashboard/filter-toolbar.tsx:279
-msgid "Compute adapters"
-msgstr "計算アダプター"
+#: src/components/console/console-sidebar.tsx:114
+#: src/components/console/console-sidebar.tsx:226
+msgid "Close navigation"
+msgstr "ナビゲーションを閉じる"
 
-#: src/components/dashboard/header-bar.tsx:111
-msgid "Connected to the Organization Hub aggregating metadata-only OTLP rollups"
-msgstr "メタデータのみの OTLP 集計を行う組織ハブに接続済み"
+#: src/pages/settings-page.tsx:197
+msgid "Collector / agent"
+msgstr "コレクタ / エージェント"
 
-#: src/App.tsx:347
-msgid "Cost & Models"
-msgstr "コストとモデル"
+#: src/pages/fleet-page.tsx:82
+msgid "Compliant"
+msgstr "準拠"
 
-#: src/components/dashboard/filter-toolbar.tsx:74
-#: src/components/dashboard/filter-toolbar.tsx:123
-msgid "Custom"
-msgstr "カスタム"
+#: src/pages/capabilities-page.tsx:118
+msgid "Compute & clusters"
+msgstr "計算・クラスタ"
 
-#: src/components/dashboard/filter-toolbar.tsx:131
-msgid "Custom time range"
-msgstr "カスタム期間"
+#: src/pages/settings-page.tsx:182
+msgid "Connected OTel collectors & senders"
+msgstr "接続済み OTel コレクタ・送信元"
 
-#: src/components/dashboard/fleet-grid.tsx:65
-#: src/components/dashboard/kpi-strip.tsx:82
+#: src/components/console/console-sidebar.tsx:122
+msgid "Console sections"
+msgstr "コンソールセクション"
+
+#: src/pages/settings-page.tsx:51
+msgid "Console settings unavailable"
+msgstr "コンソール設定が取得できません"
+
+#: src/pages/settings-page.tsx:241
+msgid "Copied"
+msgstr "コピー済み"
+
+#: src/pages/settings-page.tsx:241
+msgid "Copy YAML"
+msgstr "YAMLをコピー"
+
+#: src/pages/settings-page.tsx:149
+msgid "days"
+msgstr "日"
+
+#: src/components/dashboard/posture-badge.tsx:16
 msgid "Degraded"
 msgstr "低下"
 
-#: src/components/dashboard/fleet-grid.tsx:133
+#: src/pages/overview-page.tsx:799
 msgid "Degraded hosts"
 msgstr "低下ホスト"
 
-#: src/components/dashboard/detail-pane.tsx:168
-#: src/components/dashboard/fleet-grid.tsx:209
-msgid "Drifted"
-msgstr "逸脱あり"
+#. placeholder {0}: row.original.policy_version
+#: src/pages/fleet-page.tsx:78
+msgid "Drift ({0})"
+msgstr "乖離 ({0})"
 
-#: src/components/dashboard/filter-toolbar.tsx:157
-msgid "End"
-msgstr "終了"
+#: src/pages/fleet-page.tsx:174
+msgid "Enrolled hosts & compliance"
+msgstr "登録ホストとコンプライアンス"
 
-#: src/components/dashboard/fleet-grid.tsx:378
-msgid "Enrolled clients report their version and rollout ring automatically on startup and turn completion."
-msgstr "登録クライアントは起動時とターン完了時にバージョンとロールアウトリングを自動報告します。"
-
-#: src/components/dashboard/models-grid.tsx:434
-msgid "Enrolled seats reporting an org unit or cohort label will roll up here."
-msgstr "組織単位やコホートを報告する登録シートがここに集計されます。"
-
-#: src/components/dashboard/fleet-grid.tsx:387
-msgid "Enrolled seats, policy alignment, and runtime posture"
-msgstr "登録シート、ポリシー整合性、ランタイム状態"
-
-#: src/components/dashboard/fleet-grid.tsx:67
-#: src/components/dashboard/kpi-strip.tsx:84
+#: src/components/dashboard/posture-badge.tsx:14
 msgid "Error"
 msgstr "エラー"
 
-#: src/components/dashboard/failures-grid.tsx:46
-#: src/components/dashboard/filter-toolbar.tsx:366
-msgid "Error code"
-msgstr "エラーコード"
-
-#: src/components/dashboard/detail-pane.tsx:87
-#: src/components/dashboard/models-grid.tsx:135
-#: src/components/dashboard/trend-charts.tsx:93
-msgid "Errors"
-msgstr "エラー"
-
-#: src/components/dashboard/models-grid.tsx:95
-#: src/components/dashboard/models-grid.tsx:176
+#: src/pages/models-page.tsx:127
+#: src/pages/teams-page.tsx:81
 msgid "Est. spend"
 msgstr "推定コスト"
 
-#: src/components/dashboard/detail-pane.tsx:80
-#: src/components/dashboard/detail-pane.tsx:101
-#: src/components/dashboard/trend-charts.tsx:78
-#: src/components/dashboard/trend-charts.tsx:401
-#: src/components/dashboard/trend-charts.tsx:449
+#: src/pages/overview-page.tsx:526
 msgid "Estimated spend"
 msgstr "推定コスト"
 
-#: src/components/dashboard/kpi-strip.tsx:177
-msgid "Estimated spend and tokens"
-msgstr "推定コストとトークン"
-
-#: src/components/dashboard/trend-charts.tsx:129
+#: src/pages/overview-page.tsx:429
 msgid "Estimated spend over time"
 msgstr "推定コストの推移"
 
-#: src/components/dashboard/header-bar.tsx:103
-msgid "Export active"
-msgstr "送信中"
+#: src/pages/reliability-page.tsx:98
+msgid "Events"
+msgstr "件数"
 
-#: src/components/dashboard/detail-pane.tsx:126
-msgid "Failed"
-msgstr "失敗"
+#: src/components/reui/data-grid.tsx:206
+msgid "Expand"
+msgstr "展開"
 
-#: src/components/dashboard/detail-pane.tsx:98
+#: src/pages/budgets-page.tsx:104
+msgid "Failed to save budget configuration."
+msgstr "予算設定の保存に失敗しました。"
+
+#: src/pages/overview-page.tsx:400
 msgid "Failed turns"
 msgstr "失敗ターン"
 
-#: src/components/dashboard/capabilities-grid.tsx:132
-#: src/components/dashboard/capabilities-grid.tsx:189
-msgid "Failures"
-msgstr "失敗数"
+#: src/lib/org-metrics.ts:246
+msgid "Failure hotspot: {label}"
+msgstr "障害ホットスポット: {label}"
 
-#: src/components/dashboard/detail-pane.tsx:123
-msgid "Family"
-msgstr "ファミリー"
+#: src/pages/reliability-page.tsx:225
+msgid "Failure issues"
+msgstr "障害イシュー"
 
-#: src/components/dashboard/detail-pane.tsx:240
-msgid "First seen in window"
-msgstr "期間内の初回検出"
+#: src/pages/reliability-page.tsx:228
+msgid "Filter by error code"
+msgstr "エラーコードで絞り込み"
 
-#: src/App.tsx:357
-msgid "Fleet & Rollouts"
-msgstr "フリートとロールアウト"
+#: src/pages/models-page.tsx:290
+msgid "Filter by provider"
+msgstr "プロバイダで絞り込み"
 
-#: src/components/dashboard/filter-toolbar.tsx:346
-#: src/components/dashboard/fleet-grid.tsx:56
+#: src/pages/fleet-page.tsx:178
+msgid "Filter by rollout ring"
+msgstr "ロールアウトリングで絞り込み"
+
+#: src/components/console/team-detail-sheet.tsx:100
+msgid "Filter console to team"
+msgstr "このチームで絞り込む"
+
+#: src/pages/reliability-page.tsx:274
+msgid "First seen"
+msgstr "初回検知"
+
+#: src/components/console/console-sidebar.tsx:70
+#: src/components/console/console-topbar.tsx:56
+msgid "Fleet"
+msgstr "フリート"
+
+#: src/pages/overview-page.tsx:763
+msgid "Fleet posture & rings"
+msgstr "フリート状態とリング"
+
+#: src/pages/fleet-page.tsx:186
 msgid "General"
 msgstr "一般"
 
-#: src/components/dashboard/failures-grid.tsx:137
-msgid "Grouped failure signatures and tail-latency outliers"
-msgstr "集約された障害シグネチャとテールレイテンシ外れ値"
+#: src/components/console/console-sidebar.tsx:74
+msgid "Governance"
+msgstr "ガバナンス"
 
-#: src/components/dashboard/fleet-grid.tsx:63
-#: src/components/dashboard/kpi-strip.tsx:80
+#: src/components/dashboard/posture-badge.tsx:17
 msgid "Healthy"
 msgstr "正常"
 
-#: src/components/dashboard/header-bar.tsx:114
-msgid "Hub connected"
-msgstr "ハブ接続済み"
+#: src/pages/overview-page.tsx:780
+msgid "healthy hosts"
+msgstr "正常ホスト"
 
-#. placeholder {0}: formatCompact(totals.input, locale)
-#: src/components/dashboard/trend-charts.tsx:360
-msgid "Input {0}"
-msgstr "入力 {0}"
+#: src/pages/settings-page.tsx:90
+msgid "Ingest authentication"
+msgstr "取込認証"
 
-#: src/components/dashboard/detail-pane.tsx:82
-#: src/components/dashboard/trend-charts.tsx:62
+#: src/pages/models-page.tsx:223
+#: src/pages/models-page.tsx:316
 msgid "Input tokens"
 msgstr "入力トークン"
 
-#: src/components/dashboard/detail-pane.tsx:273
-msgid "Inspect the full execution timeline and evidence in CLIO without leaving your local workspace."
-msgstr "ローカルワークスペースを離れずにCLIOで実行タイムラインと証跡を確認します。"
+#: src/pages/overview-page.tsx:605
+msgid "Inspect"
+msgstr "詳細"
 
-#: src/components/dashboard/capabilities-grid.tsx:110
-#: src/components/dashboard/capabilities-grid.tsx:185
-#: src/components/dashboard/detail-pane.tsx:124
+#: src/pages/overview-page.tsx:770
+msgid "Inspect fleet"
+msgstr "フリートを確認"
+
+#: src/pages/capabilities-page.tsx:61
 msgid "Invocations"
 msgstr "実行回数"
 
-#: src/components/dashboard/kpi-strip.tsx:120
-msgid "Key operational metrics"
-msgstr "主要運用指標"
+#: src/pages/reliability-page.tsx:78
+msgid "Issue"
+msgstr "イシュー"
 
-#: src/components/dashboard/header-bar.tsx:208
-#: src/components/dashboard/header-bar.tsx:214
+#: src/components/console/console-topbar.tsx:146
 msgid "Language"
 msgstr "言語"
 
-#: src/components/dashboard/failures-grid.tsx:120
-#: src/components/dashboard/fleet-grid.tsx:249
+#: src/pages/fleet-page.tsx:110
+msgid "Last check-in"
+msgstr "最終チェックイン"
+
+#: src/pages/reliability-page.tsx:119
+#: src/pages/settings-page.tsx:201
 msgid "Last seen"
 msgstr "最終検出"
 
-#: src/components/dashboard/detail-pane.tsx:305
-msgid "Latest telemetry heartbeat"
-msgstr "最新のテレメトリ受信"
+#: src/pages/settings-page.tsx:82
+msgid "Last signal received"
+msgstr "最終シグナル受信"
 
-#: src/components/dashboard/header-bar.tsx:104
-msgid "Local only"
-msgstr "ローカルのみ"
+#: src/pages/reliability-page.tsx:139
+msgid "Latency percentiles and tool error counts appear as turns complete."
+msgstr "ターン完了後にレイテンシとツールエラー数が表示されます。"
 
-#: src/components/dashboard/header-bar.tsx:87
-msgid "Local rollup only. Remote OTLP export is off."
-msgstr "ローカル集計のみ。リモートOTLPエクスポートは無効です。"
+#: src/pages/overview-page.tsx:256
+msgid "licensed"
+msgstr "ライセンス済"
 
-#: src/components/dashboard/header-bar.tsx:124
-msgid "Metadata only"
-msgstr "メタデータのみ"
+#: src/pages/budgets-page.tsx:202
+msgid "Licensed seats"
+msgstr "ライセンス席数"
 
-#: src/components/dashboard/detail-pane.tsx:142
-#: src/components/dashboard/filter-toolbar.tsx:227
-#: src/components/dashboard/models-grid.tsx:60
+#. placeholder {0}: row.org_unit
+#: src/pages/budgets-page.tsx:244
+msgid "Licensed seats for {0}"
+msgstr "{0} のライセンス席数"
+
+#: src/pages/settings-page.tsx:76
+msgid "Metrics endpoint"
+msgstr "メトリクスエンドポイント"
+
+#: src/pages/models-page.tsx:104
 msgid "Model"
 msgstr "モデル"
 
-#: src/components/dashboard/failures-grid.tsx:67
-msgid "Model or capability"
-msgstr "モデルまたは機能"
+#: src/pages/models-page.tsx:145
+msgid "Model errors"
+msgstr "モデルエラー"
 
-#. placeholder {0}: formatDurationMs(summary.llm_latency_p50_ms, locale)
-#: src/components/dashboard/kpi-strip.tsx:285
-msgid "Model P50 {0}"
-msgstr "モデル P50 {0}"
+#: src/components/dashboard/failure-labels.ts:70
+msgid "Model request failed"
+msgstr "モデルリクエストに失敗"
 
-#: src/components/dashboard/models-grid.tsx:412
-msgid "Model token counts, spend estimates, and latency percentiles will appear after agent turns run."
-msgstr "エージェントのターン実行後、トークン数・推定コスト・レイテンシが表示されます。"
+#: src/components/dashboard/failure-labels.ts:69
+msgid "Model request failed: {target}"
+msgstr "モデルリクエストに失敗: {target}"
 
-#: src/components/dashboard/detail-pane.tsx:257
-msgid "Most recent occurrence"
-msgstr "最新の発生"
+#: src/pages/overview-page.tsx:637
+msgid "Model spend breakdown appears once turns complete."
+msgstr "ターン完了後にモデル別支出内訳が表示されます。"
 
-#: src/components/dashboard/capabilities-grid.tsx:200
-msgid "Most used capabilities"
-msgstr "利用頻度の高い機能"
+#: src/pages/models-page.tsx:287
+msgid "Model usage & latency"
+msgstr "モデル利用とレイテンシ"
 
-#: src/components/reui/data-grid.tsx:226
+#: src/components/console/console-sidebar.tsx:57
+#: src/components/console/console-topbar.tsx:53
+msgid "Models & providers"
+msgstr "モデルとプロバイダ"
+
+#: src/components/console/team-detail-sheet.tsx:212
+msgid "Models used"
+msgstr "利用モデル"
+
+#: src/components/console/console-sidebar.tsx:53
+msgid "Monitor"
+msgstr "モニター"
+
+#: src/components/console/team-detail-sheet.tsx:107
+msgid "Monthly budget"
+msgstr "月次予算"
+
+#: src/pages/budgets-page.tsx:201
+msgid "Monthly budget (USD)"
+msgstr "月次予算 (USD)"
+
+#. placeholder {0}: row.org_unit
+#: src/pages/budgets-page.tsx:227
+msgid "Monthly budget for {0}"
+msgstr "{0} の月次予算"
+
+#: src/pages/overview-page.tsx:547
+msgid "Needs attention"
+msgstr "要対応"
+
+#: src/components/reui/data-grid.tsx:370
 msgid "Next page"
 msgstr "次のページ"
 
-#: src/components/dashboard/trend-charts.tsx:164
-msgid "No activity in this window"
-msgstr "この期間のアクティビティはありません"
+#: src/pages/overview-page.tsx:344
+msgid "No budget cap set"
+msgstr "予算上限未設定"
 
-#: src/components/dashboard/capabilities-grid.tsx:266
-msgid "No capability invocations in this window"
-msgstr "この期間の機能実行はありません"
+#: src/pages/overview-page.tsx:562
+msgid "No budget overruns, failure spikes, degraded hosts, or policy drift detected in this window."
+msgstr "この期間に予算超過・障害急増・劣化ホスト・ポリシー乖離はありません。"
 
-#: src/components/dashboard/models-grid.tsx:433
-msgid "No cohort rollups yet"
-msgstr "コホート集計はまだありません"
+#: src/pages/capabilities-page.tsx:127
+msgid "No capability invocations recorded"
+msgstr "機能呼出しの記録はありません"
 
-#: src/components/dashboard/fleet-grid.tsx:395
-msgid "No enrolled clients in this window"
-msgstr "この期間の登録クライアントはありません"
+#: src/pages/capabilities-page.tsx:180
+msgid "No capability rows"
+msgstr "機能データがありません"
 
-#: src/components/dashboard/trend-charts.tsx:485
-msgid "No latency samples yet"
-msgstr "レイテンシ計測データはまだありません"
+#: src/pages/settings-page.tsx:188
+msgid "No collectors have sent signals yet"
+msgstr "シグナルを送信したコレクタはまだありません"
 
-#: src/components/dashboard/models-grid.tsx:411
-msgid "No model requests recorded"
-msgstr "モデルリクエストは記録されていません"
+#: src/pages/fleet-page.tsx:211
+msgid "No enrolled clients reported in this time window."
+msgstr "この期間に報告した登録クライアントはありません。"
 
-#: src/components/dashboard/failures-grid.tsx:145
-msgid "No operational failures in this window"
-msgstr "この期間の運用エラーはありません"
+#: src/pages/reliability-page.tsx:248
+msgid "No errors match the current filters in this time window."
+msgstr "現在のフィルタに一致するエラーはありません。"
 
-#: src/components/dashboard/fleet-grid.tsx:377
-msgid "No rollout rings reported"
-msgstr "ロールアウトリングの報告はありません"
+#: src/pages/reliability-page.tsx:247
+msgid "No failure hotspots recorded"
+msgstr "障害ホットスポットはありません"
 
-#: src/components/dashboard/detail-pane.tsx:230
-msgid "Observation window"
-msgstr "観測期間"
+#: src/components/console/team-detail-sheet.tsx:170
+msgid "No host check-ins recorded for this team in the selected window."
+msgstr "選択期間中にこのチームのホスト報告はありません。"
 
-#: src/components/dashboard/detail-pane.tsx:140
-#: src/components/dashboard/failures-grid.tsx:94
-msgid "Occurrences"
-msgstr "発生回数"
+#: src/pages/fleet-page.tsx:210
+msgid "No hosts match your filter"
+msgstr "条件に一致するホストがありません"
 
-#: src/components/dashboard/detail-pane.tsx:284
-msgid "Open session in CLIO"
-msgstr "CLIOでセッションを開く"
+#: src/pages/reliability-page.tsx:138
+msgid "No latency data yet"
+msgstr "レイテンシデータがまだありません"
 
-#: src/components/dashboard/detail-pane.tsx:160
-msgid "Operating system"
-msgstr "OS"
+#: src/pages/models-page.tsx:309
+msgid "No model calls recorded"
+msgstr "モデル呼出しは記録されていません"
 
-#: src/components/dashboard/detail-pane.tsx:139
-#: src/components/dashboard/failures-grid.tsx:57
+#: src/pages/overview-page.tsx:636
+msgid "No model calls yet"
+msgstr "モデル呼出しがまだありません"
+
+#: src/pages/models-page.tsx:310
+msgid "No model requests match the active filters."
+msgstr "有効なフィルタに一致するモデル呼出しがありません。"
+
+#: src/pages/models-page.tsx:253
+msgid "No model rows"
+msgstr "モデルデータがありません"
+
+#: src/pages/settings-page.tsx:86
+msgid "No signals received yet"
+msgstr "まだシグナルを受信していません"
+
+#: src/pages/teams-page.tsx:180
+msgid "No teams match your filter"
+msgstr "条件に一致するチームがありません"
+
+#: src/pages/overview-page.tsx:712
+msgid "No teams reporting"
+msgstr "報告しているチームがありません"
+
+#: src/pages/overview-page.tsx:467
+msgid "No timeseries data yet"
+msgstr "時系列データがまだありません"
+
+#: src/pages/models-page.tsx:175
+msgid "No token data yet"
+msgstr "トークンデータがまだありません"
+
+#: src/pages/overview-page.tsx:468
+msgid "Once OTLP signals arrive, daily spend and reliability trends appear here."
+msgstr "OTLPシグナルが到着すると日次の支出・信頼性推移が表示されます。"
+
+#: src/pages/settings-page.tsx:96
+msgid "Open (private network mode)"
+msgstr "オープン (プライベート網モード)"
+
+#: src/components/console/console-topbar.tsx:68
+msgid "Open navigation"
+msgstr "ナビゲーションを開く"
+
+#: src/pages/reliability-page.tsx:260
 msgid "Operation"
 msgstr "操作"
 
-#: src/components/dashboard/header-bar.tsx:130
-msgid "Operational cost, latency, capability adoption, and fleet health"
-msgstr "運用コスト、レイテンシ、機能利用状況、フリート健全性"
+#: src/components/dashboard/failure-labels.ts:56
+#: src/lib/org-metrics.ts:238
+msgid "Operation timed out"
+msgstr "操作がタイムアウト"
 
-#: src/components/dashboard/detail-pane.tsx:137
-msgid "Operational failure signature"
-msgstr "運用障害シグネチャ"
+#: src/components/dashboard/failure-labels.ts:55
+msgid "Operation timed out: {target}"
+msgstr "操作がタイムアウト: {target}"
 
-#: src/components/dashboard/header-bar.tsx:183
+#: src/components/dashboard/failure-labels.ts:75
+msgid "Operational error"
+msgstr "運用エラー"
+
+#: src/pages/settings-page.tsx:143
+msgid "Operational metadata only. Prompts, responses, tool arguments, file paths, and PII are dropped at ingest and never persisted."
+msgstr "運用メタデータのみ。プロンプト・応答・引数・パス・PIIは取込時に破棄され保存されません。"
+
+#: src/components/console/console-sidebar.tsx:62
+msgid "Operations"
+msgstr "運用"
+
+#: src/pages/budgets-page.tsx:117
+msgid "Org monthly budget"
+msgstr "組織の月次予算"
+
+#: src/components/console/console-topbar.tsx:79
 msgid "Organization"
 msgstr "組織"
 
-#: src/components/dashboard/header-bar.tsx:166
-msgid "Organization rollups require a CLIO Hub instance"
-msgstr "組織集計にはCLIO Hubインスタンスが必要です"
+#: src/pages/teams-page.tsx:157
+msgid "Organization teams"
+msgstr "組織チーム"
 
-#: src/components/dashboard/detail-pane.tsx:94
-msgid "Organizational cohort rollup"
-msgstr "組織コホート集計"
+#: src/pages/settings-page.tsx:233
+msgid "OTel Collector exporter configuration"
+msgstr "OTel Collector エクスポータ設定"
 
-#. placeholder {0}: formatCompact(totals.output, locale)
-#: src/components/dashboard/trend-charts.tsx:366
-msgid "Output {0}"
-msgstr "出力 {0}"
+#: src/components/console/console-sidebar.tsx:106
+msgid "OTLP connected"
+msgstr "OTLP接続済み"
 
-#: src/components/dashboard/detail-pane.tsx:83
-#: src/components/dashboard/trend-charts.tsx:70
+#: src/pages/settings-page.tsx:64
+msgid "OTLP data source & ingest posture"
+msgstr "OTLPデータソースと取込状態"
+
+#: src/pages/models-page.tsx:232
+#: src/pages/models-page.tsx:322
 msgid "Output tokens"
 msgstr "出力トークン"
 
-#: src/components/dashboard/capabilities-grid.tsx:145
-#: src/components/dashboard/detail-pane.tsx:128
-msgid "P50 duration"
-msgstr "P50 所要時間"
+#: src/components/console/console-sidebar.tsx:55
+#: src/components/console/console-topbar.tsx:51
+msgid "Overview"
+msgstr "概要"
 
-#: src/components/dashboard/detail-pane.tsx:88
-#: src/components/dashboard/models-grid.tsx:123
-#: src/components/dashboard/trend-charts.tsx:85
+#: src/pages/models-page.tsx:334
+#: src/pages/overview-page.tsx:406
+#: src/pages/reliability-page.tsx:209
 msgid "P50 latency"
 msgstr "P50 レイテンシ"
 
-#. placeholder {0}: formatDurationMs(summary.llm_latency_p95_ms, locale)
-#. placeholder {0}: formatDurationMs(summary.turn_latency_p95_ms, locale)
-#: src/components/dashboard/kpi-strip.tsx:263
-#: src/components/dashboard/kpi-strip.tsx:288
-msgid "P95 {0}"
-msgstr "P95 {0}"
-
-#: src/components/dashboard/capabilities-grid.tsx:151
-#: src/components/dashboard/detail-pane.tsx:129
+#: src/pages/capabilities-page.tsx:89
 msgid "P95 duration"
 msgstr "P95 所要時間"
 
-#: src/components/dashboard/detail-pane.tsx:89
-#: src/components/dashboard/detail-pane.tsx:110
-#: src/components/dashboard/fleet-grid.tsx:124
-#: src/components/dashboard/models-grid.tsx:129
-#: src/components/dashboard/models-grid.tsx:213
-#: src/components/dashboard/trend-charts.tsx:89
+#: src/components/console/team-detail-sheet.tsx:155
+#: src/pages/models-page.tsx:139
+#: src/pages/overview-page.tsx:412
+#: src/pages/reliability-page.tsx:200
+#: src/pages/teams-page.tsx:119
 msgid "P95 latency"
 msgstr "P95 レイテンシ"
 
-#. placeholder {0}: formatDurationMs(selection.row.latency_p99_ms, locale)
-#: src/components/dashboard/detail-pane.tsx:262
-msgid "P99 duration {0}"
-msgstr "P99 所要時間 {0}"
+#: src/pages/fleet-page.tsx:155
+msgid "P95: —"
+msgstr "P95: —"
 
-#: src/components/dashboard/detail-pane.tsx:144
-#: src/components/dashboard/failures-grid.tsx:114
+#. placeholder {0}: formatLatencyMs(r.turn_latency_p95_ms)
+#: src/pages/fleet-page.tsx:154
+msgid "P95: {0}"
+msgstr "P95: {0}"
+
+#: src/pages/reliability-page.tsx:113
 msgid "P99 latency"
 msgstr "P99 レイテンシ"
 
 #. placeholder {0}: data.length
-#: src/components/reui/data-grid.tsx:206
-msgid "Page {currentPage} of {pageCount} ({0} rows)"
-msgstr "{currentPage} / {pageCount} ページ ({0} 件)"
+#: src/components/reui/data-grid.tsx:350
+msgid "Page {currentPage} of {pageCount} ({0, plural, one {# row} other {# rows}})"
+msgstr "{currentPage} / {pageCount} ページ ({0, plural, other {# 行}})"
 
-#: src/components/dashboard/filter-toolbar.tsx:343
-#: src/components/dashboard/fleet-grid.tsx:54
+#: src/pages/overview-page.tsx:365
+msgid "Percentage-point change in turn success rate vs previous period"
+msgstr "前期比の成功率ポイント変化"
+
+#: src/pages/budgets-page.tsx:169
+msgid "Persisted in console storage and used to compute utilization and Needs Attention alerts."
+msgstr "コンソールに保存され、消化率と要対応アラートに使用されます。"
+
+#: src/pages/fleet-page.tsx:185
 msgid "Pilot"
 msgstr "パイロット"
 
-#: src/components/dashboard/fleet-grid.tsx:203
+#: src/components/console/console-sidebar.tsx:167
+msgid "Pinned teams"
+msgstr "ピン留めチーム"
+
+#: src/pages/settings-page.tsx:189
+msgid "Point your organization's OTel Collector at POST /v1/otel/v1/traces to begin streaming."
+msgstr "組織の OTel Collector を POST /v1/otel/v1/traces に向けて送信を開始してください。"
+
+#: src/pages/fleet-page.tsx:74
 msgid "Policy"
 msgstr "ポリシー"
 
-#: src/components/dashboard/detail-pane.tsx:164
-#: src/components/dashboard/fleet-grid.tsx:334
-msgid "Policy alignment"
-msgstr "ポリシー整合性"
-
-#: src/components/dashboard/fleet-grid.tsx:146
+#: src/pages/overview-page.tsx:805
 msgid "Policy drift"
 msgstr "ポリシー逸脱"
 
-#: src/components/dashboard/detail-pane.tsx:161
+#: src/pages/fleet-page.tsx:235
 msgid "Policy profile"
 msgstr "ポリシープロファイル"
 
-#: src/components/dashboard/detail-pane.tsx:162
-msgid "Policy version"
-msgstr "ポリシーバージョン"
+#: src/pages/fleet-page.tsx:88
+msgid "Posture"
+msgstr "状態"
 
-#: src/components/reui/data-grid.tsx:215
+#: src/components/reui/data-grid.tsx:359
 msgid "Previous page"
 msgstr "前のページ"
 
-#: src/components/dashboard/detail-pane.tsx:78
-#: src/components/dashboard/detail-pane.tsx:141
-#: src/components/dashboard/filter-toolbar.tsx:198
-msgid "Provider"
-msgstr "プロバイダー"
+#: src/pages/settings-page.tsx:137
+msgid "Privacy & retention"
+msgstr "プライバシーと保持"
 
-#: src/components/dashboard/detail-pane.tsx:191
-msgid "Queue posture"
-msgstr "キュー状態"
+#: src/pages/budgets-page.tsx:137
+msgid "Projected 30d spend"
+msgstr "30日予測支出"
 
-#: src/components/dashboard/detail-pane.tsx:199
-msgid "Queued OTLP spool"
-msgstr "待機中OTLPスプール"
+#. placeholder {0}: formatCurrency(team.projected_monthly_spend_usd)
+#: src/components/console/team-detail-sheet.tsx:127
+msgid "Projected 30d: {0}"
+msgstr "30日予測: {0}"
 
-#: src/components/dashboard/trend-charts.tsx:74
-msgid "Reasoning"
-msgstr "推論"
+#: src/pages/reliability-page.tsx:268
+msgid "Provider / model"
+msgstr "プロバイダ / モデル"
 
-#: src/components/dashboard/detail-pane.tsx:86
+#: src/components/dashboard/failure-labels.ts:62
+msgid "Provider authentication failed"
+msgstr "プロバイダー認証に失敗"
+
+#: src/components/dashboard/failure-labels.ts:52
+#: src/lib/org-metrics.ts:236
+msgid "Provider rate limit reached"
+msgstr "プロバイダーのレート制限に到達"
+
+#: src/components/dashboard/failure-labels.ts:51
+msgid "Provider rate limit: {target}"
+msgstr "プロバイダーのレート制限: {target}"
+
+#. placeholder {0}: teamClients.length
+#: src/components/console/team-detail-sheet.tsx:166
+msgid "Pseudonymous seats ({0})"
+msgstr "仮名席 ({0})"
+
+#: src/pages/models-page.tsx:340
 msgid "Reasoning tokens"
 msgstr "推論トークン"
 
-#: src/components/dashboard/header-bar.tsx:190
-#: src/components/dashboard/header-bar.tsx:196
-msgid "Refresh telemetry data"
+#: src/components/console/team-detail-sheet.tsx:266
+msgid "Recent failures"
+msgstr "最近の障害"
+
+#: src/components/console/console-topbar.tsx:131
+#: src/components/console/console-topbar.tsx:137
+msgid "Refresh telemetry"
 msgstr "テレメトリを更新"
 
-#: src/components/dashboard/capabilities-grid.tsx:267
-msgid "Registered tools, skills, format viewers, and compute adapters will be counted here without recording user data."
-msgstr "登録済みのツール・スキル・ビューアー・計算アダプターがユーザーデータを記録せずに集計されます。"
+#: src/components/console/console-sidebar.tsx:66
+#: src/components/console/console-topbar.tsx:55
+msgid "Reliability"
+msgstr "信頼性"
 
-#: src/App.tsx:353
-msgid "Reliability & Failures"
-msgstr "信頼性と障害"
+#: src/pages/overview-page.tsx:141
+msgid "Remaining"
+msgstr "残額"
 
-#. placeholder {0}: formatBytes(spoolBytes, locale)
-#: src/components/dashboard/header-bar.tsx:86
-msgid "Remote OTLP export active. Queued spool: {0}"
-msgstr "リモートOTLPエクスポート稼働中。待機スプール: {0}"
+#: src/pages/settings-page.tsx:147
+msgid "Retention"
+msgstr "保持期間"
 
-#: src/components/dashboard/detail-pane.tsx:79
-#: src/components/dashboard/models-grid.tsx:89
-msgid "Requests"
-msgstr "リクエスト数"
+#: src/App.tsx:346
+msgid "Retry"
+msgstr "再試行"
 
-#: src/components/dashboard/filter-toolbar.tsx:399
-msgid "Reset"
-msgstr "リセット"
+#: src/pages/overview-page.tsx:605
+msgid "Review"
+msgstr "確認"
 
-#: src/components/dashboard/filter-toolbar.tsx:389
-msgid "Reset all filters"
-msgstr "すべてのフィルターをリセット"
+#: src/pages/reliability-page.tsx:278
+msgid "Sample session ID"
+msgstr "サンプルセッションID"
 
-#: src/components/dashboard/fleet-grid.tsx:75
-#: src/components/dashboard/fleet-grid.tsx:194
-msgid "Ring"
-msgstr "リング"
+#: src/pages/reliability-page.tsx:256
+msgid "Sample trace metadata (content & PII stripped at ingest)"
+msgstr "サンプルトレースメタデータ (本文・PIIは取込時に除外)"
 
-#: src/components/dashboard/detail-pane.tsx:159
-#: src/components/dashboard/filter-toolbar.tsx:330
-msgid "Rollout ring"
-msgstr "ロールアウトリング"
+#: src/components/dashboard/failure-labels.ts:66
+msgid "Sandbox policy blocked action"
+msgstr "サンドボックスポリシーでブロック"
 
-#: src/components/dashboard/fleet-grid.tsx:369
-msgid "Rollout rings and release health"
-msgstr "ロールアウトリングとリリース健全性"
+#: src/components/dashboard/failure-labels.ts:65
+msgid "Sandbox policy blocked: {target}"
+msgstr "サンドボックスでブロック: {target}"
 
-#: src/components/dashboard/trend-charts.tsx:165
-msgid "Run a session or widen the time range to populate token and spend trends."
-msgstr "セッションを実行するか期間を広げると、トークンとコストの推移が表示されます。"
+#: src/lib/org-metrics.ts:240
+msgid "Sandbox policy denied"
+msgstr "サンドボックスポリシー拒否"
 
-#: src/components/dashboard/fleet-grid.tsx:217
-msgid "Sandbox"
-msgstr "サンドボックス"
-
-#: src/components/dashboard/detail-pane.tsx:173
+#: src/pages/fleet-page.tsx:217
 msgid "Sandbox posture"
 msgstr "サンドボックス状態"
 
-#: src/components/dashboard/fleet-grid.tsx:166
-msgid "Seat"
-msgstr "シート"
+#: src/lib/org-metrics.ts:266
+msgid "Sandbox, secret-store, or queue checks require review"
+msgstr "サンドボックス・シークレット・キューの確認が必要です"
 
-#: src/components/dashboard/detail-pane.tsx:310
-msgid "Seat reported metadata-only operational metrics to the Hub."
-msgstr "シートがメタデータのみの運用メトリクスをHubに報告しました。"
+#: src/pages/budgets-page.tsx:186
+msgid "Save budgets"
+msgstr "予算を保存"
 
-#: src/components/dashboard/capabilities-grid.tsx:59
-msgid "Skill"
-msgstr "スキル"
+#: src/pages/budgets-page.tsx:176
+msgid "Saved"
+msgstr "保存済み"
 
-#: src/components/dashboard/filter-toolbar.tsx:270
+#: src/pages/budgets-page.tsx:186
+msgid "Saving..."
+msgstr "保存中..."
+
+#: src/pages/fleet-page.tsx:198
+msgid "Search enrolled hosts"
+msgstr "登録ホストを検索"
+
+#: src/pages/fleet-page.tsx:197
+msgid "Search seat or team..."
+msgstr "席IDまたはチームを検索..."
+
+#: src/pages/teams-page.tsx:169
+msgid "Search teams"
+msgstr "チームを検索"
+
+#: src/pages/teams-page.tsx:168
+msgid "Search teams..."
+msgstr "チームを検索..."
+
+#: src/pages/overview-page.tsx:244
+msgid "Seat adoption"
+msgstr "席の利用率"
+
+#: src/pages/fleet-page.tsx:41
+msgid "Seat ID"
+msgstr "席ID"
+
+#: src/pages/capabilities-page.tsx:95
+msgid "Seats"
+msgstr "席数"
+
+#: src/pages/fleet-page.tsx:223
+msgid "Secret store / core"
+msgstr "シークレット / コア"
+
+#: src/components/console/console-sidebar.tsx:77
+#: src/components/console/console-topbar.tsx:58
+msgid "Settings"
+msgstr "設定"
+
+#: src/pages/capabilities-page.tsx:119
 msgid "Skills"
 msgstr "スキル"
 
-#: src/components/dashboard/trend-charts.tsx:155
+#: src/pages/settings-page.tsx:196
+msgid "Source host"
+msgstr "送信元ホスト"
+
+#: src/pages/overview-page.tsx:127
+#: src/pages/overview-page.tsx:441
 msgid "Spend"
 msgstr "コスト"
 
-#: src/components/dashboard/models-grid.tsx:268
-msgid "Spend share by model"
-msgstr "モデル別コスト割合"
+#: src/pages/budgets-page.tsx:127
+msgid "Spend in window"
+msgstr "期間内支出"
 
-#: src/components/dashboard/models-grid.tsx:403
-msgid "Spend, cache efficiency, and latency by model"
-msgstr "モデル別のコスト、キャッシュ効率、レイテンシ"
+#: src/pages/overview-page.tsx:303
+msgid "Spend vs monthly budget"
+msgstr "支出と月次予算"
 
-#: src/components/dashboard/fleet-grid.tsx:237
-msgid "Spool"
-msgstr "スプール"
+#: src/pages/teams-page.tsx:134
+msgid "Status"
+msgstr "ステータス"
 
-#: src/components/dashboard/header-bar.tsx:101
-msgid "Spool retrying"
-msgstr "スプール再試行中"
+#: src/pages/settings-page.tsx:122
+#: src/pages/settings-page.tsx:200
+msgid "Stripped attrs"
+msgstr "除外属性"
 
-#: src/components/dashboard/filter-toolbar.tsx:135
-msgid "Start"
-msgstr "開始"
+#: src/pages/capabilities-page.tsx:83
+#: src/pages/overview-page.tsx:442
+#: src/pages/teams-page.tsx:128
+msgid "Success"
+msgstr "成功率"
 
-#: src/components/dashboard/fleet-grid.tsx:227
-msgid "Storage"
-msgstr "ストレージ"
-
-#: src/components/dashboard/detail-pane.tsx:182
-msgid "Storage posture"
-msgstr "ストレージ状態"
-
-#: src/components/dashboard/detail-pane.tsx:125
-msgid "Succeeded"
-msgstr "成功"
-
-#: src/components/dashboard/capabilities-grid.tsx:116
-#: src/components/dashboard/detail-pane.tsx:99
-#: src/components/dashboard/detail-pane.tsx:127
-#: src/components/dashboard/fleet-grid.tsx:105
-#: src/components/dashboard/models-grid.tsx:197
+#: src/components/console/team-detail-sheet.tsx:141
+#: src/pages/overview-page.tsx:528
 msgid "Success rate"
 msgstr "成功率"
 
-#: src/components/dashboard/kpi-strip.tsx:301
-msgid "Success rate and host posture"
-msgstr "成功率とホスト状態"
+#: src/pages/fleet-page.tsx:150
+msgid "Success: —"
+msgstr "成功率: —"
 
-#: src/components/dashboard/header-bar.tsx:246
-#: src/components/dashboard/header-bar.tsx:257
-msgid "Switch to Dark theme"
+#. placeholder {0}: formatPercent(r.success_rate)
+#: src/pages/fleet-page.tsx:149
+msgid "Success: {0}"
+msgstr "成功率: {0}"
+
+#: src/components/console/console-topbar.tsx:162
+msgid "Switch to dark theme"
 msgstr "ダークテーマに切替"
 
-#: src/components/dashboard/header-bar.tsx:245
-#: src/components/dashboard/header-bar.tsx:256
-msgid "Switch to Light theme"
+#: src/components/console/console-topbar.tsx:161
+msgid "Switch to light theme"
 msgstr "ライトテーマに切替"
 
-#: src/App.tsx:307
-msgid "Telemetry endpoint unavailable"
-msgstr "テレメトリエンドポイントに接続できません"
+#: src/pages/budgets-page.tsx:199
+#: src/pages/capabilities-page.tsx:56
+#: src/pages/fleet-page.tsx:55
+#: src/pages/models-page.tsx:116
+#: src/pages/reliability-page.tsx:93
+#: src/pages/teams-page.tsx:43
+msgid "Team"
+msgstr "チーム"
 
-#: src/components/dashboard/filter-toolbar.tsx:80
-msgid "Telemetry filters"
-msgstr "テレメトリフィルター"
+#: src/pages/budgets-page.tsx:166
+msgid "Team budget caps & alert thresholds"
+msgstr "チーム予算上限とアラート閾値"
 
-#: src/components/dashboard/header-bar.tsx:141
-msgid "Telemetry scope"
-msgstr "テレメトリ範囲"
+#: src/pages/overview-page.tsx:713
+msgid "Team cohorts appear once OTLP resource attributes include org_unit."
+msgstr "OTLP属性に org_unit が含まれるとチームが表示されます。"
 
-#: src/components/dashboard/header-bar.tsx:158
-msgid "This CLIO"
-msgstr "この CLIO"
+#: src/components/console/console-sidebar.tsx:56
+#: src/components/console/console-topbar.tsx:52
+msgid "Teams"
+msgstr "チーム"
 
-#: src/components/dashboard/trend-charts.tsx:127
+#: src/pages/budgets-page.tsx:147
+msgid "Teams over budget"
+msgstr "予算超過チーム"
+
+#: src/pages/fleet-page.tsx:229
+msgid "Telemetry queue"
+msgstr "テレメトリキュー"
+
+#: src/pages/settings-page.tsx:52
+msgid "The server did not expose /v1/org/console/settings."
+msgstr "サーバーが /v1/org/console/settings を公開していません。"
+
+#: src/components/console/console-topbar.tsx:110
+msgid "Time window"
+msgstr "期間"
+
+#: src/components/console/console-topbar.tsx:170
+msgid "Toggle color theme"
+msgstr "カラーテーマを切替"
+
+#: src/pages/models-page.tsx:176
+msgid "Token breakdown appears as model calls complete."
+msgstr "モデル呼出し完了後にトークン内訳が表示されます。"
+
+#: src/pages/models-page.tsx:169
+msgid "Token mix over time"
+msgstr "トークン構成の推移"
+
+#: src/pages/overview-page.tsx:432
 msgid "Token volume over time"
 msgstr "トークン量の推移"
 
-#: src/components/dashboard/models-grid.tsx:111
-#: src/components/dashboard/models-grid.tsx:182
-#: src/components/dashboard/trend-charts.tsx:143
+#: src/pages/overview-page.tsx:443
 msgid "Tokens"
 msgstr "トークン"
 
-#: src/components/dashboard/capabilities-grid.tsx:57
-msgid "Tool"
-msgstr "ツール"
+#: src/components/dashboard/failure-labels.ts:48
+#: src/lib/org-metrics.ts:234
+msgid "Tool call failed"
+msgstr "ツール呼び出しに失敗"
 
-#: src/components/dashboard/filter-toolbar.tsx:267
+#: src/lib/org-metrics.ts:233
+msgid "Tool call failed: {cap}"
+msgstr "ツール呼出し失敗: {cap}"
+
+#: src/components/dashboard/failure-labels.ts:47
+msgid "Tool call failed: {target}"
+msgstr "ツール呼び出しに失敗: {target}"
+
+#: src/pages/capabilities-page.tsx:67
+#: src/pages/reliability-page.tsx:190
+msgid "Tool errors"
+msgstr "ツールエラー"
+
+#: src/pages/capabilities-page.tsx:128
+msgid "Tool, skill, and compute adapter counts appear here once turns execute."
+msgstr "ターン実行後にツール・スキル・計算アダプタ回数が表示されます。"
+
+#: src/pages/capabilities-page.tsx:117
 msgid "Tools"
 msgstr "ツール"
 
-#: src/components/dashboard/capabilities-grid.tsx:258
-msgid "Tools, skills, viewers, and compute adapters"
-msgstr "ツール、スキル、ビューアー、計算アダプター"
+#: src/components/console/team-detail-sheet.tsx:243
+msgid "Top capabilities"
+msgstr "主要機能"
 
-#: src/components/dashboard/detail-pane.tsx:100
+#: src/pages/overview-page.tsx:622
+msgid "Top models by spend"
+msgstr "支出上位モデル"
+
+#: src/pages/overview-page.tsx:698
+msgid "Top teams by spend"
+msgstr "支出上位チーム"
+
+#: src/pages/capabilities-page.tsx:108
+msgid "Top tools, skills & compute adapters"
+msgstr "主要ツール・スキル・計算アダプタ"
+
+#: src/pages/overview-page.tsx:529
 msgid "Total tokens"
 msgstr "合計トークン"
 
-#: src/components/dashboard/trend-charts.tsx:477
-msgid "Turn latency and errors over time"
-msgstr "ターンレイテンシとエラーの推移"
+#: src/pages/settings-page.tsx:70
+msgid "Traces endpoint"
+msgstr "トレースエンドポイント"
 
-#: src/components/dashboard/kpi-strip.tsx:239
-msgid "Turn latency P50 and P95"
-msgstr "ターンレイテンシ P50 / P95"
+#: src/pages/overview-page.tsx:436
+msgid "Trend metric"
+msgstr "推移指標"
 
-#: src/components/dashboard/detail-pane.tsx:97
-#: src/components/dashboard/fleet-grid.tsx:99
-#: src/components/dashboard/fleet-grid.tsx:243
-#: src/components/dashboard/fleet-grid.tsx:323
-#: src/components/dashboard/models-grid.tsx:170
+#: src/pages/capabilities-page.tsx:181
+msgid "Try changing the capability kind filter or widening the time window."
+msgstr "種別フィルタを変更するか期間を広げてください。"
+
+#: src/pages/teams-page.tsx:181
+msgid "Try clearing the search box or widening the time window."
+msgstr "検索条件をクリアするか期間を広げてください。"
+
+#: src/pages/reliability-page.tsx:132
+msgid "Turn latency & tool errors"
+msgstr "ターンレイテンシとツールエラー"
+
+#: src/pages/overview-page.tsx:360
+msgid "Turn success & latency"
+msgstr "ターン成功率とレイテンシ"
+
+#: src/pages/overview-page.tsx:431
+msgid "Turn success rate over time"
+msgstr "ターン成功率の推移"
+
+#: src/components/console/team-detail-sheet.tsx:135
+#: src/pages/fleet-page.tsx:105
+#: src/pages/teams-page.tsx:75
 msgid "Turns"
 msgstr "ターン数"
 
-#: src/components/dashboard/kpi-strip.tsx:128
-msgid "Turns and active seats"
-msgstr "ターン数とアクティブシート"
+#. placeholder {0}: primaryError.message
+#: src/App.tsx:337
+msgid "Unable to load organization telemetry: {0}"
+msgstr "組織テレメトリを読み込めません: {0}"
 
-#: src/components/dashboard/kpi-strip.tsx:130
-msgid "Turns and sessions"
-msgstr "ターン数とセッション"
-
-#: src/components/dashboard/detail-pane.tsx:200
-msgid "Turns in window"
-msgstr "期間内のターン数"
-
-#: src/components/dashboard/failures-grid.tsx:146
-msgid "Typed error codes, rate limits, timeouts, and sandbox or storage alerts will be grouped here when they occur."
-msgstr "型付きエラーコード、レート制限、タイムアウト、サンドボックス/ストレージ警告が集約されます。"
-
-#: src/components/dashboard/detail-pane.tsx:245
-msgid "Typed operational error recorded without prompt or payload content."
-msgstr "プロンプトやペイロードを含まない型付き運用エラーが記録されました。"
-
-#: src/components/dashboard/models-grid.tsx:158
-#: src/components/dashboard/models-grid.tsx:360
+#: src/pages/capabilities-page.tsx:57
+#: src/pages/fleet-page.tsx:56
+#: src/pages/models-page.tsx:117
+#: src/pages/reliability-page.tsx:94
 msgid "Unassigned"
 msgstr "未割り当て"
 
-#: src/components/dashboard/detail-pane.tsx:93
-msgid "Unassigned cohort"
-msgstr "未割り当てコホート"
+#: src/pages/overview-page.tsx:133
+msgid "Used"
+msgstr "使用済"
 
-#: src/components/dashboard/models-grid.tsx:425
-msgid "Usage and spend by cohort"
-msgstr "コホート別の利用量とコスト"
+#: src/pages/budgets-page.tsx:204
+msgid "Utilization"
+msgstr "消化率"
 
-#: src/components/dashboard/fleet-grid.tsx:84
-#: src/components/dashboard/fleet-grid.tsx:180
+#: src/pages/fleet-page.tsx:60
 msgid "Version"
 msgstr "バージョン"
 
-#: src/components/dashboard/header-bar.tsx:165
-msgid "View institution-wide Hub rollups across enrolled seats"
-msgstr "登録シート全体の組織Hub集計を表示"
+#: src/pages/overview-page.tsx:291
+msgid "View teams"
+msgstr "チーム一覧"
 
-#: src/components/dashboard/capabilities-grid.tsx:61
-msgid "Viewer"
-msgstr "ビューアー"
-
-#: src/components/dashboard/filter-toolbar.tsx:273
+#: src/pages/capabilities-page.tsx:120
 msgid "Viewers"
 msgstr "ビューアー"
-
-#: src/components/dashboard/header-bar.tsx:119
-msgid "Zero prompts, tool outputs, file paths, or personal data are collected or stored."
-msgstr "プロンプト、ツール出力、ファイルパス、個人データは一切収集・保存されません。"

@@ -43,6 +43,12 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-status-ok: var(--success);
+  --color-status-warn: var(--warning);
+  --color-status-error: var(--destructive);
+  --color-sidebar: var(--card);
+  --color-sidebar-foreground: var(--card-foreground);
+  --color-sidebar-border: var(--border);
   --font-sans: var(--typeface-ui);
   --font-heading: var(--typeface-heading);
   --font-mono: var(--typeface-mono);
@@ -55,8 +61,10 @@
   --text-meta: 0.75rem;
   --text-menu: 0.78125rem;
   --text-ui: 0.8125rem;
+  --text-heading: 0.9375rem;
   --text-h3: 0.9375rem;
   --text-title: 1.0625rem;
+  --text-kpi: 1.25rem;
   --color-invert-foreground: var(--invert-foreground);
   --color-invert: var(--invert);
 }
