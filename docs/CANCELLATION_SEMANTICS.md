@@ -106,6 +106,3 @@ The final backend contract is intentionally **best-effort**, not hard abort:
 - every cancelled turn carries durable cancellation-attempt evidence naming
   what was actually stopped (children/streams/composer autostart) — never a
   constant placeholder.
-
-Regression coverage lives in `tests/test_gact/test_cancellation.py` and
-`tests/test_gact/test_finalize_error_envelope.py`.

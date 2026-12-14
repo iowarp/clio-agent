@@ -693,10 +693,22 @@ def _make_mcp_app_observer(app: FastAPI):
 
 
 def install_mcp_app_runtime(app: FastAPI) -> None:
-    """Install the per-app registry and private raw-result observer."""
+    """Install the per-app registry and private raw-result observer (idempotent)."""
 
     _registry(app)
-    app.state.pending_mcp_app_observer = _make_mcp_app_observer(app)
+    if getattr(app.state, "pending_mcp_app_observer", None) is None:
+        app.state.pending_mcp_app_observer = _make_mcp_app_observer(app)
+
+
+def mcp_app_observer(app: FastAPI) -> Callable[..., Any]:
+    """Return the app's MCP App observer, installing the runtime on first use.
+
+    The ``mcp`` route group mounts lazily, so a tool call can complete before it
+    does; the observer must exist then too or the call's view is lost.
+    """
+
+    install_mcp_app_runtime(app)
+    return app.state.pending_mcp_app_observer
 
 
 def _bound_executor(app: FastAPI, sid: str, record: Any = None) -> Any:

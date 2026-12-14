@@ -68,8 +68,7 @@ def _emit_proposal_event(
         ver = outcome.version
         status = "completed" if outcome.accepted else "rejected"
         summary = (
-            f"Artifact {outcome.name!r} "
-            + ("created" if outcome.created else "already registered")
+            f"Artifact {outcome.name!r} " + ("created" if outcome.created else "already registered")
             if outcome.accepted
             else f"Artifact {outcome.name!r} rejected: {outcome.reason}"
         )

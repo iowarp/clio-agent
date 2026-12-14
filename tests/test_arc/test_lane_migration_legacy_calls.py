@@ -115,18 +115,21 @@ def test_a_legacy_session_folds_with_paired_ids_after_migration() -> None:
 
         arc = ARCMemory(store=store)
         messages = _read(arc, old.sid)
-        assert [m.role for m in messages] == ["assistant", "tool", "assistant"]
-        calls = [p for p in messages[0].parts if isinstance(p, ToolCallPart)]
+        # The old loop ran each call and recorded its result before the next call, so the
+        # fold reads two sequential steps: a call after a result opens a new step.
+        roles = ["assistant", "tool", "assistant", "tool", "assistant"]
+        assert [m.role for m in messages] == roles
+        calls = [p for m in messages[0:3:2] for p in m.parts if isinstance(p, ToolCallPart)]
         assert [(c.id, c.name, c.input) for c in calls] == [
             (f"legacy_{c1.id}", "shell_bash", {"cmd": "x"}),
             (f"legacy_{c2.id}", "shell_bash", {"cmd": "y"}),
         ]
-        results = [p for p in messages[1].parts if isinstance(p, ToolResultPart)]
+        results = [p for m in messages[1:4:2] for p in m.parts if isinstance(p, ToolResultPart)]
         assert [(r.id, r.content[0].text) for r in results] == [  # type: ignore[union-attr]
             (f"legacy_{c1.id}", "X"),
             (f"legacy_{c2.id}", "Y"),
         ]
-        assert messages[2].parts == (TextPart(text="east dropped most"),)
+        assert messages[4].parts == (TextPart(text="east dropped most"),)
 
         # Append-only: the clock before the migration still reads the id-less pair.
         before = arc.render_segments(old.sid, SCOPE, as_of=migrated_at)
@@ -185,7 +188,8 @@ def test_a_legacy_escalation_note_becomes_the_loops_own_note() -> None:
     """Old develop recorded a failed turn's reason as a call-less id-less observation
     ``[turn escalated] <reason>: <error>``; the migration replaces it in its slot with
     the note the rebuilt loop records for a failed turn (a ``user`` segment, actor
-    ``algorithm``, source ``turn_escalated``), so the session continues."""
+    ``algorithm``, source ``turn_escalated``, read in the ``developer`` role), so the
+    session continues."""
     store = _store()
     try:
         old = _OldSession(store)
@@ -199,7 +203,7 @@ def test_a_legacy_escalation_note_becomes_the_loops_own_note() -> None:
 
         arc = ARCMemory(store=store)
         messages = _read(arc, old.sid)
-        assert [m.role for m in messages] == ["assistant", "tool", "assistant", "user"]
+        assert [m.role for m in messages] == ["assistant", "tool", "assistant", "developer"]
         assert [p.id for p in messages[0].parts if isinstance(p, ToolCallPart)] == [
             f"legacy_{call.id}"
         ]

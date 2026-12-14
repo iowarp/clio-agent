@@ -106,11 +106,21 @@ On **Plugins**, each plugin has a badge that says why it is there:
 |---|---|
 | **Core** | Every agent carries it. It cannot be removed. |
 | **From standard** | The named agent layer chose it, such as `standard` or `science`. |
+| **From Science mode** | The conversation's Science mode added it (`scientific-method` and `science-log`). |
 | **In pack documents** | It arrived as a member of the named pack. |
 | **Required by pdf** | Another plugin needs it. |
 | **Added by you** | You added it to this conversation. |
 
 Pack members are listed under their pack.
+
+## Conversation mode
+
+Every conversation runs in a mode: **Science** (the default) or **Coding**.
+
+- **Science mode** puts the science layer — `scientific-method` and `science-log`, plus anything they require — into the conversation regardless of which agent it runs, including `clio/standard` and agents you saved yourself. Domain agents that already carry those plugins keep them without duplicates. Plugins brought in by the mode appear in the **Plugins** tab with the **From Science mode** badge.
+- **Coding mode** leaves the science layer out. It has no extra plugin layer of its own yet.
+
+New conversations inherit the mode from **New session defaults**. You can also switch a conversation's mode while it is running; its plugins arrive or leave from the next step, the same way a plugin you add or remove does.
 
 <Capture client:visible image={await captureImage(agentPanel)}
   alt="The Agent panel beside a conversation: CLIO, clio/standard 1.0.0, with Add plugin, Switch agent, Save as agent and Undo changes, the note that the conversation adds wtf-p/wtfp, and the Plugins tab listing core, workspace, shell, web and the documents pack with its members"

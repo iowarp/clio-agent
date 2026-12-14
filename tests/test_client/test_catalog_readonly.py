@@ -81,9 +81,10 @@ def test_health_integrations_expose_widened_doctor_fields(client: ClioClient) ->
         # Back-compat triple still present.
         assert row.name
         assert row.status
-        # #800 widened fields are addressable (Optional, default None) and
-        # the server mirrors summary -> detail for every probed row.
-        assert row.summary == row.detail
+        # #800 widened fields: every probed row carries the plain sentence a person
+        # reads and the probe's technical detail beside it.
+        assert row.summary
+        assert row.detail is not None
         # The attributes exist on the model regardless of value.
         assert hasattr(row, "config_source")
         assert hasattr(row, "next_action")

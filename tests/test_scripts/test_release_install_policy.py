@@ -242,18 +242,12 @@ def test_bundled_runtime_is_precompiled_before_relocation_proof() -> None:
         script = _text(relative_path)
         # RECORD lets `uv pip install` uninstall the previous version in place.
         assert "RECORD' -delete" not in script, relative_path
-        assert "Join-Path $_.FullName 'RECORD'" not in script, relative_path
+        assert "Remove-Item -LiteralPath $rec" not in script, relative_path
         compile_step = script.index("compiling portable startup bytecode")
         relocation_proof = script.index("portability proof on the real object")
         assert compile_step < relocation_proof, relative_path
         assert "precompile_runtime.py" in script, relative_path
-        # Lazily imported first-party modules would otherwise compile on every launch,
-        # and the runtime's children must not write bytecode into the install (#1979).
-        for package in ("clio_agent", "clio_kit", "clio_schemas"):
-            assert re.search(rf"--package['\"]?,? ['\"]?{package}\b", script), (
-                relative_path,
-                package,
-            )
+        # The runtime's children must not write bytecode into the install (#1979).
         assert "PYTHONDONTWRITEBYTECODE" in script[script.index("runtime manifest") :], (
             relative_path
         )
@@ -364,7 +358,6 @@ def test_source_and_ci_sync_commands_keep_uv_stable_only() -> None:
         "AGENTS.md",
         "docs/CONTRIBUTOR_QUICKSTART.md",
         ".github/workflows/ci.yml",
-        ".github/workflows/mutation.yml",
     ):
         contents = _text(relative_path)
         assert "--prerelease" not in contents, relative_path

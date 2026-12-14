@@ -35,16 +35,16 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
         ),
         "plugins",
     ),
-    (("/v1/mcp", "/v1/tools"), "mcp"),
+    (("/v1/mcp",), "mcp"),
     (("/v1/a2ui",), "a2ui"),
     (
         ("/v1/composer", "/v1/slash", "/v1/mentions", "/v1/snippets", "/v1/provider-catalog"),
         "composer",
     ),
     (("/v1/artifacts", "/v1/documents"), "artifacts"),
-    (("/v1/catalog", "/v1/commands"), "catalog"),
-    (("/v1/permissions", "/v1/questions", "/v1/interactions"), "interactions"),
-    (("/v1/tasks",), "tasks"),
+    (("/v1/catalog", "/v1/commands", "/v1/tools"), "catalog"),
+    (("/v1/permissions", "/v1/interactions"), "interactions"),
+    (("/v1/tasks", "/v1/questions"), "tasks"),
     (("/v1/browser",), "browser"),
     (
         ("/v1/memory", "/v1/context", "/v1/prompts", "/v1/trace", "/v1/provenance", "/v1/diffs"),
@@ -55,11 +55,41 @@ _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 
+# ``/v1/workspaces/{wid}/<segment>`` routes owned by a deferred group rather than chat core.
+_WORKSPACE_SUBPATH_GROUPS: dict[str, str] = {
+    "artifacts": "artifacts",
+    "comment-targets": "artifacts",
+    "file-previews": "artifacts",
+    "sources": "connected_storage",
+    "ndp-endpoints": "connected_storage",
+    "resources": "composer",
+    "resource-deliveries": "composer",
+    "folder-attachments": "composer",
+    "memory": "memory_context",
+}
+
+
+def workspace_tier2_group(path: str) -> str | None:
+    """Return the deferred group owning a ``/v1/workspaces/{wid}/...`` path, if any."""
+    parts = path.split("/")
+    # ["", "v1", "workspaces", wid, segment, ...]
+    if len(parts) < 5 or parts[1] != "v1" or parts[2] != "workspaces":
+        return None
+    return _WORKSPACE_SUBPATH_GROUPS.get(parts[4])
+
+
 def tier2_groups_for_path(path: str) -> tuple[str, ...]:
     """Return the specific Tier-2 group(s) owning ``path``, or ``()`` to mount all."""
+    workspace_group = workspace_tier2_group(path)
+    if workspace_group is not None:
+        return (workspace_group,)
     for prefixes, group in _TIER2_PREFIX_MAP:
         if path.startswith(prefixes):
             return (group,)
+    if "/questions" in path or "/coordination-grants" in path:
+        return ("tasks",)
+    if any(m in path for m in ("/message-state", "/pending-steers", "/queued-messages")):
+        return ("composer",)
     if "/artifacts" in path or "/documents" in path:
         return ("artifacts",)
     if "/a2ui" in path:
@@ -70,7 +100,7 @@ def tier2_groups_for_path(path: str) -> tuple[str, ...]:
         return ("session_extras",)
     if any(m in path for m in ("/diffs", "/trace", "/provenance", "/context", "/memory")):
         return ("memory_context",)
-    if any(m in path for m in ("/permissions", "/questions", "/interactions")):
+    if any(m in path for m in ("/permissions", "/interactions")):
         return ("interactions",)
     return ()
 

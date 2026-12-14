@@ -248,13 +248,10 @@ flowcept = [
 
 dev = [
     "pytest>=9.0.3",
-    "pytest-cov>=4.1.0",
     "pytest-asyncio>=0.24.0",
-    "pytest-xdist>=3.5.0",  # -n / --dist loadfile for the concurrency flake-hunt (#735)
-    "pytest-repeat>=0.9.3",  # --count for the flake-hunt (#735)
+    "pytest-xdist>=3.5.0",  # -n for the contract suite
     "pytest-timeout>=2.3.1",  # per-test hard limit: a hung test fails with every thread's stack
     "hypothesis>=6",  # property-based tests (parser invariants pilot, #773 Slice 16)
-    "pandas>=2.0.0",  # executable reproduce-chain proof (S7 #973): the pandas stage
     "ruff>=0.1.0",
     "mypy>=1.7.0",
 ]
@@ -341,18 +338,14 @@ markers = [
     "real_runtime_release: the test exercises release_runtime_client itself (the harness no-op is skipped)",
     "history_mode: the test may enter the loud DSPy History mode (every other test fails if it does)",
     "integration: marks tests requiring full-stack/external runtime behavior",
+    "e2e: a journey in e2e/ that drives a real `clio-agent serve` over HTTP/SSE with a scripted model",
     "marketplace: reads shipped packs from the pinned external/clio-agent-marketplace submodule; FAILS (never skips) with the fix when the checkout is missing (tests/_marketplace.py)",
     "real_dependency_installer: exercises providers.dependencies' installer itself (subprocess stubbed); exempt from the suite-wide no-real-install guard",
-    "benchmark: marks long real-provider stress benchmark tests",
     "real_case: end-to-end live CLIO blueprint case (a tier above unit/integration; needs CLIO_RUN_LIVE=1)",
     "live: hits a live gact server + external provider (slow; skipped unless CLIO_RUN_LIVE=1)",
-    "concurrency: thread-safety / shared-state tests run under xdist load x3 in the flake-hunt CI job (#735)",
     "linux_fence: OS write-fence sabotage suite (srt/Landlock); auto-skipped where the host cannot run it (#976 B2)",
     "sandbox_conformance: B6 campaign-done conformance gate (#980); asserts a typed mechanism/reason per (seam x tier) — the unit parts run everywhere, the live parts need a resolved fence",
 ]
-# Keep addopts empty: forcing --verbose + coverage (incl. 23MB htmlcov) on
-# every invocation — even --collect-only — punishes local runs. CI passes
-# its coverage flags explicitly in .github/workflows/ci.yml (#773).
 addopts = []
 timeout = 180
 timeout_method = "thread"
@@ -390,16 +383,6 @@ disable_error_code = ["import-untyped"]
 # Built-in plugins' code is loaded by path, as any installed plugin's is, not imported as
 # part of the clio_agent package; their folders repeat module names (tools/runtime.py).
 exclude = ['src/clio_agent/plugins/builtin/[^/]+/ai\.iowarp\.clio/']
-
-[tool.mutmut]
-# Mutation-testing pilot scope (#773 slice 19): the two correctness-critical
-# leaf modules, exercised by the focused runner shims in tests/mutmut_runner/.
-# Run via .github/workflows/mutation.yml (scheduled) or locally on POSIX:
-#   uv pip uninstall clio-agent && PYTHONPATH=src uv run --no-sync mutmut run
-# (the editable install must be removed or its .pth shadows the mutated copy).
-paths_to_mutate = ["src/clio_agent/arc/segments.py", "src/clio_agent/gact/events.py"]
-tests_dir = ["tests/mutmut_runner/"]
-also_copy = ["src/clio_agent/", "tests/"]
 
 [tool.uv.sources]
 # Develop pins clio-kit to its merged develop commit so unreleased server work

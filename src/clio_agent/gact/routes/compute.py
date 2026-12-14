@@ -422,9 +422,9 @@ def _normalize_job_dict(
     state_label = _format_state_label(state_source, observed_state, observed_at)
     raw_step = _str(raw.get("step"))
     if state_source == "live":
-        step = f"Live · {raw_step}" if raw_step else "Live"
+        step = f"Live: {raw_step}" if raw_step else "Live"
     else:
-        step = f"{state_label} · {raw_step}" if raw_step else state_label
+        step = f"{state_label}: {raw_step}" if raw_step else state_label
     time_limit_s = _num(raw.get("time_limit_s") or raw.get("walltime_s"))
     time_used_s = _compute_time_used_s(
         raw,

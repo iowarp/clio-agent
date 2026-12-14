@@ -71,7 +71,11 @@ class RootedStdioTransport(StdioTransport):
 
         task = self._connect_task
         if task is not None:
-            task.add_done_callback(lambda _t, _pipe=pipe: _pipe.close_writer())
+
+            def _close_writer(_task: object) -> None:
+                pipe.close_writer()
+
+            task.add_done_callback(_close_writer)
         return session
 
     async def disconnect(self) -> None:

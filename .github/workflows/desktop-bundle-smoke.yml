@@ -1,14 +1,20 @@
 name: Linux and Windows packaged startup
 
 on:
+  # Every PR to main proves the packaged first chat; develop runs it when a change
+  # touches packaging.
   pull_request:
-    branches: [develop, main]
+    branches: [main]
+  push:
+    branches: [develop]
     paths:
       - 'install/**'
       - 'branding/**'
       - 'uv.lock'
       - 'external/gact-tui'
       - 'scripts/smoke_desktop_package.py'
+      - 'scripts/smoke_first_chat.py'
+      - 'scripts/scripted_model_server.py'
       - 'scripts/ci/runtime_bytecode_audit.py'
       - '.github/workflows/desktop-bundle-smoke.yml'
   workflow_dispatch: {}
@@ -277,6 +283,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: installed-startup-${{ matrix.os }}
+          # Named files only: a run's core-shm holds Windows AF_UNIX sockets the upload
+          # cannot stat.
           path: |
             ${{ runner.temp }}/startup-evidence/receipt.json
             ${{ runner.temp }}/startup-evidence/desktop.log
@@ -288,7 +296,11 @@ jobs:
             ${{ runner.temp }}/installer-start.json
             ${{ runner.temp }}/installer-timeout-processes.json
             ${{ runner.temp }}/installer-timing.json
-            ${{ runner.temp }}/startup-evidence-repeat/
+            ${{ runner.temp }}/startup-evidence-repeat/receipt.json
+            ${{ runner.temp }}/startup-evidence-repeat/desktop.log
+            ${{ runner.temp }}/startup-evidence-repeat/backend.json
+            ${{ runner.temp }}/startup-evidence-repeat/failure.json
+            ${{ runner.temp }}/startup-evidence-repeat/boot.log
             ${{ runner.temp }}/runtime-audit/report.json
           if-no-files-found: warn
           retention-days: 7

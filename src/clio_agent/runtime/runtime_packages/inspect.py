@@ -30,6 +30,7 @@ from clio_agent.runtime.runtime_packages.layout import (
 from clio_agent.runtime.runtime_packages.models import (
     Actor,
     EcosystemId,
+    EcosystemState,
     EcosystemStatus,
     PackageOrigin,
     RuntimePackage,
@@ -361,6 +362,7 @@ def inspect_python(
     packages.sort(key=lambda item: (item.state != "installed", item.name.casefold()))
 
     reason: str | None = None
+    state: EcosystemState
     if "python" in active_ecosystems or doc_state.state == "preparing":
         state = "preparing"
         reason = package_preparation.REASON_PREPARING
@@ -565,6 +567,7 @@ def inspect_npm(
 
     error_text = "; ".join(errors) if errors else None
     reason: str | None = None
+    state: EcosystemState
     if "npm" in active_ecosystems or doc_state.state == "preparing":
         state = "preparing"
         reason = package_preparation.REASON_PREPARING
@@ -668,6 +671,7 @@ def inspect_browser(
     )
 
     reason: str | None = None
+    state: EcosystemState
     is_preparing = "browser" in active_ecosystems or browser_install.preparing_answer() is not None
     if is_preparing:
         state = "preparing"

@@ -255,6 +255,27 @@ def inspect_execution_runtime(workspace: Path) -> dict[str, Any]:
 PRELAID_STAMP = "clio-prelaid.json"
 
 
+def _unpack_bundles_for_document_env() -> None:
+    """Unpack the runtime bundles the document environment layers on, in this process.
+
+    The document venv sees the runtime's packages, and the larger ones ship packed in
+    ``optional/site-extras.tar``. Unpacking here, before the venv starts, means its
+    import probe never has to unpack them itself from inside an import.
+    """
+    runtime = bundled_root()
+    if runtime is None:
+        return
+    from clio_agent.runtime.bundled_archives import ensure_bundled_archive  # noqa: PLC0415
+
+    for name in ("site-extras", "documents"):
+        try:
+            ensure_bundled_archive(name, runtime=runtime)
+        except Exception as exc:  # noqa: BLE001 - reported to the caller with its cause
+            raise DocumentRuntimeError(
+                f"could not unpack the runtime's bundled {name} for documents: {exc}"
+            ) from exc
+
+
 def _adopt_prelaid(name: str, target: Path) -> bool:
     """Move a tree the runtime build laid out for this exact stack into ``target``.
 
@@ -272,9 +293,11 @@ def _adopt_prelaid(name: str, target: Path) -> bool:
         from clio_agent.runtime.bundled_archives import ensure_bundled_archive  # noqa: PLC0415
 
         try:
-            ensure_bundled_archive("documents", runtime=runtime)
-        except Exception:  # noqa: BLE001
-            pass
+            extracted = ensure_bundled_archive("documents", runtime=runtime)
+        except Exception:  # noqa: BLE001 - recorded in the bundle status; installs as usual
+            extracted = None
+        if extracted is not None:
+            tree = extracted / name
     try:
         stamp = json.loads((tree / PRELAID_STAMP).read_text(encoding="utf-8"))
         if not isinstance(stamp, dict) or stamp.get("fingerprint") != _fingerprint():
@@ -680,6 +703,7 @@ def prepare_document_runtime(
         FileLock(str(cache / "prepare.lock"), timeout=240),
         ensure_recorded(cache_root, force=force_python_resync),
     ):
+        _unpack_bundles_for_document_env()
         if progress is not None:
             progress("Preparing and checking Python document packages...")
         started = time.monotonic()

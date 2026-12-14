@@ -37,10 +37,10 @@ from fastapi.testclient import TestClient
 
 from clio_agent.arc.live import _MemoryStore
 from clio_agent.arc.memory import ARCMemory
+from tests.equivalence.fake_agent import FakeClioAgent  # noqa: E402
 
 # The real loop helpers (test_arc / test_gact are packages).
 from tests.test_arc.conftest import live_plane_context  # noqa: E402
-from tests.test_gact.test_post_messages import FakeClioAgent  # noqa: E402
 from tests.turn_signals import wait_for_terminal_status  # noqa: E402
 
 from . import normalizers as N

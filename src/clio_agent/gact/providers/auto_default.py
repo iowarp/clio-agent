@@ -14,10 +14,13 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+
+    from clio_agent.arc.memory import ARCMemory
+    from clio_agent.providers.catalog_types import ProviderKind
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +81,9 @@ def _first_overlay_model(provider_id: str) -> str:
     return str(first).strip()
 
 
-def _apply_auto_default_sync(app: "FastAPI", arc: object, provider_id: str, model: str) -> None:
+def _apply_auto_default_sync(
+    app: "FastAPI", arc: "ARCMemory | None", provider_id: str, model: str
+) -> None:
     import copy as _copy  # noqa: PLC0415
 
     from clio_agent.gact.server_boot import ensure_agent_sdk_preloaded  # noqa: PLC0415
@@ -99,7 +104,9 @@ def _apply_auto_default_sync(app: "FastAPI", arc: object, provider_id: str, mode
     from clio_agent.gact.tool_observer import _install_tool_runtime_hooks  # noqa: PLC0415
     from clio_agent.providers.lm_spec import spec_from_config  # noqa: PLC0415
 
-    cfg = LMProviderConfig(provider=provider_id, provider_id=provider_id, model=model)
+    cfg = LMProviderConfig(
+        provider=cast("ProviderKind", provider_id), provider_id=provider_id, model=model
+    )
     new_lm = create_lm(cfg)
     new_adapter = create_chat_adapter(cfg)
     existing = getattr(app.state, "agent", None)
