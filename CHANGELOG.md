@@ -6,6 +6,8 @@ TUI/HTTP surface aren't tracked here.
 
 ## Unreleased
 
+## [0.9.7.8] - 2026-12-14
+
 ### Fixed
 
 - The first message of a new conversation no longer comes back as

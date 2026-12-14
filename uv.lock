@@ -777,7 +777,7 @@ wheels = [
 
 [[package]]
 name = "clio-agent"
-version = "0.9.7.7"
+version = "0.9.7.8"
 source = { editable = "." }
 dependencies = [
     { name = "clio-kit" },
