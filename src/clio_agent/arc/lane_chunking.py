@@ -471,8 +471,19 @@ def _drop_chunk(store: "SegmentStore", session_id: str, scope: str) -> int:
         return store.drop_scope(session_id, scope)
 
 
-def drop_lane(store: "SegmentStore", session_id: str, base: str) -> int:
+def drop_lane(
+    store: "SegmentStore",
+    session_id: str,
+    base: str,
+    *,
+    force: bool = False,
+) -> int:
     """Erase every present chunk of the lane, tolerating a hole, then forget the cursor.
+
+    When ``base == "events"`` and ``provenance.agentic.store == "flowcept"``,
+    ARC refuses to drop segments that still have unconfirmed Flowcept spool tasks
+    unless ``force=True`` (explicit user session deletion). This guarantees
+    "never lose client data" without running a second local store.
 
     Drops each chunk the dense walk finds, then probes :data:`_HOLE_LOOKAHEAD` (2)
     indices past the first absent one for a chunk that survived past a gap (never
@@ -502,6 +513,16 @@ def drop_lane(store: "SegmentStore", session_id: str, base: str) -> int:
     Returns:
         Total segments dropped across every erased chunk.
     """
+    if base == "events" and not force:
+        from clio_agent.provenance_config import flowcept_has_unconfirmed  # noqa: PLC0415
+
+        if flowcept_has_unconfirmed(session_id):
+            stream_audit(
+                "arc.events_drop_deferred_unconfirmed_flowcept",
+                session_id=session_id,
+                base=base,
+            )
+            return 0
     count = _dense_count(store, session_id, base)
     walk = [chunk_scope(base, index) for index in range(1, count + 1)]
     dropped = 0

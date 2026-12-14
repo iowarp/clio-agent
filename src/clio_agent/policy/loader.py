@@ -1,0 +1,351 @@
+"""OS-managed policy loader (MDM, system files, Hub enrollment cache).
+
+Resolves the highest-precedence policy envelope in deterministic order:
+1. ``CLIO_MANAGED_POLICY_PATH`` (explicit path for isolated/QA runs)
+2. Windows: ``HKLM\\SOFTWARE\\Policies\\IOWarp\\CLIO`` then
+   ``%ProgramData%\\IOWarp\\CLIO\\policy.{yaml,yml,json}``
+   macOS: ``/Library/Managed Preferences/ai.iowarp.clio.plist`` then
+   ``/Library/Application Support/IOWarp/CLIO/policy.{yaml,yml,json}``
+   Linux: ``/etc/clio-agent/policy.{yaml,yml,json}`` + ``/etc/clio-agent/policy.d/*.yaml``
+3. Hub enrollment cache: ``<data_dir>/policy/enrolled.json``
+
+Integrity: when ``sha256`` is supplied in the envelope, it is checked against
+the canonical JSON of ``{profile, locked, defaults}``; tampered envelopes are
+rejected with a structured warning instead of silently accepted.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import plistlib
+import sys
+import threading
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import yaml
+from clio_schemas.policy_profile import (
+    PolicyDeliverySource,
+    PolicyEnvelope,
+    PolicyProfile,
+)
+
+from clio_agent import paths
+
+logger = logging.getLogger(__name__)
+
+_CACHE_LOCK = threading.Lock()
+_CACHED_LOADED = False
+_CACHED_ENVELOPE: PolicyEnvelope | None = None
+_CACHED_SOURCE_PATH: str = ""
+
+
+def canonical_policy_sha256(
+    profile: PolicyProfile,
+    locked: Mapping[str, Any],
+    defaults: Mapping[str, Any],
+) -> str:
+    """Compute canonical SHA-256 hex digest over profile + compiled locks/defaults."""
+    payload = {
+        "profile": profile.model_dump(mode="json"),
+        "locked": dict(sorted(locked.items())),
+        "defaults": dict(sorted(defaults.items())),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _parse_policy_document(
+    data: Mapping[str, Any],
+    *,
+    source: PolicyDeliverySource,
+) -> PolicyEnvelope | None:
+    """Parse either a full ``PolicyEnvelope`` or a raw ``PolicyProfile`` + optional locks."""
+    if not isinstance(data, Mapping) or not data:
+        return None
+    if "profile" in data and isinstance(data["profile"], Mapping):
+        raw = dict(data)
+        raw.setdefault("source", source)
+        envelope = PolicyEnvelope.model_validate(raw)
+        if envelope.sha256:
+            expected = canonical_policy_sha256(envelope.profile, envelope.locked, envelope.defaults)
+            if envelope.sha256.lower() != expected.lower():
+                logger.warning(
+                    "managed_policy_rejected reason=sha256_mismatch source=%s expected=%s got=%s",
+                    source,
+                    expected,
+                    envelope.sha256,
+                )
+                return None
+        return envelope
+
+    # Allow raw PolicyProfile YAML/JSON (compile via PolicyFactory).
+    if "profile_id" in data and "name" in data and "version" in data:
+        from clio_agent.policy.factory import PolicyFactory  # noqa: PLC0415
+
+        profile = PolicyProfile.model_validate(dict(data))
+        return PolicyFactory.compile(profile, source=source)
+
+    # Allow simple flat {locked: {...}, defaults: {...}} system file for quick IT drops.
+    if "locked" in data or "defaults" in data:
+        locked = dict(data.get("locked") or {}) if isinstance(data.get("locked"), Mapping) else {}
+        defaults = (
+            dict(data.get("defaults") or {}) if isinstance(data.get("defaults"), Mapping) else {}
+        )
+        lock_reasons = (
+            {str(k): str(v) for k, v in data["lock_reasons"].items()}
+            if isinstance(data.get("lock_reasons"), Mapping)
+            else {}
+        )
+        profile = PolicyProfile(
+            profile_id=str(data.get("profile_id") or "managed-system-policy"),
+            name=str(data.get("name") or "Managed Policy"),
+            version=str(data.get("version") or "1"),
+            organization=str(data.get("organization") or ""),
+            contact_email=str(data.get("contact_email") or ""),
+            reason=str(data.get("reason") or "Locked by organizational policy"),
+        )
+        return PolicyEnvelope(
+            profile=profile,
+            source=source,
+            locked=locked,
+            defaults=defaults,
+            lock_reasons=lock_reasons,
+            sha256=canonical_policy_sha256(profile, locked, defaults),
+        )
+    return None
+
+
+def _read_yaml_or_json(path: Path) -> Mapping[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+        if path.suffix.lower() == ".json":
+            parsed = json.loads(text)
+        else:
+            parsed = yaml.safe_load(text)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        logger.warning("managed_policy_read_failed path=%s error=%r", path, exc)
+        return None
+    return parsed if isinstance(parsed, Mapping) else None
+
+
+def _read_windows_registry() -> Mapping[str, Any] | None:
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg  # noqa: PLC0415
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Policies\IOWarp\CLIO") as key:
+            locked: dict[str, Any] = {}
+            idx = 0
+            while True:
+                try:
+                    name, value, _kind = winreg.EnumValue(key, idx)
+                    idx += 1
+                except OSError:
+                    break
+                if name == "PolicyJson" and isinstance(value, str):
+                    parsed = json.loads(value)
+                    if isinstance(parsed, Mapping):
+                        return parsed
+                elif name == "PolicyPath" and isinstance(value, str):
+                    doc = _read_yaml_or_json(Path(value))
+                    if doc is not None:
+                        return doc
+                else:
+                    locked[str(name)] = value
+            if locked:
+                return {"locked": locked}
+    except OSError:
+        return None
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("managed_policy_winreg_failed error=%r", exc)
+    return None
+
+
+def _read_macos_mdm_plist() -> Mapping[str, Any] | None:
+    if sys.platform != "darwin":
+        return None
+    plist_path = Path("/Library/Managed Preferences/ai.iowarp.clio.plist")
+    if not plist_path.is_file():
+        return None
+    try:
+        with plist_path.open("rb") as fh:
+            parsed = plistlib.load(fh)
+        return parsed if isinstance(parsed, Mapping) else None
+    except (OSError, ValueError) as exc:
+        logger.warning("managed_policy_plist_failed path=%s error=%r", plist_path, exc)
+        return None
+
+
+def _system_file_candidates() -> list[Path]:
+    if sys.platform == "win32":
+        prog = os.environ.get("ProgramData") or r"C:\ProgramData"
+        base = Path(prog) / "IOWarp" / "CLIO"
+        return [base / "policy.yaml", base / "policy.yml", base / "policy.json"]
+    if sys.platform == "darwin":
+        base = Path("/Library/Application Support/IOWarp/CLIO")
+        return [base / "policy.yaml", base / "policy.yml", base / "policy.json"]
+    base = Path("/etc/clio-agent")
+    return [base / "policy.yaml", base / "policy.yml", base / "policy.json"]
+
+
+def load_managed_policy() -> tuple[PolicyEnvelope | None, str]:
+    """Discover and validate the active managed policy envelope and its source path."""
+    explicit = (os.environ.get("CLIO_MANAGED_POLICY_PATH") or "").strip()
+    if explicit:
+        path = Path(explicit)
+        doc = _read_yaml_or_json(path)
+        if doc is not None:
+            try:
+                env = _parse_policy_document(doc, source="system_file")
+                if env is not None:
+                    return env, str(path)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("managed_policy_invalid path=%s error=%r", path, exc)
+        return None, ""
+
+    # OS MDM layer
+    mdm_doc = _read_windows_registry() if sys.platform == "win32" else _read_macos_mdm_plist()
+    if mdm_doc is not None:
+        try:
+            env = _parse_policy_document(mdm_doc, source="os_mdm")
+            if env is not None:
+                return env, "os_mdm"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("managed_policy_mdm_invalid error=%r", exc)
+
+    # System file layer
+    for candidate in _system_file_candidates():
+        doc = _read_yaml_or_json(candidate)
+        if doc is not None:
+            try:
+                env = _parse_policy_document(doc, source="system_file")
+                if env is not None:
+                    return env, str(candidate)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("managed_policy_invalid path=%s error=%r", candidate, exc)
+
+    # Hub enrollment cache
+    try:
+        enrolled = paths.user_data_dir() / "policy" / "enrolled.json"
+        doc = _read_yaml_or_json(enrolled)
+        if doc is not None:
+            env = _parse_policy_document(doc, source="hub_enrollment")
+            if env is not None:
+                return env, str(enrolled)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("managed_policy_enrolled_skipped error=%r", exc)
+
+    return None, ""
+
+
+def active_managed_policy() -> PolicyEnvelope | None:
+    """Return the cached active managed policy envelope (or None)."""
+    global _CACHED_LOADED, _CACHED_ENVELOPE, _CACHED_SOURCE_PATH  # noqa: PLW0603
+    with _CACHE_LOCK:
+        if not _CACHED_LOADED:
+            _CACHED_ENVELOPE, _CACHED_SOURCE_PATH = load_managed_policy()
+            _CACHED_LOADED = True
+        return _CACHED_ENVELOPE
+
+
+def active_managed_policy_source_path() -> str:
+    """Return the file/registry source path for the active managed policy."""
+    active_managed_policy()
+    with _CACHE_LOCK:
+        return _CACHED_SOURCE_PATH
+
+
+def reload_managed_policy() -> PolicyEnvelope | None:
+    """Clear cache and re-read managed policy from OS/system/Hub."""
+    global _CACHED_LOADED, _CACHED_ENVELOPE, _CACHED_SOURCE_PATH  # noqa: PLW0603
+    with _CACHE_LOCK:
+        _CACHED_ENVELOPE, _CACHED_SOURCE_PATH = load_managed_policy()
+        _CACHED_LOADED = True
+        return _CACHED_ENVELOPE
+
+
+def locked_keys() -> dict[str, Any]:
+    """Return compiled dot-path keys unconditionally locked by the active policy."""
+    env = active_managed_policy()
+    return dict(env.locked) if env is not None else {}
+
+
+def managed_defaults() -> dict[str, Any]:
+    """Return compiled dot-path keys set as org-recommended defaults."""
+    env = active_managed_policy()
+    return dict(env.defaults) if env is not None else {}
+
+
+def is_key_locked(key: str) -> bool:
+    """Return True if ``key`` is locked by the active managed policy."""
+    env = active_managed_policy()
+    if env is None:
+        return False
+    return key in env.locked
+
+
+def lock_reason(key: str) -> str:
+    """Return the human-readable reason ``key`` is locked (empty if unlocked)."""
+    env = active_managed_policy()
+    if env is None or key not in env.locked:
+        return ""
+    specific = env.lock_reasons.get(key)
+    if specific:
+        return specific
+    org = env.profile.organization or env.profile.name
+    base = env.profile.reason or f"Locked by {org} policy ({env.profile.profile_id})"
+    if env.profile.contact_email:
+        return f"{base}. Contact {env.profile.contact_email}."
+    return base
+
+
+_POLICY_VIOLATIONS: list[dict[str, Any]] = []
+
+
+def record_policy_violation(*, blocked_key: str, reason: str, source: str) -> None:
+    """Record a typed ``clio.policy.violation_blocked`` event for audit/telemetry."""
+    entry = {
+        "event": "clio.policy.violation_blocked",
+        "blocked_key": blocked_key,
+        "reason": reason,
+        "source": source,
+    }
+    with _CACHE_LOCK:
+        _POLICY_VIOLATIONS.append(entry)
+        if len(_POLICY_VIOLATIONS) > 256:
+            del _POLICY_VIOLATIONS[:-256]
+    logger.warning(
+        "clio.policy.violation_blocked key=%s reason=%s source=%s",
+        blocked_key,
+        reason,
+        source,
+    )
+
+
+def recent_policy_violations() -> list[dict[str, Any]]:
+    """Return recent blocked policy violations."""
+    with _CACHE_LOCK:
+        return list(_POLICY_VIOLATIONS)
+
+
+__all__ = [
+    "active_managed_policy",
+    "active_managed_policy_source_path",
+    "canonical_policy_sha256",
+    "is_key_locked",
+    "load_managed_policy",
+    "lock_reason",
+    "locked_keys",
+    "managed_defaults",
+    "recent_policy_violations",
+    "record_policy_violation",
+    "reload_managed_policy",
+]

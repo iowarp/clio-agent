@@ -176,6 +176,11 @@ def _trace_writer_loop() -> None:
                 record = event.to_dict("full")
                 record[JOURNAL_SEQ] = _next_journal_seq()
                 _TRACE_HANDLES.write(path, json.dumps(record, sort_keys=True))
+                from clio_agent.gact.provenance.jsonl_rotation import (  # noqa: PLC0415
+                    rotate_if_needed,
+                )
+
+                rotate_if_needed(path, release_handle=_TRACE_HANDLES.release)
             except Exception as exc:  # noqa: BLE001 - kept and raised by the backend (typed)
                 from clio_agent.runtime import trace  # noqa: PLC0415
 
@@ -224,6 +229,11 @@ class FileSemanticTraceBackend:
             _seed_journal_seq([path])
         elif path.is_dir():
             _seed_journal_seq(sorted(path.glob("*.semantic.jsonl")))
+            from clio_agent.gact.provenance.jsonl_rotation import (  # noqa: PLC0415
+                register_retention_root,
+            )
+
+            register_retention_root(path)
         _ensure_trace_writer()
 
     # A configured path is a single JSONL file ONLY when it carries a recognised
@@ -270,11 +280,18 @@ class FileSemanticTraceBackend:
         _TRACE_HANDLES.release(path)
         _TRACE_WRITE_FAILURES.pop(path, None)
         target = Path(win_extended_path(os.path.abspath(path)))
+        removed_active = False
         try:
             target.unlink()
+            removed_active = True
         except FileNotFoundError:
-            return False
-        return True
+            removed_active = False
+        from clio_agent.gact.provenance.jsonl_rotation import (  # noqa: PLC0415
+            forget_rotated_segments,
+        )
+
+        removed_rotated = forget_rotated_segments(self.path, session_id)
+        return removed_active or removed_rotated > 0
 
     def flush(self) -> None:
         """Block until events enqueued before this call are written; raise a failed write."""
