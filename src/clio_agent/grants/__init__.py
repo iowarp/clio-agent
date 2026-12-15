@@ -49,6 +49,7 @@ from clio_agent.grants.local_issuer import (
     MaterialResolver,
     RevocationListener,
     get_local_issuer,
+    reload_local_issuer_policy,
     reset_local_issuer,
 )
 from clio_agent.grants.planner import (
@@ -157,6 +158,7 @@ __all__ = [
     "get_active_remote_grant_session",
     "get_issuer_stream_hub",
     "get_local_issuer",
+    "reload_local_issuer_policy",
     "harden_broker_process",
     "issue_root_grant",
     "parse_utc_iso",

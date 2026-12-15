@@ -277,9 +277,9 @@ def reload_managed_policy() -> PolicyEnvelope | None:
     except Exception:  # noqa: BLE001
         pass
     try:
-        from clio_agent.grants.local_issuer import reset_local_issuer  # noqa: PLC0415
+        from clio_agent.grants.local_issuer import reload_local_issuer_policy  # noqa: PLC0415
 
-        reset_local_issuer()
+        reload_local_issuer_policy()
     except Exception:  # noqa: BLE001
         pass
     return env
