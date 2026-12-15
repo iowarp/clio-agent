@@ -40,7 +40,6 @@ class _ProviderWorker:
         queue_size: int,
         privacy_tier: PrivacyTier | None = None,
         policy_max_tier: PrivacyTier | None = None,
-        org_id_patterns: tuple[str, ...] = (),
         session_salt: str = "",
     ) -> None:
         self.provider = provider
@@ -56,7 +55,6 @@ class _ProviderWorker:
             max_allowed_tier=max_allowed,
             policy_max_tier=policy_max_tier,
         )
-        self._org_id_patterns = org_id_patterns
         self._session_salt = session_salt
         # flush_durable/flush_note are OPTIONAL provider instance attributes
         # (not part of the required Protocol surface -- only the flush()
@@ -109,7 +107,6 @@ class _ProviderWorker:
             result = project_event_for_tier(
                 event,
                 self.effective_tier,
-                org_id_patterns=self._org_id_patterns,
                 session_salt=self._session_salt,
             )
             if result is None:
@@ -278,7 +275,6 @@ class ProvenanceDispatcher:
         queue_size: int = 4096,
         provider_tiers: dict[str, PrivacyTier] | None = None,
         policy_max_remote_tier: PrivacyTier | None = None,
-        org_id_patterns: tuple[str, ...] = (),
         session_salt: str = "",
     ) -> None:
         self.name = providers[0].name if len(providers) == 1 else "provenance"
@@ -304,7 +300,6 @@ class ProvenanceDispatcher:
                 policy_max_tier=(
                     policy_max_remote_tier if provider.name not in {"jsonl", "native"} else None
                 ),
-                org_id_patterns=org_id_patterns,
                 session_salt=session_salt if provider.name not in {"jsonl", "native"} else "",
             )
             for provider in providers

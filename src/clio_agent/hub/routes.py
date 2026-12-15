@@ -284,11 +284,7 @@ def register_hub_routes(app: FastAPI) -> None:
     async def post_org_report(payload: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
         """Accept an opt-in Redactor v2 sanitized Case Bundle for org support triage."""
         _require_hub()
-        envelope = active_managed_policy()
-        org_patterns = (
-            list(envelope.profile.privacy.org_id_patterns) if envelope is not None else []
-        )
-        redactor = Redactor(org_id_patterns=org_patterns)
+        redactor = Redactor()
         sanitized = redactor.apply_structure(payload)
         report_id = f"case_{secrets.token_hex(8)}"
         out_dir = paths.user_data_dir() / "hub" / "case_bundles"

@@ -40,7 +40,6 @@ class ArtifactProvenanceDispatcher:
         queue_size: int = 4096,
         privacy_tier: PrivacyTier | None = None,
         policy_max_remote_tier: PrivacyTier | None = None,
-        org_id_patterns: tuple[str, ...] = (),
     ) -> None:
         self.provider = provider
         self.store: ArtifactStore = provider.store
@@ -52,7 +51,6 @@ class ArtifactProvenanceDispatcher:
             queue_size=queue_size,
             provider_tiers={provider.name: resolved},
             policy_max_remote_tier=policy_max_remote_tier if provider.name != "native" else None,
-            org_id_patterns=org_id_patterns,
         )
 
     @property

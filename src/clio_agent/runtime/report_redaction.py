@@ -33,7 +33,6 @@ import os
 import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -115,10 +114,9 @@ _TOKEN_SHAPES = re.compile(
     r")"
 )
 
-# Redactor v2 deterministic PII, user-path, org-ID, and network rules.
+# Redactor v2 deterministic PII, user-path, and network rules.
 REDACTED_USER_PATH = "[REDACTED:user_path]"
 REDACTED_EMAIL = "[REDACTED:email]"
-REDACTED_ORG_ID = "[REDACTED:org_id]"
 REDACTED_PII = "[REDACTED:pii]"
 REDACTED_NET = "[REDACTED:net]"
 
@@ -148,7 +146,6 @@ _IPV4_ENDPOINT = re.compile(
 _IPV6_ENDPOINT = re.compile(
     r"(?<![A-Fa-f0-9:])(?:[A-Fa-f0-9]{1,4}:){2,7}[A-Fa-f0-9]{1,4}(?![A-Fa-f0-9:])"
 )
-_NESTED_QUANTIFIER = re.compile(r"\([^)]*[+*][^)]*\)[+*?{]")
 
 RULES = (
     ("known_value", "A secret this CLIO holds (saved keys, sign-in tokens, connector secrets)"),
@@ -161,73 +158,11 @@ RULES = (
     ("home_path", "Your home folder path, shown as ~"),
     ("arbitrary_user_path", "Other user home directory paths"),
     ("email_address", "Email addresses"),
-    ("org_id", "Organization-defined ID numbers (from policy)"),
     ("us_ssn", "US Social Security numbers"),
     ("phone_number", "Phone numbers"),
     ("url_query", "URL query strings and fragments"),
     ("ip_endpoint", "Non-loopback IPv4/IPv6 network addresses"),
 )
-
-_SAFE_LABEL = re.compile(r"[^a-z0-9_-]+")
-
-
-@dataclass(frozen=True)
-class CompiledOrgIdPattern:
-    """One policy-defined organization ID redaction rule (label + compiled regex)."""
-
-    label: str
-    pattern: re.Pattern[str]
-
-    @property
-    def rule_name(self) -> str:
-        return "org_id" if self.label == "org_id" else f"org_id:{self.label}"
-
-    @property
-    def replacement(self) -> str:
-        return f"[REDACTED:{self.label}]"
-
-
-def _sanitize_org_id_label(raw: Any) -> str:
-    text = _SAFE_LABEL.sub("_", str(raw or "").strip().lower()).strip("_")[:32]
-    return text or "org_id"
-
-
-def compile_org_id_patterns(
-    patterns: Iterable[str | Mapping[str, Any] | CompiledOrgIdPattern],
-) -> list[CompiledOrgIdPattern]:
-    """Compile bounded organization ID regexes with optional labels.
-
-    Accepts:
-    - ``{"label": "employee_id", "pattern": r"\\bEMP-\\d{6}\\b"}``
-    - ``"employee_id::\\bEMP-\\d{6}\\b"`` (``label::regex``)
-    - ``r"\\bEMP-\\d{6}\\b"`` (plain regex; label defaults to ``"org_id"``)
-
-    Rejects empty patterns, patterns over 256 chars, nested quantifiers, or invalid regexes.
-    """
-    compiled: list[CompiledOrgIdPattern] = []
-    for raw in patterns:
-        if isinstance(raw, CompiledOrgIdPattern):
-            compiled.append(raw)
-            continue
-        if isinstance(raw, Mapping):
-            label = _sanitize_org_id_label(raw.get("label"))
-            regex_text = str(raw.get("pattern") or raw.get("regex") or "").strip()
-        else:
-            text = str(raw or "").strip()
-            if "::" in text:
-                raw_label, regex_text = text.split("::", 1)
-                label = _sanitize_org_id_label(raw_label)
-                regex_text = regex_text.strip()
-            else:
-                label = "org_id"
-                regex_text = text
-        if not regex_text or len(regex_text) > 256 or _NESTED_QUANTIFIER.search(regex_text):
-            continue
-        try:
-            compiled.append(CompiledOrgIdPattern(label=label, pattern=re.compile(regex_text)))
-        except re.error:
-            continue
-    return compiled
 
 
 def _replace_non_loopback_ip(match: re.Match[str]) -> str:
@@ -377,14 +312,12 @@ class Redactor:
         known: Iterable[str] = (),
         home: str | None = None,
         *,
-        org_id_patterns: Iterable[str | Mapping[str, Any] | CompiledOrgIdPattern] = (),
         enable_pii: bool = True,
     ) -> None:
         values = {value for value in known if value and len(value) >= _MIN_SECRET_CHARS}
         # Longest first, so a secret that contains another is removed whole.
         self._known = sorted(values, key=len, reverse=True)
         self._homes = _home_spellings(home)
-        self._org_id_patterns = compile_org_id_patterns(org_id_patterns)
         self._enable_pii = enable_pii
         self.counts: Counter[str] = Counter()
 
@@ -455,8 +388,6 @@ class Redactor:
         if self._enable_pii:
             text = self._sub("arbitrary_user_path", _ARBITRARY_USER_PATH, REDACTED_USER_PATH, text)
             text = self._sub("email_address", _EMAIL_ADDRESS, REDACTED_EMAIL, text)
-            for org_rule in self._org_id_patterns:
-                text = self._sub(org_rule.rule_name, org_rule.pattern, org_rule.replacement, text)
             text = self._sub("us_ssn", _US_SSN, REDACTED_PII, text)
             text = self._sub("phone_number", _PHONE_NUMBER, REDACTED_PII, text)
             text = self._sub(
@@ -488,22 +419,10 @@ class Redactor:
     def summary(self) -> list[dict[str, Any]]:
         """Every rule with how many matches it removed, for the report's manifest."""
 
-        rows = [
+        return [
             {"rule": rule, "description": description, "count": self.counts.get(rule, 0)}
             for rule, description in RULES
         ]
-        seen = {rule for rule, _ in RULES}
-        for org_rule in self._org_id_patterns:
-            if org_rule.rule_name not in seen:
-                seen.add(org_rule.rule_name)
-                rows.append(
-                    {
-                        "rule": org_rule.rule_name,
-                        "description": f"Organization-defined ID ({org_rule.label})",
-                        "count": self.counts.get(org_rule.rule_name, 0),
-                    }
-                )
-        return rows
 
 
 def _home_spellings(home: str | None) -> list[tuple[str, re.Pattern[str]]]:
@@ -530,28 +449,23 @@ def _home_spellings(home: str | None) -> list[tuple[str, re.Pattern[str]]]:
 def redactor_for_this_computer(
     config_dir: Path | None,
     extra: Iterable[str] = (),
-    *,
-    org_id_patterns: Iterable[str | Mapping[str, Any] | CompiledOrgIdPattern] = (),
 ) -> Redactor:
     """A :class:`Redactor` that knows this CLIO's stored and configured secrets."""
 
     known = set(extra) | environment_secrets()
     if config_dir is not None:
         known |= stored_secrets(config_dir)
-    return Redactor(known, org_id_patterns=org_id_patterns)
+    return Redactor(known)
 
 
 __all__ = [
-    "CompiledOrgIdPattern",
     "REDACTED",
     "REDACTED_EMAIL",
     "REDACTED_NET",
-    "REDACTED_ORG_ID",
     "REDACTED_PII",
     "REDACTED_USER_PATH",
     "RULES",
     "Redactor",
-    "compile_org_id_patterns",
     "environment_secrets",
     "is_sensitive_name",
     "redactor_for_this_computer",

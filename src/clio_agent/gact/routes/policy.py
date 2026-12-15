@@ -20,6 +20,7 @@ from clio_agent.policy.factory import (
     PolicyCompilationError,
     PolicyFactory,
     list_policy_presets,
+    organization_policy_template,
 )
 from clio_agent.policy.loader import (
     active_managed_policy,
@@ -71,9 +72,7 @@ class _WirePreviewRequest(BaseModel):
     workspace_id: str = Field(default="ws_preview")
     turn_id: str = Field(default="turn_preview_001")
     status: str = Field(default="completed")
-    summary: str = Field(
-        default="Inspecting /home/alice/project/secret.h5 for alice@example.org (ID-20491823)"
-    )
+    summary: str = Field(default="Inspecting /home/alice/project/secret.h5 for alice@example.org")
     payload: dict[str, Any] = Field(
         default_factory=lambda: {
             "provider_id": "copilot",
@@ -83,16 +82,15 @@ class _WirePreviewRequest(BaseModel):
             "output_tokens": 350,
             "cache_read_tokens": 600,
             "estimated_cost_usd": 0.014,
-            "prompt": "Analyze C:\\Users\\alice\\data\\record_ID-20491823.csv with key sk-1234567890abcdef1234567890",
+            "prompt": "Analyze C:\\Users\\alice\\data\\report.csv with key sk-1234567890abcdef1234567890",
             "result": "Contact alice@example.org or call 555-555-0199; host 10.20.30.40?token=xyz",
             "tool_name": "read_file",
         }
     )
-    org_id_patterns: list[str | dict[str, str]] = Field(default_factory=list)
 
 
 def register_policy_routes(app: FastAPI) -> None:
-    """Register ``/v1/policy/*`` governance, preset, compiler, and wire-preview routes."""
+    """Register ``/v1/policy/*`` governance, template, compiler, and wire-preview routes."""
 
     @app.get("/v1/policy/effective")
     async def get_effective_policy(reload: bool = False) -> dict[str, Any]:
@@ -125,6 +123,13 @@ def register_policy_routes(app: FastAPI) -> None:
             "locked": locked_keys(),
             "defaults": managed_defaults(),
             "effective": effective,
+        }
+
+    @app.get("/v1/policy/template")
+    async def get_policy_template() -> dict[str, Any]:
+        template = organization_policy_template()
+        return {
+            "template": template.model_dump(mode="json"),
         }
 
     @app.get("/v1/policy/presets")
@@ -165,11 +170,6 @@ def register_policy_routes(app: FastAPI) -> None:
             summary=req.summary,
             payload=dict(req.payload),
         )
-        envelope = active_managed_policy()
-        patterns = list(req.org_id_patterns)
-        if not patterns and envelope is not None:
-            patterns = list(envelope.profile.privacy.org_id_patterns)
-
         # Plane A effective tier
         active_store = configured_agentic_store()
         if active_store == "flowcept":
@@ -192,12 +192,12 @@ def register_policy_routes(app: FastAPI) -> None:
         metadata_payload = projected.to_dict()
 
         # Redactor v2 pass
-        redactor = Redactor(org_id_patterns=patterns)
+        redactor = Redactor()
         redacted_event = project_event_for_tier(event, "redacted", redactor=redactor)
         redacted_payload = redacted_event.to_dict() if redacted_event is not None else {}
 
         # Plane A provenance record
-        prov_event = project_event_for_tier(event, prov_tier, org_id_patterns=patterns)
+        prov_event = project_event_for_tier(event, prov_tier)
         provenance_record = prov_event.to_dict() if prov_event is not None else {}
 
         # Identify payload fields dropped by construction from metadata_payload

@@ -77,7 +77,7 @@ dependencies = [
     "pydocket==0.31.0",  # fastmcp-tasks 4.2.3+ requires >=0.29.1; native execution owner
     # Develop can pin clio-schemas from git through tool.uv.sources; a release
     # pins the published PyPI version instead (release-clio).
-    "clio-schemas==0.9.9",
+    "clio-schemas==0.9.10",
     "keyring>=25.7.0",
     "cryptography>=51.0.1",
     "pydantic>=2.12,<2.15",
@@ -398,6 +398,6 @@ disable_error_code = ["import-untyped"]
 exclude = ['src/clio_agent/plugins/builtin/[^/]+/ai\.iowarp\.clio/']
 
 [tool.uv.sources]
-clio-schemas = { git = "https://github.com/iowarp/clio-schemas.git", rev = "a45e0f05c654bc7fd71f57b643a7889770a2e995" }
+clio-schemas = { git = "https://github.com/iowarp/clio-schemas.git", rev = "5eb3c5a9850502ed70b5b747a21d4879fae30611" }
 
 
