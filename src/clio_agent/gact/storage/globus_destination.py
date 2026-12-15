@@ -55,7 +55,7 @@ def personal_collection_path(path: str, *, windows: bool) -> str:
 
 
 def receiving_destination(store: SourceStore) -> tuple[GlobusDestination | None, str]:
-    """Use the host setting or discover its native GCP installation without changing access."""
+    """Use the host setting, JARVIS resource graph, or native GCP without changing access."""
     try:
         configured = store.get("host-config", "globus-destination", GlobusDestination)
     except KeyError:
@@ -63,6 +63,13 @@ def receiving_destination(store: SourceStore) -> tuple[GlobusDestination | None,
     if configured:
         configured.validate_storage(store.root)
         return configured, "configured"
+    from clio_agent.gact.storage.cluster_resource_graph import (  # noqa: PLC0415
+        globus_destination_from_graph,
+    )
+
+    from_graph = globus_destination_from_graph(store.root)
+    if from_graph is not None:
+        return from_graph, "resource_graph"
     # SDK discovery is on the Agent machine, never the browser/Desktop machine.
     personal = globus_sdk.LocalGlobusConnectPersonal()
     identifier = personal.endpoint_id

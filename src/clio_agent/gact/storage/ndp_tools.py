@@ -89,6 +89,9 @@ def connected_data_search_ndp(
         from clio_agent.gact.storage.organization_branches import note_organization  # noqa: PLC0415
 
         note_organization(organization)
+    from clio_agent.gact.storage.transfers import check_grant_active  # noqa: PLC0415
+
+    check_grant_active("ndp")
     service = _service()
     if dataset_id:
         catalog = _catalog_id(service, endpoint_id) if endpoint_id else ""
@@ -117,6 +120,9 @@ def connected_data_ndp_organizations(query: str = "", endpoint_id: str = "") -> 
     """
     if len(query) > 1000:
         raise ValueError("Use a catalog organization query of at most 1000 characters")
+    from clio_agent.gact.storage.transfers import check_grant_active  # noqa: PLC0415
+
+    check_grant_active("ndp")
     service = _service()
     return service.ndp.organizations(query, _catalog_id(service, endpoint_id))
 
@@ -142,7 +148,9 @@ def connected_data_ndp_tiles_covering(
     from an earlier connected_data_search_ndp result.
     """
     from clio_agent.gact.storage.ndp_tile_coverage import tiles_covering  # noqa: PLC0415
+    from clio_agent.gact.storage.transfers import check_grant_active  # noqa: PLC0415
 
+    check_grant_active("ndp")
     service = _service()
     catalog = _catalog_id(service, endpoint_id) if endpoint_id else ""
     dataset = service.ndp.observed(dataset_id, catalog)

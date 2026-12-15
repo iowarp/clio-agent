@@ -1387,13 +1387,26 @@ class RemoteBrokerServer:
 # ---------------------------------------------------------------------------
 
 
+@dataclass
+class _RemoteGrantEntry:
+    """One independent signed grant held by a :class:`RemoteGrantSession`."""
+
+    grant: Grant
+    client: CredentialClient
+    providers: frozenset[str]
+    revoked: bool = False
+    revocation_reason: str = ""
+
+
 class RemoteGrantSession:
     """In-process remote Grant consumer for a CLIO agent running on a remote host (e.g., Ares).
 
     Reads short-lived credentials strictly over ``CLIO_RELAY_ISSUER_SOCK`` using
-    the signed leaf :class:`Grant` + ephemeral ``sk_leaf``, caches them only in
-    RAM, materializes CLI/plugin token files strictly on verified ``tmpfs``,
-    and wipes RAM + ``tmpfs`` immediately upon ``grant_revoked``.
+    one or more signed leaf :class:`Grant` objects + ephemeral ``sk_leaf`` keys
+    (e.g., an independent inference grant and one or more data grants), caches
+    them only in RAM, materializes CLI/plugin token files strictly on verified
+    ``tmpfs``, and wipes RAM + ``tmpfs`` immediately for each revoked grant
+    upon ``grant_revoked``.
     """
 
     def __init__(
@@ -1402,6 +1415,7 @@ class RemoteGrantSession:
         grant: Grant,
         leaf_private_key_b64: str,
         socket_path: str | Path,
+        extra_grants: Sequence[tuple[Grant, str]] = (),
         catalog: ProviderCatalog | None = None,
         tmpfs_base_dir: Path | None = None,
         require_tmpfs_on_linux: bool = True,
@@ -1417,24 +1431,34 @@ class RemoteGrantSession:
             socket_path,
             on_push=self._on_push,
         )
-        self._client = CredentialClient(
-            grant=grant,
-            holder_private_key=private_key_from_b64(leaf_private_key_b64),
-            issuer=self._transport,
-        )
+        self._entries: list[_RemoteGrantEntry] = []
+        self._entries_by_id: dict[str, _RemoteGrantEntry] = {}
+        self._provider_entry: dict[str, _RemoteGrantEntry] = {}
+        for g, key_b64 in ((grant, leaf_private_key_b64), *tuple(extra_grants)):
+            providers = frozenset(self._resolve_grant_providers(g, self._catalog))
+            entry = _RemoteGrantEntry(
+                grant=g,
+                client=CredentialClient(
+                    grant=g,
+                    holder_private_key=private_key_from_b64(key_b64),
+                    issuer=self._transport,
+                ),
+                providers=providers,
+            )
+            self._entries.append(entry)
+            self._entries_by_id[g.grant_id] = entry
+            for pid in providers:
+                self._provider_entry.setdefault(pid, entry)
+        self._client = self._entries[0].client
         self._materializer = TmpfsMaterializer(
             tmpfs_base_dir,
             scope=f"agent-{os.getpid()}-{secrets.token_hex(4)}",
             require_tmpfs_on_linux=require_tmpfs_on_linux,
         )
         self._lock = threading.RLock()
-        self._cache: dict[tuple[str, str, tuple[str, ...], str], _RemoteCachedCredential] = {}
-        self._revoked = False
-        self._revocation_reason = ""
+        self._cache: dict[tuple[str, str, str, tuple[str, ...], str], _RemoteCachedCredential] = {}
         self._revocation_callbacks: list[Callable[[GrantRevokedPush], None]] = []
-        self._providers: frozenset[str] = frozenset(
-            self._resolve_grant_providers(grant, self._catalog)
-        )
+        self._providers: frozenset[str] = frozenset(self._provider_entry.keys())
         self._transport.connect()
 
     @staticmethod
@@ -1445,6 +1469,10 @@ class RemoteGrantSession:
             if spec is not None and spec.provider_id not in found:
                 found.append(spec.provider_id)
         return found
+
+    def _entry_for_provider(self, provider_id: str) -> _RemoteGrantEntry:
+        norm = provider_id.strip().lower()
+        return self._provider_entry.get(norm, self._entries[0])
 
     @property
     def grant(self) -> Grant:
@@ -1469,11 +1497,27 @@ class RemoteGrantSession:
     @property
     def revoked(self) -> bool:
         with self._lock:
-            return self._revoked
+            return all(entry.revoked for entry in self._entries)
 
     @property
     def connected(self) -> bool:
         return not self.revoked and self._transport.is_connected
+
+    def grant_id_for(self, provider_id: str) -> str:
+        return self._entry_for_provider(provider_id).grant.grant_id
+
+    def is_provider_revoked(self, provider_id: str) -> bool:
+        entry = self._entry_for_provider(provider_id)
+        with self._lock:
+            return entry.revoked
+
+    def revocation_reason_for(self, provider_id: str) -> str:
+        entry = self._entry_for_provider(provider_id)
+        with self._lock:
+            return entry.revocation_reason
+
+    def is_provider_connected(self, provider_id: str) -> bool:
+        return not self.is_provider_revoked(provider_id) and self._transport.is_connected
 
     def on_revoked(self, callback: Callable[[GrantRevokedPush], None]) -> Callable[[], None]:
         with self._lock:
@@ -1491,23 +1535,29 @@ class RemoteGrantSession:
 
     def location_for(self, provider_id: str) -> CredentialLocationInfo:
         norm = provider_id.strip().lower()
+        entry = self._entry_for_provider(norm)
+        with self._lock:
+            is_revoked = entry.revoked
+            reason = entry.revocation_reason
         detail = (
-            f"Grant revoked ({self._revocation_reason})"
-            if self.revoked
+            f"Grant revoked ({reason})"
+            if is_revoked
             else ("" if self._transport.is_connected else "Relay issuer link disconnected")
         )
         return CredentialLocationInfo(
             backend="memory",
             store_label="Remote Grant Broker (laptop_relay)",
-            scope=f"grant:{self._grant.grant_id}/{norm}",
-            locked=self.revoked,
+            scope=f"grant:{entry.grant.grant_id}/{norm}",
+            locked=is_revoked,
             policy_locked=False,
             detail=detail,
         )
 
-    def _default_resource_and_actions(self, provider_id: str) -> tuple[str, list[str]]:
+    def _default_resource_and_actions(
+        self, provider_id: str, entry: _RemoteGrantEntry
+    ) -> tuple[str, list[str]]:
         norm = provider_id.strip().lower()
-        for perm in self._grant.blocks[-1].permissions:
+        for perm in entry.grant.blocks[-1].permissions:
             spec = self._catalog.resolve_for_resource(perm.resource)
             if spec is not None and spec.provider_id == norm:
                 return perm.resource, list(perm.actions)
@@ -1524,17 +1574,18 @@ class RemoteGrantSession:
     ) -> AcquireCredentialResponse:
         """Acquire a short-lived credential for ``provider_id`` from the remote Issuer."""
         norm = provider_id.strip().lower()
+        entry = self._entry_for_provider(norm)
         with self._lock:
-            if self._revoked:
+            if entry.revoked:
                 raise GrantError(
                     "grant_revoked",
-                    f"Grant '{self._grant.grant_id}' has been revoked ({self._revocation_reason}).",
-                    detail={"grant_id": self._grant.grant_id, "provider_id": norm},
+                    f"Grant '{entry.grant.grant_id}' has been revoked ({entry.revocation_reason}).",
+                    detail={"grant_id": entry.grant.grant_id, "provider_id": norm},
                 )
-        default_res, default_acts = self._default_resource_and_actions(norm)
+        default_res, default_acts = self._default_resource_and_actions(norm, entry)
         eff_res = resource or default_res
         eff_acts = tuple(sorted(actions or default_acts))
-        cache_key = (norm, eff_res, eff_acts, resource_server or "")
+        cache_key = (entry.grant.grant_id, norm, eff_res, eff_acts, resource_server or "")
         now = time.time()
         margin = max(float(min_ttl_s), _CACHE_SAFETY_MARGIN_S)
         with self._lock:
@@ -1543,7 +1594,7 @@ class RemoteGrantSession:
                 return cached.response
 
         try:
-            resp = self._client.acquire(
+            resp = entry.client.acquire(
                 resource=eff_res,
                 actions=list(eff_acts),
                 min_ttl_s=min_ttl_s,
@@ -1552,7 +1603,7 @@ class RemoteGrantSession:
             )
         except GrantError as exc:
             if exc.code == "grant_revoked":
-                self._mark_revoked(exc.message)
+                self._mark_revoked(exc.message, grant_id=entry.grant.grant_id)
             raise
 
         try:
@@ -1560,11 +1611,11 @@ class RemoteGrantSession:
         except GrantError:
             exp_s = now + 60.0
         with self._lock:
-            if self._revoked:
+            if entry.revoked:
                 raise GrantError(
                     "grant_revoked",
-                    f"Grant '{self._grant.grant_id}' was revoked during credential acquisition.",
-                    detail={"grant_id": self._grant.grant_id, "provider_id": norm},
+                    f"Grant '{entry.grant.grant_id}' was revoked during credential acquisition.",
+                    detail={"grant_id": entry.grant.grant_id, "provider_id": norm},
                 )
             self._cache[cache_key] = _RemoteCachedCredential(response=resp, expires_at_s=exp_s)
         return resp
@@ -1579,6 +1630,7 @@ class RemoteGrantSession:
         resource_server: str | None = None,
     ) -> Path:
         """Acquire a short-lived token and write it to verified ``tmpfs`` (``0600``)."""
+        entry = self._entry_for_provider(provider_id)
         resp = self.acquire_provider_credential(
             provider_id,
             resource=resource,
@@ -1587,19 +1639,23 @@ class RemoteGrantSession:
             resource_server=resource_server,
         )
         return self._materializer.materialize_account_grant_file(
-            self._grant.grant_id,
+            entry.grant.grant_id,
             provider_id,
             access_token=resp.credential,
             expires_at=resp.expires_at,
             resource_server=resource_server or "",
         )
 
-    def _mark_revoked(self, reason: str) -> None:
+    def _mark_revoked(self, reason: str, *, grant_id: str | None = None) -> None:
+        target_id = grant_id or self._grant.grant_id
         with self._lock:
-            self._revoked = True
-            self._revocation_reason = reason
-            self._cache.clear()
-        self._materializer.wipe_grant(self._grant.grant_id)
+            entry = self._entries_by_id.get(target_id)
+            if entry is not None:
+                entry.revoked = True
+                entry.revocation_reason = reason
+            for key in [k for k in self._cache if k[0] == target_id]:
+                self._cache.pop(key, None)
+        self._materializer.wipe_grant(target_id)
 
     def _on_push(self, frame: IssuerWireFrame) -> None:
         if frame.push_kind != "grant_revoked":
@@ -1608,9 +1664,9 @@ class RemoteGrantSession:
             push = GrantRevokedPush.model_validate(frame.payload)
         except Exception:  # noqa: BLE001
             return
-        if push.grant_id != self._grant.grant_id:
+        if push.grant_id not in self._entries_by_id:
             return
-        self._mark_revoked(push.reason)
+        self._mark_revoked(push.reason, grant_id=push.grant_id)
         with self._lock:
             callbacks = list(self._revocation_callbacks)
         for cb in callbacks:
@@ -1625,7 +1681,12 @@ class RemoteGrantSession:
 
     @classmethod
     def from_env(cls) -> RemoteGrantSession | None:
-        """Instantiate from ``CLIO_RELAY_ISSUER_SOCK`` + ``CLIO_GRANT_BUNDLE_FILE`` if both set."""
+        """Instantiate from ``CLIO_RELAY_ISSUER_SOCK`` + ``CLIO_GRANT_BUNDLE_FILE`` if both set.
+
+        Accepts either a single-grant JSON object ``{"grant": ..., "leaf_private_key_b64": ...}``
+        or a multi-grant bundle ``{"grants": [{"grant": ..., "leaf_private_key_b64": ...}, ...]}``
+        so an agent can hold independent inference and data grants with independent revocation.
+        """
         sock = os.environ.get(CLIO_RELAY_ISSUER_SOCK_ENV, "").strip()
         bundle_path = os.environ.get(CLIO_GRANT_BUNDLE_FILE_ENV, "").strip()
         if not sock or not bundle_path:
@@ -1639,16 +1700,28 @@ class RemoteGrantSession:
         raw = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(raw, Mapping):
             raise GrantError("grant_malformed", "Grant bundle file must be a JSON object.")
-        grant = Grant.model_validate(raw.get("grant"))
-        leaf_priv = str(raw.get("leaf_private_key_b64") or "").strip()
-        if not leaf_priv:
-            raise GrantError(
-                "grant_malformed",
-                "Grant bundle file is missing 'leaf_private_key_b64'.",
-            )
+        raw_items: list[Mapping[str, Any]]
+        if isinstance(raw.get("grants"), list):
+            raw_items = [item for item in raw["grants"] if isinstance(item, Mapping)]
+            if not raw_items:
+                raise GrantError("grant_malformed", "Grant bundle 'grants' list is empty.")
+        else:
+            raw_items = [raw]
+        parsed: list[tuple[Grant, str]] = []
+        for item in raw_items:
+            grant = Grant.model_validate(item.get("grant"))
+            leaf_priv = str(item.get("leaf_private_key_b64") or "").strip()
+            if not leaf_priv:
+                raise GrantError(
+                    "grant_malformed",
+                    "Grant bundle entry is missing 'leaf_private_key_b64'.",
+                )
+            parsed.append((grant, leaf_priv))
+        first_grant, first_key = parsed[0]
         return cls(
-            grant=grant,
-            leaf_private_key_b64=leaf_priv,
+            grant=first_grant,
+            leaf_private_key_b64=first_key,
+            extra_grants=parsed[1:],
             socket_path=sock,
         )
 

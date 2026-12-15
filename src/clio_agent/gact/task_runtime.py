@@ -120,9 +120,14 @@ async def start(app: Any) -> None:
         clio_id = connected_storage.store.clio_id
     else:
         from clio_agent import paths
+        from clio_agent.gact.storage.cluster_resource_graph import (  # noqa: PLC0415
+            resolve_storage_root,
+        )
         from clio_agent.gact.storage.store import SourceStore
 
-        clio_id = SourceStore(paths.user_data_dir() / "connected-sources").clio_id
+        clio_id = SourceStore(
+            resolve_storage_root(paths.user_data_dir() / "connected-sources")
+        ).clio_id
     app.state.human_principal = "human:" + str(clio_id)
     # One-time (normally done by `clio-agent migrate`): historical formats migrate from
     # the build's full replay, then the derived task records are written. Boot reads
