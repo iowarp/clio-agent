@@ -81,15 +81,6 @@ def organization_policy_template() -> PolicyProfile:
     )
 
 
-def _presets() -> list[PolicyProfile]:
-    return [organization_policy_template()]
-
-
-def list_policy_presets() -> list[PolicyProfile]:
-    """Return the single Organization starting policy template."""
-    return _presets()
-
-
 class PolicyFactory:
     """Compiles a declarative ``PolicyProfile`` into a verified envelope and OS artifacts."""
 
@@ -281,6 +272,5 @@ class PolicyFactory:
 __all__ = [
     "PolicyCompilationError",
     "PolicyFactory",
-    "list_policy_presets",
     "organization_policy_template",
 ]

@@ -3,7 +3,6 @@
 from clio_agent.policy.factory import (
     PolicyCompilationError,
     PolicyFactory,
-    list_policy_presets,
     organization_policy_template,
 )
 from clio_agent.policy.loader import (
@@ -23,7 +22,6 @@ __all__ = [
     "active_managed_policy",
     "active_managed_policy_source_path",
     "is_key_locked",
-    "list_policy_presets",
     "load_managed_policy",
     "lock_reason",
     "locked_keys",

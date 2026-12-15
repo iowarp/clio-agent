@@ -19,7 +19,6 @@ from clio_agent.gact.semantic_events import SemanticEvent
 from clio_agent.policy.factory import (
     PolicyCompilationError,
     PolicyFactory,
-    list_policy_presets,
     organization_policy_template,
 )
 from clio_agent.policy.loader import (
@@ -130,14 +129,6 @@ def register_policy_routes(app: FastAPI) -> None:
         template = organization_policy_template()
         return {
             "template": template.model_dump(mode="json"),
-        }
-
-    @app.get("/v1/policy/presets")
-    async def get_policy_presets() -> dict[str, Any]:
-        presets = list_policy_presets()
-        return {
-            "presets": [preset.model_dump(mode="json") for preset in presets],
-            "count": len(presets),
         }
 
     @app.post("/v1/policy/compile")
