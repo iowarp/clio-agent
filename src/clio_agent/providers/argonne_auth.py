@@ -49,12 +49,14 @@ from clio_schemas.secret_storage import CredentialLocationInfo
 from clio_agent.secrets import (
     SecretStoreBlockedError,
     SecretVaultLockedError,
+    env_credentials_allowed,
     get_secret_store,
 )
 
 logger = logging.getLogger("clio_agent.providers.argonne_auth")
 
 _SCOPE_KEY = "provider-oauth/argonne/default"
+_ENV_TOKEN_VARS: tuple[str, ...] = ("CLIO_ARGONNE_TOKEN", "ALCF_INFERENCE_TOKEN")
 
 # ---------------------------------------------------------------------------
 # Constants — match alcf-agentics-workflow exactly so tokens are shared.
@@ -376,9 +378,21 @@ def tokens_exist() -> bool:
     return any(os.path.isfile(path) for path in token_paths())
 
 
+def env_token_var(*, respect_policy: bool = True) -> str:
+    """Return the ALCF environment variable supplying a bearer token, or ``""``."""
+    if respect_policy and not env_credentials_allowed():
+        return ""
+    for var in _ENV_TOKEN_VARS:
+        if os.environ.get(var, "").strip():
+            return var
+    return ""
+
+
 def credential_location() -> CredentialLocationInfo:
-    """Return non-secret provenance describing where ALCF Globus tokens live."""
-    return get_secret_store().location_for(_SCOPE_KEY)
+    """Return non-secret provenance describing where ALCF credentials come from."""
+    store = get_secret_store()
+    # An environment token wins outright over stored Globus tokens when policy allows it.
+    return store.location_for_or_env(_SCOPE_KEY, env_var=env_token_var(respect_policy=False))
 
 
 def readiness() -> tuple[str, str, bool]:
@@ -386,16 +400,12 @@ def readiness() -> tuple[str, str, bool]:
 
     The one place this is computed (mirrors ``_codex_readiness`` /
     ``_claude_code_readiness`` living beside their own providers): an env
-    token wins outright; otherwise missing the 'argonne' extra is
-    ``install_required`` regardless of sign-in state (a stored token can
-    outlive the runtime that saved it), then no stored token or a stored
-    token that fails to refresh is ``auth_required``, else ``ready``.
+    token wins outright (when allowed by policy); otherwise missing the
+    'argonne' extra is ``install_required`` regardless of sign-in state (a
+    stored token can outlive the runtime that saved it), then no stored token
+    or a stored token that fails to refresh is ``auth_required``, else ``ready``.
     """
-    env_token = (
-        os.environ.get("CLIO_ARGONNE_TOKEN", "").strip()
-        or os.environ.get("ALCF_INFERENCE_TOKEN", "").strip()
-    )
-    if env_token:
+    if env_token_var():
         return "ready", "ALCF token present in environment", True
     if not sdk_available():
         from clio_agent.providers.support_restore import missing_support_status  # noqa: PLC0415

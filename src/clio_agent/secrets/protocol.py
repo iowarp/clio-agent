@@ -325,6 +325,17 @@ class SecretStoreProtocol(Protocol):
 
     def location_for(self, scope_key: str) -> CredentialLocationInfo: ...
 
+    def env_credentials_allowed(self) -> bool: ...
+
+    def environment_location(self, env_var: str, *, detail: str = "") -> CredentialLocationInfo: ...
+
+    def location_for_or_env(
+        self,
+        scope_key: str,
+        *,
+        env_var: str = "",
+    ) -> CredentialLocationInfo: ...
+
     def posture(self) -> SecretStorePosture: ...
 
     def known_secret_values(self) -> set[str]: ...
@@ -615,6 +626,46 @@ class SecretStore:
             detail=detail,
         )
 
+    def env_credentials_allowed(self) -> bool:
+        """Return whether this store's policy permits environment-supplied credentials."""
+        return bool(self._policy.allow_env_credential_seeding)
+
+    def environment_location(self, env_var: str, *, detail: str = "") -> CredentialLocationInfo:
+        """Return non-secret provenance for a credential supplied by ``env_var``."""
+        return CredentialLocationInfo(
+            backend="environment",
+            store_label=f"Environment ({env_var})",
+            scope=env_var,
+            locked=False,
+            policy_locked=self._policy_locked,
+            detail=detail,
+        )
+
+    def location_for_or_env(
+        self,
+        scope_key: str,
+        *,
+        env_var: str = "",
+    ) -> CredentialLocationInfo:
+        """Return ``environment`` provenance when ``env_var`` supplies the credential.
+
+        When ``env_var`` is set in the environment but blocked by
+        ``secrets.allow_env_credential_seeding=false``, falls back to the
+        store's location with a non-secret detail explaining why the
+        environment variable was ignored.
+        """
+        if env_var:
+            if self._policy.allow_env_credential_seeding:
+                return self.environment_location(env_var)
+            base = self.location_for(scope_key)
+            note = (
+                f"Environment variable {env_var} ignored: "
+                "environment credentials are disabled by policy."
+            )
+            detail = f"{base.detail}; {note}" if base.detail else note
+            return base.model_copy(update={"detail": detail})
+        return self.location_for(scope_key)
+
     def unlock(self, passphrase: str) -> SecretStorePosture:
         """Unlock an encrypted file vault with ``passphrase`` and return updated posture."""
         with self._thread_lock:
@@ -758,6 +809,12 @@ def _resolve_active_policy(
     except Exception as exc:  # noqa: BLE001
         logger.warning("secret_store_policy_resolver_failed error=%s", exc)
         return SecretStoragePolicy(), bool(policy_locked)
+
+
+def env_credentials_allowed() -> bool:
+    """Return whether the active secret-storage policy permits environment credentials."""
+    policy, _ = _resolve_active_policy(None, None)
+    return bool(policy.allow_env_credential_seeding)
 
 
 def get_secret_store(
