@@ -144,6 +144,24 @@ Finding from the screenshots read (`offer-required-phone.png`): at 390 by 844 th
 
 One sample from a real machine each: Windows, this machine, above under HS1. Linux and macOS are added by their phases.
 
+## The stack under test
+
+Started on 15 Dec 2026 from two tabs of the person's own terminal, with `.cloud-run/win/agent.ps1` and `ui.ps1` (not committed). The cloud scripts `stack.sh` and `up.sh` are Linux only.
+
+| What | Value |
+| --- | --- |
+| Heads | clio-agent `c8d3896aa`, gact-tui `ac2a72c5f`, marketplace `6d08f2e` |
+| Agent | `uv run --no-sync clio-agent serve --host 127.0.0.1 --port 8787`, provider `claude_code`, model `claude-sonnet-5-5` |
+| Its own folders | `CLIO_AGENT_HOME`, `CLIO_RUNTIME_STATE_DIR` and `CLIO_DEFAULT_WORKSPACE` under `D:\Libraries\Documents\projects\clio-agent\.dcq` (DN17); `CLIO_CORE_PORT=9513`, apart from the person's CLIO on 9413 |
+| Fixture connectors | `CLIO_CONNECTOR_CATALOG_DIRS` at `tests/fixtures/connectors` |
+| UI | `vite build` of the gact-tui branch as CLIO, served by `scripts/cloud/serve_web_build.mjs` on 5173 |
+
+Read from the running service before any conversation:
+
+- `GET /v1/infrastructure/catalog?target_id=local`: `facts.desktop` is `{"kind": "windows", "reachable": true}`.
+- `GET /v1/connectors`: `hcu` (`desktop` x11, windows, macos) and `cua` (x11, wayland, windows, macos) are available and off, in group `Desktop control`. The Wayland-only fixture carries `unavailable.reason` `desktop_kind_not_supported` and "This computer runs a Windows session, and this connector works on Wayland."
+- `GET /v1/plugins/offer-list` (DP3): cap 20, 88 entries. On this fresh home with no connector enabled, `desktop-control` is entry 12 and is listed. `hcu` and `cua` fall past the cut, behind the 39 library plugins. Each connector a person has enabled moves `desktop-control` one place down.
+
 ## Qualification
 
 | ID | Phase | Commands and handles | Screenshots read | Result |
