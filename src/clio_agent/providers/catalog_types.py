@@ -94,3 +94,18 @@ class Provider:
     inner_loop_owner: str = "clio"
     #: How calls are paid for (the fleet's billing kind; see docs/design/sdk/model-fleet.md).
     billing: Billing = "metered"
+    #: Whether the provider's tool API takes a tool whose input schema has ``oneOf`` /
+    #: ``anyOf`` / ``allOf`` at its top level. ``"refused"`` (the default: a plain object
+    #: schema is accepted everywhere, so an undeclared provider gets one) shows the model
+    #: the merged object from :mod:`clio_agent.lm.tool_schema_view`. A provider is
+    #: ``"accepted"`` only on its own documentation; none is, today:
+    #: - anthropic (and claude_code, whose text protocol reads typed parameters from the
+    #:   top-level ``properties``): the Messages API answers 400 "input_schema does not
+    #:   support oneOf, allOf, or anyOf at the top level" (reported in
+    #:   github.com/anthropics/claude-code/issues/27337; not in Anthropic's own docs).
+    #: - openai, azure_openai, codex, copilot (OpenAI-shaped tool parameters): strict
+    #:   function schemas must have an object root, "Root objects must not be anyOf and
+    #:   must be an object" (developers.openai.com/api/docs/guides/structured-outputs).
+    #:   Non-strict acceptance is undocumented.
+    #: - every other provider: unverified; the merged object is accepted by all.
+    top_level_combinator: Literal["accepted", "refused"] = "refused"
