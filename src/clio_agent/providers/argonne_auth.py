@@ -204,9 +204,16 @@ def _domain_error_handler(app: Any, error: Any, *, allow_interactive: bool = Tru
 def _load_stored_argonne_map() -> dict[str, dict[str, Any]]:
     import json  # noqa: PLC0415
 
+    from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
     store = get_secret_store()
     try:
-        raw = store.get_secret(_SCOPE_KEY, resource_server=GATEWAY_CLIENT_ID)
+        raw = get_local_issuer(store).acquire_local_secret(
+            "argonne",
+            secret_key=_SCOPE_KEY,
+            resource="argonne:inference",
+            resource_server=GATEWAY_CLIENT_ID,
+        )
     except (SecretStoreBlockedError, SecretVaultLockedError):
         return {}
     if not raw:
@@ -367,11 +374,17 @@ def token_paths() -> tuple[str, ...]:
 
 def tokens_exist() -> bool:
     """Whether stored ALCF tokens exist in the active ``SecretStore`` (or legacy path)."""
+    from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
     store = get_secret_store()
     if store.get_metadata(_SCOPE_KEY) is not None:
         return True
     try:
-        if store.get_secret(_SCOPE_KEY):
+        if get_local_issuer(store).acquire_local_secret(
+            "argonne",
+            secret_key=_SCOPE_KEY,
+            resource="argonne:inference",
+        ):
             return True
     except (SecretStoreBlockedError, SecretVaultLockedError):
         return False

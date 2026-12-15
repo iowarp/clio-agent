@@ -126,9 +126,15 @@ class DurableFileTokenStorage:
         return int(gen) if isinstance(gen, int) else 0
 
     def _load_token_blob(self) -> dict[str, Any] | None:
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
         store = self._store()
         try:
-            raw = store.get_secret(self._tokens_key)
+            raw = get_local_issuer(store).acquire_local_secret(
+                "mcp",
+                secret_key=self._tokens_key,
+                resource=f"mcp:{self._server_url}",
+            )
         except (SecretStoreBlockedError, SecretVaultLockedError):
             return None
         if not raw:
@@ -264,14 +270,21 @@ class DurableFileTokenStorage:
 
     def secret_values(self) -> dict[str, str]:
         """A connection's secrets the person typed (CN8); never returned to a client."""
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
         with _lock:
             store = self._store()
+            issuer = get_local_issuer(store)
             prefix = self._secret_prefix()
             found: dict[str, str] = {}
             for scope_key in store.list_metadata(prefix):
                 name = scope_key[len(prefix) :]
                 try:
-                    val = store.get_secret(scope_key)
+                    val = issuer.acquire_local_secret(
+                        "mcp",
+                        secret_key=scope_key,
+                        resource=f"mcp:{self._server_url}",
+                    )
                 except (SecretStoreBlockedError, SecretVaultLockedError):
                     continue
                 if val is not None:
@@ -303,9 +316,16 @@ class DurableFileTokenStorage:
         """Return the persisted dynamically-registered client info, or ``None``."""
         from mcp.shared.auth import OAuthClientInformationFull
 
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
         with _lock:
+            store = self._store()
             try:
-                raw_text = self._store().get_secret(self._client_key)
+                raw_text = get_local_issuer(store).acquire_local_secret(
+                    "mcp",
+                    secret_key=self._client_key,
+                    resource=f"mcp:{self._server_url}",
+                )
             except (SecretStoreBlockedError, SecretVaultLockedError):
                 return None
         if not raw_text:

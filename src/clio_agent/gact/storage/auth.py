@@ -136,12 +136,19 @@ class StorageAuth:
                 if meta.account_id and "account_id" not in binding:
                     binding["account_id"] = meta.account_id
                 entries[entry_key] = binding
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
+        issuer = get_local_issuer(store)
         for scope_key in store.list_metadata(_OAUTH_PREFIX):
             parts = scope_key.split("/", 2)
+            provider = parts[1] if len(parts) >= 2 and parts[1] else "unknown"
             entry_key = parts[2] if len(parts) == 3 else scope_key[len(_OAUTH_PREFIX) :]
+            catalog_id = provider if issuer.catalog.has(provider) else "mcp"
             try:
-                raw = store.get_secret(
-                    scope_key,
+                raw = issuer.acquire_local_secret(
+                    catalog_id,
+                    secret_key=scope_key,
+                    resource=f"{provider}:{entry_key}",
                     min_ttl_s=min_ttl_s,
                     resource_server=resource_server,
                 )
@@ -534,9 +541,15 @@ class StorageAuth:
     def _load_persisted_sftp(
         self, source_id: str
     ) -> tuple[dict[str, object], SftpCredentials] | None:
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
         store = self.secret_store()
         try:
-            raw = store.get_secret(f"{_SFTP_PREFIX}{source_id}")
+            raw = get_local_issuer(store).acquire_local_secret(
+                "sftp",
+                secret_key=f"{_SFTP_PREFIX}{source_id}",
+                resource=f"sftp:{source_id}",
+            )
         except (SecretStoreBlockedError, SecretVaultLockedError):
             return None
         if not raw:

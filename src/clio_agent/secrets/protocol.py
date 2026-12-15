@@ -207,6 +207,7 @@ class EntryMetadata:
             "memory",
             "environment",
             "external_cli",
+            "remote_broker",
             "policy_blocked",
         }
         backend: SecretBackendKind = (
