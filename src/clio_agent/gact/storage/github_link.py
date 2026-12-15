@@ -173,7 +173,7 @@ class GitHubLink:
         entry = self._account()
         if entry is None:
             if (remote := self.auth._remote_session(PROVIDER)) is not None:
-                if remote.revoked:
+                if remote.is_provider_revoked(PROVIDER):
                     return self._blocked(
                         consumer,
                         "grant_revoked",
@@ -181,7 +181,7 @@ class GitHubLink:
                         f"for {purpose}.",
                         token_kind="remote_grant",
                     )
-                if not remote.connected:
+                if not remote.is_provider_connected(PROVIDER):
                     return self._blocked(
                         consumer,
                         "transport_unavailable",
