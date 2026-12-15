@@ -39,6 +39,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
+from clio_agent.connectors import desktop_availability
 from clio_agent.runtime import trace
 
 #: The tool that makes the offer: ``offer_plugin``, whose connector case is this module.
@@ -475,6 +476,8 @@ def _turned_on(
     }
     if reason:
         result["join_reason"] = reason
+    if found.desktop:  # the desktop it was added on (HS2)
+        result["desktop"] = desktop_availability.desktop_of(found)
     skills = _plugin_skills(app, plugins)
     if skills:
         result["skills"] = skills
@@ -579,6 +582,12 @@ async def offer_connector(
             "message": f"No connector {connector!r}.",
             "offerable": briefs,
         }
+    why = await asyncio.to_thread(desktop_availability.unavailable, found)
+    if why is not None:  # this computer cannot run it: said at once, no card (HS2)
+        trace.event(
+            "TOOLS", "connector_offer_unavailable connector=%s reason=%s", found.id, why.reason
+        )
+        return desktop_availability.offer_refusal(found, why)
     here = await asyncio.to_thread(conversation_connectors, app, session_id)
     present = (here or {}).get(found.id) or []
     if present and state.choice(found.id).enabled:
@@ -589,24 +598,31 @@ async def offer_connector(
 
     pending = await asyncio.to_thread(offer_detached.pending_offer, app, session_id, found.id)
     if pending is not None and pending.get("detached"):
-        return offer_detached.shown_result(pending, outcome=offer_detached.OFFER_PENDING)
+        return desktop_availability.with_desktop(
+            found, offer_detached.shown_result(pending, outcome=offer_detached.OFFER_PENDING)
+        )
     row = await asyncio.to_thread(_card_row, app, session_id, found, reason)
     trace.event("TOOLS", "connector_offered connector=%s session=%s", found.id, session_id)
     if not required:
-        return await asyncio.to_thread(offer_detached.show, app, row)
+        return desktop_availability.with_desktop(
+            found, await asyncio.to_thread(offer_detached.show, app, row)
+        )
     if await asyncio.to_thread(wait_for_card, app, row):
         return _stopped(found, reason, "while the offer of {name} waited")
     if row["status"] != "submitted":
         # The offer was made and answered: "Not now" is the person's refusal, not the
         # tool failing, so it is a typed ``refusal`` the row shows as declined.
-        return {
-            "refusal": OFFER_DECLINED,
-            "connector": found.id,
-            "connector_name": found.name,
-            "reason": reason,
-            "message": f"The person chose not to add {found.name} ({found.id}) now. "
-            "Nothing changed.",
-        }
+        return desktop_availability.with_desktop(
+            found,
+            {
+                "refusal": OFFER_DECLINED,
+                "connector": found.id,
+                "connector_name": found.name,
+                "reason": reason,
+                "message": f"The person chose not to add {found.name} ({found.id}) now. "
+                "Nothing changed.",
+            },
+        )
     result = await _turned_on_unless_stopped(
         app,
         found,
@@ -677,6 +693,23 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
     error = str(row.get("error") or "")
     if row.get("refusal") == OFFER_DECLINED:
         blocks.append({"id": "outcome", "type": "text", "label": "Answer", "text": "Not now"})
+        return {
+            "action": "Offer",
+            "subject": "connector",
+            "summary": str(row.get("message") or ""),
+            "blocks": blocks,
+        }
+    if row.get("refusal") == desktop_availability.OFFER_REFUSAL:
+        blocks.append(
+            {
+                "id": "outcome",
+                "type": "text",
+                "label": "Not offered",
+                "severity": "warning",
+                "text": str(row.get("message") or ""),
+                "detail": str(row.get("reason") or ""),
+            }
+        )
         return {
             "action": "Offer",
             "subject": "connector",

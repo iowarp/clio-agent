@@ -599,6 +599,10 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
         # Preserve the host environment beneath explicit server overrides.
         env = stdio_environment(spec.env, command=spec.command, args=spec.args)
         env.update(launcher_env)
+        # A desktop connector's server outside the session CLIO found gets its variables.
+        from clio_agent.connectors.desktop_session import with_desktop_session  # noqa: PLC0415
+
+        with_desktop_session(spec.connector or "", env)
         if cwd:
             # Pin clio-kit's artifacts root to the workspace so staged resources
             # and generated artifacts land in the workspace even when the

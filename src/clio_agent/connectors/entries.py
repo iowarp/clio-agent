@@ -36,6 +36,8 @@ from clio_agent.connectors import kit_entries
 
 NeedKind = Literal["address", "sign-in", "secret", "value"]
 NEED_KINDS: tuple[NeedKind, ...] = ("address", "sign-in", "secret", "value")
+#: The desktop sessions an entry's ``desktop`` can name (HS2); the same set as the schema's.
+DESKTOP_KINDS: tuple[str, ...] = ("x11", "wayland", "windows", "macos")
 PLACEHOLDER = re.compile(r"\$\{need\.([a-z][a-z0-9_]*)\}")
 SCHEMA_FILE = "connector.schema.json"
 
@@ -96,6 +98,10 @@ class Entry:
     #: user-scope installer), in words; "" for nothing. The person is asked once
     #: whether the server may run outside the sandbox (``connectors/outside_sandbox.py``).
     outside_sandbox: str = ""
+    #: The desktop sessions it works on (``DESKTOP_KINDS``); empty for no desktop needed.
+    #: With it set, it is unavailable on a computer whose own desktop is not listed or
+    #: cannot be reached (``connectors/desktop_availability.py``).
+    desktop: tuple[str, ...] = ()
 
     def need(self, key: str) -> Need | None:
         return next((need for need in self.needs if need.key == key), None)
@@ -153,6 +159,7 @@ class Entry:
             **({"hide_tools": list(self.hide_tools)} if self.hide_tools else {}),
             **({"requires": self.requires} if self.requires else {}),
             **({"outside_sandbox": self.outside_sandbox} if self.outside_sandbox else {}),
+            **({"desktop": list(self.desktop)} if self.desktop else {}),
         }
 
 
@@ -290,6 +297,7 @@ def entry_from_raw(
         kit=kit_entries.kit_server(raw["server"]),
         requires=str(raw.get("requires") or ""),
         outside_sandbox=str(raw.get("outside_sandbox") or ""),
+        desktop=tuple(str(kind) for kind in raw.get("desktop") or ()),
     )
 
 
