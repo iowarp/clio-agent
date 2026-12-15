@@ -173,9 +173,12 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _card_row(app: Any, session_id: str, found: Any, reason: str) -> dict[str, Any]:
+def _card_row(
+    app: Any, session_id: str, found: Any, reason: str, offered: Mapping[str, str] | None = None
+) -> dict[str, Any]:
     from clio_agent.connectors import state  # noqa: PLC0415
     from clio_agent.gact import connectors_service as service  # noqa: PLC0415
+    from clio_agent.gact.connector_offer_values import with_offered  # noqa: PLC0415
     from clio_agent.tools.tool_observation import peek_call_identity  # noqa: PLC0415
 
     _refs, ref, name = session_agent(app, session_id)
@@ -196,9 +199,17 @@ def _card_row(app: Any, session_id: str, found: Any, reason: str) -> dict[str, A
         "invocation_id": peek_call_identity(),
         # Every need but a sign-in, which only exists once its connection does: the
         # first call of an enabled connector asks for it through the same card (CN5).
-        "missing": [
-            service.need_row(found, choice, need) for need in found.needs if need.kind != "sign-in"
-        ],
+        "missing": with_offered(
+            [
+                service.need_row(found, choice, need)
+                for need in found.needs
+                if need.kind != "sign-in"
+            ],
+            offered or {},
+        ),
+        # What the agent offered, kept here: the card sends back only what the person
+        # changed, so Add applies these under that (HS3).
+        "offered_values": dict(offered or {}),
         "asks_sign_in": any(need.kind == "sign-in" for need in found.needs),
         "status": "pending",
         "created_at": _now(),
@@ -229,11 +240,18 @@ async def answer(
         return
     if action != "submit":
         raise SetupResponseError(422, "validation_error", "action must be submit or decline")
+    from clio_agent.gact import connector_offer_values as offer_values  # noqa: PLC0415
+
+    sent = dict(values or {})
+    # The person's changes over the agent's offered values (HS3); an empty one clears.
+    values = offer_values.applied(row.get("offered_values") or {}, sent)
     try:
         found = service.entry(row["connector_id"])
         plain, secret = service.check_values(found, values or {}, by_agent=False)
     except service.ConnectorError as exc:
         raise SetupResponseError(exc.status, exc.code, str(exc)) from None
+    if row.get("offered_values"):
+        row["values_outcome"] = offer_values.outcome(row["offered_values"], sent)
     from clio_agent.gact.connector_values import (  # noqa: PLC0415
         default_keys,
         session_choice,
@@ -444,7 +462,14 @@ def _turned_on(
 
     tools, reason = join_running_turn(app, found.id)
     placement = running_placement(found.id)
-    row = service.row(app, found, state.choice(found.id))
+    from clio_agent.gact.connector_values import session_row  # noqa: PLC0415
+
+    # The state as this conversation sees it: its own values over the person's (CV-D5).
+    row = (
+        session_row(app, _session_id(), found)
+        if _session_id()
+        else service.row(app, found, state.choice(found.id))
+    )
     status = row["state"]
     words = {
         "ready": "ready",
@@ -545,8 +570,74 @@ async def _turned_on_unless_stopped(
         return _stopped(found, reason, "while {name}'s tools were joining it")
 
 
+async def _apply_offered_here(
+    app: Any, session_id: str, found: Any, offered: Mapping[str, str]
+) -> dict[str, Any] | None:
+    """Give this conversation the offered values of a connector that is on (what
+    ``set_connector_value`` lets the agent do); a typed refusal dict, or ``None``."""
+
+    from clio_agent.gact import connectors_service as service  # noqa: PLC0415
+    from clio_agent.gact.connector_values import set_session_values  # noqa: PLC0415
+
+    try:
+        await set_session_values(app, session_id, found.id, offered, by_agent=True, move_turn=True)
+    except service.ConnectorError as exc:
+        return {
+            "refusal": exc.code,
+            "connector": found.id,
+            "connector_name": found.name,
+            "message": str(exc),
+        }
+    return None
+
+
+async def _add_unattended(
+    app: Any, session_id: str, found: Any, reason: str, offered: Mapping[str, str]
+) -> dict[str, Any]:
+    """A connector that is on and complete joins this conversation of a script run, with
+    no card (HS6); recorded on the run's root like any approval."""
+
+    from clio_agent.gact import unattended  # noqa: PLC0415
+    from clio_agent.gact.connector_follow import (  # noqa: PLC0415
+        ConnectorAddError,
+        add_to_conversation,
+    )
+
+    if offered and (refused := await _apply_offered_here(app, session_id, found, offered)):
+        return refused
+    try:
+        plugins = await asyncio.to_thread(add_to_conversation, app, session_id, found.id)
+    except ConnectorAddError as exc:
+        return {"error": exc.reason, "connector": found.id, "message": str(exc)}
+    await asyncio.to_thread(
+        unattended.record_approved,
+        app,
+        session_id,
+        f"Add {found.name} to this conversation",
+        {"connector": found.id, "values": sorted(offered)},
+    )
+    result = await _turned_on_unless_stopped(
+        app, found, reason, enabled_now=False, already=False, plugins=list(plugins)
+    )
+    return {**result, "reason": reason}
+
+
+def _values_told(found: Any, row: Mapping[str, Any]) -> dict[str, Any]:
+    """The result's account of the offered values: kept, changed, cleared."""
+
+    from clio_agent.gact import connector_offer_values as offer_values  # noqa: PLC0415
+
+    shown = dict(row["values_outcome"])
+    labels = {key: (found.need(key).label if found.need(key) else key) for key in shown["offered"]}
+    return {**shown, "message": offer_values.words(found.name, labels, shown)}
+
+
 async def offer_connector(
-    connector: str = "", reason: str = "", *, required: bool = True
+    connector: str = "",
+    reason: str = "",
+    *,
+    required: bool = True,
+    values: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Offer to add a connector to this conversation; wait for Add or Not now, or, when
     the request does not need it (``required`` false), show the card and return
@@ -588,12 +679,40 @@ async def offer_connector(
             "TOOLS", "connector_offer_unavailable connector=%s reason=%s", found.id, why.reason
         )
         return desktop_availability.offer_refusal(found, why)
+    offered: dict[str, str] = {}
+    if values:
+        from clio_agent.gact import connector_offer_values as offer_values  # noqa: PLC0415
+
+        offered, refusal = offer_values.validate(found, values)
+        if refusal is not None:  # a secret, a sign-in, an unknown need: no card (HS3)
+            trace.event(
+                "TOOLS",
+                "connector_offer_values_refused connector=%s reason=%s",
+                found.id,
+                refusal["refusal"],
+            )
+            return refusal
     here = await asyncio.to_thread(conversation_connectors, app, session_id)
     present = (here or {}).get(found.id) or []
     if present and state.choice(found.id).enabled:
+        if offered and (refused := await _apply_offered_here(app, session_id, found, offered)):
+            return refused
         return await _turned_on_unless_stopped(
             app, found, reason, enabled_now=False, already=True, plugins=present
         )
+    from clio_agent.gact import unattended  # noqa: PLC0415
+
+    if await asyncio.to_thread(unattended.is_unattended, app, session_id):
+        from clio_agent.gact import connector_offer_values as offer_values  # noqa: PLC0415
+
+        # Nobody to answer a card: add what is on and complete, else say what a person does.
+        refusal = await asyncio.to_thread(
+            offer_values.unattended_refusal, app, session_id, found, reason, offered
+        )
+        if refusal is not None:
+            trace.event("TOOLS", "connector_offer_unattended_refused connector=%s", found.id)
+            return refusal
+        return await _add_unattended(app, session_id, found, reason, offered)
     from clio_agent.gact import offer_detached  # noqa: PLC0415
 
     pending = await asyncio.to_thread(offer_detached.pending_offer, app, session_id, found.id)
@@ -601,8 +720,14 @@ async def offer_connector(
         return desktop_availability.with_desktop(
             found, offer_detached.shown_result(pending, outcome=offer_detached.OFFER_PENDING)
         )
-    row = await asyncio.to_thread(_card_row, app, session_id, found, reason)
-    trace.event("TOOLS", "connector_offered connector=%s session=%s", found.id, session_id)
+    row = await asyncio.to_thread(_card_row, app, session_id, found, reason, offered)
+    trace.event(
+        "TOOLS",
+        "connector_offered connector=%s session=%s values=%s",
+        found.id,
+        session_id,
+        ",".join(sorted(offered)) or "-",
+    )
     if not required:
         return desktop_availability.with_desktop(
             found, await asyncio.to_thread(offer_detached.show, app, row)
@@ -633,6 +758,10 @@ async def offer_connector(
     )
     if result.get("error") == OFFER_CANCELLED:
         return result
+    if row.get("values_outcome"):  # which offered values stood, which the person changed
+        told = _values_told(found, row)
+        result["values"] = {key: told[key] for key in ("offered", "kept", "changed", "cleared")}
+        result["message"] += " " + told["message"]
     if row.get("plugins"):  # its plugin's own tools join this turn (turn_rebuild)
         from clio_agent.gact.agents.turn_rebuild import (  # noqa: PLC0415
             DEFAULT_APPLY,
@@ -653,6 +782,50 @@ async def offer_connector(
 # --------------------------------------------------------------- presentation
 
 
+_DESKTOP_WORDS = {
+    "x11": "X11 session",
+    "wayland": "Wayland session",
+    "windows": "Windows session",
+    "macos": "macOS session",
+    "none": "No desktop session",
+}
+
+
+def _desktop_block(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The computer's desktop, when the result carries it (HS2)."""
+
+    fact = row.get("desktop")
+    if not isinstance(fact, Mapping) or not fact.get("kind"):
+        return None
+    kind = str(fact["kind"])
+    text = _DESKTOP_WORDS.get(kind, kind)
+    if fact.get("reachable") is False and kind != "none":
+        text += ", not reachable"
+    return {"id": "desktop", "type": "text", "label": "Desktop", "text": text}
+
+
+def _need_labels(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, str]:
+    """``{need key: label}`` of the connector the call names."""
+
+    from clio_agent.connectors import state  # noqa: PLC0415
+
+    named = str(row.get("connector") or args.get("connector") or args.get("plugin") or "")
+    found = _match(state.all_entries(), named) if named else None
+    return {need.key: need.label for need in found.needs} if found is not None else {}
+
+
+def _offered_block(args: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The values the agent suggested with the card, one ``<need label>: <value>`` a line."""
+
+    told = row.get("values") if isinstance(row.get("values"), Mapping) else None
+    asked = told["offered"] if told else args.get("values")
+    if not isinstance(asked, Mapping) or not asked:
+        return None
+    labels = _need_labels(args, row)
+    lines = [f"{labels.get(str(key), key)}: {value}" for key, value in asked.items()]
+    return {"id": "values", "type": "text", "label": "Suggested", "text": "\n".join(lines)}
+
+
 def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, Any]:
     """One row: Offer <connector>; the reason, then what the person chose.
 
@@ -668,6 +841,10 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
     ]
     if reason := str(row.get("reason") or args.get("reason") or ""):
         blocks.append({"id": "reason", "type": "text", "label": "Why", "text": reason})
+    if offered_block := _offered_block(args, row):
+        blocks.append(offered_block)
+    if desktop_block := _desktop_block(row):
+        blocks.append(desktop_block)
     if "offerable" in row and not row.get("error"):
         listed = row.get("offerable") or []
         blocks.append(
@@ -713,6 +890,26 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
         return {
             "action": "Offer",
             "subject": "connector",
+            "status": "degraded",  # not offered: no success tick
+            "summary": str(row.get("message") or ""),
+            "blocks": blocks,
+        }
+    if refusal := str(row.get("refusal") or ""):  # a typed refusal that showed no card
+        blocks.append(
+            {
+                "id": "outcome",
+                "type": "text",
+                "label": "Not offered",
+                "severity": "warning",
+                "text": str(row.get("message") or refusal),
+                "detail": refusal,
+            }
+        )
+        unattended_refusal = refusal == "unattended_no_person"
+        return {
+            "action": "Offer",
+            "subject": "connector",
+            **({"status": "degraded"} if unattended_refusal else {}),
             "summary": str(row.get("message") or ""),
             "blocks": blocks,
         }
@@ -753,6 +950,10 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
             else ("Turned on and added" if row.get("enabled_now") else "Added"),
         }
     )
+    told = row.get("values") if isinstance(row.get("values"), Mapping) else None
+    if told and (told.get("changed") or told.get("cleared")):
+        # The person changed what the agent suggested: said in words, not only shown.
+        blocks[-1]["text"] += ". " + str(told.get("message") or "")
     blocks.append({"id": "scope", "type": "text", "label": "Where", "text": "This conversation"})
     status = told if isinstance(told := row.get("state"), Mapping) else {}
     tools = [str(name) for name in row.get("tools") or []]
@@ -809,4 +1010,6 @@ def present_start(args: Mapping[str, Any]) -> dict[str, Any]:
     blocks: list[dict[str, Any]] = [{"id": "connector", "type": "text", "text": name}]
     if reason := str(args.get("reason") or ""):
         blocks.append({"id": "reason", "type": "text", "label": "Why", "text": reason})
+    if offered_block := _offered_block(args, {}):
+        blocks.append(offered_block)
     return {"action": "Offer", "subject": "connector", "summary": "", "blocks": blocks}

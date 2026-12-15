@@ -115,6 +115,8 @@ def shown_result(row: Mapping[str, Any], *, outcome: str) -> dict[str, Any]:
         "reason": row.get("reason", ""),
         "offered": True,
     }
+    if offered := row.get("offered_values"):  # the card shows these filled in (HS3)
+        result["values_offered"] = dict(offered)
     if description:
         result["description"] = description
     if instructions:
@@ -145,9 +147,17 @@ def answered_text(row: Mapping[str, Any]) -> str:
 
     name = str(row.get("connector_name") or _target(row))
     if row.get("status") == "submitted":
+        shown = row.get("values_outcome")
+        values = (
+            f" Of the values you offered, kept: {', '.join(shown['kept']) or 'none'}; changed: "
+            f"{', '.join(f'{k} to {v}' for k, v in shown['changed'].items()) or 'none'}; "
+            f"cleared: {', '.join(shown['cleared']) or 'none'}."
+            if shown
+            else ""
+        )
         return (
             f"The person added {name} ({_target(row)}), which you offered earlier in this "
-            f"conversation (your reason: {row.get('reason') or 'none given'}). Its skills "
+            f"conversation (your reason: {row.get('reason') or 'none given'}).{values} Its skills "
             f"and instructions are in this conversation now; to use its tools in this turn, "
             f"call offer_plugin with plugin {_target(row)!r} again, which joins them. "
             "Use it where it improves what you have done or are doing."
