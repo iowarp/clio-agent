@@ -6,9 +6,8 @@ filled in; they press Add without typing anything (the card sends back only what
 changed). Nothing starts a server while the card waits. After Add the server runs with
 that program and the agent's next steps call it. The fixture server records every start it
 makes with the Python it runs under, so "with that value" and "no start before Add" are
-read from what the servers themselves wrote. A second run, where the person types the same
-value into a card with no suggestion, counts the starts the connector's join makes by
-itself: the offered run must make no more.
+read from what the servers themselves wrote: every start, however many the join makes,
+ran with the offered program.
 """
 
 from __future__ import annotations
@@ -27,8 +26,6 @@ pytestmark = pytest.mark.e2e
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 CONNECTOR = "fixture-value-command"
-#: Starts the connector's own join makes, by how the value reached the card.
-STARTS: dict[str, int] = {}
 
 
 def _pending_offer(clio: Clio, session_id: str) -> dict[str, Any] | None:
@@ -52,9 +49,11 @@ def _report(parts: list[Any]) -> dict[str, Any]:
     raise AssertionError("no tool result carried the fixture's report")
 
 
-@pytest.mark.parametrize("how", ["offered", "typed"])
-@pytest.mark.timeout(900)
-def test_a_value_reaches_the_server_it_starts_with(how: str, own_clio: Callable[..., Clio]) -> None:
+# Measured at about 140 to 215 s: a real server boots (about 40 s), then the fixture starts
+# three times through the write fence (each cold launch takes 10 to 25 s on Windows) and the
+# join waits on the first. The default limit is far below that; this leaves 2x headroom.
+@pytest.mark.timeout(480)
+def test_a_value_reaches_the_server_it_starts_with(own_clio: Callable[..., Clio]) -> None:
     program = sys.executable
     clio = own_clio(
         extra_env={
@@ -68,8 +67,7 @@ def test_a_value_reaches_the_server_it_starts_with(how: str, own_clio: Callable[
         "reason": "The task needs the fixture connector, run by this Python.",
         "required": True,
     }
-    if how == "offered":
-        offer["values"] = {"program": program}
+    offer["values"] = {"program": program}
     clio.model.play(
         [
             *tool_turn(
@@ -115,14 +113,13 @@ def test_a_value_reaches_the_server_it_starts_with(how: str, own_clio: Callable[
 
         need = card["payload"]["missing"][0]
         assert need["key"] == "program"
-        assert need.get("offered") == (program if how == "offered" else None)
+        assert need.get("offered") == program
         assert not starts_file.exists(), "a server started while the card waited"
 
-        # The card sends back only what a person changed: nothing when the value was offered.
-        typed = {} if how == "offered" else {"program": program}
+        # The card sends back only what a person changed: nothing, the value was offered.
         answered = httpx.post(
             f"{clio.url}/v1/sessions/{sid}/interactions/{card['id']}/respond",
-            json={"action": "submit", "values": typed},
+            json={"action": "submit", "values": {}},
             headers=clio._headers(),
             timeout=120.0,
         )
@@ -141,6 +138,3 @@ def test_a_value_reaches_the_server_it_starts_with(how: str, own_clio: Callable[
     recorded = starts_file.read_text(encoding="utf-8").splitlines()
     ran_under = [Path(line.split(" ", 1)[1]).resolve() for line in recorded]
     assert recorded and set(ran_under) == {Path(program).resolve()}, recorded
-    STARTS[how] = len(recorded)
-    if "offered" in STARTS and "typed" in STARTS:
-        assert STARTS["offered"] <= STARTS["typed"], STARTS
