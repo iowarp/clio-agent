@@ -65,7 +65,15 @@ Read on 15 December 2026, before any code changed.
 
 | ID | Decision | Where | Evidence | Status |
 | --- | --- | --- | --- | --- |
-| FR1 to FR9 | The fork's releases | | | open |
+| FR1 | The fork adds files only | fork `.github/workflows/release.yml`, `release/` | `05b4a26`, `68b4b69`, `71627be`, draft PR JaimeCernuda/Hybrid-Computer-Use#1. DQ1 lists six `A` lines and nothing else | passed (live) |
+| FR2 | The version comes from the tag, else `<next patch>-clio.0` | `version` job | Every shipped `computer-use version` printed `1.0.2-clio.0` in the pull-request runs | passed (live) for a run without a tag |
+| FR3 | Four archives, flat, each with `LICENSE`, `THIRD_PARTY_NOTICES.md`, `licenses/` and `sdk/python/`. The Linux build does not add the `golang.org/x/text` notices the other two add, so the workflow copies them in | `linux`, `macos`, `windows` jobs | Run 49651664062 (Linux, Windows) and run 49646550317 (both macOS legs, one commit earlier, same macOS steps) | passed (live); macOS on the final commit pending a runner |
+| FR4 | macOS signing and notarization | `macos` job, steps gated on the six secrets | Written, never run: the fork has no secrets | open (macOS phase) |
+| FR5 | The Windows archive is unsigned, and the notes say so | `release` job | Read in the workflow | static until the tag |
+| FR6 | `SHA256SUMS` and the upstream commit in the notes | `release` job | Read in the workflow. Runs only on a tag | static until the tag |
+| FR7 | Each archive is tested as shipped. `smoke-sdk.py` needs no desktop session on any runner | the three build jobs | Same runs | passed (live) |
+| FR8 | Installers. Extras beyond the plan: `--arch` on `install.sh`, and a source folder or address in place of the release | `release/` | Install, rerun, uninstall one, uninstall all and the changed-byte archive on each runner; on Windows under PowerShell 5.1 and 7; on macOS under bash 3.2 | passed (live) |
+| FR9 | Without the secrets: a prerelease with no macOS archive | `release` job | Read in the workflow. `install.sh` stopping on a release with no macOS archive is tested on the macOS runner | static until the tag |
 | DC1, DC2 | The `hcu` and `cua` entries, as the plan gives them. `cua` sets the two `env` values of DN11 and DN12 | `catalogs/connectors/hcu.yaml`, `cua.yaml` | `68426ff30`. Both validate (`test_connector_catalog_contract.py`). On this machine `row()` shows both available | tests only |
 | DC3 | Every tool is offered: neither entry sets `tools` or `hide_tools` | the two entries | | open until DQ10 |
 | DC4 | Logos. `cua.svg` is Cua's own mark, `docs/public/img/cua-logo-accent.svg` at the pinned tag; the repository is MIT and `legal/TRADEMARKS.md` allows the logo to refer to the project accurately. `hcu.svg` is a plain "H" monogram of our own: neither the fork nor upstream ships a mark | `catalogs/connectors/` | `68426ff30` | done |

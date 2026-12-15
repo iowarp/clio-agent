@@ -101,7 +101,7 @@ Read at the base.
 
 **FR2. The version comes from the tag.** A release tag is `v<next upstream patch>-clio.<n>`. The first is `v1.0.2-clio.1`. The workflow writes the tag's version into `VERSION` in its own workspace before it builds, so the binaries and the macOS bundle report it and the committed file stays upstream's.
 
-**FR3. Four archives.** The workflow runs on a tag push and on manual dispatch. A manual run builds and tests everything and publishes nothing.
+**FR3. Four archives.** The workflow runs on a tag push, on manual dispatch, and on a pull request that changes the workflow or `release/`. Only the tag push publishes: the other two build and test everything and publish nothing. The pull-request trigger is there because GitHub dispatches a workflow only once it is on the default branch.
 
 | Archive | Built on | Holds |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ Every archive also holds `LICENSE`, `THIRD_PARTY_NOTICES.md`, the `licenses` fol
 
 **FR6. Checksums.** The release has a `SHA256SUMS` asset covering every archive and installer, and the same sums in its notes. The notes also name the upstream commit the release was built from.
 
-**FR7. Each archive is tested as shipped.** On its own runner, the workflow unpacks the archive into an empty folder and runs `scripts/smoke-mcp.py` and `scripts/smoke-sdk.py` against the unpacked binary, then checks that `computer-use version` prints the tag's version. On macOS it also checks the stapled ticket and the Gatekeeper assessment.
+**FR7. Each archive is tested as shipped.** On its own runner, the workflow unpacks the archive into an empty folder and runs `scripts/smoke-mcp.py` and `scripts/smoke-sdk.py` against the unpacked binary, then checks that `computer-use version` prints the tag's version. On macOS it also checks the stapled ticket and the Gatekeeper assessment of the bundle. A bare command-line binary cannot carry a stapled ticket, so for `computer-use` the workflow checks its signer, timestamp and hardened runtime and relies on the notary service accepting the submission that held it.
 
 **FR8. Installers.** `install.sh` (Linux and macOS) and `install.ps1` (Windows) are release assets, stamped with their release's tag.
 
@@ -129,6 +129,8 @@ Every archive also holds `LICENSE`, `THIRD_PARTY_NOTICES.md`, the `licenses` fol
 - Their last line is `computer-use=<absolute path>`.
 - Running one again for an installed version changes nothing and prints the same last line.
 - `uninstall.sh` and `uninstall.ps1` remove one version or all of them and nothing else.
+- An installer that was not stamped by a release needs the tag passed to it. Each can take the archive and `SHA256SUMS` from a folder or another address in place of the release, which is how the workflow tests them and how DQ6 feeds a changed archive. The checksum is checked either way.
+- `install.ps1` and `uninstall.ps1` run under Windows PowerShell 5.1 and PowerShell 7.
 
 The workflow runs install, `version` and uninstall on each runner.
 
