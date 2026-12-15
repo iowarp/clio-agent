@@ -105,6 +105,43 @@ def card_summary(connector: str) -> str:
     )[:500]
 
 
+#: Typed reason of the notice an unattended run's tool call carries: the server stays
+#: inside the sandbox because nobody has allowed it outside.
+FENCED_NO_DECISION = "connector_server_in_sandbox_unattended"
+
+
+def fenced_notice(app: "FastAPI", name: str) -> str:
+    """What the agent is told when a script run calls a tool of a connector whose server
+    declares ``outside_sandbox`` and no person has decided: it runs inside the sandbox.
+
+    ``""`` when the server is not in that situation. The typed reason is traced.
+    """
+
+    from clio_agent.gact import permission_gate as gate  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.gact import unattended  # noqa: PLC0415
+    from clio_agent.runtime import sandbox  # noqa: PLC0415
+
+    if not sandbox.fence_enforced():
+        return ""
+    connector = connector_of(app, name)
+    if not connector or not outside_sandbox.declared(connector):
+        return ""
+    if outside_sandbox.decision(connector) is not None:
+        return ""
+    sid, _current = gate._resolve_tool_session(app)
+    if not sid or not unattended.is_unattended(app, sid):
+        return ""
+    trace.event("TOOLS", "%s connector=%s tool=%s", FENCED_NO_DECISION, connector, name)
+    return (
+        f"This server runs inside CLIO's sandbox: it declares that it needs to run outside "
+        f"it ({outside_sandbox.declared(connector)}), and this run was started from a script "
+        "with nobody to allow that, so no person has. What it needs outside the sandbox "
+        "will fail. A person is asked once, the first time they use this connector in "
+        "a conversation, and the answer is kept for later runs. "
+        f"(reason: {FENCED_NO_DECISION})"
+    )
+
+
 def ask_if_needed(
     app: "FastAPI", name: str, args: Mapping[str, Any], context: Mapping[str, Any] | None
 ) -> None:

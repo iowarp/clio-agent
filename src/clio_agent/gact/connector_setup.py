@@ -137,6 +137,16 @@ def await_setup(app: Any, session_id: str, connector_id: str, tool_name: str) ->
     absent = service.missing(found, choice)
     if not absent:
         return None
+    from clio_agent.gact import unattended  # noqa: PLC0415
+
+    if session_id and unattended.is_unattended(app, session_id):
+        # A script run has nobody to answer the card: refuse at once, typed, and record it.
+        why = f"A person has to give {found.name} {', '.join(n.label for n in absent)}."
+        unattended.record_refused(app, session_id, found.id, why)
+        return _denial(
+            f"{unattended.REASON_NO_PERSON}: {found.name} still needs setup and this run has "
+            f"nobody to ask, so {tool_name} was not called. {why}"
+        )
     if not session_id:
         return _denial(f"{DECLINED}: {found.name} needs setup and no conversation can show it")
     row = {
@@ -225,7 +235,15 @@ def with_connector_setup(app: Any, gate: Callable[..., Any] | None) -> Callable[
 
         session_id, _session = _resolve_tool_session(app)
         refusal = await_setup(app, str(session_id or ""), name.partition("_")[0], name)
-        return refusal if refusal is not None else decision
+        if refusal is not None:
+            return refusal
+        from clio_agent.gact.connector_outside import fenced_notice  # noqa: PLC0415
+
+        if notice := fenced_notice(app, name):  # unattended and fenced: said, not silent
+            from clio_agent.gact.permission_comment import AllowDecision  # noqa: PLC0415
+
+            return AllowDecision("\n\n".join(filter(None, (getattr(decision, "note", ""), notice))))
+        return decision
 
     return gated
 
