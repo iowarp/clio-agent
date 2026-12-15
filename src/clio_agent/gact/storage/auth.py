@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import secrets
 import threading
 import time
@@ -461,11 +462,22 @@ class StorageAuth:
         return self.account_location(provider)
 
     def account_location(self, provider: str) -> CredentialLocationInfo:
-        """Return non-secret provenance describing where ``provider``'s OAuth tokens live."""
+        """Return non-secret provenance describing where ``provider``'s active credential lives."""
         store = self.secret_store()
         prefix = f"{_OAUTH_PREFIX}{provider}/"
-        keys = sorted(store.list_metadata(prefix).keys())
+        metadata = store.list_metadata(prefix)
+        keys = sorted(metadata.keys())
+        active_keys = [k for k in keys if not metadata[k].extra.get("invalid")]
+        if active_keys:
+            return store.location_for(active_keys[-1])
         scope_key = keys[-1] if keys else f"{prefix}default"
+        if provider == "github":
+            raw_env_var = next(
+                (var for var in ("GH_TOKEN", "GITHUB_TOKEN") if os.environ.get(var, "").strip()),
+                "",
+            )
+            if raw_env_var:
+                return store.location_for_or_env(scope_key, env_var=raw_env_var)
         return store.location_for(scope_key)
 
     def reset_source(self, source_id: str) -> None:

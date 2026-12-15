@@ -184,10 +184,13 @@ class ArgonneHandshake(ProviderHandshake):
         code — a stored sign-in that fails to produce a token is reported (and
         logged) rather than collapsed into a bare ``None``.
         """
-        for var in _TOKEN_ENV_VARS:
-            value = os.environ.get(var)
-            if value:
-                return PassiveTokenLookup(token=value.strip())
+        from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
+
+        if env_credentials_allowed():
+            for var in _TOKEN_ENV_VARS:
+                value = os.environ.get(var)
+                if value and value.strip():
+                    return PassiveTokenLookup(token=value.strip())
         # Fall back to an already-stored Globus token. ``tokens_exist`` is a
         # cheap on-disk check that does not import globus-sdk; only when a token
         # is present do we ask for it (force_refresh=False never prompts).

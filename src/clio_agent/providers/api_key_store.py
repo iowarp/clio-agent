@@ -17,6 +17,7 @@ key: only provider ids and typed reasons reach the trace.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from clio_schemas.secret_storage import CredentialLocationInfo
@@ -34,6 +35,21 @@ __all__ = ["ProviderApiKeyStore", "stored_api_key"]
 
 _FILE_BASENAME = "provider_api_keys.json"
 _KEY_PREFIX = "provider-key/"
+
+
+def _raw_api_key_env_var(provider_id: str) -> str:
+    """Return the non-empty environment variable name matching ``provider_id``, or ``""``."""
+    from clio_agent.providers.catalog import get_provider  # noqa: PLC0415
+
+    provider = get_provider(provider_id)
+    env_name = (provider.api_key_env or "") if provider is not None else ""
+    if env_name and os.environ.get(env_name, "").strip():
+        return env_name
+    if (provider is None or provider.requires_api_key) and os.environ.get(
+        "CLIO_LM_API_KEY", ""
+    ).strip():
+        return "CLIO_LM_API_KEY"
+    return ""
 
 
 def _default_path() -> Path:
@@ -99,9 +115,24 @@ class ProviderApiKeyStore:
         return store.delete_secret(self._scope_key(provider_id))
 
     def location(self, provider_id: str) -> CredentialLocationInfo:
-        """Return non-secret provenance describing where ``provider_id``'s key is stored."""
+        """Return non-secret provenance describing where ``provider_id``'s active key comes from."""
         store, _ = self._store()
-        return store.location_for(self._scope_key(provider_id))
+        scope_key = self._scope_key(provider_id)
+        if self.load(provider_id):
+            return store.location_for(scope_key)
+        if self._explicit_path is None:
+            from clio_agent.gact.local_server_store import (  # noqa: PLC0415
+                LocalServerStoreError,
+                get_server,
+            )
+
+            try:
+                entry = get_server(provider_id)
+            except LocalServerStoreError:
+                entry = None
+            if entry is not None and entry.credential_ref and self.load(entry.credential_ref):
+                return store.location_for(self._scope_key(entry.credential_ref))
+        return store.location_for_or_env(scope_key, env_var=_raw_api_key_env_var(provider_id))
 
 
 def stored_api_key(provider_id: str) -> str:

@@ -40,23 +40,48 @@ _SOURCE: TokenSource | None = None
 _GH_CACHE_TTL_S = 30.0
 _GH_CACHE_TOKEN = ""
 _GH_CACHE_AT = 0.0
+_GH_CACHE_ENV_ALLOWED: bool | None = None
 _GH_DEFAULT_LIFETIME_S = 86400
+_GH_ENV_VARS: tuple[str, ...] = ("GH_TOKEN", "GITHUB_TOKEN")
+
+
+def gh_env_token_var(*, respect_policy: bool = True) -> str:
+    """Return ``GH_TOKEN`` or ``GITHUB_TOKEN`` when set in the environment, else ``""``."""
+    from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
+
+    if respect_policy and not env_credentials_allowed():
+        return ""
+    for env_key in _GH_ENV_VARS:
+        if os.environ.get(env_key, "").strip():
+            return env_key
+    return ""
 
 
 def gh_cli_token(*, force_refresh: bool = False) -> str:
     """Return a GitHub token from ``GH_TOKEN``/``GITHUB_TOKEN`` or ``gh auth token``.
 
     Cached briefly in-process so readiness polls do not spawn ``gh`` on every read.
-    Returns ``""`` when ``gh`` is absent, signed out, or times out.
+    Returns ``""`` when ``gh`` is absent, signed out, or times out. Honours
+    ``secrets.allow_env_credential_seeding`` so environment tokens are never
+    accepted (directly or via ``gh``) when blocked by policy.
     """
-    global _GH_CACHE_TOKEN, _GH_CACHE_AT
-    for env_key in ("GH_TOKEN", "GITHUB_TOKEN"):
-        env_tok = os.environ.get(env_key, "").strip()
-        if env_tok:
-            return env_tok
+    global _GH_CACHE_TOKEN, _GH_CACHE_AT, _GH_CACHE_ENV_ALLOWED
+    from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
+
+    env_allowed = env_credentials_allowed()
+    if env_allowed:
+        for env_key in _GH_ENV_VARS:
+            env_tok = os.environ.get(env_key, "").strip()
+            if env_tok:
+                return env_tok
     now = time.monotonic()
     with _LOCK:
-        if not force_refresh and _GH_CACHE_AT > 0.0 and (now - _GH_CACHE_AT) < _GH_CACHE_TTL_S:
+        if (
+            not force_refresh
+            and _GH_CACHE_AT > 0.0
+            and _GH_CACHE_ENV_ALLOWED is env_allowed
+            and (now - _GH_CACHE_AT) < _GH_CACHE_TTL_S
+        ):
             return _GH_CACHE_TOKEN
     gh = shutil.which("gh")
     token = ""
@@ -67,6 +92,8 @@ def gh_cli_token(*, force_refresh: bool = False) -> str:
             "text": True,
             "timeout": 3.0,
         }
+        if not env_allowed:
+            kwargs["env"] = {k: v for k, v in os.environ.items() if k not in _GH_ENV_VARS}
         if sys.platform == "win32":
             kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
@@ -78,6 +105,7 @@ def gh_cli_token(*, force_refresh: bool = False) -> str:
     with _LOCK:
         _GH_CACHE_TOKEN = token
         _GH_CACHE_AT = time.monotonic()
+        _GH_CACHE_ENV_ALLOWED = env_allowed
     return token
 
 
