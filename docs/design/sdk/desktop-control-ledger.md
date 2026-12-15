@@ -39,6 +39,7 @@ The Windows phase runs on the person's own machine.
 | DA2 | **The session answers CLIO's cards itself during qualification**, or runs under `bypass`, as it chooses | Message 3 | Qualification rows name which | open |
 | DA3 | **The Linux team runs the Linux phase.** The session writes and tests the Linux code and leaves those rows open under their name | Message 3 | Plan: Phases | done |
 | DA4 | **The release goes out before the Apple secrets exist.** They are not a gate | Message 3 | Plan: FR9, Done 2 | done |
+| DA5 | **The most precise route wins even when the request names the application.** Asked "In Excel, put these twelve values in column A...", the agent wrote `run.xlsx` with a script and said so. That is the wanted behaviour, not a miss | Message 5 | Plan: DP4, "What a row means on Windows". Skill `drive-the-desktop`, "Take the most precise route first" | done |
 
 ## Findings
 
@@ -218,3 +219,15 @@ SHA-256 of each, as the install skill carries them. The paths the installer repo
 | `_install-common.psm1` | `99f34a84ceab04d4b488b1db4d71536c7a7ac7e645ac2ec295b4fd85244085b6` |
 | `uninstall.sh` | `ecb2cb7af6b40c0fc9bf218a803d6d2cb667e08f9b35739813ce9dc5481d820f` |
 | `uninstall.ps1` | `1bde1d55e0220fda853c262b5732ecd9b9bd9b181c7db3ee4013ca4be70a93ce` |
+
+### Message 4
+
+Told that the hands-off block could start, with the Cua rows able to run while they work:
+
+> yes, of course this and cua, testing that it can be installed and used byt clio and that it works nicely, rember to take screenshots
+
+### Message 5
+
+Told that the agent wrote `run.xlsx` with a script and did not open Excel:
+
+> that is my problem, iu agree wiuth the way he did the approach

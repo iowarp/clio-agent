@@ -207,7 +207,7 @@ All three live in clio-agent-marketplace under `plugins/`.
 
 **DP4. Skill `drive-the-desktop`.** It carries the decisions. The agent may depart from a default when the request calls for it, and says why.
 
-- **Most precise route first.** A connector, an API, a command line or the file itself comes before the desktop. The desktop is for a step none of them reaches.
+- **Most precise route first.** A connector, an API, a command line or the file itself comes before the desktop. The desktop is for a step none of them reaches. A request that names an application ("in Excel, put these values...") is still served by the file when the result is a file: the agent writes it, reads it back and says it did not use the window.
 - **Read the machine.** The agent learns the desktop session's kind from the offer result (HS2) and checks whether a driver is installed and at the pinned version.
 - **Choose the driver.**
 
@@ -351,6 +351,7 @@ A request that names no tool and no steps is the only evidence of what the agent
 | --- | --- |
 | LibreOffice Calc, `run.ods` | Excel, `run.xlsx`, read from disk with a spreadsheet library |
 | DQ7: the local card reads an X11 session | It reads a Windows session |
+| DQ14's request | A request that needs the application's own window, such as work on a workbook that is open in Excel. Asked as written, the agent writes the file with a script, which is the wanted behaviour (DP4) and does not reach a driver |
 | DQ18: DQ14 with nobody to answer | The same task after DQ14 left the driver set up (HS6). A second run on a stack with no driver shows the typed result |
 | DQ19: move the window with `xdotool` | Move it with `SetWindowPos` |
 | DQ23: AT-SPI at level 2 | The Appendix A helper, which is also DL5 |
