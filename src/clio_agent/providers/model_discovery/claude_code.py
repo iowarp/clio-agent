@@ -26,7 +26,10 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from clio_schemas.secret_storage import CredentialLocationInfo
 
 from clio_agent import conf
 from clio_agent.providers.model_discovery import claude_code_effort
@@ -66,6 +69,23 @@ CLAUDE_CODE_AUTH_STATUS_TIMEOUT_S: float = conf.resolve(
 #: ``failed_reason`` code of a sign-in check that did not answer: installed, but slow or
 #: unresponsive -- NOT signed out.
 AUTH_CHECK_UNRESPONSIVE = "claude_code_auth_check_unresponsive"
+
+CLAUDE_CODE_CLI_STORE_LABEL = "Claude Code CLI"
+
+
+def credential_location() -> CredentialLocationInfo:
+    """Return non-secret provenance for Claude Code's CLI-managed sign-in."""
+    from clio_schemas.secret_storage import CredentialLocationInfo  # noqa: PLC0415
+
+    from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
+    return CredentialLocationInfo(
+        backend="external_cli",
+        store_label=CLAUDE_CODE_CLI_STORE_LABEL,
+        scope="claude auth",
+        locked=False,
+        policy_locked=get_secret_store().posture().policy_locked,
+    )
 
 
 class ClaudeCodeCLIUnavailableError(RuntimeError):

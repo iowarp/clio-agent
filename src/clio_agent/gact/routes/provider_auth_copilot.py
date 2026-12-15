@@ -120,6 +120,27 @@ def _refresh_copilot(app: Any, service: Any, presets: list[LMProviderPreset]) ->
         invalidate_provider(app, preset.id)
 
 
+def copilot_vault_connected(app: Any) -> bool:
+    """Return True when CLIO's vault holds a usable GitHub account grant.
+
+    Works both before and after ``app.state.connected_storage`` lazily mounts,
+    and returns ``False`` when the secret store is locked or policy-blocked.
+    """
+    from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
+    service = getattr(app.state, "connected_storage", None)
+    if service is not None:
+        return bool(
+            service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB)
+        )
+    store = get_secret_store()
+    posture = store.posture()
+    if posture.locked or posture.active_backend == "policy_blocked":
+        return False
+    gh_meta = store.list_metadata("storage-oauth/github/")
+    return any(not meta.extra.get("invalid") for meta in gh_meta.values())
+
+
 def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, str, bool, str]:
     """``(status, message, verified, default_model)`` for the Copilot row.
 
@@ -135,11 +156,7 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
 
     if importlib.util.find_spec("copilot") is None:
         return (*missing_support_status("copilot"), False, "")
-    service = getattr(app.state, "connected_storage", None)
-    vault_connected = service is not None and service.auth.account_connected(
-        service.principal, service.store.clio_id, _GITHUB
-    )
-    if not vault_connected and not copilot_auth.gh_cli_token():
+    if not copilot_vault_connected(app) and not copilot_auth.gh_cli_token():
         return "auth_required", COPILOT_SIGNED_OUT_MESSAGE, False, ""
     try:
         overlay = model_discovery.overlay_models_wire("copilot", "copilot")

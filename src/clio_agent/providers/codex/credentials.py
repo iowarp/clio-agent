@@ -133,8 +133,10 @@ class CodexCredentialStore:
         if codex_cli_signed_in():
             return CredentialLocationInfo(
                 backend="external_cli",
-                store_label=f"External CLI ({codex_cli_auth_path()})",
-                scope=_SCOPE_KEY,
+                store_label="Codex CLI",
+                scope=str(codex_cli_auth_path()),
+                locked=False,
+                policy_locked=store.posture().policy_locked,
             )
         return store.location_for(_SCOPE_KEY)
 
