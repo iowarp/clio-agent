@@ -214,12 +214,12 @@ def register_connected_storage_routes(app: FastAPI) -> None:
             or service.auth.connected(record),
             "account_authenticated": record.source.provider
             in {"google_drive", "globus", "github", "ndp"}
-            and service.auth.account_connected(
+            and service.auth.account_credential_status(
                 record.principal,
                 record.source.owner.clio_id,
                 record.source.provider,
                 record.source.owner.host_id,
-            ),
+            )[0],
             "access_without_signin": (
                 record.source.provider in {"google_drive", "github"}
                 and record.source.mode == "read_only"

@@ -47,6 +47,16 @@ def register_storage_account_routes(
                 if identifier == "ndp"
                 else not config or bool(config.client_id and config.redirect_uri)
             )
+            if browser:
+                authenticated, cred_loc = service.auth.account_credential_status(
+                    service.principal, service.store.clio_id, identifier
+                )
+            elif identifier == "obsidian":
+                authenticated = bool(service.obsidian_account.status().get("authenticated"))
+                cred_loc = service.obsidian_account.credential_location()
+            else:
+                authenticated = False
+                cred_loc = None
             definitions.append(
                 {
                     "id": identifier,
@@ -69,16 +79,12 @@ def register_storage_account_routes(
                     if identifier == "sftp"
                     else "none",
                     "configured": configured,
-                    "authenticated": browser
-                    and service.auth.account_connected(
-                        service.principal, service.store.clio_id, identifier
-                    ),
+                    "authenticated": authenticated,
                     **(
                         {
-                            "credential_location": loc.model_dump(mode="json"),
+                            "credential_location": cred_loc.model_dump(mode="json"),
                         }
-                        if browser
-                        and (loc := service.auth.account_location(identifier)) is not None
+                        if cred_loc is not None
                         else {}
                     ),
                     "capabilities": provider_capabilities(identifier).model_dump(),

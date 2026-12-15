@@ -437,7 +437,7 @@ class StorageAuth:
         self._changed()
         return account_id
 
-    def credential_location(self, record: SourceRecord) -> CredentialLocationInfo:
+    def credential_location(self, record: SourceRecord) -> CredentialLocationInfo | None:
         """Return non-secret provenance describing where ``record``'s credential lives."""
         provider = record.source.provider
         if provider == "sftp":
@@ -454,31 +454,56 @@ class StorageAuth:
 
             return s3_keys.location(self, record.source.id)
         if provider == "obsidian":
-            return CredentialLocationInfo(
-                backend="external_cli",
-                store_label="Obsidian Headless CLI (owner-only token file)",
-                scope="storage-obsidian/auth_token",
-            )
+            return None
         return self.account_location(provider)
+
+    def _github_env_var(self) -> str:
+        return next(
+            (var for var in ("GH_TOKEN", "GITHUB_TOKEN") if os.environ.get(var, "").strip()),
+            "",
+        )
 
     def account_location(self, provider: str) -> CredentialLocationInfo:
         """Return non-secret provenance describing where ``provider``'s active credential lives."""
+        store = self.secret_store()
+        posture = store.posture()
+        store_usable = not posture.locked and posture.active_backend != "policy_blocked"
+        prefix = f"{_OAUTH_PREFIX}{provider}/"
+        metadata = store.list_metadata(prefix)
+        keys = sorted(metadata.keys())
+        active_keys = [k for k in keys if not metadata[k].extra.get("invalid")]
+        if store_usable and active_keys:
+            return store.location_for(active_keys[-1])
+        scope_key = keys[-1] if keys else f"{prefix}default"
+        if provider == "github":
+            raw_env_var = self._github_env_var()
+            if raw_env_var:
+                return store.location_for_or_env(scope_key, env_var=raw_env_var)
+        return store.location_for(scope_key)
+
+    def account_credential_status(
+        self, principal: str, clio_id: str, provider: str, host_id: str = "local"
+    ) -> tuple[bool, CredentialLocationInfo]:
+        """Return ``(authenticated, credential_location)`` from one unified resolution.
+
+        True when CLIO's vault holds a usable grant or an allowed environment
+        credential supplies the provider; False when policy blocks environment
+        credentials or no usable credential exists.
+        """
         store = self.secret_store()
         prefix = f"{_OAUTH_PREFIX}{provider}/"
         metadata = store.list_metadata(prefix)
         keys = sorted(metadata.keys())
         active_keys = [k for k in keys if not metadata[k].extra.get("invalid")]
-        if active_keys:
-            return store.location_for(active_keys[-1])
         scope_key = keys[-1] if keys else f"{prefix}default"
+        if self.account_connected(principal, clio_id, provider, host_id):
+            return True, store.location_for(active_keys[-1] if active_keys else scope_key)
         if provider == "github":
-            raw_env_var = next(
-                (var for var in ("GH_TOKEN", "GITHUB_TOKEN") if os.environ.get(var, "").strip()),
-                "",
-            )
+            raw_env_var = self._github_env_var()
             if raw_env_var:
-                return store.location_for_or_env(scope_key, env_var=raw_env_var)
-        return store.location_for(scope_key)
+                loc = store.location_for_or_env(scope_key, env_var=raw_env_var)
+                return loc.backend == "environment", loc
+        return False, store.location_for(scope_key)
 
     def reset_source(self, source_id: str) -> None:
         """Clear only source consent and account selection when its setup changes."""

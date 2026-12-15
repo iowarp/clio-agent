@@ -18,7 +18,10 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from clio_schemas.secret_storage import CredentialLocationInfo
 
 from clio_agent.providers.copilot.errors import (
     COPILOT_SIGNED_OUT_MESSAGE,
@@ -43,6 +46,21 @@ _GH_CACHE_AT = 0.0
 _GH_CACHE_ENV_ALLOWED: bool | None = None
 _GH_DEFAULT_LIFETIME_S = 86400
 _GH_ENV_VARS: tuple[str, ...] = ("GH_TOKEN", "GITHUB_TOKEN")
+GITHUB_CLI_STORE_LABEL = "GitHub CLI"
+
+
+def gh_cli_location(*, policy_locked: bool = False, detail: str = "") -> CredentialLocationInfo:
+    """Return non-secret provenance for a credential supplied by ``gh auth token``."""
+    from clio_schemas.secret_storage import CredentialLocationInfo  # noqa: PLC0415
+
+    return CredentialLocationInfo(
+        backend="external_cli",
+        store_label=GITHUB_CLI_STORE_LABEL,
+        scope="gh auth token",
+        locked=False,
+        policy_locked=policy_locked,
+        detail=detail,
+    )
 
 
 def gh_env_token_var(*, respect_policy: bool = True) -> str:
