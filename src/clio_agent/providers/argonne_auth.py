@@ -255,9 +255,49 @@ def _save_stored_argonne_map(by_rs: dict[str, dict[str, Any]]) -> None:
     )
 
 
+def _import_legacy_token_file() -> dict[str, dict[str, Any]]:
+    """Move a Globus ``tokens.json`` session into the ``SecretStore``, once.
+
+    Before tokens lived in the ``SecretStore``, the Globus SDK kept them in
+    ``~/.globus/app/<client>/<app>/tokens.json`` (see :func:`token_paths`), and
+    :func:`tokens_exist` still counts that file. Without this import, a user
+    signed in that way is told to log in again after upgrading. Returns the
+    imported ``{resource_server: token_data}`` map, or ``{}``.
+    """
+    import json  # noqa: PLC0415
+
+    for path in token_paths():
+        try:
+            with open(path, encoding="utf-8") as fh:
+                loaded = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        data = loaded.get("data") if isinstance(loaded, dict) else None
+        by_rs = data.get("DEFAULT") if isinstance(data, dict) else None
+        if not isinstance(by_rs, dict):
+            continue
+        by_rs = {str(k): dict(v) for k, v in by_rs.items() if isinstance(v, dict)}
+        if GATEWAY_CLIENT_ID not in by_rs:
+            continue
+        try:
+            _save_stored_argonne_map(by_rs)
+        except (SecretStoreBlockedError, SecretVaultLockedError):
+            return {}
+        logger.info(
+            "argonne tokens imported from the Globus token file %s (reason=legacy_token_import)",
+            path,
+        )
+        return by_rs
+    return {}
+
+
 def _build_token_storage(globus_sdk: Any) -> Any:
     """Return a Globus ``TokenStorage`` backed by CLIO's :class:`SecretStore`."""
-    from globus_sdk.tokenstorage import TokenData, TokenStorage  # type: ignore[import-not-found]
+    try:  # globus-sdk 4 (pyproject requires >= 4.6)
+        from globus_sdk.token_storage import TokenStorage  # type: ignore[import-not-found]
+        from globus_sdk.token_storage import TokenStorageData as TokenData  # type: ignore[import-not-found]
+    except ImportError:  # globus-sdk 3
+        from globus_sdk.tokenstorage import TokenData, TokenStorage  # type: ignore[import-not-found]
 
     class _SecretStoreGlobusTokenStorage(TokenStorage):
         def __init__(self) -> None:
@@ -273,7 +313,7 @@ def _build_token_storage(globus_sdk: Any) -> Any:
             _save_stored_argonne_map(current)
 
         def get_token_data_by_resource_server(self) -> dict[str, Any]:
-            raw_map = _load_stored_argonne_map()
+            raw_map = _load_stored_argonne_map() or _import_legacy_token_file()
             out: dict[str, Any] = {}
             for rs, item in raw_map.items():
                 try:
