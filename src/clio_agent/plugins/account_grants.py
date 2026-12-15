@@ -34,6 +34,12 @@ _TOKEN_FIELDS = ("resource_server", "access_token", "token_type", "expires_at", 
 def grants_root() -> Path:
     """The private directory holding every plugin's grant files."""
 
+    from clio_agent.grants.remote_broker import get_active_remote_grant_session  # noqa: PLC0415
+
+    remote = get_active_remote_grant_session()
+    if remote is not None:
+        return remote.materializer.root / remote.grant_id / "plugin-grants"
+
     from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415
 
     return plugin_store_root() / "grants"

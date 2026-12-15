@@ -76,6 +76,7 @@ __all__ = [
     "MaterialResolver",
     "RevocationListener",
     "get_local_issuer",
+    "reload_local_issuer_policy",
     "reset_local_issuer",
 ]
 
@@ -171,7 +172,7 @@ class LocalIssuer:
         self._catalog = catalog or default_provider_catalog()
         self._issuer_id = issuer_id or f"issuer:{store.home_scope.home_scope}"
         self._state_dir = state_dir or (store.secret_dir / "grants")
-        self._policy_resolver = policy_resolver or (lambda: store.policy)
+        self._policy_resolver = policy_resolver or (lambda: self._store.policy)
         self._lock = threading.RLock()
         self._records: dict[str, _GrantRecord] = {}
         self._revoked_ids: set[str] = set()
@@ -582,6 +583,56 @@ class LocalIssuer:
             self.revoke(RevokeGrantRequest(grant_id=gid, reason=reason))
         return len(active_ids)
 
+    def rebind_store(self, store: SecretStore) -> None:
+        """Rebind the underlying :class:`SecretStore` in place without discarding listeners."""
+        with self._lock:
+            self._store = store
+            self._mint_cache.clear()
+
+    def enforce_policy(self, policy: SecretStoragePolicy | None = None) -> list[str]:
+        """Re-check active grants against ``policy`` and revoke only those now forbidden."""
+        active_policy = policy if policy is not None else self._policy_resolver()
+        now = time.time()
+        to_revoke: list[str] = []
+        with self._lock:
+            for gid, rec in self._records.items():
+                if gid in self._revoked_ids:
+                    continue
+                if rec.summary.approved_by == "implicit_local":
+                    continue
+                if self._live_status(gid, rec, now=now) != "active":
+                    continue
+                loc = rec.summary.issuer_location
+                if loc not in active_policy.allowed_issuer_locations:
+                    to_revoke.append(gid)
+                    continue
+                if loc != "in_process_local":
+                    if not active_policy.allow_remote_grant_forwarding:
+                        to_revoke.append(gid)
+                        continue
+                    max_ttl = active_policy.max_remote_grant_ttl_s
+                    if max_ttl is not None:
+                        try:
+                            cal_exp_s = parse_utc_iso(
+                                rec.summary.lifetime.calendar_expires_at,
+                                field_name="lifetime.calendar_expires_at",
+                            )
+                            issued_s = parse_utc_iso(
+                                rec.summary.issued_at,
+                                field_name="issued_at",
+                            )
+                        except GrantError:
+                            to_revoke.append(gid)
+                            continue
+                        if (cal_exp_s - now) > float(max_ttl) or (cal_exp_s - issued_s) > float(
+                            max_ttl
+                        ):
+                            to_revoke.append(gid)
+                            continue
+        for gid in to_revoke:
+            self.revoke(RevokeGrantRequest(grant_id=gid, reason="issuer_policy_denied"))
+        return to_revoke
+
     def bump_epoch(self, *, reason: str = "policy_change") -> int:
         """Increment the issuer epoch, superseding all previously issued grants."""
         with self._lock:
@@ -896,13 +947,10 @@ class LocalIssuer:
                     detail={"provider_id": provider_id},
                 )
             bounded = min(token_exp, grant_expires_at_s, now + float(spec.max_ttl_s))
-            if request.min_ttl_s > 0 and bounded - now < request.min_ttl_s:
+            if bounded <= now:
                 raise GrantError(
                     "provider_credential_unavailable",
-                    (
-                        f"Access token for '{provider_id}' has less than "
-                        f"{request.min_ttl_s}s remaining lifetime."
-                    ),
+                    f"Access token for '{provider_id}' is expired.",
                     retryable=True,
                     detail={"provider_id": provider_id},
                 )
@@ -1173,16 +1221,53 @@ _DEFAULT_ISSUER: LocalIssuer | None = None
 _DEFAULT_ISSUER_STORE_ID: int | None = None
 
 
+def _store_dir_key(store: SecretStore) -> Path | None:
+    raw = getattr(store, "base_dir", None)
+    if isinstance(raw, Path):
+        return raw.resolve()
+    if isinstance(raw, str) and raw:
+        return Path(raw).resolve()
+    return None
+
+
 def get_local_issuer(store: SecretStore | None = None) -> LocalIssuer:
     """Return the process-wide :class:`LocalIssuer` bound to the active :class:`SecretStore`."""
     global _DEFAULT_ISSUER, _DEFAULT_ISSUER_STORE_ID
     resolved_store = store or get_secret_store()
     store_ident = id(resolved_store)
     with _ISSUER_LOCK:
-        if _DEFAULT_ISSUER is None or _DEFAULT_ISSUER_STORE_ID != store_ident:
+        if _DEFAULT_ISSUER is None:
             _DEFAULT_ISSUER = LocalIssuer(resolved_store)
             _DEFAULT_ISSUER_STORE_ID = store_ident
+            return _DEFAULT_ISSUER
+        if _DEFAULT_ISSUER_STORE_ID != store_ident:
+            prev_dir = _store_dir_key(_DEFAULT_ISSUER.store)
+            next_dir = _store_dir_key(resolved_store)
+            if prev_dir is not None and prev_dir == next_dir:
+                _DEFAULT_ISSUER.rebind_store(resolved_store)
+                _DEFAULT_ISSUER_STORE_ID = store_ident
+            else:
+                _DEFAULT_ISSUER = LocalIssuer(resolved_store)
+                _DEFAULT_ISSUER_STORE_ID = store_ident
         return _DEFAULT_ISSUER
+
+
+def reload_local_issuer_policy() -> list[str]:
+    """Rebind the cached :class:`LocalIssuer` to the refreshed store and enforce policy in place.
+
+    Preserves the :class:`LocalIssuer` instance (and therefore any live
+    :class:`IssuerStreamHub` and connected relay streams) while revoking only
+    active grants forbidden by the updated :class:`SecretStoragePolicy`.
+    """
+    global _DEFAULT_ISSUER_STORE_ID
+    with _ISSUER_LOCK:
+        issuer = _DEFAULT_ISSUER
+        if issuer is None:
+            return []
+        refreshed_store = get_secret_store()
+        issuer.rebind_store(refreshed_store)
+        _DEFAULT_ISSUER_STORE_ID = id(refreshed_store)
+    return issuer.enforce_policy()
 
 
 def reset_local_issuer() -> None:
