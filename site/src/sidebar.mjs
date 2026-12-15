@@ -149,6 +149,7 @@ export const sidebar = [
 		collapsed: true,
 		items: [
 			{ label: 'Connectors', slug: 'docs/connectors' },
+			{ label: 'Let CLIO operate desktop applications', slug: 'docs/desktop-control' },
 			{ label: 'Agents and plugins', slug: 'docs/agents-and-plugins' },
 			{ label: 'Turn your work into a plugin', slug: 'docs/capture' },
 			{ label: 'Extensions preview', slug: 'docs/extensions' },

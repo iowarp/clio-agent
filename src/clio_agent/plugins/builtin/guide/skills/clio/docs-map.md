@@ -114,6 +114,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 ## Customize CLIO
 
 - `docs/connectors.md`: **Connectors**. Find connectors and plugins, bring them into the conversations that need them, let the agent offer the one a request needs, and add your own MCP server.
+- `docs/desktop-control.md`: **Let CLIO operate desktop applications**. Let CLIO's agent open programs, read their windows, click and type on the computer CLIO runs on, with the driver you choose, and what it asks of you.
 - `docs/agents-and-plugins.md`: **Agents and plugins**. Choose the agent for a conversation, add or remove its plugins, save your own agent, and read the prompt it receives.
 - `docs/capture.md`: **Turn your work into a plugin**. Use /capture to turn what you did in a conversation into a plugin you can reuse, and /optimize to improve a plugin from the conversations that used it.
 - `docs/extensions.md`: **MCPs, skills and plugins**. Discover extensions, connect an MCP, inspect skill files, and combine them into a plugin you can reuse.
