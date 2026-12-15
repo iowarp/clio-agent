@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from clio_agent.hub.ingest import ingest_otlp_metrics
 from clio_agent.hub.routes import register_hub_routes
 from clio_agent.hub.store import HubTelemetryStore
-from clio_agent.secrets import SecretStore, reset_secret_store
+from clio_agent.secrets import get_secret_store, reset_secret_store
 from clio_agent.telemetry.config import load_telemetry_config, resolve_seat_id
 
 
@@ -118,13 +118,13 @@ def test_telemetry_config_reads_bearer_and_verified_oidc_sub_from_secret_store(
     home = tmp_path / "home"
     monkeypatch.setenv("CLIO_AGENT_HOME", str(home))
     monkeypatch.setenv("CLIO_RUNTIME_STATE_DIR", str(tmp_path / "state"))
-    monkeypatch.setenv("CLIO_SECRET_STORE", "owner_file")
+    monkeypatch.setenv("CLIO_SECRET_STORE", "file")
     monkeypatch.setenv("CLIO_TELEMETRY_IDENTITY_MODE", "attributed")
     monkeypatch.setenv("CLIO_TELEMETRY_SUBJECT_ID", "spoofed-config-user")
     monkeypatch.delenv("CLIO_TELEMETRY_AUTH_TOKEN", raising=False)
     reset_secret_store()
 
-    sec_store = SecretStore(secret_dir=home / "storage-auth", override="owner_file")
+    sec_store = get_secret_store()
     sec_store.set_secret("telemetry/otlp_bearer_token", "otlp-secret-from-store")
     jwt_val = _make_jwt({"iss": "https://auth.globus.org", "sub": "user-uuid-42"})
     sec_store.set_secret(
