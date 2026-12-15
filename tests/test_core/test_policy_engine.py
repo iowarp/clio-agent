@@ -75,12 +75,36 @@ def test_workspace_config_cannot_override_secrets_keys(tmp_path: Path) -> None:
     ws_dir = tmp_path / "untrusted-repo"
     (ws_dir / ".clio").mkdir(parents=True)
     (ws_dir / ".clio" / "config.yaml").write_text(
-        "secrets:\n  mode: os_preferred\n  forbid_plaintext_file_fallback: false\n",
+        "secrets:\n  mode: os_required\n  forbid_plaintext_file_fallback: true\n",
         encoding="utf-8",
     )
     store = conf.ConfigStore(home=tmp_path / "home", cwd=ws_dir, env={})
     assert (
-        store.resolve("secrets.mode", env="CLIO_SECRETS_MODE", default="os_required")
-        == "os_required"
+        store.resolve("secrets.mode", env="CLIO_SECRETS_MODE", default="os_preferred")
+        == "os_preferred"
     )
     assert store.source("secrets.mode", env="CLIO_SECRETS_MODE") == "default"
+    assert (
+        store.resolve(
+            "secrets.forbid_plaintext_file_fallback",
+            env="CLIO_SECRETS_FORBID_PLAINTEXT_FILE_FALLBACK",
+            default=False,
+        )
+        is False
+    )
+
+    # Workspace config also cannot downgrade a stronger user/environment setting.
+    (ws_dir / ".clio" / "config.yaml").write_text(
+        "secrets:\n  mode: os_preferred\n  forbid_plaintext_file_fallback: false\n",
+        encoding="utf-8",
+    )
+    env_store = conf.ConfigStore(
+        home=tmp_path / "home",
+        cwd=ws_dir,
+        env={"CLIO_SECRETS_MODE": "os_required"},
+    )
+    assert (
+        env_store.resolve("secrets.mode", env="CLIO_SECRETS_MODE", default="os_preferred")
+        == "os_required"
+    )
+    assert env_store.source("secrets.mode", env="CLIO_SECRETS_MODE") == "environment"
