@@ -70,10 +70,10 @@ Read at the base.
 - `cua-driver mcp` over stdio. A bare MCP process owns its runtime on Windows and Linux and uses the signed service identity on macOS.
 - It acts in the background of a shared desktop where the application allows it, and reports when an action needs the foreground.
 - A driver tag is installable only when its GitHub release is published, since the installers download from `releases/download/<tag>/`. `cua-driver-rs-v0.75.4` and `v0.76.4` are tags with no published release: their `SHA256SUMS` returns 404. GitHub marks every driver release as a prerelease, so the installer tells stable from nightly by the tag's form (`x.y.z`), not by that flag.
-- Installers `install.sh` and `install.ps1` need no administrator rights. They pin a release with `CUA_DRIVER_RS_VERSION` (or `-Release`), check every archive against the release's `SHA256SUMS`, and on Windows require a valid Cua AI, Inc. Authenticode signature on the executables. By default they also connect Claude Code, Codex and Cursor to the driver, which `--no-connect` and `-NoConnect` turn off. `install.sh` uses `_install-rust.sh` and `_install-common.sh` from its own folder when they are there, and fetches them from `cua.ai` otherwise.
+- Installers `install.sh` and `install.ps1` install for the user. On Windows the logon task below is registered at the highest run level, so the installer raises one UAC prompt unless `-NoAutoStart` is passed, and so does the uninstaller. They pin a release with `CUA_DRIVER_RS_VERSION` (or `-Release`), check every archive against the release's `SHA256SUMS`, and on Windows require a valid Cua AI, Inc. Authenticode signature on the executables. By default they also connect Claude Code, Codex and Cursor to the driver, which `--no-connect` and `-NoConnect` turn off; add the driver's folder to the shell profile or the user `PATH`, which `--no-modify-path` and `-NoPathUpdate` turn off; and run a self-test, which `--no-test` and `-NoTest` turn off. The driver records pseudonymous installation and usage metadata unless `CUA_DRIVER_RS_TELEMETRY_ENABLED=0` is in its environment or `cua-driver telemetry disable` was run. `install.sh` uses `_install-rust.sh` and `_install-common.sh` from its own folder when they are there, and fetches them from `cua.ai` otherwise.
 - Installed paths: `~/.local/bin/cua-driver` on Linux and macOS, `%LOCALAPPDATA%\Programs\Cua\cua-driver\bin\cua-driver.exe` on Windows. On macOS the installer puts `CuaDriver.app` (`com.trycua.driver`) in `/Applications`, and the person grants Accessibility and Screen Recording to it.
 - On Windows the installer registers a logon Scheduled Task that runs `cua-driver serve`, unless `-NoAutoStart` is passed. One-shot command line calls go through that service.
-- Linux: X11 or XWayland with AT-SPI 2. Native Wayland depends on the compositor.
+- Linux: X11 or XWayland with AT-SPI 2. Native Wayland depends on the compositor, and is off unless `CUA_DRIVER_RS_ENABLE_WAYLAND=1` is in the driver's own environment.
 - Its skill pack is `SKILL.md` with `WORKFLOW.md`, `RUNTIME.md`, `VISUAL.md`, `BROWSER.md`, `RECORDING.md`, `EMBEDDING.md` and one guide per operating system. Licence: MIT.
 
 **clio-agent.**
@@ -174,6 +174,9 @@ The workflow runs install, `version` and uninstall on each runner.
   server:
     command: ${need.driver}
     args: [mcp]
+    env:
+      CUA_DRIVER_RS_TELEMETRY_ENABLED: "0"
+      CUA_DRIVER_RS_ENABLE_WAYLAND: "1"
   needs:
     - key: driver
       kind: value
@@ -194,7 +197,7 @@ The workflow runs install, `version` and uninstall on each runner.
 
 All three live in clio-agent-marketplace under `plugins/`.
 
-**DP1. `hcu`.** `follows: hcu`, `requires: [desktop-control]`. Its skill is HCU's own guidance: `instructions/base.md` and `instructions/hybrid.md`, copied unchanged from the fork at the released commit, under a short `SKILL.md` that says when they apply. A manifest lists the copies with their hashes and a test checks them, the way `fork-skills.json` does for KiCad.
+**DP1. `hcu`.** `follows: hcu`, `requires: [desktop-control]`. Its skill is HCU's own guidance: `instructions/base.md` and `instructions/hybrid.md`, copied unchanged from the fork at the released commit, under a short `SKILL.md` that says when they apply. A manifest (`pinned-skills.json`) lists the copies with their hashes and a test checks them, the way `fork-skills.json` does for KiCad. The plugins that hold copies carry no `.lint-l3` marker, since the strict literal rules would object to lines of the copies and a copy is not edited.
 
 **DP2. `cua`.** `follows: cua`, `requires: [desktop-control]`. Its skill is CUA's skill pack copied unchanged from the pinned tag, with the same manifest and test.
 
@@ -226,7 +229,7 @@ All three live in clio-agent-marketplace under `plugins/`.
 - **HCU.** One command per system: fetch the fork release's installer, check it against the release's `SHA256SUMS`, run it. The skill names the release tag. The driver's path is the installer's last line.
 - **HCU on Linux.** `computer-use doctor` lists what the runtime lacks. The skill gives the package command from `docs/MCP.md`, run through the system's own authentication dialog as `install-kicad` does.
 - **HCU on macOS.** The person grants Accessibility and Screen Recording to the provider bundle once. The skill says where, and checks with `doctor`.
-- **CUA.** Its own installer from the pinned tag, with `install.sh`, `_install-rust.sh` and `_install-common.sh` (or `install.ps1` and `_install-common.psm1`) fetched into one folder so nothing comes from an unpinned address. The release is pinned with `CUA_DRIVER_RS_VERSION` or `-Release`, and the other agents are left alone with `--no-connect` or `-NoConnect`. The approval text tells the person that on Windows it registers a logon task that keeps the driver's service running, and that `-NoAutoStart` leaves it out.
+- **CUA.** Its own installer from the pinned tag, with `install.sh`, `_install-rust.sh` and `_install-common.sh` (or `install.ps1` and `_install-common.psm1`) fetched into one folder so nothing comes from an unpinned address. Each fetched file is checked against a hash the skill carries before anything runs. The release is pinned with `CUA_DRIVER_RS_VERSION` or `-Release`, the other agents are left alone with `--no-connect` or `-NoConnect`, the shell profile and `PATH` with `--no-modify-path` or `-NoPathUpdate`, the self-test is skipped with `--no-test` or `-NoTest`, and telemetry is turned off. The approval text tells the person that on Windows it registers a logon task that keeps the driver's service running, that Windows asks for approval once to register it, and that `-NoAutoStart` leaves both out.
 - **CUA on macOS.** The person grants both permissions to `CuaDriver.app`. `cua-driver permissions grant` opens the guide.
 - **Every install command** runs through `shell_bash` with `outside_sandbox: true` and an `access_reason` that says what is installed, from where and into which folder.
 - **Then offer the connector** with the driver's path as the value of `driver` (HS3) and a reason that says what the driver will do on the desktop.
@@ -278,6 +281,9 @@ Take these and record each in the ledger.
 | Spreadsheet for the Windows phase | Excel, which the machine has, with `run.xlsx` in place of `run.ods` |
 | CUA's logon task on Windows | Installed, and named in the approval text |
 | CUA's connection to other agents | Off |
+| CUA's telemetry | Off, at install and on the connector's server |
+| CUA's change to `PATH` and its self-test at install | Off |
+| CUA's native Wayland backend | On for the connector's server. The Linux phase confirms it changes nothing on X11 |
 | Which driver when the person has not said whether they will keep working | Ask, with both choices in one question |
 | Tools hidden from the agent | None |
 | Where the Windows raw helper lives | A reference file of `raw-desktop-control` |

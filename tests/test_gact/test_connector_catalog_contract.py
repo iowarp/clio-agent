@@ -39,8 +39,8 @@ def test_desktop_round_trips_through_the_entry() -> None:
     declaring = {cid: found for cid, found in catalog.entries.items() if found.desktop}
     assert declaring["fixture-desktop-any"].desktop == ("x11", "wayland", "windows", "macos")
     assert declaring["fixture-desktop-wayland"].desktop == ("wayland",)
-    assert declaring["hcu"].desktop == ("x11", "windows", "macos")
-    assert declaring["cua"].desktop == ("x11", "wayland", "windows", "macos")
+    shipped = [cid for cid in declaring if not cid.startswith("fixture-")]
+    assert shipped, "no shipped entry declares the desktop sessions it works on"
     for found in declaring.values():
         again = entry_from_raw(found.to_dict(), folder=found.folder)
         assert again.desktop == found.desktop

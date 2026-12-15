@@ -55,22 +55,45 @@ Read on 15 December 2026, before any code changed.
 | DN7 | **`plans/mcp-apps-surfaces-plan.md` is `docs/design/sdk/mcp-apps-surfaces-plan.md`** | Plan corrected: Contract |
 | DN8 | **The site does not document `requires` or `outside_sandbox`** on a connector entry (`site/src/content/docs/docs/sdk/connectors.mdx`) | Added with `desktop` under Done 6 |
 | DN9 | **A Windows SSH target's probe prints one capability line and GPU lines only**, and the POSIX capability line is found by its count of `\|` | HS1 prints its own prefixed lines |
+| DN10 | **CUA's Windows installer raises one UAC prompt by default.** `install.ps1` registers the `cua-driver-serve` Scheduled Task at the highest run level and elevates for it; `-NoAutoStart` skips both. The uninstaller elevates too. The plan as received said the installers need no administrator rights | Plan corrected: Current state, DP5. The skill names the prompt in the approval text |
+| DN11 | **CUA's installers change more than the plan listed.** They add to the shell profile or the user `PATH`, run a self-test, and the driver records pseudonymous usage metadata by default (`install.ps1` lines 1807 to 1883 at the tag) | Plan corrected: Current state, DP5, Defaults. All three are off |
+| DN12 | **Native Wayland is off in CUA unless `CUA_DRIVER_RS_ENABLE_WAYLAND=1` is in the driver's environment** (`LINUX.md`, section Wayland). DC2 as received set no `env`, and DL10 expects `cua` on Wayland | Plan corrected: DC2. The Linux phase confirms it on X11 and Wayland |
+| DN13 | **The strict literal lint objects to lines of the copied files** (`q3.csv` in `hybrid.md`, a date in `EMBEDDING.md`), and has no exemption for a pinned copy | `hcu` and `cua` carry no `.lint-l3`. `desktop-control` carries it |
+| DN14 | **The marketplace's pin tests fail on a Windows checkout with `core.autocrlf=true`** (kicad, home-assistant, weather), since the hashes are of LF files. Not from this work | The static suite is run on an LF clone: 140 passed |
 
 ## Decisions
 
 | ID | Decision | Where | Evidence | Status |
 | --- | --- | --- | --- | --- |
 | FR1 to FR9 | The fork's releases | | | open |
-| DC1 to DC5 | The driver connectors | | | open |
-| DP1 to DP6 | The plugins and their skills | | | open |
-| HS1 | A desktop fact on every target. Wire: `facts.desktop` is `{kind, reachable}`, or null where the target was not probed | | | open |
-| HS2 | A connector can say which desktop sessions it works on. Wire: the row carries `desktop` and, where it cannot be used, `unavailable: {reason, desktop}`. The offer's typed result is `connector_not_available_on_this_computer` | | | open |
+| DC1, DC2 | The `hcu` and `cua` entries, as the plan gives them. `cua` sets the two `env` values of DN11 and DN12 | `catalogs/connectors/hcu.yaml`, `cua.yaml` | `68426ff30`. Both validate (`test_connector_catalog_contract.py`). On this machine `row()` shows both available | tests only |
+| DC3 | Every tool is offered: neither entry sets `tools` or `hide_tools` | the two entries | | open until DQ10 |
+| DC4 | Logos. `cua.svg` is Cua's own mark, `docs/public/img/cua-logo-accent.svg` at the pinned tag; the repository is MIT and `legal/TRADEMARKS.md` allows the logo to refer to the project accurately. `hcu.svg` is a plain "H" monogram of our own: neither the fork nor upstream ships a mark | `catalogs/connectors/` | `68426ff30` | done |
+| DC5 | What a person sees without the driver | | | open |
+| DP1 | `hcu` plugin: `follows: hcu`, `requires: [desktop-control]`, HCU's `instructions/base.md` and `hybrid.md` copied from `3dce91a` | marketplace `plugins/hcu/` | `073d178`. `pinned-skills.json`: `base.md` `6e987192…e86baf`, `hybrid.md` `72bed1cb…8a0cce`. `test_pinned_skill_copies_match_their_pin` | tests only |
+| DP2 | `cua` plugin: CUA's eleven-file skill pack copied from `cua-driver-rs-v0.76.3` | marketplace `plugins/cua/` | `7a3fce9`. Every blob sha matched GitHub's. Same test | tests only |
+| DP3 | `desktop-control`: no connector, category `Desktop control`, three skills | marketplace `plugins/desktop-control/` | `38f2457`, `9b0728c` | tests only |
+| DP4 | Skill `drive-the-desktop` | `skills/drive-the-desktop/SKILL.md` | Read in full on 15 Dec 2026. Every bullet has a heading, plus "When nobody is there" for HS6 | open until DQ14 to DQ20 |
+| DP5 | Skill `install-desktop-driver` | `skills/install-desktop-driver/SKILL.md` | Read in full. The Windows blocks parse under Windows PowerShell 5.1. The HCU installer facts come from FR8 and are checked again once the release exists | open until DQ14, DQ24 |
+| DP6 | Skill `raw-desktop-control` | `skills/raw-desktop-control/` | `references/uia-helper.ps1` is Appendix A's first block. On this machine the helper found a dialog and read its controls under PowerShell 5.1; no click was sent. The Linux and macOS examples are unproven | open until DQ22, DQ23, DL5, DL9 |
+| HS1 | A desktop fact on every target. Wire: `facts.desktop` is `{kind, reachable}`, or null where the target could not be read. A machine with someone signed in that CLIO's process cannot reach reports its kind with `reachable: false` | `gact/infrastructure/desktop_probe.py`, `desktop_linux.py`, `desktop_session_env.py`, `models.py`; called at `probe.py` `_local_facts` and both SSH scripts | `0a846e454`, `3f4c8173a` (16 line samples). Recorded on this machine: `read_local()` gives `windows`, reachable; the PowerShell fragment prints `clio-desktop\|windows\|1\|1\|1`. The Linux, macOS and Windows-over-SSH samples are written from the fragments' format, not captured | tests only |
+| HS2 | A connector can say which desktop sessions it works on. Wire: the row carries `desktop` and, where it cannot be used, `unavailable: {reason, message, desktop}`. Reasons: `no_desktop_session`, `desktop_kind_not_supported`, `desktop_not_reachable`, and `desktop_unreadable`, added so a machine that could not be read is never called one with no desktop. Enabling is refused with HTTP 409 and the reason. The offer's typed result is `connector_not_available_on_this_computer`. A server gets only the session variables its environment lacks | `connectors/desktop_availability.py`, `connectors/desktop_session.py`; call sites in `connectors_service.py` (`row`, `check_soon`, `enable`), `connector_offer.py` (`offer_connector`, `_turned_on`), `tools/mcp_config.py` (`transport_for`) | `051e07826`. On this machine the Wayland-only fixture is refused with `desktop_kind_not_supported` | tests only |
 | HS3 | An offer can carry values. Wire: a need row on the card carries `offered` | | | open |
 | HS4 | A top-level `oneOf` reaches every model | | | open |
 | HS5 | A typed result when the system refuses a binary. Wire: `error.code` is `blocked_by_system_policy` | | | open |
 | HS6 | A script run uses what a person already allowed. Wire: the offer's typed result is `unattended_no_person` | | | open |
 
 Defaults taken, as the plan lists them: all as written, with the four rows the plan gained on 15 December 2026.
+
+## Where each probe reads
+
+| System | Local | Over SSH |
+| --- | --- | --- |
+| Linux | `loginctl list-sessions` and `show-session` (Type, Class, State, Remote, Display, Leader) for this user; live sockets in `/tmp/.X11-unix` and `$XDG_RUNTIME_DIR/wayland-*`; the process's own `DISPLAY` and `WAYLAND_DISPLAY` | The same reads in `sh`, with `[ -S ]` and `[ -O ]` in place of a connect |
+| Windows | `ProcessIdToSessionId`, `GetProcessWindowStation` and its name (`WinSta0`); `explorer.exe` in a session above 0 when the process is outside it | PowerShell: the process's `SessionId`, `[Environment]::UserInteractive`, the count of `explorer` in sessions above 0 |
+| macOS | `launchctl managername` (`Aqua`) and the owner of `/dev/console` | The same two commands |
+
+One sample from a real machine each: Windows, this machine, above under HS1. Linux and macOS are added by their phases.
 
 ## Qualification
 
@@ -109,3 +132,17 @@ Asked what a script run may do, how the no-desktop rows should run, and when to 
 > the linux team will run the linux phase dont worry
 
 > you can start the windows release, and ill put the apple secrets, but that is not a gate
+
+## CUA's installer files at `cua-driver-rs-v0.76.3`
+
+SHA-256 of each, as the install skill carries them. The paths the installer reports on each system are added when it runs.
+
+| File | SHA-256 |
+| --- | --- |
+| `install.sh` | `c9056eea6dbbb11749059d5eb506ea800ec761d5337685ec9b307baf72399c51` |
+| `_install-rust.sh` | `4d8dcebf51ce448b115f5b63110617a581898a2d808214e68156d7be78333dbf` |
+| `_install-common.sh` | `cbf440c088b93666a09d9dbca1e45e32bfecd5f292299cf531e75576b2476ad6` |
+| `install.ps1` | `739259a76ca6e597ce7569451fc7b76fd6bb1323440b0ea685202c69d1d6911a` |
+| `_install-common.psm1` | `99f34a84ceab04d4b488b1db4d71536c7a7ac7e645ac2ec295b4fd85244085b6` |
+| `uninstall.sh` | `ecb2cb7af6b40c0fc9bf218a803d6d2cb667e08f9b35739813ce9dc5481d820f` |
+| `uninstall.ps1` | `1bde1d55e0220fda853c262b5732ecd9b9bd9b181c7db3ee4013ca4be70a93ce` |

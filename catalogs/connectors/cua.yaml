@@ -19,6 +19,12 @@
   server:
     command: ${need.driver}
     args: [mcp]
+    env:
+      # The driver records pseudonymous usage metadata unless this is off (ledger DN11).
+      CUA_DRIVER_RS_TELEMETRY_ENABLED: "0"
+      # Its native Wayland backend is off unless this is in the driver's own environment
+      # (its LINUX.md, section Wayland; ledger DN12). It changes nothing elsewhere.
+      CUA_DRIVER_RS_ENABLE_WAYLAND: "1"
   needs:
     - key: driver
       kind: value
