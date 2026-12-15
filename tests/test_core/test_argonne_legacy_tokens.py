@@ -32,6 +32,21 @@ def _write_legacy(path):
     )
 
 
+def _as_default_home(monkeypatch):
+    """Each test runs in its own (non-default) home; present its store as the default one."""
+    import dataclasses
+
+    real = argonne_auth.get_secret_store()
+
+    class _Default:
+        home_scope = dataclasses.replace(real.home_scope, is_default=True)
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    monkeypatch.setattr(argonne_auth, "get_secret_store", lambda: _Default())
+
+
 def test_token_storage_builds_on_installed_globus_sdk():
     import globus_sdk
 
@@ -45,6 +60,7 @@ def test_legacy_token_file_is_imported_once(tmp_path, monkeypatch):
     legacy = tmp_path / "globus" / "tokens.json"
     _write_legacy(legacy)
     monkeypatch.setattr(argonne_auth, "token_paths", lambda: (str(legacy),))
+    _as_default_home(monkeypatch)
 
     storage = argonne_auth._build_token_storage(globus_sdk)
     data = storage.get_token_data_by_resource_server()
@@ -59,4 +75,15 @@ def test_legacy_file_without_gateway_token_is_ignored(tmp_path, monkeypatch):
     legacy.parent.mkdir(parents=True)
     legacy.write_text(json.dumps({"data": {"DEFAULT": {"auth.globus.org": {"x": 1}}}}))
     monkeypatch.setattr(argonne_auth, "token_paths", lambda: (str(legacy),))
+    assert argonne_auth._import_legacy_token_file() == {}
+
+
+def test_legacy_file_is_not_imported_into_another_home(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    legacy = tmp_path / "globus" / "tokens.json"
+    _write_legacy(legacy)
+    monkeypatch.setattr(argonne_auth, "token_paths", lambda: (str(legacy),))
+    store = SimpleNamespace(home_scope=SimpleNamespace(is_default=False))
+    monkeypatch.setattr(argonne_auth, "get_secret_store", lambda: store)
     assert argonne_auth._import_legacy_token_file() == {}

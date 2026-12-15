@@ -261,11 +261,18 @@ def _import_legacy_token_file() -> dict[str, dict[str, Any]]:
     Before tokens lived in the ``SecretStore``, the Globus SDK kept them in
     ``~/.globus/app/<client>/<app>/tokens.json`` (see :func:`token_paths`), and
     :func:`tokens_exist` still counts that file. Without this import, a user
-    signed in that way is told to log in again after upgrading. Returns the
-    imported ``{resource_server: token_data}`` map, or ``{}``.
+    signed in that way is told to log in again after upgrading. Only the default
+    home imports it. Returns the imported ``{resource_server: token_data}`` map,
+    or ``{}``.
     """
     import json  # noqa: PLC0415
 
+    # The file is shared by every home, but a sign-in made since is stored in the
+    # default home only: importing it into another home would revive an older,
+    # possibly expired session there. Other homes sign in (or take a token) themselves.
+    scope = getattr(get_secret_store(), "home_scope", None)
+    if scope is not None and not getattr(scope, "is_default", True):
+        return {}
     for path in token_paths():
         try:
             with open(path, encoding="utf-8") as fh:
