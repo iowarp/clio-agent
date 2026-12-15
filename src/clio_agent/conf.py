@@ -345,6 +345,33 @@ def _lookup(document: Mapping[str, Any], key: str) -> Any:
     return node
 
 
+_POLICY_UNAVAILABLE_LOGGED = False
+
+
+def _is_missing_clio_schemas(exc: ModuleNotFoundError) -> bool:
+    name = exc.name or ""
+    return name == "clio_schemas" or name.startswith("clio_schemas.")
+
+
+def _policy_maps() -> tuple[Mapping[str, Any], Mapping[str, Any]]:
+    """Return ``(locked_keys, managed_defaults)`` when ``clio_schemas`` is installed.
+
+    Minimal bootstrap workers (``install-bootstrap`` dependency group) run
+    without ``clio_schemas`` and therefore have no managed policy layer.
+    """
+    global _POLICY_UNAVAILABLE_LOGGED
+    try:
+        from clio_agent.policy.loader import locked_keys, managed_defaults  # noqa: PLC0415
+    except ModuleNotFoundError as exc:
+        if not _is_missing_clio_schemas(exc):
+            raise
+        if not _POLICY_UNAVAILABLE_LOGGED:
+            _POLICY_UNAVAILABLE_LOGGED = True
+            logger.debug("managed policy layer unavailable reason=clio_schemas_not_installed")
+        return {}, {}
+    return locked_keys(), managed_defaults()
+
+
 class ConfigStore:
     """Lazily-loaded, cached merge of the user + workspace config files.
 
@@ -489,9 +516,13 @@ class ConfigStore:
                 self._home_snapshot = None
             self._user_dir_snapshot = self._compute_user_dir()
 
-        from clio_agent.policy.loader import reload_managed_policy  # noqa: PLC0415
-
-        reload_managed_policy()
+        try:
+            from clio_agent.policy.loader import reload_managed_policy  # noqa: PLC0415
+        except ModuleNotFoundError as exc:
+            if not _is_missing_clio_schemas(exc):
+                raise
+        else:
+            reload_managed_policy()
 
     def file_value(self, key: str) -> Any:
         """Return the dotted-path value from the file layer, or ``_UNSET``."""
@@ -521,9 +552,9 @@ class ConfigStore:
         5. ``managed_default`` (org-recommended defaults from active policy)
         6. ``default`` (committed / in-code default)
         """
-        from clio_agent.policy.loader import locked_keys, managed_defaults  # noqa: PLC0415
+        locked, m_defaults = _policy_maps()
 
-        if key in locked_keys():
+        if key in locked:
             return "managed"
         if self.file_value(key) is not _UNSET:
             user, workspace = self._layer_paths()
@@ -535,7 +566,7 @@ class ConfigStore:
                 return "user"
         if (self._env_map().get(env) or "").strip():
             return "environment"
-        if key in managed_defaults():
+        if key in m_defaults:
             return "managed_default"
         return "default"
 
@@ -549,9 +580,7 @@ class ConfigStore:
         user_only: bool = False,
     ) -> T:
         """Resolve ``key`` across managed_locked → file → env → managed_default → default."""
-        from clio_agent.policy.loader import locked_keys, managed_defaults  # noqa: PLC0415
-
-        locked = locked_keys()
+        locked, m_defaults = _policy_maps()
         if key in locked:
             locked_value = locked[key]
             return cast(locked_value) if cast is not None else locked_value
@@ -561,7 +590,6 @@ class ConfigStore:
         env_value = self._env_map().get(env)
         if env_value is not None and env_value.strip() != "":
             return cast(env_value) if cast is not None else env_value  # type: ignore[return-value]
-        m_defaults = managed_defaults()
         if key in m_defaults:
             m_val = m_defaults[key]
             return cast(m_val) if cast is not None else m_val
