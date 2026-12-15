@@ -22,12 +22,17 @@ from __future__ import annotations
 
 import builtins
 import logging
+import time
 from typing import Any, Literal
 
 import httpx
 
 from clio_agent.client.connection import Connection, close_connection, open_connection
-from clio_agent.client.errors import ClioConnectionError, error_from_response
+from clio_agent.client.errors import (
+    ClioConnectionError,
+    ServiceUnavailableError,
+    error_from_response,
+)
 from clio_agent.client.events import EventStream
 from clio_agent.client.options import ClioOptions
 from clio_agent.client.run_api import RunAPI
@@ -49,6 +54,9 @@ from clio_agent.client.types import (
 )
 
 logger = logging.getLogger("clio_agent.client")
+
+#: How long a first message keeps retrying a typed ``agent_bootstrap_syncing`` refusal.
+BOOTSTRAP_SYNC_WAIT_S = 300.0
 
 
 PermissionAction = Literal["allow", "deny", "allow_session", "allow_workspace", "allow_script"]
@@ -509,7 +517,24 @@ class MessagesAPI:
             body["agent_id"] = agent_id
         if metadata:
             body["metadata"] = metadata
-        response = self._client._request("POST", f"/v1/sessions/{session_id}/messages", json=body)
+        # A new conversation's first message is refused with a recoverable 503
+        # ``agent_bootstrap_syncing`` while the server still loads its session tools
+        # (it waits 20 s itself). Nothing was accepted, so sending it again is safe.
+        deadline = time.monotonic() + BOOTSTRAP_SYNC_WAIT_S
+        announced = False
+        while True:
+            try:
+                response = self._client._request(
+                    "POST", f"/v1/sessions/{session_id}/messages", json=body
+                )
+                break
+            except ServiceUnavailableError as exc:
+                if exc.error != "agent_bootstrap_syncing" or time.monotonic() > deadline:
+                    raise
+                if not announced:
+                    logger.warning("session tools still loading; retrying the message")
+                    announced = True
+                time.sleep(exc.retry_after_s or 2.0)
         return PostMessageAck.model_validate(response.json())
 
     def list(self, session_id: str) -> list[Message]:
