@@ -162,6 +162,23 @@ class PolicyFactory:
             )
         if ss.require_revoke_on_signout:
             defaults["secrets.require_revoke_on_signout"] = True
+        if not ss.allow_remote_grant_forwarding:
+            locked["secrets.allow_remote_grant_forwarding"] = False
+            lock_reasons["secrets.allow_remote_grant_forwarding"] = (
+                f"{base_reason}: remote credential grant forwarding is disabled."
+            )
+        default_locations = ["in_process_local", "laptop_relay", "org_hub"]
+        if list(ss.allowed_issuer_locations) != default_locations:
+            locked["secrets.allowed_issuer_locations"] = list(ss.allowed_issuer_locations)
+            lock_reasons["secrets.allowed_issuer_locations"] = (
+                f"{base_reason}: allowed Grant Issuer locations are restricted."
+            )
+        if ss.max_remote_grant_ttl_s is not None:
+            locked["secrets.max_remote_grant_ttl_s"] = int(ss.max_remote_grant_ttl_s)
+            lock_reasons["secrets.max_remote_grant_ttl_s"] = (
+                f"{base_reason}: remote grant lifetime is capped at "
+                f"{int(ss.max_remote_grant_ttl_s)}s."
+            )
         if profile.models.require_approved_providers:
             locked["models.require_approved_providers"] = True
             locked["models.allowed_providers"] = list(profile.models.allowed_providers)

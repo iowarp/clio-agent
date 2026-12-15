@@ -276,7 +276,40 @@ def reload_managed_policy() -> PolicyEnvelope | None:
         reset_secret_store()
     except Exception:  # noqa: BLE001
         pass
+    try:
+        from clio_agent.grants.local_issuer import reset_local_issuer  # noqa: PLC0415
+
+        reset_local_issuer()
+    except Exception:  # noqa: BLE001
+        pass
     return env
+
+
+_VALID_ISSUER_LOCATIONS: tuple[str, ...] = ("in_process_local", "laptop_relay", "org_hub")
+
+
+def _parse_issuer_locations(raw: Any, default: list[str]) -> list[str]:
+    if isinstance(raw, (list, tuple)):
+        parsed = [str(item).strip() for item in raw if str(item).strip() in _VALID_ISSUER_LOCATIONS]
+        return parsed
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if not stripped:
+            return list(default)
+        return [
+            part.strip() for part in stripped.split(",") if part.strip() in _VALID_ISSUER_LOCATIONS
+        ]
+    return list(default)
+
+
+def _parse_optional_ttl_s(raw: Any) -> int | None:
+    if raw is None or raw == "":
+        return None
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return val if val >= 60 else None
 
 
 def active_secret_storage_policy() -> tuple[Any, bool]:
@@ -297,6 +330,19 @@ def active_secret_storage_policy() -> tuple[Any, bool]:
         require_revoke = bool(
             locked.get("secrets.require_revoke_on_signout", ss.require_revoke_on_signout)
         )
+        allow_remote = bool(
+            locked.get(
+                "secrets.allow_remote_grant_forwarding",
+                ss.allow_remote_grant_forwarding,
+            )
+        )
+        allowed_locations = _parse_issuer_locations(
+            locked.get("secrets.allowed_issuer_locations", ss.allowed_issuer_locations),
+            list(ss.allowed_issuer_locations),
+        )
+        max_remote_ttl = _parse_optional_ttl_s(
+            locked.get("secrets.max_remote_grant_ttl_s", ss.max_remote_grant_ttl_s)
+        )
         is_locked = any(k.startswith("secrets.") for k in locked)
         return (
             SecretStoragePolicy(
@@ -304,6 +350,9 @@ def active_secret_storage_policy() -> tuple[Any, bool]:
                 forbid_plaintext_file_fallback=forbid_plain,
                 allow_env_credential_seeding=allow_env,
                 require_revoke_on_signout=require_revoke,
+                allow_remote_grant_forwarding=allow_remote,
+                allowed_issuer_locations=allowed_locations,  # type: ignore[arg-type]
+                max_remote_grant_ttl_s=max_remote_ttl,
             ),
             is_locked,
         )
@@ -346,12 +395,35 @@ def active_secret_storage_policy() -> tuple[Any, bool]:
                 cast=conf.as_bool,
             )
         )
+        allow_remote = bool(
+            conf.resolve(
+                "secrets.allow_remote_grant_forwarding",
+                env="CLIO_SECRETS_ALLOW_REMOTE_GRANT_FORWARDING",
+                default=True,
+                cast=conf.as_bool,
+            )
+        )
+        raw_locations = conf.resolve(
+            "secrets.allowed_issuer_locations",
+            env="CLIO_SECRETS_ALLOWED_ISSUER_LOCATIONS",
+            default="",
+        )
+        allowed_locations = _parse_issuer_locations(raw_locations, list(_VALID_ISSUER_LOCATIONS))
+        raw_max_ttl = conf.resolve(
+            "secrets.max_remote_grant_ttl_s",
+            env="CLIO_SECRETS_MAX_REMOTE_GRANT_TTL_S",
+            default=None,
+        )
+        max_remote_ttl = _parse_optional_ttl_s(raw_max_ttl)
         return (
             SecretStoragePolicy(
                 mode=mode,  # type: ignore[arg-type]
                 forbid_plaintext_file_fallback=forbid_plain,
                 allow_env_credential_seeding=allow_env,
                 require_revoke_on_signout=require_revoke,
+                allow_remote_grant_forwarding=allow_remote,
+                allowed_issuer_locations=allowed_locations,  # type: ignore[arg-type]
+                max_remote_grant_ttl_s=max_remote_ttl,
             ),
             False,
         )
