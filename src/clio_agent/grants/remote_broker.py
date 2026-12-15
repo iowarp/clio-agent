@@ -117,8 +117,15 @@ class ProcessHardeningStatus:
     detail: str = ""
 
 
-def harden_broker_process() -> ProcessHardeningStatus:
-    """Apply ``RLIMIT_CORE=0``, ``PR_SET_DUMPABLE=0`` (Linux), and ``umask(0o077)``."""
+def harden_broker_process(*, disable_dumpable: bool = True) -> ProcessHardeningStatus:
+    """Apply ``RLIMIT_CORE=0``, ``umask(0o077)``, and optionally ``PR_SET_DUMPABLE=0`` (Linux).
+
+    ``disable_dumpable=True`` is appropriate for a dedicated broker process
+    (:class:`RemoteBrokerServer`). In-process ``clio-agent`` consumers pass
+    ``disable_dumpable=False`` because Linux ``PR_SET_DUMPABLE=0`` makes
+    ``/proc/<pid>/fd`` root-owned, which blocks same-UID ``clio-core`` shared
+    memory ``memfd`` attachment (``shm_attach: Permission denied``).
+    """
     core_zero = False
     dumpable_off = False
     umask_ok = False
@@ -139,7 +146,7 @@ def harden_broker_process() -> ProcessHardeningStatus:
         except Exception as exc:  # noqa: BLE001
             notes.append(f"rlimit_core:{type(exc).__name__}")
 
-    if sys.platform.startswith("linux"):
+    if disable_dumpable and sys.platform.startswith("linux"):
         try:
             libc = ctypes.CDLL(None, use_errno=True)
             prctl = libc.prctl
@@ -158,6 +165,8 @@ def harden_broker_process() -> ProcessHardeningStatus:
                 notes.append(f"prctl_errno:{ctypes.get_errno()}")
         except Exception as exc:  # noqa: BLE001
             notes.append(f"prctl:{type(exc).__name__}")
+    elif not disable_dumpable and sys.platform.startswith("linux"):
+        notes.append("pr_set_dumpable:skipped_for_clio_core_memfd_ipc")
 
     return ProcessHardeningStatus(
         platform=sys.platform,
@@ -1397,8 +1406,11 @@ class RemoteGrantSession:
         tmpfs_base_dir: Path | None = None,
         require_tmpfs_on_linux: bool = True,
         harden_process: bool = True,
+        disable_dumpable: bool = False,
     ) -> None:
-        self._hardening = harden_broker_process() if harden_process else None
+        self._hardening = (
+            harden_broker_process(disable_dumpable=disable_dumpable) if harden_process else None
+        )
         self._catalog = catalog or default_provider_catalog()
         self._grant = grant
         self._transport = UnixSocketIssuerClient(

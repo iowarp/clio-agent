@@ -29,6 +29,7 @@ SYNC_INTERVAL_S = 60.0
 def sync_account_grants(app: Any) -> None:
     """Write, refresh or delete every declared account grant file once (blocking)."""
 
+    from clio_agent.grants.errors import GrantError  # noqa: PLC0415
     from clio_agent.plugins.account_grants import (  # noqa: PLC0415
         read_grant,
         remove_grant,
@@ -50,7 +51,7 @@ def sync_account_grants(app: Any) -> None:
                     provider,
                     refresh_within=REFRESH_LEAD_S,
                 )
-            except (PermissionError, ValueError):
+            except (PermissionError, ValueError, GrantError):
                 rows = []
             except Exception:  # noqa: BLE001 - one provider must not stop the others
                 logger.exception("account grant read failed provider=%s", provider)
@@ -118,6 +119,15 @@ def start(app: Any) -> asyncio.Task[None]:
     auth = getattr(service, "auth", None)
     if auth is not None:
         auth.on_change = lambda: loop.call_soon_threadsafe(wake.set)
+    from clio_agent.grants.remote_broker import get_active_remote_grant_session  # noqa: PLC0415
+
+    remote = get_active_remote_grant_session()
+    if remote is not None:
+
+        def _on_revoked(_push: Any) -> None:
+            loop.call_soon_threadsafe(wake.set)
+
+        remote.on_revoked(_on_revoked)
     task = asyncio.create_task(_run(app, wake), name="clio-account-grants")
     app.state.account_grants_task = task
     return task

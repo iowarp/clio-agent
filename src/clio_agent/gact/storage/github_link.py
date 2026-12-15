@@ -172,6 +172,24 @@ class GitHubLink:
         purpose = _PURPOSE[consumer]
         entry = self._account()
         if entry is None:
+            if (remote := self.auth._remote_session(PROVIDER)) is not None:
+                if remote.revoked:
+                    return self._blocked(
+                        consumer,
+                        "grant_revoked",
+                        f"CLIO's remote GitHub credential grant was revoked (grant_revoked) "
+                        f"for {purpose}.",
+                        token_kind="remote_grant",
+                    )
+                if not remote.connected:
+                    return self._blocked(
+                        consumer,
+                        "transport_unavailable",
+                        f"CLIO's remote credential issuer link is unavailable "
+                        f"(transport_unavailable) for {purpose}.",
+                        token_kind="remote_grant",
+                    )
+                return GitHubLinkStatus(consumer, True, token_kind="remote_grant")
             return self._blocked(
                 consumer,
                 NOT_LINKED,
@@ -255,6 +273,8 @@ class GitHubLink:
     def credential(self, consumer: str, *, refresh_within: float = 60.0) -> tuple[str, int]:
         """``(token, seconds left)`` for ``consumer``; :class:`GitHubLinkUnavailable` if not."""
 
+        from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+
         status = self._link_status(consumer)
         if not status.usable:
             raise GitHubLinkUnavailable(status)
@@ -262,6 +282,14 @@ class GitHubLink:
             return self.auth.account_token(
                 self.principal, self.clio_id, PROVIDER, refresh_within=refresh_within
             )
+        except GrantError as exc:
+            blocked = self._blocked(
+                consumer,
+                exc.code,
+                f"{exc.code}: {exc.message}",
+                token_kind=status.token_kind,
+            )
+            raise GitHubLinkUnavailable(blocked) from exc
         except PermissionError as exc:
             after = self._link_status(consumer)
             if after.usable:
@@ -286,7 +314,8 @@ class GitHubLink:
 
         consumers = {consumer: self.status(consumer).wire() for consumer in CONSUMERS}
         return {
-            "linked": self._account() is not None,
+            "linked": self._account() is not None
+            or self.auth._remote_session(PROVIDER) is not None,
             "consumers": consumers,
             "link_step": LINK_STEP,
             "account_url": account_url(),

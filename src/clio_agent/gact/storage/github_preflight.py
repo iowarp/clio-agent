@@ -81,10 +81,17 @@ def source_cli(
             else status.message
         )
     command = source_arguments(record, arguments)
+    from clio_agent.grants.remote_broker import get_active_remote_grant_session  # noqa: PLC0415
+
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider("github"):
+        config_root = remote.materializer.root / remote.grant_id / "github-cli-preflight"
+    else:
+        config_root = service.auth.private_root / "github-cli"
     completed = run_github_cli(
         command,
         token=service.auth.token(record),
-        config_root=service.auth.private_root / "github-cli",
+        config_root=config_root,
     )
     if completed.returncode:
         raise PermissionError(

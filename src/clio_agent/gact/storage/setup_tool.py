@@ -49,10 +49,17 @@ def session_data_status(app: Any, sid: str) -> dict[str, Any]:
         authenticated = service.auth.account_connected(
             service.principal, service.store.clio_id, provider
         )
+        remote = service.auth._remote_session(provider)
+        grant_error = (
+            "grant_revoked"
+            if remote is not None and remote.revoked
+            else ("transport_unavailable" if remote is not None and not remote.connected else None)
+        )
         accounts.append(
             {
                 "provider": provider,
                 "authenticated": authenticated,
+                **({"grant_error": grant_error} if grant_error else {}),
                 "sign_in_available": bool(
                     ndp_configuration()[1]
                     if provider == "ndp"
