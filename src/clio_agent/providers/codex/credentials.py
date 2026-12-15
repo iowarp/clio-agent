@@ -128,6 +128,12 @@ class CodexCredentialStore:
         """Delete the stored CLIO Codex credential (leaves ``~/.codex/auth.json`` untouched)."""
         store = self._secret_store()
         store.delete_secret(_SCOPE_KEY)
+        try:
+            from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
+            get_local_issuer(store).revoke_all_for_provider("codex", reason="provider_sign_out")
+        except Exception:  # noqa: BLE001
+            pass
 
     def location(self) -> CredentialLocationInfo:
         """Return non-secret provenance for the active Codex credential."""

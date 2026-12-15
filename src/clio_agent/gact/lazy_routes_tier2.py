@@ -198,6 +198,9 @@ def mount_tier2_group(
         register_diffs_routes(app, deps)
         register_memory_routes(app)
     elif group == "session_extras":
+        from clio_agent.gact.routes.auth_grants import (  # noqa: PLC0415
+            register_auth_grants_routes,
+        )
         from clio_agent.gact.routes.auth_vault import (  # noqa: PLC0415
             register_auth_vault_routes,
         )
@@ -210,6 +213,7 @@ def mount_tier2_group(
         from clio_agent.gact.routes.policy import register_policy_routes  # noqa: PLC0415
 
         register_auth_vault_routes(app)
+        register_auth_grants_routes(app)
         from clio_agent.gact.routes.provider_models_refresh import (  # noqa: PLC0415
             register_provider_models_refresh_routes,
         )
