@@ -270,7 +270,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             try:
                 from clio_agent.providers import argonne_auth  # noqa: PLC0415
 
-                authed = (
+                authed = bool(argonne_auth.env_token_var()) or (
                     argonne_auth.tokens_exist()
                     and argonne_auth.sdk_available()
                     and argonne_auth.check_auth_status()
@@ -311,17 +311,65 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
 
                 loc = CodexCredentialStore().location()
                 return loc.model_dump(mode="json") if loc is not None else None
-            if preset.id == "argonne":
+            if preset.provider == "argonne":
                 from clio_agent.providers import argonne_auth  # noqa: PLC0415
 
                 loc = argonne_auth.credential_location()
                 return loc.model_dump(mode="json") if loc is not None else None
             if preset.id == "copilot":
+                from clio_schemas.secret_storage import CredentialLocationInfo  # noqa: PLC0415
+
+                from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
+                from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
                 storage_svc = getattr(app.state, "connected_storage", None)
+                store = (
+                    storage_svc.auth.secret_store()
+                    if storage_svc is not None
+                    else get_secret_store()
+                )
                 if storage_svc is not None:
-                    loc = storage_svc.auth.account_location("github")
-                    return loc.model_dump(mode="json") if loc is not None else None
-                return None
+                    vault_connected = storage_svc.auth.account_connected(
+                        storage_svc.principal, storage_svc.store.clio_id, "github"
+                    )
+                else:
+                    gh_meta = store.list_metadata("storage-oauth/github/")
+                    vault_connected = any(not m.extra.get("invalid") for m in gh_meta.values())
+                if vault_connected:
+                    if storage_svc is not None:
+                        loc = storage_svc.auth.account_location("github")
+                    else:
+                        active_keys = sorted(
+                            k
+                            for k, m in store.list_metadata("storage-oauth/github/").items()
+                            if not m.extra.get("invalid")
+                        )
+                        loc = store.location_for(active_keys[-1])
+                    return loc.model_dump(mode="json")
+                raw_env_var = copilot_auth.gh_env_token_var(respect_policy=False)
+                if raw_env_var and store.env_credentials_allowed():
+                    return store.environment_location(raw_env_var).model_dump(mode="json")
+                if copilot_auth.gh_cli_token():
+                    detail = (
+                        f"Environment variable {raw_env_var} ignored: "
+                        "environment credentials are disabled by policy."
+                        if raw_env_var and not store.env_credentials_allowed()
+                        else ""
+                    )
+                    cli_loc = CredentialLocationInfo(
+                        backend="external_cli",
+                        store_label="External CLI (gh auth token)",
+                        scope="gh auth token",
+                        locked=False,
+                        policy_locked=store.posture().policy_locked,
+                        detail=detail,
+                    )
+                    return cli_loc.model_dump(mode="json")
+                loc = store.location_for_or_env(
+                    "storage-oauth/github/default",
+                    env_var=raw_env_var,
+                )
+                return loc.model_dump(mode="json")
             if preset.requires_api_key:
                 from clio_agent.providers.api_key_store import (  # noqa: PLC0415
                     ProviderApiKeyStore,

@@ -96,12 +96,15 @@ def resolve_argonne_token() -> str:
     triggers an interactive OAuth flow (this runs from ``/health``, ``/doctor``
     and TUI introspection where blocking on a browser would be hostile).
     """
-    override = (
-        os.environ.get("CLIO_ARGONNE_TOKEN", "").strip()
-        or os.environ.get("ALCF_INFERENCE_TOKEN", "").strip()
-    )
-    if override:
-        return override
+    from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
+
+    if env_credentials_allowed():
+        override = (
+            os.environ.get("CLIO_ARGONNE_TOKEN", "").strip()
+            or os.environ.get("ALCF_INFERENCE_TOKEN", "").strip()
+        )
+        if override:
+            return override
 
     try:
         from clio_agent.providers.argonne_auth import (  # noqa: PLC0415
@@ -169,7 +172,11 @@ def resolve(provider: str, credential_ref: str = "") -> str:
     if account:
         # Named per-account credential: a distinct, keyed source. No fallback
         # to the default env var — a missing named credential returns "".
-        return os.environ.get(_named_account_env_var(provider, account), "")
+        from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
+
+        if not env_credentials_allowed():
+            return ""
+        return os.environ.get(_named_account_env_var(provider, account), "").strip()
 
     # Default cloud ref: the well-known per-provider env var, read-only.
     # provider_id only, never runtime_kind (Part 3): llama.cpp and vLLM share
@@ -179,13 +186,16 @@ def resolve(provider: str, credential_ref: str = "") -> str:
     # keyless.
     # A key a client saved (the durable store) wins over the env var.
     from clio_agent.providers.api_key_store import stored_api_key  # noqa: PLC0415
+    from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
 
     saved = stored_api_key(provider)
     if saved:
         return saved
+    if not env_credentials_allowed():
+        return ""
     env_var = _CLOUD_API_KEY_ENV.get(provider)
     if env_var:
-        return os.environ.get(env_var, "")
+        return os.environ.get(env_var, "").strip()
     return ""
 
 
