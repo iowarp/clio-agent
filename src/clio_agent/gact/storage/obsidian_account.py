@@ -133,10 +133,14 @@ class ObsidianAccount:
 
     def credential_location(self) -> CredentialLocationInfo:
         """Return non-secret provenance for Obsidian CLI's owner-only token file."""
+        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
         return CredentialLocationInfo(
             backend="external_cli",
-            store_label="Obsidian Headless CLI (owner-only token file)",
+            store_label="Obsidian Headless CLI",
             scope="storage-obsidian/auth_token",
+            locked=False,
+            policy_locked=get_secret_store().posture().policy_locked,
         )
 
     def logout(self) -> dict[str, Any]:
