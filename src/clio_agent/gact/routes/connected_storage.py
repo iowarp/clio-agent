@@ -60,8 +60,10 @@ T = TypeVar("T")
 
 def register_connected_storage_routes(app: FastAPI) -> None:
     """Register host-owned sources, trusted auth and separately named lifecycle operations."""
+    from clio_agent.gact.storage.cluster_resource_graph import resolve_storage_root  # noqa: PLC0415
+
     service = StorageService(
-        paths.user_data_dir() / "connected-sources",
+        resolve_storage_root(paths.user_data_dir() / "connected-sources"),
         paths.user_config_dir() / "storage-auth" / "credentials.json",
     )
     app.state.connected_storage = service

@@ -171,7 +171,9 @@ def prepare_connect(
             approved_source_id,
         )
     from clio_agent.gact.storage.ndp_source import public_selection
+    from clio_agent.gact.storage.transfers import check_grant_active
 
+    check_grant_active(provider)
     public_ndp = provider == "ndp" and public_selection(service.store, existing)
     if (
         provider in {"github", "google_drive", "globus", "ndp", "s3"}

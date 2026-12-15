@@ -191,7 +191,11 @@ def linked_config_dir() -> Path | None:
     from clio_agent.grants.remote_broker import get_active_remote_grant_session  # noqa: PLC0415
 
     remote = get_active_remote_grant_session()
-    if remote is not None and remote.covers_provider("github") and remote.revoked:
+    if (
+        remote is not None
+        and remote.covers_provider("github")
+        and remote.is_provider_revoked("github")
+    ):
         # Keep GH_CONFIG_DIR isolated to an empty owner-only tmpfs folder so a
         # revoked remote grant can never fall back to an ambient host ~/.config/gh.
         revoked_dir = account_config_dir().parent / "revoked"

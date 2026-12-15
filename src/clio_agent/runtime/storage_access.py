@@ -62,9 +62,17 @@ def _source_records() -> list[dict]:
     return list(once(("storage.ledger",), _read_source_records))
 
 
+def _connected_sources_dir() -> Path:
+    from clio_agent.gact.storage.cluster_resource_graph import (  # noqa: PLC0415
+        resolve_storage_root,
+    )
+
+    return resolve_storage_root(paths.user_data_dir() / "connected-sources")
+
+
 def _read_source_records() -> list[dict]:
     global _LEDGER
-    database = paths.user_data_dir() / "connected-sources" / "sources.sqlite3"
+    database = _connected_sources_dir() / "sources.sqlite3"
     if not database.exists():
         return []
     signature = _ledger_signature(database)
@@ -106,12 +114,7 @@ def _materialized(workspace_root: Path) -> tuple[Path, ...]:
             roots.append(Path(source["local_path"]).resolve())
             if row.get("manifest_id"):
                 roots.append(
-                    (
-                        paths.user_data_dir()
-                        / "connected-sources"
-                        / source["id"]
-                        / row["manifest_id"]
-                    ).resolve()
+                    (_connected_sources_dir() / source["id"] / row["manifest_id"]).resolve()
                 )
     return tuple(roots)
 
@@ -130,7 +133,7 @@ def _storage_access_roots() -> tuple[tuple[Path, ...], tuple[Path, ...]]:
     from clio_agent.runtime.read_rules import blocked_roots  # noqa: PLC0415 - import cycle
 
     try:
-        data = paths.user_data_dir() / "connected-sources"
+        data = _connected_sources_dir()
     except paths.HomeDirectoryUnavailable:
         return (), ()
     # What the person's Block read rules name (stored secrets by default), then each

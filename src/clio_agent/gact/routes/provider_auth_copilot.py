@@ -136,7 +136,7 @@ def copilot_vault_connected(app: Any) -> bool:
         )
     remote = get_active_remote_grant_session()
     if remote is not None and remote.covers_provider(_GITHUB):
-        return bool(remote.connected and not remote.revoked)
+        return bool(remote.is_provider_connected(_GITHUB))
     store = get_secret_store()
     posture = store.posture()
     if posture.locked or posture.active_backend == "policy_blocked":

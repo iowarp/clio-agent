@@ -1189,6 +1189,19 @@ def _extract_access_token_only(
                         tok = entry.get("access_token") or entry.get("token")
                         if isinstance(tok, str) and tok.strip():
                             return tok.strip(), _exp_from(entry)
+        # Only fall back to the top-level token when it explicitly matches the requested
+        # resource_server (or Globus's default Transfer API server, which StorageAuth stores
+        # at the top level). Never hand the Transfer API token to a collection HTTPS server.
+        for root in candidate_roots:
+            declared_rs = root.get("resource_server")
+            if declared_rs == resource_server or (
+                declared_rs is None and resource_server == "transfer.api.globus.org"
+            ):
+                for key in ("access_token", "token", "oauth_token", "bearer_token"):
+                    val = root.get(key)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip(), _exp_from(root)
+        return None, fallback_exp
 
     # Direct access token fields (strictly excluding refresh_token).
     for root in candidate_roots:

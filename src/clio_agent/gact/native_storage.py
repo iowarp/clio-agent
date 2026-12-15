@@ -148,9 +148,13 @@ def register_native_storage(
         manifest = service.store.get("manifest", manifest_id, Manifest) if manifest_id else None
         return {
             "source_id": record.source.id,
+            "label": record.source.label,
             "provider": record.source.provider,
             "operation_id": operation.id,
             "state": operation.state,
+            "local_path": record.source.local_path
+            if operation.kind == "materialize" and operation.state == "completed"
+            else None,
             "bytes_done": operation.bytes_done,
             "bytes_total": operation.bytes_total,
             "manifest_id": manifest_id,
