@@ -247,8 +247,17 @@ def unreachable_error(
             **extras,
         }
     if structured and str(structured.get("message") or "").strip():
+        message = str(structured["message"]).strip()
+        from clio_agent.tools import start_failure  # noqa: PLC0415
+
+        if (
+            code == start_failure.LAUNCHER_MISSING_CODE
+            and found.requires
+            and start_failure.names_a_path(raw_detail)
+        ):  # DC5: a path that names no file is followed by the entry's own words
+            message = f"{message} {found.requires}"
         return {
-            "message": str(structured["message"]).strip(),
+            "message": message,
             "code": code,
             "detail": raw_detail,
             **extras,

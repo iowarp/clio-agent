@@ -26,7 +26,9 @@ from clio_agent.tools import foreground_cancellation as foreground_cancel
 from clio_agent.tools import (
     harness_notes,
     mcp_result_media,
+    mount_failures,
     stall_watch,
+    start_failure,
     tool_presentation,
 )
 from clio_agent.tools import task_call_context as task_calls
@@ -700,6 +702,7 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
                 ensure_namespace_ready_for_call(
                     self, _ns, _ns_spec, cancellation_checker=cancellation_checker
                 )
+                mount_failures.clear(get_active_tool_workspace_root(), _ns)
             with commitment_activity.track(timeout is None):
                 outcome = foreground_cancel._run_foreground_coroutine(
                     app_loop or self._loop,
@@ -733,6 +736,9 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
                 notify_tool_observer(tool_observer, name, effective_args, "completed", error_text)
                 raise uncertain from exc
             error_text = repr(exc)
+            if (typed := start_failure.describe(exc)) is not None:  # HS5, DC5: the typed reason
+                exc.add_note(typed.for_agent)
+                mount_failures.record(get_active_tool_workspace_root(), _ns, exc)
             if hint := missing_path_hint(effective_args):
                 exc.add_note(hint)
                 injections.note("path_hint", hint)

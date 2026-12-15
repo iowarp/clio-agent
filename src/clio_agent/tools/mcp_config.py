@@ -59,6 +59,7 @@ __all__ = [
     "MCPAuthConfig",
     "MCPServerSpec",
     "MCPConfigError",
+    "LauncherNotFound",
     "MCPSpawnError",
     "BUILTIN_SERVER_NAMES",
     "expand_env",
@@ -128,6 +129,18 @@ class MCPSpawnError(RuntimeError):
     downstream as an opaque ``_UnsupportedSessionAgent`` / "tools unavailable" — the
     exact undiagnosable chain the gact-tui team hit on a default deployment.
     """
+
+
+class LauncherNotFound(MCPSpawnError):
+    """The declared launcher names no program: ``command`` is what the entry declares.
+
+    Carries the command so the start failure is typed from the error itself
+    (:mod:`clio_agent.tools.start_failure`), not from its text.
+    """
+
+    def __init__(self, message: str, *, command: str) -> None:
+        super().__init__(message)
+        self.command = command
 
 
 @dataclass(frozen=True, repr=False)
@@ -590,10 +603,11 @@ def transport_for(spec: MCPServerSpec, *, cwd: str | None = None) -> Any:
         if bundled is not None:
             resolved, resolved_args, launcher_env = bundled
         if not resolved:
-            raise MCPSpawnError(
+            raise LauncherNotFound(
                 f"MCP server {spec.name!r}: launcher command {spec.command!r} not found on "
                 f"PATH (cannot spawn the stdio subprocess). Ensure it is installed and on "
-                f"PATH for the clio-agent process. source={spec.source or 'unknown'}"
+                f"PATH for the clio-agent process. source={spec.source or 'unknown'}",
+                command=spec.command,
             )
 
         # Preserve the host environment beneath explicit server overrides.

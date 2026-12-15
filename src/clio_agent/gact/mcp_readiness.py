@@ -108,9 +108,12 @@ def _retryable_mount_error(exc: BaseException) -> bool:
     already waited out its no-progress window, so a restart would only repeat it.
     """
 
+    from clio_agent.tools import system_policy  # noqa: PLC0415
     from clio_agent.tools.mcp_prepare import PrepareError  # noqa: PLC0415
     from clio_agent.tools.mcp_server_progress import NoProgressTimeout  # noqa: PLC0415
 
+    if system_policy.find(exc) is not None:  # a policy refusal does not pass by waiting
+        return False
     return not isinstance(
         exc, (FileNotFoundError, PermissionError, ValueError, NoProgressTimeout, PrepareError)
     )

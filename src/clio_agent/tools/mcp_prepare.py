@@ -92,6 +92,8 @@ LAUNCHER_MISSING = "mcp_prepare_launcher_missing"
 PROVISION_FAILED = "mcp_prepare_provision_failed"
 PROVISION_NO_PROGRESS = "mcp_prepare_provision_no_progress"
 START_FAILED = "mcp_prepare_start_failed"
+#: The operating system refused to run the server's executable (HS5); on the wire as is.
+BLOCKED_BY_SYSTEM_POLICY = "blocked_by_system_policy"
 START_NO_PROGRESS = "mcp_prepare_start_no_progress"
 CACHE_LOCK_TIMEOUT = "mcp_prepare_cache_lock_timeout"
 PROVISION_ACCESS_DENIED = "mcp_prepare_provision_access_denied"
@@ -140,6 +142,11 @@ PREPARE_REASONS: dict[str, str] = {
         "tools.mcp.provision_max_wait_s."
     ),
     START_FAILED: "The server process did not start or closed its connection.",
+    BLOCKED_BY_SYSTEM_POLICY: (
+        "This computer's security policy refused to run the server's executable (Windows "
+        "App Control or group policy, security software, or a macOS quarantine); CLIO "
+        "cannot override that."
+    ),
     START_NO_PROGRESS: (
         "The server neither answered nor did any work for tools.mcp.no_progress_s, or "
         "was still starting at tools.mcp.max_wait_s."
@@ -202,9 +209,11 @@ _SYNC_BOOL_FLAGS = frozenset(
 class PrepareError(RuntimeError):
     """A typed preparation failure: ``reason`` is a :data:`PREPARE_REASONS` key."""
 
-    def __init__(self, reason: str, detail: str) -> None:
+    def __init__(self, reason: str, detail: str, *, command: str = "") -> None:
         self.reason = reason
         self.detail = detail
+        #: The declared launcher a ``LAUNCHER_MISSING`` names (DC5: typed, not parsed).
+        self.command = command
         super().__init__(f"{reason}: {detail}")
 
 
@@ -657,7 +666,11 @@ def _run_provision(
         )
     except OSError as exc:
         confined.release()
-        raise PrepareError(LAUNCHER_MISSING, f"{plan.argv[0]}: {exc}") from exc
+        from clio_agent.tools import system_policy  # noqa: PLC0415
+
+        system_policy.attach(exc, plan.argv[0])
+        reason = BLOCKED_BY_SYSTEM_POLICY if system_policy.find(exc) else LAUNCHER_MISSING
+        raise PrepareError(reason, f"{plan.argv[0]}: {exc}") from exc
     output: list[bytes] = []
     errors: list[bytes] = []
     readers = [
@@ -835,7 +848,9 @@ def provision(namespace: str, spec: Any, *, cwd: str | None = None) -> str:
 
         resolved = resolve_launcher(str(spec.command))
         if not resolved:
-            raise PrepareError(LAUNCHER_MISSING, f"{spec.command!r} is not on PATH")
+            raise PrepareError(
+                LAUNCHER_MISSING, f"{spec.command!r} is not on PATH", command=str(spec.command)
+            )
         plan = provision_plan(spec, resolved)
     if isinstance(plan, str):
         if plan == PROVISION_UNSUPPORTED_LAUNCHER:
@@ -977,6 +992,10 @@ def classify(exc: BaseException, phase: str) -> str:
 
     if isinstance(exc, PrepareError):
         return exc.reason
+    from clio_agent.tools import system_policy  # noqa: PLC0415
+
+    if system_policy.find(exc) is not None:
+        return BLOCKED_BY_SYSTEM_POLICY
     if isinstance(exc, LauncherCacheLockTimeoutError):
         return CACHE_LOCK_TIMEOUT
     if isinstance(exc, (MCPSpawnError, FileNotFoundError)):
