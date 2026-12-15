@@ -47,3 +47,40 @@
       agent_settable: true
       help: Leave empty for this machine. Otherwise a host name.
   plugin: fixture-secret-skills
+
+# A connector that works on every desktop kind: available wherever the computer has a
+# desktop session CLIO can reach. Its server reports the session variables it got.
+- id: fixture-desktop-any
+  name: Fixture Desktop
+  description: A test connector that needs a desktop session of any kind
+  desktop: [x11, wayland, windows, macos]
+  requires: A desktop session
+  server:
+    command: ${CLIO_CONNECTOR_FIXTURE_PYTHON}
+    args: [-B, "${CLIO_CONNECTOR_FIXTURE_DIR}/connector_fixture_server.py", --mode, session]
+  needs: []
+
+# A connector that works only on a Wayland session: unavailable on Windows, macOS and X11.
+- id: fixture-desktop-wayland
+  name: Fixture Wayland Desktop
+  description: A test connector that needs a Wayland desktop session
+  desktop: [wayland]
+  server:
+    command: ${CLIO_CONNECTOR_FIXTURE_PYTHON}
+    args: [-B, "${CLIO_CONNECTOR_FIXTURE_DIR}/connector_fixture_server.py", --mode, session]
+  needs: []
+
+# A required value the agent may set, placed in the command: the offer that carries values.
+- id: fixture-value-command
+  name: Fixture Value
+  description: A test connector whose command is a value the agent sets
+  server:
+    command: ${need.program}
+    args: [-B, "${CLIO_CONNECTOR_FIXTURE_DIR}/connector_fixture_server.py", --mode, plain]
+  needs:
+    - key: program
+      kind: value
+      label: Where the program is
+      required: true
+      agent_settable: true
+      help: The full path to a Python that has fastmcp.

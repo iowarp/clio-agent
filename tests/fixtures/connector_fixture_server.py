@@ -1,6 +1,10 @@
 """Synthetic MCP servers behind the fixture connectors (tests/fixtures/connectors).
 
 ``--mode plain``: one tool, nothing to set up.
+``--mode session``: one tool that reports the five desktop-session variables in its
+environment (``DISPLAY``, ``XAUTHORITY``, ``XDG_RUNTIME_DIR``, ``DBUS_SESSION_BUS_ADDRESS``,
+``WAYLAND_DISPLAY``; empty when unset) and its pid, to prove what a connector with
+``desktop`` set is started with.
 ``--mode secret``: reads ``FIXTURE_TOKEN`` and ``FIXTURE_WHERE`` from its environment
 and reports only a short hash of the token, never the token, so a check can prove
 the server received it without the value reaching the model or a transcript.
@@ -15,6 +19,14 @@ from typing import Any
 
 from fastmcp import FastMCP
 
+SESSION_VARIABLES = (
+    "DISPLAY",
+    "XAUTHORITY",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "WAYLAND_DISPLAY",
+)
+
 
 def application(mode: str) -> FastMCP:
     mcp = FastMCP(f"Connector fixture ({mode})")
@@ -24,6 +36,16 @@ def application(mode: str) -> FastMCP:
         def fixture_ping(text: str = "ping") -> dict[str, Any]:
             """Echo a word back from the plain fixture connector (no external effects)."""
             return {"echo": text, "server": "fixture-plain"}
+
+    elif mode == "session":
+
+        @mcp.tool()
+        def fixture_session_check() -> dict[str, Any]:
+            """Report the desktop-session variables this fixture server was started with."""
+            return {
+                "variables": {name: os.environ.get(name, "") for name in SESSION_VARIABLES},
+                "pid": os.getpid(),
+            }
 
     else:
 
@@ -45,5 +67,5 @@ def application(mode: str) -> FastMCP:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=("plain", "secret"), default="plain")
+    parser.add_argument("--mode", choices=("plain", "secret", "session"), default="plain")
     application(parser.parse_args().mode).run(transport="stdio", show_banner=False)
