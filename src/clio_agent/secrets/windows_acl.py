@@ -45,6 +45,9 @@ _cached_user_sid: str | None = None
 
 def _current_windows_user_sid() -> str:
     """Return the string SID (e.g. ``S-1-5-21-...``) of the current process token user."""
+    if sys.platform != "win32":
+        raise OSError("_current_windows_user_sid is only supported on Windows")
+
     global _cached_user_sid
     if _cached_user_sid is not None:
         return _cached_user_sid

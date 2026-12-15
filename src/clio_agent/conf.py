@@ -479,9 +479,6 @@ class ConfigStore:
         with self._lock:
             self._data = None
             self._defaults = None
-            from clio_agent.policy.loader import reload_managed_policy  # noqa: PLC0415
-
-            reload_managed_policy()
             # Re-snapshot the workspace root + home: reload() runs unpatched
             # (e.g. the per-test fixture after monkeypatch.chdir), unlike the
             # lazy _load.
@@ -491,6 +488,10 @@ class ConfigStore:
             except RuntimeError:
                 self._home_snapshot = None
             self._user_dir_snapshot = self._compute_user_dir()
+
+        from clio_agent.policy.loader import reload_managed_policy  # noqa: PLC0415
+
+        reload_managed_policy()
 
     def file_value(self, key: str) -> Any:
         """Return the dotted-path value from the file layer, or ``_UNSET``."""

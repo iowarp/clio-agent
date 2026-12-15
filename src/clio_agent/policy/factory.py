@@ -150,6 +150,8 @@ class PolicyFactory:
             lock_reasons["secrets.mode"] = (
                 f"{base_reason}: secret storage mode is locked to {effective_mode}."
             )
+        else:
+            defaults["secrets.mode"] = ss.mode
         if ss.forbid_plaintext_file_fallback:
             locked["secrets.forbid_plaintext_file_fallback"] = True
             lock_reasons["secrets.forbid_plaintext_file_fallback"] = (

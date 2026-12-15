@@ -2210,6 +2210,9 @@ provenance.agentic.flowcept.persistence_owner: "client"
 # only when the Flowcept backend is trusted with full content.
 provenance.agentic.flowcept.privacy: "metadata"
 
+# CLIO_PROVENANCE_FLOWCEPT_SPOOL_MAX_MB  (int)  <- src/clio_agent/gact/provenance/flowcept_spool.py
+provenance.agentic.flowcept.spool_max_mb: 256
+
 # CLIO_FLOWCEPT_WORKFLOW_SCOPE  (str)  <- src/clio_agent/gact/provenance/factory.py
 # Whether a Flowcept workflow record spans one session or the process
 # ("session" default); change to correlate sessions as one workflow.
@@ -2220,20 +2223,28 @@ provenance.agentic.flowcept.workflow_scope: "session"
 # then the workspace default -- redirects provenance output.
 # provenance.agentic.jsonl.path:  # default unset; resolved in code
 
-# CLIO_PROVENANCE_PROVIDERS  (list)  <- src/clio_agent/provenance_config.py
-# Comma-separated agentic provenance providers to run (default ["jsonl"]);
-# add "flowcept" for external tooling, or clear to disable.
-provenance.agentic.providers: ["jsonl"]
+# CLIO_PROVENANCE_MAX_REMOTE_TIER  (str)  <- src/clio_agent/gact/routes/policy.py
+provenance.agentic.max_remote_tier: "metadata"
 
-# CLIO_PROVENANCE_QUERY_DEFAULT  (str)  <- src/clio_agent/gact/provenance/handoff.py
-# Which provenance provider name /v1/provenance queries answer from by
-# default ("native"); change to make Flowcept the default source.
-provenance.agentic.query_default: "native"
+# CLIO_PROVENANCE_NATIVE_MAX_SEGMENT_MB  (float)  <- src/clio_agent/gact/provenance/jsonl_rotation.py
+provenance.agentic.native.max_segment_mb: 50.0
+
+# CLIO_PROVENANCE_NATIVE_MAX_TOTAL_MB  (float)  <- src/clio_agent/gact/provenance/jsonl_rotation.py
+provenance.agentic.native.max_total_mb: 1024.0
+
+# CLIO_PROVENANCE_NATIVE_PATH  (str)  <- src/clio_agent/provenance_config.py
+# provenance.agentic.native.path:  # default unset; resolved in code
+
+# CLIO_PROVENANCE_NATIVE_RETENTION_DAYS  (int)  <- src/clio_agent/gact/provenance/jsonl_rotation.py
+provenance.agentic.native.retention_days: 30
 
 # CLIO_PROVENANCE_QUEUE_SIZE  (int)  <- src/clio_agent/gact/provenance/factory.py
 # Max buffered events in the provenance dispatcher's async queue before
 # backpressure; raise on high event-rate sessions.
 provenance.agentic.queue_size: 4096
+
+# CLIO_PROVENANCE_AGENTIC_STORE  (str)  <- src/clio_agent/provenance_config.py
+provenance.agentic.store: "native"
 
 # CLIO_CMF_ARTIFACT_ROOT  (str)  <- src/clio_agent/gact/artifacts/provenance/cmf_mode.py
 # Filesystem path where the CMF artifact-provenance backend stores artifact
@@ -2292,6 +2303,11 @@ provenance.artifacts.native.storage: "file"
 # (Common Metadata Framework); switch to integrate with CMF.
 provenance.artifacts.provider: "native"
 
+# CLIO_PROVENANCE_ARTIFACTS_PROVIDER  (str)  <- src/clio_agent/telemetry/exporter.py
+# Which backend records artifact lineage: 'native' (built-in) or 'cmf'
+# (Common Metadata Framework); switch to integrate with CMF.
+provenance.artifacts.provider: "native"
+
 # CLIO_ARTIFACT_PROVENANCE_QUEUE_SIZE  (int)  <- src/clio_agent/gact/artifacts/provenance/factory.py
 # Max queued artifact-provenance events awaiting async dispatch; raise if a
 # slow provider causes drops under bursty activity.
@@ -2315,6 +2331,9 @@ provenance.attention: "false"
 # template (files only) for attention ranges; set for air-gapped nodes or
 # custom templates.
 # provenance.attention.tokenizer:  # default unset; resolved in code
+
+# CLIO_PROVENANCE_DEV_FACTORY  (str)  <- src/clio_agent/provenance_config.py
+# provenance.dev_factory.callable:  # default unset; resolved in code
 
 # CLIO_PROVENANCE_KVNORM  (bool)  <- src/clio_agent/provenance_config.py
 # Stamp the vLLM response id (chatcmpl-*) onto each lm.call provenance
@@ -2363,3 +2382,57 @@ spotter.max_clearance_events: 256
 # Installed agent (marketplace/id) that runs as the SPOTTER standing watcher
 # child session; change to point spotter-ai at a custom watcher agent.
 spotter.watcher_agent: "clio/spotter-ai"
+
+# ==========================================================================
+# Unassigned -- add these to scripts/config_key_notes.py
+
+# CLIO_HUB_ENABLED  (bool)  <- src/clio_agent/hub/routes.py
+hub.enabled: false
+
+# CLIO_SECRETS_ALLOW_ENV_CREDENTIAL_SEEDING  (bool)  <- src/clio_agent/policy/loader.py
+secrets.allow_env_credential_seeding: true
+
+# CLIO_SECRETS_ALLOW_REMOTE_GRANT_FORWARDING  (bool)  <- src/clio_agent/policy/loader.py
+secrets.allow_remote_grant_forwarding: true
+
+# CLIO_SECRETS_ALLOWED_ISSUER_LOCATIONS  (str)  <- src/clio_agent/policy/loader.py
+# secrets.allowed_issuer_locations:  # default unset; resolved in code
+
+# CLIO_SECRETS_FORBID_PLAINTEXT_FILE_FALLBACK  (bool)  <- src/clio_agent/policy/loader.py
+secrets.forbid_plaintext_file_fallback: false
+
+# CLIO_SECRETS_MAX_REMOTE_GRANT_TTL_S  (str)  <- src/clio_agent/policy/loader.py
+# secrets.max_remote_grant_ttl_s:  # default unset; resolved in code
+
+# CLIO_SECRETS_MODE  (str)  <- src/clio_agent/policy/loader.py
+secrets.mode: "os_preferred"
+
+# CLIO_SECRETS_REQUIRE_REVOKE_ON_SIGNOUT  (bool)  <- src/clio_agent/policy/loader.py
+secrets.require_revoke_on_signout: true
+
+# CLIO_TELEMETRY_ENABLED  (bool)  <- src/clio_agent/gact/routes/policy.py
+telemetry.enabled: false
+
+# CLIO_TELEMETRY_EXPORT_TIMEOUT_S  (float)  <- src/clio_agent/telemetry/config.py
+telemetry.export_timeout_s: 5.0
+
+# CLIO_TELEMETRY_FLUSH_INTERVAL_S  (float)  <- src/clio_agent/telemetry/config.py
+telemetry.flush_interval_s: 15.0
+
+# CLIO_TELEMETRY_IDENTITY_MODE  (str)  <- src/clio_agent/telemetry/config.py
+telemetry.identity_mode: "anonymous"
+
+# CLIO_TELEMETRY_ORG_UNIT  (str)  <- src/clio_agent/telemetry/config.py
+# telemetry.org_unit:  # default unset; resolved in code
+
+# CLIO_TELEMETRY_ROLLOUT_RING  (str)  <- src/clio_agent/telemetry/config.py
+telemetry.rollout_ring: "general"
+
+# CLIO_TELEMETRY_SPOOL_MAX_AGE_DAYS  (int)  <- src/clio_agent/telemetry/config.py
+telemetry.spool.max_age_days: 7
+
+# CLIO_TELEMETRY_SPOOL_MAX_MB  (int)  <- src/clio_agent/telemetry/config.py
+telemetry.spool.max_mb: 128
+
+# CLIO_TELEMETRY_SUBJECT_ID  (str)  <- src/clio_agent/telemetry/config.py
+# telemetry.subject_id:  # default unset; resolved in code
