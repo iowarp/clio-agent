@@ -30,9 +30,15 @@ def _scope_key(source_id: str) -> str:
 
 
 def _load(auth: StorageAuth, source_id: str) -> dict[str, Any] | None:
+    from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
     store = auth.secret_store()
     try:
-        raw = store.get_secret(_scope_key(source_id))
+        raw = get_local_issuer(store).acquire_local_secret(
+            "s3",
+            secret_key=_scope_key(source_id),
+            resource=f"s3:{source_id}",
+        )
     except (SecretStoreBlockedError, SecretVaultLockedError):
         return None
     if not raw:
