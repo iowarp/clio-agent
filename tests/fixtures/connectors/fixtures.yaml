@@ -76,7 +76,7 @@
   description: A test connector whose command is a value the agent sets
   server:
     command: ${need.program}
-    args: [-B, "${CLIO_CONNECTOR_FIXTURE_DIR}/connector_fixture_server.py", --mode, plain]
+    args: [-B, "${CLIO_CONNECTOR_FIXTURE_DIR}/connector_fixture_server.py", --mode, counted]
   needs:
     - key: program
       kind: value
