@@ -87,9 +87,17 @@ class ProviderApiKeyStore:
 
     def load(self, provider_id: str) -> str:
         """The saved key for ``provider_id``, or ``""`` when none was saved."""
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
         store, _ = self._store()
+        issuer = get_local_issuer(store)
+        catalog_id = provider_id if issuer.catalog.has(provider_id) else "llm_api"
         try:
-            key = store.get_secret(self._scope_key(provider_id))
+            key = issuer.acquire_local_secret(
+                catalog_id,
+                secret_key=self._scope_key(provider_id),
+                resource=f"model:{provider_id}",
+            )
         except (SecretStoreBlockedError, SecretVaultLockedError):
             return ""
         return key if isinstance(key, str) else ""

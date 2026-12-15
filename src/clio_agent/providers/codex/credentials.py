@@ -83,10 +83,14 @@ class CodexCredentialStore:
 
     def load(self) -> CodexCredential | None:
         """Return the stored credential, or ``None`` when never signed in / logged out."""
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
         store = self._secret_store()
         try:
-            payload = store.get_secret(
-                _SCOPE_KEY,
+            payload = get_local_issuer(store).acquire_local_secret(
+                "codex",
+                secret_key=_SCOPE_KEY,
+                resource="model:codex",
                 min_ttl_s=max(0, int(c.REFRESH_MARGIN_MS // 1000)),
             )
         except (SecretStoreBlockedError, SecretVaultLockedError):
