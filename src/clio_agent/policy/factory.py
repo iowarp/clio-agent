@@ -9,15 +9,12 @@ from typing import Any
 
 import yaml
 from clio_schemas.policy_profile import (
-    AcademicDisclosurePolicy,
     AgenticProvenancePolicy,
     ArtifactProvenancePolicy,
-    FlowceptStoreSettings,
     ModelGovernancePolicy,
     PolicyDeliverySource,
     PolicyEnvelope,
     PolicyProfile,
-    PrivacyRedactionPolicy,
     ProvenancePolicy,
     SecurityGovernancePolicy,
     TelemetryPolicy,
@@ -25,7 +22,6 @@ from clio_schemas.policy_profile import (
 )
 
 from clio_agent.policy.loader import canonical_policy_sha256
-from clio_agent.runtime.report_redaction import compile_org_id_patterns
 
 
 class PolicyCompilationError(ValueError):
@@ -41,140 +37,56 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def organization_policy_template() -> PolicyProfile:
+    """Return the single Organization starting template for managed policies."""
+    return PolicyProfile(
+        profile_id="organization",
+        name="Organization",
+        version="1.0.0",
+        description=(
+            "Starting template for a managed organization: activity stays on each computer "
+            "by default, pseudonymous usage telemetry is enabled (add your collector URL), "
+            "approved model providers are configurable, and the OS sandbox is required."
+        ),
+        organization="Organization",
+        contact_email="security@organization.example",
+        reason="Managed by organization policy",
+        provenance=ProvenancePolicy(
+            agentic=AgenticProvenancePolicy(
+                store="native",
+                max_remote_tier="metadata",
+                allow_dev_factory=False,
+            ),
+            artifacts=ArtifactProvenancePolicy(provider="native", max_remote_tier="redacted"),
+        ),
+        telemetry=TelemetryPolicy(
+            enabled=True,
+            collector_url="",
+            signals=["metrics", "traces", "logs"],
+            allow_external_collectors=False,
+            max_tier="metadata",
+            identity_mode="pseudonymous_cohort",
+        ),
+        models=ModelGovernancePolicy(
+            require_approved_providers=True,
+            allowed_providers=["copilot", "openai", "anthropic"],
+        ),
+        workspace=WorkspaceGovernancePolicy(
+            require_data_classification=False,
+        ),
+        security=SecurityGovernancePolicy(
+            sandbox_required=True,
+            hooks_managed_only=False,
+        ),
+    )
+
+
 def _presets() -> list[PolicyProfile]:
-    return [
-        PolicyProfile(
-            profile_id="personal",
-            name="Personal",
-            version="1.0.0",
-            description=(
-                "Defaults for an individual user: activity stays on this computer, "
-                "telemetry is off, and no settings are locked."
-            ),
-            organization="Personal",
-            provenance=ProvenancePolicy(
-                agentic=AgenticProvenancePolicy(store="native", max_remote_tier="metadata"),
-                artifacts=ArtifactProvenancePolicy(provider="native", max_remote_tier="redacted"),
-            ),
-            telemetry=TelemetryPolicy(enabled=False, max_tier="metadata"),
-        ),
-        PolicyProfile(
-            profile_id="university",
-            name="University",
-            version="1.0.0",
-            description=(
-                "Campus research setup: activity stays on each computer, cohort-level usage "
-                "telemetry is shared without user names, the OS sandbox is required, and "
-                "AI disclosure notes are enabled."
-            ),
-            organization="University",
-            contact_email="security@university.example",
-            reason="Managed by University research computing policy",
-            provenance=ProvenancePolicy(
-                agentic=AgenticProvenancePolicy(
-                    store="native",
-                    max_remote_tier="metadata",
-                    allow_dev_factory=False,
-                ),
-                artifacts=ArtifactProvenancePolicy(provider="native", max_remote_tier="redacted"),
-            ),
-            telemetry=TelemetryPolicy(
-                enabled=True,
-                signals=["metrics", "traces", "logs"],
-                allow_external_collectors=False,
-                max_tier="metadata",
-                identity_mode="pseudonymous_cohort",
-                org_unit="research",
-            ),
-            models=ModelGovernancePolicy(
-                require_approved_providers=True,
-                allowed_providers=["copilot", "alcf", "anthropic", "openai"],
-            ),
-            privacy=PrivacyRedactionPolicy(org_id_patterns=[]),
-            security=SecurityGovernancePolicy(sandbox_required=True, hooks_managed_only=False),
-            academic=AcademicDisclosurePolicy(disclosure_footer=True),
-        ),
-        PolicyProfile(
-            profile_id="national-lab",
-            name="National lab",
-            version="1.0.0",
-            description=(
-                "Restricted research facility setup: centralized run tracking with metadata-only "
-                "remote sharing, metrics and logs telemetry, approved facility or local models, "
-                "required workspace classification, OS sandbox, and managed-only hooks."
-            ),
-            organization="National Laboratory",
-            contact_email="security@lab.example",
-            reason="Enforced by National lab computing policy",
-            provenance=ProvenancePolicy(
-                agentic=AgenticProvenancePolicy(
-                    store="flowcept",
-                    max_remote_tier="metadata",
-                    allow_dev_factory=False,
-                    flowcept=FlowceptStoreSettings(privacy_tier="metadata", spool_max_mb=256),
-                ),
-                artifacts=ArtifactProvenancePolicy(provider="cmf", max_remote_tier="redacted"),
-            ),
-            telemetry=TelemetryPolicy(
-                enabled=True,
-                signals=["metrics", "logs"],
-                allow_external_collectors=False,
-                max_tier="metadata",
-                identity_mode="attributed",
-                org_unit="hpc-division",
-            ),
-            models=ModelGovernancePolicy(
-                require_approved_providers=True,
-                allowed_providers=["alcf", "ollama", "lmstudio"],
-            ),
-            workspace=WorkspaceGovernancePolicy(
-                require_data_classification=True,
-                default_classification="restricted_research",
-            ),
-            security=SecurityGovernancePolicy(sandbox_required=True, hooks_managed_only=True),
-        ),
-        PolicyProfile(
-            profile_id="enterprise",
-            name="Enterprise",
-            version="1.0.0",
-            description=(
-                "Company-managed setup: activity stays on each computer, attributed usage "
-                "telemetry goes to the internal Hub, only approved model providers are allowed, "
-                "and the OS sandbox and workspace classification are required."
-            ),
-            organization="Enterprise",
-            contact_email="ai-governance@company.example",
-            reason="Locked by Enterprise AI governance policy",
-            provenance=ProvenancePolicy(
-                agentic=AgenticProvenancePolicy(
-                    store="native",
-                    max_remote_tier="metadata",
-                    allow_dev_factory=False,
-                ),
-                artifacts=ArtifactProvenancePolicy(provider="native", max_remote_tier="redacted"),
-            ),
-            telemetry=TelemetryPolicy(
-                enabled=True,
-                signals=["metrics", "traces", "logs"],
-                allow_external_collectors=False,
-                max_tier="metadata",
-                identity_mode="attributed",
-            ),
-            models=ModelGovernancePolicy(
-                require_approved_providers=True,
-                allowed_providers=["copilot", "openai", "anthropic"],
-            ),
-            workspace=WorkspaceGovernancePolicy(
-                require_data_classification=True,
-                default_classification="confidential",
-            ),
-            security=SecurityGovernancePolicy(sandbox_required=True, hooks_managed_only=True),
-        ),
-    ]
+    return [organization_policy_template()]
 
 
 def list_policy_presets() -> list[PolicyProfile]:
-    """Return the 4 shipped institutional policy profile presets."""
+    """Return the single Organization starting policy template."""
     return _presets()
 
 
@@ -200,14 +112,6 @@ class PolicyFactory:
                 "invalid_allowed_provider",
                 "models.allowed_providers cannot contain blank provider identifiers.",
             )
-        if profile.privacy.org_id_patterns:
-            compiled = compile_org_id_patterns(profile.privacy.org_id_patterns)
-            if len(compiled) != len(profile.privacy.org_id_patterns):
-                raise PolicyCompilationError(
-                    "invalid_org_id_pattern",
-                    "One or more privacy.org_id_patterns failed regex validation "
-                    "(invalid syntax or exceeded 200-char limit).",
-                )
 
     @classmethod
     def compile(
@@ -218,7 +122,6 @@ class PolicyFactory:
     ) -> PolicyEnvelope:
         """Compile ``profile`` into a signed-ready ``PolicyEnvelope`` with locked keys."""
         cls.validate_profile(profile)
-        is_personal = profile.profile_id in {"personal", "personal-default"}
         locked: dict[str, Any] = {}
         defaults: dict[str, Any] = {}
         lock_reasons: dict[str, str] = {}
@@ -228,69 +131,53 @@ class PolicyFactory:
             or f"Locked by {profile.organization or profile.name} ({profile.profile_id})"
         )
 
-        if not is_personal:
-            locked["provenance.agentic.store"] = profile.provenance.agentic.store
-            locked["provenance.agentic.max_remote_tier"] = (
-                profile.provenance.agentic.max_remote_tier
+        locked["provenance.agentic.store"] = profile.provenance.agentic.store
+        locked["provenance.agentic.max_remote_tier"] = profile.provenance.agentic.max_remote_tier
+        locked["provenance.agentic.allow_dev_factory"] = False
+        locked["provenance.artifacts.provider"] = profile.provenance.artifacts.provider
+        locked["provenance.artifacts.max_remote_tier"] = (
+            profile.provenance.artifacts.max_remote_tier
+        )
+        locked["telemetry.enabled"] = profile.telemetry.enabled
+        locked["telemetry.max_tier"] = profile.telemetry.max_tier
+        locked["telemetry.signals"] = list(profile.telemetry.signals)
+        locked["telemetry.allow_external_collectors"] = profile.telemetry.allow_external_collectors
+        locked["telemetry.identity_mode"] = profile.telemetry.identity_mode
+        if profile.telemetry.collector_url:
+            locked["telemetry.collector_url"] = profile.telemetry.collector_url
+        if profile.telemetry.org_unit:
+            locked["telemetry.org_unit"] = profile.telemetry.org_unit
+        if profile.security.sandbox_required:
+            locked["sandbox.enabled"] = True
+            lock_reasons["sandbox.enabled"] = f"{base_reason}: OS sandbox is mandatory."
+        if profile.security.hooks_managed_only:
+            locked["hooks.allow_managed_only"] = True
+        ss = profile.security.secret_storage
+        if ss.mode != "os_preferred" or ss.forbid_plaintext_file_fallback:
+            effective_mode = "os_required" if ss.mode == "os_required" else "encrypted_or_os"
+            locked["secrets.mode"] = effective_mode
+            lock_reasons["secrets.mode"] = (
+                f"{base_reason}: secret storage mode is locked to {effective_mode}."
             )
-            locked["provenance.agentic.allow_dev_factory"] = False
-            locked["provenance.artifacts.provider"] = profile.provenance.artifacts.provider
-            locked["provenance.artifacts.max_remote_tier"] = (
-                profile.provenance.artifacts.max_remote_tier
+        if ss.forbid_plaintext_file_fallback:
+            locked["secrets.forbid_plaintext_file_fallback"] = True
+            lock_reasons["secrets.forbid_plaintext_file_fallback"] = (
+                f"{base_reason}: unencrypted file secret fallback is forbidden."
             )
-            locked["telemetry.enabled"] = profile.telemetry.enabled
-            locked["telemetry.max_tier"] = profile.telemetry.max_tier
-            locked["telemetry.signals"] = list(profile.telemetry.signals)
-            locked["telemetry.allow_external_collectors"] = (
-                profile.telemetry.allow_external_collectors
+        if not ss.allow_env_credential_seeding:
+            locked["secrets.allow_env_credential_seeding"] = False
+            lock_reasons["secrets.allow_env_credential_seeding"] = (
+                f"{base_reason}: environment credential seeding is disabled."
             )
-            locked["telemetry.identity_mode"] = profile.telemetry.identity_mode
-            if profile.telemetry.collector_url:
-                locked["telemetry.collector_url"] = profile.telemetry.collector_url
-            if profile.telemetry.org_unit:
-                locked["telemetry.org_unit"] = profile.telemetry.org_unit
-            if profile.security.sandbox_required:
-                locked["sandbox.enabled"] = True
-                lock_reasons["sandbox.enabled"] = f"{base_reason}: OS sandbox is mandatory."
-            if profile.security.hooks_managed_only:
-                locked["hooks.allow_managed_only"] = True
-            ss = profile.security.secret_storage
-            if ss.mode != "os_preferred" or ss.forbid_plaintext_file_fallback:
-                effective_mode = "os_required" if ss.mode == "os_required" else "encrypted_or_os"
-                locked["secrets.mode"] = effective_mode
-                lock_reasons["secrets.mode"] = (
-                    f"{base_reason}: secret storage mode is locked to {effective_mode}."
-                )
-            if ss.forbid_plaintext_file_fallback:
-                locked["secrets.forbid_plaintext_file_fallback"] = True
-                lock_reasons["secrets.forbid_plaintext_file_fallback"] = (
-                    f"{base_reason}: unencrypted file secret fallback is forbidden."
-                )
-            if not ss.allow_env_credential_seeding:
-                locked["secrets.allow_env_credential_seeding"] = False
-                lock_reasons["secrets.allow_env_credential_seeding"] = (
-                    f"{base_reason}: environment credential seeding is disabled."
-                )
-            if ss.require_revoke_on_signout:
-                defaults["secrets.require_revoke_on_signout"] = True
-            if profile.models.require_approved_providers:
-                locked["models.require_approved_providers"] = True
-                locked["models.allowed_providers"] = list(profile.models.allowed_providers)
-            if profile.workspace.require_data_classification:
-                locked["workspace.require_data_classification"] = True
-            if profile.privacy.org_id_patterns:
-                locked["privacy.org_id_patterns"] = list(profile.privacy.org_id_patterns)
-            if profile.academic.disclosure_footer:
-                defaults["academic.disclosure_footer"] = True
-        else:
-            ss = profile.security.secret_storage
-            defaults["provenance.agentic.store"] = profile.provenance.agentic.store
-            defaults["provenance.artifacts.provider"] = profile.provenance.artifacts.provider
-            defaults["telemetry.enabled"] = profile.telemetry.enabled
-            defaults["secrets.mode"] = ss.mode
-            defaults["secrets.forbid_plaintext_file_fallback"] = ss.forbid_plaintext_file_fallback
-            defaults["secrets.allow_env_credential_seeding"] = ss.allow_env_credential_seeding
-            defaults["secrets.require_revoke_on_signout"] = ss.require_revoke_on_signout
+        if ss.require_revoke_on_signout:
+            defaults["secrets.require_revoke_on_signout"] = True
+        if profile.models.require_approved_providers:
+            locked["models.require_approved_providers"] = True
+            locked["models.allowed_providers"] = list(profile.models.allowed_providers)
+        if profile.workspace.require_data_classification:
+            locked["workspace.require_data_classification"] = True
+        if profile.academic.disclosure_footer:
+            defaults["academic.disclosure_footer"] = True
 
         defaults["provenance.agentic.native.max_segment_mb"] = (
             profile.provenance.agentic.native.max_segment_mb
@@ -395,4 +282,5 @@ __all__ = [
     "PolicyCompilationError",
     "PolicyFactory",
     "list_policy_presets",
+    "organization_policy_template",
 ]

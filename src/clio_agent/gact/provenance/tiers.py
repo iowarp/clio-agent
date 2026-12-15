@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -609,7 +609,6 @@ def project_event_for_tier(
     tier: PrivacyTier,
     redactor: Redactor | None = None,
     *,
-    org_id_patterns: Iterable[Any] = (),
     session_salt: str = "",
 ) -> "SemanticEvent | ProjectedMetadataEvent | None":
     """Project ``event`` for ``tier`` before sink emission.
@@ -628,7 +627,7 @@ def project_event_for_tier(
     if resolved == "full":
         return event
 
-    active_redactor = redactor or Redactor(org_id_patterns=org_id_patterns)
+    active_redactor = redactor or Redactor()
     return replace(
         event,
         summary=active_redactor.apply(event.summary) if event.summary else "",

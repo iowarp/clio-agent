@@ -1,9 +1,10 @@
-"""Institutional policy profile loader, compiler, and presets for CLIO Agent."""
+"""Managed policy profile loader, compiler, and Organization template for CLIO Agent."""
 
 from clio_agent.policy.factory import (
     PolicyCompilationError,
     PolicyFactory,
     list_policy_presets,
+    organization_policy_template,
 )
 from clio_agent.policy.loader import (
     active_managed_policy,
@@ -27,5 +28,6 @@ __all__ = [
     "lock_reason",
     "locked_keys",
     "managed_defaults",
+    "organization_policy_template",
     "reload_managed_policy",
 ]
