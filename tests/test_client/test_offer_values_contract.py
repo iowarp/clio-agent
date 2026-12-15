@@ -56,7 +56,7 @@ def _offer(
 
 
 def test_a_script_run_offer_for_a_connector_that_is_off_shows_no_card(
-    app: Any, monkeypatch: pytest.MonkeyPatch
+    app: Any, client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _session(app, unattended=True)
     result = _offer(
@@ -74,6 +74,15 @@ def test_a_script_run_offer_for_a_connector_that_is_off_shows_no_card(
     recorded = app.state.sessions.get(session.id).metadata[unattended.REFUSED_KEY]
     assert [row["what"] for row in recorded] == ["fixture-value-command"]
     assert recorded[0]["reason"] == "unattended_no_person"
+    # A script reads it from the session route, and RunResult.refused lists it.
+    served = client.sessions.get(session.id).metadata[unattended.REFUSED_KEY]
+    assert served == recorded
+    from clio_agent.client.run import RunEngine  # noqa: PLC0415
+
+    result = RunEngine(client, session.id).result(None)
+    assert [(row["what"], row["reason"]) for row in result.refused] == [
+        ("fixture-value-command", "unattended_no_person")
+    ]
 
 
 @pytest.mark.parametrize(

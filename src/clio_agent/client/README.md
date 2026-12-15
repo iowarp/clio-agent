@@ -80,12 +80,17 @@ A script's sessions are *unattended*:
   tool declares. It is printed to stderr and listed in
   `RunResult.approved`. A request with no default (a key, an account) is declined:
   supply that value through the environment or CLIO's settings before the run.
+- An offer to add a connector that is not enabled needs a person, so it is refused at
+  once (`unattended_no_person`) and no card is shown. It is printed to stderr and listed
+  in `RunResult.refused` (`what`, `why`, `reason`, `session_id`, `refused_at`). The agent
+  gets the same typed result and says what a person has to do first. A connector a
+  person already added is used as it is.
 
 ## Results
 
 `run` and `run_flow` return a `RunResult`: `status` (`completed`, `failed`,
 `cancelled`), `text`, `artifacts` (path, artifact id, version), `session_id`,
-`error` (the server's typed error when failed), `trusted`, and `usage` (model turns,
+`error` (the server's typed error when failed), `trusted`, `approved`, `refused`, and `usage` (model turns,
 tokens and cost over the session tree, from `GET /v1/sessions/{sid}/usage`). A failed
 run returns `status="failed"`; it does not raise. A run that reaches `max_turns` or
 `max_budget_usd` fails with `error.error == "run_limit_reached"` and
