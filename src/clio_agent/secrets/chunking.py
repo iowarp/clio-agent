@@ -172,11 +172,18 @@ def write_chunked(
 
     chunks = split_utf16_chunks(value, max_units=max_units)
     generation = secrets.token_hex(16)
-    for idx, part in enumerate(chunks):
-        backend.set_raw(chunk_key(scope_key, generation, idx), part)
+    written_count = 0
+    try:
+        for idx, part in enumerate(chunks):
+            backend.set_raw(chunk_key(scope_key, generation, idx), part)
+            written_count += 1
 
-    # Atomic commit point: readers see the old generation until this manifest write lands.
-    backend.set_raw(scope_key, f"{CHUNKED_PREFIX}{generation}:{len(chunks)}")
+        # Atomic commit point: readers see the old generation until this manifest write lands.
+        backend.set_raw(scope_key, f"{CHUNKED_PREFIX}{generation}:{len(chunks)}")
+    except Exception:
+        if written_count > 0:
+            _best_effort_delete_chunks(backend, scope_key, generation, written_count)
+        raise
 
     if old_manifest is not None:
         _best_effort_delete_chunks(backend, scope_key, old_manifest[0], old_manifest[1])

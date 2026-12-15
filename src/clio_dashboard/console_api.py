@@ -180,9 +180,13 @@ class OtlpIngestObserverMiddleware(BaseHTTPMiddleware):
             return response
 
         body_chunks: list[bytes] = []
-        async for chunk in response.body_iterator:
-            body_chunks.append(chunk)
-        raw_body = b"".join(body_chunks)
+        body_iter = getattr(response, "body_iterator", None)
+        if body_iter is not None:
+            async for chunk in body_iter:
+                body_chunks.append(chunk)
+            raw_body = b"".join(body_chunks)
+        else:
+            raw_body = bytes(getattr(response, "body", b""))
 
         signal = path.rsplit("/", 1)[-1]
         accepted = 0

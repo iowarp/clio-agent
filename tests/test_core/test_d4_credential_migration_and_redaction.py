@@ -21,7 +21,7 @@ def test_legacy_migration_and_report_redaction_without_json_files(
 ) -> None:
     """Legacy JSON vaults migrate into SecretStore, disappear from disk, and stay redacted."""
     monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("CLIO_SECRET_STORE", "owner_file")
+    monkeypatch.setenv("CLIO_SECRET_STORE", "file")
     reset_secret_store()
     try:
         from clio_agent import paths
@@ -85,7 +85,7 @@ def test_legacy_migration_and_report_redaction_without_json_files(
             encoding="utf-8",
         )
 
-        store = SecretStore(secret_dir=sdir, override="owner_file")
+        store = SecretStore(secret_dir=sdir, override="file")
         report = migrate_legacy_secrets(store, config_dir=cfg)
         assert report.status == "migrated"
         assert not storage_creds.exists()
@@ -114,7 +114,7 @@ def test_legacy_migration_and_report_redaction_without_json_files(
 def test_mcp_move_out_extracts_all_non_exempt_headers(tmp_path: Path, monkeypatch) -> None:
     """Custom HTTP auth headers move to ${secret.*}; Accept/Content-Type/User-Agent stay inline."""
     monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("CLIO_SECRET_STORE", "owner_file")
+    monkeypatch.setenv("CLIO_SECRET_STORE", "file")
     reset_secret_store()
     try:
         spec = {
@@ -147,7 +147,7 @@ def test_mcp_move_out_extracts_all_non_exempt_headers(tmp_path: Path, monkeypatc
 def test_sign_out_revokes_upstream_and_clears_local_artifacts(tmp_path: Path, monkeypatch) -> None:
     """Signing out invokes RFC 7009 revocation and removes SecretStore entry + hosts.yml + grants."""
     monkeypatch.setenv("CLIO_AGENT_HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("CLIO_SECRET_STORE", "owner_file")
+    monkeypatch.setenv("CLIO_SECRET_STORE", "file")
     reset_secret_store()
     try:
         from clio_agent import paths
@@ -171,16 +171,17 @@ def test_sign_out_revokes_upstream_and_clears_local_artifacts(tmp_path: Path, mo
         )
         assert (account_grants.grants_root() / "sample-plugin" / "google_drive.json").exists()
 
-        calls: list[str] = []
+        calls: list[tuple[str, object]] = []
 
         def fake_post(url: str, **kwargs: object) -> httpx.Response:
-            calls.append(url)
+            calls.append((url, kwargs.get("data")))
             return httpx.Response(200, request=httpx.Request("POST", url))
 
-        with patch("httpx.post", side_effect=fake_post):
+        with patch.object(httpx.Client, "post", side_effect=fake_post):
             outcomes = auth.sign_out("os-owner:alice", "clio_1", "google_drive")
 
-        assert len(calls) == 2
+        assert len(calls) == 1
+        assert calls[0][1] == {"token": "1//test_refresh_token_value"}
         assert all(o.status == "revoked" for o in outcomes)
         assert not auth.account_connected("os-owner:alice", "clio_1", "google_drive")
         assert not (account_grants.grants_root() / "sample-plugin" / "google_drive.json").exists()
