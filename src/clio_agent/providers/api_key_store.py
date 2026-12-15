@@ -120,7 +120,14 @@ class ProviderApiKeyStore:
     def clear(self, provider_id: str) -> bool:
         """Delete the saved key for ``provider_id``; ``True`` when one existed."""
         store, _ = self._store()
-        return store.delete_secret(self._scope_key(provider_id))
+        deleted = store.delete_secret(self._scope_key(provider_id))
+        try:
+            from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
+            get_local_issuer(store).revoke_all_for_provider(provider_id, reason="provider_sign_out")
+        except Exception:  # noqa: BLE001
+            pass
+        return deleted
 
     def location(self, provider_id: str) -> CredentialLocationInfo:
         """Return non-secret provenance describing where ``provider_id``'s active key comes from."""

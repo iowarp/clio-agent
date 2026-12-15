@@ -486,8 +486,15 @@ def sign_out() -> None:
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("ALCF fallback revocation failed: %s", exc)
     try:
-        get_secret_store().delete_secret(_SCOPE_KEY)
+        store = get_secret_store()
+        store.delete_secret(_SCOPE_KEY)
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
+        get_local_issuer(store).revoke_all_for_provider("globus", reason="provider_sign_out")
+        get_local_issuer(store).revoke_all_for_provider("argonne", reason="provider_sign_out")
     except (SecretStoreBlockedError, SecretVaultLockedError):
+        pass
+    except Exception:  # noqa: BLE001
         pass
     for path in token_paths():
         try:

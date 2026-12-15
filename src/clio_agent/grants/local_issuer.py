@@ -928,22 +928,27 @@ class LocalIssuer:
         if secret_key:
             return self._store.list_metadata(prefix=secret_key).get(secret_key)
         prefix = spec.secret_store_prefix
-        if not prefix:
-            return None
-        by_prefix = self._store.list_metadata(prefix=prefix)
-        direct = by_prefix.get(prefix)
-        if direct is not None:
-            return direct
-        if by_prefix:
-            first_key = sorted(by_prefix)[0]
-            return by_prefix[first_key]
+        if prefix:
+            by_prefix = self._store.list_metadata(prefix=prefix)
+            direct = by_prefix.get(prefix)
+            if direct is not None and not direct.extra.get("invalid"):
+                return direct
+            valid_keys = [k for k in sorted(by_prefix) if not by_prefix[k].extra.get("invalid")]
+            if valid_keys:
+                return by_prefix[valid_keys[-1]]
+            if by_prefix:
+                return by_prefix[sorted(by_prefix)[-1]]
         # Fallback: match by metadata.provider field across non-secret index.
         all_meta = self._store.list_metadata()
+        valid_fallback: EntryMetadata | None = None
+        any_fallback: EntryMetadata | None = None
         for key in sorted(all_meta):
             entry = all_meta[key]
             if entry.provider.strip().lower() == spec.provider_id:
-                return entry
-        return None
+                any_fallback = entry
+                if not entry.extra.get("invalid"):
+                    valid_fallback = entry
+        return valid_fallback or any_fallback
 
     def _get_mint_lock(
         self,
@@ -1106,34 +1111,59 @@ def _extract_access_token_only(
             return float(val_ms) / 1000.0
         return fallback_exp
 
-    # Resource-server scoped bundles (e.g., Globus by_resource_server / tokens / collection_tokens).
+    # Unwrap StorageAuth-style {"tokens": {"access_token": ..., "collection_tokens": ...}}
+    # envelopes without ever reading refresh_token.
+    candidate_roots: list[Mapping[str, Any]] = [obj]
+    tokens_obj = obj.get("tokens")
+    if isinstance(tokens_obj, Mapping):
+        candidate_roots.insert(0, tokens_obj)
+
+    # Resource-server scoped bundles (e.g., Globus by_resource_server / collection_tokens / scope_tokens).
     if resource_server:
-        for container_key in ("by_resource_server", "tokens", "collection_tokens", "scope_tokens"):
-            nested = obj.get(container_key)
+        for root in candidate_roots:
+            direct_rs = root.get(resource_server)
+            if isinstance(direct_rs, Mapping):
+                tok = direct_rs.get("access_token") or direct_rs.get("token")
+                if isinstance(tok, str) and tok.strip():
+                    return tok.strip(), _exp_from(direct_rs)
+            for container_key in (
+                "by_resource_server",
+                "collection_tokens",
+                "scope_tokens",
+                "tokens",
+            ):
+                nested = root.get(container_key)
+                if isinstance(nested, Mapping):
+                    entry = nested.get(resource_server)
+                    if isinstance(entry, str) and entry.strip():
+                        return entry.strip(), fallback_exp
+                    if isinstance(entry, Mapping):
+                        tok = entry.get("access_token") or entry.get("token")
+                        if isinstance(tok, str) and tok.strip():
+                            return tok.strip(), _exp_from(entry)
+
+    # Direct access token fields (strictly excluding refresh_token).
+    for root in candidate_roots:
+        for key in ("access_token", "token", "oauth_token", "bearer_token"):
+            val = root.get(key)
+            if isinstance(val, str) and val.strip():
+                return val.strip(), _exp_from(root)
+
+    # Nested resource-server maps (e.g., Argonne/Globus token maps) when resource_server is omitted.
+    for root in candidate_roots:
+        for container_key in ("by_resource_server", "scope_tokens", "collection_tokens", "tokens"):
+            nested = root.get(container_key)
             if isinstance(nested, Mapping):
-                entry = nested.get(resource_server)
-                if isinstance(entry, str) and entry.strip():
-                    return entry.strip(), fallback_exp
-                if isinstance(entry, Mapping):
-                    tok = entry.get("access_token") or entry.get("token")
-                    if isinstance(tok, str) and tok.strip():
-                        return tok.strip(), _exp_from(entry)
-
-    # Top-level access token fields (strictly excluding refresh_token).
-    for key in ("access_token", "token", "oauth_token", "bearer_token"):
-        val = obj.get(key)
-        if isinstance(val, str) and val.strip():
-            return val.strip(), _exp_from(obj)
-
-    # If nested by_resource_server exists without explicit resource_server, pick first access_token.
-    for container_key in ("by_resource_server", "tokens"):
-        nested = obj.get(container_key)
-        if isinstance(nested, Mapping):
-            for entry in nested.values():
-                if isinstance(entry, Mapping):
-                    tok = entry.get("access_token") or entry.get("token")
-                    if isinstance(tok, str) and tok.strip():
-                        return tok.strip(), _exp_from(entry)
+                for entry in nested.values():
+                    if isinstance(entry, Mapping):
+                        tok = entry.get("access_token") or entry.get("token")
+                        if isinstance(tok, str) and tok.strip():
+                            return tok.strip(), _exp_from(entry)
+        for entry in root.values():
+            if isinstance(entry, Mapping):
+                tok = entry.get("access_token") or entry.get("token")
+                if isinstance(tok, str) and tok.strip():
+                    return tok.strip(), _exp_from(entry)
 
     return None, fallback_exp
 

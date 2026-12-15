@@ -55,6 +55,12 @@ def register_auth_vault_routes(app: FastAPI) -> None:
     async def lock_vault() -> dict[str, Any]:
         store = get_secret_store()
         store.lock()
+        try:
+            from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
+            get_local_issuer(store).revoke_all(reason="vault_locked")
+        except Exception:  # noqa: BLE001
+            pass
         _refresh_telemetry()
         return store.posture().model_dump(mode="json")
 

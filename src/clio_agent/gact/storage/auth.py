@@ -228,10 +228,21 @@ class StorageAuth:
             except RuntimeError as exc:  # the listener's event loop has closed
                 logging.getLogger(__name__).debug("storage auth listener closed: %s", exc)
 
+    @staticmethod
+    def _remote_session(provider: str) -> Any | None:
+        from clio_agent.grants import get_active_remote_grant_session  # noqa: PLC0415
+
+        session = get_active_remote_grant_session()
+        if session is not None and session.covers_provider(provider):
+            return session
+        return None
+
     def connected(self, record: SourceRecord) -> bool:
         """Report usable account access and any source-specific consent still needed."""
         if record.source.provider in {"local", "obsidian"}:
             return record.connected
+        if (remote := self._remote_session(record.source.provider)) is not None:
+            return not remote.revoked
         if record.source.provider == "sftp":
             with self._lock:
                 sftp_entry = self._sftp_credentials.get(record.source.id)
@@ -296,6 +307,8 @@ class StorageAuth:
         self, principal: str, clio_id: str, provider: str, host_id: str = "local"
     ) -> bool:
         """Expose account status across workspaces without exposing account credentials."""
+        if (remote := self._remote_session(provider)) is not None:
+            return not remote.revoked
         with self._lock:
             return any(
                 entry.get("kind") == "account"
@@ -391,6 +404,14 @@ class StorageAuth:
         if provider == "github":
             github_cli_account.remove_account()
         account_grants.remove_grants_for_provider(provider)
+        try:
+            from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
+            get_local_issuer(self.secret_store()).revoke_all_for_provider(
+                provider, reason="provider_sign_out"
+            )
+        except Exception:  # noqa: BLE001
+            pass
         self._changed()
         return outcomes
 
@@ -472,6 +493,8 @@ class StorageAuth:
 
     def account_location(self, provider: str) -> CredentialLocationInfo:
         """Return non-secret provenance describing where ``provider``'s active credential lives."""
+        if (remote := self._remote_session(provider)) is not None:
+            return remote.location_for(provider)
         store = self.secret_store()
         posture = store.posture()
         store_usable = not posture.locked and posture.active_backend != "policy_blocked"
@@ -497,6 +520,8 @@ class StorageAuth:
         credential supplies the provider; False when policy blocks environment
         credentials or no usable credential exists.
         """
+        if (remote := self._remote_session(provider)) is not None:
+            return (not remote.revoked), remote.location_for(provider)
         store = self.secret_store()
         prefix = f"{_OAUTH_PREFIX}{provider}/"
         metadata = store.list_metadata(prefix)
@@ -1040,6 +1065,16 @@ class StorageAuth:
 
         The credential is refreshed when it expires within ``refresh_within`` seconds.
         """
+        if (remote := self._remote_session(record.source.provider)) is not None:
+            resp = remote.acquire_provider_credential(
+                record.source.provider,
+                resource=f"{record.source.provider}:*",
+                resource_server=resource_server,
+                min_ttl_s=max(0, int(refresh_within)),
+            )
+            if not resp.credential:
+                raise PermissionError("Remote grant issuer returned empty credential material")
+            return resp.credential
         with self._lock:
             entries = self._entries(
                 min_ttl_s=max(0, int(refresh_within)),
@@ -1120,6 +1155,21 @@ class StorageAuth:
         remaining life, so the consumer's own rejection is what the caller sees. A
         non-expiring grant reports :data:`NON_EXPIRING_TOKEN_LIFETIME_S`.
         """
+        if (remote := self._remote_session(provider)) is not None:
+            from clio_agent.grants import parse_utc_iso  # noqa: PLC0415
+
+            resp = remote.acquire_provider_credential(
+                provider,
+                resource=f"{provider}:*",
+                min_ttl_s=max(0, int(refresh_within)),
+            )
+            if resp.expires_at:
+                ttl = max(1, int(parse_utc_iso(resp.expires_at) - time.time()))
+            else:
+                ttl = NON_EXPIRING_TOKEN_LIFETIME_S
+            if not resp.credential:
+                raise PermissionError("Remote grant issuer returned empty credential material")
+            return resp.credential, ttl
         record = self.account_login(principal, clio_id, provider)
         with self._lock:
             if not self.connected(record):
@@ -1141,6 +1191,30 @@ class StorageAuth:
         One row per resource server the grant covers; refresh tokens are never included.
         Empty when the account is not connected or lacks a declared scope.
         """
+        if (remote := self._remote_session(provider)) is not None:
+            from clio_agent.grants import parse_utc_iso  # noqa: PLC0415
+
+            if remote.revoked:
+                return []
+            main_server = "transfer.api.globus.org" if provider == "globus" else ""
+            resp = remote.acquire_provider_credential(
+                provider,
+                resource=f"{provider}:*",
+                resource_server=main_server or None,
+                min_ttl_s=max(0, int(refresh_within)),
+            )
+            if not resp.credential:
+                return []
+            expires_at = parse_utc_iso(resp.expires_at) if resp.expires_at else 0.0
+            return [
+                {
+                    "provider": provider,
+                    "access_token": resp.credential,
+                    "resource_server": main_server,
+                    "expires_at": expires_at,
+                    "non_expiring": not bool(resp.expires_at),
+                }
+            ]
         record = self.account_login(principal, clio_id, provider)
         with self._lock:
             if not self.connected(record):
