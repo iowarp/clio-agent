@@ -85,6 +85,20 @@ Read on 15 December 2026, before any code changed.
 
 Defaults taken, as the plan lists them: all as written, with the four rows the plan gained on 15 December 2026.
 
+## The interface (gact-tui)
+
+Built on `d583776b4` in seven commits, `ccc9ed76f` to `ac2a72c5f`. `pnpm lint`, `typecheck`, `test` and `build` are clean. Checked on review pages with fixture data and the production components, at 1440 by 900 and 390 by 844; the live rows repeat it on the real stack.
+
+| What | Where | Words a person reads | Status |
+| --- | --- | --- | --- |
+| The desktop on a computer's card (HS1) | `infrastructure-host-inspection.tsx`, `managed-service-target-utils.ts` | "Desktop": "X11 session", "Wayland session", "Windows session", "macOS session", "No desktop session"; "<session>, not reachable" when CLIO cannot reach it. No row when the fact is absent | static |
+| Not available on this computer (HS2) | `discover-catalog.tsx`, `extension-library-list.tsx`, `connector-pane.tsx`, `connector-presentation.ts`, the plugin picker | "Not available on this computer." followed by the server's sentence, as a visible line. No Enable and no "+" while it is off | static |
+| Offered values on the card (HS3) | `connector-offer-response.tsx`, `connector-need-rows.tsx`, `lib/connector-draft.ts` | The input holds the value, with "The agent suggested this value." A secret or a sign-in ignores an offered value | static |
+| The system refused the program (HS5), and a path with no file (DC5) | `lib/mcp-preparation.ts`, `settings-tools-section.ts` | "This computer's security policy refused to run '<file>'. <agent> cannot override that." and "There is no program at '<path>'." | static |
+| The offer's row for the two new refusals | `tool-operation.ts` | "Not available on this computer", "No person to ask" | static |
+
+Finding from the screenshots read (`offer-required-phone.png`): at 390 by 844 the offer card's body is capped, so the row's input sits below the fade until the person scrolls inside the card. That is how the card already treats any required row, and the cap belongs to every ask card, so it is left for the owner to shape.
+
 ## Where each probe reads
 
 | System | Local | Over SSH |
