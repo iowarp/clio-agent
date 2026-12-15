@@ -247,6 +247,21 @@ class GpuFact(BaseModel):
     uuid: str = ""
 
 
+DesktopKind = Literal["none", "x11", "wayland", "windows", "macos"]
+
+
+class DesktopFact(BaseModel):
+    """The desktop session a target has, as the probe read it.
+
+    ``kind`` names the session (``none`` when the target has none) and
+    ``reachable`` says whether a process CLIO starts on that target can reach it
+    (a CLIO started over SSH on Windows is in session 0 and cannot).
+    """
+
+    kind: DesktopKind
+    reachable: bool
+
+
 class TargetFacts(BaseModel):
     """Observed host capabilities, never inferred from a profile label."""
 
@@ -270,6 +285,10 @@ class TargetFacts(BaseModel):
     #: Every GPU the target's vendor tools list (empty when none or no tool):
     #: what a person pins a deployment to (see ``gpu_devices``).
     gpus: list[GpuFact] = Field(default_factory=list)
+    #: The target's desktop session; ``None`` when it was not probed (an unreachable or
+    #: external target, or a probe step that failed: the reason is in the trace). Never
+    #: ``none`` for a target that could not be read.
+    desktop: DesktopFact | None = None
 
 
 class ServiceConfigurationField(BaseModel):
