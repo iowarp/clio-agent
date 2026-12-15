@@ -17,7 +17,6 @@ import sys
 
 import numpy as np
 from scipy import ndimage as ndi
-
 from score_labels import read_nrrd
 
 
