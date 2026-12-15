@@ -134,7 +134,7 @@ Every archive also holds `LICENSE`, `THIRD_PARTY_NOTICES.md`, the `licenses` fol
 
 The workflow runs install, `version` and uninstall on each runner.
 
-**FR9. A release without the signing secrets carries no macOS archive.** A draft's assets cannot be downloaded without signing in to GitHub, so an installer cannot use a draft. When the signing secrets are missing, the workflow still builds and tests the macOS archives signed ad hoc, attaches only the Linux and Windows archives, the installers and `SHA256SUMS`, and publishes the release as a prerelease whose notes say macOS is not in it. `install.sh` on a Mac stops with that sentence. The first release with the secrets present is the next `clio.<n>`, with all four archives, and the install skill's pin moves to it.
+**FR9. A release without the signing secrets carries no macOS archive.** A draft's assets cannot be downloaded without signing in to GitHub, so an installer cannot use a draft. When the signing secrets are missing, a tag's run builds no macOS archive, attaches the Linux and Windows archives, the installers and `SHA256SUMS`, and publishes the release as a prerelease whose notes say macOS is not in it. It does not build macOS at all, because GitHub ends a whole run when no macOS runner picks a job up, and the release must not wait on a build it will not publish. Pull-request and manual runs still build and test the macOS archives signed ad hoc. `install.sh` on a Mac stops with that sentence. The first release with the secrets present is the next `clio.<n>`, with all four archives, and the install skill's pin moves to it.
 
 ## Design: the driver connectors
 

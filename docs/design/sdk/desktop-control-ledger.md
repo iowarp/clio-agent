@@ -73,11 +73,11 @@ Read on 15 December 2026, before any code changed.
 | FR2 | The version comes from the tag, else `<next patch>-clio.0` | `version` job | Every shipped `computer-use version` printed `1.0.2-clio.0` in the pull-request runs | passed (live) for a run without a tag |
 | FR3 | Four archives, flat, each with `LICENSE`, `THIRD_PARTY_NOTICES.md`, `licenses/` and `sdk/python/`. The Linux build does not add the `golang.org/x/text` notices the other two add, so the workflow copies them in | `linux`, `macos`, `windows` jobs | Run 49651664062 (Linux, Windows) and run 49646550317 (both macOS legs, one commit earlier, same macOS steps) | passed (live); macOS on the final commit pending a runner |
 | FR4 | macOS signing and notarization | `macos` job, steps gated on the six secrets | Written, never run: the fork has no secrets | open (macOS phase) |
-| FR5 | The Windows archive is unsigned, and the notes say so | `release` job | Read in the workflow | static until the tag |
-| FR6 | `SHA256SUMS` and the upstream commit in the notes | `release` job | Read in the workflow. Runs only on a tag | static until the tag |
+| FR5 | The Windows archive is unsigned, and the notes say so | `release` job | Read in the workflow | passed (live): the published notes carry the sentence |
+| FR6 | `SHA256SUMS` and the upstream commit in the notes | `release` job | Release `v1.0.2-clio.1`: `SHA256SUMS` attached and in the notes, upstream commit `3dce91a97018837ea4bf5522924e6851ec2cb4a0` named | passed (live) |
 | FR7 | Each archive is tested as shipped. `smoke-sdk.py` needs no desktop session on any runner | the three build jobs | Same runs | passed (live) |
 | FR8 | Installers. Extras beyond the plan: `--arch` on `install.sh`, and a source folder or address in place of the release | `release/` | Install, rerun, uninstall one, uninstall all and the changed-byte archive on each runner; on Windows under PowerShell 5.1 and 7; on macOS under bash 3.2 | passed (live) |
-| FR9 | Without the secrets: a prerelease with no macOS archive | `release` job | Read in the workflow. `install.sh` stopping on a release with no macOS archive is tested on the macOS runner | static until the tag |
+| FR9 | Without the secrets: a prerelease with no macOS archive | `release` job | Release `v1.0.2-clio.1` is a prerelease with no macOS archive, and its notes say so. `install.sh` stopping on such a release was tested on the macOS runner in run 49646550317 | passed (live) |
 | DC1, DC2 | The `hcu` and `cua` entries, as the plan gives them. `cua` sets the two `env` values of DN11 and DN12 | `catalogs/connectors/hcu.yaml`, `cua.yaml` | `68426ff30`. Both validate (`test_connector_catalog_contract.py`). On this machine `row()` shows both available | tests only |
 | DC3 | Every tool is offered: neither entry sets `tools` or `hide_tools` | the two entries | | open until DQ10 |
 | DC4 | Logos. `cua.svg` is Cua's own mark, `docs/public/img/cua-logo-accent.svg` at the pinned tag; the repository is MIT and `legal/TRADEMARKS.md` allows the logo to refer to the project accurately. `hcu.svg` is a plain "H" monogram of our own: neither the fork nor upstream ships a mark | `catalogs/connectors/` | `68426ff30` | done |
@@ -96,6 +96,29 @@ Read on 15 December 2026, before any code changed.
 | HS6 | A script run uses what a person already allowed. Wire: the offer's typed result is `unattended_no_person`, recorded on the run. A connector that is on and complete is added with no card. A server kept in the sandbox for want of a person says so ahead of each tool result (`connector_server_in_sandbox_unattended`). A setup card in a script run, which used to wait forever, is now a typed denial | `connector_offer_values.unattended_refusal`, `unattended.record_refused`, `connector_outside.fenced_notice`, `connector_setup.await_setup` | `bb7a55ce6`, `ebc68cc95`. Seen for real when the journey's first run opened a script session | tests only |
 
 Defaults taken, as the plan lists them: all as written, with the four rows the plan gained on 15 December 2026.
+
+## The fork's release
+
+`v1.0.2-clio.1`, a prerelease, published on 15 Dec 2026 by run 49666374643 from `825b05b`, built from upstream `3dce91a97018837ea4bf5522924e6851ec2cb4a0`. Downloaded without signing in and checked with `sha256sum -c`: all six lines OK.
+
+```
+ded00e9262d998ddbea613eca5b44937149c6524fa714843e40b06203b00c481  computer-use-1.0.2-clio.1-linux-amd64.tar.gz
+53b36b24df029c30c67fdc3ae17264571c0f61a3c362801053bf43228d74840d  computer-use-1.0.2-clio.1-windows-amd64.zip
+eb2b8a2f939690e133d2e9535ca72d546576617c37c32581a8fb075bc4ebb5cb  install.sh
+64262740a8ee0584cd44f0da229ddfea45583ef8ce48d4e53d43adab77323bfa  install.ps1
+c121fb37f04ed16a432323cd949744480b715c01b1809add8da72123349f3a3f  uninstall.sh
+7b6343593d0905a7ce569c616f4f7d9e78627f8a41c1a9190272b5325c81bd17  uninstall.ps1
+```
+
+Each archive is flat. Linux: `computer-use`, `LICENSE`, `THIRD_PARTY_NOTICES.md`, `licenses/`, `sdk/python/`. Windows: `computer-use.exe`, `computer-use-windows-provider.exe`, `computer-use-input-ack.dll`, the same notices and `sdk/python/` (62 entries). macOS, as built ad hoc in run 49646550317 and not published: `computer-use`, `ComputerUseProvider.app`, the same notices and `sdk/python/`.
+
+Three faults found on the way, each fixed in the workflow before the release existed:
+
+| Fault | Seen in | Fix |
+| --- | --- | --- |
+| GitHub had no macOS runner three times in a row ("The job was not acquired by Runner of type hosted even after multiple attempts"), cancelled the jobs after 15 minutes, and ended the run with the release job skipped whatever its condition said | Runs 49651664062, 49662466096 | `14f5fe8`: a tag without the signing secrets skips the macOS build |
+| `gh release create` aimed at `microsoft/Hybrid-Computer-Use`, because the notes step had added it as a git remote. `--verify-tag` stopped it and nothing was created there | Run 49665729810 | `825b05b`: `--repo "$GITHUB_REPOSITORY"`, and the upstream commit is fetched by address with no remote |
+| The tag was pushed three times. It had no release the first two times, so it was deleted and pushed again on each fix | | The tag now points at `825b05b` |
 
 ## The interface (gact-tui)
 
@@ -125,7 +148,12 @@ One sample from a real machine each: Windows, this machine, above under HS1. Lin
 
 | ID | Phase | Commands and handles | Screenshots read | Result |
 | --- | --- | --- | --- | --- |
-| DQ1 to DQ6 | Windows (GitHub's runners) | | | open |
+| DQ1 | GitHub | `git fetch upstream && git diff --name-status upstream/main...HEAD` at `825b05b` | none | **pass**: six `A` lines, nothing else |
+| DQ2 | GitHub | `gh workflow run release.yml --ref claude/desktop-control-plan-d18773`, run 49658605792 | none | **pass for Linux and Windows, open for macOS**: both archives built and tested as shipped, nothing published. The two macOS jobs got no runner. Both macOS legs passed FR7 one commit earlier in run 49646550317 |
+| DQ3 | GitHub | tag `v1.0.2-clio.1`, run 49666374643 | none | **pass for Linux and Windows**: published with archives, installers, sums and notes; `computer-use version` printed `1.0.2-clio.1` on both runners. No macOS archive (FR9) |
+| DQ4 | macOS | | | open (macOS phase): the fork has no signing secrets |
+| DQ5 | GitHub | the installer steps of runs 49651664062 (Linux, Windows under PowerShell 5.1 and 7) and 49646550317 (macOS, bash 3.2) | none | **pass** on the three systems' runners |
+| DQ6 | GitHub | the changed-byte step of the same runs | none | **pass**: "checksum mismatch", non-zero exit, no version folder and no partial folder |
 | DQ7 | Windows for the local card; Linux for the SSH target | | | open |
 | DQ8 | Linux | | | open (Linux phase) |
 | DQ9 to DQ11 | Windows | | | open |
