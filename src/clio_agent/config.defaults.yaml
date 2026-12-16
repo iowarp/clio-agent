@@ -1182,10 +1182,10 @@ arc.liveness.sample_after_s: 0.1
 arc.liveness.stall_after_s: 30.0
 
 # CLIO_ARC_LIVENESS_STOP_ACK_S  (float)  <- src/clio_agent/arc/runtime_stop.py
-# How long (seconds) a clio-core daemon may keep serving its port after
-# clio_run stop before the request counts as lost and the daemon is sent
-# SIGTERM (POSIX).
-arc.liveness.stop_ack_s: 3.0
+# Seconds to wait for clio-core to close its port before retrying stop via
+# SIGTERM (POSIX). Allow for the native 5 s graceful drain while the port is
+# still open.
+arc.liveness.stop_ack_s: 8.0
 
 # CLIO_ARC_LIVENESS_STOP_NO_PROGRESS_S  (float)  <- src/clio_agent/arc/runtime_stop.py
 # How long (seconds) a stopping clio-core daemon may make no progress (CPU
@@ -1535,6 +1535,10 @@ resources.upload_chunk_bytes: 8388608
 # run_code execution bounds, HDF5 reference summaries and the MCP tool
 # fleet's discovery/cache/timeouts.
 
+# CLIO_ACP_IDLE_TIMEOUT_S  (float)  <- src/clio_agent/gact/acp/worker.py
+# Seconds to keep an idle Code worker alive; 0 disables idle release.
+code.acp.idle_timeout_s: 600.0
+
 # CLIO_CODE_BACKGROUND_RECORD_WINDOW_S  (str)  <- src/clio_agent/gact/code_task_records.py
 # Seconds one counted record covers for a background run_code script's
 # repeated successful calls to one tool (errors and calls that asked are
@@ -1552,11 +1556,38 @@ code.background_status_s: "5.0"
 # read tool calls it makes; in other modes each such call asks.
 code.covering_postures: ["auto-edits", "ai-review", "spotter-ai", "spotter-watcher"]
 
+# CLIO_CODE_DIFF_MAX_BYTES  (int)  <- src/clio_agent/gact/code_git/diff.py
+# Maximum bytes of diff text returned for a Code worktree.
+code.diff_max_bytes: 512000
+
 # CLIO_CODE_FOREGROUND_BACKGROUND_AFTER_S  (float)  <- src/clio_agent/gact/code_mode/foreground.py
 # Seconds a foreground run_code script runs before it moves to a background
 # task and the call returns; the script keeps running. 0 never moves it.
 # Default 180.
 code.foreground_background_after_s: 180.0
+
+# CLIO_CODE_FX_AUTO_COMPACT_PERCENT  (int)  <- src/clio_agent/gact/acp/fx_adapter.py
+# Percent of a Code thread's usable context at which the fx engine compacts
+# it, from 10 to 80. Unset keeps fx's own default.
+# code.fx.auto_compact_percent:  # default unset; resolved in code
+
+# CLIO_CODE_FX_CONTEXT_LIMITS  (mapping)  <- src/clio_agent/gact/acp/fx_adapter.py
+# Byte limits on what the fx engine loads into a Code thread's context
+# (skill, MCP and project instruction sizes), by fx's limit name; a value is
+# bytes or "off".
+# code.fx.context_limits:  # computed at runtime: {}
+
+# CLIO_CODE_FX_PROFILE_MCP_SERVERS  (list)  <- src/clio_agent/gact/acp/fx_adapter.py
+# Comma-separated names of MCP servers from the machine fx profile
+# (~/.fx/mcp.json) explicitly approved to be staged into an isolated Code
+# thread's fx home. Never loads the whole machine profile; wildcards are
+# refused.
+# code.fx.profile_mcp_servers:  # default unset; resolved in code
+
+# CLIO_CODE_GIT_TIMEOUT_S  (float)  <- src/clio_agent/runtime/git_executable.py
+# Seconds per Git command for Code worktrees and uninstall cleanup. Raise
+# for large repositories on slow or networked storage.
+code.git_timeout_s: 30.0
 
 # CLIO_CODE_IDLE_MINUTES  (str)  <- src/clio_agent/gact/code_mode/kernels.py
 # Minutes a run_code kernel keeps its variables without a script before it
@@ -1567,6 +1598,10 @@ code.idle_minutes: "30.0"
 # Longest line of the tools index in run_code's description; a server with
 # more tools is listed in part with a count of the rest.
 code.index_line_chars: 320
+
+# CLIO_CODE_MAX_IMAGES  (int)  <- src/clio_agent/gact/routes/code_images.py
+# Maximum images per Code request; a lower provider limit still applies.
+code.max_images: 8
 
 # CLIO_CODE_MAX_SCRIPT_CHARS  (int)  <- src/clio_agent/gact/code_mode/grants.py
 # Characters of a run_code script that a permission question shows the
@@ -1584,9 +1619,13 @@ code.notify_min_interval_s: "30.0"
 # run_code script runs.
 code.poll_s: 0.25
 
-# CLIO_CODE_START_TIMEOUT_S  (float)  <- src/clio_agent/gact/code_mode/kernels.py
-# Seconds a run_code kernel has to start, or to take its tools, before it
-# counts as failed.
+# CLIO_CODE_PREVIEW_MAX_BYTES  (int)  <- src/clio_agent/gact/browser/preview.py
+# Maximum response size in bytes for a Code preview.
+code.preview.max_bytes: 33554432
+
+# CLIO_CODE_START_TIMEOUT_S  (float)  <- src/clio_agent/gact/code_mode/__init__.py
+# Seconds a Code process has to start or accept its tools before it counts
+# as failed.
 code.start_timeout_s: 60.0
 
 # CLIO_FS_COUNT_BYTES  (int)  <- src/clio_agent/tools/fs_read.py
@@ -1706,9 +1745,9 @@ tools.instructions_refresh_s: 2.0
 # CLIO_MAX_INLINE_RESULT_TOKENS  (int)  <- src/clio_agent/tools/result_room.py
 tools.max_inline_result_tokens: 6000
 
-# CLIO_MCP_CALL_TIMEOUT_S  (float)  <- src/clio_agent/tools/execution.py
-# Runaway backstop seconds for one synchronous MCP tool call before it's
-# abandoned; not the real per-tool clock -- raise only if tools hit it.
+# CLIO_MCP_CALL_TIMEOUT_S  (float)  <- src/clio_agent/gact/acp/fx_adapter.py
+# Default timeout in seconds for synchronous MCP calls and the fx tool
+# bridge. A tool or caller can specify its own budget.
 tools.mcp.call_timeout_s: 600.0
 
 # CLIO_MCP_CONNECT_MODE  (str)  <- src/clio_agent/tools/mcp_connection_era.py
@@ -1818,9 +1857,9 @@ tools.mcp.probe_timeout_retries: 3
 tools.mcp.provision_max_wait_s: 900.0
 
 # CLIO_MCP_PROVISIONED_DIRECT  (bool)  <- src/clio_agent/tools/uv_provisioned_launch.py
-# Start a provisioned uv run --project MCP server from its built environment
-# instead of through uv at every spawn; set false to keep the declared uv
-# run.
+# Starts a provisioned `uv run --project` server's console script straight
+# from its built environment, skipping uv's re-sync at every spawn; turn off
+# to keep the declared uv run.
 tools.mcp.provisioned_direct: true
 
 # CLIO_MCP_RESPONSE_CACHE_ENABLED  (bool)  <- src/clio_agent/tools/mcp_runtime.py

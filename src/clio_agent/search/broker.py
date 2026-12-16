@@ -21,7 +21,7 @@ question (MCP input-required). The tool's retry passes the answer to
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from clio_agent.search import settings_store
 from clio_agent.search.settings import DISPLAY_NAMES, LITERATURE_APPROVAL
@@ -52,7 +52,7 @@ class AskPerson(Exception):
     """This caller must ask the person; the tool returns the question."""
 
     decision: Decision
-    extra: dict[str, str] = field(default_factory=dict)
+    lease: str
 
 
 class WaitingForPerson(Exception):
@@ -142,7 +142,7 @@ async def gate(decision: Decision) -> str:
         if state == "answer":
             return value
         if state == "lead":
-            raise AskPerson(decision)
+            raise AskPerson(decision, value)
         answer = await SEARCH_LIMITS.wait_for(decision.topic)
         if answer:
             return answer
@@ -167,12 +167,6 @@ def apply_answer(topic: str, value: str) -> None:
     SEARCH_LIMITS.decide(topic, value)
 
 
-def abandon(topic: str) -> None:
-    """The question was cancelled: let the next caller ask again."""
-
-    SEARCH_LIMITS.abandon(topic)
-
-
 __all__ = [
     "ADD_KEY",
     "APPROVE",
@@ -184,7 +178,6 @@ __all__ = [
     "AskPerson",
     "Decision",
     "WaitingForPerson",
-    "abandon",
     "apply_answer",
     "approval",
     "exhausted",

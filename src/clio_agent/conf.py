@@ -69,6 +69,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import math
 import os
 import threading
 from collections.abc import Callable, Mapping
@@ -230,6 +231,14 @@ def as_float(value: Any) -> float:
     if isinstance(value, (int, float)):
         return float(value)
     return float(str(value).strip())
+
+
+def as_seconds(value: Any) -> float:
+    """Read a finite positive duration for a timeout or polling interval."""
+    seconds = as_float(value)
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError(f"expected a finite positive duration in seconds, got {value!r}")
+    return seconds
 
 
 def as_csv(value: Any) -> list[str]:

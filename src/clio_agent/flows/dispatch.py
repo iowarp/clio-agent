@@ -84,6 +84,12 @@ async def accept_call(ctx: FlowContext, call: FlowCall) -> str:
                 select_assignment_evidence, app.state.task_history, caller, call.evidence
             )
             launch_context = {"input_task_refs": [pin.model_dump(mode="json") for pin in pins]}
+        from clio_agent.gact.acp.subagent_dispatch import find_coding_engine  # noqa: PLC0415
+
+        is_coding = (
+            call.kind == "subagent"
+            and find_coding_engine(ctx.resolution, call.name, allow_internal=True) is not None
+        )
         accepted = await app.state.conversations.spawn(
             caller,
             render_input(call.input),
@@ -94,6 +100,7 @@ async def accept_call(ctx: FlowContext, call: FlowCall) -> str:
             parent_handle=ctx.root_handle,
             model=call.model,
             execution_deadline=call.execution_deadline,
+            code_task=call.input if is_coding else None,
         )
     except AdmissionClosed as exc:
         await ctx.journal.record_call(

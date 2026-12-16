@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 #: The variable for a bearer token set by hand.
 TOKEN_ENV = "CLIO_GACT_BEARER_TOKEN"
+DEFAULT_REQUEST_TIMEOUT_S = 30.0
 _LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 
 
@@ -50,6 +51,8 @@ class ClioOptions:
             session tree. Unset: no limit.
         max_budget_usd: Most a run may spend, over its whole session tree.
         banner: Print the one startup banner (and each plugin trusted) to stderr.
+        require_provider: Refuse a server whose agent has no model provider. Code runs
+            set it off: a Code thread names its own model from the Code catalog.
     """
 
     url: str = ""
@@ -61,6 +64,7 @@ class ClioOptions:
     max_turns: int | None = None
     max_budget_usd: float | None = None
     banner: bool = True
+    require_provider: bool = True
 
     def __post_init__(self) -> None:
         if self.max_turns is not None and self.max_turns < 1:
@@ -132,4 +136,4 @@ def _recorded_token(port: int) -> str | None:
     return token if isinstance(token, str) and token else None
 
 
-__all__ = ["TOKEN_ENV", "ClioOptions", "default_url"]
+__all__ = ["DEFAULT_REQUEST_TIMEOUT_S", "TOKEN_ENV", "ClioOptions", "default_url"]

@@ -57,12 +57,14 @@ import errno
 import logging
 import os
 import socket
+import sys
 import threading
 import time
 import weakref
 from pathlib import Path
 from typing import Callable, Optional
 
+from clio_agent.arc import linux_tcp
 from clio_agent.arc.runtime_crash import read_crash_record, summarize_crash
 from clio_agent.errors import ClioError
 
@@ -180,6 +182,13 @@ def _listener_present(port: int) -> bool:
         from clio_agent.arc.windows_tcp import loopback_listener_present
 
         return loopback_listener_present(port)
+    if sys.platform.startswith("linux"):
+        return linux_tcp.loopback_listener_present(port)
+    return _connect_probe(port)
+
+
+def _connect_probe(port: int) -> bool:
+    """Presence by connecting, where no listener table is read (macOS)."""
     with socket.create_connection(("127.0.0.1", port), timeout=3.0):
         return True
 
@@ -187,14 +196,15 @@ def _listener_present(port: int) -> bool:
 def _runtime_alive(port: int) -> bool:
     """Return listener presence; raise when the local probe cannot establish it.
 
-    A refused connection or Windows' OS listener table proves absence. Timeouts,
+    A refused connection or the OS listener table (Windows, Linux) proves absence. Timeouts,
     local socket exhaustion and table-query failures cannot authorize replacement
     or permanent dead-client quarantine.
     """
     try:
-        # Windows reads actual OS listener state instead of allocating another
-        # connection: under sustained use the connect probe can exhaust local
-        # ports even while the existing native client is healthy.
+        # Windows and Linux read actual OS listener state instead of allocating
+        # another connection: under sustained use the connect probe can exhaust
+        # local ports even while the existing native client is healthy, and under
+        # WSL2 mirrored networking a closed loopback port times out, never refuses.
         return _listener_present(port)
     except OSError as error:
         if error.errno == errno.ECONNREFUSED or getattr(error, "winerror", None) == 10061:
