@@ -37,6 +37,7 @@ __all__ = [
     "ENCRYPTED_VAULT_FILENAME",
     "ENCRYPTED_VAULT_SCHEMA",
     "EncryptedVault",
+    "SecretVaultConflictError",
     "SecretVaultInvalidPassphraseError",
     "SecretVaultLockedError",
     "SecretVaultTamperedError",
@@ -64,6 +65,10 @@ class SecretVaultInvalidPassphraseError(RuntimeError):
 
 class SecretVaultTamperedError(RuntimeError):
     """Raised when an encrypted vault envelope is malformed or fails GCM authentication."""
+
+
+class SecretVaultConflictError(RuntimeError):
+    """Raised when a vault lifecycle transition conflicts with the active backend or policy."""
 
 
 def _derive_key(passphrase: str, salt: bytes, *, n: int, r: int, p: int, dklen: int) -> bytearray:
@@ -224,6 +229,7 @@ class EncryptedVault:
                 self._key = derived
                 self._salt = salt
                 self._kdf_params = params
+                self._encrypt_and_write({})
                 return
 
             params, salt, _, _ = self._parse_envelope_crypto(envelope)
@@ -245,6 +251,76 @@ class EncryptedVault:
         with self._thread_lock:
             _zeroize(self._key)
             self._key = None
+
+    def initialize_with_entries(self, passphrase: str, entries: Mapping[str, str]) -> None:
+        """Create a new encrypted vault containing ``entries`` and verify read-back decryption.
+
+        Refuses to overwrite an existing ``vault.v2.enc``. If writing or decrypt-verifying
+        fails partway, removes any newly created vault file and zeroizes derived key material.
+        """
+        if not passphrase:
+            raise ValueError("Vault passphrase must be non-empty")
+        expected = {str(k): str(v) for k, v in entries.items()}
+        with self._thread_lock, self._file_lock():
+            if self._path.exists():
+                raise SecretVaultConflictError(
+                    "Encrypted vault file already exists; unlock or reset it instead."
+                )
+            salt = os.urandom(_SALT_LEN)
+            params = {
+                "n": self._scrypt_n,
+                "r": _SCRYPT_R,
+                "p": _SCRYPT_P,
+                "dklen": _KEY_LEN,
+            }
+            derived = _derive_key(passphrase, salt, **params)
+            old_key = self._key
+            old_salt = self._salt
+            old_params = dict(self._kdf_params)
+            self._key = derived
+            self._salt = salt
+            self._kdf_params = params
+            created_file = False
+            try:
+                self._encrypt_and_write(expected)
+                created_file = True
+                # Re-read the persisted envelope from disk and re-derive the key from
+                # the stored salt/KDF parameters to verify the written ciphertext end-to-end.
+                envelope = self._read_envelope()
+                if envelope is None:
+                    raise SecretVaultTamperedError("Written encrypted vault could not be read back")
+                stored_params, stored_salt, _, _ = self._parse_envelope_crypto(envelope)
+                verify_key = _derive_key(passphrase, stored_salt, **stored_params)
+                try:
+                    decrypted = self._decrypt_entries(bytes(verify_key), envelope)
+                finally:
+                    _zeroize(verify_key)
+                if decrypted != expected:
+                    raise SecretVaultTamperedError(
+                        "Encrypted vault verification failed: copied entries did not match"
+                    )
+            except Exception:
+                self._key = old_key
+                self._salt = old_salt
+                self._kdf_params = old_params
+                _zeroize(derived)
+                if created_file:
+                    try:
+                        self._path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                raise
+            _zeroize(old_key)
+
+    def reset(self) -> bool:
+        """Zeroize in-memory key material and delete ``vault.v2.enc`` from disk."""
+        with self._thread_lock, self._file_lock():
+            _zeroize(self._key)
+            self._key = None
+            self._salt = None
+            existed = self._path.exists()
+            self._path.unlink(missing_ok=True)
+            return existed
 
     def _require_unlocked_entries(self) -> dict[str, str]:
         if self._key is None:

@@ -199,6 +199,14 @@ class GitHubLink:
                         token_kind="remote_grant",
                     )
                 return GitHubLinkStatus(consumer, True, token_kind="remote_grant")
+            store = self.auth.secret_store()
+            if store.posture().locked and store.list_metadata(f"storage-oauth/{PROVIDER}/"):
+                return self._blocked(
+                    consumer,
+                    "vault_locked",
+                    "The encrypted credential vault is locked. "
+                    f"Unlock it in Security settings to use GitHub for {purpose}.",
+                )
             return self._blocked(
                 consumer,
                 NOT_LINKED,

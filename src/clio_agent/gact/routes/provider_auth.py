@@ -82,6 +82,14 @@ async def _argonne_start(
     # never silently re-uses a browser session that produced the rejected
     # credential in the first place.
     force = bool(body.get("force"))
+    from clio_agent.secrets import (  # noqa: PLC0415
+        SecretStoreBlockedError,
+        SecretVaultLockedError,
+        get_secret_store,
+    )
+
+    if get_secret_store().posture().locked:
+        raise SecretVaultLockedError("Encrypted secret vault is locked.")
     try:
         installed_support = await asyncio.to_thread(ensure_argonne_support)
     except ProviderDependencyInstallError as exc:
@@ -92,6 +100,8 @@ async def _argonne_start(
         ) from exc
     try:
         pending = await asyncio.to_thread(argonne_auth.begin_authentication, force_login=force)
+    except (SecretVaultLockedError, SecretStoreBlockedError):
+        raise
     except Exception as exc:  # noqa: BLE001 - surfaced as a typed 502
         raise _error(
             502,
@@ -116,8 +126,15 @@ async def _argonne_complete(
 
     flow_id = str(body.get("flow_id", ""))
     code = str(body.get("authorization_code") or body.get("paste") or "")
+    from clio_agent.secrets import (  # noqa: PLC0415
+        SecretStoreBlockedError,
+        SecretVaultLockedError,
+    )
+
     try:
         await asyncio.to_thread(argonne_auth.complete_authentication, flow_id, code)
+    except (SecretVaultLockedError, SecretStoreBlockedError):
+        raise
     except Exception as exc:  # noqa: BLE001 - surfaced as a typed 502
         raise _error(
             502,
@@ -188,6 +205,10 @@ async def _codex_start(
     # than started twice, which is what produced a real "state mismatch"
     # failure when two flows both raced for the one loopback port.
     force = bool(body.get("force"))
+    from clio_agent.secrets import SecretVaultLockedError, get_secret_store  # noqa: PLC0415
+
+    if get_secret_store().posture().locked:
+        raise SecretVaultLockedError("Encrypted secret vault is locked.")
     try:
         methods = await asyncio.to_thread(login_flow.start_login, method=method, force=force)
     except OAuthError as exc:

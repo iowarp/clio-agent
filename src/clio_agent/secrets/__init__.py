@@ -19,6 +19,8 @@ from clio_schemas.secret_storage import (
 )
 
 from clio_agent.secrets.backends import (
+    STORE_PREFERENCE_FILENAME,
+    STORE_PREFERENCE_SCHEMA,
     BackendProbeResult,
     EncryptedFileBackend,
     MemorySecretBackend,
@@ -26,9 +28,12 @@ from clio_agent.secrets.backends import (
     OwnerFileBackend,
     PolicyBlockedBackend,
     SecretStoreBlockedError,
+    delete_store_preference,
     effective_policy_mode,
     probe_os_keyring,
+    read_store_preference,
     resolve_backend,
+    write_store_preference,
 )
 from clio_agent.secrets.chunking import (
     CHUNKED_PREFIX,
@@ -47,6 +52,7 @@ from clio_agent.secrets.encrypted_vault import (
     ENCRYPTED_VAULT_FILENAME,
     ENCRYPTED_VAULT_SCHEMA,
     EncryptedVault,
+    SecretVaultConflictError,
     SecretVaultInvalidPassphraseError,
     SecretVaultLockedError,
     SecretVaultTamperedError,
@@ -102,6 +108,8 @@ __all__ = [
     "MAX_CHUNK_UTF16_UNITS",
     "MIGRATION_RECEIPT_FILENAME",
     "NON_SECRET_HTTP_HEADERS",
+    "STORE_PREFERENCE_FILENAME",
+    "STORE_PREFERENCE_SCHEMA",
     "BackendProbeResult",
     "CredentialLocationInfo",
     "EncryptedFileBackend",
@@ -124,10 +132,12 @@ __all__ = [
     "SecretStoreBlockedError",
     "SecretStorePosture",
     "SecretStoreProtocol",
+    "SecretVaultConflictError",
     "SecretVaultInvalidPassphraseError",
     "SecretVaultLockedError",
     "SecretVaultTamperedError",
     "delete_chunked",
+    "delete_store_preference",
     "effective_policy_mode",
     "ensure_private_dir",
     "ensure_private_file",
@@ -140,6 +150,7 @@ __all__ = [
     "probe_os_keyring",
     "read_chunked",
     "read_private_text",
+    "read_store_preference",
     "register_policy_resolver",
     "reset_secret_store",
     "resolve_backend",
@@ -155,4 +166,5 @@ __all__ = [
     "utf16_len",
     "write_chunked",
     "write_private_text",
+    "write_store_preference",
 ]

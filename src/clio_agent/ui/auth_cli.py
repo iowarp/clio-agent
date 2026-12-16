@@ -88,7 +88,7 @@ def _cmd_status(as_json: bool) -> int:
     posture = store.posture()
     entry_count = len(store.list_metadata())
     if as_json:
-        payload = posture.model_dump(mode="json")
+        payload = store.posture_dict()
         payload["service_name"] = store.home_scope.service_name
         payload["entry_count"] = entry_count
         print(json.dumps(payload, indent=2))
