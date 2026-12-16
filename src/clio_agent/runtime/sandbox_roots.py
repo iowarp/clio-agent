@@ -359,6 +359,13 @@ def effective_write_roots(
     # NEXT spawn — union the live registry so the fence territory widens without a restart.
     for granted in granted_write_roots(workspace_root):
         _add(granted)
+    from clio_agent.tools.write_scope import code_owns_repositories, git_work_tree  # noqa: PLC0415
+
+    if profile == PROFILE_SHELL and code_owns_repositories():
+        # A repository's changes are Code's: the Agent's shell writes in none of the
+        # person's folders inside one (CLIO's own scratch, temp and caches stay). An
+        # allow-list fence cannot carve one out of a root that contains it.
+        roots = [root for root in roots if root == scratch or git_work_tree(root) is None]
     for temp in system_temp_roots():
         _add(temp)
 

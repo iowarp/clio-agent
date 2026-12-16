@@ -38,7 +38,7 @@ import re
 import sys
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
@@ -336,6 +336,10 @@ def diagnose_confined(
         seam=seam,
         narrowed=_scope_narrowed() if narrowed is None else narrowed,
     )
+    from clio_agent.tools.write_scope import code_owned_refusal  # noqa: PLC0415 - import cycle
+
+    if diagnosis is not None and (owned := code_owned_refusal(diagnosis.paths)):
+        diagnosis = replace(diagnosis, request_roots=(), message=owned)
     return diagnosis.to_payload() if diagnosis is not None else None
 
 
@@ -552,9 +556,10 @@ def _line_candidates(lines: Sequence[str], flavor: _Flavor) -> list[str]:
                     found.append(token)
     if not found and not flavor.windows:
         # A tool that names the path earlier in the line ("Problem unlinking the file
-        # /var/lib/apt/... - PrepareFiles (13: Permission denied)"): absolute paths only.
+        # /var/lib/apt/... - PrepareFiles (13: Permission denied)"): absolute paths only,
+        # past the program's own name ("/usr/bin/bash: line 2: out.txt: ...").
         for line in lines:
-            for token in line.split():
+            for token in line.split()[line.split()[0].endswith(":") :]:
                 token = token.strip(_TRIM)
                 if token.startswith("/") and _path_like(token, flavor, quoted=False):
                     found.append(token)

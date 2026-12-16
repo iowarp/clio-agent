@@ -75,6 +75,30 @@ def _prune_layers(codex_home: Path, *, keep: int = CODEX_LAYER_KEEP) -> None:
             pass  # a peer spawn may have pruned it already â€” benign
 
 
+def _place_layer(path: Path, body: str) -> None:
+    """Make ``path`` hold ``body`` without a reader ever seeing a partial layer.
+
+    Spawns with one territory share a layer, and a codex may be reading it while a peer
+    spawn starts. Rewriting it in place truncates it first, and codex then fails with
+    "default_permissions requires a [permissions] table". The name carries the content hash
+    and this process's id, so a file with this body is already right and is left alone; a
+    missing or damaged one is replaced whole.
+    """
+    try:
+        if path.read_text(encoding="utf-8") == body:
+            return
+    except (OSError, UnicodeDecodeError):
+        pass
+    staged = path.with_name(f".{path.name}.{threading.get_ident()}.tmp")
+    # ``encoding="utf-8"`` writes NO BOM (unlike ``utf-8-sig``); a BOM breaks codex's parse.
+    staged.write_text(body, encoding="utf-8")
+    try:
+        os.replace(staged, path)
+    except OSError:
+        staged.unlink(missing_ok=True)
+        raise
+
+
 def _layer_path(layer: str, codex_home: Optional[Path | str] = None) -> Path:
     home = Path(codex_home) if codex_home else codex_home_dir()
     return home / f"{layer}.config.toml"
@@ -142,8 +166,7 @@ def write_codex_layer(
     )
     path = home / f"{layer}.config.toml"
     with _LAYER_HOLDS_LOCK:
-        # ``encoding="utf-8"`` writes NO BOM (unlike ``utf-8-sig``); a BOM breaks codex's parse.
-        path.write_text(body, encoding="utf-8")
+        _place_layer(path, body)
         _LAYER_HOLDS[path] = _LAYER_HOLDS.get(path, 0) + 1
     _prune_layers(home)
     return layer

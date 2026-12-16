@@ -551,8 +551,12 @@ def _verify_office(
             lock.release()
 
 
-def seed_profile(executable_path: Path, profile_templates: Path) -> None:
-    """Seed a native LibreOffice's first-start profile; conversions still work without it."""
+def seed_profile(executable_path: Path, profile_templates: Path) -> bool:
+    """Seed a native LibreOffice's first-start profile by converting a Word document.
+
+    Returns whether it converted: a LibreOffice without Writer (``libreoffice-core``
+    alone) starts and answers ``--version`` but cannot render any document.
+    """
     try:
         if office_profile_template(executable_path, profile_templates) is None:
             _verify_office(
@@ -562,6 +566,8 @@ def seed_profile(executable_path: Path, profile_templates: Path) -> None:
             )
     except (DocumentError, OSError) as error:
         logger.warning("reason=office_profile_seed_failed: %s", error)
+        return False
+    return True
 
 
 def _publish_image(image: Path, root: Path) -> None:

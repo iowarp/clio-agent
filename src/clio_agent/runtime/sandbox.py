@@ -19,27 +19,28 @@ out-of-territory write as ``EROFS`` / ``EACCES`` / ``WinError 5``; the floor let
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Optional
 
-from clio_agent import paths
-from clio_agent.runtime import read_rules
+from clio_agent.runtime import read_rules, sandbox_child_env
 from clio_agent.runtime.fence_loopback_agent import MXC_LOOPBACK_DETAILS
-from clio_agent.runtime.fence_powershell import execution_policy_env
 from clio_agent.runtime.fenced_removal import remove_tree
+from clio_agent.runtime.sandbox_child_env import (
+    CHILD_CACHE_DIR_ENV_KEYS,
+    CHILD_CACHE_DIRNAME,
+)
 from clio_agent.runtime.sandbox_codex_layers import LayerHold, layer_hold
 
 logger = logging.getLogger(__name__)
 
 MECHANISM_LANDLOCK = "landlock"  # native Linux Landlock fs-fence (B2)
 MECHANISM_CODEX = "codex"  # OpenAI Codex sandbox (restricted-token/AppContainer + Seatbelt/bwrap)
+MECHANISM_SEATBELT = "seatbelt"  # macOS ACP worker rung (sandbox_acp_seatbelt)
 MECHANISM_NONE = "none"  # the honest floor: no OS fence
 
 #: All mechanism labels this ladder can ever report (the doctor validates against it).
@@ -47,6 +48,7 @@ KNOWN_MECHANISMS: frozenset[str] = frozenset(
     {
         MECHANISM_LANDLOCK,
         MECHANISM_CODEX,
+        MECHANISM_SEATBELT,
         MECHANISM_NONE,
     }
 )
@@ -348,199 +350,6 @@ def _activate_codex(det: Any, base_details: dict[str, Any]) -> SandboxResult:
     )
 
 
-#: Per-child cache dir name under the child's write territory (write_roots[0]) when a fence is
-#: ACTIVE. A real python/fastmcp MCP server writes a per-user profile cache at import time; under
-#: the read-only OS fence its default location is out-of-territory, so the server would crash
-#: PermissionError before serving. We redirect its cache/temp env into this dir (already-writable
-#: territory — NOT a new grant), proven live for the released web MCP server (python/httpx/fastmcp).
-CHILD_CACHE_DIRNAME = ".clio-child-cache"
-
-#: The env keys whose value we point at the per-child cache dir under an active fence. General
-#: (platformdirs/tempfile-based libs) PLUS the two fastmcp-specific vars: fastmcp writes
-#: ``version_cache.json`` to ``settings.home`` via platformdirs' Windows API, which ``LOCALAPPDATA``
-#: does NOT redirect — only ``FASTMCP_HOME`` does (proven live). ``FASTMCP_CHECK_FOR_UPDATES=off`` is
-#: belt-and-suspenders (no update check → no cache write attempt at all). Set ONLY on an active
-#: fence with write territory; NEVER on the floor (floor env_overlay stays byte-identical).
-CHILD_CACHE_DIR_ENV_KEYS: tuple[str, ...] = (
-    "LOCALAPPDATA",
-    "APPDATA",
-    "XDG_CACHE_HOME",
-    "TEMP",
-    "TMP",
-    "FASTMCP_HOME",
-)
-
-
-def _child_cache_env(
-    write_roots: Sequence[Path] | Sequence[str],
-    *,
-    state: SandboxResult,
-    profile: Profile,
-) -> dict[str, str]:
-    """Cache/temp env redirect for a confined child (active fence + write territory only).
-
-    Points the child's profile-cache / temp env vars (:data:`CHILD_CACHE_DIR_ENV_KEYS`) at a
-    per-child cache dir under ``write_roots[0]`` — the child's ALREADY-writable territory, never a
-    new grant — plus ``FASTMCP_CHECK_FOR_UPDATES=off``. Without it a real python/fastmcp MCP server
-    crashes ``PermissionError`` writing its profile cache under the read-only fence (proven live).
-
-    Returns an empty overlay when there is no write territory. Dir creation is best-effort: an
-    ``OSError`` is logged with a typed reason and the redirect is skipped (never breaks the spawn —
-    the child may still crash, but loudly at its own layer, never silently swallowed here).
-    """
-    if not write_roots:
-        return {}
-    # Landlock ABI 1 cannot grant REFER. Redirecting TMP/XDG_CACHE_HOME into one
-    # synthetic child directory makes uv stage packages in one subdirectory and
-    # atomically rename them into another; the kernel then rejects that legitimate
-    # in-territory rename with EXDEV. This is the common Ubuntu 22.04 / HPC-kernel
-    # case (including Ares). Fleet territory already grants /tmp, CLIO's cache,
-    # and the uv/clio-kit platform cache directories, so keep their native paths
-    # on ABI 1 and redirect only FastMCP's otherwise-uncovered home into CLIO's
-    # granted cache. The write fence remains active; no new writable root is added.
-    if (
-        state.mechanism == MECHANISM_LANDLOCK
-        and int(state.details.get("landlock_abi") or 0) < 2
-        and profile == PROFILE_FLEET
-    ):
-        fastmcp_home = paths.user_cache_dir() / "fastmcp-child"
-        try:
-            fastmcp_home.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            logger.warning(
-                "sandbox child-cache redirect skipped reason=child_cache_dir_create_failed "
-                "dir=%s error=%s: %s",
-                fastmcp_home,
-                type(exc).__name__,
-                exc,
-            )
-            return {"FASTMCP_CHECK_FOR_UPDATES": "off"}
-        return {
-            "FASTMCP_HOME": str(fastmcp_home),
-            "FASTMCP_CHECK_FOR_UPDATES": "off",
-        }
-    cache_dir = paths.workspace_cache_dir(str(write_roots[0]))
-    try:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        logger.warning(
-            "sandbox child-cache redirect skipped reason=child_cache_dir_create_failed "
-            "dir=%s error=%s: %s",
-            cache_dir,
-            type(exc).__name__,
-            exc,
-        )
-        return {}
-    target = str(cache_dir)
-    redirected = CHILD_CACHE_DIR_ENV_KEYS
-    if _is_mxc(state):
-        # MXC creates its own package profile and private TEMP. Repointing
-        # LOCALAPPDATA before that bootstrap leaves Packages/.../AC/Temp absent,
-        # breaking nested uv workers with Windows errors 3 and 267. They are set
-        # inside the container instead (_mxc_container_env).
-        redirected = tuple(
-            key for key in redirected if key not in {"LOCALAPPDATA", "APPDATA", "TEMP", "TMP"}
-        )
-    overlay: dict[str, str] = dict.fromkeys(redirected, target)
-    overlay["FASTMCP_CHECK_FOR_UPDATES"] = "off"
-    # A deep cache dir leaves no room for a unix socket under TEMP/TMP (ssh ControlMaster,
-    # munge, multiprocessing); a short /tmp alias leads to the same folder.
-    from clio_agent.runtime.session_scratch import socket_safe_temp  # noqa: PLC0415
-
-    overlay.update(socket_safe_temp(overlay))
-    # LibreOffice keeps its user profile under ~/.config (XDG_CONFIG_HOME alone is not
-    # enough), which the fence makes read-only: a confined `soffice --convert-to` then
-    # aborts with an uncaught DeploymentException. Its UserInstallation bootstrap
-    # variable, read from the environment, puts the profile in this cache directory.
-    overlay["UserInstallation"] = (cache_dir / "libreoffice").as_uri()
-    return overlay
-
-
-#: The variables Codex's MXC container replaces with its per-launch ``AC`` profile, which the
-#: fence does not grant and which is discarded on the next launch. ``APPDATA`` is not among
-#: them: MXC keeps the real roaming folder (uv's tools, Pythons and credentials, npm, pip and
-#: gh settings), which a confined child reads but does not write, as ``~/.config`` elsewhere.
-MXC_CONTAINER_ENV_KEYS: tuple[str, ...] = ("LOCALAPPDATA", "TEMP", "TMP")
-_CONTAINER_ENV_SHIM = Path(__file__).with_name("fence_container_env.py")
-
-
-def _is_mxc(state: SandboxResult) -> bool:
-    return (
-        state.mechanism == MECHANISM_CODEX
-        and state.details.get("codex", {}).get("implementation") == "mxc"
-    )
-
-
-def _mxc_container_env(
-    write_roots: Sequence[Path] | Sequence[str],
-    *,
-    state: SandboxResult,
-    chosen: Optional[Mapping[str, str]] = None,
-) -> dict[str, str]:
-    """``LOCALAPPDATA``/``TEMP``/``TMP`` and the person's PowerShell policy
-    (:mod:`fence_powershell`) for inside the MXC container, else empty.
-
-    They point at the child's cache folder (``paths.workspace_cache_dir`` of its first root):
-    granted, under ``CLIO_AGENT_HOME`` and the same on every launch. ``chosen`` carries values
-    the caller picked in granted territory (the shell's session scratch ``TEMP``), which win.
-    Empty when the cache folder is not in the child's write territory (MXC's profile stays).
-    """
-
-    if not write_roots or not _is_mxc(state):
-        return {}
-    cache_dir = paths.workspace_cache_dir(str(write_roots[0]))
-
-    def _key(path: Path | str) -> str:
-        return os.path.normcase(os.path.abspath(str(path)))
-
-    target = _key(cache_dir)
-    granted = any(
-        target == root or target.startswith(root.rstrip("\\/") + os.sep)
-        for root in (_key(item) for item in write_roots)
-    )
-    if not granted:
-        logger.warning(
-            "sandbox container env skipped reason=cache_dir_not_granted dir=%s", cache_dir
-        )
-        return {}
-    temp = cache_dir / "Temp"
-    try:
-        temp.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        logger.warning(
-            "sandbox container env skipped reason=child_cache_dir_create_failed "
-            "dir=%s error=%s: %s",
-            temp,
-            type(exc).__name__,
-            exc,
-        )
-        return {}
-    environment = {"LOCALAPPDATA": str(cache_dir), "TEMP": str(temp), "TMP": str(temp)}
-    environment.update(
-        {key: value for key, value in (chosen or {}).items() if key in MXC_CONTAINER_ENV_KEYS}
-    )
-    return environment | execution_policy_env()
-
-
-def _with_container_env(
-    command: str, args: Sequence[str], environment: Mapping[str, str]
-) -> tuple[str, list[str]]:
-    """``(command, args)`` run through :mod:`fence_container_env` with ``environment`` set.
-
-    The child gets the command line ``subprocess`` would give it unfenced.
-    """
-
-    line = subprocess.list2cmdline([command, *args])
-    return sys.executable, [
-        "-I",
-        "-S",
-        "-B",
-        str(_CONTAINER_ENV_SHIM),
-        json.dumps(dict(environment), separators=(",", ":")),
-        line,
-    ]
-
-
 class SandboxCompositionError(RuntimeError):
     """A fence prefix could not be composed at spawn time — typed, loud (no silent hole)."""
 
@@ -556,14 +365,17 @@ def _compose_fence_prefix(
     cwd: Path | str | None = None,
     office: bool = False,
     office_pipe_dir: str | None = None,
+    allow_connect_ports: Collection[int] = (),
+    mask_paths: Sequence[Path] = (),
     requested: Sequence[str] = (),
 ) -> tuple[str, list[str]]:
     """Compose the active fence's argv prefix around ``(command, args)`` (B-codex / Landlock).
 
     Per active mechanism: Codex delegates to :func:`sandbox_codex.compose_codex_spawn`; Landlock
     prepends its ``landlock_exec`` shim. Any failure raises :class:`SandboxCompositionError` so the
-    spawn fails loud, never unconfined. ``profile``/``proxy_port`` are accepted for seam parity but
-    are not consumed by the surviving backends (Codex/Landlock derive everything from the roots).
+    spawn fails loud, never unconfined. Codex derives read rules from the profile and original
+    request. ACP Seatbelt allows the worker's ports and the egress proxy.
+    ``mask_paths`` are roots the Landlock shim hides from the child (:mod:`fence_mask`).
     """
     mechanism = state.mechanism
     roots: list[str] = [str(r) for r in write_roots]
@@ -590,15 +402,23 @@ def _compose_fence_prefix(
                 windows_sandbox=str(state.details.get("codex", {}).get("implementation", "")),
                 read_spec=reads,
             )
+        if mechanism == MECHANISM_SEATBELT:
+            from clio_agent.runtime import sandbox_acp_seatbelt  # noqa: PLC0415
+
+            return sandbox_acp_seatbelt.acp_seatbelt_prefix(
+                roots, command, args, ports=allow_connect_ports, egress_port=proxy_port
+            )
         if mechanism == MECHANISM_LANDLOCK:
             from clio_agent.runtime import landlock_exec, sandbox_landlock  # noqa: PLC0415
 
-            refused = sorted(
-                sandbox_landlock.clio_server_ports()
+            refused = (
+                sandbox_landlock.clio_server_ports().difference(allow_connect_ports)
                 if int(state.details.get("landlock_abi", 0)) >= landlock_exec.ABI_NET
                 else set()
             )
-            prefix = sandbox_landlock.landlock_shim_prefix(roots, refuse_connect_ports=refused)
+            prefix = sandbox_landlock.landlock_shim_prefix(
+                roots, refuse_connect_ports=sorted(refused), mask_paths=mask_paths
+            )
             return prefix[0], [*prefix[1:], command, *args]
     except Exception as exc:  # noqa: BLE001 — re-raised typed; a fence hole must never be silent
         raise SandboxCompositionError(
@@ -621,6 +441,7 @@ def wrap_confined(
     office: bool = False,
     egress_root: Path | str | None = None,
     container_env: Optional[Mapping[str, str]] = None,
+    allow_connect_ports: Collection[int] = (),
 ) -> ConfinedSpawn:
     """Compose the confined spawn plan for a resolved ``(command, args)`` (#975/#976).
 
@@ -639,7 +460,8 @@ def wrap_confined(
     approvals are per workspace); without it the first write root is used.
     ``container_env`` names ``TEMP``/``TMP``/``LOCALAPPDATA`` values the caller chose in
     granted territory; on Windows' MXC fence they are set inside the container, where MXC
-    would otherwise replace them (:func:`_mxc_container_env`). Elsewhere it is unused.
+    would otherwise replace them (:func:`sandbox_child_env.mxc_container_env`). Elsewhere it is
+    unused.
     """
     resolved_state = state or current_state()
     if resolved_state is None:
@@ -652,10 +474,15 @@ def wrap_confined(
 
     cmd: str = command
     requested = [command, *args]  # the read rules see it before helpers fold it into one string
+    allowed_ports = {
+        p
+        for p in allow_connect_ports
+        if isinstance(p, int) and not isinstance(p, bool) and 0 < p <= 65535
+    }
     from clio_agent.runtime.storage_access import require_storage_fence  # noqa: PLC0415
 
     try:
-        require_storage_fence(
+        mask_paths = require_storage_fence(
             resolved_state.mechanism,
             resolved_state.active,
             tuple(Path(root) for root in write_roots),
@@ -695,7 +522,9 @@ def wrap_confined(
         # territory (write_roots[0]) so a real python/fastmcp MCP server does not crash
         # PermissionError writing its cache under the read-only fence. Active fence + write
         # territory ONLY — empty on the floor (env_overlay stays byte-identical there).
-        env_overlay.update(_child_cache_env(write_roots, state=resolved_state, profile=profile))
+        env_overlay.update(
+            sandbox_child_env.child_cache_env(write_roots, state=resolved_state, profile=profile)
+        )
         if resolved_state.mechanism == MECHANISM_CODEX and not office_seatbelt:
             from clio_agent.runtime.sandbox_codex_probe import codex_home_env  # noqa: PLC0415
 
@@ -718,11 +547,13 @@ def wrap_confined(
         cmd, arg_list = sandbox_net.wrap_udp_proxy(cmd, arg_list, net_env, office_seatbelt)
         cmd, arg_list, forward_env = wrap_forwarding(cmd, arg_list, net_env)
         env_overlay.update(forward_env)
-        container_env = _mxc_container_env(write_roots, state=resolved_state, chosen=container_env)
-        if _is_mxc(resolved_state):
+        container_env = sandbox_child_env.mxc_container_env(
+            write_roots, state=resolved_state, chosen=container_env
+        )
+        if sandbox_child_env.is_mxc(resolved_state):
             container_env = {**container_env, **sandbox_net.container_proxy_env(net_env)}
         if container_env:
-            cmd, arg_list = _with_container_env(cmd, arg_list, container_env)
+            cmd, arg_list = sandbox_child_env.with_container_env(cmd, arg_list, container_env)
         try:
             cmd, arg_list = _compose_fence_prefix(
                 resolved_state,
@@ -734,6 +565,8 @@ def wrap_confined(
                 cwd=cwd,
                 office=office,
                 office_pipe_dir=office_pipe_dir,
+                allow_connect_ports=allowed_ports,
+                mask_paths=mask_paths,
                 requested=requested,
             )
         except BaseException:
@@ -749,24 +582,25 @@ def wrap_confined(
 
         cmd, arg_list = pdeathsig_wrapped_command(cmd, arg_list)
 
-    per_call = replace(
-        resolved_state,
-        details={
-            **resolved_state.details,
-            "profile": profile,
-            "net_policy": net_policy,
-            "pdeathsig": pdeathsig,
-            "write_roots": [str(r) for r in write_roots],
-            # B4: the per-child egress channel id (empty on the floor) — so a caller can close it.
-            "net_child_id": net_child_id,
-            "office_seatbelt": office_seatbelt,
-            # Codex applies the read rules, Office Seatbelt only its blocks (others typed).
-            **read_rules.fence_detail(
-                blocks=resolved_state.active and resolved_state.mechanism == MECHANISM_CODEX,
-                scopes=not office_seatbelt,
-            ),
-        },
-    )
+    details: dict[str, Any] = {
+        **resolved_state.details,
+        "profile": profile,
+        "net_policy": net_policy,
+        "pdeathsig": pdeathsig,
+        "write_roots": [str(r) for r in write_roots],
+        # B4: the per-child egress channel id (empty on the floor) — so a caller can close it.
+        "net_child_id": net_child_id,
+        "office_seatbelt": office_seatbelt,
+        **read_rules.fence_detail(
+            blocks=resolved_state.active and resolved_state.mechanism == MECHANISM_CODEX,
+            scopes=not office_seatbelt,
+        ),
+    }
+    if allowed_ports:
+        details["allow_connect_ports"] = sorted(allowed_ports)
+    if mask_paths:
+        details["mask_paths"] = [str(p) for p in mask_paths]
+    per_call = replace(resolved_state, details=details)
     return ConfinedSpawn(
         command=cmd,
         args=arg_list,
@@ -897,6 +731,7 @@ def __getattr__(name: str) -> Any:
 __all__ = [
     "MECHANISM_LANDLOCK",
     "MECHANISM_CODEX",
+    "MECHANISM_SEATBELT",
     "MECHANISM_NONE",
     "KNOWN_MECHANISMS",
     "REASON_KERNEL_TOO_OLD",

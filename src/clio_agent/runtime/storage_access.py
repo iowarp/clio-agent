@@ -189,19 +189,49 @@ def check_storage_access(path: Path, *, write: bool = False) -> None:
         )
 
 
-def require_storage_fence(mechanism: str, active: bool, write_roots: tuple[Path, ...]) -> None:
+class StorageFenceError(PermissionError):
+    """A child cannot be spawned without exposing protected data; ``reason`` is typed."""
+
+    def __init__(self, message: str, reason: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+def require_storage_fence(
+    mechanism: str, active: bool, write_roots: tuple[Path, ...]
+) -> tuple[Path, ...]:
     """Fail closed when a child cannot enforce protected data or credential exclusions.
 
     Landlock's additive write grants cannot subtract a protected descendant from
-    an already writable ancestor. A tool-level check alone must not be presented
-    as protection against shell commands or arbitrary MCP child code.
+    an already writable ancestor, nor a read of a credential root. A tool-level
+    check alone must not be presented as protection against shell commands or
+    arbitrary MCP child code. On the Landlock rung, credential roots are hidden by
+    the shim (:mod:`clio_agent.runtime.fence_mask`) once a fenced probe has proven
+    that works here. Returns the roots the fence must hide.
     """
-    if active and mechanism == "codex":
-        return
+    if active and mechanism in ("codex", "seatbelt"):
+        return ()
+    from clio_agent.runtime import fence_mask  # noqa: PLC0415 - Landlock rung only
+
     read_only, denied = storage_access_roots()
-    has_credentials = any(
-        (root / "credentials.json").exists() or (root / "auth_token").exists() for root in denied
-    )
+    present = tuple(root for root in denied if root.exists())
+    credentials = [
+        root
+        for root in present
+        if (root / "credentials.json").exists() or (root / "auth_token").exists()
+    ]
+    masks: tuple[Path, ...] = ()
+    if active and mechanism == "landlock" and present:
+        support = fence_mask.mask_support()
+        if support.available:
+            masks = present
+        elif credentials:
+            raise StorageFenceError(
+                f"Code and tool processes are fenced with Landlock, which can keep {credentials[0]} "
+                f"private only inside an unprivileged user namespace, and this host refused one "
+                f"({support.detail}). {fence_mask.SETUP_STEP}",
+                fence_mask.REASON_MASK_UNAVAILABLE,
+            )
     protected = bool(_source_records()) and (
         not active
         or any(
@@ -210,11 +240,13 @@ def require_storage_fence(mechanism: str, active: bool, write_roots: tuple[Path,
             for protected in read_only
         )
     )
-    if has_credentials or protected:
-        raise PermissionError(
+    if (credentials and not masks) or protected:
+        raise StorageFenceError(
             "This host's child-process sandbox cannot enforce connected-source exclusions. "
             "Open Infrastructure > CLIO hosts > Protected execution and select "
             "Set up protected execution, then retry. For a headless installation, "
             "run `clio sandbox setup`. Shell and MCP tools remain blocked until verification succeeds. "
-            "Bypass checks skips action approvals; it does not disable source-access protection."
+            "Bypass checks skips action approvals; it does not disable source-access protection.",
+            "storage_fence_unavailable",
         )
+    return masks

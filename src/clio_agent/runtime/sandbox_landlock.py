@@ -3,9 +3,8 @@
 Sibling of the :mod:`clio_agent.runtime.sandbox` ladder owner (keeps it under the ratchet).
 Landlock is the Linux rung BELOW srt — the answer to bwrap being broken by the Ubuntu 24.04+
 AppArmor ``kernel.apparmor_restrict_unprivileged_userns`` restriction: an unprivileged,
-userns-free kernel LSM write-fence. It is **fs-fence only** — Landlock has no network
-control at the ABIs we target, so the net policy on this rung is reported ``env-cooperative``
-(the chokepoint env is cooperation, never enforcement — B4 labels every edge honestly).
+userns-free kernel LSM write-fence. ABI 4 adds TCP port rules, not host filtering. The
+chokepoint env on this rung is still ``env-cooperative``.
 
 Landlock restricts the CALLING thread before ``exec``, so a subprocess must apply the
 ruleset from INSIDE itself: the ladder composes a tiny python launcher shim
@@ -28,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Sequence
 
-from clio_agent.runtime import landlock_exec
+from clio_agent.runtime import fence_mask, landlock_exec
 
 logger = logging.getLogger(__name__)
 
@@ -180,6 +179,9 @@ def landlock_shim_prefix(
     *,
     python_exe: Optional[str] = None,
     refuse_connect_ports: Sequence[int] = (),
+    allow_connect_ports: Sequence[int] | None = None,
+    refuse_exec: Sequence[str] = (),
+    mask_paths: Sequence[Path] | Sequence[str] = (),
 ) -> list[str]:
     """Compose the Landlock launcher-shim argv PREFIX (the ladder appends the real argv).
 
@@ -188,13 +190,27 @@ def landlock_shim_prefix(
     (:mod:`clio_agent.runtime.landlock_exec`) applies the fs write-fence to the roots then
     ``execvp``s the real argv, so the fence lands on the child, not the clio server.
     ``refuse_connect_ports`` leads as ``--refuse-connect=<ports>``: the shim refuses TCP
-    connect to them where the kernel can (ABI >= 4).
+    connect to them where the kernel can (ABI >= 4). Alternatively, ``allow_connect_ports``
+    is a strict allowlist (ABI 4 required), not the local ladder's proxy exception.
+    ``refuse_exec`` names top-level paths to exclude from execution.
+    ``mask_paths`` lead as ``--mask=<path>``
+    options: the shim hides them from the child (:mod:`clio_agent.runtime.fence_mask`).
     """
     interpreter = python_exe or sys.executable
-    prefix = [interpreter, "-m", "clio_agent.runtime.landlock_exec"]
+    prefix = [
+        interpreter,
+        "-m",
+        "clio_agent.runtime.landlock_exec",
+        *fence_mask.mask_options(mask_paths),
+    ]
     if refuse_connect_ports:
         listed = ",".join(str(port) for port in sorted(set(refuse_connect_ports)))
         prefix.append(f"{landlock_exec.REFUSE_CONNECT_OPTION}{listed}")
+    if allow_connect_ports is not None:
+        listed = ",".join(str(port) for port in sorted(set(allow_connect_ports)))
+        prefix.append(f"{landlock_exec.ALLOW_CONNECT_OPTION}{listed}")
+    if refuse_exec:
+        prefix.append(f"{landlock_exec.REFUSE_EXEC_OPTION}{','.join(refuse_exec)}")
     prefix.extend(str(Path(r)) for r in write_roots)
     prefix.append("--")
     return prefix

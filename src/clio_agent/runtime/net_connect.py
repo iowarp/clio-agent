@@ -14,7 +14,8 @@ so this file gives it a ``ProxyCommand`` that does:
   <program>`` listens on each ``bind:port`` inside the sandbox, carries every connection to
   ``host:port`` the same way, and runs the program, which finds each ``--hosts`` name at the
   forwarder's address. Raw TCP clients that ignore proxies (a batch scheduler's ``sbatch``)
-  reach a declared endpoint through it (:mod:`clio_agent.runtime.fence_forward`).
+  reach a declared endpoint through it (:mod:`clio_agent.runtime.fence_forward`). The
+  forwarder lives in :mod:`clio_agent.runtime.net_forward`.
 
 The proxy records each tunnel as ``net.egress`` with the host and port, and a host the policy
 refuses gets ``403``, which the helper reports on standard error.
@@ -29,12 +30,12 @@ the person allows it.
 This module runs as a script on CLIO's interpreter in isolated mode (``python -I``), so it
 imports only the standard library: it must start fast inside the fence and never import CLIO.
 :mod:`clio_agent.runtime.fence_ssh` writes the ``ssh``/``scp``/``sftp`` shims that call it.
+On Windows the launcher loads :mod:`clio_agent.runtime.net_connect_win` from beside itself.
 """
 
 from __future__ import annotations
 
 import base64
-import ctypes
 import os
 import shlex
 import shutil
@@ -43,6 +44,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import ModuleType
 from urllib.parse import unquote, urlsplit
 
 #: Tools this launcher wraps; the shim directory holds one shim for each.
@@ -77,6 +79,7 @@ _DIAL_TIMEOUT_S = 30.0
 #: After this long without a reply to ``CONNECT`` the helper says it is waiting: CLIO holds the
 #: tunnel while the person answers a network permission request, however long that takes.
 _APPROVAL_NOTICE_S = 5.0
+_WINDOWS = "clio_agent.runtime.net_connect_win"
 
 
 class ProxyRefused(OSError):
@@ -209,9 +212,10 @@ def _connect_request(sock: socket.socket, target: str, auth: list[str], *, wait:
     head, rest = _read_head(sock, waiting_for=target if wait else "")
     status, status_line = _status_code(head)
     if status != 200:
-        refused = ProxyRefused(status, status_line or "the proxy closed the connection")
+        detail = _header(head, "x-clio-error")
+        refused = ProxyRefused(status, detail or status_line or "the proxy closed the connection")
         refused.fence_error = _header(head, "x-proxy-error")
-        refused.clio_error = _header(head, "x-clio-error")
+        refused.clio_error = detail
         raise refused
     if not wait and rest:
         raise ProxyRefused(0, "the relay tunnel sent data before the real CONNECT")
@@ -679,173 +683,44 @@ def copy_argv(real: str, shim_dir: str, args: list[str], tool: str = "scp") -> l
     return [real, "-S", shim_ssh(shim_dir), *args]
 
 
-class _JobBasicLimits(ctypes.Structure):
-    """winnt.h JOBOBJECT_BASIC_LIMIT_INFORMATION (a DWORD is 32 bits)."""
+def die_with_parent(parent: int) -> None:
+    """Tie a forked TCP or UDP listener to the program it serves."""
+    if sys.platform.startswith("linux"):
+        import ctypes  # noqa: PLC0415
+        import signal  # noqa: PLC0415
 
-    _fields_ = [
-        ("PerProcessUserTimeLimit", ctypes.c_int64),
-        ("PerJobUserTimeLimit", ctypes.c_int64),
-        ("LimitFlags", ctypes.c_uint32),
-        ("MinimumWorkingSetSize", ctypes.c_size_t),
-        ("MaximumWorkingSetSize", ctypes.c_size_t),
-        ("ActiveProcessLimit", ctypes.c_uint32),
-        ("Affinity", ctypes.c_size_t),
-        ("PriorityClass", ctypes.c_uint32),
-        ("SchedulingClass", ctypes.c_uint32),
-    ]
+        if ctypes.CDLL(None, use_errno=True).prctl(1, int(signal.SIGTERM), 0, 0, 0) != 0:
+            _say(f"parent-death signal unavailable: {os.strerror(ctypes.get_errno())}; polling")
+    if os.getppid() != parent:
+        os._exit(0)
 
 
-class _JobExtendedLimits(ctypes.Structure):
-    """winnt.h JOBOBJECT_EXTENDED_LIMIT_INFORMATION passed to SetInformationJobObject."""
+def _windows() -> ModuleType:
+    """:mod:`net_connect_win`, imported, or loaded from beside this file when run isolated."""
+    loaded = sys.modules.get(_WINDOWS) or sys.modules.get("net_connect_win")
+    if loaded is not None:
+        return loaded
+    import importlib.util  # noqa: PLC0415 - only the Windows launcher needs it
 
-    _fields_ = [
-        ("BasicLimitInformation", _JobBasicLimits),
-        ("IoInfo", ctypes.c_uint64 * 6),
-        ("ProcessMemoryLimit", ctypes.c_size_t),
-        ("JobMemoryLimit", ctypes.c_size_t),
-        ("PeakProcessMemoryUsed", ctypes.c_size_t),
-        ("PeakJobMemoryUsed", ctypes.c_size_t),
-    ]
-
-
-def _bind_to_launcher() -> object | None:
-    """Windows: put this launcher in a kill-on-close Job its descendants inherit.
-
-    The real ssh is a child here (Windows has no ``execv``), so stopping the shim would leave
-    ssh and its ``ProxyCommand`` running with the remote session open. Only this process holds
-    the Job's handle, so when it exits or is killed, Windows ends the whole chain with it.
-    Best effort: on any failure the launcher runs unbound, as before.
-    """
-    if sys.platform != "win32":
-        return None
-    try:
-        from ctypes import wintypes
-
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
-        kernel.CreateJobObjectW.restype = wintypes.HANDLE
-        kernel.SetInformationJobObject.argtypes = [
-            wintypes.HANDLE,
-            ctypes.c_int,
-            wintypes.LPVOID,
-            wintypes.DWORD,
-        ]
-        kernel.SetInformationJobObject.restype = wintypes.BOOL
-        kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-        kernel.AssignProcessToJobObject.restype = wintypes.BOOL
-        kernel.GetCurrentProcess.restype = wintypes.HANDLE
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        job = kernel.CreateJobObjectW(None, None)
-        if not job:
-            return None
-        limits = _JobExtendedLimits()
-        limits.BasicLimitInformation.LimitFlags = 0x00002000  # KILL_ON_JOB_CLOSE
-        if not kernel.SetInformationJobObject(
-            job, 9, ctypes.byref(limits), ctypes.sizeof(limits)
-        ) or not kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess()):
-            kernel.CloseHandle(job)
-            return None
-        return job
-    except (OSError, AttributeError, ValueError):
-        return None
-
-
-# Win32-OpenSSH reads this variable at start-up to learn how its stdio handles were opened.
-_WIN32_FD_STATE = "c28fc6f98a2c44abbbd89d6a3037d0d9_POSIX_FD_STATE"
-# struct std_fd_state {int num_inherited; char in_type, out_type, err_type, padding;}:
-# stdin is NONSOCK_FD (2, overlapped I/O), stdout and stderr stay NONSOCK_SYNC_FD (3).
-_ASYNC_STDIN_STATE = base64.b64encode((0).to_bytes(4, "little") + bytes((2, 3, 3, 0))).decode()
-
-
-def _speaks_fd_state(program: str) -> bool:
-    """Whether ``program`` is a Win32-OpenSSH build that honours ``_WIN32_FD_STATE``."""
-    try:
-        with open(program, "rb") as handle:
-            return _WIN32_FD_STATE.encode("ascii") in handle.read()
-    except OSError:
-        return False
-
-
-def _feed(source: int, sink: int) -> None:
-    try:
-        while chunk := os.read(source, _CHUNK):
-            view = memoryview(chunk)
-            while view:
-                view = view[os.write(sink, view) :]
-    except OSError:
-        pass
-    finally:
-        os.close(sink)
-
-
-def _call_with_async_stdin(argv: list[str]) -> int | None:
-    """Run Win32-OpenSSH ``ssh`` with its stdin on an overlapped pipe this launcher feeds.
-
-    Win32-OpenSSH reads a piped stdin with a blocking ``ReadFile`` on a helper thread. When
-    the session ends it cancels that read and then waits, without a timeout, for the thread.
-    If the read has not reached the kernel when the cancel runs, the cancel misses it and
-    ``ssh`` hangs forever with the command's output still buffered: a held-open stdin, as a
-    caller that keeps stdin open for the remote command's lifetime does, triggers it. An
-    overlapped stdin is cancelled and closed without that wait. The caller's stdin is copied
-    across unchanged, and its EOF closes ``ssh``'s stdin. Returns None when stdin is not a
-    pipe or the pipe cannot be made, so the caller runs ``ssh`` with plain inherited stdio.
-    """
-    if sys.platform != "win32":
-        return None
-    import _winapi
-    import msvcrt
-
-    try:
-        if _winapi.GetFileType(msvcrt.get_osfhandle(0)) != _winapi.FILE_TYPE_PIPE:
-            return None
-        name = rf"\\.\pipe\clio-ssh-stdin-{os.getpid()}-{os.urandom(8).hex()}"
-        reader = _winapi.CreateNamedPipe(
-            name,
-            _winapi.PIPE_ACCESS_INBOUND
-            | _winapi.FILE_FLAG_OVERLAPPED
-            | _winapi.FILE_FLAG_FIRST_PIPE_INSTANCE,
-            0x8,  # PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS
-            1,
-            _CHUNK,
-            _CHUNK,
-            _winapi.NMPWAIT_WAIT_FOREVER,
-            _winapi.NULL,
-        )
-    except OSError:
-        return None
-    try:
-        writer = _winapi.CreateFile(
-            name, _winapi.GENERIC_WRITE, 0, _winapi.NULL, _winapi.OPEN_EXISTING, 0, _winapi.NULL
-        )
-    except OSError:
-        _winapi.CloseHandle(reader)
-        return None
-    try:
-        _winapi.ConnectNamedPipe(reader, overlapped=True).GetOverlappedResult(True)
-    except OSError:
-        _winapi.CloseHandle(writer)
-        _winapi.CloseHandle(reader)
-        return None
-    read_fd = msvcrt.open_osfhandle(reader, os.O_RDONLY)
-    write_fd = msvcrt.open_osfhandle(writer, 0)
-    env = {**os.environ, _WIN32_FD_STATE: _ASYNC_STDIN_STATE}
-    try:
-        proc = subprocess.Popen(argv, stdin=read_fd, env=env)
-    except OSError:
-        os.close(write_fd)
-        raise
-    finally:
-        os.close(read_fd)
-    threading.Thread(target=_feed, args=(0, write_fd), daemon=True).start()
-    return proc.wait()
+    spec = importlib.util.spec_from_file_location(
+        "net_connect_win",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "net_connect_win.py"),
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError("net_connect_win.py is missing beside net_connect.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["net_connect_win"] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def _run(argv: list[str], *, async_stdin: bool = False) -> int:
     if os.name == "nt":
-        _bind_to_launcher()
+        windows = _windows()
+        windows.bind_to_launcher()
         try:
-            if async_stdin and _speaks_fd_state(argv[0]):
-                code = _call_with_async_stdin(argv)
+            if async_stdin and windows.speaks_fd_state(argv[0]):
+                code = windows.call_with_async_stdin(argv)
                 if code is not None:
                     return code
             return subprocess.call(argv)
@@ -853,6 +728,56 @@ def _run(argv: list[str], *, async_stdin: bool = False) -> int:
             return 130
     os.execv(argv[0], argv)
     return 127  # pragma: no cover - execv does not return
+
+
+def _forwarder() -> ModuleType:
+    """:mod:`net_forward`, imported with CLIO, or loaded from beside this file when isolated."""
+    import importlib  # noqa: PLC0415 - only the forwarder needs these
+    import importlib.util  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    if __package__:
+        return importlib.import_module(f"{__package__}.net_forward")
+    sys.modules.setdefault("net_connect", sys.modules[__name__])  # the forwarder's tunnel
+    spec = importlib.util.spec_from_file_location(
+        "net_forward", Path(__file__).with_name("net_forward.py")
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError("net_forward.py is missing beside net_connect.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _namespace_refusal() -> str:
+    """Probe the forwarder's user and mount namespace before changing the program's IDs.
+
+    Some kernels allow unshare but deny the ID maps. Probe in a child so the program
+    can still run with its original addresses and CLIO_FORWARDED_TCP on those hosts.
+    """
+    uid, gid = os.getuid(), os.getgid()
+    pid = os.fork()
+    if pid == 0:
+        code = 1
+        try:
+            os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+            maps = (
+                ("setgroups", "deny"),
+                ("uid_map", f"{uid} {uid} 1"),
+                ("gid_map", f"{gid} {gid} 1"),
+            )
+            for name, value in maps:
+                with open(f"/proc/self/{name}", "w", encoding="ascii") as handle:
+                    handle.write(value)
+            code = 0
+        except OSError as exc:
+            code = exc.errno or 1
+        finally:
+            os._exit(code)
+    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    if code < 0:
+        return f"the namespace probe ended on signal {-code}"
+    return os.strerror(code) if code else ""
 
 
 def main(argv: list[str]) -> int:
@@ -864,7 +789,13 @@ def main(argv: list[str]) -> int:
         return 2
     shim_dir, tool, args = argv[0], argv[1], argv[2:]
     if tool == "forward":
-        return forward_main(args)
+        if "--" in args and sys.platform.startswith("linux") and proxy_from_environment(os.environ):
+            split = args.index("--")
+            pairs = [spec for spec in args[:split] if not spec.startswith("--hosts=")]
+            if len(pairs) != split and (refused := _namespace_refusal()):
+                _say(f"forwarded hosts keep their addresses ({refused}); see CLIO_FORWARDED_TCP")
+                args = [*pairs, *args[split:]]
+        return _forwarder().forward_main(args)
     if tool == "connect":
         if len(args) != 2:
             _say("usage: net_connect.py <shim-dir> connect <host> <port>")
@@ -880,253 +811,6 @@ def main(argv: list[str]) -> int:
     if tool == "ssh":
         return _run(ssh_argv(real, shim_dir, args), async_stdin=True)
     return _run(copy_argv(real, shim_dir, args, tool))
-
-
-# --------------------------------------------------------------------------- #
-# The TCP forwarder: raw TCP clients (a batch scheduler's commands) through the proxy.
-# --------------------------------------------------------------------------- #
-
-
-def parse_forward(spec: str) -> tuple[str, int, str, int]:
-    """``bind-host:port=host:port`` (IPv6 hosts in brackets) as its four parts."""
-    local, sep, remote = spec.partition("=")
-    if not sep:
-        raise ValueError(f"{spec!r} is not bind-host:port=host:port")
-    bind_host, bind_port = _split_authority(local)
-    host, port = _split_authority(remote)
-    return bind_host, bind_port, host, port
-
-
-def _split_authority(text: str) -> tuple[str, int]:
-    host, colon, port = text.strip().rpartition(":")
-    if not colon or not host or not port.isdigit() or not 0 < int(port) < 65536:
-        raise ValueError(f"{text!r} is not host:port")
-    return host.strip("[]"), int(port)
-
-
-def _copy(source: socket.socket, sink: socket.socket) -> None:
-    try:
-        while chunk := source.recv(_CHUNK):
-            sink.sendall(chunk)
-    except OSError:
-        pass
-    try:
-        sink.shutdown(socket.SHUT_WR)
-    except OSError:
-        pass
-
-
-def _bridge(client: socket.socket, host: str, port: int, proxy: str, relay: str) -> None:
-    """Join one accepted connection to ``host:port`` through the proxy (the relay tunnel)."""
-    try:
-        upstream, first = open_tunnel(host, port, proxy, relay)
-    except ProxyRefused as exc:
-        if exc.clio_error:
-            _say(exc.clio_error)
-        else:
-            _say(f"CLIO did not open {_authority(host, port)} ({exc.line})")
-        client.close()
-        return
-    except OSError as exc:
-        _say(f"could not reach {_authority(host, port)} through the sandbox proxy: {exc}")
-        client.close()
-        return
-    upstream.settimeout(None)
-    try:
-        if first:
-            client.sendall(first)
-        other = threading.Thread(target=_copy, args=(client, upstream), daemon=True)
-        other.start()
-        _copy(upstream, client)
-        other.join()
-    except OSError:
-        pass
-    finally:
-        client.close()
-        upstream.close()
-
-
-def _serve(listener: socket.socket, host: str, port: int, proxy: str, relay: str) -> None:
-    while True:
-        try:
-            client, _address = listener.accept()
-        except OSError:
-            return
-        threading.Thread(
-            target=_bridge, args=(client, host, port, proxy, relay), daemon=True
-        ).start()
-
-
-def _listen(bind_host: str, bind_port: int) -> socket.socket:
-    family = socket.AF_INET6 if ":" in bind_host else socket.AF_INET
-    listener = socket.socket(family, socket.SOCK_STREAM)
-    try:
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind((bind_host, bind_port))
-        listener.listen(64)
-    except OSError:
-        listener.close()
-        raise
-    return listener
-
-
-def _die_with_parent(parent: int) -> None:
-    """Ask Linux to end this process when its parent does; exit now if it already has."""
-    try:
-        import signal  # noqa: PLC0415 - only in the forwarder
-
-        ctypes.CDLL(None, use_errno=True).prctl(1, int(signal.SIGTERM), 0, 0, 0)  # SET_PDEATHSIG
-    except (OSError, AttributeError):
-        pass
-    if os.getppid() != parent:
-        os._exit(0)
-
-
-def _hosts_text(original: str, remap: dict[str, str]) -> str:
-    """``original`` (an ``/etc/hosts``) with each remapped name pointing only at its address."""
-    names = set(remap)
-    lines = [f"{address} {name}" for name, address in remap.items()]
-    for line in original.splitlines():
-        body, hashmark, comment = line.partition("#")
-        tokens = body.split()
-        if len(tokens) >= 2 and names.intersection(tokens[1:]):
-            kept = [token for token in tokens[1:] if token not in names]
-            if not kept:
-                continue
-            line = " ".join([tokens[0], *kept]) + (f" #{comment}" if hashmark else "")
-        lines.append(line)
-    return "\n".join(lines) + "\n"
-
-
-def _own_namespace(libc: ctypes.CDLL, uid: int, gid: int) -> bool:
-    """Enter a user and mount namespace that maps ``uid`` and ``gid`` to themselves.
-
-    ``False`` when ``unshare`` refused (``errno`` says why); a refused id map raises ``OSError``.
-    """
-    if libc.unshare(0x10000000 | 0x00020000) != 0:  # CLONE_NEWUSER | CLONE_NEWNS
-        return False
-    maps = (("setgroups", "deny"), ("uid_map", f"{uid} {uid} 1"), ("gid_map", f"{gid} {gid} 1"))
-    for name, value in maps:
-        with open(f"/proc/self/{name}", "w", encoding="ascii") as handle:
-            handle.write(value)
-    return True
-
-
-def _namespace_refusal(libc: ctypes.CDLL, uid: int, gid: int) -> str:
-    """Why the kernel would refuse :func:`_own_namespace`, found in a throwaway child.
-
-    Some kernels let ``unshare`` succeed and then refuse the id maps (Ubuntu 24.04 restricts
-    unprivileged user namespaces through AppArmor), which would leave the program unmapped.
-    Trying first in a forked child leaves this process unchanged. ``""`` when the child got
-    its namespace.
-    """
-    pid = os.fork()
-    if pid == 0:
-        code = 1
-        try:
-            code = 0 if _own_namespace(libc, uid, gid) else ctypes.get_errno() or 1
-        except OSError as exc:
-            code = exc.errno or 1
-        finally:
-            os._exit(code)
-    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
-    if code < 0:
-        return f"the namespace probe ended on signal {-code}"
-    return os.strerror(code) if code else ""
-
-
-def _remap_hosts(remap: dict[str, str]) -> str:
-    """Give this process a private ``/etc/hosts`` naming the forwarder's addresses.
-
-    A user and mount namespace of its own (same uid and gid, no added privilege; mounts the
-    fence made read-only stay so) lets it bind a copy over ``/etc/hosts``, so a client that
-    looks the name up finds the listener. Returns ``""``, or why the kernel refused before
-    anything changed. A failure after the namespace exists raises ``OSError``.
-    """
-    import tempfile  # noqa: PLC0415 - only in the forwarder
-
-    libc = ctypes.CDLL(None, use_errno=True)
-    uid, gid = os.getuid(), os.getgid()
-    with open("/etc/hosts", encoding="utf-8", errors="surrogateescape") as handle:
-        text = _hosts_text(handle.read(), remap)
-    refused = _namespace_refusal(libc, uid, gid)
-    if refused:
-        return refused
-    if not _own_namespace(libc, uid, gid):
-        return os.strerror(ctypes.get_errno())
-    libc.mount(b"none", b"/", None, 0x4000 | 0x40000, None)  # MS_REC | MS_PRIVATE
-    fd, path = tempfile.mkstemp(prefix="clio-hosts-")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", errors="surrogateescape") as handle:
-            handle.write(text)
-        if libc.mount(path.encode(), b"/etc/hosts", None, 0x1000, None) != 0:  # MS_BIND
-            raise OSError(ctypes.get_errno(), "could not mount the forwarded /etc/hosts")
-    finally:
-        os.unlink(path)  # the mount keeps the file
-    return ""
-
-
-def forward_main(args: list[str]) -> int:
-    """``forward [--hosts=name=addr,...] <bind:port=host:port>... -- <program> [args]``.
-
-    Each pair listens on ``bind:port`` inside the sandbox and carries every connection to
-    ``host:port`` through the proxy, as the ssh helper does, so CLIO records it and asks the
-    person about a host its policy does not cover. A forked process serves the listeners and
-    ends with the program, which replaces this process (same pid, same standard streams).
-    ``--hosts`` names the forwarded hosts the program should find at those addresses.
-    """
-    if "--" not in args or args.index("--") == len(args) - 1:
-        _say("usage: net_connect.py <shim-dir> forward <bind:port=host:port>... -- <program>")
-        return 2
-    split = args.index("--")
-    specs, program = args[:split], args[split + 1 :]
-    remap: dict[str, str] = {}
-    for option in [spec for spec in specs if spec.startswith("--hosts=")]:
-        specs.remove(option)
-        for item in filter(None, option.removeprefix("--hosts=").split(",")):
-            name, _sep, address = item.partition("=")
-            remap[name] = address
-    proxy = proxy_from_environment(os.environ)
-    relay = (os.environ.get(RELAY_VARIABLE) or "").strip()
-    listeners: list[tuple[socket.socket, str, int]] = []
-    for spec in specs if proxy and hasattr(os, "fork") else ():
-        try:
-            bind_host, bind_port, host, port = parse_forward(spec)
-            listeners.append((_listen(bind_host, bind_port), host, port))
-        except (ValueError, OSError) as exc:
-            _say(f"not forwarding {spec}: {exc}")
-    if listeners:
-        parent = os.getpid()
-        if os.fork() == 0:
-            try:
-                _die_with_parent(parent)
-                null = os.open(os.devnull, os.O_RDWR)
-                os.dup2(null, 0)
-                os.dup2(null, 1)
-                for listener, host, port in listeners:
-                    threading.Thread(
-                        target=_serve, args=(listener, host, port, proxy, relay), daemon=True
-                    ).start()
-                while os.getppid() == parent:
-                    threading.Event().wait(1.0)
-            finally:
-                os._exit(0)
-        for listener, _host, _port in listeners:
-            listener.close()
-        if remap:
-            try:
-                refused = _remap_hosts(remap)
-            except OSError as exc:
-                _say(f"could not name the forwarded hosts: {exc}")
-                return 126
-            if refused:
-                _say(f"forwarded hosts keep their addresses ({refused}); see CLIO_FORWARDED_TCP")
-    try:
-        os.execvp(program[0], program)
-    except OSError as exc:
-        _say(f"could not run {program[0]}: {exc}")
-        return 127
-    return 127  # pragma: no cover - execvp does not return
 
 
 if __name__ == "__main__":

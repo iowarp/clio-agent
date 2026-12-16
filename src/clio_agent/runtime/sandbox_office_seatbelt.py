@@ -44,7 +44,7 @@ OFFICE_MACH_SERVICES: tuple[str, ...] = (
 # Codex 0.167 ``seatbelt_base_policy.sbpl`` plus its unrestricted-read preferences block,
 # verbatim (Apache-2.0, https://github.com/openai/codex). Keep in step with the bundled
 # Codex when it changes.
-_CODEX_BASE_POLICY = r"""
+CODEX_BASE_POLICY = r"""
 (version 1)
 
 ; inspired by Chrome's sandbox policy:
@@ -217,7 +217,7 @@ def osl_socket_argument(pipe_dir: str) -> str:
     return f"{_OSL_SOCKET_ARGUMENT}{pipe_dir}"
 
 
-def _variants(path: str) -> list[str]:
+def seatbelt_path_variants(path: str) -> list[str]:
     """The path as given and as Seatbelt sees it (``/tmp`` is ``/private/tmp``)."""
     resolved = str(Path(path).resolve())
     return [path] if resolved == path else [path, resolved]
@@ -229,7 +229,7 @@ def office_policy(writes: int, read_only: int, denied: int) -> str:
     def subpaths(prefix: str, count: int) -> str:
         return " ".join(f'(subpath (param "{prefix}{index}"))' for index in range(count))
 
-    rules = [_CODEX_BASE_POLICY.strip(), "(allow file-read*)"]
+    rules = [CODEX_BASE_POLICY.strip(), "(allow file-read*)"]
     if writes:
         rules.append(f"(allow file-write* {subpaths('W', writes)})")
     if read_only:
@@ -270,17 +270,17 @@ def office_seatbelt_prefix(
     if not write_roots:
         raise ValueError("the Office sandbox needs a write territory")
     read_only, denied = storage_access_roots()
-    writes = [w for root in write_roots for w in _variants(str(root))]
+    writes = [w for root in write_roots for w in seatbelt_path_variants(str(root))]
     launch = [command, *args]
     if pipe_dir is not None:
         if not pipe_dir_fits(pipe_dir):
             raise ValueError(f"LibreOffice pipe directory exceeds sun_path: {pipe_dir}")
-        writes += _variants(pipe_dir)
+        writes += seatbelt_path_variants(pipe_dir)
         if Path(command).name in _SOFFICE_NAMES:
             kept = [arg for arg in args if not arg.startswith(_OSL_SOCKET_ARGUMENT)]
             launch = [command, osl_socket_argument(pipe_dir), *kept]
-    protected = [r for root in read_only for r in _variants(str(root))]
-    blocked = [d for root in denied for d in _variants(str(root))]
+    protected = [r for root in read_only for r in seatbelt_path_variants(str(root))]
+    blocked = [d for root in denied for d in seatbelt_path_variants(str(root))]
     params: list[str] = []
     for prefix, paths in (("W", writes), ("R", protected), ("D", blocked)):
         params += [f"-D{prefix}{index}={path}" for index, path in enumerate(paths)]
@@ -289,6 +289,7 @@ def office_seatbelt_prefix(
 
 
 __all__ = [
+    "CODEX_BASE_POLICY",
     "OFFICE_MACH_SERVICES",
     "OSL_SOCKET_PATH",
     "PIPE_DIR_PARENT",
@@ -301,4 +302,5 @@ __all__ = [
     "osl_socket_argument",
     "pipe_dir_fits",
     "remove_office_pipe_dir",
+    "seatbelt_path_variants",
 ]

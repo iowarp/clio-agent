@@ -489,7 +489,7 @@ def _run_program(program: list[str], listener: socket.socket | None, env: dict[s
             parent = os.getpid()
             if os.fork() == 0:
                 try:
-                    _connect._die_with_parent(parent)
+                    _connect.die_with_parent(parent)
                     null = os.open(os.devnull, os.O_RDWR)
                     for fd in (0, 1, 2):
                         os.dup2(null, fd)
@@ -508,7 +508,7 @@ def _run_program(program: list[str], listener: socket.socket | None, env: dict[s
             _connect._say(f"could not run {program[0]}: {exc}")
             return 127
         return 127  # pragma: no cover - execvp does not return
-    _connect._bind_to_launcher()
+    _connect._windows().bind_to_launcher()
     if listener is not None:
         threading.Thread(
             target=_quietly, args=(lambda: _serve_socks(listener),), daemon=True
