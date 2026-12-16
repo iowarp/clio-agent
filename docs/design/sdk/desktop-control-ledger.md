@@ -17,6 +17,8 @@ Decisions follow the plan's prefixes. The `DA` rows come from the person's messa
 | JaimeCernuda/Hybrid-Computer-Use | `claude/desktop-control-plan-d18773` | `3dce91a`, the head of `main`, identical to `microsoft/Hybrid-Computer-Use` `main`. No tags, one workflow (`ci.yml`), no Actions secrets |
 | trycua/cua | read only | tag `cua-driver-rs-v0.76.3`, commit `c41cbc0c629bcf7eafea959a6ed4919b9717eecf` |
 
+Pull requests, all drafts: iowarp/clio-agent#2425, iowarp/gact-tui#1389, iowarp/clio-agent-marketplace#164 (each against `develop`), and JaimeCernuda/Hybrid-Computer-Use#1 (against the fork's `main`). The marketplace one merges only after the clio-agent release that carries the host semantics.
+
 ## The machine
 
 The Windows phase runs on the person's own machine.
