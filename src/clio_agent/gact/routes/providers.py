@@ -754,6 +754,18 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         except Exception as exc:  # noqa: BLE001
             # Nothing mutated process-global env / dspy settings, so a failed
             # bind leaves them untouched — no restore needed.
+            from clio_agent.gact.stream_failures import grant_error_info  # noqa: PLC0415
+
+            grant_info = grant_error_info(
+                exc,
+                provider_id=req.provider_id or req.provider,
+                details={"original_error": type(exc).__name__},
+            )
+            if grant_info is not None:
+                raise HTTPException(
+                    status_code=403,
+                    detail=ErrorEnvelope(error=grant_info).model_dump(exclude_none=True),
+                ) from exc
             raise HTTPException(
                 status_code=400,
                 detail=ErrorEnvelope(

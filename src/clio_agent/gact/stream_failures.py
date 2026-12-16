@@ -200,7 +200,7 @@ def _grant_error_message(leaf: Any, *, provider_id: str) -> tuple[str, str, str,
     return message, pid, label, site
 
 
-def _grant_error_info(
+def grant_error_info(
     exc: BaseException, *, provider_id: str, details: dict[str, Any]
 ) -> Any | None:
     """The one shared ``ErrorInfo`` for any provider's ``GrantError`` (never a sign-out)."""
@@ -226,6 +226,9 @@ def _grant_error_info(
         },
         recoverable=bool(getattr(leaf, "retryable", False)),
     )
+
+
+_grant_error_info = grant_error_info
 
 
 def _auth_error_info(provider_id: str, message: str, details: dict[str, Any]) -> Any:
