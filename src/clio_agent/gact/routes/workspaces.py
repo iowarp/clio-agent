@@ -41,6 +41,7 @@ from clio_agent.gact.routes.workspace_file_listing import (
     workspace_file_media_type,
 )
 from clio_agent.gact.routes.workspace_file_read import readable_workspace_file
+from clio_agent.gact.routes.workspace_file_scope import file_scope
 from clio_agent.gact.routes.workspace_grant_delete import register_workspace_grant_delete_route
 from clio_agent.gact.routes.workspace_h5grove import register_workspace_h5grove_routes
 from clio_agent.gact.routes.workspace_root_materialization import (
@@ -611,19 +612,7 @@ def register_workspaces_routes(app: FastAPI, deps: "GactDeps") -> None:
         hide files those surfaces are explicitly for referencing.
         """
 
-        ws = app.state.workspaces.get(wid)
-        if ws is None:
-            raise HTTPException(
-                status_code=404,
-                detail=ErrorEnvelope(
-                    error=ErrorInfo(
-                        error="not_found",
-                        message=f"workspace not found: {wid}",
-                        recoverable=False,
-                    )
-                ).model_dump(exclude_none=True),
-            )
-        root = Path(ws.root_path or os.getcwd()).expanduser()
+        root = file_scope(app, wid).root
         if not root.is_dir():
             return {"entries": [], "truncated": False}
 

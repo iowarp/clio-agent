@@ -29,10 +29,12 @@ from clio_agent.gact.message_submission_errors import session_not_found
 from clio_agent.gact.off_loop import join_off_loop, run_off_loop
 from clio_agent.gact.protocol_v3 import project_for_request, session_to_v3
 from clio_agent.gact.routes._body import NonObjectBodyError, json_body
+from clio_agent.gact.routes.code_git import _error_http
 from clio_agent.gact.routes.session_a2ui_preservation import preserve_a2ui, split_preserved_a2ui
 from clio_agent.gact.routes.session_creation import register_session_creation_route
 from clio_agent.gact.routes.session_list import register_session_list_route
 from clio_agent.gact.routes.side_sessions import register_side_session_routes
+from clio_agent.gact.session_kind import session_kind
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -75,6 +77,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         """Update session settings and durable user navigation metadata."""
 
         prior = app.state.sessions.get(sid)
+        prior_archived = bool(getattr(prior, "archived", False))
         prior_mode = str(getattr(prior, "approval_mode", "") or "")
         prior_spotter_model = (getattr(prior, "metadata", None) or {}).get(SPOTTER_MODEL_KEY)
         from clio_agent.plugins.modes import normalize_conversation_mode  # noqa: PLC0415
@@ -106,6 +109,10 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 ).model_dump(exclude_none=True),
             )
+        if session_kind(sess) == "code" and req.archived is True and not prior_archived:
+            acp = getattr(app.state, "acp_supervisor", None)
+            if acp is not None:
+                await acp.close_session(sid, reason="archived")
         if req.conversation_mode is not None and req.conversation_mode != prior_conversation_mode:
             from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
                 SessionAgentUnavailable,
@@ -183,6 +190,10 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         sess = app.state.sessions.get(sid)
         if sess is None:
             raise session_not_found(sid)
+        if sess.metadata.get("code_checkpoints"):
+            raise _error_http(
+                409, "code_retirement_required", "Delete the Code thread with its checkpoints."
+            )
         deps.guard_direct_destructive_action(
             app,
             session_id=sid,
@@ -241,6 +252,10 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
     # ---- Rollback (undo / rewind) -----------------------------------
 
     def _reject_rollback_while_active(sid: str, sess: Any) -> None:
+        if sess.metadata.get("session_kind") == "code":
+            raise _error_http(
+                409, "checkpoint_required", "Use the Code turn checkpoint to rewind this thread."
+            )
         if getattr(sess, "status", "") in {"running", "waiting_permission"}:
             raise HTTPException(
                 status_code=409,
@@ -530,6 +545,13 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         """
 
         sess_data = blob.get("session", {})
+        metadata = sess_data.get("metadata") or {}
+        if isinstance(code := metadata.get("code"), Mapping) and "fx_profile" in code:
+            raise _error_http(
+                422,
+                "fx_profile_not_portable",
+                "Remove code.fx_profile before importing. Register servers and folders in the new thread.",
+            )
         title = sess_data.get("title") or "imported"
         wid = "ws_default"
         if blob.get("workspace") and app.state.workspaces.get(blob["workspace"].get("id", "")):
@@ -537,7 +559,7 @@ def register_sessions_routes(app: FastAPI, deps: "GactDeps") -> None:
         new_sess = app.state.sessions.create(
             workspace_id=wid,
             title=title,
-            metadata=sess_data.get("metadata") or {},
+            metadata=metadata,
         )
         msg_rows: list[Message] = []
         for m in blob.get("messages", []):

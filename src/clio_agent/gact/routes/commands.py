@@ -104,7 +104,7 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
             )
         body = await json_body(request, route="POST /v1/sessions/{sid}/commands/{cmd}")
         if row["kind"] == "builtin":
-            return await _run_builtin(sess, row, body)
+            return await _run_builtin(sess, row, body, request)
         user_input = _user_input(body)
         if row["kind"] == "skill":
             from clio_agent.gact.skill_commands import load_skill_for_person  # noqa: PLC0415
@@ -176,20 +176,34 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
             },
         )
 
-    async def _run_builtin(sess: Any, row: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
+    async def _run_builtin(
+        sess: Any, row: dict[str, Any], body: dict[str, Any], request: Request
+    ) -> dict[str, Any]:
         from clio_agent.gact.command_presentation import command_result_part  # noqa: PLC0415
         from clio_agent.gact.types import Message, Tokens  # noqa: PLC0415
 
         sid, cmd_id = sess.id, row["name"]
         handler = HANDLERS.get(row["handler"])
-        if handler is None:
+        if row["source"] == "fx":
+            from clio_agent.gact.acp import fx_management
+            from clio_agent.gact.auth import REMOTE_CODE_REFUSED, tokenless_code_refusal
+
+            if refusal := tokenless_code_refusal(request.scope, app.state):
+                _refuse(
+                    403 if refusal == REMOTE_CODE_REFUSED else 401,
+                    refusal,
+                    "Code commands require an authenticated Code connection.",
+                )
+            text = await fx_management.run(app, sid, row["handler"], _user_input(body))
+        elif handler is None:
             _refuse(
                 501,
                 "command_handler_unknown",
                 f"{cmd_id} names handler {row['handler']!r}, which this server does not register",
                 command=cmd_id,
             )
-        text = await handler.run(app, deps, sess, body)
+        else:
+            text = await handler.run(app, deps, sess, body)
         now = datetime.now(timezone.utc).isoformat()
         message = Message(
             id=f"msg_cmd_{uuid.uuid4().hex[:10]}",
@@ -218,7 +232,7 @@ def register_command_routes(app: FastAPI, deps: "GactDeps") -> None:
         app.state.bus.publish(
             Event(type="message.created", session_id=sid, payload=message.to_wire())
         )
-        if handler.after is not None:
+        if handler is not None and handler.after is not None:
             await handler.after(app, sid, message)
         return {
             "command": cmd_id,

@@ -82,17 +82,9 @@ def hide_workspace_entry(root: Path, path: Path) -> bool:
     return is_sandbox_mount_stub(path)
 
 
-#: Cache/staging directory NAMES CLIO itself creates under a workspace root
-#: whose contents are never safe to serve as raw bytes — an EXPLICIT, closed
-#: set, never a ``.clio-*`` glob or a keyword match on the name (CLAUDE.md
-#: superseding principle #1/#2: no keyword/heuristic decisions in core). As of
-#: this writing the only one is the sandboxed MCP child cache — the redirected
-#: ``APPDATA``/``TEMP``/``XDG_CACHE_HOME`` home for confined child processes
-#: (:data:`clio_agent.runtime.sandbox.CHILD_CACHE_DIRNAME` /
-#: ``_child_cache_env``), which can hold package-manager or provider
-#: credential caches that were never meant to leave the sandbox. Casefolded so
-#: the comparison is stable on case-insensitive filesystems (macOS APFS,
-#: Windows).
+#: Legacy workspace caches may still contain provider credentials even though
+#: :func:`clio_agent.runtime.sandbox_child_env.child_cache_env` now redirects
+#: child caches elsewhere. Match exact names, casefolded for macOS and Windows.
 _SERVICE_CACHE_DIRECTORY_NAMES = frozenset({CHILD_CACHE_DIRNAME.casefold()})
 
 #: The workspace's OWN config file, at its one canonical, root-relative

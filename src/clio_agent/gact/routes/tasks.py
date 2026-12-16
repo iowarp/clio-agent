@@ -32,6 +32,7 @@ from clio_agent.gact.routes.session_question_helpers import (
     answer_question_response,
     normalize_question_options,
 )
+from clio_agent.gact.session_kind import code_identity
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_flow_summary import task_flow_summary
 from clio_agent.gact.task_history import RecordingUnconfirmed
@@ -117,6 +118,8 @@ def process_view(app: Any, task: dict[str, Any]) -> dict[str, Any]:
         else None,
         # The model the child runs on and why, recorded when it was created.
         "model_choice": recorded_choice(app, owner["session_id"]) if agent_task else None,
+        # A coding child runs in the Code surface: its engine, repository and branch.
+        "code": code_identity(child),
         "kind": "agent"
         if task["kind"] in {"Session", "Subagent"}
         else "question"
@@ -156,6 +159,7 @@ def agent_task_view(app: Any, task: dict[str, Any]) -> dict[str, Any]:
         "wake_trigger": task.get("wake_trigger"),
         "error_reason": process["error_reason"],
         "model_choice": process["model_choice"],
+        "code": process["code"],
     }
 
 
