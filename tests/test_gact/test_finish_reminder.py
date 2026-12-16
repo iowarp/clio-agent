@@ -71,6 +71,30 @@ def test_the_finish_check_repeats_once_mid_turn() -> None:
     assert len(loop.recorder.notes) == 1
 
 
+def test_the_finish_check_gives_its_texts_the_tools_called_this_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A plugin's text on this event states what the turn has not used, as a fact."""
+    injections.update(finish_reminder.FINISH_CHECK_SOURCE, params={"after": 3})
+    seen: list[dict[str, object]] = []
+
+    def render(name: str, variables: dict[str, object], **_: object) -> str:
+        seen.append({"name": name, **variables})
+        return "text"
+
+    monkeypatch.setattr(finish_reminder.injections, "render", render)
+    loop = _loop()
+    finish_reminder.note_finish_check(loop, ["relay_run", "fs_read_file"])
+    finish_reminder.note_finish_check(loop, ["relay_run"])
+    assert seen == [
+        {
+            "name": finish_reminder.FINISH_CHECK_SOURCE,
+            "calls": 3,
+            "tools": ["fs_read_file", "relay_run"],
+        }
+    ]
+
+
 def test_the_finish_check_skips_sessions_it_does_not_reach() -> None:
     injections.update(finish_reminder.FINISH_CHECK_SOURCE, params={"after": 2})
     loop = _loop(applies=False)
