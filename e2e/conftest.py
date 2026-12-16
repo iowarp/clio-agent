@@ -193,6 +193,9 @@ class Clio:
             "CLIO_ARC_CTE_FILE_CAPACITY": "256MB",
             # The UI's default workspace is the journey's folder too.
             "CLIO_DEFAULT_WORKSPACE": str(self.workspace),
+            # A checkout-local pytest temp directory is not part of the enclosing
+            # source repository. Only repos created by the journey belong to Code.
+            "GIT_CEILING_DIRECTORIES": str(self.root),
             "CLIO_LM_PROVIDER": "lm_studio",
             "CLIO_LM_API_BASE": self.model.base_url,
             "CLIO_LM_MODEL": MODEL_ID,
@@ -277,11 +280,13 @@ class Clio:
                 (r for r in body.get("integrations") or [] if r.get("name") == MARKETPLACE_ROW),
                 None,
             )
-            # A person on a fresh home sees "setting up skills and tools" until the default
-            # marketplace lands; the journeys' tools (shell, workspace) come from it.
-            syncing = setup is not None and setup.get("reason") == "default_marketplace_syncing"
-            if "task_runtime_ready" in (boot.get("marks") or {}) and not syncing:
-                if setup is not None and setup.get("status") != "ready":
+            # The upgrade journey's older release omits this row until sync finishes.
+            if (
+                "task_runtime_ready" in (boot.get("marks") or {})
+                and setup is not None
+                and setup.get("reason") != "default_marketplace_syncing"
+            ):
+                if setup.get("status") != "ready":
                     pytest.fail(
                         "CLIO's skills and tools could not be set up: "
                         f"{setup.get('summary')} (reason {setup.get('reason')})\n"

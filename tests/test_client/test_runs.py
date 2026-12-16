@@ -11,6 +11,7 @@ from clio_agent.client import (
     ClioClient,
     ClioOptions,
     ProviderNotConfigured,
+    ServerAuthRequired,
     ServerStartFailed,
     ServerUnavailable,
 )
@@ -70,6 +71,15 @@ def test_remote_url_that_does_not_answer_raises_naming_it(
         ClioClient(options).open()
 
 
+def test_a_server_that_wants_a_token_says_so_instead_of_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(httpx, "get", lambda *_a, **_k: httpx.Response(401))
+    options = ClioOptions(url="http://192.0.2.1:9", token=None, banner=False)
+    with pytest.raises(ServerAuthRequired, match="CLIO_GACT_BEARER_TOKEN"):
+        ClioClient(options).open()
+
+
 def test_launch_false_with_nothing_running_raises_with_the_fix() -> None:
     options = ClioOptions(url=f"http://127.0.0.1:{_free_port()}", launch=False, banner=False)
     with pytest.raises(ServerUnavailable, match="launch=False"):
@@ -110,6 +120,17 @@ def test_no_provider_raises_and_releases(monkeypatch: pytest.MonkeyPatch) -> Non
     with pytest.raises(ProviderNotConfigured, match="CLIO_LM_PROVIDER"):
         conn.open_connection(ClioOptions(url="http://127.0.0.1:9", banner=False), http)
     assert seen[-1] == "DELETE /v1/server/clients/client_1"  # nothing stays registered
+
+
+def test_a_code_client_attaches_without_an_agent_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(conn, "_answers", lambda *_a: True)
+    seen: list[str] = []
+    http = _api({"configured": False, "state": "idle", "error": "no provider"}, seen)
+    options = ClioOptions(url="http://127.0.0.1:9", banner=False, require_provider=False)
+    assert conn.open_connection(options, http).client_id == "client_1"
+    assert "GET /v1/providers/lm" not in seen
 
 
 def test_attached_server_is_never_stopped(monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:

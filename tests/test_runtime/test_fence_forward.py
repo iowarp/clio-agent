@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from clio_agent.runtime import fence_forward, net_connect
+from clio_agent.runtime import fence_forward, net_connect, net_forward
 
 HELPER = str(Path(net_connect.__file__).resolve())
 
@@ -37,16 +37,16 @@ def _resolver(table: dict[str, list[str]]):
 
 
 def test_a_forward_pair_names_where_to_listen_and_where_to_go() -> None:
-    assert net_connect.parse_forward("127.0.1.1:6817=ares:6817") == (
+    assert net_forward.parse_forward("127.0.1.1:6817=ares:6817") == (
         "127.0.1.1",
         6817,
         "ares",
         6817,
     )
-    assert net_connect.parse_forward("[::1]:22=[fd00::5]:22") == ("::1", 22, "fd00::5", 22)
+    assert net_forward.parse_forward("[::1]:22=[fd00::5]:22") == ("::1", 22, "fd00::5", 22)
     for bad in ("ares:6817", "127.0.0.1:x=ares:1", "127.0.0.1:1=ares:70000", "=ares:1"):
         with pytest.raises(ValueError):
-            net_connect.parse_forward(bad)
+            net_forward.parse_forward(bad)
 
 
 def test_a_loopback_name_is_forwarded_where_it_resolves(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -84,7 +84,7 @@ def test_the_child_hosts_file_names_only_the_forwarder() -> None:
         "172.20.1.1 ares ares.ares.local # controller\n"
         "172.20.1.9 db\n"
     )
-    text = net_connect._hosts_text(original, {"ares": "127.0.0.2", "db": "127.0.0.3"})
+    text = net_forward._hosts_text(original, {"ares": "127.0.0.2", "db": "127.0.0.3"})
     assert text.splitlines() == [
         "127.0.0.2 ares",
         "127.0.0.3 db",

@@ -111,8 +111,9 @@ import fcntl, os, socket, struct, sys
 probe = socket.socket()
 flags = struct.unpack("16sH", fcntl.ioctl(probe, 0x8913, struct.pack("16sH", b"lo", 0)))[1]
 fcntl.ioctl(probe, 0x8914, struct.pack("16sH", b"lo", flags | 1))
-srv = socket.socket()
-srv.bind(("127.0.0.1", 0))
+host = sys.argv[1]
+srv = socket.socket(socket.AF_INET6 if host == "::1" else socket.AF_INET)
+srv.bind((host, 0))
 srv.listen(4)
 print(srv.getsockname()[1], flush=True)
 while True:
@@ -123,7 +124,8 @@ while True:
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="network namespaces are Linux")
-def test_a_port_in_a_child_namespace_is_dialed_inside_it() -> None:
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1"])
+def test_a_port_in_a_child_namespace_is_dialed_inside_it(host: str) -> None:
     """A real user+network namespace: the host cannot reach the port; the dial can."""
 
     unshare = shutil.which("unshare")
@@ -131,7 +133,7 @@ def test_a_port_in_a_child_namespace_is_dialed_inside_it() -> None:
         pytest.skip("unshare is not installed")
     env = {**os.environ, fence_service.FENCE_CHILD_VARIABLE: "child-x"}
     child = subprocess.Popen(  # noqa: S603
-        [unshare, "-Urn", sys.executable, "-c", _LISTENER],
+        [unshare, "-Urn", sys.executable, "-c", _LISTENER, host],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
@@ -145,7 +147,7 @@ def test_a_port_in_a_child_namespace_is_dialed_inside_it() -> None:
             )
         port = int(line)
         with pytest.raises(OSError):
-            socket.create_connection(("127.0.0.1", port), timeout=2).close()
+            socket.create_connection((host, port), timeout=2).close()
         target = None
         for _ in range(50):
             target = fence_service.find_fenced_namespace(port, "child-x")
@@ -154,6 +156,9 @@ def test_a_port_in_a_child_namespace_is_dialed_inside_it() -> None:
             time.sleep(0.05)
         assert target is not None
         assert target.inode != os.stat("/proc/self/ns/net").st_ino
+        owned = fence_service.terminal_listener(os.getpid(), port)
+        assert owned == FencedNamespace(target.pid, target.inode, ipv6=host == "::1")
+        target = owned
         with fence_service.connect_in_namespace(target, port, timeout=5) as sock:
             assert sock.recv(64) == b"hello-from-child-x"
         with pytest.raises(OSError):

@@ -691,8 +691,10 @@ def allow_pytest_tmp_path(request, tmp_path, monkeypatch):
     # a unit test must never see the developer's real login, so each gets an empty home.
     # A ``live`` test is the exception: it exists to call the real provider with the
     # real login (found 2026-10-01: the live Codex discovery test could never pass).
+    # The same holds for the Copilot CLI login ($COPILOT_HOME/config.json).
     if request.node.get_closest_marker("live") is None:
         monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex_home"))
+        monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot_home"))
     # Likewise the developer's ALCF (Globus) sign-in: a stored token made every
     # provider probe a real auth.globus.org round trip (53 errors on a fresh worktree,
     # hidden on an old one by a cached handshake). Each test gets empty token stores.

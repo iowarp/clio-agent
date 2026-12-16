@@ -107,11 +107,14 @@ exec /bin/ln "$@"
 """
 
 
-def write_release(fixtures: Path, tag: str, *, python: str | None) -> None:
+def write_release(fixtures: Path, tag: str, *, python: str | None, copilot: bool = False) -> None:
     """A release tag's files as raw.githubusercontent.com would serve them."""
     root = fixtures / tag
     root.mkdir(parents=True, exist_ok=True)
-    (root / "pyproject.toml").write_text('[project]\nname = "clio-agent"\n')
+    extras = '[project.optional-dependencies]\ncopilot = [\n    "github-copilot-sdk",\n]\n'
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "clio-agent"\n' + (extras if copilot else "")
+    )
     (root / "uv.lock").write_text("version = 1\n")
     if python is not None:
         (root / ".python-version").write_text(f"{python}\n")
