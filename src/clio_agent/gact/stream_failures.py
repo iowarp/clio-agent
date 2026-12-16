@@ -160,13 +160,32 @@ def _turn_provider_id(state: Any) -> str:
     return ""
 
 
-def _grant_error_leaf(exc: BaseException) -> Any | None:
-    """Return the first ``GrantError`` anywhere in ``exc``'s exception tree."""
+def _grant_error_leaf(exc: BaseException, *, provider_id: str = "") -> Any | None:
+    """Return the first ``GrantError`` in ``exc``, or one for a revoked active remote grant."""
     from clio_agent.grants.errors import GrantError  # noqa: PLC0415
 
     for node in exception_tree(exc):
         if isinstance(node, GrantError):
             return node
+    if provider_id:
+        from clio_agent.gact.providers.config import _provider_runtime_kind  # noqa: PLC0415
+        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+            get_active_remote_grant_session,
+        )
+
+        remote = get_active_remote_grant_session()
+        if remote is not None and remote.revoked:
+            kind = _provider_runtime_kind(provider_id) or provider_id
+            if remote.covers_provider(provider_id) or remote.covers_provider(kind):
+                return GrantError(
+                    "grant_revoked",
+                    f"Grant '{remote.grant.grant_id}' has been revoked.",
+                    detail={
+                        "grant_id": remote.grant.grant_id,
+                        "provider_id": provider_id,
+                        "target_site": remote.grant.target_site,
+                    },
+                )
     return None
 
 
@@ -185,7 +204,7 @@ def _grant_error_info(
     exc: BaseException, *, provider_id: str, details: dict[str, Any]
 ) -> Any | None:
     """The one shared ``ErrorInfo`` for any provider's ``GrantError`` (never a sign-out)."""
-    leaf = _grant_error_leaf(exc)
+    leaf = _grant_error_leaf(exc, provider_id=provider_id)
     if leaf is None:
         return None
     from clio_agent.gact.types import ErrorInfo  # noqa: PLC0415
@@ -376,7 +395,7 @@ def turn_failure_message(exc: BaseException, provider_id: str, otherwise: str) -
     Returns:
         The message the failed turn's error carries.
     """
-    grant_leaf = _grant_error_leaf(exc)
+    grant_leaf = _grant_error_leaf(exc, provider_id=provider_id)
     if grant_leaf is not None:
         msg, _pid, _label, _site = _grant_error_message(grant_leaf, provider_id=provider_id)
         return msg
