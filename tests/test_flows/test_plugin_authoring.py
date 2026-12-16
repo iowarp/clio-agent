@@ -153,6 +153,9 @@ def test_make_plugin_installs_it_untrusted_and_names_its_flows(flow_app: TestCli
     made = _made(flow_app, sid, done, "0.1.0")
     assert made["installed"] and made["flows"] == ["tally"], made
     assert made["ref"] == "private-local/tally" and made["version"] == 1
+    # A reviewer reads the files from the folder; it is not handed a retelling of them.
+    assert sorted(made["files"]) == made["files"] and made["files"]
+    assert all((Path(made["folder"]) / name).is_file() for name in made["files"])
     assert made["executable"] and not made["trusted"]
     assert not _trusted(flow_app)
     review = flow_app.get("/v1/plugins/tally/review").json()
