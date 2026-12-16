@@ -140,3 +140,48 @@ def test_only_a_childs_wait_on_the_person_ends_a_wait() -> None:
     assert not is_waiting_notice("attention", "startup-interrupted:sess")
     assert not is_waiting_notice("attention", None)
     assert not is_waiting_notice("task_result", WAITING_EPISODE + "task_q")
+
+
+def _approval(key: str) -> QuestionDefinition:
+    return QuestionDefinition(
+        prompt="Run porosity_scan on ares?",
+        source="mcp_elicitation",
+        metadata={"elicitation": {"input_key": key}},
+    )
+
+
+def test_a_task_that_stops_to_ask_after_its_call_returned_tells_the_agent_holding_it(
+    published: list[dict[str, Any]],
+) -> None:
+    """SABOTAGE: drop the ``asking_task`` branch and the agent hears nothing of the hold."""
+    run = _task("task_run", "MCP", "sess_root")
+    question = _task("task_q2", "Question", "sess_root", parent="task_run")
+    history = _History(tasks=(run,))
+
+    assert question_posted(history, question, _approval("request-7")) == 1  # type: ignore[arg-type]
+
+    (notice,) = published
+    assert notice["task"].handle == "task_run"
+    assert is_waiting_notice("attention", notice["episode"])
+    message = notice["task"].progress.message
+    assert "waiting for the person" in message and "Run porosity_scan on ares?" in message
+    assert history.written[0][0] == "sess_root"
+
+
+def test_a_question_from_a_call_the_agent_is_still_inside_tells_nobody(
+    published: list[dict[str, Any]],
+) -> None:
+    run = _task("task_run", "MCP", "sess_root")
+    question = _task("task_q2", "Question", "sess_root", parent="task_run")
+
+    told = question_posted(_History(tasks=(run,)), question, _approval("inline:3"))  # type: ignore[arg-type]
+
+    assert told == 0 and published == []
+
+
+def test_a_finished_task_is_not_reported_as_waiting(published: list[dict[str, Any]]) -> None:
+    run = _task("task_run", "MCP", "sess_root", terminal_at="2026-01-01T00:00:01+00:00")
+    question = _task("task_q2", "Question", "sess_root", parent="task_run")
+
+    assert question_posted(_History(tasks=(run,)), question, _approval("request-7")) == 0  # type: ignore[arg-type]
+    assert published == []

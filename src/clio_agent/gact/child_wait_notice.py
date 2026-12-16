@@ -12,6 +12,10 @@ starts with :data:`WAITING_EPISODE`. :mod:`clio_agent.gact.session_mail` lets th
 episode end a ``wait_tasks``, so the parent reads who is waiting on what and decides:
 tell the person, look at the child, cancel it, or go on waiting.
 
+A task of the agent's own can do the same after its call has returned a handle (a run
+held for the person's approval): :func:`asking_task` finds it and the agent that holds
+the handle is told the same way.
+
 Nothing here reads a model's prose or decides for the agent. It carries a state the
 harness itself created (a pending question) to the agent that depends on it.
 """
@@ -29,6 +33,8 @@ WAITING_EPISODE = "waiting:"
 """Prefix of the attention episode a child's wait on the person is published under."""
 PROMPT_CHARS = 240
 
+
+_CONVERSATIONS = frozenset({"Session", "Subagent", "Question"})
 
 MAX_ANCESTORS = 8
 """How far up the notice travels; spawn depth is bounded at the same number."""
@@ -60,6 +66,67 @@ def waiting_message(definition: QuestionDefinition, *, through: str = "") -> str
     )
 
 
+def asking_task(
+    history: TaskHistory, question: TaskSnapshot, definition: QuestionDefinition
+) -> TaskSnapshot | None:
+    """The running task that asked, when the agent is not blocked inside its call.
+
+    A server's task (a job being submitted, an install) can stop to ask the person
+    after its call has returned a handle to the agent. The question then names that
+    task as its parent and its input key is the task's own, not an ``inline:`` one
+    (an inline request belongs to a call the agent is still inside, which hears the
+    answer as the call's result).
+    """
+    handle = question.owner.parent_handle
+    key = str((definition.metadata.get("elicitation") or {}).get("input_key") or "")
+    if not handle or not key or key.startswith("inline:"):
+        return None
+    task = history.task_snapshot(handle)
+    if task is None or task.terminal_at is not None or task.kind in _CONVERSATIONS:
+        return None
+    return task
+
+
+def task_waiting_message(definition: QuestionDefinition) -> str:
+    """What the agent reads when a task of its own stopped to ask the person."""
+    prompt = " ".join(definition.prompt.split())
+    if len(prompt) > PROMPT_CHARS:
+        prompt = prompt[: PROMPT_CHARS - 1].rstrip() + "…"
+    return (
+        f"This task is waiting for the person: it asked “{prompt}”. It has not gone on, "
+        "and nothing it would start (a job, an install) exists yet. The question is shown "
+        "in the person's conversation; you can tell the person it is waiting, or cancel "
+        "the task."
+    )
+
+
+def _tell_owner_its_task_asked(
+    history: TaskHistory, task: TaskSnapshot, question: TaskSnapshot, message: str
+) -> None:
+    observed = task
+    if task.progress.message != message:
+        observed = task.model_copy(
+            update={
+                "progress": task.progress.model_copy(update={"message": message}),
+                "updated_at": now(),
+            }
+        )
+        history.record_snapshot(observed, observation_id=uuid4().hex)
+    content = history.write_content(
+        task.owner.session_id,
+        {
+            "message": message,
+            "session_id": task.owner.session_id,
+            "waiting_on": "person",
+            "question": question.handle,
+            "source": "mcp_elicitation",
+        },
+    )
+    publish_task_notice(
+        history, observed, episode=WAITING_EPISODE + question.handle, attention_content=content
+    )
+
+
 def question_posted(
     history: TaskHistory, question: TaskSnapshot, definition: QuestionDefinition
 ) -> int:
@@ -72,6 +139,10 @@ def question_posted(
     wakes nobody.
     """
     told = 0
+    asker = asking_task(history, question, definition)
+    if asker is not None:
+        _tell_owner_its_task_asked(history, asker, question, task_waiting_message(definition))
+        told += 1
     session_id = question.owner.session_id
     through = ""
     for _ in range(MAX_ANCESTORS):
