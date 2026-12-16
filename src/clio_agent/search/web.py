@@ -125,7 +125,6 @@ async def web_search(query: WebQuery) -> dict[str, Any]:
 
     Raises:
         broker.AskPerson: the person must answer a question first.
-        broker.WaitingForPerson: another caller's question is still unanswered.
         SearchFailure: no source could answer.
     """
 

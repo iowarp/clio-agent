@@ -22,6 +22,7 @@ from clio_agent.gact import child_wait_notice
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_history import TaskHistory
 from clio_agent.gact.task_publication import publish_task_notice
+from clio_agent.search import broker as search_decisions
 
 
 def _now() -> str:
@@ -465,6 +466,9 @@ class QuestionCommands:
         if self.on_change is not None:
             self.on_change(closed)
         publish_task_notice(self.history, closed)
+        # A search decision asked once for every caller: closing its question unanswered
+        # releases the callers waiting on it, so one of them asks again.
+        search_decisions.question_closed(self._definition(current).prompt)
         return closed
 
     def _question(self, handle: str) -> TaskSnapshot:
