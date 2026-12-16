@@ -53,30 +53,37 @@ Driver.
    Cua Driver's installer comes from its pinned release, and the agent checks each file it
    fetches before anything runs.
 
-   For Cua Driver on Windows, the installer registers a task that starts the driver's
-   service when you sign in. Windows asks for your approval once to register it. If you do
-   not want the task, tell the agent, and it leaves the task out. The driver still works
-   without it. Cua Driver's usage reporting is turned off, and the installer does not
+   For Cua Driver on Windows, the agent leaves out the task that would start the driver's
+   service every time you sign in, so Windows shows no administrator prompt. The connector
+   works without it. If you want the driver to reach Microsoft Store apps or to be used from
+   a command line, tell the agent, and it installs the task, which Windows asks you to
+   approve once. Cua Driver's usage reporting is turned off, and the installer does not
    change your `PATH` or connect other agents to the driver.
 
 3. **Add the connector.** The agent offers the driver's connector with the driver's
    location already filled in, so its server never starts without it. You can change the
    location on the card before you choose **Add**.
 
-4. **Answer the one-time question about the sandbox.** The first time the agent calls a
-   tool of the connector, CLIO asks whether its server may run outside the sandbox. A
-   desktop driver has to: it reads other applications' windows and sends them input, which
-   the sandbox otherwise blocks. Your answer is kept for that connector. If its command
-   changes later, CLIO asks again.
+4. **Answer the one-time question about the sandbox.** When you choose **Add**, and before
+   the connector's server starts, CLIO asks whether that server may run outside the
+   sandbox. A desktop driver has to: it reads other applications' windows and sends them
+   input, which the sandbox otherwise blocks. The question is a second card beside the
+   first; the **Add** card waits until you answer it. Your answer is kept for that
+   connector. If its command changes later, CLIO asks again.
 
 5. **Keep your hands off when the driver takes the desktop.** Before Hybrid Computer Use
-   starts sending real input, or Cua Driver needs the foreground, the agent asks you to
-   leave the mouse and keyboard alone. When the task ends, or stops early, the agent says
-   the desktop is yours again.
+   starts sending real input, or Cua Driver needs the foreground, the agent tells you to
+   leave the mouse and keyboard alone. When the task ends, it says the desktop is yours
+   again. Opening an application brings its window to the front with either driver.
 
-If you move the mouse or switch windows while the agent is working, it notices that a
-window changed under it, stops sending input, reads the screen again and asks before it
-goes on.
+If a window moves or changes while Hybrid Computer Use is working, the driver refuses
+input that was planned from the older view, and the agent reads the screen again before it
+goes on. Your own typing during its work can land in the application it is driving, and
+its clicks can land in yours.
+
+On Windows, CLIO's sandbox does not let a program inside it open a window on your desktop.
+To open an application the agent asks to run that one command outside the sandbox, and the
+approval shows the command.
 
 ## What stays with you
 
@@ -91,9 +98,11 @@ is done.
 
 ## What the agent shows you
 
-When the agent needs to show you a result, it captures the window of the application it
-worked in, not your whole desktop. A capture that turns out to show another window is
-deleted. Your mail, messages and other open work stay out of the conversation.
+The two drivers see different amounts of your screen. Cua Driver reads and captures the
+window it is working in. Hybrid Computer Use takes a picture of the whole desktop, every
+monitor, each time it looks at the screen, so whatever else is open there, such as mail or
+messages, becomes part of the conversation and is kept with it. Close or minimize what you
+do not want seen before a Hybrid Computer Use task, or choose Cua Driver.
 
 ## Where it works
 
@@ -129,7 +138,8 @@ does not suggest it.
 A [script run](docs/scripts.md) has nobody to answer a card or a question. It can operate
 the desktop with a driver that you already installed, added as a connector and allowed to run
 outside the sandbox. It cannot install a driver, add a connector or answer the sandbox
-question by itself. When one of those is missing, the run reports what a person has to do
+question by itself, and it cannot open an application with a command outside the sandbox,
+so it opens one through the driver instead. When one of those is missing, the run reports what a person has to do
 first. Set the driver up once in a conversation, and scripts can use it.
 
 ## Remove a driver
