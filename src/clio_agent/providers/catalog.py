@@ -302,7 +302,7 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider(
         id="codex",
-        fast_model_family="codex-mini",
+        fast_model_family="luna",
         billing="subscription",
         label="Codex",
         description=(
