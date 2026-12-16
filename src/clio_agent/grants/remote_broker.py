@@ -2082,7 +2082,12 @@ class RemoteGrantSession:
                 raise GrantError(
                     "grant_revoked",
                     f"Grant '{self._grant.grant_id}' has been revoked ({self._revocation_reason}).",
-                    detail={"grant_id": self._grant.grant_id, "provider_id": norm},
+                    detail={
+                        "grant_id": self._grant.grant_id,
+                        "provider_id": norm,
+                        "target_site": self._grant.target_site,
+                        "reason": self._revocation_reason,
+                    },
                 )
         proxy = self._ensure_gateway_proxy()
         return proxy.endpoint_for(norm, include_client_suffix=include_client_suffix)
@@ -2122,12 +2127,18 @@ class RemoteGrantSession:
     ) -> AcquireCredentialResponse:
         """Acquire a short-lived credential for ``provider_id`` from the remote Issuer."""
         norm = provider_id.strip().lower()
+        site = self._grant.target_site
         with self._lock:
             if self._revoked:
                 raise GrantError(
                     "grant_revoked",
                     f"Grant '{self._grant.grant_id}' has been revoked ({self._revocation_reason}).",
-                    detail={"grant_id": self._grant.grant_id, "provider_id": norm},
+                    detail={
+                        "grant_id": self._grant.grant_id,
+                        "provider_id": norm,
+                        "target_site": site,
+                        "reason": self._revocation_reason,
+                    },
                 )
         default_res, default_acts = self._default_resource_and_actions(norm)
         eff_res = resource or default_res
@@ -2149,6 +2160,9 @@ class RemoteGrantSession:
                 resource_server=resource_server,
             )
         except GrantError as exc:
+            exc.detail.setdefault("grant_id", self._grant.grant_id)
+            exc.detail.setdefault("provider_id", norm)
+            exc.detail.setdefault("target_site", site)
             if exc.code == "grant_revoked":
                 self._mark_revoked(exc.message)
             raise
@@ -2162,7 +2176,12 @@ class RemoteGrantSession:
                 raise GrantError(
                     "grant_revoked",
                     f"Grant '{self._grant.grant_id}' was revoked during credential acquisition.",
-                    detail={"grant_id": self._grant.grant_id, "provider_id": norm},
+                    detail={
+                        "grant_id": self._grant.grant_id,
+                        "provider_id": norm,
+                        "target_site": site,
+                        "reason": self._revocation_reason,
+                    },
                 )
             self._cache[cache_key] = _RemoteCachedCredential(response=resp, expires_at_s=exp_s)
         return resp

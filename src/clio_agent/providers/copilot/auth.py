@@ -141,8 +141,8 @@ def remote_grant_copilot_credential() -> tuple[str, int]:
     """Acquire ``(token, expires_in)`` from an active remote grant for Copilot/GitHub.
 
     Subscribes ``SESSION_POOL.release_all()`` to the remote grant's revocation
-    hook and fails closed with :class:`CopilotAuthRequiredError` carrying the
-    typed grant error code (e.g. ``grant_revoked``) when revoked.
+    hook and propagates :class:`GrantError` directly so the shared turn-failure
+    boundary reports grant revocation rather than a false sign-out.
     """
     from clio_agent.grants.errors import GrantError  # noqa: PLC0415
     from clio_agent.grants.remote_broker import (  # noqa: PLC0415
@@ -157,8 +157,14 @@ def remote_grant_copilot_credential() -> tuple[str, int]:
         )
     pid = "copilot" if remote.covers_provider("copilot") else "github"
     if not remote.covers_provider(pid):
-        raise CopilotAuthRequiredError(
-            COPILOT_SIGNED_OUT_MESSAGE, detail="remote_grant_provider_not_allowed"
+        raise GrantError(
+            "provider_disallowed",
+            f"Provider '{pid}' is not covered by the active grant.",
+            detail={
+                "grant_id": remote.grant.grant_id,
+                "provider_id": pid,
+                "target_site": remote.grant.target_site,
+            },
         )
     rid = id(remote)
     if rid not in _REMOTE_COPILOT_REVOCATION_WIRED:
@@ -172,13 +178,22 @@ def remote_grant_copilot_credential() -> tuple[str, int]:
         remote.on_revoked(_teardown)
     try:
         resp = remote.acquire_provider_credential(pid)
-    except GrantError as exc:
-        raise CopilotAuthRequiredError(
-            COPILOT_SIGNED_OUT_MESSAGE, detail=f"{exc.code}: {exc.message}"
-        ) from exc
+    except GrantError:
+        from clio_agent.providers.copilot.sessions import SESSION_POOL  # noqa: PLC0415
+
+        SESSION_POOL.release_all()
+        raise
     token = (resp.credential or "").strip()
     if not token:
-        raise CopilotAuthRequiredError(COPILOT_SIGNED_OUT_MESSAGE, detail="github_token_empty")
+        raise GrantError(
+            "provider_credential_unavailable",
+            "Remote grant returned an empty Copilot token.",
+            detail={
+                "grant_id": remote.grant.grant_id,
+                "provider_id": pid,
+                "target_site": remote.grant.target_site,
+            },
+        )
     rem = _GH_DEFAULT_LIFETIME_S
     if resp.expires_at:
         try:
@@ -186,8 +201,14 @@ def remote_grant_copilot_credential() -> tuple[str, int]:
         except ValueError:
             rem = _GH_DEFAULT_LIFETIME_S
     if rem <= 0:
-        raise CopilotAuthRequiredError(
-            COPILOT_SIGNED_OUT_MESSAGE, detail="grant_expired: remote grant expired"
+        raise GrantError(
+            "grant_expired",
+            "Remote Copilot credential lease has expired.",
+            detail={
+                "grant_id": remote.grant.grant_id,
+                "provider_id": pid,
+                "target_site": remote.grant.target_site,
+            },
         )
     # CLIO enforces exact grant TTL and revocation on every query and via
     # ``remote.on_revoked``; keep ``expiresIn`` above the Copilot SDK runtime's
@@ -234,9 +255,11 @@ def github_token() -> str:
 
 def signed_in() -> bool:
     """Whether a GitHub token can be read right now (refreshing it when due)."""
+    from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+
     try:
         github_credential()
-    except CopilotAuthRequiredError:
+    except (CopilotAuthRequiredError, GrantError):
         return False
     return True
 
@@ -250,9 +273,11 @@ async def token_provider(args: Any) -> dict[str, Any]:
     :data:`RUNTIME_MIN_TOKEN_LIFETIME_S` is still handed over, so the runtime's
     own refusal is what the turn reports.
     """
+    from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+
     try:
         token, expires_in = await asyncio.to_thread(github_credential)
-    except CopilotAuthRequiredError:
+    except (CopilotAuthRequiredError, GrantError):
         return {"kind": "cancelled"}
     return {"kind": "token", "accessToken": token, "expiresIn": expires_in}
 

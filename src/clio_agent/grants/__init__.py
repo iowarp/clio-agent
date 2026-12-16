@@ -40,7 +40,7 @@ from clio_schemas.grants import (
 )
 
 from clio_agent.grants.client import CredentialClient
-from clio_agent.grants.errors import GrantError
+from clio_agent.grants.errors import GrantError, format_grant_error_message
 from clio_agent.grants.gateway_proxy import (
     DEFAULT_GATEWAY_UPSTREAMS,
     GATEWAY_HTTP_METHOD,
@@ -122,6 +122,7 @@ __all__ = [
     "GrantBudget",
     "GrantError",
     "GrantErrorCode",
+    "format_grant_error_message",
     "GrantLifetime",
     "GrantPermission",
     "GrantProofOfPossession",

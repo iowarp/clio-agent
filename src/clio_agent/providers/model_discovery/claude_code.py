@@ -138,7 +138,7 @@ def _auth_status(binary: str, *, timeout: float) -> tuple[bool, str]:
         try:
             resp = remote.acquire_provider_credential("claude_code")
         except GrantError as exc:
-            return False, f"{exc.code}: {exc.message}"
+            return False, exc.format_user_message(provider_label="Claude Code")
         if resp.credential:
             return True, ""
         return False, "grant_credential_unavailable: empty claude_code token"

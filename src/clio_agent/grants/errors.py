@@ -6,7 +6,29 @@ from collections.abc import Mapping
 
 from clio_schemas.grants import GrantErrorCode, IssuerError
 
-__all__ = ["GrantError"]
+__all__ = ["GrantError", "format_grant_error_message"]
+
+
+def format_grant_error_message(
+    code: GrantErrorCode | str,
+    *,
+    provider_label: str | None = None,
+    target_site: str | None = None,
+    fallback: str = "",
+) -> str:
+    """Format one consistent human-facing message for a grant error across all providers."""
+    provider = (provider_label or "").strip() or "the requested provider"
+    site = (target_site or "").strip()
+    location = f" on {site}" if site else ""
+    if code == "grant_revoked":
+        return f"Access to {provider}{location} was revoked."
+    if code == "grant_expired":
+        return f"Access to {provider}{location} has expired."
+    if code == "transport_unavailable":
+        return f"The remote credential link for {provider}{location} is unavailable."
+    if code == "provider_disallowed":
+        return f"Access to {provider}{location} was not included in the active grant."
+    return fallback or f"Access to {provider}{location} failed ({code})."
 
 
 class GrantError(RuntimeError):
@@ -25,6 +47,24 @@ class GrantError(RuntimeError):
         self.message: str = message
         self.retryable: bool = retryable
         self.detail: dict[str, str] = dict(detail or {})
+
+    def format_user_message(
+        self,
+        *,
+        provider_label: str | None = None,
+        target_site: str | None = None,
+    ) -> str:
+        """Format a clear human message naming the provider and site, never a sign-out."""
+        effective_provider = provider_label or self.detail.get("provider_id") or ""
+        effective_site = (
+            target_site if target_site is not None else self.detail.get("target_site") or ""
+        )
+        return format_grant_error_message(
+            self.code,
+            provider_label=effective_provider,
+            target_site=effective_site,
+            fallback=self.message,
+        )
 
     def to_issuer_error(self) -> IssuerError:
         """Convert to the canonical wire ``IssuerError`` payload."""
