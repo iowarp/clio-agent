@@ -7,7 +7,7 @@ The plan has five workstreams. They are not ordered. The work is one goal that r
 1. **The fork's releases.** A release workflow in `JaimeCernuda/Hybrid-Computer-Use` that publishes checksummed archives for Linux, macOS and Windows, with installers.
 2. **The driver connectors.** An `hcu` entry and a `cua` entry in CLIO's connector catalog.
 3. **The plugins and their skills.** `desktop-control`, `hcu` and `cua` in the marketplace.
-4. **Host semantics in CLIO.** Six general additions to clio-agent and gact-tui that any connector can use.
+4. **Host semantics in CLIO.** Seven general additions to clio-agent and gact-tui that any connector can use.
 5. **Qualification.**
 
 ## Contract
@@ -266,6 +266,8 @@ The Infrastructure page shows the fact on each computer's card in words, for exa
 **HS5. A typed result when the operating system refuses a connector's binary.** When a stdio server's executable is refused by system policy (Windows error 4551 and the other App Control refusals, a macOS Gatekeeper or quarantine refusal), the start fails with the reason `blocked_by_system_policy`. The message names the file, says the system refused it and that CLIO cannot override that. The agent receives the same reason from the offer or the tool call. The reason is read from the system's own error when CLIO starts the program itself, which is the case for a connector the person allowed outside the sandbox. A server started inside the sandbox is the sandbox launcher's child, so its refusal reaches CLIO only as the launcher's exit, and that start reports the general reason. CLIO does not read a reason out of error text.
 
 **HS6. A script run uses what a person already allowed.** In a run with nobody to answer, an offer for a connector that is not enabled returns a typed result at once (`unattended_no_person`) and shows no card, and the outside-sandbox question is not asked: a server leaves the sandbox only on a choice a person saved earlier. So a script can drive the desktop on a machine where a person installed the driver, added the connector and allowed it outside the sandbox, and it cannot do any of the three itself. An offer for a connector that is already enabled adds it to the conversation as it does today.
+
+**HS7. A shell command that runs long becomes a background task.** A foreground `shell_bash` call returns when the command and everything it started have exited, so a command that launches an application never returns while the application is open. There is no fixed timeout and none is added. Past a threshold the call is handed, still running and untouched, to a background Shell task, and returns at once with the task's handle, the output so far and a message that says the command ran longer than expected, was not stopped, and may be working or stuck. When the command itself has finished and only a program it started is still open, the result says that instead. A launched program stays something Stop and cancel can end. `run_code` already moves a long script this way (`code.foreground_background_after_s`).
 
 ## Defaults for the open questions
 

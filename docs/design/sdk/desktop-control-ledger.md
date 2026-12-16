@@ -40,6 +40,7 @@ The Windows phase runs on the person's own machine.
 | DA3 | **The Linux team runs the Linux phase.** The session writes and tests the Linux code and leaves those rows open under their name | Message 3 | Plan: Phases | done |
 | DA4 | **The release goes out before the Apple secrets exist.** They are not a gate | Message 3 | Plan: FR9, Done 2 | done |
 | DA5 | **The most precise route wins even when the request names the application.** Asked "In Excel, put these twelve values in column A...", the agent wrote `run.xlsx` with a script and said so. That is the wanted behaviour, not a miss | Messages 5 and 6 | Plan: DP4, "What a row means on Windows". Skill `drive-the-desktop`, "Take the most precise route first" | done |
+| DA6 | **A long shell call moves to a background task; it does not time out.** Seen live: the agent's command to open Excel held its turn for six minutes because the call waits for everything the command started | Message 7 | Plan: HS7. Skill `drive-the-desktop`, "Opening the application" | open |
 
 ## Findings
 
@@ -65,6 +66,7 @@ Read on 15 December 2026, before any code changed.
 | DN16 | **One Add starts the fixture server three times**, with or without offered values (measured in both journey runs). The plan's "starts once" was written against a start with an empty value and a restart with the real one, which does not happen: nothing starts before Add and every start has the value | Traced: (1) the gateway's listing start, about two seconds, which gives the tools the join mounts; (2) a direct connection at the first tool call that learns whether the server supports tasks, closed when it does not (`mcp_plain_server_on_proxy`); (3) the shared proxy's backend, which runs the calls and stays. All three are how every connector starts today. Plan corrected: HS3 and DQ9 say what holds, no start before Add and none without the value |
 | DN17 | **This worktree's path is too long for a session's plugin snapshot** (`WinError 3` when a session is created through the API), and for clio-core's socket | The stack under test keeps its user folder at a short path under `D:\Libraries\Documents\projects\clio-agent\` |
 | DN18 | **System errors mapped to `blocked_by_system_policy`.** `4551` `ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION` (in the Windows SDK's `winerror.h`; not on Microsoft Learn's pages; the error CUA reported for its unsigned builds). `1260` `ERROR_ACCESS_DISABLED_BY_POLICY` and `225` `ERROR_VIRUS_INFECTED` (both on Microsoft Learn). macOS: `EPERM` on a file that carries `com.apple.quarantine`, from Apple Developer Forums reports. None has been seen on a machine in this work | DL2 and the macOS phase record the first sighting |
+| DN19 | **A foreground shell call that opens an application never returns.** `shell_server.py` waits in `settle()` for the process and for its whole owned tree, and the application is in that tree. Seen in the first Hybrid Computer Use run: `Start-Process` of Excel printed its line, Excel opened, and the call stayed running until the person stopped the turn | HS7 |
 
 ## Decisions
 
@@ -95,6 +97,7 @@ Read on 15 December 2026, before any code changed.
 | HS4 | A top-level `oneOf` reaches every model. One function builds the object schema a provider is shown; the bound tool keeps the server's schema and the model's arguments reach the server as sent. A provider is declared `top_level_combinator: accepted` or `refused`; the default, and every provider today, is `refused` | `lm/tool_schema_view.py`; applied in `clio_react._function_tool` (listed tools, the deferred catalog, code-mode stubs) and `text_tools.ToolSchemas.get`; declared on `providers/catalog_types.Provider` | `50ca2e05b`, `test_tool_schema_view_contract.py`. Sources: OpenAI's structured-outputs guide ("Root objects must not be `anyOf` and must be an object"); for Anthropic, users' reports of the API's 400 "input_schema does not support oneOf, allOf, or anyOf at the top level". No provider's own error has been recorded yet | tests only, open until DQ10 |
 | HS5 | A typed result when the system refuses a binary. Wire: `error.code` is `blocked_by_system_policy`, `detail` is the file. It reaches the connector row, the note the agent reads and the tool call, and a refusal is not retried | `tools/system_policy.py`, `tools/start_failure.py`; caught in `spawn_diet_transport.RootedStdioTransport.connect`; `mcp_prepare.classify` | `f0e06c1df`, `test_start_failure_contract.py`. No real refusal can be produced on this machine | tests only |
 | HS6 | A script run uses what a person already allowed. Wire: the offer's typed result is `unattended_no_person`, recorded on the run. A connector that is on and complete is added with no card. A server kept in the sandbox for want of a person says so ahead of each tool result (`connector_server_in_sandbox_unattended`). A setup card in a script run, which used to wait forever, is now a typed denial | `connector_offer_values.unattended_refusal`, `unattended.record_refused`, `connector_outside.fenced_notice`, `connector_setup.await_setup` | `bb7a55ce6`, `ebc68cc95`. Seen for real when the journey's first run opened a script session | tests only |
+| HS7 | A shell command that runs long becomes a background task | | | open |
 
 Defaults taken, as the plan lists them: all as written, with the four rows the plan gained on 15 December 2026.
 
@@ -235,3 +238,11 @@ Told that the agent wrote `run.xlsx` with a script and did not open Excel:
 ### Message 6
 
 > desktop control is like the last option to do soemthign
+
+### Message 7
+
+Shown the turn held by the command that opened Excel:
+
+> why is that not async?, like that is actually somehtign that i woudl prefer, not timeout, but timeout to async, with a message to clio that says
+>
+> Öperation bal doing bla has taken longer than expected and has been transfer to an async taks, consider taking a look and monitoring for progress, it might be stucked or not¨
