@@ -557,12 +557,23 @@ def _turned_on(
         result["join_reason"] = reason
     if found.desktop:  # the desktop it was added on (HS2)
         result["desktop"] = desktop_availability.desktop_of(found)
-    skills = _plugin_skills(app, plugins)
+    joined = _joined(app, plugins)
+    skills = [skill for item in joined for skill in item["skills"]]
+    if joined:
+        result["joined"] = [
+            {**item, "skills": [skill["id"] for skill in item["skills"]]} for item in joined
+        ]
     if skills:
         result["skills"] = skills
-    if plugins and not already:
-        result["message"] += f" Its plugin {', '.join(plugins)} joined this conversation only."
-    if skills:  # loadable in this turn (CF-D6)
+    if joined and not already:
+        result["message"] += (
+            " Joined this conversation only; their skills load with load_skill from your next step:"
+        )
+        for item in joined:
+            by = f" (required by {item['required_by']})" if item["required_by"] else ""
+            ids = ", ".join(skill["id"] for skill in item["skills"]) or "no skills"
+            result["message"] += f"\n- {item['plugin']}{by}: {ids}"
+    elif skills:  # loadable in this turn (CF-D6)
         result["message"] += (
             " Its skills load with load_skill from your next step: "
             f"{', '.join(skill['id'] for skill in skills)}."
@@ -574,31 +585,33 @@ def _turned_on(
     return result
 
 
-def _plugin_skills(app: Any, plugins: list[str]) -> list[dict[str, str]]:
-    """The skills the connector's plugins bring this conversation ({id, description})."""
+def _joined(app: Any, plugins: list[str]) -> list[dict[str, Any]]:
+    """The plugins that came with the connector, its followers and what they require, each
+    with the skills it brings this conversation (:func:`.connector_follow.joined_with`)."""
 
     from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
         SessionAgentUnavailable,
         session_resolution,
     )
+    from clio_agent.gact.connector_follow import joined_with  # noqa: PLC0415
 
     sid = _session_id()
     if not plugins or not sid or _session(app, sid) is None:
         return []
     try:
-        rows = session_resolution(app, sid).skills
+        return joined_with(session_resolution(app, sid), plugins)
     except (SessionAgentUnavailable, RuntimeError) as exc:
         trace.event("TOOLS", "connector_offer_skills_unavailable session=%s (%s)", sid, exc)
         return []
-    return [
-        {"id": str(row["id"]), "description": str(row.get("description") or "")}
-        for row in rows
-        if row.get("plugin") in plugins
-    ]
 
 
-def _stopped(found: Any, reason: str, when: str) -> dict[str, Any]:
-    """The offer's result when the person stopped the turn (``when`` names the moment)."""
+def _stopped(
+    found: Any, reason: str, when: str, unfilled: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """The offer's result when the person stopped the turn (``when`` names the moment);
+    ``unfilled`` is what an unanswered card had asked for and had no value for."""
+
+    from clio_agent.gact.connector_offer_values import unfilled_words  # noqa: PLC0415
 
     return {
         "error": OFFER_CANCELLED,
@@ -606,7 +619,9 @@ def _stopped(found: Any, reason: str, when: str) -> dict[str, Any]:
         "connector": found.id,
         "connector_name": found.name,
         "reason": reason,
-        "message": f"The turn was stopped {when.format(name=found.name)}.",
+        "message": f"The turn was stopped {when.format(name=found.name)}."
+        + unfilled_words(found, unfilled or []),
+        **({"unfilled": unfilled} if unfilled else {}),
     }
 
 
@@ -791,9 +806,13 @@ async def offer_connector(
         return desktop_availability.with_desktop(
             found, await asyncio.to_thread(offer_detached.show, app, row)
         )
+    from clio_agent.gact import connector_offer_values as offer_values  # noqa: PLC0415
+
     if await asyncio.to_thread(wait_for_card, app, row):
-        return _stopped(found, reason, "while the offer of {name} waited")
+        asked = await asyncio.to_thread(offer_values.unfilled, app, session_id, found, offered)
+        return _stopped(found, reason, "while the offer of {name} waited", asked)
     if row["status"] != "submitted":
+        asked = await asyncio.to_thread(offer_values.unfilled, app, session_id, found, offered)
         # The offer was made and answered: "Not now" is the person's refusal, not the
         # tool failing, so it is a typed ``refusal`` the row shows as declined.
         return desktop_availability.with_desktop(
@@ -804,7 +823,8 @@ async def offer_connector(
                 "connector_name": found.name,
                 "reason": reason,
                 "message": f"The person chose not to add {found.name} ({found.id}) now. "
-                "Nothing changed.",
+                "Nothing changed." + offer_values.unfilled_words(found, asked),
+                **({"unfilled": asked} if asked else {}),
             },
         )
     result = await _turned_on_unless_stopped(
@@ -936,6 +956,17 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
     error = str(row.get("error") or "")
     if row.get("refusal") == OFFER_DECLINED:
         blocks.append({"id": "outcome", "type": "text", "label": "Answer", "text": "Not now"})
+        if asked := [r for r in row.get("unfilled") or [] if isinstance(r, Mapping)]:
+            blocks.append(
+                {
+                    "id": "unfilled",
+                    "type": "text",
+                    "label": "Card",
+                    "text": "Asked for "
+                    + ", ".join(str(r.get("label") or r.get("key")) for r in asked)
+                    + ", with nothing filled in",
+                }
+            )
         return {
             "action": "Offer",
             "subject": "connector",

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fixture-joined-skills",
+  "version": "0.1.0",
+  "description": "Follows the Fixture Joined connector and requires fixture-joined-base.",
+  "author": {"name": "IoWarp Team"},
+  "license": "BSD-3-Clause",
+  "extensions": {
+    "ai.iowarp.clio": {
+      "follows": "fixture-joined",
+      "requires": ["fixture-joined-base"],
+      "connections": {"fixture-joined": "fixture-joined"}
+    }
+  }
+}

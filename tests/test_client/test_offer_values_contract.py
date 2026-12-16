@@ -124,6 +124,69 @@ def test_a_refused_key_lists_the_keys_the_agent_can_set(
     assert "program (Where the program is)" in result["message"]
 
 
+def _declined(app: Any, monkeypatch: pytest.MonkeyPatch, connector: str, **kwargs: Any) -> Any:
+    """The result of an offer whose card the person answers with Not now."""
+
+    session = _session(app, unattended=False)
+    monkeypatch.setattr(connector_offer, "_session_id", lambda: session.id)
+    monkeypatch.setattr(connector_offer, "session_agent", lambda app, sid: ((), "", ""))
+
+    async def decline() -> None:
+        def pending() -> list[str]:
+            return [
+                row_id
+                for row_id, row in connector_setup._rows(app).items()
+                if row["session_id"] == session.id and row["status"] == "pending"
+            ]
+
+        while not pending():
+            await asyncio.sleep(0.05)
+        for row_id in pending():
+            await connector_setup.respond(app, {session.id}, row_id, "decline", {})
+
+    async def call() -> dict[str, Any]:
+        with _gact_app_context(app):
+            offer = connector_offer.offer_connector(connector, "The task needs it.", **kwargs)
+            result, _ = await asyncio.wait_for(asyncio.gather(offer, decline()), 60)
+            return result
+
+    return asyncio.run(call())
+
+
+def test_a_declined_offer_says_what_its_card_asked_for_without_a_value(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _declined(app, monkeypatch, "fixture-value-command", required=True)
+    assert result["refusal"] == connector_offer.OFFER_DECLINED
+    assert result["unfilled"] == [
+        {
+            "key": "program",
+            "label": "Where the program is",
+            "help": "The full path to a Python that has fastmcp.",
+            "agent_settable": True,
+        }
+    ]
+    assert "Where the program is (key `program`)" in result["message"]
+    assert "offering with `values`" in result["message"]
+    shown = connector_offer.present({"plugin": "fixture-value-command"}, result, result)
+    card = next(b for b in shown["blocks"] if b["id"] == "unfilled")
+    assert card["text"] == "Asked for Where the program is, with nothing filled in"
+    assert "program" not in card["text"].replace("Where the program is", "")
+
+
+def test_a_declined_offer_with_every_required_value_is_unchanged(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given = _declined(
+        app, monkeypatch, "fixture-value-command", required=True, values={"program": "/py"}
+    )
+    plain = _declined(app, monkeypatch, "fixture-plain", required=True)
+    for result in (given, plain):
+        assert result["refusal"] == connector_offer.OFFER_DECLINED
+        assert "unfilled" not in result
+        assert result["message"].endswith("Nothing changed.")
+
+
 def test_the_offer_reads_with_its_suggestions_desktop_and_refusals() -> None:
     args = {"plugin": "fixture-value-command", "values": {"program": "/py"}, "reason": "r"}
     added = {

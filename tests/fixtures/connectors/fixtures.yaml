@@ -95,3 +95,14 @@
     command: ${CLIO_CONNECTOR_FIXTURE_PYTHON}
     args: [-B, "${CLIO_CONNECTOR_FIXTURE_DIR}/connector_fixture_server.py", --mode, counted]
   needs: []
+
+# A connector whose plugin requires another plugin: both bring a skill, and the offer's
+# result names both (the required one is pulled in by the resolver, not by the connector).
+- id: fixture-joined
+  name: Fixture Joined
+  description: A test connector whose plugin requires a second plugin
+  server:
+    command: ${CLIO_CONNECTOR_FIXTURE_PYTHON}
+    args: [-B, "${CLIO_CONNECTOR_FIXTURE_DIR}/connector_fixture_server.py", --mode, plain]
+  needs: []
+  plugin: fixture-joined-skills

@@ -149,6 +149,45 @@ def _absent(app: Any, session_id: str, found: Any, offered: Mapping[str, str]) -
     return [need for need in service.missing(found, choice) if need.kind != "sign-in"]
 
 
+def unfilled(
+    app: Any, session_id: str, found: Any, offered: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    """What the card asked a person for and had no value for: ``[{key, label, help,
+    agent_settable}]``, the required needs (a sign-in is not on the card) still empty once
+    ``offered`` is applied. ``agent_settable`` is whether an offer's ``values`` may fill it:
+    a secret never is."""
+
+    can = {row["key"] for row in settable(found)}
+    return [
+        {
+            "key": need.key,
+            "label": need.label,
+            "help": need.help,
+            "agent_settable": need.key in can,
+        }
+        for need in _absent(app, session_id, found, offered)
+    ]
+
+
+def unfilled_words(found: Any, rows: list[dict[str, Any]]) -> str:
+    """One sentence for a result that ends with the card unanswered: what it asked for and
+    had no value for, which of it the agent may set, and the entry's own ``requires``."""
+
+    if not rows:
+        return ""
+    asked = [
+        f"{row['label']} (key `{row['key']}`)"
+        + (
+            ", which you may set by offering with `values`"
+            if row["agent_settable"]
+            else ", which only the person can give"
+        )
+        for row in rows
+    ]
+    said = f" Its card asked them for a value it did not have: {'; '.join(asked)}."
+    return said + (f" {found.requires}" if found.requires else "")
+
+
 def unattended_refusal(
     app: Any, session_id: str, found: Any, reason: str, offered: Mapping[str, str]
 ) -> dict[str, Any] | None:
@@ -195,6 +234,8 @@ __all__ = [
     "outcome",
     "settable",
     "unattended_refusal",
+    "unfilled",
+    "unfilled_words",
     "validate",
     "with_offered",
     "words",
