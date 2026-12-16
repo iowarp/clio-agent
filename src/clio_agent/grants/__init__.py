@@ -41,6 +41,13 @@ from clio_schemas.grants import (
 
 from clio_agent.grants.client import CredentialClient
 from clio_agent.grants.errors import GrantError
+from clio_agent.grants.gateway_proxy import (
+    DEFAULT_GATEWAY_UPSTREAMS,
+    GATEWAY_HTTP_METHOD,
+    GatewayUpstreamSpec,
+    RemoteGatewayHttpProxy,
+    WorkstationGatewayProxy,
+)
 from clio_agent.grants.local_issuer import (
     IssuerProtocol,
     LocalIssuer,
@@ -100,8 +107,11 @@ from clio_agent.grants.token import (
 __all__ = [
     "CLIO_GRANT_BUNDLE_FILE_ENV",
     "CLIO_RELAY_ISSUER_SOCK_ENV",
+    "DEFAULT_GATEWAY_UPSTREAMS",
     "DEFAULT_PROVIDER_SPECS",
+    "GATEWAY_HTTP_METHOD",
     "GRANT_SCHEMA_VERSION",
+    "GatewayUpstreamSpec",
     "ISSUER_WIRE_SCHEMA_VERSION",
     "AcquireCredentialRequest",
     "AcquireCredentialResponse",
@@ -142,6 +152,7 @@ __all__ = [
     "ProviderAuthSpec",
     "ProviderCatalog",
     "RemoteBrokerServer",
+    "RemoteGatewayHttpProxy",
     "RemoteGrantSession",
     "RevocationListener",
     "RevokeGrantRequest",
@@ -150,6 +161,7 @@ __all__ = [
     "TmpfsMaterializer",
     "UnixSocketIssuerClient",
     "VerifiedGrant",
+    "WorkstationGatewayProxy",
     "attenuate_grant",
     "default_provider_catalog",
     "enforce_remote_forwarding_policy",

@@ -43,6 +43,7 @@ from clio_schemas.grants import (
 from clio_schemas.secret_storage import SecretStoragePolicy
 
 from clio_agent.grants.errors import GrantError
+from clio_agent.grants.gateway_proxy import WorkstationGatewayProxy
 from clio_agent.grants.planner import PlacementRequest, plan_issuer_placement
 from clio_agent.grants.provider_catalog import ProviderCatalog, default_provider_catalog
 from clio_agent.grants.token import (
@@ -181,8 +182,10 @@ class LocalIssuer:
         self._mint_cache: dict[tuple[str, str, str, tuple[str, ...], str], _CoalescedMint] = {}
         self._mint_locks: dict[tuple[str, str, str, tuple[str, ...], str], threading.Lock] = {}
         self._resolvers: dict[str, MaterialResolver] = {}
+        self._fallback_resolver: MaterialResolver | None = None
         self._revocation_listeners: list[RevocationListener] = []
         self._implicit_holders: dict[str, _ImplicitLocalHolder] = {}
+        self._gateway_proxy = WorkstationGatewayProxy()
         self._keypair: KeyPair = self._load_or_create_root_key(persist=persist_root_key)
         self._load_state()
 
@@ -193,6 +196,10 @@ class LocalIssuer:
     @property
     def catalog(self) -> ProviderCatalog:
         return self._catalog
+
+    @property
+    def gateway_proxy(self) -> WorkstationGatewayProxy:
+        return self._gateway_proxy
 
     @property
     def issuer_id(self) -> str:
@@ -207,10 +214,19 @@ class LocalIssuer:
         with self._lock:
             return self._epoch
 
+    def is_grant_revoked(self, grant_id: str) -> bool:
+        with self._lock:
+            return grant_id in self._revoked_ids
+
     def register_material_resolver(self, provider_id: str, resolver: MaterialResolver) -> None:
         """Register an optional thin callback to mint/refresh short-lived material."""
         with self._lock:
             self._resolvers[provider_id.strip().lower()] = resolver
+
+    def register_fallback_material_resolver(self, resolver: MaterialResolver | None) -> None:
+        """Register an optional fallback resolver invoked only when SecretStore has no entry."""
+        with self._lock:
+            self._fallback_resolver = resolver
 
     def unregister_material_resolver(self, provider_id: str) -> None:
         with self._lock:
@@ -342,6 +358,7 @@ class LocalIssuer:
         request: AcquireCredentialRequest,
         *,
         secret_key: str | None,
+        allow_fallback: bool = True,
     ) -> AcquireCredentialResponse:
         now = time.time()
         policy = self._policy_resolver()
@@ -465,6 +482,7 @@ class LocalIssuer:
                     grant_expires_at_s=verified.calendar_expires_at_s,
                     secret_key=secret_key,
                     now=now,
+                    allow_fallback=allow_fallback,
                 )
                 with self._lock:
                     self._mint_cache[cache_key] = _CoalescedMint(
@@ -494,6 +512,7 @@ class LocalIssuer:
             grant_expires_at_s=verified.calendar_expires_at_s,
             secret_key=secret_key,
             now=now,
+            allow_fallback=allow_fallback,
         )
         self._record_request(grant.grant_id, now=now)
         return AcquireCredentialResponse(
@@ -531,6 +550,7 @@ class LocalIssuer:
                 )
             self._purge_mint_cache_for_grant(request.grant_id)
             self._invalidate_implicit_for_grant(request.grant_id)
+            self._gateway_proxy.revoke_grant(request.grant_id, reason=request.reason)
             self._save_state()
             listeners = list(self._revocation_listeners)
             push = GrantRevokedPush(
@@ -578,6 +598,7 @@ class LocalIssuer:
             active_ids = [gid for gid in self._records if gid not in self._revoked_ids]
             self._mint_cache.clear()
             self._implicit_holders.clear()
+            self._gateway_proxy.revoke_all(reason=reason)
             self._save_state()
         for gid in active_ids:
             self.revoke(RevokeGrantRequest(grant_id=gid, reason=reason))
@@ -734,6 +755,7 @@ class LocalIssuer:
                     resource_server=resource_server,
                 ),
                 secret_key=secret_key,
+                allow_fallback=False,
             )
             return resp.credential
 
@@ -812,6 +834,30 @@ class LocalIssuer:
             self._implicit_holders[provider_id] = holder
         return holder
 
+    def _mint_gateway_ticket_resolution(
+        self,
+        *,
+        spec: ProviderAuthSpec,
+        request: AcquireCredentialRequest,
+        expires_at_s: float,
+        secret_loader: Callable[[], str | None],
+        now: float,
+    ) -> MaterialResolution:
+        bounded = min(expires_at_s, now + float(spec.max_ttl_s))
+        ticket = self._gateway_proxy.mint_ticket(
+            grant_id=request.grant.grant_id,
+            provider_id=spec.provider_id,
+            target_site=request.grant.target_site,
+            expires_at_s=bounded,
+            secret_loader=secret_loader,
+        )
+        return MaterialResolution(
+            credential=ticket,
+            credential_type="gateway_ticket",
+            expires_at_s=bounded,
+            endpoint=f"gateway://{spec.provider_id}",
+        )
+
     def _resolve_material(
         self,
         *,
@@ -821,26 +867,28 @@ class LocalIssuer:
         grant_expires_at_s: float,
         secret_key: str | None,
         now: float,
+        allow_fallback: bool = True,
     ) -> MaterialResolution:
         provider_id = spec.provider_id
         with self._lock:
             resolver = self._resolvers.get(provider_id)
+            fallback_resolver = self._fallback_resolver
 
         meta = self._find_entry_metadata(spec, secret_key)
+        ctx = MaterialResolveContext(
+            store=self._store,
+            spec=spec,
+            provider_id=provider_id,
+            resource=request.resource,
+            actions=tuple(request.actions),
+            issuer_location=issuer_location,
+            min_ttl_s=request.min_ttl_s,
+            resource_server=request.resource_server,
+            secret_key=secret_key or (meta.key if meta is not None else None),
+            metadata=meta,
+        )
 
         if resolver is not None:
-            ctx = MaterialResolveContext(
-                store=self._store,
-                spec=spec,
-                provider_id=provider_id,
-                resource=request.resource,
-                actions=tuple(request.actions),
-                issuer_location=issuer_location,
-                min_ttl_s=request.min_ttl_s,
-                resource_server=request.resource_server,
-                secret_key=secret_key or (meta.key if meta is not None else None),
-                metadata=meta,
-            )
             custom = resolver(ctx)
             if custom is not None:
                 bounded_exp = min(
@@ -848,6 +896,26 @@ class LocalIssuer:
                     grant_expires_at_s,
                     now + float(spec.max_ttl_s),
                 )
+                if (
+                    issuer_location != "in_process_local"
+                    and spec.mode == "gateway_proxy"
+                    and custom.credential_type != "gateway_ticket"
+                ):
+                    raw_val = custom.credential
+                    bound_resolver = resolver
+                    bound_ctx = ctx
+
+                    def _load_custom_secret() -> str | None:
+                        res = bound_resolver(bound_ctx)
+                        return res.credential if res is not None else raw_val
+
+                    return self._mint_gateway_ticket_resolution(
+                        spec=spec,
+                        request=request,
+                        expires_at_s=bounded_exp,
+                        secret_loader=_load_custom_secret,
+                        now=now,
+                    )
                 return MaterialResolution(
                     credential=custom.credential,
                     credential_type=custom.credential_type,
@@ -858,41 +926,83 @@ class LocalIssuer:
 
         # Default SecretStore-backed resolution (zero per-provider if/else).
         target_key = secret_key or (meta.key if meta is not None else "")
+        raw: str | None = None
+        if target_key:
+            if meta is None:
+                meta = self._store.list_metadata(prefix=target_key).get(target_key)
+
+            if issuer_location != "in_process_local" and meta is not None:
+                if meta.export_class == "never":
+                    raise GrantError(
+                        "issuer_policy_denied",
+                        (
+                            f"Credential '{target_key}' has export_class='never' "
+                            "and cannot be forwarded to remote agents."
+                        ),
+                        detail={"provider_id": provider_id, "export_class": "never"},
+                    )
+
+            try:
+                raw = self._store.get_secret(
+                    target_key,
+                    min_ttl_s=request.min_ttl_s,
+                    resource_server=request.resource_server,
+                )
+            except SecretVaultLockedError as exc:
+                raise GrantError(
+                    "vault_locked",
+                    str(exc),
+                    detail={"provider_id": provider_id},
+                ) from exc
+            except SecretStoreBlockedError as exc:
+                raise GrantError(
+                    "vault_policy_blocked",
+                    str(exc),
+                    detail={"provider_id": provider_id},
+                ) from exc
+
+        if (raw is None or not raw) and allow_fallback and fallback_resolver is not None:
+            fallback = fallback_resolver(ctx)
+            if fallback is not None and fallback.credential:
+                bounded_exp = min(
+                    fallback.expires_at_s,
+                    grant_expires_at_s,
+                    now + float(spec.max_ttl_s),
+                )
+                if (
+                    issuer_location != "in_process_local"
+                    and spec.mode == "gateway_proxy"
+                    and fallback.credential_type != "gateway_ticket"
+                ):
+                    raw_val = fallback.credential
+                    bound_fallback = fallback_resolver
+                    bound_ctx_fb = ctx
+
+                    def _load_fallback_secret() -> str | None:
+                        res = bound_fallback(bound_ctx_fb)
+                        return res.credential if res is not None else raw_val
+
+                    return self._mint_gateway_ticket_resolution(
+                        spec=spec,
+                        request=request,
+                        expires_at_s=bounded_exp,
+                        secret_loader=_load_fallback_secret,
+                        now=now,
+                    )
+                return MaterialResolution(
+                    credential=fallback.credential,
+                    credential_type=fallback.credential_type,
+                    expires_at_s=bounded_exp,
+                    endpoint=fallback.endpoint,
+                    headers=dict(fallback.headers),
+                )
+
         if not target_key:
             raise GrantError(
                 "provider_credential_unavailable",
                 f"No stored credential found for provider '{provider_id}'.",
                 detail={"provider_id": provider_id},
             )
-
-        if meta is None:
-            meta = self._store.list_metadata(prefix=target_key).get(target_key)
-
-        if issuer_location != "in_process_local" and meta is not None:
-            if meta.export_class == "never":
-                raise GrantError(
-                    "issuer_policy_denied",
-                    (
-                        f"Credential '{target_key}' has export_class='never' "
-                        "and cannot be forwarded to remote agents."
-                    ),
-                    detail={"provider_id": provider_id, "export_class": "never"},
-                )
-
-        try:
-            raw = self._store.get_secret(
-                target_key,
-                min_ttl_s=request.min_ttl_s,
-                resource_server=request.resource_server,
-            )
-        except SecretVaultLockedError as exc:
-            raise GrantError("vault_locked", str(exc), detail={"provider_id": provider_id}) from exc
-        except SecretStoreBlockedError as exc:
-            raise GrantError(
-                "vault_policy_blocked",
-                str(exc),
-                detail={"provider_id": provider_id},
-            ) from exc
 
         if raw is None or not raw:
             raise GrantError(
@@ -915,7 +1025,8 @@ class LocalIssuer:
                 expires_at_s=default_exp,
             )
 
-        # Remote placement: enforce export_class strictly (never leak refresh tokens).
+        # Remote placement: enforce export_class strictly (never leak refresh tokens
+        # and never forward long-lived API keys for gateway_proxy providers).
         export_class = meta.export_class if meta is not None else "never"
         if export_class == "never":
             raise GrantError(
@@ -925,6 +1036,19 @@ class LocalIssuer:
                     "and cannot be forwarded to remote agents."
                 ),
                 detail={"provider_id": provider_id, "export_class": "never"},
+            )
+        if spec.mode == "gateway_proxy":
+            bound_key = target_key
+
+            def _load_store_secret() -> str | None:
+                return self._store.get_secret(bound_key)
+
+            return self._mint_gateway_ticket_resolution(
+                spec=spec,
+                request=request,
+                expires_at_s=default_exp,
+                secret_loader=_load_store_secret,
+                now=now,
             )
         if export_class == "access_token_only":
             token, token_exp = _extract_access_token_only(
@@ -954,14 +1078,16 @@ class LocalIssuer:
                     retryable=True,
                     detail={"provider_id": provider_id},
                 )
+            extra_headers = _extract_non_secret_headers(raw)
+            headers = {"Authorization": f"Bearer {token}", **extra_headers}
             return MaterialResolution(
                 credential=token,
                 credential_type="bearer",
                 expires_at_s=bounded,
-                headers={"Authorization": f"Bearer {token}"},
+                headers=headers,
             )
 
-        # static_secret
+        # static_secret (non-gateway_proxy providers such as S3/NDP scoped static credentials)
         return MaterialResolution(
             credential=raw,
             credential_type="api_key",
@@ -1227,6 +1353,30 @@ def _extract_access_token_only(
                     return tok.strip(), _exp_from(entry)
 
     return None, fallback_exp
+
+
+def _extract_non_secret_headers(raw: str) -> dict[str, str]:
+    """Extract non-secret routing headers (such as Codex ``account_id``) from a JSON payload."""
+    stripped = raw.strip()
+    if not stripped.startswith("{"):
+        return {}
+    try:
+        obj: Any = json.loads(stripped)
+    except Exception:
+        return {}
+    if not isinstance(obj, Mapping):
+        return {}
+    roots: list[Mapping[str, Any]] = [obj]
+    tokens_obj = obj.get("tokens")
+    if isinstance(tokens_obj, Mapping):
+        roots.insert(0, tokens_obj)
+    headers: dict[str, str] = {}
+    for root in roots:
+        acct = root.get("account_id") or root.get("chatgpt_account_id")
+        if isinstance(acct, str) and acct.strip():
+            headers["chatgpt-account-id"] = acct.strip()
+            break
+    return headers
 
 
 _ISSUER_LOCK = threading.Lock()

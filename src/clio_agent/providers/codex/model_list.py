@@ -232,7 +232,14 @@ def fetch_direct_models(
         CodexModelListError: every failure, with a typed ``code``.
     """
 
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
     client_version = codex_client_version()
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider("codex"):
+        return _fetch_with_cli_login(client, client_version)
     credential_store = store or CodexCredentialStore()
     if not credential_store.is_signed_in() and codex_cli_signed_in():
         return _fetch_with_cli_login(client, client_version)
