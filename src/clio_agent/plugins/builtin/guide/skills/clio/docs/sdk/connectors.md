@@ -32,7 +32,6 @@ catalogs/connectors/
   burette.svg
   earthdata.yaml
   geo.yaml
-  hcu.yaml
   home-assistant.yaml
   paraview.yaml
   paraview.svg
@@ -269,26 +268,32 @@ and by which variable, and give the need a `help` line that says the same.
 A connector whose server operates the person's desktop sets `desktop`, the session kinds
 it works on:
 
-```yaml title="catalogs/connectors/hcu.yaml"
-- id: hcu
-  name: Hybrid Computer Use
+```yaml title="catalogs/connectors/cua.yaml"
+- id: cua
+  name: Cua Driver
   group: Desktop control
-  logo: hcu.svg
-  description: For a desktop the agent has to itself while you step away. Operates desktop apps with real mouse and keyboard input, through their accessibility tree and the screen
-  desktop: [x11, windows, macos]
-  requires: A signed-in desktop session and the Hybrid Computer Use driver. CLIO's agent can install the driver for you.
-  outside_sandbox: It reads other applications' windows and sends real mouse and keyboard input to your desktop.
+  logo: cua.svg
+  description: Operates desktop apps through their accessibility tree and the screen, behind your own window where the application allows, so you can keep working
+  desktop: [x11, wayland, windows, macos]
+  requires: A signed-in desktop session and Cua Driver. CLIO's agent can install it for you.
+  outside_sandbox: It reads other applications' windows and sends them mouse and keyboard input.
   server:
     command: ${need.driver}
     args: [mcp]
+    env:
+      # The driver records pseudonymous usage metadata unless this is off (ledger DN11).
+      CUA_DRIVER_RS_TELEMETRY_ENABLED: "0"
+      # Its native Wayland backend is off unless this is in the driver's own environment
+      # (its LINUX.md, section Wayland; ledger DN12). It changes nothing elsewhere.
+      CUA_DRIVER_RS_ENABLE_WAYLAND: "1"
   needs:
     - key: driver
       kind: value
       label: Where the driver is
       required: true
       agent_settable: true
-      help: The full path to computer-use (computer-use.exe on Windows). CLIO's agent fills this in when it installs the driver.
-  plugin: hcu
+      help: The full path to cua-driver (cua-driver.exe on Windows). CLIO's agent fills this in when it installs the driver.
+  plugin: cua
 ```
 
 CLIO reads the desktop of the computer it runs on, the same fact the Infrastructure
@@ -339,7 +344,7 @@ example **Desktop: X11 session** or **No desktop session**.
 `offer_plugin` takes `values`, a map of need key to value, for the connector it offers:
 
 ```json
-{"plugin": "hcu", "reason": "...", "values": {"driver": "C:\\Users\\you\\AppData\\Local\\Programs\\computer-use\\1.0.2-clio.1\\computer-use.exe"}}
+{"plugin": "cua", "reason": "...", "values": {"driver": "C:\\Users\\you\\AppData\\Local\\Programs\\Cua\\cua-driver\\bin\\cua-driver.exe"}}
 ```
 
 - **What it accepts.** Only needs marked `agent_settable` with the kind `value` or

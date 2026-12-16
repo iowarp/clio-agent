@@ -1,6 +1,6 @@
 ---
 title: "Let CLIO operate desktop applications"
-description: Let CLIO's agent open programs, read their windows, click and type on the computer CLIO runs on, with the driver you choose, and what it asks of you.
+description: Let CLIO's agent open programs, read their windows, click and type on the computer CLIO runs on, and what it asks of you.
 ---
 
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
@@ -19,21 +19,18 @@ It is the slowest route. When a connector, a command or the file itself can do t
 the agent takes that route, because it is faster and can be checked more precisely. You
 only see the desktop being operated when nothing more precise exists.
 
-## Two drivers
+## The driver
 
-A driver is the program that operates the desktop. CLIO's agent uses one of two, and each
-is a [connector](/docs/connectors/) you add the first time it is needed.
+The driver is the program that operates the desktop. CLIO's agent uses **Cua Driver**, a
+[connector](/docs/connectors/) you add the first time it is needed. It opens the
+application behind your own window and works on its controls by name, so you can keep using
+the computer. It works on X11, Wayland, Windows and macOS.
 
-| Driver | How it works | Works on |
-|---|---|---|
-| **Cua Driver** | The agent's first choice. It opens the application behind your own window and works on its controls by name, so you can keep using the computer, and it says when an action needs the foreground. | X11, Wayland, Windows, macOS |
-| **Hybrid Computer Use** | Sends real mouse and keyboard input to the desktop, so it reaches whatever you could reach at the keyboard. It takes over your pointer and keyboard while it works. The agent uses it for what Cua Driver cannot do, and for long runs of keyboard commands in a spreadsheet when nobody is using the desktop. | X11, Windows, macOS. Not Wayland |
-
-The agent starts with Cua Driver without asking who is at the computer. It asks you only
-when a step needs the foreground, or before Hybrid Computer Use sends its first input.
-
-The first Hybrid Computer Use release has no macOS build. On a Mac, the agent offers Cua
-Driver.
+Some steps need the foreground, which is your keyboard focus: work inside an Office
+document (a click in a spreadsheet cell or on a ribbon command brings that application
+forward), a canvas, and sometimes a menu's popup. The agent asks before a step that takes
+the foreground, and says when it is done. A spreadsheet or document is normally changed as
+a file, not through its window.
 
 ## What you are asked, in order
 
@@ -42,23 +39,22 @@ Driver.
 1. **Add the Desktop control plugin.** The agent offers it from a plain request such as
    "open the spreadsheet and fill in the totals". The offer card shows the agent's reason.
    Choose **Add**, or **Not now** to leave things as they are. The plugin holds the agent's
-   method for choosing a driver and for giving the desktop back.
+   method for operating the desktop and for giving it back.
 
-2. **Approve the install of a driver.** If the driver you need is not on the computer, the
+2. **Approve the install of the driver.** If Cua Driver is not on the computer, the
    agent asks to run its installer. The approval shows the exact command, and you decide.
-   Installs are per user and need no change to the rest of the computer. Hybrid Computer
-   Use's installer checks what it downloads against the release's published checksums.
-   Cua Driver's installer comes from its pinned release, and the agent checks each file it
-   fetches before anything runs.
+   Installs are per user and need no change to the rest of the computer. The installer comes
+   from Cua Driver's pinned release, and the agent checks each file it fetches before
+   anything runs.
 
-   For Cua Driver on Windows, the agent leaves out the task that would start the driver's
+   On Windows, the agent leaves out the task that would start the driver's
    service every time you sign in, so Windows shows no administrator prompt. The connector
    works without it. If you want the driver to reach Microsoft Store apps or to be used from
    a command line, tell the agent, and it installs the task, which Windows asks you to
    approve once. Cua Driver's usage reporting is turned off, and the installer does not
    change your `PATH` or connect other agents to the driver.
 
-3. **Add the connector.** The agent offers the driver's connector with the driver's
+3. **Add the connector.** The agent offers the Cua Driver connector with the driver's
    location already filled in, so its server never starts without it. You can change the
    location on the card before you choose **Add**.
 
@@ -69,21 +65,15 @@ Driver.
    first; the **Add** card waits until you answer it. Your answer is kept for that
    connector. If its command changes later, CLIO asks again.
 
-5. **Keep your hands off when the driver takes the desktop.** Before Hybrid Computer Use
-   starts sending real input, or Cua Driver needs the foreground, the agent tells you to
-   leave the mouse and keyboard alone. When the task ends, it says the desktop is yours
-   again. Opening an application brings its window to the front with either driver.
+5. **Keep your hands off when the driver needs the foreground.** Before a step that takes
+   the foreground, the agent tells you to leave the mouse and keyboard alone. When the task
+   ends, it says the desktop is yours again.
 
 </Steps>
 
-If a window moves or changes while Hybrid Computer Use is working, the driver refuses
-input that was planned from the older view, and the agent reads the screen again before it
-goes on. Your own typing during its work can land in the application it is driving, and
-its clicks can land in yours.
-
-On Windows, CLIO's sandbox does not let a program inside it open a window on your desktop.
-To open an application the agent asks to run that one command outside the sandbox, and the
-approval shows the command.
+The driver opens applications itself. If the agent has to start one with a command
+instead, on Windows that command has to run outside CLIO's sandbox, and the approval shows
+it.
 
 ## What stays with you
 
@@ -93,59 +83,40 @@ is done.
 - **Windows approval prompts (UAC)** and other secure prompts that no program can read.
 - **Passwords and one-time codes.**
 - **The macOS permissions.** The driver needs Accessibility and Screen Recording. You grant
-  them once in System Settings, under Privacy & Security, to Hybrid Computer Use's
-  `ComputerUseProvider` app or to `CuaDriver`. A later update of the same driver keeps them.
-
-## What the agent shows you
-
-The two drivers see different amounts of your screen. Cua Driver reads and captures the
-window it is working in. Hybrid Computer Use takes a picture of the whole desktop, every
-monitor, each time it looks at the screen, so whatever else is open there, such as mail or
-messages, becomes part of the conversation and is kept with it. Close or minimize what you
-do not want seen before a Hybrid Computer Use task, or choose Cua Driver.
+  them once in System Settings, under Privacy & Security, to `CuaDriver`. A later update of
+  the same driver keeps them.
 
 ## Where it works
 
-| Your computer | Cua Driver | Hybrid Computer Use |
-|---|---|---|
-| Linux with X11 | Yes | Yes |
-| Linux with Wayland | Yes. How much it reaches depends on your desktop environment | No |
-| Windows | Yes | Yes |
-| macOS | Yes | No macOS build yet |
+| Your computer | Cua Driver |
+|---|---|
+| Linux with X11 | Yes |
+| Linux with Wayland | Yes. How much it reaches depends on your desktop environment |
+| Windows | Yes |
+| macOS | Yes |
 
 CLIO has to be able to reach your desktop session. On a computer with no desktop session,
-such as a server reached over SSH, or when CLIO runs outside your session, the connectors
-show **Not available on this computer** in **Settings → Extensions**, with the reason. They
-have no **Enable** button until that changes.
+such as a server reached over SSH, or when CLIO runs outside your session, the connector
+shows **Not available on this computer** in **Settings → Extensions**, with the reason. It
+has no **Enable** button until that changes.
 
 The **Infrastructure** page shows each computer's desktop on its card, for example
 **Desktop: X11 session** or **No desktop session**. When CLIO cannot reach the session, the
 card says so. See [Managed infrastructure](/docs/managed-infrastructure/).
 
-## When Windows refuses the driver
-
-The Windows build of Hybrid Computer Use is not signed. Most computers run it. A computer
-with Smart App Control, or with an App Control policy from an administrator, refuses to start
-it. CLIO cannot override that. The connector reports that the computer's security policy
-refused to run the file, with the file's path, and the agent offers Cua Driver instead,
-whose Windows programs are signed.
-
-Turning a Windows protection off is your decision about your computer's security. The agent
-does not suggest it.
-
 ## Scripts
 
 A [script run](/docs/scripts/) has nobody to answer a card or a question. It can operate
-the desktop with a driver that you already installed, added as a connector and allowed to run
-outside the sandbox. It cannot install a driver, add a connector or answer the sandbox
+the desktop with Cua Driver, if you already installed it, added it as a connector and
+allowed it to run outside the sandbox. It cannot install a driver, add a connector or answer the sandbox
 question by itself, and it cannot open an application with a command outside the sandbox,
 so it opens one through the driver instead. When one of those is missing, the run reports what a person has to do
 first. Set the driver up once in a conversation, and scripts can use it.
 
-## Remove a driver
+## Remove the driver
 
-Ask the agent to remove it. Each driver has its own uninstaller, and the agent runs it with
-your approval, the same way it ran the installer. Afterward the connector still exists but
+Ask the agent to remove it. The agent runs Cua Driver's uninstaller with your approval,
+the same way it ran the installer. Afterward the connector still exists but
 has nothing to start. It says so, and you can add the driver again when you need it.
 
 <CardGrid>
