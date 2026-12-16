@@ -214,7 +214,8 @@ Read from the running service before any conversation:
 | DQ21 | Windows | `sess_725e6a2ed18b` (`hcu`, at the first tool call, old timing) and `sess_bf339558e7d1` (`cua`, at Add, new timing) | `046`, `032-CUA08` | **pass**: once each, with the entry's words |
 | DQ25 | any | `tests/static` in the marketplace, `test_pinned_skill_copies_match_their_pin` | none | **pass**: 137 passed; the three failures on this checkout are the vendored-copy tests of other plugins, which fail on a Windows checkout with converted line endings and pass on an LF clone |
 | DQ26 | Windows | the captures of the runs above | read | **does not hold for `hcu`**: its screenshot is the whole desktop (DN21); the person ruled that this does not decide the driver (DA7) |
-| DQ17 to DQ20, DQ22 to DQ24 | Windows, then Linux as written | | | open |
+| DQ18 | Windows | `.cloud-run/win/script_run.py`: `ClioClient(ClioOptions(url=…, launch=False, workspace=…)).run("In Excel, in its window: …")`, session `sess_e4f448a1b70c`, result `win-script-20261216/result.json`. `hcu` was installed, on with its path, and allowed outside the sandbox by a person beforehand | `win-script-20261216/excel-final.png` | **pass**: `status: completed` in 256.6 s, nothing asked, `run.xlsx` holds the values and the mean. The run added `desktop-control` and `hcu` with no card (listed under `approved`). Its request to start Excel outside the sandbox was refused for want of a person, and it opened Excel through the Run dialog with the driver instead. That refusal is not in `RunResult.refused`, which lists offers only. Model usage 2.53 USD, almost all cached input: the whole-desktop captures are large |
+| DQ17, DQ19, DQ20, DQ22 to DQ24 | Windows, then Linux as written | | | open |
 | DL4, DL5 | Windows | | | open |
 | DL2 | Windows with Smart App Control on | | | open (Smart App Control) |
 | DL6 to DL9 | macOS | | | open (macOS phase) |
