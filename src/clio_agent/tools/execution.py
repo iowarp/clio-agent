@@ -427,7 +427,7 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
             raise ValueError("timeout must be positive")
         cleaned_tool_timeouts = _clean_tool_timeouts(tool_timeouts)
 
-        self._timeout = timeout
+        self._timeout: float = timeout  # validated positive; the mixin only reads it
         self._tool_timeouts = cleaned_tool_timeouts
         self._async_executor = AsyncMCPToolExecutor(
             server,

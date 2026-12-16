@@ -159,30 +159,17 @@ def _follow_updates(app: Any, sid: str) -> None:
 def _create_context(app: Any, row: Mapping[str, Any]) -> str:
     """Create the hidden session a page lives in: the default agent plus the plugin."""
 
-    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
-        AGENT_DELTA_KEY,
-        prepare_session_agent,
-    )
-    from clio_agent.gact.session_defaults import apply_default_effort  # noqa: PLC0415
+    from clio_agent.gact.agents.resolution import AGENT_DELTA_KEY  # noqa: PLC0415
+    from clio_agent.gact.session_defaults import default_session_fields  # noqa: PLC0415
 
-    defaults = app.state.session_defaults.get()
     metadata: dict[str, Any] = {
         PAGE_METADATA_KEY: {"plugin": row["plugin"], "page": row["page"]},
         # Adding a plugin the agent already has changes nothing.
         AGENT_DELTA_KEY: {"add": [row["plugin"]], "remove": []},
     }
-    apply_default_effort(metadata, defaults)
-    resolution = prepare_session_agent(app, metadata)
+    fields = default_session_fields(app, metadata)
     session = app.state.sessions.create(
-        workspace_id=PAGE_WORKSPACE,
-        title=str(row["title"]),
-        metadata=metadata,
-        model=_default_model(app),
-        agent={"id": resolution.agent["id"]},
-        mode=defaults.mode,
-        edit_mode=defaults.edit_mode,
-        routing_mode=defaults.routing_mode,
-        approval_mode=defaults.approval_mode,
+        workspace_id=PAGE_WORKSPACE, title=str(row["title"]), metadata=metadata, **fields
     )
     return str(session.id)
 

@@ -184,6 +184,9 @@ class TurnState:
     # ``turn_watchdog.py`` (no longer state-carried closures).
     turn_progress_timeout_s: float = 0.0
     _watchdog_poll_s: float = 0.0
+    # The watchdog asked this turn to stop (its no-progress timeout), not the person or
+    # the server: the timeout, not a cancellation, is the turn's outcome.
+    stopped_by_watchdog: bool = False
     # L1 slice (#1339 follow-on): replaces the old single completion boolean
     # with the four-state :data:`ProloguePhase` (see its docstring above) --
     # ``turn_prologue_guard.run_finalize_or_settle_prologue_gap`` is the ONE reader,

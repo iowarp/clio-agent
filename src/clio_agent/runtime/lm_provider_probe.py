@@ -124,13 +124,50 @@ def _probe_codex_direct(
             details={**details, "reason": "auth_absent"},
             required=True,
         )
+    from clio_agent.providers import model_discovery  # noqa: PLC0415
+    from clio_agent.providers.codex.errors import CODEX_REAUTHENTICATION_REQUIRED  # noqa: PLC0415
+
+    # The doctor runs in its own process: the server's last check reaches it through the
+    # recorded model list, not the in-memory handshake cache.
+    try:
+        refused = model_discovery.codex_login_refused()
+        overlay = model_discovery.overlay_models_wire(config.provider_id or "codex", "codex")
+    except model_discovery.OverlayMalformedError as exc:
+        return IntegrationStatus(
+            name="lm_provider",
+            state=IntegrationState.UNAVAILABLE,
+            summary=f"The Codex model catalog is invalid: {exc}",
+            config_source=source,
+            next_action="Check Codex in Models to re-read the account's models.",
+            endpoint=config.api_base,
+            auth_mode=auth_mode,
+            details={**details, "reason": "overlay_malformed"},
+            required=True,
+        )
+    if refused:
+        return IntegrationStatus(
+            name="lm_provider",
+            state=IntegrationState.UNAVAILABLE,
+            summary=refused,
+            config_source=source,
+            next_action="Run `codex login` in a terminal, or sign in to Codex in Settings.",
+            endpoint=config.api_base,
+            auth_mode=auth_mode,
+            details={**details, "reason": CODEX_REAUTHENTICATION_REQUIRED},
+            required=True,
+        )
     report = cache.get_cached(cache.cache_key("codex", config.api_base))
-    if (
+    checked_at = None
+    if overlay and overlay.get("models") and not overlay.get("staleness"):
+        checked_at = overlay["generated_at"]
+    elif (
         report
         and report.auth == AuthState.OK
         and report.connectivity == ConnectivityState.OK
         and report.models_source == "live"
     ):
+        checked_at = report.generated_at
+    if checked_at is not None:
         return IntegrationStatus(
             name="lm_provider",
             state=IntegrationState.READY,
@@ -140,7 +177,7 @@ def _probe_codex_direct(
             endpoint=config.api_base,
             auth_mode=auth_mode,
             capabilities=["chat-completions", "websocket-transport", "sse-transport"],
-            details={**details, "reason": "auth_verified", "checked_at": report.generated_at},
+            details={**details, "reason": "auth_verified", "checked_at": checked_at},
             required=True,
         )
     return IntegrationStatus(
@@ -253,13 +290,13 @@ def _probe_copilot(config: LMProviderConfig, source: str, auth_mode: str) -> Int
         return row(
             IntegrationState.DEGRADED,
             "GitHub Copilot is installed but has not been verified.",
-            "Sign in to GitHub in CLIO and check GitHub Copilot in Models.",
+            "Run `copilot login` in a terminal and check GitHub Copilot in Models.",
             runtime_path=selection.path,
             reason="auth_check_required",
         )
     return row(
         IntegrationState.READY,
-        "GitHub Copilot models verified for CLIO's GitHub sign-in.",
+        "GitHub Copilot models verified for this machine's `copilot login`.",
         "No action required.",
         runtime_path=selection.path,
     )
@@ -436,18 +473,27 @@ def probe_cli_transport(
                     config.provider_id or config.provider,
                     config.provider,
                 )
+                signed_out = model_discovery.claude_code_signed_out()
             except model_discovery.OverlayMalformedError:
-                overlay = None
+                overlay, signed_out = None, ""
             if not (overlay and overlay.get("models") and not overlay.get("staleness")):
                 return IntegrationStatus(
                     name="lm_provider",
                     state=IntegrationState.DEGRADED,
-                    summary="Claude Code is installed but has not been verified.",
+                    summary=signed_out or "Claude Code is installed but has not been verified.",
                     config_source=source,
-                    next_action="Open Models and check Claude Code to verify sign-in.",
+                    next_action=(
+                        "Run `claude` in a terminal, then `/login`, and check Claude Code in Models."
+                        if signed_out
+                        else "Open Models and check Claude Code to verify sign-in."
+                    ),
                     endpoint=config.api_base,
                     auth_mode=auth_mode,
-                    details={**details, "cli_path": resolved, "reason": "auth_check_required"},
+                    details={
+                        **details,
+                        "cli_path": resolved,
+                        "reason": "auth_required" if signed_out else "auth_check_required",
+                    },
                     required=True,
                 )
         return IntegrationStatus(

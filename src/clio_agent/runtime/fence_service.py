@@ -58,6 +58,7 @@ class FencedNamespace:
 
     pid: int
     inode: int
+    ipv6: bool = False
 
 
 def fenced_services_possible() -> bool:
@@ -168,6 +169,8 @@ def _fenced_namespaces(root: int | None = None) -> dict[int, list[int]]:
     import psutil  # noqa: PLC0415
 
     own = _net_inode("self")
+    if own is None:
+        return {}
     try:
         descendants = psutil.Process(root).children(recursive=True)
     except psutil.Error:
@@ -220,6 +223,39 @@ def find_fenced_namespace(port: int, child_id: str = "") -> FencedNamespace | No
     return listening[0] if listening else None
 
 
+def terminal_listener(root_pid: int, port: int) -> FencedNamespace | None:
+    """Find this terminal's listening process, never an ambient host or sibling listener."""
+    if not sys.platform.startswith("linux"):
+        return None
+    loopbacks = {
+        "tcp": {"0100007F", "00000000"},
+        "tcp6": {"0" * 32, "0" * 24 + "01000000"},
+    }
+    for inode, pids in _fenced_namespaces(root_pid).items():
+        for table, addresses in loopbacks.items():
+            endpoints = {f"{address}:{port:04X}" for address in addresses}
+            try:
+                path = Path(f"/proc/{pids[0]}/net/{table}")
+                listening = {
+                    f"socket:[{row[9]}]"
+                    for line in path.read_text(encoding="ascii").splitlines()[1:]
+                    if len(row := line.split()) >= 10 and row[3] == "0A" and row[1] in endpoints
+                }
+            except (FileNotFoundError, ProcessLookupError, PermissionError):
+                continue
+            if not listening:
+                continue
+            for pid in pids:
+                try:
+                    if any(
+                        os.readlink(fd) in listening for fd in Path(f"/proc/{pid}/fd").iterdir()
+                    ):
+                        return FencedNamespace(pid, inode, ipv6=table == "tcp6")
+                except (FileNotFoundError, ProcessLookupError, PermissionError):
+                    continue  # A process or descriptor retired during the ownership check.
+    return None
+
+
 def launch_listener(root: int, port: int) -> tuple[FencedNamespace, str] | None:
     """The network namespace of ``root``'s launch that listens on loopback ``port``.
 
@@ -236,7 +272,7 @@ def launch_listener(root: int, port: int) -> tuple[FencedNamespace, str] | None:
 
 
 def connect_in_namespace(
-    target: FencedNamespace, port: int, timeout: float = 10.0, address: str = "127.0.0.1"
+    target: FencedNamespace, port: int, timeout: float = 10.0, address: str | None = None
 ) -> socket.socket:
     """Connect to ``address:port`` (a loopback address) inside ``target``; return it, blocking.
 
@@ -263,7 +299,7 @@ def connect_in_namespace(
                     str(port),
                     str(theirs.fileno()),
                     str(timeout),
-                    address,
+                    address if address is not None else ("::1" if target.ipv6 else "127.0.0.1"),
                 ],
                 pass_fds=(theirs.fileno(),),
                 stdin=subprocess.DEVNULL,
@@ -302,4 +338,5 @@ __all__ = [
     "listener_in",
     "listening_addresses",
     "listening_ports",
+    "terminal_listener",
 ]

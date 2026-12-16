@@ -171,7 +171,7 @@ async def _await_observed_work(
                 retired = await _retire_watchdog_task(
                     state, task, phase=phase, reason="turn_timeout_detach"
                 )
-                runner.end_timeout_stop(state.sid)
+                state.stopped_by_watchdog = runner.end_timeout_stop(state.sid)
                 raise _TurnTimedOut(
                     state.turn_progress_timeout_s,
                     phase=phase,

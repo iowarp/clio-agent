@@ -51,9 +51,15 @@ from __future__ import annotations
 from clio_agent.providers.model_discovery.claude_code import (
     CLAUDE_CODE_AUTH_STATUS_TIMEOUT_S,
     ClaudeCodeCLIUnavailableError,
+    claude_code_signed_out,
     discover_claude_code,
 )
-from clio_agent.providers.model_discovery.codex import discover_codex
+from clio_agent.providers.model_discovery.codex import (
+    codex_login_refused,
+    codex_refusal,
+    codex_sign_in_problem,
+    discover_codex,
+)
 from clio_agent.providers.model_discovery.copilot import discover_copilot
 from clio_agent.providers.model_discovery.http import discover_http
 from clio_agent.providers.model_discovery.last_good import (
@@ -118,6 +124,10 @@ __all__ = [
     "UnknownModalityReasonError",
     "attach_context_limits",
     "build_refresh_provider_models_tool",
+    "claude_code_signed_out",
+    "codex_login_refused",
+    "codex_refusal",
+    "codex_sign_in_problem",
     "discover_codex",
     "discover_copilot",
     "discover_claude_code",

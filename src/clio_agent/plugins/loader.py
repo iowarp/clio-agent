@@ -915,6 +915,24 @@ def _subagent_record(
     value: Subagent, texts: dict[str, str], root: Path, plugin: str, parts: _PythonParts
 ) -> SubagentRecord | None:
     described = value.describe()
+    kind: Literal["subagent", "coding_engine"] = (
+        "coding_engine" if described.get("kind") == "coding_engine" else "subagent"
+    )
+    engine = str(described.get("engine") or "")
+    invalid: list[tuple[str, str]] = []
+    if not str(described.get("id") or "").strip():
+        invalid.append(("subagent_id_missing", "subagent id must be non-empty"))
+    if kind == "coding_engine":
+        from clio_agent.gact.acp.engines import known_coding_engines  # noqa: PLC0415
+
+        known = known_coding_engines()
+        if engine not in known:
+            invalid.append(
+                (
+                    "coding_engine_unknown",
+                    f"unknown coding engine {engine!r}; supported: {', '.join(sorted(known))}",
+                )
+            )
     prompt = described["prompt"]
     if "file" in prompt:
         relative = str(prompt["file"])
@@ -935,7 +953,6 @@ def _subagent_record(
             return None
     else:
         text = str(prompt.get("text") or "")
-    invalid: list[tuple[str, str]] = []
     if described["derive"] not in {"", "caller"}:
         invalid.append(
             (
@@ -976,6 +993,9 @@ def _subagent_record(
         internal=described["internal"],
         derive=described["derive"],
         effects=described["effects"],
+        kind=kind,
+        engine=engine,
+        contract=dict(described.get("contract") or {}),
     )
 
 

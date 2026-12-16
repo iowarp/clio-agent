@@ -9,6 +9,8 @@ library sends) and every session spawned beneath it never wait on a person:
   request asked for, and a folder outside the workspace is granted for it. A person's
   explicit deny rules still apply. (A child whose role narrows it, such as a read-only
   reviewer, has its asks denied, typed ``unattended_no_person``, never left waiting.)
+  A headless Code run (``gact/code_runs.py``) keeps its thread's approval mode instead,
+  so what that mode would ask a person is refused the same way and reported.
 * **Plugins** an agent or flow needs are trusted and added, and each trust is recorded
   on the run's root session (``unattended_trusted``) so the script can report it.
 * **A tool's own input request** (an MCP form, such as search asking to send queries
@@ -40,6 +42,12 @@ _ELICITATION_SOURCE = "mcp_elicitation"
 RESERVED_METADATA_KEYS = frozenset(
     {
         "agent_flow",
+        "code_run",
+        "code",
+        "code_checkpoints",
+        "code_rewind_pending",
+        "code_continuation",
+        "code_archives",
         UNATTENDED_KEY,
         RUN_LIMITS_KEY,
         TRUSTED_KEY,

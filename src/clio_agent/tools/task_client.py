@@ -305,9 +305,23 @@ class TaskAwareClient(Client):
             context = ClientRequestContext(session=session, request_id=key, meta=meta)
             return await session.dispatch_input_request(context, request)
 
-        return await run_input_required_driver(
-            first, dispatch=dispatch, retry=tracked, max_rounds=self.input_required_max_rounds
-        )
+        try:
+            return await run_input_required_driver(
+                first, dispatch=dispatch, retry=tracked, max_rounds=self.input_required_max_rounds
+            )
+        finally:
+            if carried["meta"] and self._owns_search_round():
+                from clio_agent.tools.servers.search_questions import release_claim
+
+                release_claim(carried["meta"])
+
+    def _owns_search_round(self) -> bool:
+        """Only CLIO's in-process search producers can release a local claim."""
+        from clio_agent.tools.servers.literature_server import literature_server
+        from clio_agent.tools.servers.web_server import web_server
+
+        transport = getattr(self.transport, "original", self.transport)
+        return getattr(transport, "server", None) in (web_server, literature_server)
 
     async def _resolve_claimed_result(
         self,

@@ -16,7 +16,7 @@
 	width: 100%;
 }
 .sc:focus-visible {
-	outline: 2px solid var(--brand-blue);
+	outline: 2px solid var(--brand-teal);
 	outline-offset: 4px;
 	border-radius: 22px;
 }
@@ -88,7 +88,7 @@
 	align-items: center;
 	gap: 6px;
 	font-weight: 500;
-	color: var(--brand-navy);
+	color: var(--brand-teal-deep);
 	text-decoration: none;
 }
 .sc-copy a:hover {

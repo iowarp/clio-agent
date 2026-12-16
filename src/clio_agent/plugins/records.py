@@ -98,6 +98,12 @@ class SubagentRecord:
     derive: str = ""
     #: ``read``: the child runs under the read-only profile.
     effects: str = ""
+    #: ``coding_engine``: external ACP engine process, not a CLIO flow.
+    kind: Literal["subagent", "coding_engine"] = "subagent"
+    #: Engine id for ``kind == "coding_engine"`` (``"fx"``).
+    engine: str = ""
+    #: Typed contract metadata for ``kind == "coding_engine"``.
+    contract: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

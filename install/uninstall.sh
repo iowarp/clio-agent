@@ -3,7 +3,10 @@
 #
 # Undoes install.sh: stops the server, removes the launcher, the tools the installer
 # added (the clio-kit tool, and uv and uvx when it installed them), and
-# removes known application payloads. Pass --purge to also remove the
+# removes known application payloads, and the fx binary CLIO downloaded. Code
+# threads are conversations: their git worktrees and fx homes go only with
+# --purge-data. Repositories and branches stay; a Code branch with work on no other
+# branch is named so it can be merged or deleted by hand. Pass --purge to also remove the
 # resolved Agent config directory. Data, state, and other products are retained.
 #
 #   Flags:
@@ -14,8 +17,9 @@
 #                     tool caches; macOS: ~/Library/Caches/clio-agent). It is rebuilt
 #                     on the next launch.
 #     --purge-data    also remove the Agent data and state roots: conversations,
-#                     workspaces, memory, the clio-core store, service environments
-#                     and a source install's clone. This cannot be undone.
+#                     Code threads' worktrees, workspaces, memory, the clio-core store,
+#                     service environments and a source install's clone. This cannot
+#                     be undone.
 #     --desktop       macOS: also remove CLIO Desktop.app from ~/Applications and
 #                     /Applications plus its caches and logs (with --purge or
 #                     --purge-data, also its Application Support folder). Quit the app
@@ -184,12 +188,40 @@ GREEN='\033[0;32m'; YELLOW='\033[0;33m'; RESET='\033[0m'
 say()  { printf "${GREEN}==>${RESET} %s\n" "$*"; }
 warn() { printf "${YELLOW}!!${RESET} %s\n" "$*" >&2; }
 
+# What CLIO downloaded outside its own folders (providers/staged_downloads.py): the
+# Copilot runtime versions its own download created in the SDK's shared cache. Only a
+# recorded "copilot-runtime" line naming a version folder of that cache is taken.
+STAGED_RECORDS=("$CLIO_CONFIG/staged-downloads")
+[[ -z "$desktop_root" ]] || STAGED_RECORDS+=("$desktop_root"/*/config/staged-downloads)
+if [[ "$DESKTOP" -eq 1 && "$(uname -s)" = Darwin* ]]; then
+  STAGED_RECORDS+=("$HOME/Library/Application Support/$DESKTOP_ID"/*/config/staged-downloads)
+fi
+STAGED_PATHS=()
+if [[ "$PURGE" -eq 1 ]]; then
+  for record in "${STAGED_RECORDS[@]}"; do
+    [[ -f "$record" ]] || continue
+    while read -r kind value; do
+      [[ "$kind" == copilot-runtime && "$value" == /*/github-copilot-sdk/cli/* ]] || continue
+      [[ "$value" != *..* && "$(basename "$(dirname "$value")")" == cli && -d "$value" ]] || continue
+      [[ " ${STAGED_PATHS[*]-} " == *" $value "* ]] || STAGED_PATHS+=("$value")
+    done < "$record"
+  done
+fi
+CORE_CONFIG_RECORD="core-config $HOME/.clio/clio.yaml"
+
 echo ""
 echo "CLIO uninstall — the following will be removed:"
 echo "  application payloads in: $CLIO_PREFIX (unknown files retained)"
 echo "  launcher:        $LAUNCHER"
+if [[ "$PURGE_DATA" -eq 1 ]]; then
+  echo "  Code:            the fx CLIO downloaded, fx homes, Code worktrees in $CLIO_STATE"
+  echo "                   (worktrees with uncommitted changes, repositories and branches are kept)"
+else
+  echo "  Code:            the fx CLIO downloaded (thread worktrees KEPT with the conversations)"
+fi
 if [[ -f "$CLIO_PREFIX/installed-tools" ]]; then
-  echo "  installer tools: $(awk '{printf "%s%s", (NR > 1 ? ", " : ""), $2}' "$CLIO_PREFIX/installed-tools")"
+  tools_line="$(awk '$1 != "core-config" {printf "%s%s", (n++ ? ", " : ""), $2}' "$CLIO_PREFIX/installed-tools")"
+  [[ -z "$tools_line" ]] || echo "  installer tools: $tools_line"
 elif [[ -d "$CLIO_PREFIX/clio-agent" ]]; then
   echo "  installer tools: clio-kit"
 fi
@@ -200,6 +232,13 @@ else
 fi
 if [[ "$PURGE" -eq 1 && -d "$CLIO_HOST_STATE/core-hosts" ]]; then
   echo "  core records:    $CLIO_HOST_STATE/core-hosts  (--purge)"
+fi
+for value in ${STAGED_PATHS[@]+"${STAGED_PATHS[@]}"}; do
+  echo "  Copilot runtime: $value  (--purge; CLIO downloaded it)"
+done
+if [[ "$PURGE" -eq 1 && -f "$HOME/.clio/clio.yaml" && -f "$CLIO_PREFIX/installed-tools" ]] \
+    && grep -qxF "$CORE_CONFIG_RECORD" "$CLIO_PREFIX/installed-tools"; then
+  echo "  clio-core config: $HOME/.clio/clio.yaml  (--purge; created for CLIO)"
 fi
 if [[ "$PURGE_CACHES" -eq 1 ]]; then
   echo "  clio caches:     $CLIO_CACHE  (--purge-caches)"
@@ -293,9 +332,20 @@ STOPPED_PIDS=()
 if [[ -n "$server_pid" ]]; then
   say "Stopping CLIO server (pid $server_pid)"
   STOPPED_PIDS+=("$server_pid")
-  kill "$server_pid" 2>/dev/null || true
-  sleep 1
-  kill -0 "$server_pid" 2>/dev/null && kill -9 "$server_pid" 2>/dev/null || true
+  # As `clio stop` does: the server leads its process group, and it releases clio-core
+  # and its log pump (their own sessions) only in its shutdown, so a kill before that
+  # leaves both running with no install behind them.
+  kill -TERM -"$server_pid" 2>/dev/null || kill -TERM "$server_pid" 2>/dev/null || true
+  # A server that exited but was not reaped yet (a zombie) answers `kill -0`: it is gone.
+  server_running() { kill -0 "$server_pid" 2>/dev/null && [[ "$(ps -o stat= -p "$server_pid" 2>/dev/null | cut -c1)" != Z ]]; }
+  for _ in $(seq 1 120); do
+    server_running || break
+    sleep 0.25
+  done
+  if server_running; then
+    warn "  did not exit in 30 s - force killing it"
+    kill -9 -"$server_pid" 2>/dev/null || kill -9 "$server_pid" 2>/dev/null || true
+  fi
 else
   say "No running CLIO server found"
 fi
@@ -321,6 +371,13 @@ fi
 # defaults now, before the payloads holding them are removed.
 CORE_HOME="$HOME/.clio"
 CORE_SEEDS=()
+# install.sh records "core-config PATH" when ~/.clio/clio.yaml did not exist before it ran:
+# CLIO's runtime seeded it then, so --purge removes it even after a clio-core upgrade
+# changed the default it would be compared with. A file that existed before is never
+# recorded.
+core_config_recorded() {
+  [[ -f "$CLIO_PREFIX/installed-tools" ]] && grep -qxF "$CORE_CONFIG_RECORD" "$CLIO_PREFIX/installed-tools"
+}
 # A plain install from a release's prebuilt agent keeps its Python under .venv/python.
 core_seed_dirs=("$CLIO_PREFIX/clio-agent/.venv/lib" "$CLIO_PREFIX/clio-agent/.venv/python/lib")
 for app in ${DESKTOP_APPS[@]+"${DESKTOP_APPS[@]}"}; do
@@ -346,22 +403,36 @@ same_file() {
   if command -v cmp >/dev/null 2>&1; then cmp -s "$1" "$2"
   else [[ "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; fi
 }
+# Decided here, while the seeds exist; removed by finish_core_purge once no CLIO Python
+# runs any more: iowarp_core's .pth imports it at every interpreter start, and that import
+# seeds a missing ~/.clio/clio.yaml again.
+CORE_CONFIG_REMOVAL=""
 purge_core_seed() {
-  [[ -d "$CORE_HOME" ]] || return 0
-  local seed perf prefix
-  if [[ -f "$CORE_HOME/clio.yaml" && ${#CORE_SEEDS[@]} -eq 0 ]]; then
+  [[ -f "$CORE_HOME/clio.yaml" ]] || return 0
+  local seed
+  if core_config_recorded; then
+    CORE_CONFIG_REMOVAL="Removing clio-core config $CORE_HOME/clio.yaml (created for CLIO; it did not exist before CLIO was installed)"
+    return 0
+  fi
+  if [[ ${#CORE_SEEDS[@]} -eq 0 ]]; then
     # The default it would be compared with ships inside a CLIO runtime, and none is
     # installed any more (the CLIO Desktop package removed before this uninstaller ran).
     warn "Kept $CORE_HOME/clio.yaml: no CLIO runtime is left to tell clio-core's unedited default from your own changes. If you did not edit it, remove it with: rm $CORE_HOME/clio.yaml"
+    return 0
   fi
-  if [[ -f "$CORE_HOME/clio.yaml" ]]; then
-    for seed in ${CORE_SEEDS[@]+"${CORE_SEEDS[@]}"}; do
-      if same_file "$seed" "$CORE_HOME/clio.yaml"; then
-        say "Removing clio-core default config $CORE_HOME/clio.yaml"
-        rm -f -- "$CORE_HOME/clio.yaml"
-        break
-      fi
-    done
+  for seed in "${CORE_SEEDS[@]}"; do
+    if same_file "$seed" "$CORE_HOME/clio.yaml"; then
+      CORE_CONFIG_REMOVAL="Removing clio-core default config $CORE_HOME/clio.yaml"
+      return 0
+    fi
+  done
+}
+finish_core_purge() {
+  [[ -d "$CORE_HOME" ]] || return 0
+  local perf prefix
+  if [[ -n "$CORE_CONFIG_REMOVAL" ]]; then
+    say "$CORE_CONFIG_REMOVAL"
+    rm -f -- "$CORE_HOME/clio.yaml"
   fi
   for perf in "$CORE_HOME"/bdev_perf/*.perf; do
     [[ -f "$perf" ]] || continue
@@ -406,13 +477,19 @@ purge_host_state() {
 }
 # --purge-data: the data and state roots, never while clio-core still has its store open.
 purge_data() {
-  local pid dir parent
+  local pid dir parent kept
   if pid="$(core_daemon_pid)"; then
     warn "The clio-core daemon (pid $pid) is running; kept ${PURGE_DATA_DIRS[*]}."
     return 0
   fi
   for dir in "${PURGE_DATA_DIRS[@]}"; do
     [[ -d "$dir" ]] || continue
+    for kept in ${CODE_KEPT[@]+"${CODE_KEPT[@]}"}; do
+      if [[ "$kept" == "$dir"/* ]]; then
+        warn "Kept $dir: it holds the Code worktree with uncommitted changes named above. Remove $dir after review."
+        continue 2
+      fi
+    done
     say "Removing $dir"
     rm -rf -- "$dir"
     parent="$(dirname "$dir")"
@@ -562,10 +639,33 @@ codex_roots=("$CLIO_PREFIX")
 [[ -z "$desktop_root" ]] || codex_roots+=("/usr/lib/CLIO Desktop")
 remove_codex_links "${codex_roots[@]}"
 
+# ---- Code: fx, and with --purge-data fx homes and Code worktrees ---------
+# The installed Agent finds them (it knows its state and cache folders), so this runs
+# before its environment goes. An install from before Code has no helper to run.
+CODE_KEPT=()
+remove_code_footprint() {
+  local line threads=()
+  [[ "$PURGE_DATA" -eq 0 ]] || threads=(--threads)
+  [[ -x "$AGENT_PYTHON" ]] || return 0
+  (cd / && "$AGENT_PYTHON" -I -c 'import clio_agent.runtime.code_uninstall' 2>/dev/null) || return 0
+  while IFS= read -r line; do
+    case "$line" in
+      "removed "*) say "Removed ${line#removed }" ;;
+      "kept "*)
+        CODE_KEPT+=("${line#kept }")
+        warn "Kept Code worktree ${line#kept }. Review it, then remove it with git worktree remove." ;;
+      "unlanded "*) warn "Code branch ${line#unlanded }. It was kept; merge it or delete it with 'git branch -D'." ;;
+      *) [[ -z "$line" ]] || say "$line" ;;
+    esac
+  done < <(cd / && "$AGENT_PYTHON" -I -m clio_agent.runtime.code_uninstall ${threads[@]+"${threads[@]}"} 2>&1 || echo "Code cleanup did not finish; see the lines above.")
+}
+remove_code_footprint
+
 # Purge OS keyring entries for this CLIO home before removing the installed runtime.
 if [[ "$PURGE" -eq 1 && -x "$AGENT_PYTHON" ]]; then
   say "Purging stored credentials for this CLIO home"
-  "$AGENT_PYTHON" -c 'from clio_agent.ui.auth_cli import run_auth_cli; raise SystemExit(run_auth_cli(["purge-home", "--yes"]))' >/dev/null 2>&1 || true
+  "$AGENT_PYTHON" -c 'from clio_agent.ui.auth_cli import run_auth_cli; raise SystemExit(run_auth_cli(["purge-home", "--yes"]))' >/dev/null 2>&1 \
+    || warn "Could not purge stored credentials for this CLIO home."
 fi
 
 # ---- remove files ----------------------------------------------------
@@ -577,6 +677,12 @@ if [[ -d "$CLIO_PREFIX" ]]; then
   say "Removing installed application payloads in $CLIO_PREFIX"
   # uv-tools: a scoped installation's own clio-kit (install.sh). _staging: an
   # interrupted install's downloads.
+  if [[ -L "$CLIO_PREFIX/clio-agent" ]]; then
+    # An in-place source install links the person's checkout here; its .venv and
+    # build output are theirs, so only the link goes.
+    say "Removing the link to your checkout $(readlink "$CLIO_PREFIX/clio-agent") (the checkout is kept)"
+    rm -f -- "$CLIO_PREFIX/clio-agent"
+  fi
   rm -rf -- "$CLIO_PREFIX/clio-agent/.venv" "$CLIO_PREFIX/clio-agent/web" "$CLIO_PREFIX/uv-tools" "$CLIO_PREFIX/_staging"
   rm -f -- "$CLIO_PREFIX/gact" "$CLIO_PREFIX/uninstall.sh" "$CLIO_PREFIX/libexec/clio"
   rmdir -- "$CLIO_PREFIX/libexec" "$CLIO_PREFIX/clio-agent" "$CLIO_PREFIX" 2>/dev/null || true
@@ -584,7 +690,15 @@ if [[ -d "$CLIO_PREFIX" ]]; then
     warn "Retained user data and unknown files in $CLIO_PREFIX."
   fi
 fi
+# The source agent CLIO Desktop was told to run is gone with the install.
+rm -f -- "$CLIO_CONFIG/desktop-agent.json"
 if [[ "$PURGE" -eq 1 ]]; then
+  for value in ${STAGED_PATHS[@]+"${STAGED_PATHS[@]}"}; do
+    [[ -d "$value" ]] || continue
+    say "Removing the Copilot runtime CLIO downloaded: $value ($(du -sh "$value" 2>/dev/null | cut -f1))"
+    rm -rf -- "$value"
+    rmdir -- "$(dirname "$value")" "$(dirname "$(dirname "$value")")" 2>/dev/null || true
+  done
   [[ -d "$CLIO_CONFIG" ]] && { say "Removing $CLIO_CONFIG"; rm -rf "$CLIO_CONFIG"; }
   # CLIO's sandbox profile layers in codex's home (runtime/sandbox_codex.py), named for CLIO.
   for layer in "${CODEX_HOME:-$HOME/.codex}"/clio-sb-*.config.toml; do
@@ -593,6 +707,7 @@ if [[ "$PURGE" -eq 1 ]]; then
   rmdir -- "${CODEX_HOME:-$HOME/.codex}" 2>/dev/null || true
   # gact is a separate product; its configuration is retained.
   purge_host_state
+  finish_core_purge
 fi
 if [[ "$PURGE_DATA" -eq 1 ]]; then purge_data; fi
 # LibreOffice's fontconfig cache from before it moved inside CLIO's cache folder.
@@ -630,6 +745,20 @@ if [[ -n "$desktop_root" ]] && command -v clio-desktop >/dev/null 2>&1; then
   say "CLIO Desktop's files in this account are removed; remove the app itself with: $remove"
 fi
 say "CLIO uninstalled."
+if [[ "$PURGE" -eq 1 ]]; then
+  # pnpm's content store is shared by every pnpm project (a source install's Web build
+  # fills it), so it is kept; where it is and its size are said, for the person to decide.
+  if [[ -n "${PNPM_HOME:-}" ]]; then pnpm_store="$PNPM_HOME/store"
+  elif [[ "$(uname -s)" = Darwin* ]]; then pnpm_store="$HOME/Library/pnpm/store"
+  else
+    xdg_data="${XDG_DATA_HOME:-}"
+    case "$xdg_data" in /*) ;; *) xdg_data="$HOME/.local/share" ;; esac
+    pnpm_store="$xdg_data/pnpm/store"
+  fi
+  if [[ -d "$pnpm_store" ]]; then
+    echo "  pnpm store kept: $pnpm_store ($(du -sh "$pnpm_store" 2>/dev/null | cut -f1)); other pnpm projects share it. If none does, run 'pnpm store prune' or remove that folder."
+  fi
+fi
 if [[ "$PURGE" -ne 1 && -d "$CLIO_CONFIG" ]]; then
   echo "  Agent config kept ($CLIO_CONFIG) — re-run with --purge to remove"
 fi

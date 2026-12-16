@@ -339,7 +339,6 @@ def build_raise_alert_card_tool(agent_def: Any) -> Any:
             )
             logger.warning("raise_alert_card_dropped reason=%s session=%s", error, sid)
             trace.event("SPOTTER", "raise_alert_card_dropped reason=%s session=%s", error, sid)
-            # No card was raised: the call declares its failure (the payload is unchanged).
             return ToolFailure(
                 {
                     "error": error,

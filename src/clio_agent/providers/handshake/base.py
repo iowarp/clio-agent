@@ -550,6 +550,10 @@ class ProviderHandshake(abc.ABC):
     async def _open_client(self, ctx: HandshakeContext) -> Any:
         import httpx  # noqa: PLC0415
 
+        from clio_agent.providers.handshake.loopback import (  # noqa: PLC0415
+            ListenerCheckedTransport,
+        )
+
         scale = float(ctx.extra.get("timeout_scale", 1.0))
 
         timeout = httpx.Timeout(
@@ -562,8 +566,11 @@ class ProviderHandshake(abc.ABC):
         # A catalog opens several clients at once; on Windows doing this on
         # the loop stalls unrelated health and workspace requests for seconds.
         # Connections are still opened/used/closed on the calling event loop.
+        headers = self._client_headers(ctx)
         return await asyncio.to_thread(
-            httpx.AsyncClient, timeout=timeout, headers=self._client_headers(ctx)
+            lambda: httpx.AsyncClient(
+                timeout=timeout, headers=headers, transport=ListenerCheckedTransport()
+            )
         )
 
     async def _close_client(self, client: Any) -> None:

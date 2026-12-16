@@ -53,23 +53,16 @@ async def _list_models() -> list[Any]:
     """Start a short-lived runtime under CLIO's GitHub token and read its model list."""
     from clio_agent.gact.server_boot import ensure_dspy_preloaded  # noqa: PLC0415
     from clio_agent.providers.copilot.auth import github_token  # noqa: PLC0415
-    from clio_agent.providers.copilot.options import (  # noqa: PLC0415
-        client_kwargs,
-        copilot_home,
-    )
-    from clio_agent.providers.copilot.runtime import runtime_path  # noqa: PLC0415
+    from clio_agent.providers.copilot.options import copilot_home  # noqa: PLC0415
+    from clio_agent.providers.copilot.runtime import start_client  # noqa: PLC0415
 
     ensure_dspy_preloaded()
     from clio_agent.providers.copilot.sessions import require_copilot_sdk  # noqa: PLC0415
 
     copilot = require_copilot_sdk()
-    kwargs = client_kwargs(
-        github_token=github_token(),
-        runtime_path=runtime_path(),
-        working_directory=str(copilot_home()),
+    client = await start_client(
+        copilot, github_token=github_token(), working_directory=str(copilot_home())
     )
-    client = copilot.CopilotClient(**kwargs)
-    await client.start()
     try:
         status = await client.get_auth_status()
         if not status.isAuthenticated:

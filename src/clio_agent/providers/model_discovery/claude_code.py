@@ -44,6 +44,7 @@ from clio_agent.providers.model_discovery.overlay import (
     CLAUDE_CODE_SOURCE,
     ProviderDiscoveryResult,
     attach_context_limits,
+    read_overlay,
 )
 from clio_agent.runtime.progress import ProbeUnresponsiveError, run_probe
 
@@ -58,6 +59,13 @@ from clio_agent.runtime.progress import ProbeUnresponsiveError, run_probe
 #: ``CLIO_CLAUDE_CODE_AUTH_STATUS_TIMEOUT_S`` rather than patching this file.
 #: Resolved at import (like ``gact/runtime/constants.py``'s ``_CTX_MAX_BYTES``)
 #: because it is also this module's public default argument.
+#: ``claude auth status`` found no login. CLIO drives the CLI's own sign-in (Log in), so the
+#: sentence names that.
+CLAUDE_CODE_SIGNED_OUT_MESSAGE = (
+    "Claude Code is not signed in on the connected agent. "
+    "Sign in to Claude Code from CLIO to use its models."
+)
+
 CLAUDE_CODE_AUTH_STATUS_TIMEOUT_S: float = conf.resolve(
     "providers.claude_code.auth_status_timeout_s",
     env="CLIO_CLAUDE_CODE_AUTH_STATUS_TIMEOUT_S",
@@ -162,12 +170,19 @@ def _auth_status(binary: str, *, timeout: float) -> tuple[bool, str]:
         detail = (proc.stdout or proc.stderr or "")[:200]
         return False, f"Claude Code auth status returned non-JSON output: {detail!r}"
     if not isinstance(payload, dict) or payload.get("loggedIn") is not True:
-        # CLIO drives the CLI's own sign-in (Log in), so the sentence names that.
-        return False, (
-            "Claude Code is not signed in on the connected agent. "
-            "Sign in to Claude Code from CLIO to use its models."
-        )
+        return False, CLAUDE_CODE_SIGNED_OUT_MESSAGE
     return True, ""
+
+
+def claude_code_signed_out() -> str:
+    """Return the sign-in sentence when the last Claude Code check found no login, else ``""``.
+
+    Propagates :class:`~clio_agent.providers.model_discovery.overlay.OverlayMalformedError`.
+    """
+
+    entry = read_overlay().get("claude_code")
+    reason = str(entry.get("failed_reason") or "") if isinstance(entry, dict) else ""
+    return reason if reason == CLAUDE_CODE_SIGNED_OUT_MESSAGE else ""
 
 
 def _explicit_catalog(candidates: tuple[str, ...]) -> ClaudeCodeCatalog:
@@ -270,6 +285,8 @@ def discover_claude_code(
 
 __all__ = [
     "CLAUDE_CODE_AUTH_STATUS_TIMEOUT_S",
+    "CLAUDE_CODE_SIGNED_OUT_MESSAGE",
     "ClaudeCodeCLIUnavailableError",
+    "claude_code_signed_out",
     "discover_claude_code",
 ]

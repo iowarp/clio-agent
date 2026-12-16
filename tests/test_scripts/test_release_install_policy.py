@@ -72,15 +72,12 @@ def test_release_installers_explicitly_root_intentional_prereleases() -> None:
         "install/install.sh": (
             '--constraint "$lockdir/constraints.txt"',
             "uv export --quiet --frozen --no-hashes --no-emit-project",
-            'sync_args=(sync --locked --python "$py" --extra argonne --extra flowcept)',
+            'sync_args=(sync --locked --python "$py" --extra argonne --extra copilot --extra flowcept)',
         ),
         "install/install.ps1": (
             "--constraint $Constraints",
             "'export', '--quiet', '--frozen', '--no-hashes', '--no-emit-project'",
-            "$syncArgs = @('sync', '--locked', '--python', $py, '--extra', 'argonne', '--extra', 'flowcept')",
-        ),
-        "install/clio": (
-            f'"{DOCUMENTED_DSPY}" "{DOCUMENTED_FASTMCP}" "{DOCUMENTED_FASTMCP_SLIM}"',
+            "$syncArgs = @('sync', '--locked', '--python', $py, '--extra', 'argonne', '--extra', 'copilot', '--extra', 'flowcept')",
         ),
     }
     # The bundled-runtime builders root nothing themselves: they install
@@ -92,6 +89,36 @@ def test_release_installers_explicitly_root_intentional_prereleases() -> None:
         assert "--prerelease" not in contents, relative_path
         for command in commands:
             assert command in contents, f"{relative_path} lacks narrow DSPy install: {command}"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX launcher")
+def test_update_runs_the_brand_release_installer(tmp_path: Path) -> None:
+    """The standalone launcher must use the same trusted installer as Desktop."""
+    curl = tmp_path / "curl"
+    curl.write_text(
+        """#!/bin/bash
+url="${@: -1}"
+[[ "$url" != */v1/health ]] || exit 1
+echo "$url" > "$CLIO_PREFIX/url"
+echo 'touch "$CLIO_PREFIX/ran"'
+"""
+    )
+    curl.chmod(0o755)
+    subprocess.run(
+        ["bash", ROOT / "install/clio", "update"],
+        env={
+            "HOME": str(tmp_path),
+            "PATH": os.environ["PATH"],
+            "CLIO_PREFIX": str(tmp_path),
+            "CLIO_BIN_DIR": str(tmp_path),
+            "CLIO_RELEASE_INSTALLER_URL": "https://example.invalid/install.sh",
+        },
+        check=True,
+        timeout=10,
+    )
+    install = json.loads(_text("branding/clio/brand.json"))["backend"]["install"]
+    assert (tmp_path / "url").read_text().strip() == install["unixUrl"]
+    assert (tmp_path / "ran").exists()
 
 
 def test_launchers_never_scope_the_host_global_clio_core_daemon() -> None:
@@ -196,7 +223,7 @@ def test_release_builds_follow_the_current_gact_workspace_layout() -> None:
         assert "external/gact-tui/apps" not in contents
         assert "@clio/web" not in contents
         assert "@clio/workspace" in contents
-    assert 'for cand in "$HOME/gact-tui"' in launcher
+    assert 'for cand in "$CLIO_PREFIX/clio-agent/external/gact-tui" "$HOME/gact-tui"' in launcher
     assert "GOWORK=off go build" in tui_builder
     assert '"$GACT_ROOT/package.json"' in tui_builder
     assert 'gact_release="v${gact_package_version}"' in tui_builder

@@ -14,6 +14,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from packaging.requirements import Requirement
 
@@ -506,6 +507,10 @@ def ensure_copilot_support(*, python_executable: str | None = None) -> bool:
 
     if target == sys.executable and staged_runtime_path():
         return _recorded("copilot", installed)
+    from clio_agent.providers import staged_downloads  # noqa: PLC0415
+
+    runtime_root = staged_downloads.copilot_runtime_root()
+    staged_before = staged_downloads.staged_versions(runtime_root)
     overlay = package_overlay.overlay_for(target)
     download = (
         package_overlay.module_command(target, overlay, "copilot", "download-runtime")
@@ -522,6 +527,8 @@ def ensure_copilot_support(*, python_executable: str | None = None) -> bool:
         raise ProviderDependencyInstallError(
             f"GitHub Copilot runtime could not be staged: {_bounded_install_error(result)}"
         )
+    # Only a version folder this download created is CLIO's to remove on purge.
+    staged_downloads.record_new_copilot_runtimes(runtime_root, staged_before)
     return _recorded("copilot", True)
 
 
@@ -554,3 +561,22 @@ def ensure_provider_support(provider_kind: str, *, python_executable: str | None
             f"provider '{provider_kind}' has no installable runtime support"
         )
     return installer(python_executable=python_executable)
+
+
+def _copilot_support_status() -> dict[str, Any]:
+    from clio_agent.providers.copilot.support_status import support_status  # noqa: PLC0415
+
+    return support_status()
+
+
+#: Provider kind -> what its installed support is right now. A kind without an
+#: entry reports only what its last install job did.
+_PROVIDER_SUPPORT_STATUS: Mapping[str, Callable[[], dict[str, Any]]] = {
+    "copilot": _copilot_support_status,
+}
+
+
+def provider_support_status(provider_kind: str) -> dict[str, Any] | None:
+    """``provider_kind``'s current support facts (``installed``, ``summary``, ...), if read."""
+    reader = _PROVIDER_SUPPORT_STATUS.get(provider_kind)
+    return reader() if reader is not None else None

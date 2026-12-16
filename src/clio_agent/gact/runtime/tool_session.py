@@ -134,12 +134,14 @@ def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[Non
     """
     from clio_agent.gact.agents.resolution import session_server_set  # noqa: PLC0415
     from clio_agent.gact.node_folders import session_node_folder  # noqa: PLC0415
+    from clio_agent.gact.repository_write_guard import owns_repositories  # noqa: PLC0415
     from clio_agent.gact.side_sessions import is_read_only_side_session  # noqa: PLC0415
     from clio_agent.tools.execution import (  # noqa: PLC0415
         tool_server_set_context,
         tool_workspace_context,
     )
     from clio_agent.tools.write_scope import (  # noqa: PLC0415
+        tool_code_owns_repositories_context,
         tool_read_only_context,
         tool_write_root_context,
     )
@@ -148,7 +150,9 @@ def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[Non
     app = _ctx.active_app()
     node_folder = session_node_folder(app, sid)
     sessions = getattr(getattr(app, "state", None), "sessions", None)
-    read_only = is_read_only_side_session(sessions.get(sid) if sessions is not None else None)
+    session = sessions.get(sid) if sessions is not None else None
+    read_only = is_read_only_side_session(session)
+    code_owns = tool_code_owns_repositories_context(owns_repositories(session))
     from clio_agent.tools.caller_scope import tool_caller_context  # noqa: PLC0415
 
     caller = tool_caller_context(sid, _tree_root(app, sid))
@@ -169,6 +173,7 @@ def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[Non
                 tool_workspace_context(workspace_root),
                 tool_write_root_context(node_folder),
                 tool_read_only_context(read_only),
+                code_owns,
                 caller,
                 tool_server_set_context(server_set),
             ):
@@ -187,6 +192,7 @@ def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[Non
                 tool_workspace_context(workspace_root),
                 tool_write_root_context(node_folder),
                 tool_read_only_context(read_only),
+                code_owns,
                 caller,
                 tool_server_set_context(server_set),
             ):

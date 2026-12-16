@@ -38,6 +38,14 @@ BANNED_IDENTIFIERS: tuple[str, ...] = (
     "elicitation_id",
 )
 
+#: The ban is MCP's. ACP (the Agent Client Protocol Code speaks to fx) is a separate
+#: wire whose ``elicitation/create`` and ``elicitation/complete`` messages carry
+#: ``elicitationId`` by spec, so the ACP bridge and its fixtures are not scanned.
+ACP_WIRE_PREFIXES: tuple[str, ...] = (
+    "src/clio_agent/gact/acp/",
+    "tests/test_gact/test_acp_",
+)
+
 
 class Violation(NamedTuple):
     """A banned token found in a scanned source file."""
@@ -103,6 +111,8 @@ def check_no_elicitation_id_vocabulary(
         return violations
     for path in sorted(scan_root.rglob("*.py")):
         rel = path.relative_to(base).as_posix()
+        if rel.startswith(ACP_WIRE_PREFIXES):
+            continue
         text = path.read_text(encoding="utf-8", errors="replace")
         for line, token in scan_source(text):
             violations.append(Violation(rel, line, token))

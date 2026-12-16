@@ -40,6 +40,8 @@ MEMORY_PLUGIN = "memory"
 GUIDE_PLUGIN = "guide"
 #: /capture and /optimize: sessions into the person's plugins; requires guide, removable.
 BUILDER_PLUGIN = "builder"
+#: CLIO's coding engine subagent: carried by every agent, removable by a delta.
+CODE_PLUGIN = "code"
 
 
 class AgentDefinitionError(ValueError):
@@ -150,7 +152,13 @@ class Agent:
     role: ClassVar[str] = ""
     description: ClassVar[str] = ""
     flow: ClassVar[Any] = "react"
-    plugins: ClassVar[list[str]] = [CORE_PLUGIN, MEMORY_PLUGIN, GUIDE_PLUGIN, BUILDER_PLUGIN]
+    plugins: ClassVar[list[str]] = [
+        CORE_PLUGIN,
+        MEMORY_PLUGIN,
+        GUIDE_PLUGIN,
+        BUILDER_PLUGIN,
+        CODE_PLUGIN,
+    ]
     requires: ClassVar[Requires] = Requires()
     prefers: ClassVar[Prefers] = Prefers()
     #: A bare agent's model sees only the conversation: no system prompt, no tools or

@@ -21,6 +21,7 @@ import json
 import os
 import threading
 import time
+from importlib import import_module
 from pathlib import Path
 
 from clio_schemas.secret_storage import CredentialLocationInfo
@@ -28,6 +29,7 @@ from clio_schemas.secret_storage import CredentialLocationInfo
 from clio_agent import paths
 from clio_agent.providers.codex import constants as c
 from clio_agent.providers.codex.errors import (
+    CODEX_LOGIN_EXPIRED_MESSAGE,
     CodexCredentialMissingError,
     CodexRefreshFailedError,
 )
@@ -179,7 +181,7 @@ class CodexCredentialStore:
 
         credential = self.load()
         if credential is None:
-            raise CodexCredentialMissingError("No stored Codex credential. Sign in first.")
+            raise CodexCredentialMissingError()
         if not force_refresh and not self._needs_refresh(credential):
             return credential
         return self._refresh(credential, force=force_refresh)
@@ -206,7 +208,8 @@ class CodexCredentialStore:
                 account_id = decode_account_id(tokens.access_token)
             except OAuthError as exc:
                 raise CodexRefreshFailedError(
-                    f"Codex token refresh failed: {exc}. Sign in again."
+                    "The Codex sign-in has expired and could not be renewed: sign in to Codex "
+                    f"again in Settings > Providers ({exc})"
                 ) from exc
             refreshed = CodexCredential(
                 access_token=tokens.access_token,
@@ -304,6 +307,13 @@ def direct_signed_in(store: CodexCredentialStore | None = None) -> bool:
     return (store or CodexCredentialStore()).is_signed_in() or codex_cli_signed_in()
 
 
+def _direct_headers(token: str, account_id: str | None) -> dict[str, str]:
+    headers = {"Authorization": f"Bearer {token}"}
+    if account_id:
+        headers["chatgpt-account-id"] = account_id
+    return headers
+
+
 def direct_auth_headers(store: CodexCredentialStore | None = None) -> dict[str, str]:
     """``Authorization`` and ``chatgpt-account-id`` for a Codex backend request.
 
@@ -313,6 +323,7 @@ def direct_auth_headers(store: CodexCredentialStore | None = None) -> dict[str, 
 
     Raises:
         CodexCredentialMissingError: neither sign-in exists.
+        CodexRefreshFailedError: the sign-in expired and could not be renewed.
     """
     from clio_agent.grants.remote_broker import (  # noqa: PLC0415
         get_active_remote_grant_session,
@@ -320,31 +331,23 @@ def direct_auth_headers(store: CodexCredentialStore | None = None) -> dict[str, 
 
     remote = get_active_remote_grant_session()
     if remote is not None and remote.covers_provider("codex"):
-        token, account_id = remote_grant_codex_credential()
-        headers = {"Authorization": f"Bearer {token}"}
-        if account_id:
-            headers["chatgpt-account-id"] = account_id
-        return headers
+        return _direct_headers(*remote_grant_codex_credential())
     store = store or CodexCredentialStore()
     if store.is_signed_in():
         credential = store.get_valid_credential()
-        return {
-            "Authorization": f"Bearer {credential.access_token}",
-            "chatgpt-account-id": credential.account_id,
-        }
+        return _direct_headers(credential.access_token, credential.account_id)
     if not codex_cli_signed_in():
         raise CodexCredentialMissingError()
     from clio_agent.gact.server_boot import ensure_dspy_preloaded  # noqa: PLC0415
 
     ensure_dspy_preloaded()
-    from dspy.lm15 import Message, OpenAICodexLM, Request
+    from dspy.lm15 import AuthError
 
-    wire = OpenAICodexLM.from_codex_cli(auth_path=codex_cli_auth_path())
-    headers = dict(
-        wire.build_request(
-            Request(model="gpt-5.5", messages=(Message.user("."),)), stream=True
-        ).headers
-    )
-    return {
-        k: v for k, v in headers.items() if k.lower() in {"authorization", "chatgpt-account-id"}
-    }
+    # As in sse_wire, keep the typed vendor subpackage out of the untyped public import graph.
+    auth = import_module("dspy._vendor.lm15.auth")
+    try:
+        cli = auth.get_codex_cli_access_token(codex_cli_auth_path())
+    except AuthError as exc:
+        # The CLI login expired and could not be renewed (revoked, or signed out elsewhere).
+        raise CodexRefreshFailedError(CODEX_LOGIN_EXPIRED_MESSAGE) from exc
+    return _direct_headers(cli.access_token, cli.account_id)

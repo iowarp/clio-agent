@@ -189,8 +189,10 @@ class FlowContext:
             return "agent", "self", None
         resolution = self.resolution
         if resolution is not None:
-            if any(row["id"] == name for row in resolution.subagents):
-                return "subagent", name, None
+            from clio_agent.gact.acp.subagent_dispatch import resolve_subagent_target  # noqa: PLC0415
+
+            if (sub_id := resolve_subagent_target(resolution, name)) is not None:
+                return "subagent", sub_id, None
             if any(row["id"] == name for row in resolution.flows):
                 return "flow", name, {"id": name, "options": {}}
         tool = self._tool(name)

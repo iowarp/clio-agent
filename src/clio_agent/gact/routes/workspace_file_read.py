@@ -13,6 +13,7 @@ from clio_agent.gact.routes.workspace_file_listing import (
     resolve_workspace_plan_file,
 )
 from clio_agent.gact.routes.workspace_file_policy import workspace_read_redaction_reason
+from clio_agent.gact.routes.workspace_file_scope import file_scope
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 from clio_agent.runtime import trace
 from clio_agent.tools.file_policy import FileAccessPolicy
@@ -39,19 +40,19 @@ def readable_workspace_file(
             ).model_dump(exclude_none=True),
         )
 
-    workspace = app.state.workspaces.get(workspace_id)
-    if workspace is None:
-        refuse(404, "not_found", f"workspace not found: {workspace_id}")
-    root = Path(workspace.root_path or os.getcwd()).expanduser().resolve()
+    scope = file_scope(app, workspace_id)
+    root = scope.root.resolve()
     from clio_agent.runtime.workspace_folders import resolve_folder_location
 
     try:
-        additional = resolve_folder_location(root, path)
-        managed = (
-            additional
-            or resolve_managed_input(app, workspace_id, root, path)
-            or resolve_workspace_plan_file(root, path)
-        )
+        additional = managed = None
+        if not scope.worktree:
+            additional = resolve_folder_location(root, path)
+            managed = (
+                additional
+                or resolve_managed_input(app, workspace_id, root, path)
+                or resolve_workspace_plan_file(root, path)
+            )
         target = managed or (root / path).resolve()
     except PermissionError as exc:
         refuse(403, "folder_access_denied", str(exc))

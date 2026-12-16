@@ -188,8 +188,9 @@ def merge(payload: dict[str, Any], records: list[dict[str, Any]]) -> dict[str, A
 def _configured_preset_override(app: "FastAPI") -> tuple[str, Any] | None:
     """The one preset row whose ``api_base`` the active bind has overridden.
 
-    ``app.state.lm_config`` (set by ``PUT /v1/providers/lm``) carries the
-    endpoint a person actually configured; the static catalog preset only
+    The effective LM config (``PUT /v1/providers/lm``, or the agent built from
+    the saved configuration at boot) carries the endpoint a person actually
+    configured; the static catalog preset only
     ever carries its compiled-in default. Discovery for that ONE bound
     provider must probe the CONFIGURED endpoint -- otherwise a llama.cpp/vLLM
     server pointed at a non-default port is never actually asked, its real
@@ -208,7 +209,11 @@ def _configured_preset_override(app: "FastAPI") -> tuple[str, Any] | None:
     (``app.state.provider_catalog = None`` in the ``PUT`` handler); this only
     has to pick the right base for the rebuild that follows.
     """
-    cfg = getattr(app.state, "lm_config", None) or {}
+    from clio_agent.gact.providers.config import _effective_lm_config  # noqa: PLC0415
+
+    # After a restart nothing has been bound through the route yet; the agent built
+    # from the saved configuration still carries the endpoint it reaches.
+    cfg = _effective_lm_config(app)
     provider_id = str(cfg.get("provider_id") or "")
     api_base = str(cfg.get("api_base") or "")
     if not provider_id or not api_base:
@@ -491,8 +496,23 @@ async def _read_catalog_snapshot(
     return payload
 
 
+def catalog_revision(app: "FastAPI") -> tuple[Any, ...]:
+    """Opaque freshness key that changes on any provider invalidation, rebind, commit, or saved-server change."""
+    cached = getattr(app.state, "provider_catalog", None)
+    seqs = getattr(app.state, _SEQ_ATTR, None)
+    saved = tuple((entry_id, preset.api_base) for entry_id, preset in _saved_servers())
+    return (
+        id(cached) if isinstance(cached, dict) else None,
+        tuple(sorted(seqs.items())) if isinstance(seqs, dict) else (),
+        frozenset(_pending(app)),
+        frozenset(_checking(app)),
+        saved,
+    )
+
+
 __all__ = [
     "UnknownCatalogProviderError",
+    "catalog_revision",
     "checking_provider_ids",
     "clear_checking",
     "commit",

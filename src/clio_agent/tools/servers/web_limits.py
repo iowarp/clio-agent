@@ -214,12 +214,12 @@ class SearchLimits:
             current.answered_at = time.time()
             current.leader = ""
 
-    def abandon(self, topic: str) -> None:
-        """Release a topic whose question was cancelled, so it can be asked again."""
+    def abandon(self, topic: str, lease: str) -> None:
+        """Release only this leader's unanswered question, never a successor's."""
 
         with self._lock:
             current = self._topics.get(topic)
-            if current is not None and not current.answer:
+            if current is not None and current.leader == lease and not current.answer:
                 del self._topics[topic]
 
     def answer_of(self, topic: str) -> str:

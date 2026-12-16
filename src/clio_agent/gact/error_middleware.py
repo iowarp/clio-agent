@@ -97,8 +97,13 @@ _AVAILABLE_WHILE_STARTING = frozenset(
         "/v1/server/shutdown",
         "/v1/desktop/shutdown",
         "/v1/system/sandbox",
+        # `clio web` signs its browser in right after health answers; a ticket needs no
+        # task runtime, and without one a WSL Windows browser cannot sign in.
+        "/v1/browser-tickets",
         "/v1/providers",
         "/v1/workspaces",
+        "/v1/code/engines",
+        "/v1/code/models",
     }
 )
 
@@ -106,7 +111,7 @@ _AVAILABLE_WHILE_STARTING = frozenset(
 def _available_while_starting(app: object, method: str, path: str) -> bool:
     if path in _AVAILABLE_WHILE_STARTING:
         return True
-    if method == "GET" and path == "/v1/sessions":
+    if method == "GET" and path in {"/v1/sessions", "/v1/code/sessions"}:
         sessions = getattr(getattr(app, "state", None), "sessions", None)
         index = getattr(sessions, "index", None)
         return bool(index is not None and getattr(index, "readable", False))
@@ -117,7 +122,13 @@ STARTUP_RETRY_AFTER_S = 1
 # ``/v1/health`` answers (``overall_status: ready``) before the task runtime is up, so a
 # client or person submitting a first turn right after the window opens waits cleanly on
 # the start instead of hitting a 503.
-_WAITS_FOR_START = frozenset({("PUT", "/v1/providers/lm"), ("POST", "/v1/sessions")})
+_WAITS_FOR_START = frozenset(
+    {
+        ("PUT", "/v1/providers/lm"),
+        ("POST", "/v1/sessions"),
+        ("POST", "/v1/code/sessions"),
+    }
+)
 STARTUP_WRITE_WAIT_S = 30.0
 
 
@@ -272,6 +283,7 @@ def install_error_envelope(app: FastAPI) -> None:
 
 def install_typed_error_handlers(app: FastAPI) -> None:
     """Register HTTP and request-validation errors in the GACT envelope."""
+    from clio_agent.gact.acp_errors import AcpError
     from clio_agent.gact.task_history import RecordingUnconfirmed
     from clio_agent.secrets import SecretStoreBlockedError, SecretVaultLockedError
 
@@ -346,6 +358,13 @@ def install_typed_error_handlers(app: FastAPI) -> None:
             content=envelope.model_dump(exclude_none=True),
             headers=exc.headers,
         )
+
+    # Starlette snapshots handlers before the lifespan installs the Code routes.
+    @app.exception_handler(AcpError)
+    async def _acp_error(request: object, exc: AcpError) -> JSONResponse:
+        from clio_agent.gact.routes.code_sessions import _map_acp_error
+
+        return await _http_exception_handler(request, _map_acp_error(exc))
 
     @app.exception_handler(RequestValidationError)
     async def _validation_exception_handler(

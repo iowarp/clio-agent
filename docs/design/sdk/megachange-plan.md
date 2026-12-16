@@ -29,7 +29,7 @@ Base: `codex/agent-facing-async-tasks` in clio-agent (this setup branch sits on 
 
 Do not implement, stub or reserve fields for these:
 
-- Remote agents: `Peer`, `Expose`, A2A, ACP and Academy.
+- Remote agents: `Peer`, `Expose`, A2A, ACP and Academy. The local coding engine of Phase 1 step 8 is not a remote agent: CLIO starts it, fences it and drives it as an ACP client, so it is in scope.
 - Self-optimizing plugins: `evolved_from`, override slots, lessons and the optimizer gate.
 - `rlm` and `code` flows, plus `run_code`. These depend on the separate programmatic tool calling work.
 - Visual authoring of flows.
@@ -41,7 +41,8 @@ Take these defaults and note each in the ledger.
 | Open question | Default for this change |
 | --- | --- |
 | Task kind for flows | No new `TaskKind`. A flow run is checkpoints under its owning assignment, as declared workflows are now. |
-| Handoff | Not implemented. Delegation returns a value. |
+| Handoff | Not implemented. Delegation returns a value. For a coding engine that value is a typed `CodeReport` (Phase 1 step 8). |
+| Coding engine | A kind of defined subagent, not a new `TaskKind`: a delegated coding task is an `acp` task under its owning assignment. |
 | Checkpoint size | Cap one run at 10,000 checkpoint entries and return a typed `flow_checkpoint_limit` outcome past it. |
 | Context passed to subagents | The assignment prompt plus pinned evidence references (`input_task_refs`) the flow passes explicitly. |
 | Plan or script by default | Plans only, since `run_code` is out of scope. |
@@ -86,6 +87,14 @@ No production code changes in this phase.
    - the `clio.runtime.tasks` lifecycle fragment;
    - the `react` flow wrapping `ClioReAct`.
 7. Add the `Answer` hook event (`@hook("answer")` in the SDK, `Answer` in `hooks.json`). It fires once per turn on the settled answer, before the turn is saved. A hook may attach a note or a passed/failed check, shown under the answer and attributed to it, or return a revision. A revision lands visibly as a new answer part after a notice naming the hook and its reason; the original stays in the transcript, marked superseded. It is never a gate and never a silent swap, since the answer may already have streamed.
+
+8. Add the coding engine as a kind of defined subagent. Its loop is an external engine process that CLIO drives over ACP, not a flow; Code is its surface. Status Dec 3, 2026: implemented in `gact/acp/` without the SDK class, which arrives with this step.
+   - **Declaration.** `CodingEngine("code", engine="fx")` in the `subagents/` folder of a `code` plugin. A parent reaches it as the `acp` target of `spawn_agent_task`, or `ctx.call("code", task)` in a flow.
+   - **Engine.** fx is the only engine; the shipped release is pinned in `fx_packaging.py`. Everything CLIO knows about fx's wire (settings layout, `_meta.fx` keys, steer, retry frames, MCP server metadata) lives in `gact/acp/fx_adapter.py`, which `tests/test_gact/test_fx_conformance.py` checks against a real binary. A pin bump changes the version, runs that test and fixes that one module.
+   - **Workspace.** A git worktree on `clio/code-<id>/<branch>` made by `code_git`, or the checkout or folder itself. The OS write fence confines the engine to it, and the folder grant comes from the parent's workspace or the person.
+   - **Permissions.** One SWE mode. CLIO's shared approval posture governs the engine through `permission_relay.py`, capped by the delegating conversation's posture: never looser than the parent's. The engine has no mode picker of its own.
+   - **Tools.** The engine's native tools first. CLIO adds its tool fleet as MCP servers, one per CLIO server, minus what the engine does itself, listed with reasons in `fleet_tools.LEFT_OUT`. The `clio_bridge` server adds what has no MCP form: workspace context, memory search and `clio_ask_agent`, which asks a branch of the delegating conversation. An engine-native primitive (skills, subagents, instruction files, compaction, hooks) is used as the engine offers it, not copied.
+   - **Contract.** In: `CodeTask` (task, title, repo, branch, acceptance checks, context excerpts, files, constraints, approval posture). Out: `CodeReport` (status, thread link, posture, files, commits, the commands run with the exit codes the engine reported, and the acceptance checks as stated; the receiving agent judges them). Both are in `gact/acp/code_contract.py`, are part of the subagent's spec, and replace transcript forwarding in both directions.
 
 ## Phase 2: migrate shipped agents and delete blueprints
 
@@ -161,6 +170,7 @@ Run these live scenarios against `bash scripts/cloud/stack.sh start`, which defa
 | L7 | `clio-agent plugin check` on a broken plugin | A missing prompt file, a tool collision and a hook cycle each fail with a clear message |
 | L8 | Install clio-kit `main` as a marketplace through the importer, including its federated clio-coder marketplace after the trust step | `clio-agent plugin check` passes for every imported plugin, or reports a typed reason per plugin. An agent with `clio-hdf5` added calls an HDF5 tool that runs `clio-kit mcp-server hdf5`. `clio-dataset-report`'s hook fires. A `clio-agents` subagent runs with mapped tools. |
 | L10 | A trusted plugin with an `Answer` hook is added to a conversation, and a question is asked | The hook's note and check show under the answer, attributed to the hook; its revision replaces the answer under a "Revised by" line, with the original one click away |
+| L15 | A plain request asks the standard agent to have code built in a workspace repository; then, in the Code thread, the person refers to something only the conversation knows | The coding task arrives as a `CodeTask` with acceptance checks; the thread is titled from it and its posture is the parent's or tighter; the parent receives a `CodeReport` whose acceptance outcomes match the commands the thread ran; the thread gets the fact through `clio_ask_agent` |
 | L9 | Compose a user agent in the + menu: start from the standard agent, add the `clio-hpc` pack and `clio-hdf5`, remove `xlsx` from the documents pack, and save | The saved agent is stored as parent plus delta. A new session shows `clio-hpc`'s members, no xlsx tools, and fragments attributed to their plugins. Removing `clio-slurm` removes only it, since it is a pack member. Removing a hard requirement shows and applies the cascade. Bumping the standard agent's version reaches the saved agent's next session. |
 
 The cloud session cannot qualify the Tauri desktop, Windows-only paths, or SSH to HPC systems. Mark those rows blocked, not passed. Nothing else may be marked blocked: a failing scenario is fixed, not deferred.

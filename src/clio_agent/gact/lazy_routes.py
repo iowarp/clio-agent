@@ -603,9 +603,10 @@ class DeferredRoutes:
     def _mount_group_locked(self, group: str) -> None:
         if group in self._mounted_groups:
             return
-        from clio_agent.gact import server_boot  # noqa: PLC0415
+        if group != "code":
+            from clio_agent.gact import server_boot  # noqa: PLC0415
 
-        server_boot.ensure_mcp_sdk_preloaded()
+            server_boot.ensure_mcp_sdk_preloaded()
         from clio_agent.gact.lazy_routes_tier2 import (  # noqa: PLC0415
             ALL_TIER2_GROUPS,
             mount_tier2_group,
@@ -630,10 +631,13 @@ class DeferredRoutes:
 
     def mount_for_path(self, path: str) -> None:
         """Mount only the Tier-2 route group(s) needed by ``path``."""
-        self.mount_chat_core()
         from clio_agent.gact.lazy_routes_tier2 import tier2_groups_for_path  # noqa: PLC0415
 
         groups = tier2_groups_for_path(path)
+        if groups == ("code",):
+            self.mount_group("code")
+            return
+        self.mount_chat_core()
         if not groups:
             self.mount_all()
             return
@@ -677,11 +681,22 @@ class LazyRoutesMiddleware:
                 tier = _route_tier(path, method, query_string)
                 if tier == 1 and not self._deferred.chat_mounted:
                     await asyncio.to_thread(self._deferred.mount_chat_core)
-                elif tier == 2:
+                elif tier == 2 and not (
+                    (path == "/v1/code" or path.startswith("/v1/code/"))
+                    and getattr(self._deferred._app.state, "code_routes_installed", False)
+                ):
                     await asyncio.to_thread(self._deferred.mount_for_path, path)
                 # The prefix maps only narrow what mounts first; a path they place in the
                 # wrong group must still reach its route instead of answering 404.
-                if tier and not self._deferred.mounted and not self._deferred.has_route(scope):
+                if (
+                    tier
+                    and not self._deferred.mounted
+                    and not (
+                        (path == "/v1/code" or path.startswith("/v1/code/"))
+                        and getattr(self._deferred._app.state, "code_routes_installed", False)
+                    )
+                    and not self._deferred.has_route(scope)
+                ):
                     await asyncio.to_thread(self._deferred.mount_all)
             if scope.get("method") not in {"GET", "HEAD", "OPTIONS"} and path.startswith(
                 "/v1/providers"

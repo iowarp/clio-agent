@@ -66,6 +66,7 @@ class InstallJob:
             "state": self.state,
             "running": self.running,
             "installed": self.installed,
+            "changed": self.installed,
             "instructions": self.instructions,
             "error": (
                 {"code": self.error_code, "message": self.error, "diagnostic": self.diagnostic}
@@ -176,4 +177,26 @@ class InstallJobs:
 #: The backend's one install registry.
 INSTALLS = InstallJobs()
 
-__all__ = ["INSTALLS", "InstallJob", "InstallJobs", "InstallState"]
+
+def job_wire(job: InstallJob) -> dict[str, Any]:
+    """The job as read now: a finished job reports the support present, not what it did.
+
+    ``changed`` keeps whether that install added anything; ``installed``, the
+    instructions and ``support`` come from the provider's current support facts when
+    its kind reads them (:func:`~clio_agent.providers.dependencies.provider_support_status`).
+    Blocking: call it off the event loop.
+    """
+    from clio_agent.providers.dependencies import provider_support_status  # noqa: PLC0415
+
+    wire = job.to_wire()
+    if job.state != "done":
+        return wire
+    status = provider_support_status(job.provider_kind)
+    if status is not None:
+        wire["installed"] = bool(status["installed"])
+        wire["instructions"] = str(status["summary"])
+        wire["support"] = status
+    return wire
+
+
+__all__ = ["INSTALLS", "InstallJob", "InstallJobs", "InstallState", "job_wire"]

@@ -5,8 +5,8 @@ its own ruleset. The :mod:`clio_agent.runtime.sandbox_landlock` rung composes
 ``python -m clio_agent.runtime.landlock_exec <write_root>... -- <command> <args>...``; this
 module parses that argv, applies a Landlock fs **write** fence granting write access ONLY
 beneath the given roots — plus WRITE_FILE on the standard writable device nodes
-(``/dev/null`` etc.) so ordinary children are not broken — with reads/execs everywhere still
-allowed (an fs-write fence, matching the rung's contract), then ``execvp``s the real command
+(``/dev/null`` etc.) so ordinary children are not broken, with reads and execution unrestricted
+by default, then ``execvp``s the real command
 so the child runs confined.
 
 The handled write-access set is ABI-adaptive: on Landlock ABI >= 2 (kernel >= 5.19 — the
@@ -31,16 +31,29 @@ rule at a time. The rule names a port, not a host, so those port numbers are ref
 every host. On an older ABI no network rule is applied; the ladder records that
 (``landlock_net_unsupported``).
 
+Alternatively, ``--allow-connect=<ports>`` permits TCP connect only on the named ports
+(none for an empty list) and requires ABI 4. ``--refuse-exec=/init,/mnt`` restricts
+execution to the other top-level directories, independently of the write roots. These
+options are for workers such as WSL2 guests, not the local proxy port exception.
+
 Kept tiny + import-light (ctypes + os only) so it starts fast on every confined spawn. The
 argv split (:func:`parse_argv`) is pure and unit-tested; the syscall application only runs
 on Linux at exec time (exercised in the live gate + WSL smoke).
+
+Leading ``--mask=<path>`` options name roots the child must not see; they are hidden in a
+private user and mount namespace before Landlock applies (:mod:`fence_mask`).
 """
 
 from __future__ import annotations
 
 import ctypes
+import errno
 import os
 import sys
+from collections.abc import Iterable
+from typing import NamedTuple
+
+from clio_agent.runtime import fence_mask
 
 # Landlock syscall numbers (stable across arches — assigned together in 5.13).
 _NR_CREATE_RULESET = 444
@@ -58,13 +71,16 @@ ABI_NET = 4
 _NET_CONNECT_TCP = 1 << 1
 #: The leading option naming ports a confined child may not connect to.
 REFUSE_CONNECT_OPTION = "--refuse-connect="
+ALLOW_CONNECT_OPTION = "--allow-connect="
+REFUSE_EXEC_OPTION = "--refuse-exec="
 
 # prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) — required before an unprivileged restrict_self.
 _PR_SET_NO_NEW_PRIVS = 38
 
 # fs access-right bits (ABI 1). The WRITE-family set below is "handled" (restricted
-# everywhere) and "allowed" beneath each root; EXECUTE(1<<0)/READ_FILE(1<<2)/READ_DIR(1<<3)
-# are deliberately NOT handled, so reads + execs stay unrestricted (fs WRITE fence only).
+# everywhere) and "allowed" beneath each root. EXECUTE is granted separately, never by
+# virtue of a path being writable.
+_FS_EXECUTE = 1 << 0
 _FS_WRITE_FILE = 1 << 1
 _FS_REMOVE_DIR = 1 << 4
 _FS_REMOVE_FILE = 1 << 5
@@ -131,25 +147,44 @@ class _PathBeneathAttr(ctypes.Structure):
     _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
 
 
-def parse_shim_argv(argv: list[str]) -> tuple[list[int], list[str], list[str]]:
-    """Split ``[--refuse-connect=<ports>] <root>... -- <command> <args>...``.
+class ShimArgs(NamedTuple):
+    """Leading fence options, write roots and the command after the separator."""
 
-    Returns ``(refused_ports, roots, command_argv)``. The option is recognised only as the
-    first argument, so a root can never be mistaken for it. Raises ``ValueError`` on a
-    malformed option, as :func:`parse_argv` does on a malformed split.
-    """
-    refused: list[int] = []
-    if argv and argv[0].startswith(REFUSE_CONNECT_OPTION):
-        listed = argv[0][len(REFUSE_CONNECT_OPTION) :]
-        try:
-            refused = [int(port) for port in listed.split(",") if port]
-        except ValueError as exc:
-            raise ValueError(f"landlock_exec {REFUSE_CONNECT_OPTION} is not a port list") from exc
-        if any(not 1 <= port <= 65535 for port in refused):
-            raise ValueError(f"landlock_exec {REFUSE_CONNECT_OPTION} names a port out of range")
-        argv = argv[1:]
-    roots, command_argv = parse_argv(argv)
-    return refused, roots, command_argv
+    refused_ports: list[int]
+    allowed_ports: list[int] | None
+    refused_exec: tuple[str, ...]
+    roots: list[str]
+    command: list[str]
+
+
+def parse_shim_argv(argv: list[str]) -> ShimArgs:
+    """Split ``[<option>...] <root>... -- <command> <args>...``."""
+    roots, command = parse_argv(argv)
+    refused: list[int] | None = None
+    allowed: list[int] | None = None
+    refused_exec: tuple[str, ...] = ()
+    while roots and roots[0].startswith("--"):
+        option, sep, listed = roots.pop(0).partition("=")
+        option += sep
+        if option == REFUSE_EXEC_OPTION:
+            if refused_exec:
+                raise ValueError("landlock_exec takes only one refused exec list")
+            refused_exec = tuple(listed.split(","))
+            if any(os.path.dirname(p) != "/" or p in ("/", "/.", "/..") for p in refused_exec):
+                raise ValueError("landlock_exec requires top-level paths for --refuse-exec")
+            continue
+        if option not in (ALLOW_CONNECT_OPTION, REFUSE_CONNECT_OPTION):
+            raise ValueError(f"landlock_exec unknown option {option}")
+        if refused is not None or allowed is not None:
+            raise ValueError("landlock_exec takes only one allowed or refused port list")
+        ports = [int(port) for port in listed.split(",")] if listed else []
+        if any(not 1 <= port <= 65535 for port in ports):
+            raise ValueError(f"landlock_exec {option} names a port out of range")
+        if option == ALLOW_CONNECT_OPTION:
+            allowed = ports
+        else:
+            refused = ports
+    return ShimArgs(refused or [], allowed, refused_exec, roots, command)
 
 
 def parse_argv(argv: list[str]) -> tuple[list[str], list[str]]:
@@ -226,8 +261,8 @@ def _add_path_rule(libc: ctypes.CDLL, ruleset_fd: int, path: str, access: int) -
         os.close(fd)
 
 
-def _allow_connect_except(libc: ctypes.CDLL, ruleset_fd: int, refused: set[int]) -> None:
-    """Allow TCP connect on every port except ``refused`` (Landlock rules only allow)."""
+def _allow_connect(libc: ctypes.CDLL, ruleset_fd: int, ports: Iterable[int]) -> None:
+    """Grant TCP connect on the supplied ports (Landlock rules only allow)."""
 
     # About 65k calls on every confined spawn: bind everything once and pass plain ints
     # (each argument is int-sized), which keeps the loop near 60 ms rather than 150.
@@ -235,16 +270,18 @@ def _allow_connect_except(libc: ctypes.CDLL, ruleset_fd: int, refused: set[int])
     syscall = libc.syscall
     rule = _NetPortAttr(allowed_access=_NET_CONNECT_TCP, port=0)
     ref = ctypes.byref(rule)
-    for port in range(65536):
-        if port in refused:
-            continue
+    for port in ports:
         rule.port = port
         if syscall(_NR_ADD_RULE, ruleset_fd, _LANDLOCK_RULE_NET_PORT, ref, 0) != 0:
             raise OSError(ctypes.get_errno(), f"landlock_add_rule failed for port {port}")
 
 
 def apply_write_fence(
-    roots: list[str], refused_connect_ports: list[int] | tuple[int, ...] = ()
+    roots: list[str],
+    refused_connect_ports: list[int] | tuple[int, ...] = (),
+    *,
+    allowed_connect_ports: list[int] | None = None,
+    refused_exec: tuple[str, ...] = (),
 ) -> None:
     """Apply a Landlock fs WRITE fence granting write access only beneath ``roots`` (+ dev nodes).
 
@@ -257,7 +294,11 @@ def apply_write_fence(
     writable device nodes (:data:`_WRITABLE_DEV_NODES`, ``/dev/null`` etc.) are granted
     WRITE_FILE so ordinary children are not broken by the fence. On ABI >= 4, TCP connect
     to ``refused_connect_ports`` is refused and every other port stays allowed.
+    An explicit allowlist instead requires ABI 4, even when empty. With ``refused_exec``,
+    grant execution only below the remaining top-level directories.
     """
+    if allowed_connect_ports is not None and refused_connect_ports:
+        raise OSError(errno.EINVAL, "conflicting TCP connect policies")
     libc = ctypes.CDLL(None, use_errno=True)
     # No-new-privs first, or restrict_self is rejected for an unprivileged process.
     if libc.prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
@@ -267,12 +308,18 @@ def apply_write_fence(
     if abi < 1:
         raise OSError(ctypes.get_errno() or 38, "landlock unavailable (create_ruleset version)")
     handled = handled_access_for_abi(abi)
-    refuse_net = bool(refused_connect_ports) and abi >= ABI_NET
+    if allowed_connect_ports is not None and abi < ABI_NET:
+        raise OSError(errno.EOPNOTSUPP, f"TCP connect allowlist requires Landlock ABI {ABI_NET}")
+    ports: Iterable[int] | None = allowed_connect_ports
+    if refused_connect_ports and abi >= ABI_NET:
+        refused = set(refused_connect_ports)
+        ports = (port for port in range(65536) if port not in refused)
+    fs_mask = handled | (_FS_EXECUTE if refused_exec else 0)
 
     attr: ctypes.Structure = (
-        _RulesetAttrNet(handled_access_fs=handled, handled_access_net=_NET_CONNECT_TCP)
-        if refuse_net
-        else _RulesetAttr(handled_access_fs=handled)
+        _RulesetAttrNet(handled_access_fs=fs_mask, handled_access_net=_NET_CONNECT_TCP)
+        if ports is not None
+        else _RulesetAttr(handled_access_fs=fs_mask)
     )
     ruleset_fd = _syscall(
         libc, _NR_CREATE_RULESET, ctypes.byref(attr), ctypes.sizeof(attr), ctypes.c_uint(0)
@@ -286,8 +333,16 @@ def apply_write_fence(
         for node in _WRITABLE_DEV_NODES:
             _add_path_rule(libc, ruleset_fd, node, _FS_WRITE_FILE)
         _add_path_rule(libc, ruleset_fd, _SHARED_MEMORY_DIR, handled)
-        if refuse_net:
-            _allow_connect_except(libc, ruleset_fd, set(refused_connect_ports))
+        if ports is not None:
+            _allow_connect(libc, ruleset_fd, ports)
+        if refused_exec:
+            # A top-level alias such as /bin -> /usr/bin must not re-grant a refused tree.
+            if any(os.path.islink(path) for path in refused_exec):
+                raise OSError(errno.EINVAL, "refused exec paths must not be symlinks")
+            with os.scandir("/") as entries:
+                for entry in entries:
+                    if entry.path not in refused_exec and entry.is_dir(follow_symlinks=False):
+                        _add_path_rule(libc, ruleset_fd, entry.path, _FS_EXECUTE)
         if _syscall(libc, _NR_RESTRICT_SELF, ctypes.c_int(ruleset_fd), ctypes.c_uint(0)) != 0:
             raise OSError(ctypes.get_errno(), "landlock_restrict_self failed")
     finally:
@@ -302,17 +357,31 @@ def main(argv: list[str] | None = None) -> int:
     """
     raw = list(sys.argv[1:] if argv is None else argv)
     try:
-        refused, roots, command_argv = parse_shim_argv(raw)
+        masks, raw = fence_mask.split_masks(raw)
+        shim = parse_shim_argv(raw)
     except ValueError as exc:
         print(f"landlock_exec reason=argv_malformed detail={exc}", file=sys.stderr)
         return EXIT_FENCE_FAILED
     try:
-        apply_write_fence(roots, refused)
+        fence_mask.apply_masks(masks)
+    except OSError as exc:
+        print(
+            f"landlock_exec reason={fence_mask.REASON_MASK_UNAVAILABLE} detail={exc}",
+            file=sys.stderr,
+        )
+        return EXIT_FENCE_FAILED
+    try:
+        apply_write_fence(
+            shim.roots,
+            shim.refused_ports,
+            allowed_connect_ports=shim.allowed_ports,
+            refused_exec=shim.refused_exec,
+        )
     except OSError as exc:
         print(f"landlock_exec reason=landlock_apply_failed detail={exc}", file=sys.stderr)
         return EXIT_FENCE_FAILED
     try:
-        os.execvp(command_argv[0], command_argv)
+        os.execvp(shim.command[0], shim.command)
     except OSError as exc:  # exec failed — report loud, do not fall through unconfined
         print(f"landlock_exec reason=exec_failed detail={exc}", file=sys.stderr)
         return EXIT_FENCE_FAILED

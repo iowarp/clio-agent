@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import dspy
+from pydantic import BaseModel
 
 from clio_agent.flows.outcomes import CallRefused
 
@@ -35,6 +36,8 @@ def render_input(value: Any) -> str:
         return value
     if isinstance(value, CallResult):
         return value.response_text
+    if isinstance(value, BaseModel):
+        value = value.model_dump(mode="json")
     try:
         return "Input:\n```json\n" + json.dumps(value, indent=2, sort_keys=True) + "\n```"
     except (TypeError, ValueError):
@@ -46,6 +49,8 @@ def _plain(value: Any) -> Any:
 
     if isinstance(value, CallResult):
         return value.to_dict()
+    if isinstance(value, BaseModel):
+        return _plain(value.model_dump(mode="json"))
     if isinstance(value, Mapping):
         return {str(k): _plain(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -123,6 +128,13 @@ class CallResult(Mapping[str, Any]):
     def workflow_state(self) -> dict[str, Any]:
         state = self.outputs.get("workflow_state")
         return dict(state) if isinstance(state, Mapping) else {}
+
+    @property
+    def code_report(self) -> Any:
+        """Typed :class:`CodeReport` when this call ran a coding engine, else ``None``."""
+        from clio_agent.gact.acp.subagent_dispatch import extract_code_report  # noqa: PLC0415
+
+        return extract_code_report(self._value)
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):

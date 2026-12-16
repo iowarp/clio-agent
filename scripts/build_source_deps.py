@@ -39,7 +39,7 @@ import zstandard
 
 ROOT = Path(__file__).resolve().parents[1]
 #: The source install's extras (install.ps1 ``$syncArgs``).
-EXTRAS = ("argonne", "flowcept")
+EXTRAS = ("argonne", "copilot", "flowcept")
 #: The top folder of the archive's members; install.ps1 strips it.
 TOP = "clio-deps"
 

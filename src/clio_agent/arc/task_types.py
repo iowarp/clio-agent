@@ -115,7 +115,7 @@ class TaskOwner(TaskRecord):
 class BackendReference(TaskRecord):
     """Complete native identity; transport and placement are independent attributes."""
 
-    owner: Literal["native", "external_mcp", "conversation", "question"]
+    owner: Literal["native", "external_mcp", "conversation", "question", "acp"]
     server: str = ""
     auth_scope: str = ""
     session: str = ""

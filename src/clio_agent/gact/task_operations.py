@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from clio_agent.arc.task_types import CoordinationRight, TaskSnapshot, TaskSubscription
+from clio_agent.gact.assignment_anchor import ANCHOR_INVOCATION
 from clio_agent.gact.assignment_input import (
     AWAITING_INPUT,
     STOPPED,
@@ -347,6 +348,10 @@ class TaskOperations:
             def wake(_revision: int) -> None:
                 loop.call_soon_threadsafe(changed.set)
 
+            # A settled anchor records ownership for work outside an Agent turn
+            # (including Code). Its completion is not a stop signal for that work.
+            if own is not None and own.invocation_id.startswith(ANCHOR_INVOCATION):
+                own = None
             watched = handles + ((own.handle,) if own is not None else ())
             remove = self.history.listen(wake, handles=watched, recipient_session=caller.session_id)
             try:

@@ -96,6 +96,26 @@ def _arguments(meta: Mapping[str, Any]) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
+def command_row(name: str, qualifier: str = "", **fields: Any) -> dict[str, Any]:
+    """A runnable command's common wire fields, before placement resolves name clashes."""
+    ident = _slash(name)
+    return {
+        "id": ident,
+        "name": ident,
+        "title": ident,
+        "qualified_id": _slash(f"{qualifier}:{ident[1:]}") if qualifier else ident,
+        **dict.fromkeys(
+            ("plugin", "label", "agent", "handler", "path", "root", "prompt_template"), ""
+        ),
+        **{key: [] for key in ("arguments", "aliases", "unsupported_fields")},
+        "status": "available",
+        "enabled": True,
+        "disabled_reason": "",
+        "disabled_detail": "",
+        **fields,
+    }
+
+
 def file_row(
     path: Path,
     *,
@@ -123,31 +143,29 @@ def file_row(
         status, reason = "unsupported", "command_shell_unsupported"
         detail = "CLIO commands do not run local shell commands"
     qualifier = plugin or FILE_QUALIFIER.get(source, "")
-    return {
-        "kind": kind,
-        "id": _slash(name),
-        "name": _slash(name),
-        "qualified_id": _slash(f"{qualifier}:{name}") if qualifier else _slash(name),
-        "plugin": plugin,
-        "source": source,
-        "label": label,
-        "title": str(meta.get("title") or _slash(name)).strip(),
-        "description": description,
-        "argument_hint": str(meta.get("argument-hint") or meta.get("argument_hint") or ""),
-        "arguments": _arguments(meta),
-        "aliases": [],
-        "status": status,
-        "enabled": status == "available",
-        "disabled_reason": reason,
-        "disabled_detail": detail,
-        "unsupported_fields": [key for key in UNSUPPORTED_FIELDS if key in meta],
-        "agent": str(meta.get("agent") or meta.get("agent_id") or "").strip(),
-        "workflow": str(meta.get("workflow") or "").strip(),
-        "handler": str(meta.get("handler") or "").strip(),
-        "path": path.as_posix(),
-        "prompt_template": body,
-        "root": root,
-    }
+    return command_row(
+        name,
+        qualifier,
+        kind=kind,
+        plugin=plugin,
+        source=source,
+        label=label,
+        title=str(meta.get("title") or _slash(name)).strip(),
+        description=description,
+        argument_hint=str(meta.get("argument-hint") or meta.get("argument_hint") or ""),
+        arguments=_arguments(meta),
+        status=status,
+        enabled=status == "available",
+        disabled_reason=reason,
+        disabled_detail=detail,
+        unsupported_fields=[key for key in UNSUPPORTED_FIELDS if key in meta],
+        agent=str(meta.get("agent") or meta.get("agent_id") or "").strip(),
+        workflow=str(meta.get("workflow") or "").strip(),
+        handler=str(meta.get("handler") or "").strip(),
+        path=path.as_posix(),
+        prompt_template=body,
+        root=root,
+    )
 
 
 def _builtin_rows(plugin_rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -156,18 +174,7 @@ def _builtin_rows(plugin_rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
     core = [row for row in plugin_rows if row.get("plugin") == "core" and row.get("handler")]
     if not core:
         records, _ = read_commands(CORE_COMMANDS, "core")
-        core = [
-            {
-                "id": r.id,
-                "plugin": "core",
-                "path": r.path,
-                "label": r.label,
-                "handler": r.handler,
-                "aliases": list(r.aliases),
-            }
-            for r in records
-            if r.handler
-        ]
+        core = [vars(r) for r in records if r.handler]
     rows = []
     for record in core:
         row = file_row(
@@ -302,11 +309,13 @@ def command_table(
     rows += _file_command_rows(home or Path.home(), cwd or Path.cwd())
     rows += _plugin_command_rows(plugin_rows)
     if session_id:
+        from clio_agent.gact.acp.fx_management import command_rows
         from clio_agent.gact.mcp_prompt_commands import prompt_rows  # noqa: PLC0415 - owner
         from clio_agent.gact.skill_commands import skill_rows  # noqa: PLC0415 - owner module
 
         rows += skill_rows(app, session_id)
         rows += prompt_rows(app, session_id)
+        rows += command_rows(app.state.sessions.get(session_id))
     return place(rows)
 
 

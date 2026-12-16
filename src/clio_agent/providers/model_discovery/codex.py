@@ -22,14 +22,21 @@ from __future__ import annotations
 from typing import Any
 
 from clio_agent.providers.codex.credentials import CodexCredentialStore, direct_signed_in
-from clio_agent.providers.codex.errors import CODEX_AUTHENTICATION_ERROR_MESSAGE
+from clio_agent.providers.codex.errors import (
+    CODEX_AUTHENTICATION_ERROR_MESSAGE,
+    CODEX_LOGIN_EXPIRED_MESSAGE,
+)
 from clio_agent.providers.codex.model_list import (
     CodexModelListError,
     DirectModel,
     fetch_direct_models,
 )
 from clio_agent.providers.model_discovery.modality_evidence import modality_evidence
-from clio_agent.providers.model_discovery.overlay import CODEX_SOURCE, ProviderDiscoveryResult
+from clio_agent.providers.model_discovery.overlay import (
+    CODEX_SOURCE,
+    ProviderDiscoveryResult,
+    read_overlay,
+)
 
 
 def _capability_row(model: DirectModel) -> dict[str, Any]:
@@ -104,4 +111,41 @@ def discover_codex(
     )
 
 
-__all__ = ["discover_codex"]
+def codex_login_refused() -> str:
+    """Return what to run when the last Codex refresh was refused for its login, else ``""``.
+
+    A refused login leaves no models to serve and outranks a kept older list, so the
+    catalog says how to sign in again instead of "not validated". Propagates
+    :class:`~clio_agent.providers.model_discovery.overlay.OverlayMalformedError`.
+    """
+
+    entry = read_overlay().get("codex")
+    return codex_refusal(str(entry.get("failed_reason") or "") if isinstance(entry, dict) else "")
+
+
+def codex_refusal(failed_reason: str) -> str:
+    """Return what to run when ``failed_reason`` is a refused Codex login, else ``""``."""
+
+    if failed_reason.startswith("codex_direct_auth_rejected:"):
+        return CODEX_LOGIN_EXPIRED_MESSAGE
+    return ""
+
+
+def codex_sign_in_problem() -> str:
+    """Return what to run before Codex can be used, or ``""`` when its sign-in is good.
+
+    Propagates :class:`~clio_agent.providers.model_discovery.overlay.OverlayMalformedError`
+    for a signed-in Codex whose refresh record cannot be read.
+    """
+
+    if not direct_signed_in():
+        return CODEX_AUTHENTICATION_ERROR_MESSAGE
+    return codex_login_refused()
+
+
+__all__ = [
+    "codex_login_refused",
+    "codex_refusal",
+    "codex_sign_in_problem",
+    "discover_codex",
+]

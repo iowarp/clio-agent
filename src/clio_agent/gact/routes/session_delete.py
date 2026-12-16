@@ -185,6 +185,12 @@ async def delete_session(app: Any, deps: "GactDeps", sid: str, workspace_id: str
     if not existed:
         return False
     forget_session_reasoning(app, sid)
+    acp = getattr(app.state, "acp_supervisor", None)
+    if acp is not None:
+        await acp.remove_session(sid)
+    terminals = getattr(app.state, "code_terminals", None)
+    if terminals is not None:
+        await terminals.close(sid)
     await run_off_loop(close_session_model_clients, app, sid)
     deps.delete_session_context_files(app, sid)
     await run_off_loop(forget_system_prompts, sid)

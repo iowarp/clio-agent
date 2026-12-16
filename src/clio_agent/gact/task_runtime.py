@@ -219,6 +219,11 @@ async def start(app: Any) -> None:
 
     async def cancel_owner(task: TaskSnapshot, caller: TaskCaller) -> dict[str, Any]:
         current = TaskAccess(history, caller).require(task.handle, "control")
+        if current.backend is not None and current.backend.owner == "acp":
+            acp_tasks = getattr(app.state, "acp_tasks", None)
+            if acp_tasks is None:
+                raise RuntimeError("ACP task owner is not installed")
+            return await acp_tasks.cancel(current.handle, caller=caller)
         if current.kind in {"Session", "Subagent"}:
             return await app.state.conversations.cancel(caller, current.handle)
         if current.kind == "Question":

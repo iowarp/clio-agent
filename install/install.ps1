@@ -1001,7 +1001,7 @@ Assert-ClioLongPathsReady
 # -DownloadOnly DIR stops after the verified download; -Unattended runs the setup
 # silently (/S) with its defaults instead of showing its pages.
 function Install-ClioDesktop {
-    if ($OptSource) { Die '-Desktop installs a released app; -Source builds the agent only' }
+    if ($OptSource) { Die '-Desktop installs a released app, which runs its released agent. With -Source, install the agent, then run the CLIO Desktop setup built from external\gact-tui: it runs this checkout''s agent from <prefix>\clio-agent' }
     if (-not [Environment]::Is64BitOperatingSystem) { Die 'CLIO Desktop requires 64-bit Windows.' }
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $repo = 'https://github.com/iowarp/clio-agent'
@@ -2103,15 +2103,11 @@ if (-not $ClioKitPackage) {
 } else {
     $ClioKitSpec = "$ClioKitPackage[science]"
 }
-# A CLIO with its own prefix, home, data or user folder keeps clio-kit in uv tool
-# folders inside its prefix, so it never replaces the user's own clio-kit; the launcher
-# puts them on the agent's PATH. uv rebuilds a tool's environment for another Python by
+# Every CLIO keeps clio-kit in uv tool folders inside its prefix, so it never replaces
+# the user's own clio-kit; the launcher and the agent put them on the agent's PATH. uv rebuilds a tool's environment for another Python by
 # deleting it first: with one of its servers running, python.exe is locked and the
 # environment is left gutted. So an environment with a running process is kept.
-$KitToolDirs = @{}
-if ($env:CLIO_PREFIX -or $env:CLIO_AGENT_HOME -or $env:CLIO_AGENT_DATA_DIR -or $env:CLIO_USER_DIR) {
-    $KitToolDirs = @{ UV_TOOL_DIR = (Join-Path $Prefix 'uv-tools'); UV_TOOL_BIN_DIR = (Join-Path $Prefix 'uv-tools\bin') }
-}
+$KitToolDirs = @{ UV_TOOL_DIR = (Join-Path $Prefix 'uv-tools'); UV_TOOL_BIN_DIR = (Join-Path $Prefix 'uv-tools\bin') }
 function Use-ClioKitToolDirs([switch]$Restore) {
     foreach ($name in $KitToolDirs.Keys) {
         if ($Restore) {
@@ -2298,7 +2294,8 @@ if ($OptSource) {
         New-Item -ItemType Junction -Path $AppDir -Target $Src | Out-Null
         RunNative git @('-C', $Src, 'submodule', 'update', '--init', '--recursive')
         $py = PythonOf (Join-Path $Src '.python-version')
-        $syncArgs = @('sync', '--python', $py, '--extra', 'argonne', '--extra', 'flowcept')
+        # --inexact: your checkout's .venv keeps what you installed in it (dev extras).
+        $syncArgs = @('sync', '--inexact', '--python', $py, '--extra', 'argonne', '--extra', 'copilot', '--extra', 'flowcept')
     } else {
         $ref = if ($OptRef) { $OptRef } elseif ($OptDev) { 'develop' } else { 'main' }
         $Src = $AppDir
@@ -2331,7 +2328,7 @@ if ($OptSource) {
         }
         $py = PythonOf (Join-Path $Src '.python-version')
         Install-ClioSourceDeps $py
-        $syncArgs = @('sync', '--locked', '--python', $py, '--extra', 'argonne', '--extra', 'flowcept')
+        $syncArgs = @('sync', '--locked', '--python', $py, '--extra', 'argonne', '--extra', 'copilot', '--extra', 'flowcept')
     }
     Start-OfficePrepare
     Complete-ClioUvInstall
@@ -2406,11 +2403,17 @@ if (-not $OptSource -and -not $RuntimePlan) {
         }
     }
     $py = PythonOf (Join-Path $LockDir '.python-version')
+    # Copilot runs the agent from the person's Copilot subscription; a release older than
+    # its extra (0.9.6.5) is installed without it.
+    $Extras = @('argonne', 'flowcept')
+    if (Select-String -Quiet -Pattern '^copilot = \[' -Path (Join-Path $LockDir 'pyproject.toml')) {
+        $Extras = @('argonne', 'copilot', 'flowcept')
+    }
     $Constraints = Join-Path $LockDir 'constraints.txt'
     Push-Location $LockDir
-    RunNative uv @('export', '--quiet', '--frozen', '--no-hashes', '--no-emit-project', '--extra', 'argonne', '--extra', 'flowcept', '-o', $Constraints)
+    RunNative uv (@('export', '--quiet', '--frozen', '--no-hashes', '--no-emit-project') + ($Extras | ForEach-Object { "--extra=$_" }) + @('-o', $Constraints))
     Pop-Location
-    $pkgSpec = "clio-agent[argonne,flowcept]==$PackageVersion"
+    $pkgSpec = "clio-agent[$($Extras -join ',')]==$PackageVersion"
     Say "Installing $pkgSpec from PyPI (Python $py, locked by $tag)"
     # The installed environment is set aside, not deleted, until the new one is in
     # place: an install that fails puts it back.
@@ -2826,7 +2829,8 @@ Write-Host ""
 Write-Host "Installed to:   $Prefix"
 Write-Host "Launcher:       $Launcher"
 Write-Host "clio-agent:     $clioSrc"
-Write-Host "Frontend:       Web (release installs); Desktop is available with -Desktop"
+$desktopHint = if ($OptSource) { 'for Desktop, run the CLIO Desktop setup built from external\gact-tui' } else { 'Desktop is available with -Desktop' }
+Write-Host "Frontend:       Web (release installs); $desktopHint"
 Write-Host ""
 Write-Host "Next steps:"
 Write-Host "  1. Make sure $BinDir is on your PATH (it usually is on Win 10/11)."

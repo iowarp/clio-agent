@@ -23,16 +23,17 @@ from clio_agent.search import broker
 from clio_agent.search.reasons import note
 from clio_agent.search.web import SearchFailure
 from clio_agent.tools.result_errors import ToolFailure, mcp_tool_result
+from clio_agent.tools.servers.web_limits import SEARCH_LIMITS
 
 _FIELD = "choice"
 _REQUEST = "search_decision"
+_CLAIM = "ai.iowarp.clio/search-claim"
 
 #: How long a question's round stays answerable. The MCP SDK seals each input-required
 #: round with a 600 s expiry by default, so a person who answered after ten minutes got
 #: "Invalid or expired requestState", a failed search, and the same question again: their
 #: answer was lost (KiCad ledger KN9). CLIO never times a person out (rule 6); the SDK
-#: requires a finite expiry, so the round lasts a week. The state holds only the question's
-#: topic, and the keys are per process, so a restart still ends old rounds.
+#: requires a finite expiry, so the round lasts a week. A restart ends old rounds.
 PERSON_ROUND_TTL_S = 7 * 24 * 3600
 
 
@@ -54,7 +55,7 @@ def request_key(topic: str) -> str:
     return f"{_REQUEST}:{topic}"
 
 
-def input_required(decision: broker.Decision) -> mcp_types.InputRequiredResult:
+def input_required(decision: broker.Decision, lease: str) -> mcp_types.InputRequiredResult:
     """The MCP round that asks the person ``decision``."""
 
     values = [value for value, _ in decision.options]
@@ -71,9 +72,11 @@ def input_required(decision: broker.Decision) -> mcp_types.InputRequiredResult:
     request = mcp_types.ElicitRequest(
         params=mcp_types.ElicitRequestFormParams(message=decision.message, requested_schema=schema)
     )
+    claim = {"topic": decision.topic, "lease": lease}
     return mcp_types.InputRequiredResult(
         input_requests={request_key(decision.topic): request},
-        request_state=json.dumps({"topic": decision.topic}),
+        request_state=json.dumps(claim),
+        _meta={_CLAIM: claim},
         result_type="input_required",
     )
 
@@ -82,19 +85,24 @@ def _refusal_value(topic: str) -> str:
     return broker.DECLINE if topic.startswith("approve:") else broker.STOP
 
 
+def release_claim(meta: dict[str, Any] | None) -> None:
+    """Release the live claim if dispatch, retry or cancellation ended the driver."""
+    claim = (meta or {}).get(_CLAIM)
+    if isinstance(claim, dict):
+        topic, lease = claim.get("topic"), claim.get("lease")
+        if isinstance(topic, str) and isinstance(lease, str) and lease:
+            SEARCH_LIMITS.abandon(topic, lease)
+
+
 def apply_responses(ctx: Context) -> None:
     """Record the person's answer carried by a retried call, if any."""
 
     responses = ctx.input_responses
-    if not responses:
+    if not ctx.request_state:
         return
-    try:
-        topic = str(json.loads(ctx.request_state or "{}").get("topic") or "")
-    except (TypeError, ValueError):
-        topic = ""
-    if not topic:
-        return
-    answer = responses.get(request_key(topic))
+    claim = json.loads(ctx.request_state)
+    topic = claim["topic"]
+    answer = (responses or {}).get(request_key(topic))
     action = getattr(answer, "action", "")
     content = getattr(answer, "content", None) or {}
     value = str(content.get(_FIELD) or "") if isinstance(content, dict) else ""
@@ -103,17 +111,18 @@ def apply_responses(ctx: Context) -> None:
     elif action == "decline":
         broker.apply_answer(topic, _refusal_value(topic))
     else:
-        broker.abandon(topic)
+        release_claim({_CLAIM: claim})
+        raise SearchFailure("search_question_unanswered", topic, [])
 
 
 async def answered_run(ctx: Context, body: Callable[[], Awaitable[dict[str, Any]]]) -> Any:
     """Run ``body``; return its result, a typed failure, or the person's question."""
 
-    apply_responses(ctx)
     try:
+        apply_responses(ctx)
         return mcp_tool_result(await body())
     except broker.AskPerson as ask:
-        return input_required(ask.decision)
+        return input_required(ask.decision, ask.lease)
     except broker.WaitingForPerson as waiting:
         failure = note("search_waiting_for_person", detail=str(waiting))
         # Waiting on the person is the search's pending state, not a failed call.

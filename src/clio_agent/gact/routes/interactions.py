@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
@@ -172,6 +173,20 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
     )
     tool_input = tool_call.get("input")
     tool_input = tool_input if isinstance(tool_input, Mapping) else {}
+    acp_call_id = str(tool_input.get("tool_call_id") or "")
+    acp_paths = (
+        [str(p) for p in tool_input["locations"]]
+        if acp_call_id and isinstance(tool_input.get("locations"), list)
+        else []
+    )
+    projected_call: dict[str, Any] = dict(tool_call)
+    if acp_call_id and isinstance(tool_input.get("input_excerpt"), str):
+        excerpt = tool_input["input_excerpt"]
+        try:
+            parsed_input: Any = json.loads(excerpt) if excerpt else None
+        except ValueError:
+            parsed_input = {"input_excerpt": excerpt}
+        projected_call = {**projected_call, "input": parsed_input}
     # An external MCP tool runs in its own server, often on another machine (a connector
     # reaching a cluster node), so the workspace's host and folder would name the wrong place.
     execution = (
@@ -185,6 +200,8 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
     status: Literal["pending", "answered", "denied", "cancelled", "expired"] = "pending"
     if row.get("status") == "timeout":
         status = "expired"
+    elif row.get("status") == "interrupted":
+        status = "cancelled"
     elif row.get("status") != "pending":
         if allows(row.get("action")):
             status = "answered"
@@ -192,6 +209,28 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
             status = "cancelled"  # the call was cancelled before anyone answered
         else:
             status = "denied"
+    acp_kind = str(tool_input.get("kind") or "") if acp_call_id else ""
+    title = (
+        "Run a command"
+        if acp_kind == "execute"
+        else f"Change {acp_paths[0]}"
+        if acp_kind == "edit" and acp_paths
+        else permission_title(row) or "Permission required"
+    )
+    access = row.get("access") if isinstance(row.get("access"), Mapping) else None
+    if access is None and acp_paths:
+        access = {
+            "folders": [],
+            "computer": "",
+            "workspace_id": "",
+            "operation": "",
+            "command": "",
+            "paths": acp_paths,
+            "cwd": "",
+            "reason": "",
+            "access": "read_write",
+            "scope": "workspace",
+        }
     return PendingInteraction(
         id=f"permission:{row.get('id', '')}",
         kind="permission",
@@ -206,7 +245,7 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
             or ""
         ),
         status=status,
-        title=permission_title(row) or "Permission required",
+        title=title,
         requires_human_response=status == "pending",
         source=PendingInteractionSource(
             protocol="mcp" if row.get("kind") == "external_mcp" else "native",
@@ -215,6 +254,7 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
                 row.get("invocation_id")
                 or tool_call.get("invocation_id")
                 or tool_call.get("call_id")
+                or acp_call_id
                 or ""
             ),
         ),
@@ -225,9 +265,10 @@ def _permission_interaction(app: FastAPI, row: Mapping[str, Any]) -> PendingInte
         payload={
             "permission_id": str(row.get("id") or ""),
             **({"summary": str(row["summary"])} if row.get("summary") else {}),
-            "tool_call": dict(tool_call),
+            **({"code_action": str(row["action"])} if row.get("action") else {}),
+            "tool_call": projected_call,
             **({"execution": execution} if execution else {}),
-            **({"access": row["access"]} if isinstance(row.get("access"), Mapping) else {}),
+            **({"access": access} if access is not None else {}),
             **({"script": row["script"]} if isinstance(row.get("script"), Mapping) else {}),
             **({"consent": row["consent"]} if isinstance(row.get("consent"), Mapping) else {}),
             **(

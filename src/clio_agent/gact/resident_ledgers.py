@@ -690,6 +690,12 @@ def _session_is_active(app: "FastAPI", sid: str) -> bool:
     runner = getattr(app.state, "turn_runner", None)
     if runner is not None and runner.busy(sid):
         return True
+    acp = getattr(app.state, "acp_supervisor", None)
+    if acp is not None and acp.is_active(sid):
+        return True
+    interactive = getattr(app.state, "code_interactive", None)
+    if interactive is not None and interactive.is_open(sid):
+        return True
     sessions = getattr(app.state, "sessions", None)
     if sessions is not None:
         record = sessions.get(sid)

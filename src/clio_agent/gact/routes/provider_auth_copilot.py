@@ -1,6 +1,6 @@
 """GitHub Copilot adapter for the generic ``POST /v1/providers/{id}/auth`` interface.
 
-Copilot has no sign-in of its own. The Copilot row hands sign-in to the same
+The Copilot row can reuse the host's ``copilot login`` or start the same
 GitHub App device flow Settings > Sources uses
 (:mod:`clio_agent.gact.storage.github_oauth`) and writes the same account-vault
 entry, so one GitHub sign-in in CLIO covers sources, the agent's ``gh`` and Copilot: all
@@ -11,7 +11,7 @@ GitHub, a flow that is complete as soon as it is polled (the account is reused,
 not asked for again). ``status``/``complete`` poll GitHub for the code's
 approval. There is no Copilot logout: signing out of GitHub happens once, in
 Settings > Sources, and that drops the Copilot sessions too
-(:func:`install_copilot_token_source`).
+(:func:`install_copilot_token_source`). A host login is read-only.
 """
 
 from __future__ import annotations
@@ -19,12 +19,13 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import secrets
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import HTTPException
 
 from clio_agent.gact.provider_catalog_snapshot import invalidate_provider
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, LMProviderPreset
+from clio_agent.providers.copilot import host_login
 from clio_agent.providers.dependencies import (
     ProviderDependencyInstallError,
     ensure_copilot_support,
@@ -41,7 +42,12 @@ __all__ = [
 
 #: Flow ids for a start that reused the already signed-in GitHub account.
 READY_FLOW_PREFIX = "github-account-ready:"
+HOST_FLOW_PREFIX = "copilot-host-login:"
 _GITHUB = "github"
+_VAULT_LOCKED = (
+    "The encrypted credential vault is locked. "
+    "Unlock it in Security settings to use GitHub Copilot."
+)
 
 
 def _error(status_code: int, *, error: str, message: str) -> HTTPException:
@@ -54,6 +60,9 @@ def _error(status_code: int, *, error: str, message: str) -> HTTPException:
 
 
 def _storage(app: Any) -> Any:
+    from clio_agent.gact.lazy_routes import ensure_group_mounted  # noqa: PLC0415
+
+    ensure_group_mounted(app, "connected_storage")
     service = getattr(app.state, "connected_storage", None)
     if service is None:
         raise _error(
@@ -66,22 +75,6 @@ def _storage(app: Any) -> Any:
 
 def _account(service: Any) -> Any:
     return service.auth.account_login(service.principal, service.store.clio_id, _GITHUB)
-
-
-def _github_grant_changed() -> None:
-    """GitHub signed out, refused the token or was granted again: Copilot is unverified.
-
-    Releases the sessions holding the old token and marks the cached Copilot model
-    list as belonging to the previous grant, so the row is never shown ready for an
-    account that has not been checked.
-    """
-    from datetime import datetime, timezone  # noqa: PLC0415
-
-    from clio_agent.providers.copilot.sessions import SESSION_POOL  # noqa: PLC0415
-    from clio_agent.providers.model_discovery.overlay import update_entry_fields  # noqa: PLC0415
-
-    SESSION_POOL.release_all()
-    update_entry_fields("copilot", {"account_changed_at": datetime.now(timezone.utc).isoformat()})
 
 
 def install_copilot_token_source(service: Any) -> None:
@@ -100,33 +93,18 @@ def install_copilot_token_source(service: Any) -> None:
     link = GitHubLink.of(service)
 
     def token() -> tuple[str, int]:
-        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
-            get_active_remote_grant_session,
-        )
-
-        remote = get_active_remote_grant_session()
-        if remote is not None and (
-            remote.covers_provider("copilot") or remote.covers_provider(_GITHUB)
-        ):
-            return auth.remote_grant_copilot_credential()
-        # Prefer CLIO's linked GitHub vault account; when not linked yet, reuse the
-        # machine's gh CLI sign-in that Desktop setup detected.
         from clio_agent.secrets import SecretVaultLockedError, get_secret_store  # noqa: PLC0415
 
         secret_store = get_secret_store()
         if secret_store.posture().locked and secret_store.list_metadata("storage-oauth/github/"):
-            raise SecretVaultLockedError(
-                "The encrypted credential vault is locked. Unlock it in Security settings to use GitHub Copilot."
-            )
+            raise SecretVaultLockedError(_VAULT_LOCKED)
         if not service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB):
-            cli_tok = auth.gh_cli_token()
-            if cli_tok:
-                return cli_tok, 86400
+            return auth.cli_credential()
         # The one GitHub link; an unusable one raises its typed reason (a PermissionError).
         return link.credential(COPILOT, refresh_within=auth.TOKEN_REFRESH_LEAD_S)
 
     auth.set_token_source(token)
-    service.github.on_client_dropped(_github_grant_changed)
+    service.github.on_client_dropped(auth.account_changed)
 
 
 def _refresh_copilot(app: Any, service: Any, presets: list[LMProviderPreset]) -> None:
@@ -136,21 +114,30 @@ def _refresh_copilot(app: Any, service: Any, presets: list[LMProviderPreset]) ->
         invalidate_provider(app, preset.id)
 
 
+def _remote_connected() -> bool | None:
+    """A covered grant owns the decision even after it has been revoked."""
+    from clio_agent.grants.remote_broker import get_active_remote_grant_session  # noqa: PLC0415
+
+    remote = get_active_remote_grant_session()
+    if remote is not None and (
+        remote.covers_provider("copilot") or remote.covers_provider(_GITHUB)
+    ):
+        return bool(remote.connected and not remote.revoked)
+    return None
+
+
 def copilot_vault_connected(app: Any) -> bool:
     """Return True when CLIO's vault holds a usable GitHub account grant.
 
     Works both before and after ``app.state.connected_storage`` lazily mounts,
     and returns ``False`` when the secret store is locked or policy-blocked.
     """
-    from clio_agent.grants.remote_broker import get_active_remote_grant_session  # noqa: PLC0415
     from clio_agent.secrets import get_secret_store  # noqa: PLC0415
 
+    remote = _remote_connected()
+    if remote is not None:
+        return remote
     service = getattr(app.state, "connected_storage", None)
-    remote = get_active_remote_grant_session()
-    if remote is not None and (
-        remote.covers_provider("copilot") or remote.covers_provider(_GITHUB)
-    ):
-        return bool(remote.connected and not remote.revoked)
     if service is not None:
         return bool(
             service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB)
@@ -163,6 +150,26 @@ def copilot_vault_connected(app: Any) -> bool:
     return any(not meta.extra.get("invalid") for meta in gh_meta.values())
 
 
+def _account_source(app: Any) -> tuple[Literal["remote", "vault", "gh", "host", ""], str]:
+    """Check local sign-in state without refreshing a grant or contacting GitHub."""
+    from clio_agent.providers.copilot import auth  # noqa: PLC0415
+    from clio_agent.providers.copilot.errors import CopilotAuthRequiredError  # noqa: PLC0415
+    from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
+    remote = _remote_connected()
+    if remote is not None:
+        return ("remote", "") if remote else ("", "The remote GitHub grant is not active.")
+    store = get_secret_store()
+    if store.posture().locked and store.list_metadata("storage-oauth/github/"):
+        return "", _VAULT_LOCKED
+    if copilot_vault_connected(app):
+        return "vault", ""
+    try:
+        return auth.cli_login()[0], ""
+    except CopilotAuthRequiredError as exc:
+        return "", str(exc)
+
+
 def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, str, bool, str]:
     """``(status, message, verified, default_model)`` for the Copilot row.
 
@@ -172,24 +179,13 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
     state, never the network.
     """
     from clio_agent.providers import model_discovery  # noqa: PLC0415
-    from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
-    from clio_agent.providers.copilot.errors import COPILOT_SIGNED_OUT_MESSAGE  # noqa: PLC0415
     from clio_agent.providers.support_restore import missing_support_status  # noqa: PLC0415
 
     if importlib.util.find_spec("copilot") is None:
         return (*missing_support_status("copilot"), False, "")
-    from clio_agent.secrets import get_secret_store  # noqa: PLC0415
-
-    secret_store = get_secret_store()
-    if secret_store.posture().locked and secret_store.list_metadata("storage-oauth/github/"):
-        return (
-            "auth_required",
-            "The encrypted credential vault is locked. Unlock it in Security settings to use GitHub Copilot.",
-            False,
-            "",
-        )
-    if not copilot_vault_connected(app) and not copilot_auth.gh_cli_token():
-        return "auth_required", COPILOT_SIGNED_OUT_MESSAGE, False, ""
+    source, refusal = _account_source(app)
+    if not source:
+        return "auth_required", refusal, False, ""
     try:
         overlay = model_discovery.overlay_models_wire("copilot", "copilot")
     except model_discovery.OverlayMalformedError as exc:
@@ -284,7 +280,6 @@ async def copilot_start(
 
     if get_secret_store().posture().locked:
         raise SecretVaultLockedError("Encrypted secret vault is locked.")
-    service = _storage(app)
     try:
         installed = await asyncio.to_thread(ensure_copilot_support)
     except ProviderDependencyInstallError as exc:
@@ -294,6 +289,14 @@ async def copilot_start(
             message=f"CLIO could not install GitHub Copilot support on the connected agent: {exc}",
         ) from exc
     prefix = "Installed GitHub Copilot support on this agent. " if installed else ""
+    if not body.get("force") and (await asyncio.to_thread(_account_source, app))[0] == "host":
+        login = await asyncio.to_thread(host_login.host_user)
+        return {
+            "flow_id": HOST_FLOW_PREFIX + secrets.token_urlsafe(12),
+            "instructions": prefix
+            + f"Using this machine's `copilot login`{f' ({login})' if login else ''}. Checking Copilot.",
+        }
+    service = await asyncio.to_thread(_storage, app)
     record = _account(service)
     if not body.get("force") and await asyncio.to_thread(service.auth.connected, record):
         name = service.auth.account_name(service.principal, service.store.clio_id, _GITHUB)
@@ -319,22 +322,13 @@ async def copilot_start(
     }
 
 
-_SIGNED_OUT_REASON = "CLIO is not signed in to GitHub. Start sign-in to use GitHub Copilot."
-
-
 async def _account_state(app: Any) -> dict[str, Any]:
     """Whether CLIO is signed in to GitHub, read from local state (``signed_in``/``signed_out``)."""
-    from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
-
-    service = _storage(app)
-    vault_connected = await asyncio.to_thread(
-        service.auth.account_connected, service.principal, service.store.clio_id, _GITHUB
-    )
-    signed_in = vault_connected or bool(await asyncio.to_thread(copilot_auth.gh_cli_token))
+    source, refusal = await asyncio.to_thread(_account_source, app)
     return {
-        "state": "signed_in" if signed_in else "signed_out",
-        "reason": "" if signed_in else _SIGNED_OUT_REASON,
-        "is_authenticated": signed_in,
+        "state": "signed_in" if source else "signed_out",
+        "reason": refusal,
+        "is_authenticated": bool(source),
     }
 
 
@@ -346,7 +340,12 @@ async def _poll(app: Any, flow_id: str, presets: list[LMProviderPreset]) -> tupl
     """
     from clio_agent.gact.storage.oauth_application import SignInUnknownError
 
-    service = _storage(app)
+    if flow_id.startswith(HOST_FLOW_PREFIX):
+        source, refusal = await asyncio.to_thread(_account_source, app)
+        if source == "host":
+            return "complete", ""
+        return "failed", refusal or "Copilot login changed. Check GitHub Copilot again."
+    service = await asyncio.to_thread(_storage, app)
     record = _account(service)
     if flow_id.startswith(READY_FLOW_PREFIX):
         if await asyncio.to_thread(service.auth.connected, record):
@@ -389,13 +388,19 @@ async def copilot_complete(
 ) -> dict[str, Any]:
     """The device flow has nothing to paste: ``complete`` is one more poll."""
     del preset
-    state, reason = await _poll(app, str(body.get("flow_id", "")), presets)
+    flow_id = str(body.get("flow_id", ""))
+    state, reason = await _poll(app, flow_id, presets)
     if state == "unknown":
         account = await _account_state(app)
         state = "complete" if account["is_authenticated"] else "failed"
         reason = account["reason"]
     if state == "failed":
-        raise _error(401, error="github_auth_failed", message=reason)
+        error = (
+            host_login.LOGIN_MISSING
+            if flow_id.startswith(HOST_FLOW_PREFIX)
+            else "github_auth_failed"
+        )
+        raise _error(401, error=error, message=reason)
     return {
         "is_authenticated": state == "complete",
         "instructions": "Signed in to GitHub. Checking Copilot."

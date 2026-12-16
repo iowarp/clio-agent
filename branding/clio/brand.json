@@ -16,11 +16,12 @@
   "markGlyph": "C",
   "logoSvg": "logo.svg",
   "logoImage": "mark.svg",
-  "iconSvg": "ui-icons/clio-owl-currentColor.svg",
-  "accent": "#ea7b2a",
+  "iconSvg": "ui-icons/clio-mark-currentColor.svg",
+  "drawnMark": "clio",
   "themeTokens": {
-    "--color-accent": "#ea7b2a"
+    "--brand-copper": "light-dark(#9a4812, #ee852f)"
   },
+  "trayTemplate": "tray-template.png",
   "sessionSemantics": {
     "blueprintLabel": "NDP Organization",
     "showExpertPackPicker": false,
@@ -80,7 +81,8 @@
     }
   ],
   "wordmarkImage": "wordmark.svg",
-  "faviconSvg": "mark.svg",
+  "faviconSvg": "mark-small.svg",
+  "webIcons": "icons",
   "locales": {
     "es": {
       "tagline": "por iowarp.ai",

@@ -56,11 +56,9 @@ logger = logging.getLogger(__name__)
 # Configurable (``arc.liveness.stop_no_progress_s``), see :func:`stop_no_progress_s`.
 _DEFAULT_STOP_NO_PROGRESS_S = 15.0
 _RUNTIME_STOP_POLL_SECONDS = 0.1
-# A daemon that received ``clio_run stop`` frees its port within about 2 s; one still
-# serving after this window never got the request, and the helper waits for it forever
-# (clio-core loses the request when another home's daemon started later). See
-# :func:`stop_ack_s`.
-_DEFAULT_STOP_ACK_S = 3.0
+# clio-core 2.5 keeps its listener through the 5 s DrainPendingTasks grace
+# period after acknowledging stop. Allow another 3 s for dispatch and teardown.
+_DEFAULT_STOP_ACK_S = 8.0
 
 
 def stop_no_progress_s() -> float:
@@ -81,7 +79,7 @@ def stop_no_progress_s() -> float:
 
 
 def stop_ack_s() -> float:
-    """``arc.liveness.stop_ack_s`` / ``CLIO_ARC_LIVENESS_STOP_ACK_S`` (3 s).
+    """``arc.liveness.stop_ack_s`` / ``CLIO_ARC_LIVENESS_STOP_ACK_S`` (8 s).
 
     How long a daemon may keep serving its port after ``clio_run stop`` before the
     request counts as undelivered and the daemon is sent SIGTERM, which runs the same
@@ -474,9 +472,8 @@ def stop_runtime_daemon(
                     path = "helper_failed_kill"
                     break
                 now = time.monotonic()
-                # Still serving its port after the ack window: the request was lost (the
-                # helper then waits on the daemon for good, and the idle daemon's CPU
-                # reads as progress until the ceiling). Deliver the stop as SIGTERM.
+                # A lost stop leaves the helper waiting and the idle daemon's CPU
+                # reads as progress. Retry via SIGTERM only after the drain window.
                 if (
                     not signalled
                     and daemon_pid is not None

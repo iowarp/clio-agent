@@ -28,23 +28,18 @@ _CHILD = textwrap.dedent(
     from clio_agent.arc import storage
     from clio_agent.arc.runtime_stop import stop_runtime_daemon
     store = storage.make_arc_store(backend="cte", namespace="restart-durability")
-    if sys.argv[1] == "write":
-        store.put("segments", "s__agent", b"needle=42" * 1000)
-        assert store.get("segments", "s__agent") == b"needle=42" * 1000
+    expected = b"needle=42" * 1000
+    if sys.argv[1] != "read":
+        store.put("segments", "s__agent", expected)
+    assert store.get("segments", "s__agent") == expected
+    if sys.argv[1] != "write-and-exit":
         outcome = stop_runtime_daemon(store._config_path, "error")
-        print("STOPPED", outcome.stopped, outcome.path)
-    elif sys.argv[1] == "write-and-exit":
-        store.put("segments", "s__agent", b"needle=42" * 1000)
-        print("EXITING")  # normal exit: the last client out stops the daemon (atexit)
-    else:
-        got = store.get("segments", "s__agent")
-        print("READ", None if got is None else len(got))
-        stop_runtime_daemon(store._config_path, "error")
+        assert outcome.stopped and outcome.path == "clean_stop", outcome
     """
 )
 
 
-def _run(phase: str, root: Path) -> str:
+def _run(phase: str, root: Path) -> None:
     env = {
         **os.environ,
         "REPO_ROOT": str(Path(__file__).resolve().parents[2]),
@@ -59,14 +54,13 @@ def _run(phase: str, root: Path) -> str:
         check=False,
     )
     assert done.returncode == 0, done.stderr[-3000:]
-    return done.stdout
 
 
 def test_a_record_survives_a_clean_daemon_restart(tmp_path: Path) -> None:
     root = tmp_path / "clio-core"
 
-    assert "STOPPED True clean_stop" in _run("write", root)
-    assert "READ 9000" in _run("read", root)
+    _run("write", root)
+    _run("read", root)
 
 
 def test_a_record_survives_a_normal_process_exit(tmp_path: Path) -> None:
@@ -74,5 +68,5 @@ def test_a_record_survives_a_normal_process_exit(tmp_path: Path) -> None:
     last client out -- the record must be flushed, not lost or left half-written."""
     root = tmp_path / "clio-core"
 
-    assert "EXITING" in _run("write-and-exit", root)
-    assert "READ 9000" in _run("read", root)
+    _run("write-and-exit", root)
+    _run("read", root)

@@ -230,6 +230,15 @@ def resolve_git(environ: Mapping[str, str] | None = None) -> GitExecutable:
     raise GitUnavailableError(_unavailable_message(environ))
 
 
+def git_timeout_s() -> float:
+    """Return the per-command Git deadline for Code worktrees and their cleanup."""
+    from clio_agent import conf  # noqa: PLC0415
+
+    return conf.resolve(
+        "code.git_timeout_s", env="CLIO_CODE_GIT_TIMEOUT_S", default=30.0, cast=conf.as_seconds
+    )
+
+
 def run_git(
     args: Sequence[str], *, env: Mapping[str, str] | None = None, **kwargs: Any
 ) -> subprocess.CompletedProcess[Any]:

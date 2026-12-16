@@ -31,9 +31,23 @@ from clio_agent.gact.task_access import TaskCaller
 from clio_agent.gact.task_publication import publish_task_notice
 
 if TYPE_CHECKING:
-    from clio_agent.gact.conversations import (
-        Conversations,
+    from clio_agent.gact.conversations import Conversations
+
+
+_ASSIGNMENT_ACTIONS = ("observe", "wait", "message", "pause", "resume", "cancel", "restart")
+
+
+def _read_details(history: Any, task: TaskSnapshot | None) -> AssignmentDetails:
+    return (
+        AssignmentDetails.model_validate(history.read_content(task.details))
+        if task is not None and task.details is not None
+        else AssignmentDetails()
     )
+
+
+def _schedule_deadline(self: Conversations, handle: str, deadline: str | None) -> None:
+    if self._loop is not None:
+        self._loop.call_soon_threadsafe(self.arm_deadline, handle, deadline)
 
 
 @dataclass(frozen=True)
@@ -130,11 +144,7 @@ def clear_model_context(self: Conversations, sid: str, question: str, boundary: 
         current = self.history.latest_assignment(sid)
         if current is None:
             raise ValueError("Plan context owner is unavailable")
-        details = (
-            AssignmentDetails.model_validate(self.history.read_content(current.details))
-            if current.details
-            else AssignmentDetails()
-        )
+        details = _read_details(self.history, current)
         if details.context_epoch == question:
             return
         self.runner.request_stop(sid)  # close the old segment before any uncertain epoch write
@@ -213,42 +223,33 @@ def _new_assignment(
     if parent is not None:
         self.require_admission(parent)
     handle, stamp = handle or "task_" + uuid4().hex, now()
-    previous_details = (
-        AssignmentDetails.model_validate(self.history.read_content(predecessor.details))
+    prev = (
+        _read_details(self.history, predecessor)
         if predecessor is not None and predecessor.details is not None
         else None
     )
+    base = initial_details or AssignmentDetails()
     parent_input = self.history.latest_input(parent.handle) if parent is not None else None
     details = self.history.write_content(
         sid,
-        (initial_details or AssignmentDetails())
-        .model_copy(
+        base.model_copy(
             update={
                 "predecessor": predecessor.handle if predecessor is not None else None,
-                "standing": previous_details.standing
-                if previous_details is not None
-                else bool(initial_details and initial_details.standing),
-                "context": previous_details.context if previous_details is not None else None,
-                "context_epoch": previous_details.context_epoch if previous_details else "",
-                "context_epoch_after": previous_details.context_epoch_after
-                if previous_details
-                else None,
-                "input_evidence": previous_details.input_evidence
-                if previous_details is not None
-                else (initial_details.input_evidence if initial_details is not None else ()),
-                "evidence_assignment": previous_details.evidence_assignment
-                if previous_details is not None
-                else initial_details.evidence_assignment
-                if initial_details is not None
-                else None,
-                "parent_turn_id": parent_input.turn_id
-                if parent_input is not None
-                else previous_details.parent_turn_id
-                if previous_details is not None
-                else None,
+                "standing": prev.standing if prev is not None else base.standing,
+                "context": prev.context if prev is not None else None,
+                "context_epoch": prev.context_epoch if prev is not None else "",
+                "context_epoch_after": prev.context_epoch_after if prev is not None else None,
+                "input_evidence": prev.input_evidence if prev is not None else base.input_evidence,
+                "evidence_assignment": (
+                    prev.evidence_assignment if prev is not None else base.evidence_assignment
+                ),
+                "parent_turn_id": (
+                    parent_input.turn_id
+                    if parent_input is not None
+                    else (prev.parent_turn_id if prev is not None else None)
+                ),
             }
-        )
-        .model_dump(mode="json"),
+        ).model_dump(mode="json"),
     )
     session = self.sessions.get(sid)
     if session is None:
@@ -277,23 +278,12 @@ def _new_assignment(
         resource_id=predecessor.resource_id if predecessor is not None else None,
         fork_of=fork_of,
         wake_trigger=wake_trigger,
-        supported_actions=(
-            "observe",
-            "wait",
-            "message",
-            "pause",
-            "resume",
-            "cancel",
-            "restart",
-        ),
+        supported_actions=_ASSIGNMENT_ACTIONS,
     )
     self.history.record_snapshot(task, observation_id=uuid4().hex)
-    if self._loop is not None:
-        self._loop.call_soon_threadsafe(
-            self.arm_deadline,
-            task.handle,
-            initial_details.execution_deadline if initial_details else None,
-        )
+    _schedule_deadline(
+        self, task.handle, initial_details.execution_deadline if initial_details else None
+    )
     return task
 
 
@@ -308,11 +298,7 @@ def _finish_segment(
         if current is None or current.cancellation_requested_at is not None:
             return
         pending = pending_work(self.history, segment.session_id, current.handle)
-        details = (
-            AssignmentDetails.model_validate(self.history.read_content(current.details))
-            if current.details
-            else AssignmentDetails()
-        )
+        details = _read_details(self.history, current)
         if segment.context_epoch != details.context_epoch:
             # Model execution has returned. A late Core retry must not change
             # a newer reservation or restore output into the cleared epoch.
@@ -326,10 +312,7 @@ def _finish_segment(
         if details.execution_deadline is not None and datetime.now(
             timezone.utc
         ) >= datetime.fromisoformat(details.execution_deadline):
-            if self._loop is not None:
-                self._loop.call_soon_threadsafe(
-                    self.arm_deadline, current.handle, details.execution_deadline
-                )
+            _schedule_deadline(self, current.handle, details.execution_deadline)
             return
         # A veto/setup failure has not consumed its trigger. Keep that exact
         # revision pending, without letting ordinary wake signals retry it.
@@ -432,8 +415,8 @@ def _finish_segment(
             )
         observed = current.model_copy(update=updates)
         self.history.record_snapshot(observed, observation_id=uuid4().hex)
-        if observed.terminal_at is not None and self._loop is not None:
-            self._loop.call_soon_threadsafe(self.arm_deadline, observed.handle, None)
+        if observed.terminal_at is not None:
+            _schedule_deadline(self, observed.handle, None)
         publish_task_notice(
             self.history,
             observed,
@@ -466,11 +449,7 @@ async def complete_deferred(
                 raise ValueError("Deferred completion no longer addresses this assignment")
             if current.cancellation_requested_at is not None:
                 return
-            details = (
-                AssignmentDetails.model_validate(self.history.read_content(current.details))
-                if current.details
-                else AssignmentDetails()
-            )
+            details = _read_details(self.history, current)
             if details.context_epoch != context_epoch:
                 raise ValueError("Deferred completion context changed before worker retirement")
             if (
@@ -483,10 +462,7 @@ async def complete_deferred(
             if details.execution_deadline and datetime.now(timezone.utc) >= datetime.fromisoformat(
                 details.execution_deadline
             ):
-                if self._loop is not None:
-                    self._loop.call_soon_threadsafe(
-                        self.arm_deadline, current.handle, details.execution_deadline
-                    )
+                _schedule_deadline(self, current.handle, details.execution_deadline)
                 return
             reference = self.history.write_content(
                 sid,
@@ -513,8 +489,7 @@ async def complete_deferred(
                 }
             )
             self.history.record_snapshot(settled, observation_id=uuid4().hex)
-            if self._loop is not None:
-                self._loop.call_soon_threadsafe(self.arm_deadline, settled.handle, None)
+            _schedule_deadline(self, settled.handle, None)
             publish_task_notice(self.history, settled)
 
     await self.history.io.run(complete)
@@ -543,13 +518,27 @@ async def spawn(
     standing: bool = False,
     fork_of: str | None = None,
     plugins: dict[str, list[str]] | None = None,
+    code_task: Any = None,
 ) -> dict[str, Any]:
-    """Persist the original assignment before enrichment or child inference starts.
+    """Persist the original assignment before enrichment or child inference starts."""
+    from clio_agent.gact.acp.subagent_dispatch import maybe_dispatch_coding_subagent  # noqa: PLC0415
 
-    ``model`` names the model the child runs on (``account/model`` or a bare id);
-    empty lets the child's preferences, then the caller's model, decide.
-    ``standing`` keeps the assignment across check segments until cancelled.
-    """
+    coding = await maybe_dispatch_coding_subagent(
+        self,
+        caller,
+        assignment,
+        agent_id,
+        invocation_id,
+        code_task=code_task,
+        strategy=strategy,
+        parent_handle=parent_handle,
+        session_metadata=session_metadata,
+        model=model,
+        plugins=plugins,
+        execution_deadline=execution_deadline,
+    )
+    if coding is not None:
+        return coding
     if not assignment.strip():
         raise ValueError("Subagent assignment cannot be empty")
     from clio_agent.gact.assignment_evidence import validate_assignment_evidence
@@ -571,22 +560,23 @@ async def spawn(
         "task_" + hashlib.sha256((caller.session_id + "\0" + invocation_id).encode()).hexdigest()
     )
 
+    def active_parent() -> TaskSnapshot:
+        parent = (
+            self.history.task_snapshot(parent_handle)
+            if parent_handle
+            else self.history.latest_assignment(caller.session_id)
+        )
+        if parent is None or parent.terminal_at is not None:
+            raise ValueError("Spawning requires an active owning assignment")
+        if (parent.owner.session_id, parent.owner.human_id) != (caller.session_id, caller.human_id):
+            raise ValueError("Spawning requires an active owning assignment")
+        return parent
+
     def preflight() -> str | None:
         with self.history.serialized():
             if self.history.task_snapshot(handle) is not None:
                 return None  # Accepted identities never require target rediscovery.
-            parent = (
-                self.history.task_snapshot(parent_handle)
-                if parent_handle
-                else self.history.latest_assignment(caller.session_id)
-            )
-            if (
-                parent is None
-                or parent.terminal_at is not None
-                or parent.owner.session_id != caller.session_id
-                or parent.owner.human_id != caller.human_id
-            ):
-                raise ValueError("Spawning requires an active owning assignment")
+            parent = active_parent()
             self.require_admission(parent)
             validate_assignment_evidence(self.history, caller, pins)
             return parent.handle
@@ -639,32 +629,14 @@ async def spawn(
                     raise ValueError("Spawn invocation was reused with different input evidence")
                 if existing.terminal_at is not None:
                     return existing
-            parent = (
-                self.history.task_snapshot(parent_handle)
-                if parent_handle is not None
-                else self.history.latest_assignment(caller.session_id)
-            )
-            if (
-                parent is None
-                or parent.terminal_at is not None
-                or parent.owner.session_id != caller.session_id
-                or parent.owner.human_id != caller.human_id
-            ):
-                raise ValueError("Spawning requires an active owning assignment")
-            terminal_parents = {
-                closed_parent
-                for closed_parent, _ in self._closed_spawn_invocations
-                if (closed_task := self.history.task_snapshot(closed_parent)) is None
-                or closed_task.terminal_at is not None
+            parent = active_parent()
+            stale = {
+                pair
+                for pair in self._closed_spawn_invocations
+                if (t := self.history.task_snapshot(pair[0])) is None or t.terminal_at is not None
             }
-            if terminal_parents:
-                self._closed_spawn_invocations.difference_update(
-                    {
-                        (closed_parent, closed_invocation)
-                        for closed_parent, closed_invocation in self._closed_spawn_invocations
-                        if closed_parent in terminal_parents
-                    }
-                )
+            if stale:
+                self._closed_spawn_invocations.difference_update(stale)
             if (
                 existing is None
                 and (parent.handle, invocation_id) in self._closed_spawn_invocations

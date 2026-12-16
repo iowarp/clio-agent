@@ -17,12 +17,13 @@ The restore is :mod:`clio_agent.providers.support_restore`; the record is
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
 
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
-from clio_agent.providers.install_jobs import INSTALLS
+from clio_agent.providers.install_jobs import INSTALLS, job_wire
 from clio_agent.providers.support_record import last_record_failure
 from clio_agent.providers.support_restore import RESTORER
 
@@ -50,7 +51,7 @@ def register_provider_support_routes(app: FastAPI) -> None:
         jobs = INSTALLS.jobs()
         return {
             "running": any(job.running for job in jobs),
-            "installs": [job.to_wire() for job in jobs],
+            "installs": await asyncio.to_thread(lambda: [job_wire(job) for job in jobs]),
         }
 
     @app.post("/v1/providers/support/restore", status_code=202)

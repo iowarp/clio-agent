@@ -23,8 +23,6 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
-import dspy
-
 from clio_agent import conf
 from clio_agent.gact.events import Event
 from clio_agent.gact.off_loop import join_off_loop, run_off_loop
@@ -64,17 +62,31 @@ _FAST_MODEL_TOKENS = (
 )
 
 
-class _SessionTitleSignature(dspy.Signature):
-    """Write a short, descriptive title for a new conversation from its first message.
+_SESSION_TITLE_SIGNATURE: Any = None
 
-    Use 3 to 6 words in the exact same language as the message. Output only the
-    title: no quotes, no prefix, no markdown, and no trailing punctuation.
-    """
 
-    message_excerpt: str = dspy.InputField(desc="Bounded excerpt of the person's first message.")
-    title: str = dspy.OutputField(
-        desc="Short descriptive title (3-6 words) in the message's language, plain text."
-    )
+def _session_title_signature() -> Any:
+    """Build the DSPy signature lazily so importing this module does not load DSPy at boot."""
+    global _SESSION_TITLE_SIGNATURE  # noqa: PLW0603
+    if _SESSION_TITLE_SIGNATURE is None:
+        import dspy  # noqa: PLC0415
+
+        class _SessionTitleSignature(dspy.Signature):
+            """Write a short, descriptive title for a new conversation from its first message.
+
+            Use 3 to 6 words in the exact same language as the message. Output only the
+            title: no quotes, no prefix, no markdown, and no trailing punctuation.
+            """
+
+            message_excerpt: str = dspy.InputField(
+                desc="Bounded excerpt of the person's first message."
+            )
+            title: str = dspy.OutputField(
+                desc="Short descriptive title (3-6 words) in the message's language, plain text."
+            )
+
+        _SESSION_TITLE_SIGNATURE = _SessionTitleSignature
+    return _SESSION_TITLE_SIGNATURE
 
 
 def fast_auto_title_enabled() -> bool:
@@ -292,10 +304,12 @@ async def resolve_fast_title_model(app: "FastAPI", session_id: str) -> tuple[str
 
 def _generate_title_sync(provider_id: str, model_id: str, excerpt: str) -> str:
     """Run one isolated off-turn DSPy Predict call to name the conversation."""
+    import dspy  # noqa: PLC0415
+
     from clio_agent.gact.fleet_settings import model_route  # noqa: PLC0415
 
     lm, adapter = model_route(provider_id, model_id)
-    predict = dspy.Predict(_SessionTitleSignature)
+    predict = dspy.Predict(_session_title_signature())
     ctx: dict[str, Any] = {"lm": lm}
     if adapter is not None:
         ctx["adapter"] = adapter

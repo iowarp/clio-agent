@@ -1,24 +1,4 @@
-"""The browser service: one Chromium per profile, pages owned by sessions, one event loop.
-
-Playwright's async API runs on one event loop thread owned by this module, started by the
-first browser call. A tool call arrives on a dispatch worker thread and submits its work to
-that loop with :func:`asyncio.run_coroutine_threadsafe`, so a browser call never runs on the
-application's event loop. The calling thread waits by polling: Stop (the turn's cooperative
-cancellation) cancels the work. Nothing else ends it unless the operator sets
-``browser.action_timeout_s``, which never counts time spent waiting for the person's answer
-to a host question (BR17; Playwright's own timeouts are off, since its clock cannot pause).
-
-A profile is one persistent Chromium context (``<state>/browser/profiles/<name>``), so
-sign-ins survive restarts and every session shares them (BR5). A page belongs to the session
-that opened it and outlives that session's ``run_code`` kernel: a cancelled script or a
-restarted kernel never loses a tab. Pages close when their session is deleted or, for a
-child session, when its task settles (:func:`close_session`). A profile with no pages for
-``browser.idle_minutes`` closes its browser.
-
-Chromium runs with its own sandbox, never inside CLIO's write fence (plan, "Chromium's own
-sandbox"). When the sandbox cannot start, the launch is refused with
-``browser_sandbox_unavailable`` unless ``browser.allow_unsandboxed`` is set.
-"""
+"""Session-owned pages on one Playwright loop. Ordinary pages share profile sign-ins."""
 
 from __future__ import annotations
 
@@ -116,6 +96,7 @@ class PageRecord:
     favicon_src: str = ""
     loading: bool = False
     closed: bool = False
+    preview_port: int | None = None
     #: The last main-frame address requested, and why it failed if it did.
     main_url: str = ""
     load_error: dict[str, Any] | None = None
@@ -377,7 +358,12 @@ class BrowserService:
         return f"p{next(self._ids)}"
 
     async def _register(
-        self, session_id: str, label: str, page: Any, profile: Profile
+        self,
+        session_id: str,
+        label: str,
+        page: Any,
+        profile: Profile,
+        preview_port: int | None = None,
     ) -> PageRecord:
         record = PageRecord(
             id=self._new_id(),
@@ -385,10 +371,15 @@ class BrowserService:
             label=label,
             profile=profile.name,
             page=page,
+            preview_port=preview_port,
             lock=asyncio.Lock(),
         )
+        try:
+            await self._bind(record, page)
+        except BaseException:
+            await page.close()
+            raise
         self.pages[record.id] = record
-        await self._bind(record, page)
         self.publish(PAGE_OPENED, record)
         return record
 
@@ -405,7 +396,14 @@ class BrowserService:
         page.on("load", lambda _page: self._loaded(record))
         await host_gate.attach(self, record)
 
-    async def open(self, session_id: str, label: str, call_ids: tuple[str, ...] = ()) -> PageRecord:
+    async def open(
+        self,
+        session_id: str,
+        label: str,
+        call_ids: tuple[str, ...] = (),
+        *,
+        preview_port: int | None = None,
+    ) -> PageRecord:
         open_pages = [p for p in self.pages.values() if not p.closed]
         if len(open_pages) >= settings.max_pages():
             mine = sum(1 for p in open_pages if p.session_id == session_id)
@@ -424,7 +422,13 @@ class BrowserService:
                 others=len(open_pages) - mine,
             )
         profile = await self.profile(session_id, call_ids=call_ids)
-        return await self._register(session_id, label, await profile.context.new_page(), profile)
+        if preview_port is not None:
+            from clio_agent.gact.browser.preview import isolated_page  # noqa: PLC0415
+
+            page = await isolated_page(profile)
+        else:
+            page = await profile.context.new_page()
+        return await self._register(session_id, label, page, profile, preview_port)
 
     async def _adopt(self, page: Any) -> None:
         """A page the page itself opened (a popup) belongs to its opener's session."""
@@ -728,6 +732,7 @@ class BrowserService:
         return {
             "id": record.id,
             "session_id": record.session_id,
+            **({"preview_port": record.preview_port} if record.preview_port is not None else {}),
             "label": record.label,
             "url": shown,
             "host": (urlsplit(shown).hostname or "").lower(),

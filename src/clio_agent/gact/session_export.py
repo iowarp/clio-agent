@@ -190,8 +190,12 @@ def _session_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
     )
     if source == "unavailable" and messages:
         issues.append({"reason": "semantic_trace_unavailable"})
+    wire = session.to_wire()
+    code = wire["metadata"].get("code")
+    if isinstance(code, dict) and code.pop("fx_profile", None) is not None:
+        issues.append({"reason": "fx_profile_not_portable"})
     return {
-        "session": session.to_wire(),
+        "session": wire,
         "workspace": workspace.to_wire() if workspace else None,
         "messages": messages,
         "context_files": [dict(row) for row in app.state.context_files.get(sid, {}).values()],

@@ -87,7 +87,7 @@ from clio_agent.gact.types import (
     LMProviderPreset,
     LMProviderRequest,
 )
-from clio_agent.providers.model_discovery import resolve_cloud_api_key
+from clio_agent.providers.model_discovery import claude_code_signed_out, resolve_cloud_api_key
 from clio_agent.providers.support_restore import missing_support_status
 from clio_agent.runtime.fresh_loop import run_in_new_loop
 
@@ -186,34 +186,27 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
     def _codex_readiness(*, ignore_startup: bool = False) -> tuple[str, str, bool, str]:
         """Return status, message, verified flag, and live default for Codex."""
 
+        from clio_agent.providers import model_discovery  # noqa: PLC0415
         from clio_agent.providers.codex.credentials import direct_signed_in  # noqa: PLC0415
-        from clio_agent.providers.codex.errors import (  # noqa: PLC0415
-            CODEX_AUTHENTICATION_ERROR_MESSAGE,
-        )
 
-        if not direct_signed_in():
-            return (
-                "auth_required",
-                CODEX_AUTHENTICATION_ERROR_MESSAGE,
-                False,
-                "",
-            )
+        try:
+            problem = model_discovery.codex_sign_in_problem()
+        except model_discovery.OverlayMalformedError as exc:
+            return "unavailable", f"Codex model catalog is invalid: {exc}", False, ""
+        if problem:
+            # A refused login that is still on disk is asked about again by the next check or bind.
+            status = "auth_check_required" if direct_signed_in() else "auth_required"
+            return status, problem, False, ""
         startup_check = getattr(app.state, "provider_catalog_startup_task", None)
         if not ignore_startup and startup_check is not None and not startup_check.done():
             return "auth_check_required", "Codex models are being checked", False, ""
-        from clio_agent.providers import model_discovery  # noqa: PLC0415
-
         try:
             overlay = model_discovery.overlay_models_wire("codex", "codex")
         except model_discovery.OverlayMalformedError as exc:
             return "unavailable", f"Codex model catalog is invalid: {exc}", False, ""
         if overlay and overlay.get("models") and not overlay.get("staleness"):
-            return (
-                "ready",
-                "Codex credentials validated",
-                True,
-                str(overlay.get("default_model") or ""),
-            )
+            default = str(overlay.get("default_model") or "")
+            return "ready", "Codex credentials validated", True, default
         return (
             "auth_check_required",
             "Codex credentials are present but have not been validated",
@@ -234,9 +227,10 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             return "unavailable", f"Claude Code model catalog is invalid: {malformed}", False, ""
         if verified:
             return "ready", "Claude Code sign-in and models verified", True, default_model
-        return (
+        return (  # a sign-out the last check found re-checks too: a terminal sign-in counts
             "auth_check_required",
-            "Claude Code is installed but has not been verified. Check the provider to sign in.",
+            claude_code_signed_out()
+            or "Claude Code is installed but has not been verified. Check the provider to sign in.",
             False,
             "",
         )

@@ -50,6 +50,10 @@ class ServerUnavailable(ServerSetupError):
     """No CLIO server answers at the URL, and none may be started there."""
 
 
+class ServerAuthRequired(ServerSetupError):
+    """A CLIO server answers at the URL but refuses this client without its bearer token."""
+
+
 class ServerStartFailed(ServerSetupError):
     """A local CLIO server could not be started."""
 
@@ -74,6 +78,12 @@ def _answers(base_url: str, token: str | None) -> bool:
         response = httpx.get(base_url + "/v1/health", headers=headers, timeout=2.0)
     except httpx.HTTPError:
         return False
+    if response.status_code == 401:
+        raise ServerAuthRequired(
+            f"The CLIO server at {base_url} needs its bearer token"
+            + (" and refused the one this client sent" if token else "")
+            + ". Set CLIO_GACT_BEARER_TOKEN to the token that server was started with."
+        )
     return response.status_code in (200, 503)
 
 
@@ -171,7 +181,7 @@ def open_connection(options: ClioOptions, http: httpx.Client) -> Connection:
     connection = Connection(base_url, started, port=options.port)
     try:
         connection.client_id = _register(http)
-        provider = _check_provider(http)
+        provider = _check_provider(http) if options.require_provider else {}
     except BaseException:
         close_connection(connection, http)
         raise

@@ -7,6 +7,9 @@ inspected; regeneration alone is not acceptance.
 
 The repository-inspection integration adds fs_list_directory and fs_search_text
 to the recorded main-agent tool inventory; event order and assistant parts are unchanged.
+The guide and builder plugins every agent carries add their skills and tools to that
+inventory; event order and assistant parts are unchanged. The resolution digest is
+excluded as volatile because plugin text edits move it without changing the wire.
 
 Producer-equivalence cases separately compare passive live views with and
 without an open TurnTranscript. Both views preserve the observed parts.
@@ -64,6 +67,9 @@ _VOLATILE_KEY_TOKENS = (
     "uptime",
     # Absolute per-run paths in the agent provenance (pytest tmp dirs).
     "definition_path",
+    # Content hash of the resolved plugin set: any bundled plugin text edit moves it
+    # while the wire is unchanged. The plugin, skill and tool inventories stay pinned.
+    "digest",
 )
 
 # The installed marketplace decides which plugins and tools an agent resolves; the

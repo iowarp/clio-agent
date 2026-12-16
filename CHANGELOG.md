@@ -1416,7 +1416,7 @@ works; indexed segment searches report the missing-indexer limitation.
 - A2UI widget contracts from clio-schemas 0.5.3, linked selection, bounded table
   export and raster queries, registered visual artifacts, and selection-aware
   agent guidance.
-- New owl branding and supplied icons across desktop profiles, installers, and
+- New branding and supplied icons across desktop profiles, installers, and
   the website, with interactive widget documentation and recorded walkthroughs.
 - Workspace MCP warmup prepares tools without creating a saved session.
 - **Enable beta updates** in Desktop Settings controls Agent and Desktop release

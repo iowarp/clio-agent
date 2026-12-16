@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate CLIO branding from the two approved SVG masters.
-
-Run ``pnpm --dir site install --frozen-lockfile`` once, then
-``uv run python -m scripts.gen_brand_assets``. Sharp is already a site dependency;
-Pillow is already a Python dependency. No tracing or external fonts are used
-for the owl or serif wordmark.
-"""
+"""Regenerate CLIO branding with `uv run --with brotli python -m scripts.gen_brand_assets`."""
 
 from __future__ import annotations
 
@@ -13,92 +7,119 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageOps
 
+from scripts.gen_brand_masters import BRAND, REPO_ROOT, TILE, write_masters
 from scripts.gen_installer_art import write_art
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-BRAND = Path("branding/clio")
-
 # Compatibility exports remain available at their existing paths. Only these
-# product assets are regenerated; screenshots and Clio Coder are not inputs.
+# product assets are regenerated; screenshots are not inputs.
 MARK_EXPORTS = {
     "branding/clio/mark.png": 2048,
     "branding/logo_cropeed.png": 1024,
     "docs/images/logo-small.png": 1024,
     "site/src/assets/brand/clio-mark.png": 1024,
     "site/public/favicon.png": 256,
-    "branding/clio/icons/32x32.png": 32,
-    "branding/clio/icons/128x128.png": 128,
-    "branding/clio/icons/128x128@2x.png": 256,
-    "branding/clio/icons/icon.png": 1024,
 }
+ICON_FILES = {32: "32x32.png", 128: "128x128.png", 256: "128x128@2x.png", 1024: "icon.png"}
+ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
+# The lockup is wide; these are widths.
 WORDMARK_EXPORTS = {
     "branding/clio/wordmark.png": 2048,
     "branding/logo.png": 1024,
     "docs/images/logo-large.png": 1024,
 }
-MARK_COPIES = (
-    "branding/clio/logo.svg",
-    "site/src/assets/brand/clio-mark.svg",
-    "site/public/favicon.svg",
+MARK_COPIES = ("site/src/assets/brand/clio-mark.svg", "site/public/favicon.svg")
+# The website's 24-36px slots draw the small geometry.
+SMALL_MARK_COPIES = (
+    "site/src/assets/brand/clio-mark-small.svg",
+    "site/public/clio-mark-small.svg",
 )
 
 RENDER_SVG = """
-const { createRequire } = require('node:module');
 const fs = require('node:fs');
-const path = require('node:path');
+const sharp = require('sharp');
 const jobs = JSON.parse(fs.readFileSync(0, 'utf8'));
-const sharp = createRequire(path.resolve('site/package.json'))('sharp');
 (async () => {
-  for (const job of jobs) {
-    await sharp(job.source, { density: 192 })
-      .resize(job.size, job.size).png().toFile(job.output);
+  for (const [source, pixels, output] of jobs) {
+    const { width } = await sharp(source).metadata();
+    await sharp(source, { density: 72 * pixels / width }).png().toFile(output);
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
 
 
-def write_native_icons(mark_path: Path, out_dir: Path) -> None:
-    """Write Windows and macOS icons from a freshly rendered SVG export."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    with Image.open(mark_path) as source:
-        image = source.convert("RGBA")
-    image.save(
-        out_dir / "icon.ico",
-        format="ICO",
-        sizes=[(size, size) for size in (16, 24, 32, 48, 64, 128, 256)],
-    )
-    image.save(out_dir / "icon.icns", format="ICNS")
+def _render(root: Path, sources: set[tuple[str, int]]) -> dict[tuple[str, int], Image.Image]:
+    """Rasterise each master and size once, then downsample with alpha-aware Lanczos."""
+    images = {}
+    with TemporaryDirectory(dir=root) as scratch:
+        jobs = {
+            (name, width): (str(root / BRAND / name), 3 * width, f"{scratch}/{name}-{width}.png")
+            for name, width in sources
+        }
+        subprocess.run(
+            ["node", "-e", RENDER_SVG],
+            input=json.dumps(list(jobs.values())),
+            text=True,
+            cwd=root / "site",
+            check=True,
+        )
+        for key, (_, _, file) in jobs.items():
+            with Image.open(file) as image:
+                images[key] = image.resize(
+                    (key[1], round(image.height / 3)), Image.Resampling.LANCZOS
+                )
+    return images
+
+
+def write_web_icons(icons: Path, tile: Image.Image) -> None:
+    """Browsers apply their own corner masks, so extend the night ground to the edges."""
+    square = Image.new("RGB", tile.size, TILE)
+    square.paste(tile, mask=tile.getchannel("A"))
+    for size in (180, 192, 512):
+        name = "apple-touch-icon.png" if size == 180 else f"icon-{size}.png"
+        square.resize((size, size), Image.Resampling.LANCZOS).save(icons / name)
 
 
 def generate_assets(root: Path = REPO_ROOT) -> None:
-    """Refresh website, UI, native icons, installer art and legacy exports."""
-    jobs = []
-    for master, exports in (("mark.svg", MARK_EXPORTS), ("wordmark.svg", WORDMARK_EXPORTS)):
-        source = root / BRAND / master
-        if not source.is_file():
-            raise FileNotFoundError(source)
-        for relative, size in exports.items():
-            output = root / relative
-            output.parent.mkdir(parents=True, exist_ok=True)
-            jobs.append({"source": str(source), "output": str(output), "size": size})
-    subprocess.run(
-        ["node", "-e", RENDER_SVG],
-        input=json.dumps(jobs),
-        text=True,
-        cwd=root,
-        check=True,
+    """Refresh masters, website, UI, native icons, installer art and legacy exports."""
+    write_masters(root)
+    exports = {
+        **{path: ("mark.svg", width) for path, width in MARK_EXPORTS.items()},
+        **{path: ("wordmark.svg", width) for path, width in WORDMARK_EXPORTS.items()},
+        "branding/clio/tray-template.png": ("tray-template.svg", 44),
+    }
+    tiles = {
+        size: ("icon-tile-small.svg" if size <= 32 else "icon-tile.svg", size)
+        for size in set(ICO_SIZES).union(ICON_FILES)
+    }
+    images = _render(root, set(exports.values()).union(tiles.values()))
+    for relative, key in exports.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        images[key].save(path)
+
+    icons = root / BRAND / "icons"
+    icons.mkdir(exist_ok=True)
+    for size, filename in ICON_FILES.items():
+        images[tiles[size]].save(icons / filename)
+    frames = [images[tiles[size]] for size in ICO_SIZES]
+    frames[-1].save(
+        icons / "icon.ico",
+        sizes=[(size, size) for size in ICO_SIZES],
+        append_images=frames[:-1],
     )
+    images[tiles[1024]].save(icons / "icon.icns", append_images=frames)
+    write_web_icons(icons, images[tiles[1024]])
     for relative in MARK_COPIES:
         shutil.copyfile(root / BRAND / "mark.svg", root / relative)
-    write_native_icons(root / BRAND / "mark.png", root / BRAND / "icons")
-    # Keep the legacy wide banner URL usable. The README uses wordmark.svg.
-    with Image.open(root / BRAND / "wordmark.png") as logo:
-        banner = ImageOps.pad(logo, (2172, 724), color=(0, 0, 0, 0))
-        banner.save(root / "docs/images/banner.png")
-    write_art(root / BRAND / "installer", root / BRAND / "mark.png", root / BRAND / "wordmark.png")
+    for relative in SMALL_MARK_COPIES:
+        shutil.copyfile(root / BRAND / "mark-small.svg", root / relative)
+    banner = ImageOps.pad(images["wordmark.svg", 2048], (2172, 724), color=(0, 0, 0, 0))
+    banner.save(root / "docs/images/banner.png")
+    write_art(root / BRAND / "installer", root / BRAND / "mark.png")
     print("Regenerated CLIO SVG copies, PNG exports, native icons and installer art.")
 
 

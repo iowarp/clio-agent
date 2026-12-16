@@ -24,6 +24,7 @@ from clio_agent.client.client import (
 )
 from clio_agent.client.connection import (
     ProviderNotConfigured,
+    ServerAuthRequired,
     ServerSetupError,
     ServerStartFailed,
     ServerUnavailable,
@@ -103,6 +104,7 @@ __all__ = [
     "ProviderNotConfigured",
     "RunResult",
     "RunSession",
+    "ServerAuthRequired",
     "ServerSetupError",
     "ServerStartFailed",
     "ServerUnavailable",

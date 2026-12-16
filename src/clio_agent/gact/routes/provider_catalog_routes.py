@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
@@ -22,7 +23,7 @@ from clio_agent.providers.dependencies import (
     ensure_provider_support,
     provider_support_installable,
 )
-from clio_agent.providers.install_jobs import INSTALLS, InstallJob
+from clio_agent.providers.install_jobs import INSTALLS, InstallJob, job_wire
 
 
 def _install_failure_copy(provider_kind: str) -> tuple[str, str]:
@@ -284,7 +285,7 @@ def register_provider_catalog_routes(
             on_finish=_finished,
         )
         if not wait:
-            return JSONResponse(status_code=202, content=job.to_wire())
+            return JSONResponse(status_code=202, content=await asyncio.to_thread(job_wire, job))
 
         await job.wait_async()
         if job.error_code == _NOTHING_TO_INSTALL:
@@ -304,10 +305,13 @@ def register_provider_catalog_routes(
                     )
                 ).model_dump(exclude_none=True),
             )
+        wire = await asyncio.to_thread(job_wire, job)
         return {
             "provider_id": preset.id,
-            "installed": job.installed,
-            "instructions": job.instructions,
+            "installed": wire["installed"],
+            "changed": wire["changed"],
+            "instructions": wire["instructions"],
+            **({"support": wire["support"]} if "support" in wire else {}),
         }
 
     @app.get("/v1/providers/{provider_id}/install")
@@ -328,7 +332,7 @@ def register_provider_catalog_routes(
                     )
                 ).model_dump(exclude_none=True),
             )
-        return job.to_wire()
+        return await asyncio.to_thread(job_wire, job)
 
     @app.get("/v1/providers/{provider_id}/handshake")
     async def provider_handshake(
@@ -388,7 +392,12 @@ def register_provider_catalog_routes(
                     return {
                         "models": [],
                         "source": "unavailable",
-                        "error": (CODEX_AUTHENTICATION_ERROR_MESSAGE if auth_failure else failure),
+                        "error": (
+                            model_discovery.codex_refusal(failure)
+                            or CODEX_AUTHENTICATION_ERROR_MESSAGE
+                            if auth_failure
+                            else failure
+                        ),
                         "connectivity": "ok" if auth_failure else "unreachable",
                         "auth": "rejected" if auth_failure else "deferred",
                         "latency_ms": None,

@@ -5,7 +5,7 @@ variables, or use ssh (which :mod:`fence_ssh` routes), get through. A raw TCP cl
 Slurm's ``sbatch`` and ``squeue`` dial ``slurmctld`` directly and fail with "Unable to contact
 slurm controller". A site lists such endpoints in ``sandbox.forward_tcp`` (or
 ``CLIO_SANDBOX_FORWARD_TCP``, comma-separated ``host:port``), and every fenced child starts
-behind the helper's forwarder (``net_connect.py forward``):
+behind the helper's forwarder (``net_connect.py forward``, :mod:`net_forward`):
 
 * When the host resolves to a loopback address on this machine (a login node that is also the
   controller), the forwarder listens on that same address and port inside the sandbox, so the
@@ -44,7 +44,7 @@ PUBLISHED_ENV = "CLIO_FORWARDED_TCP"
 def configured_endpoints() -> list[tuple[str, int]]:
     """The declared ``(host, port)`` endpoints; a malformed entry is logged and skipped."""
     from clio_agent import conf  # noqa: PLC0415 - avoid import cycle at module load
-    from clio_agent.runtime.net_connect import _split_authority  # noqa: PLC0415
+    from clio_agent.runtime.net_forward import _split_authority  # noqa: PLC0415
 
     try:
         raw: list[str] = conf.resolve(

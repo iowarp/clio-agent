@@ -16,6 +16,11 @@ its plugins from whoever delegates to it instead of naming them::
 
     explore = Subagent("explore", prompt=PromptFile("prompt/explore.md"),
                        derive="caller", effects="read")
+
+An external coding engine driven over ACP is also a defined subagent kind,
+declared in a plugin's ``subagents/`` folder::
+
+    code = CodingEngine("code", engine="fx")
 """
 
 from __future__ import annotations
@@ -25,6 +30,13 @@ from typing import Any
 
 from clio_agent.sdk.model import Prefers
 from clio_agent.sdk.versions import PluginRef
+
+#: Typed boundary carried by every ``CodingEngine`` subagent spec.
+CODE_CONTRACT: dict[str, str] = {
+    "input": "CodeTask",
+    "output": "CodeReport",
+    "module": "clio_agent.gact.acp.code_contract",
+}
 
 
 @dataclass(frozen=True)
@@ -82,4 +94,46 @@ class Subagent:
             "internal": bool(self.internal),
             "derive": str(self.derive or ""),
             "effects": str(self.effects or ""),
+        }
+
+
+@dataclass(frozen=True, init=False)
+class CodingEngine(Subagent):
+    """A coding engine defined as a subagent: an external ACP process, not a flow.
+
+    Declared in a plugin's ``subagents/`` folder::
+
+        code = CodingEngine("code", engine="fx")
+
+    Its typed contract is :class:`~clio_agent.gact.acp.code_contract.CodeTask` in
+    and :class:`~clio_agent.gact.acp.code_contract.CodeReport` out.
+    """
+
+    engine: str = "fx"
+
+    def __init__(
+        self,
+        id: str,  # noqa: A002 - the design's public field name
+        engine: str = "fx",
+        *,
+        description: str = "",
+        prefers: Prefers | None = None,
+        internal: bool = False,
+    ) -> None:
+        super().__init__(
+            id=str(id or "").strip(),
+            description=str(description or ""),
+            prefers=prefers,
+            flow="",
+            internal=bool(internal),
+        )
+        object.__setattr__(self, "engine", str(engine or "").strip())
+
+    def describe(self) -> dict[str, Any]:
+        """The declaration as data, read by the loader, with its typed contract."""
+        return {
+            **super().describe(),
+            "kind": "coding_engine",
+            "engine": self.engine,
+            "contract": dict(CODE_CONTRACT),
         }

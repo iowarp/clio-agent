@@ -10,10 +10,12 @@ from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel
 
 from clio_agent.arc.task_types import CoreReference, MailItem, argument_digest
+from clio_agent.gact.acp import prompt_queue
 from clio_agent.gact.context_references import authorize_context_reference_parts_sync
 from clio_agent.gact.events import Event
 from clio_agent.gact.native_work import now
 from clio_agent.gact.off_loop import join_off_loop
+from clio_agent.gact.session_kind import session_kind
 from clio_agent.gact.types import (
     ErrorEnvelope,
     ErrorInfo,
@@ -243,24 +245,31 @@ def promote_next(app: Any, sid: str) -> None:
     try:
         promote(app, sid, item.id, item.revision, automatic=True)
     except HTTPException as error:
-        history = app.state.task_history
-        value = history.read_content(item.content)
-        reason = {"status_code": error.status_code, "detail": error.detail}
-        if value.get("promotion_error") == reason:
-            return
-        content = history.write_content(
-            sid, {**value, "promotion_error": reason, "updated_at": now()}
-        )
-        history.update_mail(
-            item.model_copy(
-                update={
-                    "content": content,
-                    "delivery": "queued" if error.status_code >= 500 else "held",
-                    "revision": item.revision + 1,
-                }
-            ),
-            expected_revision=item.revision,
-        )
+        hold(app, sid, item, error)
+
+
+def hold(app: Any, sid: str, item: MailItem, error: HTTPException) -> bool:
+    """Keep why an automatic promotion failed on the item; held unless the server failed.
+
+    ``False`` when the item already carries that same reason.
+    """
+    history = app.state.task_history
+    value = history.read_content(item.content)
+    reason = {"status_code": error.status_code, "detail": error.detail}
+    if value.get("promotion_error") == reason:
+        return False
+    content = history.write_content(sid, {**value, "promotion_error": reason, "updated_at": now()})
+    history.update_mail(
+        item.model_copy(
+            update={
+                "content": content,
+                "delivery": "queued" if error.status_code >= 500 else "held",
+                "revision": item.revision + 1,
+            }
+        ),
+        expected_revision=item.revision,
+    )
+    return True
 
 
 def register_mailbox_routes(app: FastAPI) -> None:
@@ -432,7 +441,10 @@ def register_mailbox_routes(app: FastAPI) -> None:
                 history.record_mail(item)
                 return wire(app, item)
 
-        return await app.state.task_history.io.run(accept)
+        row = await app.state.task_history.io.run(accept)
+        if session_kind(session) == "code":  # an idle thread takes it now
+            await prompt_queue.promote_next(app, sid)
+        return row
 
     @app.post("/v1/sessions/{sid}/queued-messages/reorder")
     async def reorder(sid: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -557,5 +569,6 @@ def register_mailbox_routes(app: FastAPI) -> None:
 
     @app.post("/v1/sessions/{sid}/queued-messages/{identity}/promote")
     async def send_now(sid: str, identity: str, body: PromoteRequest) -> dict[str, Any]:
-        require_session(sid)
+        if session_kind(require_session(sid)) == "code":
+            return await prompt_queue.promote(app, sid, identity, body.revision)
         return await app.state.task_history.io.run(promote, app, sid, identity, body.revision)

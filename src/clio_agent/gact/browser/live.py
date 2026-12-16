@@ -343,7 +343,10 @@ async def _navigate(page: Any, message: dict[str, Any]) -> None:
 
 def _admitted(websocket: Any, app: Any) -> tuple[int, str] | None:
     """``None`` when the viewer may connect, else ``(close code, reason)``."""
-    from clio_agent.gact.auth import supplied_bearer_token  # noqa: PLC0415
+    from clio_agent.gact.auth import (  # noqa: PLC0415
+        browser_cookie_admits,
+        supplied_bearer_token,
+    )
     from clio_agent.gact.origin_guard import browser_origin_allowed  # noqa: PLC0415
 
     origin = websocket.headers.get("origin")
@@ -352,15 +355,23 @@ def _admitted(websocket: Any, app: Any) -> tuple[int, str] | None:
     ):
         return 4403, "origin_not_allowed"
     expected = getattr(app.state, "bearer_token", None)
-    if expected is not None and not hmac.compare_digest(
-        supplied_bearer_token(websocket.scope), expected
+    if (
+        expected is not None
+        and not hmac.compare_digest(supplied_bearer_token(websocket.scope), expected)
+        and not browser_cookie_admits(websocket.scope, app.state)
     ):
         return 4401, "authentication_required"
     return None
 
 
+def _visible_page(app: Any, record: Any, session_id: str) -> bool:
+    """Previews are private to the exact session. Ordinary pages include subagents' pages."""
+    if getattr(record, "preview_port", None) is not None:
+        return record.session_id == session_id
+    return _in_family(app, record.session_id, session_id)
+
+
 def _in_family(app: Any, page_session: str, session_id: str) -> bool:
-    """Whether ``page_session`` is ``session_id`` or one of its children (a subagent's page)."""
     current = page_session
     for _ in range(8):  # spawn depth is bounded well below this
         if current == session_id:
@@ -384,7 +395,7 @@ async def _serve(app: Any, websocket: Any, session_id: str, page_id: str) -> Non
     svc = service()
     record = svc.pages.get(page_id)
     if refusal is None and (
-        record is None or record.closed or not _in_family(app, record.session_id, session_id)
+        record is None or record.closed or not _visible_page(app, record, session_id)
     ):
         refusal = (4404, "page_not_found")
     if refusal is not None:
@@ -530,9 +541,7 @@ def register_browser_routes(app: Any) -> None:
         """The conversation's pages and its subagents' (labelled by their task)."""
         svc = service()
         records = [r for r in list(svc.pages.values()) if not r.closed]
-        return {
-            "pages": [svc.state(r) for r in records if _in_family(app, r.session_id, session_id)]
-        }
+        return {"pages": [svc.state(r) for r in records if _visible_page(app, r, session_id)]}
 
     @app.post("/v1/sessions/{session_id}/browser/pages")
     async def browser_open_for_person(session_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -572,6 +581,10 @@ def register_browser_routes(app: Any) -> None:
             record = await asyncio.to_thread(_open_for_person, svc, session_id, url)
         except BrowserError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        # A first browser launch can outlast the session that requested the page.
+        if app.state.sessions.get(session_id) is None:
+            await asyncio.to_thread(svc.close_page, record)
+            raise HTTPException(status_code=404, detail="session not found")
         return {"page": svc.state(record)}
 
     @app.post("/v1/sessions/{session_id}/browser/pages/{page_id}/trust-certificate")
@@ -586,7 +599,7 @@ def register_browser_routes(app: Any) -> None:
             raise HTTPException(status_code=422, detail="scope is session or workspace")
         svc = service()
         record = svc.pages.get(page_id)
-        if record is None or record.closed or not _in_family(app, record.session_id, session_id):
+        if record is None or record.closed or not _visible_page(app, record, session_id):
             raise HTTPException(status_code=404, detail="browser page not found")
         svc.app = app
         try:
@@ -600,7 +613,7 @@ def register_browser_routes(app: Any) -> None:
 
         svc = service()
         record = svc.pages.get(page_id)
-        if record is None or record.closed or not _in_family(app, record.session_id, session_id):
+        if record is None or record.closed or not _visible_page(app, record, session_id):
             raise HTTPException(status_code=404, detail="browser page not found")
         svc.app = app
         host = await asyncio.to_thread(allow_blocked, svc, record)

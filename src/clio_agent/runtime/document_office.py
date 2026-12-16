@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
 from clio_agent import paths
 from clio_agent.runtime.execution_environment import bundled_root
+
+logger = logging.getLogger(__name__)
 
 
 def _bundled_office() -> Path | None:
@@ -55,7 +58,7 @@ def prepare_office_runtime(
     timings: dict[str, float] | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> str:
-    """Use an installed renderer or provision a private verified renderer automatically.
+    """Use an installed renderer that converts, else provision a private verified one.
 
     ``timings``, when given, receives the renderer's unpack and seed seconds.
     """
@@ -67,8 +70,13 @@ def prepare_office_runtime(
     if native and not Path(native).resolve().is_relative_to(managed_root.resolve()):
         if progress is not None:
             progress("Getting Office ready (first time only)...")
-        seed_profile(Path(native), office_profile_templates())
-        return native
+        if seed_profile(Path(native), office_profile_templates()):
+            return native
+        logger.warning(
+            "reason=office_native_unusable: %s could not convert a Word document; "
+            "using CLIO's own renderer",
+            native,
+        )
     # A discovered managed executable still needs its host-side access repair.
     return ensure_office(
         managed_root,

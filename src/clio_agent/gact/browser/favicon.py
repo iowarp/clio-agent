@@ -64,7 +64,7 @@ def _media_type(body: bytes, declared: str) -> str:
 
 async def refresh(record: PageRecord) -> None:
     """Read the icon of the page ``record`` shows now, unless it is the one it has."""
-    if urlsplit(record.url()).scheme not in _WEB:
+    if record.preview_port is not None or urlsplit(record.url()).scheme not in _WEB:
         record.favicon = record.favicon_src = ""
         return
     try:

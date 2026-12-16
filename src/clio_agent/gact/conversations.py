@@ -46,6 +46,7 @@ from clio_agent.gact.session_input import (
     harness_wake_text,
     input_delivery,
 )
+from clio_agent.gact.session_kind import session_kind
 from clio_agent.gact.session_mail import WRITTEN_INPUT_KINDS, SessionMail, StagedInput
 from clio_agent.gact.sessions import SessionStore
 from clio_agent.gact.spawn_context import PrepareChild
@@ -168,7 +169,7 @@ class Conversations:
         if self._restoring or self._model_recording.get(sid):
             return False
         session = self.sessions.get(sid)
-        if session is None or self.model_paused(sid):
+        if session is None or session_kind(session) == "code" or self.model_paused(sid):
             return False
         if conversation_stop_hold.holds(self.sessions, self.history, sid, item):
             return False  # stopped by the person: waits for their next message
@@ -285,16 +286,16 @@ class Conversations:
             )
 
     async def _admit(self, sid: str) -> tuple[str, Any] | None:
+        if session_kind(self.sessions.get(sid)) == "code":
+            return None  # Code sessions run via ACP turns, never mailbox wakes
+
         def select() -> ConversationSegment | None:
             with self.history.serialized():
                 if (
                     self._closing
                     or self.history.requires_recovery
                     or self._model_recording.get(sid)
-                ):
-                    return None
-                if (
-                    self.execution_gate(sid) is not None
+                    or self.execution_gate(sid) is not None
                     or self.sessions.startup_retirement_error(sid) is not None
                 ):
                     return None

@@ -18,6 +18,8 @@ import contextlib
 import logging
 import select
 import socket
+from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import httpcore
@@ -127,9 +129,8 @@ class _SocketStream(httpcore.AsyncNetworkStream):
 class _FencedBackend(httpcore.AsyncNetworkBackend):
     """Opens every connection to the one declared port inside the fenced namespace."""
 
-    def __init__(self, target: FencedNamespace, port: int) -> None:
-        self._target = target
-        self._port = port
+    def __init__(self, dial: Callable[[float | None], Awaitable[socket.socket]]) -> None:
+        self._dial = dial
 
     async def connect_tcp(
         self,
@@ -141,7 +142,7 @@ class _FencedBackend(httpcore.AsyncNetworkBackend):
     ) -> httpcore.AsyncNetworkStream:
         del host, port, local_address, socket_options  # always the declared port, in the fence
         try:
-            sock = await dial_fenced(self._target, self._port, timeout)
+            sock = await self._dial(timeout)
         except (OSError, TimeoutError) as exc:
             raise httpcore.ConnectError(str(exc)) from exc
         reader, writer = await asyncio.open_connection(sock=sock)
@@ -156,13 +157,20 @@ class _FencedBackend(httpcore.AsyncNetworkBackend):
         await asyncio.sleep(seconds)
 
 
-class FencedServiceTransport(httpx.AsyncHTTPTransport):
+class OwnedSocketTransport(httpx.AsyncHTTPTransport):
+    """HTTP over one owner's dialer. A request URL cannot select a different socket target."""
+
+    def __init__(self, dial: Callable[[float | None], Awaitable[socket.socket]]) -> None:
+        super().__init__(trust_env=False)
+        # httpx takes no network backend; its connection pool is the seam (httpx 0.28).
+        self._pool = httpcore.AsyncConnectionPool(network_backend=_FencedBackend(dial))
+
+
+class FencedServiceTransport(OwnedSocketTransport):
     """httpx's transport, connecting to the declared port inside the fenced namespace."""
 
     def __init__(self, target: FencedNamespace, port: int) -> None:
-        super().__init__(trust_env=False)
-        # httpx takes no network backend; its connection pool is the seam (httpx 0.28).
-        self._pool = httpcore.AsyncConnectionPool(network_backend=_FencedBackend(target, port))
+        super().__init__(partial(dial_fenced, target, port))
 
 
 __all__ = ["FencedServiceTransport", "dial_fenced", "fenced_target"]

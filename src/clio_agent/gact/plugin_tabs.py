@@ -333,7 +333,7 @@ class PluginTabs:
                 continue
             outcome = PayloadOutcome(uri=str(item.get("uri") or uri))
             try:
-                messages = payload_messages(item)
+                messages: list[Mapping[str, Any]] = list(payload_messages(item))
                 if first and "createSurface" not in messages[0]:
                     raise ServerSurfaceRefusal(
                         "a2ui_validation_failed",
@@ -696,7 +696,7 @@ class PluginTabs:
                 return outcomes or None
             outcome = PayloadOutcome(uri=str(getattr(resource, "uri", "") or ""))
             try:
-                messages = payload_messages(resource)
+                messages: list[Mapping[str, Any]] = list(payload_messages(resource))
                 with self._lock:
                     before = state.surfaces
                     after, applied = apply_batch(

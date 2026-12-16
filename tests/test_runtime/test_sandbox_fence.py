@@ -341,14 +341,17 @@ for port in map(int, sys.argv[1:]):
 
 
 @_LANDLOCK
+@pytest.mark.parametrize("carve_out", ["chokepoint", "allow_connect_ports"])
 def test_a_landlock_fenced_child_cannot_connect_to_clio_ports(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, carve_out: str
 ) -> None:
     """The kernel refuses CLIO's listening ports, keeps the proxy's, and leaves the rest alone.
 
     The listeners live in this test process, which stands in for the CLIO server, so the
     port set is read the way the server reads it. A closed port answers ``ECONNREFUSED``,
-    not ``EACCES``: only the listed ports are refused.
+    not ``EACCES``: only the listed ports are refused. The proxy is either the network
+    chokepoint or a Code session's loopback model proxy, which the ACP spawn names in
+    ``allow_connect_ports``; either way the GACT port stays refused.
     """
     import socket
 
@@ -367,7 +370,9 @@ def test_a_landlock_fenced_child_cannot_connect_to_clio_ports(
         closed_port = probe_closed.getsockname()[1]
         probe_closed.close()
         server_port, proxy_port = server.getsockname()[1], proxy.getsockname()[1]
-        monkeypatch.setattr(net_chokepoint, "chokepoint_listener_ports", lambda: {proxy_port})
+        chokepoint = {proxy_port} if carve_out == "chokepoint" else set()
+        monkeypatch.setattr(net_chokepoint, "chokepoint_listener_ports", lambda: chokepoint)
+        allowed = [proxy_port] if carve_out == "allow_connect_ports" else []
         state = sandbox.SandboxResult(
             mechanism=sandbox.MECHANISM_LANDLOCK,
             active=True,
@@ -384,6 +389,7 @@ def test_a_landlock_fenced_child_cannot_connect_to_clio_ports(
             write_roots=roots,
             profile=sandbox.PROFILE_SHELL,
             state=state,
+            allow_connect_ports=allowed,
         )
         result = _run(confined, cwd=tmp_path)
     finally:
@@ -392,3 +398,55 @@ def test_a_landlock_fenced_child_cannot_connect_to_clio_ports(
     _require_fence_enforced(result)
     assert result.returncode == 0, result.stderr
     assert result.stdout.split() == ["EACCES", "connected", "ECONNREFUSED"]
+
+
+@_LANDLOCK
+def test_landlock_strict_connect_list_only_admits_named_ports(tmp_path: Path) -> None:
+    """Unlike a local proxy exception, an explicit list denies all other TCP connects."""
+    import socket
+
+    from clio_agent.runtime import landlock_exec
+
+    abi = sandbox_landlock.probe_landlock().abi
+    with socket.socket() as proxy, socket.socket() as other:
+        for listener in (proxy, other):
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+        ports = [proxy.getsockname()[1], other.getsockname()[1]]
+        for allowed in ([ports[0]], []):
+            prefix = sandbox_landlock.landlock_shim_prefix([tmp_path], allow_connect_ports=allowed)
+            result = subprocess.run(
+                [*prefix, sys.executable, "-c", _CONNECT_PROBE, *map(str, ports)],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if abi < landlock_exec.ABI_NET:
+                assert result.returncode == landlock_exec.EXIT_FENCE_FAILED
+                assert "reason=landlock_apply_failed" in result.stderr
+                assert not result.stdout
+            else:
+                assert result.returncode == 0, result.stderr
+                assert result.stdout.split() == ["connected" if allowed else "EACCES", "EACCES"]
+
+
+@_LANDLOCK
+def test_landlock_write_grant_does_not_override_refused_exec(tmp_path: Path) -> None:
+    """The same executable runs outside a refused tree but not in a writable root in it."""
+    from clio_agent.runtime import landlock_exec
+
+    program = Path("/bin/true").resolve()
+    refused = tmp_path.resolve().parents[-2]
+    if refused in program.parents:
+        pytest.skip("the test workspace and system executables share a top-level directory")
+    copy = shutil.copy2(program, tmp_path)
+    prefix = sandbox_landlock.landlock_shim_prefix([tmp_path], refuse_exec=[str(refused)])
+    try:
+        subprocess.run([str(copy)], check=True, timeout=15)
+    except PermissionError:
+        pytest.skip("the unfenced test workspace does not permit execution")
+    subprocess.run([*prefix, str(program)], check=True, timeout=15)
+    result = subprocess.run([*prefix, str(copy)], capture_output=True, text=True, timeout=15)
+    assert result.returncode == landlock_exec.EXIT_FENCE_FAILED
+    assert "reason=exec_failed" in result.stderr
+    assert "Errno 13" in result.stderr

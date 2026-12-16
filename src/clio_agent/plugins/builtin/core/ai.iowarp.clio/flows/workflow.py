@@ -25,7 +25,7 @@ failed fork is offered to the editors like a failed step.
 
 ``after`` only decides when a step may start; it passes no data. A step receives another
 step's result only where its ``input`` names it. A whole-string ``$<step>`` is the final
-answer, a value. Inside text it is the step's whole public response and its
+answer or a coding step's ``CodeReport``. Inside text it is the whole public response and its
 ``workflow_state``. ``$<step>.workflow_state`` is the typed state. A step with no
 ``input`` receives the task and its ``description``. So a read that waits on a write
 gets nothing from the write.
@@ -90,30 +90,34 @@ def _read(result: Any) -> str:
     )
 
 
+def _step_value(result: Any) -> Any:
+    """Return a coding step's typed report or another step's final answer."""
+    if (report := getattr(result, "code_report", None)) is not None:
+        return report.model_dump(mode="json")
+    return getattr(result, "answer", result)
+
+
 def _substitute(value: Any, task: Any, results: dict[str, Any]) -> Any:
     """Replace ``$task`` and ``$<step>`` references.
 
-    A whole-string ``$<step>`` is that step's final answer, a value a tool argument or a
-    parser can use. Inside text it is what a reader needs (:func:`_read`).
+    A whole-string ``$<step>`` is the final answer or a coding step's ``CodeReport``.
+    Inside text it is what a reader needs (:func:`_read`).
     ``$<step>.workflow_state`` is the typed state, itself when whole and its JSON in text.
     Waiting on a step does not insert it into an input that does not name it.
     """
 
     if isinstance(value, str):
 
-        def family(name: str) -> list[str]:
-            return [name, *_fork_labels(name, results)]
-
         def resolve(name: str, *, field: bool, inline: bool) -> Any:
             if name == "task":
                 return task
-            labels = family(name)
+            labels = [name, *_fork_labels(name, results)]
             if field:
                 states = {label: _state(results[label]) for label in labels}
                 return states[name] if len(labels) == 1 else states
             if len(labels) == 1:
                 result = results[name]
-                return _read(result) if inline else getattr(result, "answer", result)
+                return _read(result) if inline else _step_value(result)
             # A forked step's reference reads the whole family, each one labelled.
             return "\n\n".join(
                 f"[{label}]\n"
@@ -450,10 +454,7 @@ class _WorkflowRun:
         return {
             "answer": answer,
             "status": "completed",
-            "results": {
-                step_id: getattr(result, "answer", result)
-                for step_id, result in self.results.items()
-            },
+            "results": {step_id: _step_value(result) for step_id, result in self.results.items()},
             "workflow": self.summary(),
             **(
                 {"workflow_state": dict(self.ctx.workflow_state)} if self.ctx.workflow_state else {}

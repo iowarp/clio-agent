@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import asdict, is_dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from clio_agent import injections
@@ -58,9 +59,27 @@ def _runtime_active_workspace_context(app: "FastAPI", *, session_id: str = "") -
         lines.append(fact("_workspace", {}))
         if allowed_roots:
             lines.append(fact("_write_roots", {"roots": ", ".join(allowed_roots)}))
+    if repository := _repository_facts(root):
+        lines.append(fact("_repository", repository))
     from clio_agent.gact.prompt_pieces import join  # noqa: PLC0415
 
     return join([*lines, *tail])  # the offer list's span rides along (prompt_pieces)
+
+
+def _repository_facts(root: Any) -> dict[str, Any] | None:
+    """The git repository holding the workspace folder, when one does."""
+    from clio_agent.gact.code_git import CodeGitError, resolve_repo_root  # noqa: PLC0415
+
+    folder = Path(str(root)).resolve()
+    try:
+        repo_root = resolve_repo_root(folder).resolve()
+    except CodeGitError as exc:
+        if exc.reason != "not_a_git_repo":
+            trace.event("WORKSPACE-CTX", "repository read failed (%s); omitting it", exc.reason)
+        return None
+    from clio_agent.gact.acp.engines import code_engine_ready  # noqa: PLC0415
+
+    return {"repo_root": str(repo_root), "nested": repo_root != folder, "code": code_engine_ready()}
 
 
 def _inventory_lines(app: Any, session_id: str, fact: Any) -> list[str | None]:

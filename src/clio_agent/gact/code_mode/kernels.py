@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent import conf
+from clio_agent.gact.code_mode import start_timeout_s
 from clio_agent.runtime import trace
 
 __all__ = [
@@ -75,20 +76,6 @@ def _spawn(argv: list[str], **kwargs: Any) -> "subprocess.Popen[bytes]":
 def idle_minutes() -> float:
     """Minutes a kernel waits for its next script before it is stopped."""
     return conf.resolve("code.idle_minutes", env="CLIO_CODE_IDLE_MINUTES", default=30.0, cast=float)
-
-
-def start_timeout_s() -> float:
-    """Seconds a kernel has to start, or to take its tools, before it counts as failed.
-
-    Raises:
-        ValueError: The configured timeout is not positive.
-    """
-    value = conf.resolve(
-        "code.start_timeout_s", env="CLIO_CODE_START_TIMEOUT_S", default=60.0, cast=conf.as_float
-    )
-    if not value > 0:
-        raise ValueError(f"code.start_timeout_s must be positive, not {value}")
-    return value
 
 
 def _environment(

@@ -29,7 +29,7 @@ import httpx
 from clio_agent.client.connection import Connection, close_connection, open_connection
 from clio_agent.client.errors import ClioConnectionError, error_from_response
 from clio_agent.client.events import EventStream
-from clio_agent.client.options import ClioOptions
+from clio_agent.client.options import DEFAULT_REQUEST_TIMEOUT_S, ClioOptions
 from clio_agent.client.run_api import RunAPI
 from clio_agent.client.types import (
     Agent,
@@ -82,7 +82,7 @@ class ClioClient(RunAPI):
         self,
         options: ClioOptions | None = None,
         *,
-        timeout: float = 30.0,
+        timeout: float | None = None,
         stream_read_timeout: float = 60.0,
         retries: int = 0,
         transport: httpx.BaseTransport | None = None,
@@ -94,7 +94,7 @@ class ClioClient(RunAPI):
         token = None if self._in_process else self.options.resolved_token()
         self._http = httpx.Client(
             base_url=self.options.base_url,
-            timeout=timeout,
+            timeout=DEFAULT_REQUEST_TIMEOUT_S if timeout is None else timeout,
             headers={"Authorization": f"Bearer {token}"} if token else None,
             transport=transport,
         )
@@ -178,7 +178,7 @@ class ClioClient(RunAPI):
         """Open a streaming request (SSE) with stream-appropriate timeouts."""
 
         self.open()
-        timeout = httpx.Timeout(30.0, read=self._stream_read_timeout)
+        timeout = httpx.Timeout(DEFAULT_REQUEST_TIMEOUT_S, read=self._stream_read_timeout)
         return self._http.stream(method, path, headers=headers, timeout=timeout)
 
     # -- root surfaces (§3) -------------------------------------------- #

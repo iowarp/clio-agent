@@ -79,6 +79,8 @@ def _message_presentation_metadata(metadata: Mapping[str, Any]) -> dict[str, Any
     """
 
     projected: dict[str, Any] = {}
+    if metadata.get("synthetic") == "command_result":
+        projected["synthetic"] = "command_result"
     delivery = metadata.get("steer_delivery")
     if metadata.get("mid_turn_steer") is True and isinstance(delivery, Mapping):
         message_id = delivery.get("assistant_message_id")
@@ -114,6 +116,9 @@ def _message_presentation_metadata(metadata: Mapping[str, Any]) -> dict[str, Any
     resumes = metadata.get("resumes_turn")  # the turn a restart's recovery continued (CC-O1)
     if isinstance(resumes, str) and resumes:
         projected["resumes_turn"] = resumes
+    timeline = metadata.get("code_timeline")  # a Code turn's streamed text and tool frames
+    if isinstance(timeline, list) and timeline:
+        projected["code_timeline"] = timeline
     return projected
 
 

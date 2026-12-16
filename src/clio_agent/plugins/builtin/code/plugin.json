@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "code",
+  "version": "1.0.0",
+  "description": "CLIO's coding engine subagent for repository work.",
+  "author": {"name": "IoWarp Team"},
+  "license": "BSD-3-Clause",
+  "keywords": ["code", "coding", "acp", "fx"]
+}

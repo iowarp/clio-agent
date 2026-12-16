@@ -28,7 +28,7 @@ Earlier trial failures remain in the local evidence rather than being counted as
 Browser review of both final surfaces confirmed 500 chart rows, 500 map locations
 and a paginated 500-row table. Selecting `station_000` on the map selected its
 table row and highlighted the same chart point. All views retained the same
-artifact reference and row identity. The CLIO owl and custom UI icons rendered.
+artifact reference and row identity. The CLIO mark and custom UI icons rendered.
 
 ## Focused qualification
 
@@ -106,7 +106,7 @@ override a failing full-suite check. Existing platform-gated skips are not passe
 - The form regression reproduced loss of typed input on an unchanged legacy
   surface without a part ID. Skipping an unchanged revision fixes the failure
   while retaining rebuilds for actual legacy updates and fresh lifecycles.
-- Header, footer and favicon use the supplied true vector owl. Mobile docs have
+- Header, footer and favicon use the supplied true vector mark. Mobile docs have
   separate Docs index and On this page controls. Six browser tests passed,
   covering 360/390/412px viewports, reaching the final sidebar entry, navigation,
   gallery pages without a heading menu, and checking that home/docs logos contain
