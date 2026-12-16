@@ -217,7 +217,7 @@ export function DataGrid<TData>({
                       key={header.id}
                       scope="col"
                       className={cn(
-                        "py-2.5 px-3 font-medium whitespace-nowrap select-none",
+                        "py-2.5 px-2.5 font-medium leading-snug select-none",
                         alignRight && "text-right",
                       )}
                     >
@@ -318,7 +318,7 @@ export function DataGrid<TData>({
                         <td
                           key={cell.id}
                           className={cn(
-                            "py-2.5 px-3 whitespace-nowrap",
+                            "py-2.5 px-2.5 whitespace-nowrap",
                             alignRight && "text-right tabular-nums",
                           )}
                         >

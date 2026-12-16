@@ -40,6 +40,25 @@ interface ReliabilityPageProps {
   isLoading: boolean;
 }
 
+function IdentifierList({
+  items,
+  className = "",
+}: {
+  items: string[];
+  className?: string;
+}) {
+  return (
+    <span className={`inline-flex flex-wrap gap-x-1 ${className}`}>
+      {items.map((item, i) => (
+        <span key={item} className="whitespace-nowrap">
+          {item}
+          {i < items.length - 1 ? "," : ""}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function ReliabilityPage({
   failures,
   timeseries,
@@ -87,7 +106,7 @@ export function ReliabilityPage({
               <div className="font-medium text-foreground">{info.title}</div>
               {models.length > 0 ? (
                 <div className="text-caption text-muted-foreground">
-                  {models.join(", ")}
+                  <IdentifierList items={models} />
                 </div>
               ) : null}
             </div>
@@ -327,15 +346,10 @@ export function ReliabilityPage({
                     </dd>
                   </div>
                   {row.models.length > 0 ? (
-                    <div className="max-w-sm">
+                    <div>
                       <dt className="text-muted-foreground">{t`Models`}</dt>
-                      <dd className="flex flex-wrap gap-x-1 text-foreground leading-relaxed">
-                        {row.models.map((m, i) => (
-                          <span key={m}>
-                            {m}
-                            {i < row.models.length - 1 ? "," : ""}
-                          </span>
-                        ))}
+                      <dd className="text-foreground leading-relaxed">
+                        <IdentifierList items={row.models} />
                       </dd>
                     </div>
                   ) : null}
@@ -349,10 +363,14 @@ export function ReliabilityPage({
                     <dt className="text-muted-foreground">{t`First seen`}</dt>
                     <dd className="text-foreground">{formatRelativeTime(row.first_seen_at)}</dd>
                   </div>
-                  <div className="max-w-sm">
+                  <div>
                     <dt className="text-muted-foreground">{t`Affected teams`}</dt>
                     <dd className="text-foreground leading-relaxed">
-                      {row.teams.length > 0 ? row.teams.join(", ") : t`Unassigned`}
+                      {row.teams.length > 0 ? (
+                        <IdentifierList items={row.teams} />
+                      ) : (
+                        t`Unassigned`
+                      )}
                     </dd>
                   </div>
                 </dl>
@@ -375,7 +393,11 @@ export function ReliabilityPage({
                                 {tr.org_unit}
                               </td>
                               <td className="px-3 py-1.5 text-muted-foreground">
-                                {tr.models.length > 0 ? tr.models.join(", ") : "—"}
+                                {tr.models.length > 0 ? (
+                                  <IdentifierList items={tr.models} />
+                                ) : (
+                                  "—"
+                                )}
                               </td>
                               <td className="px-3 py-1.5 text-right tabular-nums font-medium text-status-error whitespace-nowrap">
                                 {tr.occurrences}
@@ -392,14 +414,20 @@ export function ReliabilityPage({
                       {row.sample_traces.map((tr) => (
                         <div key={tr.org_unit} className="space-y-1 px-3 py-2 text-caption">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-medium text-foreground">{tr.org_unit}</span>
+                            <span className="font-medium text-foreground whitespace-nowrap">
+                              {tr.org_unit}
+                            </span>
                             <span className="tabular-nums font-medium text-status-error">
                               {tr.occurrences}
                             </span>
                           </div>
                           <div className="flex items-start justify-between gap-2 text-muted-foreground">
-                            <span className="min-w-0 break-words">
-                              {tr.models.length > 0 ? tr.models.join(", ") : "—"}
+                            <span className="min-w-0">
+                              {tr.models.length > 0 ? (
+                                <IdentifierList items={tr.models} />
+                              ) : (
+                                "—"
+                              )}
                             </span>
                             <span className="shrink-0 tabular-nums">
                               {formatRelativeTime(tr.last_seen_at)}
