@@ -484,6 +484,10 @@ async def _enable_one(app: Any, row: dict[str, Any], item: dict[str, Any], value
         if found.kit:
             _progress(app, row, item, PREPARING)
             await asyncio.to_thread(_prepare_kit, cid, found.kit)
+        from clio_agent.gact.connector_outside import ask_in_conversation  # noqa: PLC0415
+
+        # Where its server runs is asked before it first starts, once.
+        await asyncio.to_thread(ask_in_conversation, app, str(row["session_id"]), cid, "turn_on")
         _progress(app, row, item, ENABLING)
         result = await service.enable(app, cid)
     except service.ConnectorError as exc:

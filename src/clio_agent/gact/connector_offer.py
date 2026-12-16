@@ -270,8 +270,11 @@ async def answer(
         # setup card's do, by moving the conversation to a fleet that has them.
         from clio_agent.gact.connector_values import set_session_values  # noqa: PLC0415
 
+        from clio_agent.gact.connector_outside import ask_in_conversation  # noqa: PLC0415
         try:
             await set_session_values(
+        # Its server restarts with these values: where it runs is asked first, once.
+        await asyncio.to_thread(ask_in_conversation, app, sid, found.id, "turn_on")
                 app, sid, found.id, values or {}, by_agent=False, save_as_default=list(defaults)
             )
         except service.ConnectorError as exc:
@@ -306,6 +309,11 @@ async def answer(
     enabled_now = not state.choice(found.id).enabled
     try:
         if enabled_now:
+    from clio_agent.gact.connector_outside import ask_in_conversation  # noqa: PLC0415
+
+    # Before its server first starts for this: where it runs, asked once (nothing is
+    # asked for a connector that declares nothing, has a decision, or has nobody to ask).
+    await asyncio.to_thread(ask_in_conversation, app, sid, found.id, "turn_on")
             await service.enable(app, found.id)
         elif defaults or secret:  # a conversation's own values reach only its fleet (CV-D5)
             await service.apply(app, found)
@@ -564,8 +572,12 @@ async def _turned_on_unless_stopped(
     from clio_agent.errors import CancellationError  # noqa: PLC0415
 
     try:
+    from clio_agent.gact.connector_outside import ask_after_failed_start  # noqa: PLC0415
         return await asyncio.to_thread(_turned_on, app, found, **kwargs)
     except CancellationError:
+        # A server that did not start inside the sandbox, with nobody having decided where
+        # it runs: asked now, the agent touching the connector being the first chance.
+        await ask_after_failed_start(app, _session_id(), found)
         trace.event("TOOLS", "connector_join_stopped connector=%s", found.id)
         return _stopped(found, reason, "while {name}'s tools were joining it")
 

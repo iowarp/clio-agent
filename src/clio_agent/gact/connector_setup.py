@@ -392,6 +392,7 @@ async def respond(
     elif action == "decline":
         row.update(status="declined", updated_at=_now())
     elif action == "submit":
+        from clio_agent.gact.connector_outside import ask_in_conversation  # noqa: PLC0415
         from clio_agent.gact.connector_values import (  # noqa: PLC0415
             default_keys,
             session_choice,
@@ -402,6 +403,8 @@ async def respond(
         sid = str(row["session_id"])
         found = service.entry(row["connector_id"])
         absent = await asyncio.to_thread(service.missing, found, session_choice(app, sid, found))
+        # The server first starts from this answer: where it runs is asked first, once.
+        await asyncio.to_thread(ask_in_conversation, app, sid, found.id, "turn_on")
         if values:
             try:
                 plain, _secret = service.check_values(found, values, by_agent=False)

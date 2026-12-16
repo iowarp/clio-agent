@@ -84,3 +84,14 @@
       required: true
       agent_settable: true
       help: The full path to a Python that has fastmcp.
+
+# A connector whose server declares that it needs to run outside the sandbox, with nothing
+# to set up: the question about where it runs comes when it is turned on.
+- id: fixture-outside
+  name: Fixture Outside
+  description: A test connector whose server asks to run outside the sandbox
+  outside_sandbox: It starts a helper program that keeps its settings in the person's account.
+  server:
+    command: ${CLIO_CONNECTOR_FIXTURE_PYTHON}
+    args: [-B, "${CLIO_CONNECTOR_FIXTURE_DIR}/connector_fixture_server.py", --mode, counted]
+  needs: []
