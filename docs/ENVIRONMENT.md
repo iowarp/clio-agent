@@ -383,6 +383,8 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_SESSION_RECALL_MAX_SESSIONS` | `gact.session_recall.max_sessions` | int | `5000` | `src/clio_agent/gact/runtime/session_recall_search.py` |
 | `CLIO_SHELL_DEFAULT_OUTPUT_BYTES` | `limits.shell_default_output_bytes` | int | `32768` | `src/clio_agent/tools/servers/shell_server.py` |
 | `CLIO_SHELL_DEFAULT_TIMEOUT_S` | `limits.shell_default_timeout_s` | float | `0.0` | `src/clio_agent/tools/servers/shell_server.py` |
+| `CLIO_SHELL_FOREGROUND_BACKGROUND_AFTER_S` | `limits.shell_foreground_background_after_s` | float | `60.0` | `src/clio_agent/tools/servers/shell_server.py` |
+| `CLIO_SHELL_LEFTOVER_BACKGROUND_AFTER_S` | `limits.shell_leftover_background_after_s` | float | `3.0` | `src/clio_agent/tools/servers/shell_server.py` |
 | `CLIO_SHELL_MAX_COMMAND_CHARS` | `limits.shell_max_command_chars` | int | `16000` | `src/clio_agent/tools/servers/shell_server.py` |
 | `CLIO_SHELL_MAX_OUTPUT_BYTES` | `limits.shell_max_output_bytes` | int | `131072` | `src/clio_agent/tools/servers/shell_server.py` |
 | `CLIO_SHELL_MAX_TIMEOUT_S` | `limits.shell_max_timeout_s` | float | `0.0` | `src/clio_agent/tools/servers/shell_server.py` |

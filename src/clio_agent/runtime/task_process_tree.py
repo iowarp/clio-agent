@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import os
 import signal
+import struct
 import sys
 from typing import Any
 
@@ -161,6 +162,42 @@ class TaskProcessTree:
         except psutil.NoSuchProcess:
             return 0
         return int(alive) + len(self._descendants())
+
+    def members(self) -> list[dict[str, Any]]:
+        """The tree's running processes as ``{"pid", "name"}``: the Job's members, or the
+        owned process group's (and its live descendants) where there is no Job. A report
+        of what is running, not a basis for any decision."""
+        pids: set[int] = set()
+        if self.job is not None:
+            size = ctypes.sizeof(ctypes.c_size_t)
+            capacity = 64
+            buffer = (ctypes.c_ubyte * (8 + capacity * size))()
+            # JobObjectBasicProcessIdList: two DWORD counts, then the ULONG_PTR id list.
+            if self.kernel.QueryInformationJobObject(
+                self.job, 3, ctypes.byref(buffer), ctypes.sizeof(buffer), None
+            ):
+                listed = struct.unpack_from("<II", buffer, 0)[1]
+                fmt = "<" + str(min(listed, capacity)) + ("Q" if size == 8 else "I")
+                pids.update(struct.unpack_from(fmt, buffer, 8))
+        else:
+            pids.update(process.pid for process in self._descendants())
+            for process in psutil.process_iter():
+                try:
+                    if (
+                        sys.platform != "win32"
+                        and os.getpgid(process.pid) == self.pid
+                        and process.status() != psutil.STATUS_ZOMBIE
+                    ):
+                        pids.add(process.pid)
+                except (psutil.Error, OSError):
+                    continue  # exited while listing, or not ours to inspect
+        found: list[dict[str, Any]] = []
+        for pid in sorted(pids):
+            try:
+                found.append({"pid": pid, "name": psutil.Process(pid).name()})
+            except psutil.Error:
+                continue
+        return found
 
     def terminate(self) -> None:
         """Stop this task's live tree, including children with closed inherited pipes."""

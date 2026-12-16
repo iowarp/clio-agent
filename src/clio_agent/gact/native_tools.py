@@ -34,7 +34,7 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
     argument_digest,
 )
-from clio_agent.gact import native_task_recovery, native_task_settlement
+from clio_agent.gact import native_task_recovery, native_task_settlement, shell_foreground
 from clio_agent.gact.core_recovery import CoreRecovery
 from clio_agent.gact.native_code import register_native_code
 from clio_agent.gact.native_identity import local_runtime_identity
@@ -285,6 +285,7 @@ class NativeTools:
             with client.submission(binding):
                 return await client.call_tool(tool, wire, raise_on_error=False)
 
+        watched = shell_foreground.begin(context, background)
         rpc = asyncio.create_task(call())
         self._rpc[handle] = rpc
         stopped = False
@@ -310,7 +311,7 @@ class NativeTools:
                 return response.structured_content
             from clio_agent.runtime.commitment_activity import track
 
-            with track(True, session_id=context.owner.session_id):
+            async def settled() -> dict[str, Any]:
                 driver = self._drivers.get(handle)
                 if driver is not None:
                     await asyncio.shield(driver)
@@ -325,6 +326,19 @@ class NativeTools:
                     if current.result is not None
                     else None,
                 }
+
+            with track(True, session_id=context.owner.session_id):
+                if watched is None:
+                    return await settled()
+                # A shell call still running past its threshold stops waiting and returns the
+                # task it already is, untouched (shell_foreground.py).
+                moved, outcome = await watched.wait(settled())
+                if not moved:
+                    return outcome
+                return await watched.moved_result(
+                    dict(response.structured_content or {"handle": handle, "accepted": True}),
+                    moved,
+                )
         except asyncio.CancelledError:
             if not background and handle in self._calls:
                 await self._stop_foreground(handle)
@@ -360,6 +374,7 @@ class NativeTools:
                 "retry_safe": False,
             }
         finally:
+            shell_foreground.end(handle)
             if rpc.done():
                 self._rpc.pop(handle, None)
                 await self._retire_resources(handle)

@@ -95,6 +95,40 @@ _MAX_TIMEOUT_S = conf.resolve(
 )
 
 
+def shell_background_after_s() -> float:
+    """Seconds a foreground command runs before it moves to a background task (0: never).
+
+    Read at each call, so a changed setting takes effect without a restart. The default
+    is 60 s: most commands end well inside it, and a healthy longer one (a build, an
+    install) costs the agent one wait on the handle, where a command that never ends
+    (a prompt, an application left open) used to hold the whole turn.
+    """
+    return max(
+        0.0,
+        conf.resolve(
+            "limits.shell_foreground_background_after_s",
+            env="CLIO_SHELL_FOREGROUND_BACKGROUND_AFTER_S",
+            default=60.0,
+            cast=conf.as_float,
+        ),
+    )
+
+
+def shell_leftover_after_s() -> float:
+    """Seconds a foreground command whose shell has exited waits for what it started
+    before returning (0: until it all exits). The command is then a background task
+    holding that program, which stays stoppable."""
+    return max(
+        0.0,
+        conf.resolve(
+            "limits.shell_leftover_background_after_s",
+            env="CLIO_SHELL_LEFTOVER_BACKGROUND_AFTER_S",
+            default=3.0,
+            cast=conf.as_float,
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class ShellLimits:
     """The effective shell limits, resolved from config (#1487).
@@ -106,6 +140,7 @@ class ShellLimits:
     max_command_chars: int
     default_output_bytes: int  # per stream, inline, when the caller passes none
     max_output_bytes: int  # per stream, the most a caller may request inline
+    background_after_s: float = 0.0  # a foreground command moves to a task after this; 0 never
 
 
 def resolve_shell_limits() -> ShellLimits:
@@ -145,6 +180,7 @@ def resolve_shell_limits() -> ShellLimits:
             default=128 * 1024,
             cast=conf.as_int,
         ),
+        background_after_s=shell_background_after_s(),
     )
 
 
@@ -371,9 +407,18 @@ def build_shell_tool_description(facts: ShellEnvFacts, limits: ShellLimits | Non
     ``command_too_long`` error and the spill explanation in the spill record.
     """
     limits_text = _limits_text(limits or _SHELL_LIMITS)
+    after = (limits or _SHELL_LIMITS).background_after_s
+    moves = (
+        f"A foreground command still running after {after:g} s becomes a background task by "
+        "itself: the call returns its handle and the output so far, and nothing is stopped. "
+        if after > 0
+        else ""
+    )
     task_text = (
-        "background=true returns a Shell task handle as soon as the command starts; the "
-        "task-protocol skill covers handles, Stop and cancellation. "
+        "A foreground command returns when everything it started has exited; a program "
+        "meant to stay open (an application, a server, a watcher) is started with "
+        "background=true, which returns a Shell task handle as soon as the command starts. "
+        f"{moves}The task-protocol skill covers handles, Stop and cancellation. "
     )
     tools = ", ".join(_POSIX_TEXT_TOOLS)
     tools_line = (
@@ -455,14 +500,14 @@ async def bash(
     timeout_s: Annotated[
         float,
         Field(
-            description="Seconds before the command is stopped; 0 means no per-command deadline. Omitted uses the configured default; an operator ceiling may still apply."
+            description="Seconds before the command is killed; 0 means no per-command deadline. Omitted uses the configured default; an operator ceiling may still apply. If it is shorter than the time after which a foreground command moves to a background task, the kill comes first; otherwise it still applies to the moved task."
         ),
     ] = _DEFAULT_TIMEOUT_S,
     max_output_bytes: int = _SHELL_LIMITS.default_output_bytes,
     background: Annotated[
         bool,
         Field(
-            description="True returns a durable task handle before completion; false waits for exit."
+            description="True returns a durable task handle before completion, for a program meant to stay open or work you will check later; false waits until the command and everything it started has exited, or until it is moved to a background task."
         ),
     ] = False,
     access_paths: Annotated[
@@ -491,7 +536,8 @@ async def bash(
     Output that does not fit the
     result budget is spilled in full under Agent-managed ``tool-output/`` state and excerpted
     (:mod:`clio_agent.tools.servers.shell_output`). Foreground turn cancellation
-    kills its process tree; background tasks require explicit cancellation.
+    kills its process tree; background tasks, and a foreground command moved to one
+    (:mod:`clio_agent.gact.shell_foreground`), require explicit cancellation.
     """
 
     if background:
@@ -519,6 +565,22 @@ class ShellCleanupObserver(Protocol):
         """Confirm actual process-tree and reader retirement."""
 
 
+class ShellForegroundObserver(Protocol):
+    """What a foreground call watches of its command to hand it to a task while it runs.
+
+    The command and its capture are the task's throughout; this only reads them
+    (:mod:`clio_agent.gact.shell_foreground`).
+    """
+
+    def attach(
+        self, process: Any, tree: Any, captures: list[StreamCapture], cwd: Path, root: Path
+    ) -> None:
+        """The command's process, owned tree and output captures, once started."""
+
+    def process_exited(self, exit_code: int | None) -> None:
+        """The command's own process has exited (what it started may still run)."""
+
+
 async def execute_shell(
     ctx: ProgressReporter,
     command: str,
@@ -529,10 +591,13 @@ async def execute_shell(
     cleanup: ShellCleanupObserver | None = None,
     access_paths: list[str] | None = None,
     outside_sandbox: bool = False,
+    foreground: ShellForegroundObserver | None = None,
 ) -> dict[str, Any]:
     """Execute the retained confined workload, shared by both native shell modes.
 
     ``outside_sandbox`` runs it unfenced, only with a person's allow (:mod:`shell_confinement`).
+    ``foreground`` lets a waiting call read the running command to move it to a background
+    task; it changes nothing the command does.
     """
     if not isinstance(command, str) or not command.strip():
         return _error(
@@ -692,9 +757,13 @@ async def execute_shell(
         timed_out = False
         physical_settlement = False
         result: dict[str, Any] | None = None
+        if foreground is not None:
+            foreground.attach(process, tree, captures, safe_cwd, spill_root)
 
         async def settle() -> None:
             await process.wait()
+            if foreground is not None:
+                foreground.process_exited(process.returncode)
             while tree.active():
                 await asyncio.sleep(0.05)
 
@@ -767,8 +836,11 @@ async def execute_shell(
 __all__ = [
     "SHELL_TOOL_ANNOTATIONS",
     "ShellEnvFacts",
+    "ShellForegroundObserver",
     "ShellLimits",
     "build_shell_tool_description",
     "resolve_shell_limits",
+    "shell_background_after_s",
+    "shell_leftover_after_s",
     "shell_server",
 ]
