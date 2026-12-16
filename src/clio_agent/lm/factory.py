@@ -380,6 +380,15 @@ def _connection_kwargs(config: LMProviderConfig) -> dict[str, str]:
     normalized to it. (LiteLLM's Anthropic route appends ``/v1/messages``
     itself; it is not used for this provider.)
     """
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    pid = (getattr(config, "provider_id", "") or config.provider or "").strip().lower()
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider(pid) and remote.is_gateway_proxy(pid):
+        gw_base = remote.gateway_endpoint_for(pid, include_client_suffix=True)
+        return {"api_base": gw_base}
     if not config.api_base:
         return {}
     api_base = config.api_base

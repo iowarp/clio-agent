@@ -41,6 +41,9 @@ from clio_agent.gact.auth import (
     is_loopback_address,
     peer_address_from_scope,
 )
+from clio_agent.gact.grant_material_resolvers import (
+    ensure_workstation_grant_resolvers_registered,
+)
 from clio_agent.gact.peer_user import loopback_peer_is_server_user
 from clio_agent.grants import (
     GrantError,
@@ -147,6 +150,7 @@ def _ws_admission_refusal(websocket: WebSocket, app: FastAPI) -> tuple[int, str]
 
 def register_auth_grants_routes(app: FastAPI) -> None:
     """Register ``/v1/auth/grants*`` management and ``clio.issuer.v1`` stream routes."""
+    ensure_workstation_grant_resolvers_registered(get_local_issuer())
 
     @app.get("/v1/auth/grants")
     async def list_grants(
@@ -156,6 +160,7 @@ def register_auth_grants_routes(app: FastAPI) -> None:
     ) -> dict[str, Any]:
         hub = get_issuer_stream_hub()
         issuer = hub.local_issuer
+        ensure_workstation_grant_resolvers_registered(issuer)
         policy = issuer.store.policy
         summaries = issuer.list_grants(include_implicit=include_implicit)
         if target_site:
@@ -167,6 +172,7 @@ def register_auth_grants_routes(app: FastAPI) -> None:
             "issuer_public_key_b64": issuer.root_public_key_b64,
             "epoch": issuer.epoch,
             "connected_sites": hub.connected_sites(),
+            "pending_approvals": hub.list_pending_approvals(),
             "policy": {
                 "allow_remote_grant_forwarding": policy.allow_remote_grant_forwarding,
                 "allowed_issuer_locations": list(policy.allowed_issuer_locations),
@@ -175,6 +181,19 @@ def register_auth_grants_routes(app: FastAPI) -> None:
             },
             "grants": [s.model_dump(mode="json") for s in summaries],
         }
+
+    @app.get("/v1/auth/grants/pending")
+    async def list_pending_grant_approvals() -> dict[str, Any]:
+        hub = get_issuer_stream_hub()
+        return {"pending_approvals": hub.list_pending_approvals()}
+
+    @app.post("/v1/auth/grants/pending/{request_id}/deny")
+    async def deny_pending_grant_approval(request_id: str) -> dict[str, Any]:
+        hub = get_issuer_stream_hub()
+        ok = hub.resolve_pending_approval(request_id, status="denied")
+        if not ok:
+            raise HTTPException(status_code=404, detail="Pending grant approval not found.")
+        return {"request_id": request_id, "status": "denied"}
 
     @app.post("/v1/auth/grants/plan")
     async def plan_grant(body: _PlanGrantRequest) -> dict[str, Any]:
@@ -292,6 +311,19 @@ def register_auth_grants_routes(app: FastAPI) -> None:
         out: dict[str, Any] = resp.model_dump(mode="json")
         if generated_leaf_priv is not None:
             out["leaf_private_key_b64"] = generated_leaf_priv
+            if body.target_site != "local":
+                hub.cache_approved_bundle(
+                    resp.grant.grant_id,
+                    grant=resp.grant,
+                    leaf_private_key_b64=generated_leaf_priv,
+                    target_site=body.target_site,
+                )
+        approved_providers = list(resp.summary.providers) if resp.summary else list(body.providers)
+        hub.resolve_matching_pending_approval(
+            target_site=body.target_site,
+            providers=approved_providers,
+            grant_id=resp.grant.grant_id,
+        )
         return out
 
     @app.post("/v1/auth/grants/{grant_id}/revoke")
@@ -321,12 +353,12 @@ def register_auth_grants_routes(app: FastAPI) -> None:
         target_site: str | None = None,
     ) -> dict[str, Any]:
         hub = get_issuer_stream_hub()
-        resp = await asyncio.to_thread(
-            hub.relay_issuer.handle_frame,
+        ensure_workstation_grant_resolvers_registered(hub.local_issuer)
+        return await asyncio.to_thread(
+            hub.relay_issuer.handle_raw_frame,
             frame,
             target_site=target_site,
         )
-        return resp.model_dump(mode="json")
 
     @app.get("/v1/auth/grants/issuer/events")
     async def issuer_events(
@@ -369,7 +401,9 @@ def register_auth_grants_routes(app: FastAPI) -> None:
             return
 
         await websocket.accept()
-        hub = get_issuer_stream_hub(get_local_issuer())
+        issuer = get_local_issuer()
+        ensure_workstation_grant_resolvers_registered(issuer)
+        hub = get_issuer_stream_hub(issuer)
         loop = asyncio.get_running_loop()
         sub_id, push_queue = hub.register_async_stream(target_site=site, loop=loop)
         send_lock = asyncio.Lock()
@@ -391,16 +425,18 @@ def register_auth_grants_routes(app: FastAPI) -> None:
                     line = raw_line.strip()
                     if not line:
                         continue
-                    resp_frame = await asyncio.to_thread(
-                        hub.relay_issuer.handle_frame,
+                    resp_obj = await asyncio.to_thread(
+                        hub.relay_issuer.handle_raw_frame,
                         line,
                         target_site=site,
                     )
-                    await _send_text(resp_frame.model_dump_json())
+                    await _send_text(json.dumps(resp_obj, separators=(",", ":")))
         except WebSocketDisconnect:
             pass
         except Exception as exc:  # noqa: BLE001
-            logger.debug("issuer_stream_closed site=%s error=%s", site, type(exc).__name__)
+            logger.warning(
+                "issuer_stream_closed site=%s error=%s: %s", site, type(exc).__name__, exc
+            )
         finally:
             writer_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):

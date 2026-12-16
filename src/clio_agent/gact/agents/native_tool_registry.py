@@ -37,6 +37,7 @@ from clio_agent.gact.task_declarations import (
     build_task_compatibility_tools,
     build_task_tools,
 )
+from clio_agent.remote_deploy.tools import REMOTE_DEPLOY_TOOLS
 from clio_agent.tools.catalog import TOOL_CATALOG
 
 #: Built through the in-process MCP gateway (fs and shell servers).
@@ -185,6 +186,9 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
     from clio_agent.providers.model_discovery import (  # noqa: PLC0415
         build_refresh_provider_models_tool,
     )
+    from clio_agent.remote_deploy.tools import (  # noqa: PLC0415
+        BUILDERS as REMOTE_DEPLOY_BUILDERS,
+    )
 
     return {
         "ask_user": lambda: build_ask_user_tool(agent_def),
@@ -222,6 +226,7 @@ def _singles(agent_def: Any) -> dict[str, Callable[[], Any]]:
         **BROWSER_BUILDERS,
         **STREAM_BUILDERS,
         **BUILDER_BUILDERS,
+        **REMOTE_DEPLOY_BUILDERS,
         "session_search": lambda: build_session_search_tool(agent_def),
         "session_read_summary": lambda: build_session_summary_tool(agent_def),
         "session_read_context_frame": lambda: build_session_context_frame_tool(agent_def),
@@ -315,6 +320,7 @@ _SINGLE_NAMES = frozenset(
         *BUILDER_TOOLS,
         *BROWSER_TOOLS,
         *STREAM_TOOLS,
+        *REMOTE_DEPLOY_TOOLS,
     }
 )
 

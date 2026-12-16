@@ -113,11 +113,21 @@ def build_sdk_options(
     """
     from claude_agent_sdk import ClaudeAgentOptions  # noqa: PLC0415
 
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
     from clio_agent.providers.claude_code_runtime import (  # noqa: PLC0415
         MAX_BUFFER_SIZE,
         QUIET_ENV,
         resolve_cli_path,
     )
+
+    env_map: dict[str, str] = {**_claude_isolated_env(), **QUIET_ENV}
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider("claude_code"):
+        resp = remote.acquire_provider_credential("claude_code")
+        if resp.credential:
+            env_map["CLAUDE_CODE_OAUTH_TOKEN"] = resp.credential
 
     kwargs: dict[str, Any] = {
         "tools": [],
@@ -146,7 +156,7 @@ def build_sdk_options(
         # B11: quiet environment (telemetry/update-check network calls skipped at
         # CLI startup) + CLIO-home cache/data/temp dirs so claude never writes
         # caches to the user's C: profile. Merged by the SDK with inherited env.
-        "env": {**_claude_isolated_env(), **QUIET_ENV},
+        "env": env_map,
         # B12: pinned bundled CLI (``None`` restores the SDK's own discovery when
         # this platform's wheel does not vendor one).
         "cli_path": resolve_cli_path(),

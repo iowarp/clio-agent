@@ -134,8 +134,78 @@ def set_token_source(source: TokenSource | None) -> None:
         _SOURCE = source
 
 
+_REMOTE_COPILOT_REVOCATION_WIRED: set[int] = set()
+
+
+def remote_grant_copilot_credential() -> tuple[str, int]:
+    """Acquire ``(token, expires_in)`` from an active remote grant for Copilot/GitHub.
+
+    Subscribes ``SESSION_POOL.release_all()`` to the remote grant's revocation
+    hook and fails closed with :class:`CopilotAuthRequiredError` carrying the
+    typed grant error code (e.g. ``grant_revoked``) when revoked.
+    """
+    from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+    from clio_agent.grants.token import parse_utc_iso  # noqa: PLC0415
+
+    remote = get_active_remote_grant_session()
+    if remote is None:
+        raise CopilotAuthRequiredError(
+            COPILOT_SIGNED_OUT_MESSAGE, detail="remote_grant_unavailable"
+        )
+    pid = "copilot" if remote.covers_provider("copilot") else "github"
+    if not remote.covers_provider(pid):
+        raise CopilotAuthRequiredError(
+            COPILOT_SIGNED_OUT_MESSAGE, detail="remote_grant_provider_not_allowed"
+        )
+    rid = id(remote)
+    if rid not in _REMOTE_COPILOT_REVOCATION_WIRED:
+        _REMOTE_COPILOT_REVOCATION_WIRED.add(rid)
+
+        def _teardown(_push: Any) -> None:
+            from clio_agent.providers.copilot.sessions import SESSION_POOL  # noqa: PLC0415
+
+            SESSION_POOL.release_all()
+
+        remote.on_revoked(_teardown)
+    try:
+        resp = remote.acquire_provider_credential(pid)
+    except GrantError as exc:
+        raise CopilotAuthRequiredError(
+            COPILOT_SIGNED_OUT_MESSAGE, detail=f"{exc.code}: {exc.message}"
+        ) from exc
+    token = (resp.credential or "").strip()
+    if not token:
+        raise CopilotAuthRequiredError(COPILOT_SIGNED_OUT_MESSAGE, detail="github_token_empty")
+    rem = _GH_DEFAULT_LIFETIME_S
+    if resp.expires_at:
+        try:
+            rem = int(parse_utc_iso(resp.expires_at) - time.time())
+        except ValueError:
+            rem = _GH_DEFAULT_LIFETIME_S
+    if rem <= 0:
+        raise CopilotAuthRequiredError(
+            COPILOT_SIGNED_OUT_MESSAGE, detail="grant_expired: remote grant expired"
+        )
+    # CLIO enforces exact grant TTL and revocation on every query and via
+    # ``remote.on_revoked``; keep ``expiresIn`` above the Copilot SDK runtime's
+    # minimum-lifetime floor so a valid 1-hour grant is not rejected at connect.
+    return token, max(rem, RUNTIME_MIN_TOKEN_LIFETIME_S + 60)
+
+
 def github_credential() -> tuple[str, int]:
     """The signed-in GitHub token and its remaining lifetime in seconds."""
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    remote = get_active_remote_grant_session()
+    if remote is not None and (
+        remote.covers_provider("copilot") or remote.covers_provider("github")
+    ):
+        return remote_grant_copilot_credential()
     with _LOCK:
         source = _SOURCE
     if source is None:
@@ -194,6 +264,7 @@ __all__ = [
     "gh_cli_token",
     "github_credential",
     "github_token",
+    "remote_grant_copilot_credential",
     "set_token_source",
     "signed_in",
     "token_provider",
