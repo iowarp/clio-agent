@@ -1,36 +1,61 @@
-# CLIO B4 branding
+# CLIO branding
 
-`mark.svg` (owl) and `wordmark.svg` (owl with serif CLIO lettering) are the
-approved smooth vector masters. Both use the same geometry and palette on
-light and dark backgrounds: navy `#143B5D`, blue `#2F7599`, orange `#E87C2F`,
-ivory `#F2EAD9`. The owl's outer strokes are 13 units; the beak stroke is 6.5.
-The wordmark is paths and needs no installed font. Preserve transparent areas
-and ordinary antialiasing; do not use pixelated or crisp-edges rendering.
+The CLIO mark is a ring mark: three teal rings that open to the right, the
+outer ones cut like a maze, around a copper core. It is the mark of every CLIO
+app; products add a typographic descriptor rather than a separate logo. It
+replaces every earlier CLIO mark.
 
-The web workspace and Desktop select these files through `brand.json`. Compact
-marks use the full-color `logoImage` fallback rather than a theme-colored mask,
-so the approved palette and outline are identical in both themes. The browser
-favicon also uses `mark.svg`. `logo.svg` is a compatibility copy of the mark.
-The separately supplied monochrome `ui-icons/` remain available for custom
-icon use, but are not selected for CLIO product branding.
+## Sources
 
-The website header, footer and favicon use exact copies of `mark.svg`.
-The README and Desktop startup screen use `wordmark.svg`. Native Windows,
-Linux and macOS icons and Windows installer bitmaps are derived from these
-masters. Historical screenshots and demo recordings are evidence, not brand
-sources. Clio Coder has separate branding.
+`source/` holds the reference artwork the masters were drawn from. Neither
+file is used by a build.
 
-Regenerate all derivatives after changing either master:
+| File | Origin | sha256 |
+| --- | --- | --- |
+| `source/clio-mark-reference.png` (584x641) | `clio-coder` `site/assets/brand/clio-mark.png` (from gact-tui `apps/design/assets/brand/clio-icon-lg.png`) | `b26bf639…8b75a` |
+| `source/clio-logo-800.png` (800x800) | iowarp product logo set, `product-logos/clio-coder-logo-800.png` | `06e20033…74223` |
+
+## Masters
+
+Edit `external/gact-tui/web/src/components/clio/brand-mark/geometry.json` to
+change the mark. The workspace and `scripts/gen_brand_masters.py` read the
+same full and small paths. Do not hand-edit the generated SVGs.
+
+| File | Use |
+| --- | --- |
+| `mark.svg` | Full-colour mark: teal `#00d4db`, copper `#ee852f`, transparent. Website and `logoImage`. `logo.svg` is a compatibility copy. |
+| `mark-small.svg` | Simplified geometry without maze cuts for the workspace favicon and small slots. |
+| `ui-icons/clio-mark-{currentColor,black,white}.svg` | One-colour mark. `currentColor` is `iconSvg`: line-icon slots such as the settings scope glyph. |
+| `wordmark.svg` / `wordmark-dark.svg` | Lockup: the mark and CLIO set in Newsreader 500, converted to paths. Ink `#1a1612` for light grounds, ivory `#f0ece1` for dark. |
+| `tray-template.svg` → `tray-template.png` (44px) | Black small mark on transparency: the macOS menu-bar `trayTemplate`. |
+| `icon-tile.svg` / `icon-tile-small.svg` | Native app icon on the night tile `#071119`; frames up to 32px use the small tile. |
+| `icons/apple-touch-icon.png`, `icons/icon-{192,512}.png` | Home screen and web manifest icons with opaque night backgrounds for browser masking. |
+
+In the workspace, `brand.json`'s `"drawnMark": "clio"` draws the mark as live
+SVG (`ClioLogo`) in the theme's teal (`--primary`) and copper
+(`--brand-copper`); it turns while the product is busy and holds still under reduced
+motion.
+
+## Palette and type
+
+Light: paper `#f3eee4`, ink `#1a1612`, deep teal `#0a666c`, deep copper
+`#9a4812`. Dark: black `#000000`, ivory `#f0ece1`, signal teal `#00d4db`,
+copper `#ee852f`. Headings and the voice are Newsreader; the interface is IBM
+Plex Sans and IBM Plex Mono. The workspace tokens are in
+`external/gact-tui/web/src/theme/themes.css`; the website's in
+`site/src/styles/global.css` and `home.css`.
+
+## Regenerating
+
+From the clio-agent root, with the `external/gact-tui` checkout and the
+site's locked dependencies (including Sharp) installed, run:
 
 ```sh
-pnpm --dir site install --frozen-lockfile
-uv run python -m scripts.gen_brand_assets
-node external/gact-tui/desktop/scripts/check-brand-icons.mjs branding/clio/icons --require-icns
-node external/gact-tui/desktop/scripts/check-installer-art.mjs branding/clio/installer
+uv run --with brotli python -m scripts.gen_brand_assets
 ```
 
-The generator uses the existing Sharp and Pillow dependencies. It refreshes
-legacy PNG paths as well, so downstream references cannot retain stale art.
-SVG remains the source used directly by the website and workspace. Published
-release installers retain the assets they were built with; regenerated native
-icons take effect in the next installer build.
+The generator writes the masters, then renders the PNG exports with Sharp and
+writes the ICO (each frame rendered at its own size), ICNS and Windows installer
+bitmaps with Pillow. It refreshes legacy PNG paths as well, so downstream
+references cannot retain stale art. Published installers keep the assets they
+were built with; regenerated native icons take effect in the next build.

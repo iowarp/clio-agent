@@ -28,26 +28,31 @@ from PIL import Image, ImageDraw, ImageFont
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MARK = REPO_ROOT / "branding" / "clio" / "mark.png"
-DEFAULT_WORDMARK = REPO_ROOT / "branding" / "clio" / "wordmark.png"
 DEFAULT_OUT_DIR = REPO_ROOT / "branding" / "clio" / "installer"
 
 HEADER_SIZE = (150, 57)
 SIDEBAR_SIZE = (164, 314)
 
-# Brand palette. The accent is branding/clio/brand.json's "accent"; the rest are
-# the neutral ink/panel tones the mark is designed to sit on.
-ACCENT = (234, 123, 42)
+# CLIO palette (the workspace's light and dark themes). Copper is the mark's core;
+# the deep copper keeps the rule legible on the installer's white band.
+ACCENT = (238, 133, 47)
+ACCENT_ON_WHITE = (154, 72, 18)
 HEADER_BG = (255, 255, 255)  # matches MUI_BGCOLOR, so the band reads as one surface
-HEADER_INK = (26, 42, 48)
-SIDEBAR_TOP = (17, 36, 43)
-SIDEBAR_BOTTOM = (8, 17, 21)
-SIDEBAR_MUTED = (138, 160, 168)
+HEADER_INK = (26, 22, 18)
+SIDEBAR_TOP = (13, 13, 12)
+SIDEBAR_BOTTOM = (0, 0, 0)
+SIDEBAR_INK = (240, 236, 225)
+SIDEBAR_MUTED = (163, 153, 138)
 
 # Supersampling factor. Text and the mark are drawn at this scale and reduced
 # with LANCZOS, which is what keeps 11px type legible at these bitmap sizes.
 SCALE = 4
 
-BOLD_FONTS = ("segoeuib.ttf", "seguisb.ttf", "DejaVuSans-Bold.ttf")
+# The CLIO voice face, self-hosted with the workspace; DejaVu Serif is the fallback.
+SERIF_FONTS = (
+    str(REPO_ROOT / "external/gact-tui/web/src/assets/fonts/newsreader/news-normal-500.woff2"),
+    "DejaVuSerif.ttf",
+)
 REGULAR_FONTS = ("segoeui.ttf", "DejaVuSans.ttf")
 
 
@@ -125,7 +130,7 @@ def render_header(mark_path: Path = DEFAULT_MARK) -> Image.Image:
 
     draw = ImageDraw.Draw(canvas)
     text_x = mark_x + mark.width + 9 * SCALE
-    wordmark = _load_font(BOLD_FONTS, 21 * SCALE)
+    wordmark = _load_font(SERIF_FONTS, 24 * SCALE)
     # Anchor "ls": left edge, baseline of the line box, so the optical centre of
     # the caps sits on the mark's centre rather than drifting with the ascent.
     draw.text(
@@ -142,16 +147,16 @@ def render_header(mark_path: Path = DEFAULT_MARK) -> Image.Image:
             text_x + 30 * SCALE,
             height // 2 + 13 * SCALE + SCALE // 2,
         ],
-        fill=(*ACCENT, 255),
+        fill=(*ACCENT_ON_WHITE, 255),
     )
     return _flatten(canvas)
 
 
-def render_sidebar(mark_path: Path = DEFAULT_WORDMARK) -> Image.Image:
+def render_sidebar(mark_path: Path = DEFAULT_MARK) -> Image.Image:
     """Render the 164x314 NSIS welcome/finish panel.
 
-    A dark panel with the complete approved owl and serif wordmark, followed
-    by the Gnosis Research Center attribution under an accent rule.
+    A dark panel with the CLIO mark over CLIO set in Newsreader, followed by
+    the Gnosis Research Center attribution under an accent rule.
 
     Args:
         mark_path: Path to the RGBA logo.
@@ -175,11 +180,18 @@ def render_sidebar(mark_path: Path = DEFAULT_WORDMARK) -> Image.Image:
             ),
         )
 
-    mark = _fit_height(_trimmed_mark(mark_path), 126 * SCALE)
-    canvas.alpha_composite(mark, ((width - mark.width) // 2, 57 * SCALE))
+    mark = _fit_height(_trimmed_mark(mark_path), 92 * SCALE)
+    canvas.alpha_composite(mark, ((width - mark.width) // 2, 50 * SCALE))
 
     draw = ImageDraw.Draw(canvas)
     centre = width // 2
+    draw.text(
+        (centre, 180 * SCALE),
+        "CLIO",
+        font=_load_font(SERIF_FONTS, 30 * SCALE),
+        fill=(*SIDEBAR_INK, 255),
+        anchor="ms",
+    )
     draw.rectangle(
         [centre - 19 * SCALE, 195 * SCALE, centre + 19 * SCALE, 195 * SCALE + max(1, SCALE // 2)],
         fill=(*ACCENT, 255),
@@ -196,15 +208,12 @@ def render_sidebar(mark_path: Path = DEFAULT_WORDMARK) -> Image.Image:
     return _flatten(canvas)
 
 
-def write_art(
-    out_dir: Path, mark_path: Path = DEFAULT_MARK, wordmark_path: Path = DEFAULT_WORDMARK
-) -> list[Path]:
+def write_art(out_dir: Path, mark_path: Path = DEFAULT_MARK) -> list[Path]:
     """Render both bitmaps into ``out_dir`` as uncompressed 24-bit BMPs.
 
     Args:
         out_dir: Directory to write ``header.bmp`` and ``sidebar.bmp`` into.
         mark_path: Path to the RGBA logo.
-        wordmark_path: Path to the RGBA owl with the approved serif wordmark.
 
     Returns:
         The paths written, in the order header, sidebar.
@@ -213,7 +222,7 @@ def write_art(
     written: list[Path] = []
     for name, image in (
         ("header.bmp", render_header(mark_path)),
-        ("sidebar.bmp", render_sidebar(wordmark_path)),
+        ("sidebar.bmp", render_sidebar(mark_path)),
     ):
         path = out_dir / name
         # Pillow writes BI_RGB 24-bit for an RGB image, which is what NSIS needs.
@@ -234,12 +243,6 @@ def main() -> None:
         help="RGBA logo to render (default: the tracked CLIO mark)",
     )
     parser.add_argument(
-        "--wordmark",
-        type=Path,
-        default=DEFAULT_WORDMARK,
-        help="RGBA full logo to render on the sidebar",
-    )
-    parser.add_argument(
         "--out-dir",
         type=Path,
         default=DEFAULT_OUT_DIR,
@@ -247,7 +250,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    for path in write_art(args.out_dir, args.mark, args.wordmark):
+    for path in write_art(args.out_dir, args.mark):
         with Image.open(path) as rendered:
             print(f"wrote {path} ({rendered.width}x{rendered.height})")
 

@@ -17,17 +17,17 @@ surfaces as a broken or blank page in an installer that has already shipped, so
 
 ## Provenance
 
-Generated from the approved `branding/clio/mark.svg` and `wordmark.svg` masters
-by `scripts/gen_brand_assets.py`, which renders fresh transparent PNGs before
-calling `scripts/gen_installer_art.py`. The header uses the owl on white with
-a CLIO label and accent rule. The sidebar uses the complete owl and serif
-wordmark on a dark panel with the Gnosis Research Center attribution.
-The accent rule uses `brand.json`'s UI accent (`#ea7b2a`).
+Generated from the `branding/clio/mark.svg` ring-mark master by
+`scripts/gen_brand_assets.py`, which renders a fresh transparent PNG before
+calling `scripts/gen_installer_art.py`. The header sets the mark on white with
+CLIO in Newsreader and a deep copper rule (`#9a4812`). The sidebar sets the mark
+over CLIO in Newsreader on a black panel, with the Gnosis Research Center
+attribution and a copper base rule (`#ee852f`).
 
 Regenerate after a brand change with:
 
 ```bash
-uv run python -m scripts.gen_brand_assets
+uv run --with brotli python -m scripts.gen_brand_assets
 ```
 
 Replacing the art by hand is equally valid — drop in two BMPs that satisfy the
