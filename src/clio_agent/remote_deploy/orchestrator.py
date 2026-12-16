@@ -101,7 +101,7 @@ class RemoteClioDeployment:
     remote_session_id: str | None = None
     stream_proc: subprocess.Popen[bytes] | None = None
     status: str = "ready"
-    turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+    turn_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def public_summary(self) -> dict[str, Any]:
         return {
@@ -1422,7 +1422,10 @@ class RemoteDeployManager:
 
         # Serialize turns on a single remote deployment because PUT /v1/providers/lm
         # swaps the remote server's active LM and returns 409 on concurrent binds.
-        async with dep.turn_lock:
+        # Parallel tool calls execute across distinct worker event loops, so use a
+        # thread-safe lock acquired off-loop rather than an asyncio.Lock.
+        await asyncio.to_thread(dep.turn_lock.acquire)
+        try:
             await self._ensure_remote_endpoint(app, dep)
 
             session_id = None if new_session else dep.remote_session_id
@@ -1479,6 +1482,8 @@ class RemoteDeployManager:
                 "model_id": model_id,
                 **turn_res,
             }
+        finally:
+            dep.turn_lock.release()
 
     async def stop_deployment(
         self,
