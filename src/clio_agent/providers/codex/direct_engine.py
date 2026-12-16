@@ -115,6 +115,9 @@ from clio_agent.providers.codex.wire_validation import (
     _error_message as _error_message,
 )
 from clio_agent.providers.codex.wire_validation import (
+    _with_optional_tool_arguments as _with_optional_tool_arguments,
+)
+from clio_agent.providers.codex.wire_validation import (
     _with_reasoning_summary as _with_reasoning_summary,
 )
 from clio_agent.providers.stateful_common import (
@@ -326,6 +329,7 @@ class AsyncCodexDirectEngine:
                     raise AuthError(str(exc), provider="codex") from exc
             _check_media(request)  # typed refusal of oversized attachments before any send
             request = _with_reasoning_summary(request)
+            request = _with_optional_tool_arguments(request)
             request = self._file_inputs.prepare(request)
             try:
                 await self._send(request, key, out)
