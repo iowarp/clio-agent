@@ -242,7 +242,7 @@ class StorageAuth:
         if record.source.provider in {"local", "obsidian"}:
             return record.connected
         if (remote := self._remote_session(record.source.provider)) is not None:
-            return not remote.is_provider_revoked(record.source.provider)
+            return not remote.revoked
         if record.source.provider == "sftp":
             with self._lock:
                 sftp_entry = self._sftp_credentials.get(record.source.id)
@@ -308,7 +308,7 @@ class StorageAuth:
     ) -> bool:
         """Expose account status across workspaces without exposing account credentials."""
         if (remote := self._remote_session(provider)) is not None:
-            return not remote.is_provider_revoked(provider)
+            return not remote.revoked
         with self._lock:
             return any(
                 entry.get("kind") == "account"
@@ -521,7 +521,7 @@ class StorageAuth:
         credentials or no usable credential exists.
         """
         if (remote := self._remote_session(provider)) is not None:
-            return (not remote.is_provider_revoked(provider)), remote.location_for(provider)
+            return (not remote.revoked), remote.location_for(provider)
         store = self.secret_store()
         prefix = f"{_OAUTH_PREFIX}{provider}/"
         metadata = store.list_metadata(prefix)
@@ -1206,7 +1206,7 @@ class StorageAuth:
         if (remote := self._remote_session(provider)) is not None:
             from clio_agent.grants import parse_utc_iso  # noqa: PLC0415
 
-            if remote.is_provider_revoked(provider):
+            if remote.revoked:
                 return []
             main_server = "transfer.api.globus.org" if provider == "globus" else ""
             resp = remote.acquire_provider_credential(

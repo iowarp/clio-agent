@@ -203,7 +203,13 @@ def build_log_entry_tool() -> Any:
         ),
         args={
             "type": {"type": "string", "enum": list(ENTRY_TYPES)},
-            "fields": {"type": "object"},
+            "fields": {
+                "type": "object",
+                "description": (
+                    "Type-specific fields object (no extra keys). Follow exact field types "
+                    f"and enum literals: {type_signatures()}."
+                ),
+            },
             "links": {
                 "anyOf": [{"type": "object"}, {"type": "array"}, {"type": "null"}],
                 "default": None,
