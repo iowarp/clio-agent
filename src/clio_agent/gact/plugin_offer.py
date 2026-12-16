@@ -177,8 +177,11 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
     for record in store.records():
         if record.follows and record.valid:
             followers.setdefault(record.follows, []).append(record)
+    from clio_agent.gact.connector_offer_values import settable  # noqa: PLC0415
+
     rows: list[dict[str, Any]] = [
         {
+            **({"settable": can} if (can := settable(found)) else {}),
             "kind": "connector",
             "id": found.id,
             "name": found.name,
@@ -345,7 +348,9 @@ def search_note(rows: list[dict[str, Any]]) -> str:
 
     def named(row: dict[str, Any]) -> str:
         note = mark if entry_key(row) in left_out else ""
-        return f'{row["name"]} ({row["kind"]}, id "{row["id"]}"{note})'
+        values = "; ".join(f"{v['key']} ({v['label']})" for v in row.get("settable") or ())
+        said = f"; values you can offer: {values}" if values else ""
+        return f'{row["name"]} ({row["kind"]}, id "{row["id"]}"{note}{said})'
 
     left = any(entry_key(row) in left_out for row in rows)
     return (
@@ -945,7 +950,8 @@ def build_offer_plugin_tool() -> Any:
                 "additionalProperties": {"type": "string"},
                 "description": (
                     "Optional, with a connector. Values for its needs that you may set "
-                    "(a program's path, an address), as {need key: value}: the card shows "
+                    "(a program's path, an address), as {need key: value}, the keys being "
+                    "the ones the connector lists as `settable` (a refusal names them): the card shows "
                     "them filled in, the person can change them, and Add applies them "
                     "when the connector is turned on, so its server starts once with "
                     "them. A secret, a sign-in or a need only the person sets is refused."

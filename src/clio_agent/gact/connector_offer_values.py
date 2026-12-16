@@ -39,6 +39,21 @@ def not_applicable(why: str) -> dict[str, Any]:
     }
 
 
+def settable(found: Any) -> list[dict[str, Any]]:
+    """The needs an offer may fill: ``[{key, label, required}]``, keys and labels only.
+
+    The agent cannot guess a need's key (the label is what a person reads), so every place
+    that shows it a connector it could offer, and the refusal of a key it got wrong, names
+    these. A secret, a sign-in and a need only the person sets are not among them.
+    """
+
+    return [
+        {"key": need.key, "label": need.label, "required": bool(need.required)}
+        for need in found.needs
+        if need.agent_settable and need.kind not in ("sign-in", "secret")
+    ]
+
+
 def validate(found: Any, values: Mapping[str, Any]) -> tuple[dict[str, str], dict[str, Any] | None]:
     """``(offered, refusal)``: the checked values, or the typed refusal that ends the offer.
 
@@ -52,12 +67,21 @@ def validate(found: Any, values: Mapping[str, Any]) -> tuple[dict[str, str], dic
     try:
         plain, _secret = service.check_values(found, values, by_agent=True)
     except service.ConnectorError as exc:
+        can = settable(found)
+        listed = "; ".join(f"{row['key']} ({row['label']})" for row in can) if can else None
         return {}, {
             "refusal": exc.code,
             "connector": found.id,
             "connector_name": found.name,
             "values_refused": sorted(str(key) for key in values),
-            "message": f"{exc} Nothing was offered.",
+            "settable": can,
+            "message": f"{exc} "
+            + (
+                f"The values you can offer for {found.name} are, by key: {listed}."
+                if listed
+                else f"{found.name} has no value you can offer; the person sets them."
+            )
+            + " Nothing was offered.",
         }
     return {key: value for key, value in plain.items() if value}, None
 
@@ -169,6 +193,7 @@ __all__ = [
     "applied",
     "not_applicable",
     "outcome",
+    "settable",
     "unattended_refusal",
     "validate",
     "with_offered",

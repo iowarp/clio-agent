@@ -105,6 +105,25 @@ def test_a_value_the_agent_may_not_offer_is_refused_without_a_card(
     assert not connector_setup._rows(app)
 
 
+def test_a_refused_key_lists_the_keys_the_agent_can_set(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _session(app, unattended=False)
+    result = _offer(
+        app,
+        monkeypatch,
+        session.id,
+        "fixture-value-command",
+        required=True,
+        values={"command": "x"},
+    )
+    assert result["refusal"] == "connector_need_unknown"
+    assert result["settable"] == [
+        {"key": "program", "label": "Where the program is", "required": True}
+    ]
+    assert "program (Where the program is)" in result["message"]
+
+
 def test_the_offer_reads_with_its_suggestions_desktop_and_refusals() -> None:
     args = {"plugin": "fixture-value-command", "values": {"program": "/py"}, "reason": "r"}
     added = {

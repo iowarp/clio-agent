@@ -148,6 +148,7 @@ def offerable_beside(here: Mapping[str, Any]) -> list[Any]:
 
 def _brief(found: Any) -> dict[str, Any]:
     from clio_agent.connectors import state  # noqa: PLC0415
+    from clio_agent.gact.connector_offer_values import settable  # noqa: PLC0415
 
     return {
         "id": found.id,
@@ -155,6 +156,7 @@ def _brief(found: Any) -> dict[str, Any]:
         "description": found.description,
         "enabled": state.choice(found.id).enabled,
         "requires": found.requires or None,
+        **({"settable": can} if (can := settable(found)) else {}),
     }
 
 
