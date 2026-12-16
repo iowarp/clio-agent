@@ -154,5 +154,6 @@ def test_the_offer_reads_with_its_suggestions_desktop_and_refusals() -> None:
     }
     row = connector_offer.present(args, refused, refused)
     outcome = next(b for b in row["blocks"] if b["id"] == "outcome")
-    assert (outcome["label"], outcome["severity"]) == ("Not offered", "warning")
-    assert row["status"] == "degraded"
+    assert (outcome["text"], outcome["severity"]) == ("Nobody is there.", "warning")
+    assert (row["summary"], row["status"]) == ("Not offered", "degraded")
+    assert "unattended_no_person" not in str(row), "the typed code stays in technical details"

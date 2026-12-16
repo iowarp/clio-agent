@@ -902,7 +902,10 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
     blocks: list[dict[str, Any]] = [
         {"id": "connector", "type": "text", "text": name or "connector"},
     ]
-    if reason := str(row.get("reason") or args.get("reason") or ""):
+    # "Why" is the agent's reason for offering. A refusal's own ``reason`` is its typed
+    # code, which stays in the call's technical details.
+    said = args.get("reason") or ("" if row.get("refusal") else row.get("reason"))
+    if reason := str(said or ""):
         blocks.append({"id": "reason", "type": "text", "label": "Why", "text": reason})
     if offered_block := _offered_block(args, row):
         blocks.append(offered_block)
@@ -944,7 +947,6 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
             {
                 "id": "outcome",
                 "type": "text",
-                "label": "Not offered",
                 "severity": "warning",
                 "text": str(row.get("message") or ""),
             }
@@ -961,7 +963,6 @@ def present(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, 
             {
                 "id": "outcome",
                 "type": "text",
-                "label": "Not offered",
                 "severity": "warning",
                 "text": str(row.get("message") or refusal),
             }
