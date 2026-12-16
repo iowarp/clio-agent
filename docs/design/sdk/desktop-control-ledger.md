@@ -41,6 +41,8 @@ The Windows phase runs on the person's own machine.
 | DA4 | **The release goes out before the Apple secrets exist.** They are not a gate | Message 3 | Plan: FR9, Done 2 | done |
 | DA5 | **The most precise route wins even when the request names the application.** Asked "In Excel, put these twelve values in column A...", the agent wrote `run.xlsx` with a script and said so. That is the wanted behaviour, not a miss | Messages 5 and 6 | Plan: DP4, "What a row means on Windows". Skill `drive-the-desktop`, "Take the most precise route first" | done |
 | DA6 | **A long shell call moves to a background task; it does not time out.** Seen live: the agent's command to open Excel held its turn for six minutes because the call waits for everything the command started | Message 7 | Plan: HS7. Skill `drive-the-desktop`, "Opening the application" | open |
+| DA7 | **What is on the person's screen does not decide the driver.** Hybrid Computer Use is meant to work through the accessibility tree and take a screenshot only where the tree does not reach | Message 8 | The driver table is unchanged. Skill `hybrid-computer-use` now says tree first | done |
+| DA8 | **The outside-sandbox question comes ahead of time where the need is known, and after a failure otherwise** | Message 8 | Plan: HS5 | open |
 
 ## Findings
 
@@ -67,6 +69,13 @@ Read on 15 December 2026, before any code changed.
 | DN17 | **This worktree's path is too long for a session's plugin snapshot** (`WinError 3` when a session is created through the API), and for clio-core's socket | The stack under test keeps its user folder at a short path under `D:\Libraries\Documents\projects\clio-agent\` |
 | DN18 | **System errors mapped to `blocked_by_system_policy`.** `4551` `ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION` (in the Windows SDK's `winerror.h`; not on Microsoft Learn's pages; the error CUA reported for its unsigned builds). `1260` `ERROR_ACCESS_DISABLED_BY_POLICY` and `225` `ERROR_VIRUS_INFECTED` (both on Microsoft Learn). macOS: `EPERM` on a file that carries `com.apple.quarantine`, from Apple Developer Forums reports. None has been seen on a machine in this work | DL2 and the macOS phase record the first sighting |
 | DN19 | **A foreground shell call that opens an application never returns.** `shell_server.py` waits in `settle()` for the process and for its whole owned tree, and the application is in that tree. Seen in the first Hybrid Computer Use run: `Start-Process` of Excel printed its line, Excel opened, and the call stayed running until the person stopped the turn | HS7 |
+| DN20 | **In the first live run the agent led with the screen, not the tree.** Seven `GUI` calls (screenshots and input at pixels) against four `AX` calls. Typed text sent through `GUI` did not reach Excel while clicks and Enter did; typing through `AX` worked. The driver's own guidance says `AX` for fields and `GUI` for what `AX` lacks. The run was also disturbed: the person was typing in another window, and other sessions were opening windows on the same desktop | Skill `hybrid-computer-use` corrected. To be run again on a quiet desktop |
+| DN21 | **Hybrid Computer Use's screenshot is the whole desktop, every monitor.** Five of the seven captures of that run showed the person's other windows | Recorded as a property of the driver (DA7). DQ26 as written cannot hold for this driver wherever it takes a screenshot |
+| DN22 | **A second, empty setup card followed Add** when "Save as default" was left unticked: `agent_needs.items_for` judged the connector by the person's global choice, not the conversation's values | Fixed: `dad155720`, with the journey asserting no card and a ready state (`535ce6bdb`) |
+| DN23 | **An agent cannot guess a need's key.** In the fixture runs the agent tried `command`, `where_the_program_is` and the label; each was refused with no list of what can be set | Being fixed: the refusal and the offerable rows name the settable needs |
+| DN24 | **The install approval showed only the launcher** (`powershell -File install_hcu.ps1`), because the skill had the agent write the script to a file first | Skill corrected: the script is the command |
+| DN25 | **The agent carried on past signs of a person**: text in a cell it had not typed, and a stale-frame rejection it retried at once | Skill `drive-the-desktop` names both signs |
+| DN26 | **Other interface findings, not from this work:** a pasted Windows path loses its backslash before a dot in the person's own message bubble; the offer card's body is capped at 390 wide so the reason and the path sit below the fade; an outside-sandbox shell approval is titled "Run shell" and does not say it leaves the sandbox; a driver tool's approval card says one or two words ("Accessibility") | Reported to the owner |
 
 ## Decisions
 
@@ -176,12 +185,15 @@ Read from the running service before any conversation:
 | DQ4 | macOS | | | open (macOS phase): the fork has no signing secrets |
 | DQ5 | GitHub | the installer steps of runs 49651664062 (Linux, Windows under PowerShell 5.1 and 7) and 49646550317 (macOS, bash 3.2) | none | **pass** on the three systems' runners |
 | DQ6 | GitHub | the changed-byte step of the same runs | none | **pass**: "checksum mismatch", non-zero exit, no version folder and no partial folder |
-| DQ7 | Windows for the local card; Linux for the SSH target | | | open |
-| DQ8 | Linux | | | open (Linux phase) |
-| DQ9 to DQ11 | Windows | | | open |
+| DQ7 | Windows for the local card; Linux for the SSH target | Infrastructure > CLIO hosts > Local, run `win-20261215T225350Z`; `GET /v1/infrastructure/catalog?target_id=local` | `r1-d-2-dq7-local-card.png`, `r1-p-2-dq7-local-card.png` | **pass (local card)**: the Desktop row reads "Windows session" at both sizes. SSH target: open (Linux phase) |
+| DQ8 | Linux; its interface state on Windows through a Wayland-only fixture | Same run. `POST /v1/connectors/fixture-desktop-wayland/enable` gives 409 `desktop_kind_not_supported`. Session `sess_65ea782553dc`: the agent's offer returned `connector_not_available_on_this_computer` with `desktop` windows and `supports` wayland, no card was created, and the agent said why | `r2-d-3-wayland-row.png`, `r2-d-5-discover-fixture.png`, `r2-d-4-wayland-detail.png` and their phone twins; `r3-d-3-tool-expanded.png` | **state shown, pass on Windows**: "Not available on this computer." with the sentence, visible without hover, no Enable and no "+". The row as written (a CLIO with no desktop): open (Linux phase) |
+| DQ9 | Windows | Sessions `sess_d9ffe0a2ef8a` (kept) and `sess_315afef3549c` (changed), fixture `fixture-value-command`. Mechanism verified with a directed prompt; not evidence of agent judgement | `r4-d-3-card-input-scrolled.png`, `r4-p-3-card-input-scrolled.png`, `r4-add-4-after-add.png`, `r4c-add-4-card-changed.png` | **pass**: the card held the path with "The agent suggested this value."; no start was recorded while it waited; after Add with the field untouched both recorded starts ran that program and the tool answered with it; with the path changed on the card the result said so and the one start used the changed program. At 390 wide the input is reached by scrolling inside the card. Findings DN22, DN23 |
+| DQ10 | Windows | Session `sess_725e6a2ed18b`, provider `claude_code` | none | **pass for `claude_code`**: both tools were listed and called (`AX` four times, `GUI` seven) and the server accepted every call. The OpenAI-family half is open |
+| DQ11 | Windows | `tests/test_gact/test_start_failure_contract.py` | none | **pass (tests)** |
 | DQ12 | Linux | | | open (Linux phase) |
-| DQ13 | Windows | | | open |
-| DQ14 to DQ26 | Windows, then Linux as written | | | open |
+| DQ13 | Windows | `git grep -n -i -w -E "hcu\|cua\|computer-use\|cua-driver" -- "*.py" "*.ts" "*.tsx"` in clio-agent and gact-tui; `git grep -n -w -E "AX\|GUI"` | none | **pass**: no hit for a driver name. Five hits for `GUI`, each the ordinary word |
+| DQ14, DQ15, DQ21, DL1 | Windows | Run `win-hcu-20261215T232903Z`, session `sess_725e6a2ed18b`, stopped by the verifier when the person's typing reached Excel | `010` (plugin offer), `015` (the question), `029` (install approval), `034` (connector card with the path), `046` (outside-sandbox question), `087` (end state), `excel-02-final-before-close.png` | **not passed; to be run again**. Held: the plugin offer; one question with both choices; a look before installing; one install command, from the pinned release with its checksum, 24 seconds; the connector card with the path filled in and a reason asking for hands off; the outside-sandbox question once, with the entry's words. Not reached: the task done through Excel and saved, and the agent handing the desktop back. Findings DN19 to DN25 |
+| DQ16 to DQ20, DQ22 to DQ26 | Windows, then Linux as written | | | open |
 | DL1, DL3, DL4, DL5 | Windows | | | open |
 | DL2 | Windows with Smart App Control on | | | open (Smart App Control) |
 | DL6 to DL9 | macOS | | | open (macOS phase) |
@@ -246,3 +258,13 @@ Shown the turn held by the command that opened Excel:
 > why is that not async?, like that is actually somehtign that i woudl prefer, not timeout, but timeout to async, with a message to clio that says
 >
 > Öperation bal doing bla has taken longer than expected and has been transfer to an async taks, consider taking a look and monitoring for progress, it might be stucked or not¨
+
+### Message 8
+
+Asked how the driver should be chosen on a desktop with private windows, whether to delete the captures, and how CLIO should learn of a driver refused inside the sandbox:
+
+> okay, but what was the process? was it correct, did it do normal accesibiluyty sematnics, then used the screenshots only in weird places? so was it fast? which is how HCU is meant to work, private windows shoudl be irrelevant to the choice of the mode
+
+> i really dont care
+
+> i dont understand this, what is dl2? generally the question can come proactively like with installation which is know to need a breach of the sandbox, or reactively when there is a failure and we ask for it
