@@ -574,6 +574,45 @@ roughly 90 ms to each fenced spawn. The sandbox state reports
 `details.clio_port_fence`: `kernel`, or `landlock_net_unsupported` on an older ABI,
 where raw sockets still reach the server.
 
+A Code session's ACP engine (fx) must reach exactly one CLIO port, the loopback model
+proxy. On macOS neither Codex nor Landlock can carve that port, so the worker runs
+under CLIO's own Seatbelt policy (`runtime/sandbox_acp_seatbelt.py`, mechanism
+`seatbelt`): reads anywhere, writes only to the worktree territory and the per-user
+temporary directory (protected storage roots stay read-only or denied inside it), TCP
+only to the named loopback ports (the proxy, fx's own listener, which it may also
+bind, and its egress chokepoint port), and Unix sockets only inside the write
+territory. If `/usr/bin/sandbox-exec` is missing the spawn fails with
+`seatbelt_unavailable` instead of running unconfined. This rung is tested by policy
+generation on Linux and has **not yet been verified on Mac hardware**.
+
+For a first macOS run, check the worker's environment as well as the policy:
+
+- **Sign-in.** The fx provider reads its proxy token from the environment. The
+  worker should not need Keychain access or a browser. CLIO does not set
+  `FX_DISABLE_KEYCHAIN` or `FX_NO_OPEN_BROWSER` for the shipped upstream fx.
+  Check that a proxy-backed turn runs without a sign-in prompt.
+- **Terminals.** The base policy permits opening a PTY through `/dev/ptmx` and
+  `ioctl` on `/dev/ttys*`. Check that a shell command streams its output.
+- **MCP bridge.** fx starts with `TMPDIR` under `FX_HOME`. The child cache
+  overlay can shorten `TEMP` and `TMP` without changing that `TMPDIR`. Test an
+  MCP call from the shell with a long home path. A socket that falls back to
+  `/tmp` (normally `/private/tmp`) is not covered by the per-user temporary
+  directory grant. If using a short link, check that Seatbelt permits the
+  resolved socket inside the write territory.
+
+On Linux the Codex fence cannot carve that port either, so the worker moves to the
+Landlock rung. Landlock only grants access: it cannot keep a child from reading a
+credential root (the storage sign-in folder, `~/.config/obsidian-headless`, a connected
+vault's dot-folders). The shim (`runtime/fence_mask.py`) therefore enters an
+unprivileged user and mount namespace first and mounts an empty read-only tmpfs over
+each such directory, or a read-only `/dev/null` over a file. Only then does it apply
+Landlock, which also blocks the child from unmounting them. CLIO accepts the rung only
+after a fenced probe child has failed to read a masked token while still writing its
+root and reaching a loopback port. Where unprivileged user namespaces are refused
+(AppArmor's `apparmor_restrict_unprivileged_userns`, a container seccomp profile), a
+spawn that would expose a credential fails with `credential_mask_unavailable` and the
+sysctl that fixes it.
+
 On Linux the Codex fence runs each child in its own network namespace whose only
 route out is Codex's managed proxy (`[features] network_proxy`, SOCKS and local
 binding off), and that proxy chains every connection to the child's CLIO chokepoint

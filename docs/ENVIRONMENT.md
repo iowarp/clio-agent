@@ -12,6 +12,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | --- | --- | --- | --- | --- |
 | `CLIO_A2UI_MAX_MESSAGE_BYTES` | `a2ui.max_message_bytes` | int | `262144` | `src/clio_agent/gact/a2ui.py` |
 | `CLIO_A2UI_MAX_STRING_CHARS` | `a2ui.max_string_chars` | int | `16384` | `src/clio_agent/gact/a2ui.py` |
+| `CLIO_ACP_IDLE_TIMEOUT_S` | `code.acp.idle_timeout_s` | float | `600.0` | `src/clio_agent/gact/acp/worker.py` |
 | `CLIO_AI_REVIEW_MODEL` | `permissions.ai_review_model` | str | _(unset)_ | `src/clio_agent/gact/runtime/ai_review.py` |
 | `CLIO_AI_REVIEW_TIMEOUT_S` | `permissions.ai_review_timeout_s` | str | `45.0` | `src/clio_agent/gact/runtime/ai_review.py` |
 | `CLIO_ALLOWED_ROOTS` | `tools.file_policy.allowed_roots` | str | _(unset)_ | `src/clio_agent/tools/file_policy.py` |
@@ -48,7 +49,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_ARC_LIVENESS_RETRIES` | `arc.liveness.retries` | int | `3` | `src/clio_agent/arc/rpc_liveness.py` |
 | `CLIO_ARC_LIVENESS_SAMPLE_AFTER_S` | `arc.liveness.sample_after_s` | float | `0.1` | `src/clio_agent/arc/clio_core_async_ops.py` |
 | `CLIO_ARC_LIVENESS_STALL_AFTER_S` | `arc.liveness.stall_after_s` | float | `30.0` | `src/clio_agent/arc/rpc_liveness.py` |
-| `CLIO_ARC_LIVENESS_STOP_ACK_S` | `arc.liveness.stop_ack_s` | float | `3.0` | `src/clio_agent/arc/runtime_stop.py` |
+| `CLIO_ARC_LIVENESS_STOP_ACK_S` | `arc.liveness.stop_ack_s` | float | `8.0` | `src/clio_agent/arc/runtime_stop.py` |
 | `CLIO_ARC_LIVENESS_STOP_NO_PROGRESS_S` | `arc.liveness.stop_no_progress_s` | float | `15.0` | `src/clio_agent/arc/runtime_stop.py` |
 | `CLIO_ARC_LSM_COMPACTION_THRESHOLD` | `arc.lsm_compaction_threshold` | int | `5` | `src/clio_agent/arc/memory.py` |
 | `CLIO_ARC_LSM_MEMTABLE_SIZE` | `arc.lsm_memtable_size` | int | `1000` | `src/clio_agent/arc/memory.py` |
@@ -116,13 +117,20 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_CODE_BACKGROUND_RECORD_WINDOW_S` | `code.background_record_window_s` | str | `60.0` | `src/clio_agent/gact/code_task_records.py` |
 | `CLIO_CODE_BACKGROUND_STATUS_S` | `code.background_status_s` | str | `5.0` | `src/clio_agent/gact/native_code.py` |
 | `CLIO_CODE_COVERING_POSTURES` | `code.covering_postures` | list | `auto-edits,ai-review,spotter-ai,spotter-watcher` | `src/clio_agent/gact/code_mode/grants.py` |
+| `CLIO_CODE_DIFF_MAX_BYTES` | `code.diff_max_bytes` | int | `512000` | `src/clio_agent/gact/code_git/diff.py` |
 | `CLIO_CODE_FOREGROUND_BACKGROUND_AFTER_S` | `code.foreground_background_after_s` | float | `180.0` | `src/clio_agent/gact/code_mode/foreground.py` |
+| `CLIO_CODE_FX_AUTO_COMPACT_PERCENT` | `code.fx.auto_compact_percent` | int | _(unset)_ | `src/clio_agent/gact/acp/fx_adapter.py` |
+| `CLIO_CODE_FX_CONTEXT_LIMITS` | `code.fx.context_limits` | mapping | `{}` _(computed)_ | `src/clio_agent/gact/acp/fx_adapter.py` |
+| `CLIO_CODE_FX_PROFILE_MCP_SERVERS` | `code.fx.profile_mcp_servers` | list | _(unset)_ | `src/clio_agent/gact/acp/fx_adapter.py` |
+| `CLIO_CODE_GIT_TIMEOUT_S` | `code.git_timeout_s` | float | `30.0` | `src/clio_agent/runtime/git_executable.py` |
 | `CLIO_CODE_IDLE_MINUTES` | `code.idle_minutes` | str | `30.0` | `src/clio_agent/gact/code_mode/kernels.py` |
 | `CLIO_CODE_INDEX_LINE_CHARS` | `code.index_line_chars` | int | `320` | `src/clio_agent/gact/code_mode/stubs.py` |
+| `CLIO_CODE_MAX_IMAGES` | `code.max_images` | int | `8` | `src/clio_agent/gact/routes/code_images.py` |
 | `CLIO_CODE_MAX_SCRIPT_CHARS` | `code.max_script_chars` | int | `20000` | `src/clio_agent/gact/code_mode/grants.py` |
 | `CLIO_CODE_NOTIFY_MIN_INTERVAL_S` | `code.notify_min_interval_s` | str | `30.0` | `src/clio_agent/gact/code_task_reporting.py` |
 | `CLIO_CODE_POLL_S` | `code.poll_s` | float | `0.25` | `src/clio_agent/gact/code_mode/tool.py` |
-| `CLIO_CODE_START_TIMEOUT_S` | `code.start_timeout_s` | float | `60.0` | `src/clio_agent/gact/code_mode/kernels.py` |
+| `CLIO_CODE_PREVIEW_MAX_BYTES` | `code.preview.max_bytes` | int | `33554432` | `src/clio_agent/gact/browser/preview.py` |
+| `CLIO_CODE_START_TIMEOUT_S` | `code.start_timeout_s` | float | `60.0` | `src/clio_agent/gact/code_mode/__init__.py` |
 | `CLIO_COMMENTS_CONTEXT_CHARS` | `comments.context_chars` | int | `64` | `src/clio_agent/gact/documents/comment_settings.py` |
 | `CLIO_COMMENTS_HTML_EXCERPT_CHARS` | `comments.html_excerpt_chars` | int | `400` | `src/clio_agent/gact/documents/comment_settings.py` |
 | `CLIO_COMMENTS_MAX_IMAGE_SIDE` | `comments.max_image_side` | int | `2048` | `src/clio_agent/gact/documents/comment_settings.py` |
@@ -254,7 +262,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_MCP_CACHE_MAX_BYTES` | `tools.mcp_cache.max_bytes` | int | `2147483648` | `src/clio_agent/tools/mcp_cache.py` |
 | `CLIO_MCP_CACHE_TEMP_MAX_AGE_DAYS` | `tools.mcp_cache.temp_max_age_days` | float | `3.0` | `src/clio_agent/runtime/disk_gc.py` |
 | `CLIO_MCP_CACHE_TEMP_ROOTS` | `tools.mcp_cache.temp_roots` | str | _(unset)_ | `src/clio_agent/runtime/disk_gc.py` |
-| `CLIO_MCP_CALL_TIMEOUT_S` | `tools.mcp.call_timeout_s` | float | `600.0` | `src/clio_agent/tools/execution.py` |
+| `CLIO_MCP_CALL_TIMEOUT_S` | `tools.mcp.call_timeout_s` | float | `600.0` | `src/clio_agent/gact/acp/fx_adapter.py` |
 | `CLIO_MCP_CONNECT_MODE` | `tools.mcp.connect_mode` | str | `auto` | `src/clio_agent/tools/mcp_connection_era.py` |
 | `CLIO_MCP_CONTENT_BLOCK_MAX_BYTES` | `limits.mcp_content_block_max_bytes` | int | `524288` | `src/clio_agent/tools/mcp_results.py` |
 | `CLIO_MCP_DISCOVERY_CONCURRENCY` | `tools.mcp.discovery_concurrency` | int | `8` | `src/clio_agent/tools/mcp_discovery.py` |
@@ -455,6 +463,14 @@ These deliberately bypass the config store (a shared file must not be able to re
 | Environment variable | Tier | Read in |
 | --- | --- | --- |
 | `ALCF_INFERENCE_TOKEN` | secret | `src/clio_agent/providers/credentials.py` |
+| `CLIO_ACP_REMOTE_COMMAND` | unmigrated | `src/clio_agent/gact/acp/transport_routing.py` |
+| `CLIO_ACP_REMOTE_CWD` | unmigrated | `src/clio_agent/gact/acp/transport_routing.py` |
+| `CLIO_ACP_SSH_HOST` | unmigrated | `src/clio_agent/gact/acp/transport_routing.py` |
+| `CLIO_ACP_SSH_IDENTITY` | unmigrated | `src/clio_agent/gact/acp/transport_routing.py` |
+| `CLIO_ACP_SSH_PORT` | unmigrated | `src/clio_agent/gact/acp/transport_routing.py` |
+| `CLIO_ACP_SSH_USER` | unmigrated | `src/clio_agent/gact/acp/transport_routing.py` |
+| `CLIO_ACP_TRANSPORT` | unmigrated | `src/clio_agent/gact/acp/transport_routing.py` |
+| `CLIO_ACP_WSL_DISTRO` | unmigrated | `src/clio_agent/gact/acp/transport_routing.py` |
 | `CLIO_AGENT_DATA_DIR` | unmigrated | `src/clio_agent/paths.py` |
 | `CLIO_AGENT_HOME` | unmigrated | `src/clio_agent/arc/clio_core_effective_runtime.py` |
 | `CLIO_AGENT_PACKAGE_OVERLAY` | unmigrated | `src/clio_agent/runtime/package_overlay.py` |
@@ -484,6 +500,8 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_EGRESS_RELAY` | unmigrated | `src/clio_agent/runtime/net_connect.py` |
 | `CLIO_ENV_FILE` | bootstrap | `src/clio_agent/env_file.py` |
 | `CLIO_FROM_SCRATCH` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py`, `src/clio_agent/gact/infrastructure/reuse.py` |
+| `CLIO_FX_BIN` | unmigrated | `src/clio_agent/gact/acp/engines.py`, `src/clio_agent/gact/acp/fx_packaging.py`, `src/clio_agent/gact/acp/transport_routing.py` |
+| `CLIO_FX_PROFILE_MCP_PATH` | unmigrated | `src/clio_agent/gact/acp/fx_adapter.py` |
 | `CLIO_GACT_CAPABILITIES_REFRESH_S` | unmigrated | `src/clio_agent/gact/capabilities_snapshot.py` |
 | `CLIO_GACT_LOCAL_URL` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
 | `CLIO_GIT` | unmigrated | `src/clio_agent/runtime/git_executable.py` |
@@ -518,6 +536,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/secrets/backends.py`, `src/clio_agent/secrets/protocol.py` |
 | `CLIO_SECRET_VARIABLES` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py` |
 | `CLIO_SEMANTIC_TRACE_BACKEND` | unmigrated | `src/clio_agent/provenance_config.py` |
+| `CLIO_SERVER_URL` | unmigrated | `src/clio_agent/ui/code_cli.py` |
 | `CLIO_SHUTDOWN_BUDGET_S` | unmigrated | `src/clio_agent/gact/shutdown_budget.py` |
 | `CLIO_SKIP_BACKGROUND_PACKAGE_PREP` | unmigrated | `src/clio_agent/runtime/managed_packages_bg.py` |
 | `CLIO_STOP_WITH_LAST_CLIENT` | unmigrated | `src/clio_agent/gact/attached_clients.py` |

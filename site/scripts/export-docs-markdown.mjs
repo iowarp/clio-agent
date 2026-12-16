@@ -298,12 +298,21 @@ class Page {
 		let out = '';
 		let i = 0;
 		for (;;) {
-			const at = text.slice(i).search(/<[A-Z]/);
+			const at = text.slice(i).search(/<[A-Z]|`/);
 			if (at < 0) {
 				out += text.slice(i);
 				break;
 			}
 			out += text.slice(i, i + at);
+			if (text[i + at] === '`') {
+				// MDX renders an inline code span literally, so `<NAME>` inside one is not a tag.
+				const run = /^`+/.exec(text.slice(i + at))[0];
+				const close = text.indexOf(run, i + at + run.length);
+				const end = close < 0 ? i + at + run.length : close + run.length;
+				out += text.slice(i + at, end);
+				i = end;
+				continue;
+			}
 			const tag = openTag(text, i + at);
 			let children = '';
 			let end = tag.end;

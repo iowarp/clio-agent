@@ -138,16 +138,16 @@ which are now **automatic** (no manual setup).
 A real python/fastmcp MCP server writes a per-user **profile cache at import time**; under the
 read-only OS fence that default location is out-of-territory, so the server crashes
 `PermissionError` before it can serve. `wrap_confined` (`runtime/sandbox.py`) therefore, when a
-fence is **active and `write_roots` is non-empty**, points the child's cache/temp env at a
-per-child cache dir `<write_roots[0]>/.clio-child-cache` (created best-effort, typed log on
-failure, never breaks the spawn). The vars set (`sandbox._child_cache_env`):
+fence is **active and `write_roots` is non-empty**, normally points the child's cache/temp
+env at `paths.workspace_cache_dir(write_roots[0])` (created best-effort, typed log on
+failure, never breaks the spawn). The usual settings (`sandbox_child_env.child_cache_env`):
 
-- `LOCALAPPDATA`, `APPDATA`, `XDG_CACHE_HOME`, `TEMP`, `TMP`, `FASTMCP_HOME` → the per-child dir
+- `LOCALAPPDATA`, `APPDATA`, `XDG_CACHE_HOME`, `TEMP`, `TMP`, `FASTMCP_HOME` → the workspace cache
 - `FASTMCP_CHECK_FOR_UPDATES=off` (belt-and-suspenders — no update check → no cache write)
 
 `FASTMCP_HOME` is load-bearing and separate: fastmcp writes `version_cache.json` to `settings.home`
 via platformdirs' **Windows API**, which `LOCALAPPDATA` does **not** redirect — only `FASTMCP_HOME`
-does (proven live). The redirect points at the child's ALREADY-writable workspace — it is **not** a
+does (proven live). The redirect points at the child's already-writable cache. It is **not** a
 new grant and does **not** widen the write fence. On the **floor** (inactive) NONE of these are set
 — the floor `env_overlay` stays byte-identical. Linux (bwrap, same-user) needs this too.
 

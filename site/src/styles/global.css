@@ -190,57 +190,56 @@
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 /* ---------- Brand tokens ---------- */
-/* The CLIO owl palette (branding/clio/README.md): navy #143B5D, blue #2F7599,
-   orange #E87C2F, ivory #F2EAD9. The docs share the home page's paper and ink
-   (styles/home.css): cool white with navy ink in light, a navy night with pale
-   ink in dark. Ivory stays the owl's own color; orange stays a small accent. */
+/* The CLIO palette (branding/clio/README.md), shared with the workspace and the
+   home page (styles/home.css): warm paper and ink with deep teal in light, ivory
+   on black with signal teal in dark. Copper is the mark's core and a small accent. */
 :root {
-	--brand-navy: #143b5d;
-	--brand-blue: #2f7599;
-	--brand-orange: #e87c2f;
-	--brand-ivory: #f2ead9;
+	--brand-teal-deep: #075a60;
+	--brand-teal: #0a666c;
+	--brand-copper: #9a4812;
+	--brand-ivory: #f0ece1;
 }
 
 :root,
 :root[data-theme='dark'] {
-	--paper: #0c1823;
-	--paper-raised: #111f2b;
-	--paper-sunk: #13222f;
-	--ink: #eaf0f3;
-	--ink-soft: #b6c4ce;
-	--muted: #8fa1ae;
-	--line: #223646;
-	--line-control: #5a7387;
-	--accent: #6aaed0;
-	--accent-soft: #13314a;
-	--on-accent: #0c1823;
-	--copper: #f0924c;
-	--cta: #eaf0f3;
-	--on-cta: #0c1823;
+	--paper: #000000;
+	--paper-raised: #0d0d0c;
+	--paper-sunk: #141311;
+	--ink: #f0ece1;
+	--ink-soft: #c9c1b3;
+	--muted: #a3998a;
+	--line: #23211d;
+	--line-control: #736a5f;
+	--accent: #00d4db;
+	--accent-soft: #052629;
+	--on-accent: #000000;
+	--copper: #ee852f;
+	--cta: #f0ece1;
+	--on-cta: #000000;
 }
 
 :root[data-theme='light'] {
-	--paper: #fbfdfd;
-	--paper-raised: #ffffff;
-	--paper-sunk: #f2f6f7;
-	--ink: #10263b;
-	--ink-soft: #3c5568;
-	--muted: #566a79;
-	--line: #d9e2e6;
-	--line-control: #7f919c;
-	--accent: #25668a;
-	--accent-soft: #e4eff5;
-	--on-accent: #ffffff;
-	--copper: #b4551a;
-	--cta: #143b5d;
-	--on-cta: #ffffff;
+	--paper: #f3eee4;
+	--paper-raised: #faf7f2;
+	--paper-sunk: #ebe4d7;
+	--ink: #1a1612;
+	--ink-soft: #3d362f;
+	--muted: #524a42;
+	--line: #d4cbbd;
+	--line-control: #756c5e;
+	--accent: #0a666c;
+	--accent-soft: #e3f2f3;
+	--on-accent: #faf7f2;
+	--copper: #9a4812;
+	--cta: #1a1612;
+	--on-cta: #faf7f2;
 }
 
 :root {
 	--font-display: 'Newsreader Variable', 'Newsreader', Georgia, serif;
 	--font-body: 'IBM Plex Sans', system-ui, sans-serif;
 	--font-code: 'IBM Plex Mono', ui-monospace, monospace;
-	--radius: 0.5rem;
+	--radius: 0.25rem;
 	--motion-fast: 160ms;
 	--motion-base: 240ms;
 	--motion-ease: cubic-bezier(0.2, 0.7, 0.2, 1);

@@ -10,6 +10,19 @@ there every loopback peer is still trusted. That is appropriate for native
 local clients, but browsers are different: a page loaded from an unrelated
 site can make the user's browser send requests to `http://127.0.0.1:<port>`.
 
+A browser whose socket no Linux account owns, such as a Windows browser reaching
+CLIO in WSL over mirrored networking, signs in with a browser ticket. `clio web`
+and `clio-agent web` ask the running server (`POST /v1/browser-tickets`, allowed
+only for the server's own account on loopback or a bearer holder) for a one-use
+ticket that expires after 60 s. They open `/?clio_ticket=...`, and the server
+swaps the ticket for an HttpOnly, SameSite=Strict cookie that carries a secret
+made when it started. The cookie admits HTTP, SSE and WebSocket requests on
+loopback only; remote peers, and servers that require the token on loopback,
+ignore it. Browsers send a 127.0.0.1 cookie to every port, so a page served on
+another local port that the user visits receives it too; the Origin checks below
+still stop that page from using it for a write
+(`src/clio_agent/gact/browser_tickets.py`).
+
 CLIO applies three layers to requests that carry no valid bearer token
 (`src/clio_agent/gact/origin_guard.py`). A request with a valid token is not
 inspected.

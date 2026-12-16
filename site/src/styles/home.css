@@ -1,27 +1,27 @@
 /* The standalone home page. Light and dark follow the system unless the visitor
-   picks one; the campaign clips are navy on near white, so in dark they sit in
-   light frames. */
+   picks one. The CLIO palette: warm paper and ink with deep teal in light, ivory
+   on black with signal teal in dark; copper is the mark's core and a small accent. */
 
 .home {
-	--paper: #fbfdfd;
-	--paper-2: #f2f6f7;
-	--paper-3: #e8eef0;
-	--surface: #ffffff;
-	--ink: #10263b;
-	--ink-2: #3c5568;
-	--ink-soft: #6b7f8e;
-	--line: #d9e2e6;
-	--line-strong: #b9c8cf;
-	--brand-navy: #143b5d;
-	--brand-blue: #2f7599;
-	--brand-orange: #e87c2f;
-	--brand-ivory: #f5efe3;
-	--primary-bg: #143b5d;
-	--primary-bg-hover: #0e2c47;
-	--primary-fg: #ffffff;
+	--paper: #f3eee4;
+	--paper-2: #ebe4d7;
+	--paper-3: #e2dacb;
+	--surface: #faf7f2;
+	--ink: #1a1612;
+	--ink-2: #3d362f;
+	--ink-soft: #5f574d;
+	--line: #d4cbbd;
+	--line-strong: #b5aa99;
+	--brand-teal-deep: #075a60;
+	--brand-teal: #0a666c;
+	--brand-copper: #9a4812;
+	--brand-ivory: #f0ece1;
+	--primary-bg: #1a1612;
+	--primary-bg-hover: #000000;
+	--primary-fg: #faf7f2;
 	--primary-icon: brightness(0) invert(1);
-	--clip-ground: #fbfdfd;
-	--shadow: rgb(16 38 59 / 0.28);
+	--clip-ground: #faf7f2;
+	--shadow: rgb(26 22 18 / 0.24);
 	--serif: 'Newsreader Variable', 'Newsreader', Georgia, serif;
 	--sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
 	--mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', monospace;
@@ -41,21 +41,21 @@
 }
 
 :root[data-theme='dark'] .home {
-	--paper: #0c1823;
-	--paper-2: #13222f;
-	--paper-3: #1a2c3b;
-	--surface: #111f2b;
-	--ink: #eaf0f3;
-	--ink-2: #b6c4ce;
-	--ink-soft: #8597a5;
-	--line: #223646;
-	--line-strong: #35506a;
-	--brand-navy: #9cc3dc;
-	--brand-blue: #6aaed0;
-	--brand-orange: #f0924c;
-	--primary-bg: #eaf0f3;
+	--paper: #000000;
+	--paper-2: #0d0d0c;
+	--paper-3: #141311;
+	--surface: #0d0d0c;
+	--ink: #f0ece1;
+	--ink-2: #c9c1b3;
+	--ink-soft: #a3998a;
+	--line: #23211d;
+	--line-strong: #3a3630;
+	--brand-teal-deep: #00d4db;
+	--brand-teal: #00d4db;
+	--brand-copper: #ee852f;
+	--primary-bg: #f0ece1;
 	--primary-bg-hover: #ffffff;
-	--primary-fg: #0c1823;
+	--primary-fg: #000000;
 	--primary-icon: none;
 	--shadow: rgb(0 0 0 / 0.55);
 	color-scheme: dark;
@@ -72,7 +72,7 @@
 }
 
 .home :focus-visible {
-	outline: 2px solid var(--brand-blue);
+	outline: 2px solid var(--brand-teal);
 	outline-offset: 3px;
 	border-radius: 6px;
 }
@@ -401,7 +401,7 @@
 	white-space: nowrap;
 }
 .ic-verb {
-	color: var(--brand-blue);
+	color: var(--brand-teal);
 }
 .ic-pipe {
 	color: var(--ink-soft);
@@ -511,7 +511,7 @@
 	align-items: center;
 	gap: 6px;
 	font-weight: 500;
-	color: var(--brand-navy);
+	color: var(--brand-teal-deep);
 	text-decoration: none;
 }
 .ct-copy a:hover,
@@ -548,7 +548,7 @@
 	font: 500 13px/1 var(--sans);
 	letter-spacing: 0.08em;
 	text-transform: uppercase;
-	color: var(--brand-blue);
+	color: var(--brand-teal);
 }
 .h-strip-clip {
 	border-radius: var(--radius);
@@ -646,8 +646,8 @@
 	background: var(--surface);
 }
 .dp-card[data-current] {
-	border-color: var(--brand-navy);
-	box-shadow: 0 0 0 1px var(--brand-navy);
+	border-color: var(--brand-teal-deep);
+	box-shadow: 0 0 0 1px var(--brand-teal-deep);
 }
 .dp-card header {
 	display: flex;
@@ -677,7 +677,7 @@
 	padding: 4px 9px;
 	border-radius: 999px;
 	background: var(--paper-2);
-	color: var(--brand-navy);
+	color: var(--brand-teal-deep);
 	font-size: 12px;
 	font-weight: 600;
 	white-space: nowrap;
@@ -695,7 +695,7 @@
 	text-align: center;
 }
 .dp-alt a {
-	color: var(--brand-navy);
+	color: var(--brand-teal-deep);
 }
 .dp-distros {
 	display: grid;
@@ -800,7 +800,7 @@
 	cursor: pointer;
 }
 .dp-line button:hover {
-	color: var(--brand-navy);
+	color: var(--brand-teal-deep);
 }
 .h-download-foot {
 	display: flex;

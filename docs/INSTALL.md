@@ -98,10 +98,33 @@ irm https://clio.iowarp.ai/install.ps1 | iex
 clio web
 ```
 
-Bare `clio` also opens Web. `clio attach` refuses to launch the frozen TUI, even
+Bare `clio` also opens Web. On WSL, `clio web` opens the Windows browser and
+signs it in with a one-use link, since the server cannot tell that browser's
+connection belongs to you; `clio-agent web` does the same for a server you
+started yourself. `clio attach` refuses to launch the frozen TUI, even
 if an older binary remains on disk. Use `clio status`, `clio stop` and `clio logs`
-to manage the service. A source install installs the service without building a
-frontend; see the [contributor quick start](CONTRIBUTOR_QUICKSTART.md).
+to manage the service, and `clio doctor` to check it, including whether Code is
+ready. A source install builds Web from the checkout when Node.js 22.12+ and pnpm
+are available; see the [contributor quick start](CONTRIBUTOR_QUICKSTART.md).
+
+The Linux and macOS installer provisions fx, the coding engine behind Code,
+pinned and verified by its digest. You never install fx or sign in to it.
+
+### Remote use
+
+The service listens on 127.0.0.1. From another machine, forward the port over
+SSH and open Web through the tunnel:
+
+```sh
+ssh -N -L 17800:127.0.0.1:17800 you@clio-host   # then open http://127.0.0.1:17800/
+```
+
+`CLIO_GACT_HOST=<address>` serves a network address instead, and only together
+with `CLIO_GACT_BEARER_TOKEN`; without a token the service refuses to start
+there. With a token, every request must present it, including the Web page, so
+browsers still use the tunnel. The Code API and its terminal are refused to
+network peers without a token (`remote_code_requires_token`) however the server
+was started. See [Remote access](../install/README.md#remote-access).
 
 ## Docker Web or API
 
@@ -143,7 +166,7 @@ SDK roots. Desktop's beta update preference controls subsequent updates.
 ## From source (contributors)
 ```sh
 git clone --recurse-submodules https://github.com/iowarp/clio-agent
-cd clio-agent && uv sync --extra optimizers --extra argonne
+cd clio-agent && uv sync --extra optimizers --extra argonne --extra copilot
 uv run clio-agent serve
 ```
 

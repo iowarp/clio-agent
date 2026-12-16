@@ -157,8 +157,8 @@ export default function VoxelView({ cycle, colorBy, label }: Props) {
 			}
 			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 			ctx.clearRect(0, 0, rect.width, rect.height);
-			const blue = readColor(el, '--brand-blue', '#2f7599');
-			const orange = readColor(el, '--brand-orange', '#e87c2f');
+			const blue = readColor(el, '--brand-teal', '#0a666c');
+			const orange = readColor(el, '--brand-copper', '#9a4812');
 			const ivory = readColor(el, '--brand-ivory', '#f2ead9');
 			const ink = readColor(el, '--ink-soft', '#d8cfbd');
 
