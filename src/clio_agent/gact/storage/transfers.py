@@ -42,11 +42,11 @@ def check_grant_active(provider: str) -> None:
     session = get_active_remote_grant_session()
     if session is None or not session.covers_provider(provider):
         return
-    if session.is_provider_revoked(provider):
+    if session.revoked:
         raise GrantError(
             "grant_revoked",
             f"Remote grant for {provider} has been revoked.",
-            detail={"provider": provider, "grant_id": session.grant_id_for(provider)},
+            detail={"provider": provider, "grant_id": session.grant.grant_id},
         )
 
 
@@ -214,7 +214,7 @@ def materialize(
                 open(win_extended_path(destination), "xb") as writer,
             ):
                 if remote_session is not None and remote_session.covers_provider(source.provider):
-                    provider_grant_id = remote_session.grant_id_for(source.provider)
+                    provider_grant_id = remote_session.grant.grant_id
 
                     def _abort_reader(
                         push: object,
