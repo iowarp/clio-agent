@@ -272,13 +272,18 @@ def remote_grant_codex_credential() -> tuple[str, str]:
             close_all()
 
         remote.on_revoked(_teardown)
-    try:
-        resp = remote.acquire_provider_credential("codex")
-    except GrantError as exc:
-        raise CodexCredentialMissingError(f"{exc.code}: {exc.message}") from exc
+    resp = remote.acquire_provider_credential("codex")
     token = (resp.credential or "").strip()
     if not token:
-        raise CodexCredentialMissingError("grant_credential_unavailable: empty codex token")
+        raise GrantError(
+            "provider_credential_unavailable",
+            "Remote grant returned an empty Codex token.",
+            detail={
+                "grant_id": remote.grant.grant_id,
+                "provider_id": "codex",
+                "target_site": remote.grant.target_site,
+            },
+        )
     account_id = ""
     for k, v in (resp.headers or {}).items():
         if k.lower() == "chatgpt-account-id":

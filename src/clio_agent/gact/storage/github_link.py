@@ -173,20 +173,29 @@ class GitHubLink:
         entry = self._account()
         if entry is None:
             if (remote := self.auth._remote_session(PROVIDER)) is not None:
+                from clio_agent.grants.errors import format_grant_error_message  # noqa: PLC0415
+
+                site = remote.grant.target_site
                 if remote.revoked:
                     return self._blocked(
                         consumer,
                         "grant_revoked",
-                        f"CLIO's remote GitHub credential grant was revoked (grant_revoked) "
-                        f"for {purpose}.",
+                        format_grant_error_message(
+                            "grant_revoked",
+                            provider_label="GitHub",
+                            target_site=site,
+                        ),
                         token_kind="remote_grant",
                     )
                 if not remote.connected:
                     return self._blocked(
                         consumer,
                         "transport_unavailable",
-                        f"CLIO's remote credential issuer link is unavailable "
-                        f"(transport_unavailable) for {purpose}.",
+                        format_grant_error_message(
+                            "transport_unavailable",
+                            provider_label="GitHub",
+                            target_site=site,
+                        ),
                         token_kind="remote_grant",
                     )
                 return GitHubLinkStatus(consumer, True, token_kind="remote_grant")
@@ -286,7 +295,7 @@ class GitHubLink:
             blocked = self._blocked(
                 consumer,
                 exc.code,
-                f"{exc.code}: {exc.message}",
+                exc.format_user_message(provider_label="GitHub"),
                 token_kind=status.token_kind,
             )
             raise GitHubLinkUnavailable(blocked) from exc

@@ -39,6 +39,11 @@ from clio_agent.providers.terminal_signal_catalog import TERMINAL_PROVIDER_SIGNA
 #: sign-in (#1454): the client offers that provider's sign-in action.
 PROVIDER_AUTH_REQUIRED_REASON = "provider_auth_required"
 
+#: ``details.reason`` of a ``provider_error`` caused by a revoked remote
+#: capability grant: the user's workstation sign-in is intact, so the client
+#: MUST NOT offer a provider sign-in action.
+GRANT_REVOKED_REASON = "grant_revoked"
+
 #: ``details.reason`` of a ``provider_error`` whose provider SDK/support package
 #: is not installed on the connected agent (V1): the client directs the user to
 #: install support from Models rather than guessing a network/install failure.
@@ -153,6 +158,55 @@ def _turn_provider_id(state: Any) -> str:
         if configured:
             return configured
     return ""
+
+
+def _grant_error_leaf(exc: BaseException) -> Any | None:
+    """Return the first ``GrantError`` anywhere in ``exc``'s exception tree."""
+    from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+
+    for node in exception_tree(exc):
+        if isinstance(node, GrantError):
+            return node
+    return None
+
+
+def _grant_error_message(leaf: Any, *, provider_id: str) -> tuple[str, str, str, str]:
+    """Resolve ``(message, provider_id, provider_label, target_site)`` for a ``GrantError``."""
+    detail = getattr(leaf, "detail", None)
+    detail_map = detail if isinstance(detail, dict) else {}
+    pid = str(detail_map.get("provider_id") or provider_id or "").strip()
+    label = provider_label(pid) if pid else "the requested provider"
+    site = str(detail_map.get("target_site") or "").strip()
+    message = leaf.format_user_message(provider_label=label, target_site=site)
+    return message, pid, label, site
+
+
+def _grant_error_info(
+    exc: BaseException, *, provider_id: str, details: dict[str, Any]
+) -> Any | None:
+    """The one shared ``ErrorInfo`` for any provider's ``GrantError`` (never a sign-out)."""
+    leaf = _grant_error_leaf(exc)
+    if leaf is None:
+        return None
+    from clio_agent.gact.types import ErrorInfo  # noqa: PLC0415
+
+    message, pid, label, site = _grant_error_message(leaf, provider_id=provider_id)
+    detail = getattr(leaf, "detail", None)
+    detail_map = detail if isinstance(detail, dict) else {}
+    return ErrorInfo(
+        error="provider_error",
+        message=message,
+        details={
+            **details,
+            "reason": str(leaf.code),
+            "grant_id": str(detail_map.get("grant_id") or ""),
+            "provider_id": pid,
+            "provider_label": label,
+            "target_site": site,
+            "recovery_actions": [],
+        },
+        recoverable=bool(getattr(leaf, "retryable", False)),
+    )
 
 
 def _auth_error_info(provider_id: str, message: str, details: dict[str, Any]) -> Any:
@@ -322,6 +376,10 @@ def turn_failure_message(exc: BaseException, provider_id: str, otherwise: str) -
     Returns:
         The message the failed turn's error carries.
     """
+    grant_leaf = _grant_error_leaf(exc)
+    if grant_leaf is not None:
+        msg, _pid, _label, _site = _grant_error_message(grant_leaf, provider_id=provider_id)
+        return msg
     found = find_terminal_signal(exc, TERMINAL_PROVIDER_SIGNALS)
     if found is not None:
         signal, node = found
@@ -447,14 +505,17 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
     stopped = shutdown_error_info(str(getattr(state, "sid", "") or ""), exc)
     if stopped is not None:  # the server stopping ended the call (CC-F3)
         return stopped
-    terminal = _terminal_signal_error_info(exc, {"original_error": type(exc).__name__})
-    if terminal is not None:
-        return _with_model_exhausted(state, terminal)
     provider_id = _turn_provider_id(state)
     details: dict[str, Any] = {
         "original_error": type(exc).__name__,
         "partial_output": bool(partial_answer),
     }
+    grant_err = _grant_error_info(exc, provider_id=provider_id, details=details)
+    if grant_err is not None:
+        return grant_err
+    terminal = _terminal_signal_error_info(exc, {"original_error": type(exc).__name__})
+    if terminal is not None:
+        return _with_model_exhausted(state, terminal)
     auth = provider_auth_failure(exc, provider_id=provider_id)
     if auth is not None:
         return _auth_error_info(_inferred_auth_provider_id(exc, provider_id), auth, details)
@@ -518,6 +579,7 @@ def forward_error_info(state: Any, exc: BaseException, partial_answer: str) -> A
 __all__ = [
     "CLAUDE_CODE_PLAN_LIMIT_REASON",
     "CODEX_PLAN_LIMIT_REASON",
+    "GRANT_REVOKED_REASON",
     "PROVIDER_SAFETY_REFUSAL_REASON",
     "PROVIDER_AUTH_REQUIRED_REASON",
     "provider_auth_failure",

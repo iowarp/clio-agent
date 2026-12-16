@@ -203,16 +203,9 @@ class AsyncClaudeCodeEngine:
                 remote.on_revoked(_teardown)
             try:
                 await asyncio.to_thread(remote.acquire_provider_credential, "claude_code")
-            except GrantError as exc:
-                from clio_agent.providers.claude_code_errors import (  # noqa: PLC0415
-                    ClaudeCodeSignedOutError,
-                )
-
+            except GrantError:
                 _STREAM_CLIENT_POOL.release_all_nonblocking()
-                raise ClaudeCodeSignedOutError(
-                    detail=f"{exc.code}: {exc.message}",
-                    model=self.model,
-                ) from exc
+                raise
         gact_session = _active_gact_session_id()
         # One-shot calls run on the session's side client: never on an agent's conversation.
         pool_key = gact_session if kept else side_key(gact_session)
