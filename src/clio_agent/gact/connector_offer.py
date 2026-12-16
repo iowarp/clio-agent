@@ -457,6 +457,54 @@ def _session_id() -> str:
     return str(context.active_tool_session_id() or context.active_session_id() or "")
 
 
+def state_words(status: Mapping[str, Any]) -> str:
+    """A connector's state in the offer result's words; an unreachable one says why."""
+
+    kind = status.get("status")
+    if kind == "unreachable":
+        error = status.get("error")
+        said = error.get("message") if isinstance(error, Mapping) else None
+        return f"not reachable: {said or status.get('reason') or 'no reason given'}"
+    if kind == "needs":
+        return f"waiting for: {', '.join(status.get('needs') or ())}"
+    return "ready" if kind == "ready" else str(kind)
+
+
+#: The join reason of a conversation's own server that did not list its tools: it did not
+#: start, and the listing says nothing more than its exception's class.
+JOIN_LISTING_FAILED = "connector_join_listing_failed"
+
+
+async def _diagnosed(app: Any, found: Any, result: dict[str, Any]) -> dict[str, Any]:
+    """An offer result whose server did not start in this conversation, with why.
+
+    The join only knows that listing failed. The server is checked once more with this
+    conversation's values (:func:`.connectors_service.probe`), the check that reads the
+    process's exit code and its first error line (``mcp_process_exited``), and the result
+    and the conversation's row carry what it found instead of "ready".
+    """
+
+    from clio_agent.gact import connectors_service as service  # noqa: PLC0415
+    from clio_agent.gact.connector_values import session_choice, session_row  # noqa: PLC0415
+
+    sid = _session_id()
+    if result.get("join_reason") != JOIN_LISTING_FAILED or not sid:
+        return result
+    await service.probe(app, found, session_choice(app, sid, found), force=True)
+    status = (await asyncio.to_thread(session_row, app, sid, found))["state"]
+    if status.get("status") != "unreachable":
+        return result
+    was = state_words(result.get("state") or {})
+    now = state_words(status)
+    result["state"] = status
+    result["message"] = result["message"].replace(
+        f"The connector is {was}.", f"The connector is {now}.", 1
+    )
+    if f"The connector is {now}." not in result["message"]:
+        result["message"] += f" The connector is {now}."
+    return result
+
+
 def _turned_on(
     app: Any, found: Any, *, enabled_now: bool, already: bool, plugins: list[str]
 ) -> dict[str, Any]:
@@ -481,11 +529,7 @@ def _turned_on(
         else service.row(app, found, state.choice(found.id))
     )
     status = row["state"]
-    words = {
-        "ready": "ready",
-        "needs": f"waiting for: {', '.join(status.get('needs') or ())}",
-        "unreachable": f"not reachable: {status.get('reason') or 'no reason given'}",
-    }.get(status.get("status"), str(status.get("status")))
+    words = state_words(status)
     if already:
         said = f"{found.name} is already in this conversation"
     elif enabled_now:
@@ -578,7 +622,8 @@ async def _turned_on_unless_stopped(
         # A server that did not start inside the sandbox, with nobody having decided where
         # it runs: asked now, the agent touching the connector being the first chance.
         await ask_after_failed_start(app, _session_id(), found)
-        return await asyncio.to_thread(_turned_on, app, found, **kwargs)
+        result = await asyncio.to_thread(_turned_on, app, found, **kwargs)
+        return await _diagnosed(app, found, result)
     except CancellationError:
         trace.event("TOOLS", "connector_join_stopped connector=%s", found.id)
         return _stopped(found, reason, "while {name}'s tools were joining it")
