@@ -245,6 +245,14 @@ All three live in clio-agent-marketplace under `plugins/`.
 - **The rule.** Level 2 is for a machine where no driver can be installed or started, and for a step neither a driver's tools nor its command line can express. The `access_reason` of the command says which.
 - **The method holds at both levels:** read the window as text, act on a control found by name, wait on state, never repeat a coordinate after the page changed, capture one window.
 
+**DP7. An operator per driver.** Added on 16 December 2026 after the first Windows rows: the conversation's own agent drove one action per model step and a spreadsheet task took 4 to 22 minutes. Each driver plugin defines a subagent, `hcu-operator` and `cua-operator`, that the conversation's agent hands a bounded desktop task to.
+
+- **What it holds.** The driver's tools and nothing else: no shell and no file tools. Its prompt is the driver's batching contract and the rules that were found the hard way, in the prompt from its first step and not behind a skill load.
+- **Its model.** It asks for the fleet's fast role and low effort and names no vendor model. The person's Fleet setting decides; without one the provider's fast family runs.
+- **The hand-off.** `drive-the-desktop` says when and what to put in the task: the goal and what counts as done, every value and full path, what is already open, what the person agreed to, what to leave open. One operator at a time. The conversation's agent checks the result by its own evidence (a saved file is parsed) and does not redo the work.
+- **What it returns.** Done, evidence, and what is not done or uncertain. Pictures and trees stay in the operator's conversation.
+- **The measure.** Time, model calls and cost per task, on tasks of the kinds the OS-control benchmarks use, set beside what the driver's authors report (DQ27).
+
 ## Design: host semantics in CLIO
 
 Each is general. None names a driver.
@@ -398,6 +406,7 @@ A request that names no tool and no steps is the only evidence of what the agent
 | DQ24 | "Remove the desktop drivers" | Each uninstaller runs with approval. Each connector asks for the driver again |
 | DQ25 | The plugin tests | The copied skills match their manifests |
 | DQ26 | Read the transcript of DQ14 to DQ20 | No capture shows a window other than the application being driven |
+| DQ27 | Six tasks of benchmark kinds, each set up in a scratch folder and checked from its files: set a file hidden through File Explorer's Properties; make a header bold and format amounts as currency with red negatives; replace all in Notepad and save under a new name; sort a table by date and add a line chart; resize a Paint image, fill it and save a PNG; copy cells from Excel into a Word document | Each task passes its file check. The operator's driving time, calls and cost are recorded per model, beside the driver's published figures (17.4 steps and 220 s per Windows Agent Arena task) |
 
 Local phase, run by a person or by a session on that machine, and recorded in the ledger:
 

@@ -45,6 +45,7 @@ The Windows phase runs on the person's own machine.
 | DA6 | **A long shell call moves to a background task; it does not time out.** Seen live: the agent's command to open Excel held its turn for six minutes because the call waits for everything the command started | Message 7 | Plan: HS7, built (`f16fca68b`). Skill `drive-the-desktop`, "Opening the application" | built; live run pending |
 | DA7 | **What is on the person's screen does not decide the driver.** Hybrid Computer Use is meant to work through the accessibility tree and take a screenshot only where the tree does not reach | Message 8 | The driver table is unchanged. Skill `hybrid-computer-use` now says tree first | done |
 | DA8 | **The outside-sandbox question comes ahead of time where the need is known, and after a failure otherwise** | Message 8 | Plan: HS5. Built (`19b224164`): asked at Add, at a needs card and at a setup card, before the server first starts; asked after a start inside the sandbox failed, the next time the agent offers the connector | built; live run pending |
+| DA9 | **Working is not enough: time, model steps and cost are part of the result.** The method has to be built from the driver's paper and from other agents' skills, a small sub-agent on a small model is to be considered, and the measure is harder work than one spreadsheet, set beside what existing systems report | Message 9 | Section "Speed". The operators `hcu-operator` and `cua-operator` | in progress |
 
 ## Findings
 
@@ -94,6 +95,15 @@ Read on 15 December 2026, before any code changed.
 | DN40 | **CLIO's own notes outlived the removal.** After both drivers were removed, the next conversation read "Cua Driver 0.76.3 is installed" from memory and went looking for the file instead of installing | Reported to the owner: memory, not this work |
 | DN41 | **A connector's row keeps reading "ready" after its program is removed.** After the second removal `GET /v1/connectors/hcu` and `/cua` still gave `ready` a minute later; nothing starts the server again until something uses it, and the agent offered `cua` on the strength of that row. The first use then says the truth (`launcher_missing`) | Open, for the owner: the row is the last check's answer with no age on it |
 | DN42 | **A raw script can read another program's window from inside the sandbox and cannot act on it.** A real-input click and a UI Automation `Invoke` on the dialog's button both returned with no error and no effect; the same script pressed the button when run outside the sandbox | Skill `raw-desktop-control` says so (marketplace `53b6cff`) |
+| DN43 | **The conversation's own agent drove one action per model step.** From the stored transcripts: 35 to 80 model steps and 4 to 22 minutes per Excel task, 1.0 to 6.0 USD, with 27 to 59 percent of the wall time spent in model steps of 5 to 8 seconds that each carried 50,000 to 90,000 tokens. The driver's authors report 17.4 steps and 220 s per Windows Agent Arena task | Section "Speed": the operators |
+| DN44 | **The driver's batch contract was nowhere the agent read it.** Found by writing the plan by hand, five failed tries: a batch's first step is `activate`; a title matches as a substring, so "Run" also matched a terminal titled "Run Benchmark…" (`ambiguous_window`); a window a batch activates must exist when the batch starts, so a batch ends on the wait for the window it opens; a wait does not make its window the target. Blind batches sent 60 key presses into the Run box and into the wrong cells | In the operator's prompt |
+| DN45 | **Key presses cost ten times more through the accessibility tool than through the screen tool.** 81 key presses in three `AX` batches took 54 s, each one checked; 30 in one `GUI` call took 1.6 s. The no-model floor for the Excel task is 64 s all through `AX` and about 15 to 20 s with the bulk keys through `GUI` | In the operator's prompt: gate with `AX`, send bulk keys through `GUI` |
+| DN46 | **A Windows file dialog keeps its old name after the name is set by value.** Notepad's Save As showed the new name in its box and asked to replace the old file; Excel's small save panel kept Save greyed. Typing the name works | In the operator's prompt (rule 5). It is why DN35 happened |
+| DN47 | **An operator's approval card is answered in the operator's own conversation.** The parent conversation shows "Accessibility … It is answered in that conversation. Open conversation". "Approve for this conversation" there does not carry to the next operator, which is a new conversation; "Approve for this workspace" does. The first operator waited three and a half minutes on it | Open, the owner's decision: a driver plugin can set its connection's default to allow (`servers.<id>.permission`), the person having added the connector and answered the sandbox question |
+| DN48 | **The fast model of the `codex` account does not resolve.** `fast_model_family` is `codex-mini` and no listed model carries that name, so a child that asks for the fast role runs on the caller's model. GPT-6.1 Terra is the tier its maker positions for computer use | Open (clio-agent `providers/catalog.py`); the runs here set the fleet's explore role by hand |
+| DN49 | **An operator's context is 30,000 to 40,000 tokens a step though its prompt is 5,000.** The rest is what every child session gets. `Subagent` has no lean option | Open (clio-agent) |
+| DN50 | **On two monitors the driver's picture of the desktop is 1366 by 384**: the whole virtual desktop scaled to fit. Small text is unreadable without a zoom, and a number was misread from it once | Operator prompt: zoom; the parent checks a file by parsing it |
+| DN51 | **A driver's operator exists in a conversation only after its connector was added there.** With the connector merely turned on, `spawn_agent_task(agent="hcu-operator")` answered "neither a subagent of clio/standard … nor a resolvable installed agent", and the agent searched for a plugin that provides it and gave up | Open (clio-agent): the error could name the installed plugin that defines the subagent and say it is not in the conversation |
 
 ## Decisions
 
@@ -237,6 +247,105 @@ Read from the running service before any conversation:
 | DL6 to DL9 | macOS | | | open (macOS phase) |
 | DL10 | Linux | | | open (Linux phase) |
 
+## Speed
+
+Added on 16 December 2026 (DA9). Tooling is under `.cloud-run/win/` (not committed): `hcu_floor.py`, `optest.py`, `optask.py`, `close_apps.ps1`. Results are under `.cloud-run/verify/win-op-20261216T081057Z/`. Every operator run used a directed prompt that told the conversation's agent to hand a fixed task to the operator: these rows measure the operator, not the delegating agent's judgement. The file checks were run by the harness from disk; the operator never saw them.
+
+### Where the time went before
+
+From the stored transcripts of the Windows rows (`timing.py` in the run folder):
+
+| Run | Total min | Model min | Driver and shell min | Waiting on cards min | Calls | Cost USD |
+| --- | --- | --- | --- | --- | --- | --- |
+| `hcu`, third run (`sess_bc432bacf243`) | 22.0 | 9.8 | 9.8 | 3.1 | 56 | 3.67 |
+| `hcu`, script run (`sess_e4f448a1b70c`) | 4.2 | 2.4 | 1.8 | 0.1 | 35 | 2.53 |
+| `hcu`, from scratch (`sess_cfbc0596a3ee`) | 14.1 | 6.7 | 4.4 | 3.0 | 59 | 2.79 |
+| `cua`, first run (`sess_bf339558e7d1`) | 34.6 | 9.2 | 2.3 | 23.2 | 80 | 5.55 |
+| `cua`, from scratch (`sess_1f61e9a86d2f`) | 15.0 | 8.6 | 2.3 | 4.1 | 74 | 5.95 |
+
+A model step took 4.7 to 6.2 s at the median. `hcu`'s `AX` calls on Excel averaged 14 s and reached 50 s; its `GUI` calls took 1 to 4 s; a sandboxed shell call took 5 to 15 s; `cua`'s calls took 2 to 3 s. Ten trivial tool calls in the standard agent take 1.6 s a step on Sonnet 5.5 and on Haiku 5.5 alike, and about 3.1 s on GPT-6.1 Terra and GPT-6.3 Astra, at about 50,000 tokens of context a step: the model's size was not what made the steps slow.
+
+### What others report
+
+Read on 16 December 2026 by two research agents; the figures were taken from the pages named and from the driver's paper in the fork's `paper/` folder, and should be checked again before they are quoted elsewhere.
+
+| System | Benchmark | Steps | Time per task | Cost |
+| --- | --- | --- | --- | --- |
+| Hybrid Computer Use, GPT-5.4 | Windows Agent Arena, 111 tasks | 17.4 | 220 s mean, 172 s median | 0.33 |
+| Cua Driver, same model | the same | 24.5 | 344 s mean | 0.66 |
+| Hybrid Computer Use, GPT-5.4 | OSWorld 1.0 | 24.9 | 296 s | 0.40 |
+| A person | OSWorld | | 112 s median | |
+
+The driver's paper uses one model and no sub-agent. Anthropic's guidance for computer use recommends a reasoning model that plans and a smaller one that executes; OpenAI positions GPT-6.1 Terra as its fast computer-use tier.
+
+### The floor
+
+The first Excel task (twelve values, their mean, save) as a hand-written plan through `computer-use mcp` with no model: 8 calls, 64 s, a correct file. Opening Excel through the Run dialog took 6 s, the Save As dialog 3 s, and 81 key presses through `AX` 54 s; the same key presses through `GUI` take about 5 s (DN45).
+
+### The operator on the first Excel task
+
+| Operator model | Driving s | Calls | Failed calls | Cost USD | Whole turn s | File check |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sonnet 5.5 (`sess_7299d71d477fa23cee33b0ff807b6a4d`) | 80.8 | 13 | 1 | 0.41 | 134.7 | pass |
+| Haiku 5.5 (`sess_1e354159feefac1b732ab0746e37f8b9`) | 54.3 | 12 | 1 | 0.02 | 90.5 | pass |
+| GPT-6.1 Terra (`sess_0a52fd5b2054dedcf97735b5d3aefb2c`) | 61.4 | 10 | 0 | 0.17 | 110.7 | pass |
+
+A first run on Haiku 5.5 with the first prompt failed: it typed into the grid, opened a dialog in the middle of a batch and ended with "The conversation has been cleared". The three rules it broke were then put first in the prompt.
+
+### DQ27: six tasks of benchmark kinds, `hcu-operator`
+
+Sonnet 5.5, the prompt of marketplace `037335f`:
+
+| Task | File check | Driving s | Calls | Failed calls | Calls with a picture | Cost USD | Whole turn s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| chart | pass | 96.6 | 12 | 6 | 2 | 0.1674 | 128.5 |
+| format | pass | 88.5 | 13 | 4 | 1 | 0.2923 | 117.1 |
+| hidden | pass | 44.9 | 15 | 4 | 1 | 0.3119 | 72.3 |
+| notes | pass | 66.5 | 13 | 4 | 3 | 0.1552 | 93.6 |
+| paint | pass | 62.3 | 15 | 4 | 1 | 0.1693 | 90.7 |
+| report | pass | 106.6 | 13 | 3 | 4 | 0.1584 | 138.1 |
+
+GPT-6.1 Terra, the same prompt:
+
+| Task | File check | Driving s | Calls | Failed calls | Calls with a picture | Cost USD | Whole turn s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| chart | pass | 171.0 | 20 | 4 | 5 | 0.4891 | 251.6 |
+| format | pass | 118.9 | 21 | 3 | 2 | 0.5426 | 157.9 |
+| hidden | pass | 46.9 | 15 | 3 | 0 | 0.3539 | 103.6 |
+| notes | pass | 205.6 | 24 | 7 | 4 | 0.6315 | 277.3 |
+| paint | pass | 134.7 | 20 | 3 | 1 | 0.5044 | 170.0 |
+| report | pass | 94.9 | 11 | 2 | 0 | 0.2006 | 170.5 |
+
+Haiku 5.5, the same prompt:
+
+| Task | File check | Driving s | Calls | Failed calls | Calls with a picture | Cost USD | Whole turn s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| chart | fail | 96.2 | 16 | 3 | 4 | 0.015 | 126.1 |
+| format | pass | 199.2 | 22 | 5 | 0 | 0.0239 | 252.7 |
+| hidden | no operator started |  |  |  |  |  | 35.2 |
+| notes | pass | 119.5 | 20 | 6 | 3 | 0.0175 | 162.1 |
+| paint | pass | 104.8 | 22 | 9 | 3 | 0.0226 | 135.6 |
+| report | pass | 203.8 | 30 | 7 | 1 | 0.0356 | 234.4 |
+
+Haiku 5.5, the first prompt (marketplace `21a8f77`, 40-step budget):
+
+| Task | File check | Driving s | Calls | Failed calls | Calls with a picture | Cost USD | Whole turn s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| chart | fail | 309.6 | 45 | 14 | 5 | 0.0661 | 347.3 |
+| format | fail | 55.0 | 7 | 2 | 0 | 0.0085 | 90.4 |
+| hidden | pass | 48.7 | 14 | 3 | 0 | 0.0148 | 79.7 |
+| notes | fail | 165.9 | 26 | 6 | 2 | 0.0353 | 203.3 |
+| paint | pass | 152.3 | 28 | 3 | 2 | 0.0451 | 206.0 |
+| report | fail | 0.6 | 1 | 0 | 0 | 0.0027 | 67.7 |
+
+Means over the tasks that passed: Sonnet 5.5 six of six, 78 s, 13.5 calls, 0.21 USD; GPT-6.1 Terra six of six, 129 s, 18.5 calls, 0.45 USD; Haiku 5.5 four of five that ran, 157 s, 23.5 calls, 0.02 USD.
+
+What the rows say and do not say:
+
+- These are six tasks of my own making, of the kinds the benchmarks use, on one machine, one run each. They are not the benchmark and one run is not a rate.
+- In the first Haiku batch the "format" row is not valid: Excel was still open from the task before, because the cleanup did not close it. In the second Haiku batch the "hidden" row started no operator: the conversation's agent took "turned on" for "in this conversation", and the spawn error did not say that the operator comes with the connector's plugin (DN51).
+- Haiku's chart failure in the second batch was a stop, not a wrong result: "the sheet is no longer in the state I expected and further keystrokes could make it worse".
+
 ## Appendix: the person's messages
 
 ### Message 1
@@ -306,3 +415,10 @@ Asked how the driver should be chosen on a desktop with private windows, whether
 > i really dont care
 
 > i dont understand this, what is dl2? generally the question can come proactively like with installation which is know to need a breach of the sandbox, or reactively when there is a failure and we ask for it
+
+### Message 9
+
+After the Windows rows, on how long they took:
+
+> while it seems to have worked, that took an insanely long amount of time to execute,
+> i will argue that you need to really put some elbow grease into the skill on how clio interacts with this system, look at the paper, look at other agents skills, etc, one thing to consider from gpt, is the fact that a small subagent runnign this stuff and by small i mena a small model (they use terra 5.1, so haiky level intelligence) with a combination of accessibiluty, and the ocasional image and pixel semantics can accelerate the process muych mopre, also your examples on excel are okay, but is by far not the be end of the sematics, there is a benchmark for os control, i am not saying run the benchmark but consdier what it owudl take to get a more complex operation and see how fast we run compared to exisitng systems for example
