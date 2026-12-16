@@ -37,7 +37,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timezone
 from typing import Any
 
@@ -95,8 +95,16 @@ def _wanted(resolution: Any) -> dict[str, set[str]]:
     return {cid: {p for p in plugins if p} for cid, plugins in wanted.items()}
 
 
-def items_for(resolution: Any) -> list[dict[str, Any]]:
-    """What this resolution needs that is not ready, one item per connector."""
+def items_for(
+    resolution: Any, choice_of: Callable[[Any], Any] | None = None
+) -> list[dict[str, Any]]:
+    """What this resolution needs that is not ready, one item per connector.
+
+    ``choice_of(entry)`` is the choice the conversation works with (the person's own
+    with the conversation's values over it, ``connector_values.session_choice``): a need
+    the conversation's own value satisfies is not missing there. Without it the person's
+    global choice is read (Extensions, no conversation).
+    """
 
     from clio_agent.connectors import kit_readiness, state  # noqa: PLC0415
     from clio_agent.gact import connectors_service as service  # noqa: PLC0415
@@ -108,7 +116,7 @@ def items_for(resolution: Any) -> list[dict[str, Any]]:
         found = entries.get(cid)
         if found is None:
             continue
-        choice = choices.get(cid, state.Choice())
+        choice = choice_of(found) if choice_of else choices.get(cid, state.Choice())
         absent = service.missing(found, choice)
         prepared = kit_readiness.prepared(found.kit) if found.kit else None
         # An enabled connector's missing download is no question: the person already chose
@@ -253,7 +261,15 @@ def ensure_card(app: Any, session_id: str, resolution: Any = None) -> dict[str, 
     _refs, ref, name = session_agent(app, session_id)
     ref = ref or str(resolution.agent.get("ref") or "")
     declined = not_now(app, session_id, ref)
-    items = [item for item in items_for(resolution) if item["id"] not in declined]
+    from clio_agent.gact.connector_values import session_choice  # noqa: PLC0415
+
+    # What this conversation sees: its own values over the person's, as every other
+    # reader on its behalf does (CV-D5), so a need it satisfied itself is not asked again.
+    items = [
+        item
+        for item in items_for(resolution, lambda found: session_choice(app, session_id, found))
+        if item["id"] not in declined
+    ]
     # Listing interactions runs in a thread pool, so two listings at once would both find
     # no card and both add one: finding and adding are one step.
     with _CARD_LOCK:
