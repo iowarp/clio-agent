@@ -346,6 +346,20 @@ What the rows say and do not say:
 - In the first Haiku batch the "format" row is not valid: Excel was still open from the task before, because the cleanup did not close it. In the second Haiku batch the "hidden" row started no operator: the conversation's agent took "turned on" for "in this conversation", and the spawn error did not say that the operator comes with the connector's plugin (DN51).
 - Haiku's chart failure in the second batch was a stop, not a wrong result: "the sheet is no longer in the state I expected and further keystrokes could make it worse".
 
+### DQ27: three of the tasks, `cua-operator` on Sonnet 5.5
+
+| Task | File check | Driving s | Calls | Failed calls | Calls with a picture | Cost USD | Whole turn s |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| format | pass | 95.8 | 18 | 0 | 9 | 0.7554 | 133.7 |
+| notes | pass | 33.3 | 13 | 0 | 7 | 0.4384 | 62.6 |
+| report | pass | 44.3 | 10 | 0 | 4 | 0.3802 | 75.5 |
+
+No call failed. The cost is higher than `hcu-operator`'s on the same tasks because Cua's window reads carry a picture of the window.
+
+### The plain request again, end to end
+
+Session `sess_a4d5f9863d2f`, the request of the earlier rows word for word ("In Excel, in its window so I can watch: …"), nothing directed, the fleet's fast role unset. The conversation's agent (Sonnet 5.5) offered the connector, loaded `drive-the-desktop`, started `hcu-operator` by itself, which ran on Haiku 5.5, then parsed the saved file itself and said "the mouse and keyboard are yours again". Whole turn **142.8 s**, a correct file. The same request took 252 s to 22 minutes before. The conversation's agent now accounts for most of it: eleven steps and 1.08 USD of its own (four tool searches and three skill loads before the hand-off), against about 0.02 USD for the operator.
+
 ## Appendix: the person's messages
 
 ### Message 1
