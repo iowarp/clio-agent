@@ -52,12 +52,8 @@ def session_data_status(app: Any, sid: str) -> dict[str, Any]:
         remote = service.auth._remote_session(provider)
         grant_error = (
             "grant_revoked"
-            if remote is not None and remote.is_provider_revoked(provider)
-            else (
-                "transport_unavailable"
-                if remote is not None and not remote.is_provider_connected(provider)
-                else None
-            )
+            if remote is not None and remote.revoked
+            else ("transport_unavailable" if remote is not None and not remote.connected else None)
         )
         accounts.append(
             {
