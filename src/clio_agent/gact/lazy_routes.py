@@ -83,6 +83,11 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/browser",
 )
 
+# Deferred routes named by how the path ends: the memory switches of a workspace and of
+# a session live in the memory group, under prefixes that are otherwise chat-core. Left
+# out, they answered 404 until some other request happened to mount that group.
+_DEFERRED_SUBPATH_ENDINGS: tuple[str, ...] = ("/memory",)
+
 # PEP 562 lazy re-exports for clio_agent.gact.app (preserves all import seams
 # without paying import time at server startup).
 LAZY_APP_REEXPORTS: dict[str, tuple[str, str]] = {
@@ -307,6 +312,8 @@ def _route_tier(path: str, method: str = "GET", query_string: bytes = b"") -> in
             return 1
         return 0
     if any(marker in path for marker in _DEFERRED_SUBPATH_MARKERS):
+        return 2
+    if path.endswith(_DEFERRED_SUBPATH_ENDINGS):
         return 2
     if path.startswith(_EAGER_PREFIXES):
         return 0
