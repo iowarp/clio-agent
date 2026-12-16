@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -28,15 +29,23 @@ from filelock import FileLock
 
 from clio_agent import paths
 from clio_agent.secrets.backends import (
+    OWNER_FILE_FILENAME,
+    STORE_PREFERENCE_FILENAME,
     BackendProbeResult,
+    EncryptedFileBackend,
+    OwnerFileBackend,
     SecretBackend,
     SecretStoreBlockedError,
+    delete_store_preference,
     effective_policy_mode,
+    read_store_preference,
     resolve_backend,
+    write_store_preference,
 )
 from clio_agent.secrets.chunking import SecretChunkCorruptedError
 from clio_agent.secrets.encrypted_vault import (
     ENCRYPTED_VAULT_FILENAME,
+    SecretVaultConflictError,
     SecretVaultInvalidPassphraseError,
     SecretVaultLockedError,
     SecretVaultTamperedError,
@@ -64,6 +73,7 @@ __all__ = [
     "SecretStore",
     "SecretStoreBlockedError",
     "SecretStoreProtocol",
+    "SecretVaultConflictError",
     "SecretVaultInvalidPassphraseError",
     "SecretVaultLockedError",
     "SecretVaultTamperedError",
@@ -377,6 +387,19 @@ class SecretStore:
         )
         self._policy = policy or SecretStoragePolicy()
         self._policy_locked = bool(policy_locked)
+        source_env = os.environ if env is None else env
+        explicit_requested = (
+            (override if override is not None else source_env.get("CLIO_SECRET_STORE", ""))
+            .strip()
+            .lower()
+        )
+        self._explicit_backend_override = explicit_requested in {
+            "keyring",
+            "encrypted_file",
+            "file",
+            "memory",
+        }
+        self._scrypt_n = scrypt_n
         self._backend: SecretBackend = resolve_backend(
             secret_dir=self._secret_dir,
             home_scope=self._home_scope,
@@ -615,6 +638,126 @@ class SecretStore:
             home_scope=self._home_scope.home_scope,
         )
 
+    def can_set_up_encrypted_vault(self) -> bool:
+        """Return ``True`` only when switching from the owner-only file to an encrypted vault is allowed."""
+        return (
+            self._backend.backend_kind == "owner_file"
+            and effective_policy_mode(self._policy) != "os_required"
+            and not self._policy_locked
+            and not self._explicit_backend_override
+        )
+
+    def posture_dict(self) -> dict[str, Any]:
+        """Serialize posture for HTTP/CLI consumers, including ``can_set_up_encrypted_vault``."""
+        payload = self.posture().model_dump(mode="json")
+        payload["can_set_up_encrypted_vault"] = self.can_set_up_encrypted_vault()
+        return payload
+
+    def setup_encrypted_vault(self, passphrase: str) -> dict[str, Any]:
+        """Migrate an active owner-only file store into a new passphrase-encrypted vault.
+
+        Creates ``vault.v2.enc``, copies every entry from ``vault.v2.json``, verifies
+        read-back decryption of every entry, persists this home's ``encrypted_file``
+        choice, updates ``index.json``, switches the active backend in-place (unlocked),
+        and only then removes ``vault.v2.json``. Any error partway leaves
+        ``vault.v2.json`` intact.
+        """
+        if not passphrase:
+            raise ValueError("Vault passphrase must be non-empty")
+        with self._thread_lock:
+            kind = self._backend.backend_kind
+            if kind == "os_keyring":
+                raise SecretVaultConflictError(
+                    "Active credential store is already the OS credential store."
+                )
+            if kind == "encrypted_file":
+                raise SecretVaultConflictError(
+                    "Active credential store is already an encrypted vault."
+                )
+            if (
+                kind == "policy_blocked"
+                or effective_policy_mode(self._policy) == "os_required"
+                or self._policy_locked
+            ):
+                raise SecretVaultConflictError(
+                    "Organization storage policy does not allow switching to an encrypted vault."
+                )
+            if not isinstance(self._backend, OwnerFileBackend):
+                raise SecretVaultConflictError(
+                    "Encrypted vault setup is only available when falling back to the owner-only file."
+                )
+            if self._explicit_backend_override:
+                raise SecretVaultConflictError(
+                    "CLIO_SECRET_STORE explicitly pins the active backend for this process."
+                )
+
+            old_backend = self._backend
+            entries = old_backend.read_all()
+            prior_pref = read_store_preference(self._secret_dir)
+            new_backend = EncryptedFileBackend(
+                self._secret_dir,
+                env={},
+                host_reason="configured_home_encrypted_file",
+                scrypt_n=self._scrypt_n,
+            )
+            self._ensure_scope_persisted()
+            new_backend.initialize_with_entries(passphrase, entries)
+            try:
+                write_store_preference(self._secret_dir, "encrypted_file")
+                if self._index_path.exists():
+                    with self._index_file_lock():
+                        index = self._read_index_unlocked()
+                        updated = {
+                            k: (
+                                replace(v, backend="encrypted_file")
+                                if v.backend == "owner_file"
+                                else v
+                            )
+                            for k, v in index.items()
+                        }
+                        self._write_index_unlocked(updated)
+            except Exception:
+                new_backend.reset()
+                if prior_pref is None:
+                    try:
+                        delete_store_preference(self._secret_dir)
+                    except OSError:
+                        pass
+                raise
+
+            self._backend = new_backend
+            old_backend.delete_file()
+            self._bump_generation()
+            return self.posture_dict()
+
+    def reset_encrypted_vault(self) -> dict[str, Any]:
+        """Delete the encrypted vault and all saved sign-ins for a forgotten passphrase.
+
+        Fails closed: keeps this home configured for ``encrypted_file`` in the locked
+        state and never falls back to plaintext ``owner_file`` on its own.
+        """
+        with self._thread_lock:
+            if effective_policy_mode(self._policy) == "os_required":
+                raise SecretVaultConflictError(
+                    "Organization storage policy does not allow resetting an encrypted vault."
+                )
+            if not isinstance(self._backend, EncryptedFileBackend):
+                raise SecretVaultConflictError("Active credential store is not an encrypted vault.")
+
+            self._ensure_scope_persisted()
+            # Keep the per-home encrypted_file preference on disk BEFORE deleting the
+            # vault so restarts stay fail-closed (locked) and never fall back to plaintext.
+            write_store_preference(self._secret_dir, "encrypted_file")
+            self._backend.reset()
+
+            # Clear all saved sign-in metadata and remove any stale plaintext vault file.
+            if self._index_path.exists():
+                with self._index_file_lock():
+                    self._write_index_unlocked({})
+            (self._secret_dir / OWNER_FILE_FILENAME).unlink(missing_ok=True)
+            self._bump_generation()
+            return self.posture_dict()
+
     def location_for(self, scope_key: str) -> CredentialLocationInfo:
         """Return non-secret provenance describing where ``scope_key`` lives."""
         detail = self._backend.host_reason
@@ -743,8 +886,9 @@ class SecretStore:
             else:
                 for filename in (
                     INDEX_FILENAME,
-                    "vault.v2.json",
+                    OWNER_FILE_FILENAME,
                     ENCRYPTED_VAULT_FILENAME,
+                    STORE_PREFERENCE_FILENAME,
                     HOME_SCOPE_FILE,
                     "migration_receipt.json",
                 ):

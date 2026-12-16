@@ -145,8 +145,15 @@ def register_connected_storage_routes(app: FastAPI) -> None:
     async def run(action: Callable[[], T]) -> T:
         nonlocal controller_loop
         controller_loop = asyncio.get_running_loop()
+        from clio_agent.secrets import (  # noqa: PLC0415
+            SecretStoreBlockedError,
+            SecretVaultLockedError,
+        )
+
         try:
             return await asyncio.to_thread(action)
+        except (SecretVaultLockedError, SecretStoreBlockedError):
+            raise
         except KeyError as exc:
             raise HTTPException(404, "Storage reference not found") from exc
         except PermissionError as exc:

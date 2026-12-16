@@ -111,6 +111,13 @@ def install_copilot_token_source(service: Any) -> None:
             return auth.remote_grant_copilot_credential()
         # Prefer CLIO's linked GitHub vault account; when not linked yet, reuse the
         # machine's gh CLI sign-in that Desktop setup detected.
+        from clio_agent.secrets import SecretVaultLockedError, get_secret_store  # noqa: PLC0415
+
+        secret_store = get_secret_store()
+        if secret_store.posture().locked and secret_store.list_metadata("storage-oauth/github/"):
+            raise SecretVaultLockedError(
+                "The encrypted credential vault is locked. Unlock it in Security settings to use GitHub Copilot."
+            )
         if not service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB):
             cli_tok = auth.gh_cli_token()
             if cli_tok:
@@ -171,6 +178,16 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
 
     if importlib.util.find_spec("copilot") is None:
         return (*missing_support_status("copilot"), False, "")
+    from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
+    secret_store = get_secret_store()
+    if secret_store.posture().locked and secret_store.list_metadata("storage-oauth/github/"):
+        return (
+            "auth_required",
+            "The encrypted credential vault is locked. Unlock it in Security settings to use GitHub Copilot.",
+            False,
+            "",
+        )
     if not copilot_vault_connected(app) and not copilot_auth.gh_cli_token():
         return "auth_required", COPILOT_SIGNED_OUT_MESSAGE, False, ""
     try:
@@ -263,7 +280,10 @@ async def copilot_start(
     """Start (or reuse) CLIO's GitHub sign-in for the Copilot row."""
     del preset, presets
     from clio_agent.gact.storage.auth import application  # noqa: PLC0415
+    from clio_agent.secrets import SecretVaultLockedError, get_secret_store  # noqa: PLC0415
 
+    if get_secret_store().posture().locked:
+        raise SecretVaultLockedError("Encrypted secret vault is locked.")
     service = _storage(app)
     try:
         installed = await asyncio.to_thread(ensure_copilot_support)

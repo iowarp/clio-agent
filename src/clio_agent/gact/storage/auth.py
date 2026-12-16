@@ -718,6 +718,10 @@ class StorageAuth:
         local_browser: bool = False,
     ) -> dict[str, Any]:
         """Create a bounded PKCE flow; return only the browser URL and opaque flow ID."""
+        if self.secret_store().posture().locked:
+            raise SecretVaultLockedError(
+                "Encrypted secret vault is locked. Unlock it in Security settings to sign in."
+            )
         app = app or application(record.source.provider)
         if desktop_redirect:
             callback = urlparse(desktop_redirect)
