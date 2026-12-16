@@ -2,6 +2,14 @@
 
 This plan lets CLIO's agent operate desktop applications on the machine it runs on. Two existing drivers do the work, each behind its own connector: Hybrid Computer Use (HCU), from Jaime's fork with releases for Linux, macOS and Windows, and Cua Driver (CUA). A third plugin, `desktop-control`, carries the method: it decides which driver fits a request, installs it with the person's approval, asks the person to keep their hands off when the driver needs the desktop to itself, and keeps a raw path open for the cases the drivers' tools do not cover.
 
+> **Amended on 16 December 2026: one driver.** Hybrid Computer Use is removed from CLIO. It was carried for being faster and cheaper than Cua Driver; side by side on the same tasks and model it was neither (ledger, "The two drivers side by side", DA12), it has no background mode, and it is a fork this project would have to build, sign and maintain. Cua Driver is the only desktop driver, with raw control below it. What that changes in this plan:
+>
+> - **Withdrawn:** workstream 1 whole (FR1 to FR9, the fork's releases and installers) with DQ1 to DQ6; the `hcu` connector entry (DC1) and its logo; the `hcu` plugin (DP1); DQ15, DQ17 and DQ19, which test `hcu`'s input; DL1, DL2, DL6 and DL7. Contract rules that exist for the fork (no change to an upstream file, an unsigned Windows build) have nothing left to govern.
+> - **Read with `cua`:** DQ14 (the agent starts with `cua` and asks nothing about who is at the machine), DL4 (the installer's pages through `cua`, the foreground agreed), DL10 (`cua` on Wayland). The question the plan had the agent ask, who keeps working, is replaced by one rule: ask before the first step that takes the foreground.
+> - **Unchanged:** the `cua` entry and plugin, `desktop-control` and its three skills, the host semantics HS1 to HS7, raw control and its rows.
+>
+> The text below is the plan as it was agreed on 15 December and is kept for the record; where it names two drivers, this amendment governs.
+
 The plan has five workstreams. They are not ordered. The work is one goal that runs until every item under Done holds, and the human reviews the finished branches.
 
 1. **The fork's releases.** A release workflow in `JaimeCernuda/Hybrid-Computer-Use` that publishes checksummed archives for Linux, macOS and Windows, with installers.
