@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="branding/clio/wordmark.svg" alt="CLIO — an AI workspace for scientific data" width="320">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="branding/clio/wordmark-dark.svg">
+    <img src="branding/clio/wordmark.svg" alt="CLIO — an AI workspace for scientific data" width="320">
+  </picture>
 </p>
 
 <p align="center">
@@ -83,6 +86,22 @@ clio-agent serve
 
 Reserve `uvx` / `uv tool run` for disposable checks. The [installer reference](install/README.md)
 covers paths, version selection, lifecycle commands and uninstalling.
+
+## Code
+
+Code threads run a coding engine in a fenced worktree, with CLIO's approvals, diff
+review and landing. They can use any model you connect, including subscriptions
+you are already signed in to on this computer (`codex login`, `copilot login`).
+
+To start, run `clio`, choose a model in Settings > Session defaults, then open Code
+and choose New code thread with the folder of a git repository. `clio doctor`
+reports what Code still needs. The [first-run steps](install/README.md#first-run-choose-a-model)
+cover the rest, and [Code without the UI](install/README.md#code-without-the-ui) shows
+`clio-agent code run`, Code jobs and the REST API.
+
+Using a personal subscription this way is your choice and at your own risk.
+Providers set their own terms, and the CLIO project is not responsible for any
+action a provider takes on your account.
 
 ## Documentation and contributing
 

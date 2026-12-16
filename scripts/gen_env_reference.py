@@ -138,6 +138,7 @@ _CAST_TYPES: dict[str, str] = {
     "as_bool": "bool",
     "as_int": "int",
     "as_float": "float",
+    "as_seconds": "float",
     "as_csv": "list",
     "as_mapping": "mapping",
     "as_str": "str",

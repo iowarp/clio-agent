@@ -196,3 +196,9 @@ src/clio_agent/providers/handshake/sources/data/model_limits.mismatches.jsonl
 
 # Claude Code cloud session runtime state
 .cloud-run/
+
+# Planning and orchestration files: PanCode fleet rules and state, pickup notes, review pages
+PANCODE.md
+.pancode/
+docs/code/PICKUP.md
+docs/code/index.html

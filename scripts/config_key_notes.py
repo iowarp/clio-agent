@@ -454,8 +454,8 @@ KEY_NOTES: dict[str, str] = {
         "flat) before it is killed; keep it inside the desktop supervisor's 30 s window."
     ),
     "arc.liveness.stop_ack_s": (
-        "How long (seconds) a clio-core daemon may keep serving its port after clio_run stop "
-        "before the request counts as lost and the daemon is sent SIGTERM (POSIX)."
+        "Seconds to wait for clio-core to close its port before retrying stop via SIGTERM "
+        "(POSIX). Allow for the native 5 s graceful drain while the port is still open."
     ),
     "arc.namespace": (
         "clio-core namespace ARC records live under (tags <namespace>/<kind>); empty keeps the "
@@ -1457,6 +1457,14 @@ KEY_NOTES: dict[str, str] = {
         "Release manifest the server reads to report the latest CLIO release to clients; point "
         "at a mirror or a fork's releases feed."
     ),
+    "code.acp.idle_timeout_s": "Seconds to keep an idle Code worker alive; 0 disables idle release.",
+    "code.diff_max_bytes": "Maximum bytes of diff text returned for a Code worktree.",
+    "code.git_timeout_s": (
+        "Seconds per Git command for Code worktrees and uninstall cleanup. Raise for large "
+        "repositories on slow or networked storage."
+    ),
+    "code.max_images": "Maximum images per Code request; a lower provider limit still applies.",
+    "code.preview.max_bytes": "Maximum response size in bytes for a Code preview.",
     "code.background_status_s": (
         "Seconds between a background run_code script's status reports on its task row "
         "(elapsed time, nested calls, memory); a display cadence, not a limit. Default 5."
@@ -1596,7 +1604,20 @@ KEY_NOTES: dict[str, str] = {
         "Characters of a run_code script that a permission question shows the person."
     ),
     "code.start_timeout_s": (
-        "Seconds a run_code kernel has to start, or to take its tools, before it counts as failed."
+        "Seconds a Code process has to start or accept its tools before it counts as failed."
+    ),
+    "code.fx.auto_compact_percent": (
+        "Percent of a Code thread's usable context at which the fx engine compacts it, from "
+        "10 to 80. Unset keeps fx's own default."
+    ),
+    "code.fx.context_limits": (
+        "Byte limits on what the fx engine loads into a Code thread's context (skill, MCP and "
+        'project instruction sizes), by fx\'s limit name; a value is bytes or "off".'
+    ),
+    "code.fx.profile_mcp_servers": (
+        "Comma-separated names of MCP servers from the machine fx profile (~/.fx/mcp.json) "
+        "explicitly approved to be staged into an isolated Code thread's fx home. Never loads "
+        "the whole machine profile; wildcards are refused."
     ),
     "code.poll_s": (
         "Seconds between checks for cancellation and the time limit while a run_code script runs."
@@ -1655,8 +1676,8 @@ KEY_NOTES: dict[str, str] = {
         "ranges, fs_search) are exempt. Raise to allow larger whole-file loads."
     ),
     "tools.mcp.call_timeout_s": (
-        "Runaway backstop seconds for one synchronous MCP tool call before it's abandoned; not the "
-        "real per-tool clock -- raise only if tools hit it."
+        "Default timeout in seconds for synchronous MCP calls and the fx tool bridge. A tool or "
+        "caller can specify its own budget."
     ),
     "tools.mcp.connect_mode": (
         'MCP protocol-era negotiation mode; "auto" probes modern then falls to legacy. Pin a '
@@ -1724,10 +1745,6 @@ KEY_NOTES: dict[str, str] = {
         "Ceiling (seconds) on building one MCP server's environment before it starts (uv sync, "
         "clio-kit --prepare); a build that stops making progress fails sooner, typed."
     ),
-    "tools.mcp.provisioned_direct": (
-        "Start a provisioned uv run --project MCP server from its built environment instead of "
-        "through uv at every spawn; set false to keep the declared uv run."
-    ),
     "tools.mcp.install_prebuild": (
         "Build a trusted page plugin's MCP server environments (byte-compiled) in the background "
         "when its marketplace is installed, updated or trusted and when the app first lists its "
@@ -1742,6 +1759,10 @@ KEY_NOTES: dict[str, str] = {
     "tools.mcp.probe_timeout_retries": (
         "Retries of the era-negotiation probe after a client-side timeout before giving up; raise "
         "for a slow-starting server."
+    ),
+    "tools.mcp.provisioned_direct": (
+        "Starts a provisioned `uv run --project` server's console script straight from its built "
+        "environment, skipping uv's re-sync at every spawn; turn off to keep the declared uv run."
     ),
     "tools.mcp.response_cache_enabled": (
         "Opts execution-path MCP clients into SEP-2549 server-hinted response caching; off by "
