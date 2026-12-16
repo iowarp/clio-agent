@@ -46,6 +46,7 @@ The Windows phase runs on the person's own machine.
 | DA7 | **What is on the person's screen does not decide the driver.** Hybrid Computer Use is meant to work through the accessibility tree and take a screenshot only where the tree does not reach | Message 8 | The driver table is unchanged. Skill `hybrid-computer-use` now says tree first | done |
 | DA8 | **The outside-sandbox question comes ahead of time where the need is known, and after a failure otherwise** | Message 8 | Plan: HS5. Built (`19b224164`): asked at Add, at a needs card and at a setup card, before the server first starts; asked after a start inside the sandbox failed, the next time the agent offers the connector | built; live run pending |
 | DA9 | **Working is not enough: time, model steps and cost are part of the result.** The method has to be built from the driver's paper and from other agents' skills, a small sub-agent on a small model is to be considered, and the measure is harder work than one spreadsheet, set beside what existing systems report | Message 9 | Section "Speed". The operators `hcu-operator` and `cua-operator` | in progress |
+| DA10 | **Timing runs use `bypass`, and one-time work is not charged to every task.** A conversation's first desktop request finds the connector and loads the skills once; a timing is given as repetitions in one conversation with the first set apart. A provider's fast model may be named in the catalog, and an agent should still be able to pick a faster model without it | Message 10 | Speed: "Repetitions in one conversation". DN47, DN48 | done |
 
 ## Findings
 
@@ -99,11 +100,14 @@ Read on 15 December 2026, before any code changed.
 | DN44 | **The driver's batch contract was nowhere the agent read it.** Found by writing the plan by hand, five failed tries: a batch's first step is `activate`; a title matches as a substring, so "Run" also matched a terminal titled "Run Benchmark…" (`ambiguous_window`); a window a batch activates must exist when the batch starts, so a batch ends on the wait for the window it opens; a wait does not make its window the target. Blind batches sent 60 key presses into the Run box and into the wrong cells | In the operator's prompt |
 | DN45 | **Key presses cost ten times more through the accessibility tool than through the screen tool.** 81 key presses in three `AX` batches took 54 s, each one checked; 30 in one `GUI` call took 1.6 s. The no-model floor for the Excel task is 64 s all through `AX` and about 15 to 20 s with the bulk keys through `GUI` | In the operator's prompt: gate with `AX`, send bulk keys through `GUI` |
 | DN46 | **A Windows file dialog keeps its old name after the name is set by value.** Notepad's Save As showed the new name in its box and asked to replace the old file; Excel's small save panel kept Save greyed. Typing the name works | In the operator's prompt (rule 5). It is why DN35 happened |
-| DN47 | **An operator's approval card is answered in the operator's own conversation.** The parent conversation shows "Accessibility … It is answered in that conversation. Open conversation". "Approve for this conversation" there does not carry to the next operator, which is a new conversation; "Approve for this workspace" does. The first operator waited three and a half minutes on it | Open, the owner's decision: a driver plugin can set its connection's default to allow (`servers.<id>.permission`), the person having added the connector and answered the sandbox question |
-| DN48 | **The fast model of the `codex` account does not resolve.** `fast_model_family` is `codex-mini` and no listed model carries that name, so a child that asks for the fast role runs on the caller's model. GPT-6.1 Terra is the tier its maker positions for computer use | Open (clio-agent `providers/catalog.py`); the runs here set the fleet's explore role by hand |
-| DN49 | **An operator's context is 30,000 to 40,000 tokens a step though its prompt is 5,000.** The rest is what every child session gets. `Subagent` has no lean option | Open (clio-agent) |
+| DN47 | **An operator's approval card is answered in the operator's own conversation.** The parent conversation shows "Accessibility … It is answered in that conversation. Open conversation". "Approve for this conversation" there does not carry to the next operator, which is a new conversation; "Approve for this workspace" does. The first operator waited three and a half minutes on it | A conversation in `bypass` gives its operators `bypass` (`spawn_context.prepare_child_session`); every operator of the repetition runs below read `approval_mode: bypass` and showed no card (Message 10). For a conversation that asks, a driver plugin could still set its connection's default to allow (`servers.<id>.permission`): not built, the owner's decision |
+| DN48 | **The fast model of the `codex` account did not resolve.** `fast_model_family` was `codex-mini` and no listed model carries that name, so a child that asked for a fleet role ran on the caller's model. A role resolves in this order: the person's choice in Fleet settings, the provider's fast family, the caller's model; the delegating agent can also name `model` in the spawn call. The operator asks for the role and names no model | Fixed in `providers/catalog.py`: the family is `luna`, the name of the model the account lists as "Fast and affordable model for easier tasks". On the live listing it now gives `gpt-6-luna`. Not timed: an operator on Luna. The runs here set the role to GPT-6.1 Terra by hand |
+| DN49 | **What an operator's request holds.** Its first request is 66,000 characters, 13,439 tokens as the `codex` route counts them: tool schemas 39,552 characters (the driver's two tools 13,850; fifteen of core's tools 25,702, among them `ask_user`, `offer_plugin`, the plan tools, `run_python` and `deploy_remote_clio`), the system prompt 19,730 (the operator's own rules about 7,500; CLIO's standard parts about 12,200, of which the skills list is 3,130), the session's facts 4,474 with twenty plugins it could add, and the task 1,930. Each step then adds its call and result: 42,000 to 57,000 tokens by the last step. A subagent's `tools` list narrows only what its plugins add; core's tools stay by design (megachange plan, D11). The same first request reads 30,836 tokens on the `claude_code` route; where that route's extra 17,000 come from is not traced | The prompt and the description said the operator had no code or file tool; both now say its job is the desktop. Open, the owner's decision: whether a subagent may leave core's tools deferred. The `claude_code` count is open in clio-agent and affects every turn on that route, not only operators |
 | DN50 | **On two monitors the driver's picture of the desktop is 1366 by 384**: the whole virtual desktop scaled to fit. Small text is unreadable without a zoom, and a number was misread from it once | Operator prompt: zoom; the parent checks a file by parsing it |
-| DN51 | **A driver's operator exists in a conversation only after its connector was added there.** With the connector merely turned on, `spawn_agent_task(agent="hcu-operator")` answered "neither a subagent of clio/standard … nor a resolvable installed agent", and the agent searched for a plugin that provides it and gave up | Open (clio-agent): the error could name the installed plugin that defines the subagent and say it is not in the conversation |
+| DN51 | **A driver's operator exists in a conversation only after its connector was added there.** With the connector merely turned on, `spawn_agent_task(agent="hcu-operator")` answered "neither a subagent of clio/standard … nor a resolvable installed agent", and the agent searched for a plugin that provides it and gave up | Fixed in `gact/spawn_context.py`: the error names the installed plugin that defines the subagent and says to add it to the conversation. Seen on a plain request (`sess_ef7fceec29b7`): the agent started the operator too early, read "'hcu-operator' is a subagent of the hcu plugin, which is not in this conversation", offered the connector two seconds later and started the operator again |
+| DN52 | **The driver's key names are positions on a US keyboard.** `WindowsKeyMapping.cs` maps `=` to key code 0xBB and `;` to 0xBA whatever the window's layout, and the names `(`, `:` and `)` are refused, so an agent writes them as Shift chords. This machine has a US and a Spanish layout. With Excel's window on Spanish, the keys for `=AVERAGE(A1:A12)` arrived as `+average)a1â12=` (`sess_df22415f7dc0947c042bc7c04908155c`), two operators spent four minutes retrying and the task failed. Digits, letters, ENTER, arrows, function keys and Ctrl chords are the same on both. `type` does not help in a cell, where it is lost (DN27) | Operator prompt: the fact, read back after the first punctuation, report what arrived and do not retry the same keys. The repetition runs below hold Excel's window on the US layout from outside (`pin_layout.ps1`), and say so. The fix belongs in the driver: send text as Unicode input, or map a character through the window's layout. That changes an upstream file, which rule 5 forbids for the fork: the owner's decision, and an issue for upstream |
+| DN53 | **An operator on GPT-6.1 Terra loaded three skills before its first action in every run**: `drive-the-desktop`, `hybrid-computer-use` and its two reference files, 34 loads in 12 runs. The operators on Claude models loaded none in 28. The prompt said the listed skills were the delegating agent's | Operator prompts: "Do not load a skill first", with the reason. Not timed again on Terra |
+| DN54 | **The Cua operator starts with a tool search.** The driver has more tools than a conversation lists at once, so they arrive deferred, and each of the three Cua runs spent its first step on `search_tools` | Open: a step of about two seconds a run |
 
 ## Decisions
 
@@ -360,6 +364,26 @@ No call failed. The cost is higher than `hcu-operator`'s on the same tasks becau
 
 Session `sess_a4d5f9863d2f`, the request of the earlier rows word for word ("In Excel, in its window so I can watch: …"), nothing directed, the fleet's fast role unset. The conversation's agent (Sonnet 5.5) offered the connector, loaded `drive-the-desktop`, started `hcu-operator` by itself, which ran on Haiku 5.5, then parsed the saved file itself and said "the mouse and keyboard are yours again". Whole turn **142.8 s**, a correct file. The same request took 252 s to 22 minutes before. The conversation's agent now accounts for most of it: eleven steps and 1.08 USD of its own (four tool searches and three skill loads before the hand-off), against about 0.02 USD for the operator.
 
+### Repetitions in one conversation
+
+Message 10: the 143 seconds above charges a conversation's one-time work to one task. The figures in the DQ27 tables never did (they are the operator's own time); this section measures the whole turn with the one-time work set apart. One conversation, the same plain request four times with a new file name each time, the conversation in `bypass`, the fleet's fast role unset (so the operator runs on Haiku 5.5), Excel closed between turns. Tooling `.cloud-run/win/oprep.py`; every file checked by parsing it.
+
+| Turn | File check | Whole turn s | Main agent's steps | Main agent's cost USD | Operator calls | Operator s | Operator cost USD |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | pass | 271.2 | 12 | 1.297 | 29 | 207.8 | 0.042 |
+| 2 | pass | 136.3 | 3 | 0.456 | 18 | 105.1 | 0.017 |
+| 3 | pass | 131.5 | 3 | 0.090 | 23 | 111.3 | 0.020 |
+| 4 | pass | 204.9 | 3 | 0.092 | 23 | 142.6 | 0.025 |
+
+Session `sess_adf1c00809b9`. Turns 2 to 4: mean 157.6 s for the whole turn, of which the operator is 119.7 s. After the first turn the main agent needs three steps (start the operator, wait for it, parse the saved file) and nine cents once its context is cached; it searched for nothing and loaded no skill again. Every operator read `approval_mode: bypass` and no approval card appeared in any of the three runs.
+
+The operator on Haiku is what the time is now: 18 to 29 calls of four to five seconds for a task Sonnet 5.5 did in 13 calls and 80.8 s. It lists the windows six times and reads back after most steps. Not run: the same four turns with the operator on Sonnet.
+
+This table is the third try, and the first two are findings:
+
+- First try (`sess_ef7fceec29b7`): turn 1 passed in 150.7 s. In turn 2 Excel's window was on the Spanish layout, the formula arrived as `+average)a1â12=`, two operators failed and the agent asked the person what to do (DN52). From the second try on, `pin_layout.ps1` holds Excel's window on the US layout; it had to change it once in each run.
+- Second try (`sess_d36b685669ae`): turn 1 passed in 164.8 s. Before turn 2's first input the agent asked "Can you keep your hands off the mouse and keyboard until I say I'm done?", with "your earlier hands-off agreement was for the rep1 task". That is DQ17's sentence, from a plain request, for the first time. The harness did not answer questions yet, so the run stopped there. In the first and third tries the agent told the person to keep their hands off and did not wait for an answer: asked in one conversation of three.
+
 ## Appendix: the person's messages
 
 ### Message 1
@@ -436,3 +460,31 @@ After the Windows rows, on how long they took:
 
 > while it seems to have worked, that took an insanely long amount of time to execute,
 > i will argue that you need to really put some elbow grease into the skill on how clio interacts with this system, look at the paper, look at other agents skills, etc, one thing to consider from gpt, is the fact that a small subagent runnign this stuff and by small i mena a small model (they use terra 5.1, so haiky level intelligence) with a combination of accessibiluty, and the ocasional image and pixel semantics can accelerate the process muych mopre, also your examples on excel are okay, but is by far not the be end of the sematics, there is a benchmark for os control, i am not saying run the benchmark but consdier what it owudl take to get a more complex operation and see how fast we run compared to exisitng systems for example
+
+### Message 10
+
+After the speed results, as replies to five of their points. On an operator's approval card:
+
+> then pute it in bypass mode
+
+On the main agent's part being the larger share of the 143 seconds:
+
+> this shoudlnt be on the benchmark dude you are not ocmparing on similar grounds, or give me four repetitions of the task, and take out the first, you are putting one time costs as if they didnt amortize
+
+On the `codex` account's fast model:
+
+> this seems silly, yes currently we do not hardcode the fast, tho i would be open to the option of the fast hardcoded on every provider, still the clio shoudl be smart enough to use a faster (not the FAST) model or are you instructing him to use the FAST model adn that is the issue?
+
+On the operator's context:
+
+> what is this 30-40k context from what?
+
+On the spawn error:
+
+> what does this mean
+
+### Message 11
+
+Right after, having read that the 220 seconds in the table was the published figure and not CLIO's:
+
+> okay note that i wrote that thinking that we where underperforming
