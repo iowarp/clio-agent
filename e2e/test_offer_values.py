@@ -129,6 +129,16 @@ def test_a_value_reaches_the_server_it_starts_with(own_clio: Callable[..., Clio]
         except pytest.fail.Exception as exc:
             pytest.fail(f"{exc}{clio.explain()}")
         messages = client.messages.list(sid)
+        # The value lives in this conversation only (Save as default was left off): the
+        # conversation has nothing left to ask and sees the connector ready, while the
+        # person's own view of it still needs the value, in words and without an error.
+        assert _pending_offer(clio, sid) is None, "a setup card asked again for the same value"
+        here = clio.get(f"/v1/connectors/{CONNECTOR}?session_id={sid}")
+        assert here["state"]["status"] == "ready", here["state"]
+        elsewhere = clio.get(f"/v1/connectors/{CONNECTOR}")
+        assert elsewhere["state"]["status"] == "needs", elsewhere["state"]
+        assert elsewhere["state"]["needs"] == ["program"]
+        assert elsewhere["state"]["error"] is None
 
     assert tool_parts(messages, "offer_plugin"), f"the agent never offered{clio.explain()}"
     started = tool_parts(messages, "fixture_started")
