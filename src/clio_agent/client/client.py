@@ -56,7 +56,7 @@ from clio_agent.client.types import (
 logger = logging.getLogger("clio_agent.client")
 
 #: How long a first message keeps retrying a typed ``agent_bootstrap_syncing`` refusal.
-BOOTSTRAP_SYNC_WAIT_S = 300.0
+BOOTSTRAP_SYNC_WAIT_S = 900.0
 
 
 PermissionAction = Literal["allow", "deny", "allow_session", "allow_workspace", "allow_script"]
