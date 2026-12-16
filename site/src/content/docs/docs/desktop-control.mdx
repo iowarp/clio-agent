@@ -26,12 +26,11 @@ is a [connector](/docs/connectors/) you add the first time it is needed.
 
 | Driver | How it works | Works on |
 |---|---|---|
-| **Cua Driver** | Works in the background while you keep using the computer, where the application allows it, and says when an action needs the foreground. | X11, Wayland, Windows, macOS |
-| **Hybrid Computer Use** | Sends real mouse and keyboard input to the desktop. It is faster when the desktop is left alone, and it takes over your pointer and keyboard while it works. | X11, Windows, macOS. Not Wayland |
+| **Cua Driver** | The agent's first choice. It opens the application behind your own window and works on its controls by name, so you can keep using the computer, and it says when an action needs the foreground. | X11, Wayland, Windows, macOS |
+| **Hybrid Computer Use** | Sends real mouse and keyboard input to the desktop, so it reaches whatever you could reach at the keyboard. It takes over your pointer and keyboard while it works. The agent uses it for what Cua Driver cannot do, and for long runs of keyboard commands in a spreadsheet when nobody is using the desktop. | X11, Windows, macOS. Not Wayland |
 
-When you have not said whether you will keep working, the agent asks, with both choices in
-one question. Say you will keep working, and it uses Cua Driver. Say you will step away, and
-it can use Hybrid Computer Use.
+The agent starts with Cua Driver without asking who is at the computer. It asks you only
+when a step needs the foreground, or before Hybrid Computer Use sends its first input.
 
 The first Hybrid Computer Use release has no macOS build. On a Mac, the agent offers Cua
 Driver.
