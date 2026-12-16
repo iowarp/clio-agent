@@ -17,7 +17,12 @@ loads it, so the description decides whether it is ever used.
   file the person names", "the threshold, 0.5 unless they say otherwise"), never the
   one-off values from the session;
 - files next to `SKILL.md` (references, small scripts, templates) travel with it and
-  are read with `load_skill("<name>", file="...")` only when needed.
+  are read with `load_skill("<name>", file="...")` only when needed;
+- a step an installed skill already covers is written as a pointer to that skill
+  ("segment it as `segment-with-a-person` describes"), with only what this procedure
+  adds. The procedure is what should be done next time: a step the session flagged as a
+  shortcut or left unchecked is written the way it should have been done, or left out
+  and named as open.
 
 ## What `plugin check` enforces
 

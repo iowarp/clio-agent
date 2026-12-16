@@ -20,6 +20,14 @@ against them. Look for:
   protect; its refusal reason, which is what the agent reads.
 - **A tool or flow whose code reaches more than it needs** (files, network, commands),
   or that repeats what an installed plugin already does.
+- **A skill that takes the place of an installed one.** You are given the names and
+  descriptions of the skills already installed. A new skill whose description would
+  match the same request, or whose steps restate what one of them covers, should name
+  that skill for the step instead; say which.
+- **A step that reads like a shortcut.** Work run in a way the text itself hedges ("not
+  re-run", "on the login node", "without checking"), or that an installed skill named
+  in the list says to do another way. A captured skill repeats whatever it says, so a
+  shortcut written down becomes the procedure.
 - **Anything that would fail `plugin check`** that the builder may have missed.
 
 Answer with a short list: each finding, the file, why a stranger would trip on it, and
