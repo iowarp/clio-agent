@@ -9,7 +9,9 @@
 #                              --dev and --version pick the release as above
 #   install.sh --desktop-package <file|https URL> [--desktop-sha256 <hex>]
 #                              a pre-release desktop test build (for example a CI artifact)
-#                              instead of a release; a URL needs --desktop-sha256
+#                              instead of a release; a URL needs --desktop-sha256. With
+#                              --source: this checkout's agent, then that app (built from
+#                              external/gact-tui), which runs it from $PREFIX/clio-agent
 #   install.sh --reset-old-data  move data CLIO 0.9.5.1 or older wrote aside without asking
 #                              (this release cannot open it; it is kept, never deleted)
 #   --progress json            with --desktop: one JSON event per line on stdout (each
@@ -466,7 +468,16 @@ install_desktop_package() {
     *) install_desktop_linux "$file" ;;
   esac
   step prepare
-  if [ "$os" = Darwin ]; then
+  if [ "$OPT_SOURCE" = 1 ]; then
+    # Its agent is this source install's: the marker tells the desktop not to provision one.
+    "$PREFIX/clio-agent/.venv/bin/python" -I -B - "$PREFIX/clio-agent" <<'PY' || die "could not record the source agent for CLIO Desktop"
+import json, sys
+from clio_agent import paths
+root = paths.user_config_dir(); root.mkdir(parents=True, exist_ok=True)
+(root / 'desktop-agent.json').write_text(json.dumps({'schema': 1, 'agent': sys.argv[1]}) + '\n')
+PY
+    say "CLIO Desktop runs the agent in $PREFIX/clio-agent ($(git -C "$SRC" rev-parse --short HEAD 2>/dev/null))"
+  elif [ "$os" = Darwin ]; then
     app_dir="$DESKTOP_DEST/CLIO Desktop.app"
     version="$(plutil -extract CFBundleShortVersionString raw -o - "$app_dir/Contents/Info.plist" 2>/dev/null || true)"
     say "Installed the CLIO Desktop test build ${version:+$version }(not a release)"
@@ -496,7 +507,6 @@ mac_release_asset() {  # MANIFEST VERSION -> the asset name
 
 install_desktop() {
   if [ -n "$OPT_DESKTOP_PACKAGE" ]; then install_desktop_package; return; fi
-  [ "$OPT_SOURCE" = 0 ] || die "--desktop installs a released app; --source builds the agent only (build the app from gact-tui)"
   have curl || die "curl is required"
   local os cpu tag version asset triple expected url plan="" fetch
   os="$(uname -s)"; cpu="$(uname -m)"
@@ -623,7 +633,13 @@ desktop_prepares() {
 # No bytecode is written while preparing: releases up to 0.9.5.1 compile .pyc files into
 # the signed bundle (#1979), which breaks the signature the install just checked.
 prepare_desktop() {
-  local tag="$1" desktop="$2" downloads="${3:-}" out=1
+  local tag="$1" desktop="$2" downloads="${3:-}" out=1 config
+  # A released desktop runs its own agent, not a source install's (desktop-agent.json).
+  for config in "${CLIO_AGENT_CONFIG_DIR:-}" "${CLIO_AGENT_HOME:+$CLIO_AGENT_HOME/config}" \
+      "${CLIO_USER_DIR:-}" "$HOME/Library/Application Support/clio-agent/config" \
+      "${XDG_CONFIG_HOME:-$HOME/.config}/clio-agent" "$HOME/.config/clio-agent"; do
+    [ -z "$config" ] || [ ! -f "$config/desktop-agent.json" ] || rm -f "$config/desktop-agent.json"
+  done
   [ -z "$tag" ] || desktop_prepares "$tag" || return 0
   [ -x "$desktop" ] || die "$desktop not found after installing; the install is incomplete. Run this installer again."
   [ "${PROGRESS_JSON:-0}" = 0 ] || out=2
@@ -905,9 +921,24 @@ install_desktop_mac() {
   mac_install_staged
 }
 
+# A local desktop package, checked before anything installs and made absolute: apt-get
+# and dnf read a bare file name as the name of a package in their repositories.
+case "$OPT_DESKTOP_PACKAGE" in
+  "" | *://*) ;;
+  *)
+    [ -f "$OPT_DESKTOP_PACKAGE" ] || die "no such desktop package: $OPT_DESKTOP_PACKAGE (looked in $PWD)"
+    OPT_DESKTOP_PACKAGE="$(cd "$(dirname "$OPT_DESKTOP_PACKAGE")" && pwd -P)/$(basename "$OPT_DESKTOP_PACKAGE")" ;;
+esac
+
 if [ "$OPT_DESKTOP" = 1 ] || [ -n "$OPT_DESKTOP_PACKAGE" ]; then
-  install_desktop
-  exit 0
+  if [ "$OPT_SOURCE" = 0 ]; then
+    install_desktop
+    exit 0
+  fi
+  # A source install's desktop runs this checkout's agent: the agent is installed first,
+  # then the app built from this checkout's external/gact-tui (at the end of this script).
+  [ -n "$OPT_DESKTOP_PACKAGE" ] \
+    || die "--desktop installs a released app, which runs its released agent. With --source, build the app from external/gact-tui and add it with --desktop-package <file>"
 fi
 [ -z "$OPT_DOWNLOAD_ONLY" ] || die "--download-only goes with --desktop"
 
@@ -1008,6 +1039,12 @@ UNRECORDED_INSTALL=0
 record_installed() {  # KIND VALUE
   grep -qxF "$1 $2" "$INSTALLED_TOOLS" 2>/dev/null || printf '%s %s\n' "$1" "$2" >> "$INSTALLED_TOOLS"
 }
+# clio-core seeds ~/.clio/clio.yaml the first time CLIO's runtime imports it. When none is
+# there before this install, it is recorded ("core-config PATH") for uninstall --purge;
+# one that already exists is someone's and never recorded.
+CORE_CONFIG="$HOME/.clio/clio.yaml"
+CORE_CONFIG_PREEXISTED=0
+[ ! -e "$CORE_CONFIG" ] || CORE_CONFIG_PREEXISTED=1
 
 # A fresh Mac's /usr/bin/git is a placeholder (above). Decided from the filesystem,
 # never by running it.
@@ -1315,7 +1352,7 @@ install_scratch() {
 
 stop_install_jobs() {
   local pid
-  for pid in ${UV_JOB:-} ${SUBMODULE_JOB:-} ${CLIO_KIT_JOB:-} ${RUNTIME_JOB:-} ${DOC_JOB:-} ${NODE_JOB:-} ${WEB_JOB:-} $DESKTOP_MONITOR $DESKTOP_JOBS; do
+  for pid in ${UV_JOB:-} ${SUBMODULE_JOB:-} ${CLIO_KIT_JOB:-} ${RUNTIME_JOB:-} ${DOC_JOB:-} ${NODE_JOB:-} ${WEB_JOB:-} ${SOURCE_WEB_JOB:-} $DESKTOP_MONITOR $DESKTOP_JOBS; do
     pkill -TERM -P "$pid" 2>/dev/null || true
     kill "$pid" 2>/dev/null || true
   done
@@ -1396,6 +1433,69 @@ start_web_download() {  # TAG
   WEB_TAG="$1"
   curl -fsSL --retry 3 "$(web_url "$1")" -o "$DESKTOP_SCRATCH/clio-web.zip" 2>/dev/null &
   WEB_JOB=$!
+}
+
+# A source install builds the Web UI from the checkout's gact-tui when Node.js and pnpm
+# are there, while the packages install; the launcher serves its web/dist. Without
+# them the install still completes and the finishing note gives the build command.
+SOURCE_WEB_JOB=""
+SOURCE_WEB_SKIPPED=""
+source_web_command() {  # TUI
+  printf "(cd '%s' && pnpm install --frozen-lockfile && pnpm --filter @clio/workspace build)" "$1"
+}
+start_source_web() {  # SRC
+  local tui="$1/external/gact-tui" pnpm_path="$PATH" node_version=""
+  [ -f "$tui/package.json" ] || { SOURCE_WEB_SKIPPED="the checkout has no external/gact-tui"; return 0; }
+  # The source environment has just synced. Read the workspace's minimum even without Node.
+  node_version="$(node --version 2>/dev/null || true)"
+  if ! SOURCE_WEB_SKIPPED="$("$VENV/bin/python" -I -B - "$tui/package.json" "$node_version" <<'PY'
+import json, sys
+from packaging.specifiers import SpecifierSet
+
+with open(sys.argv[1], encoding="utf-8") as manifest:
+    requirement = json.load(manifest)["engines"]["node"]
+version = sys.argv[2]
+if not version:
+    print(f"Node.js {requirement} is not on PATH")
+elif version not in SpecifierSet(",".join(requirement.split())):
+    print(f"Node.js {requirement} is required (found {version})")
+PY
+  )"; then
+    SOURCE_WEB_SKIPPED="could not check the Node.js requirement in $tui/package.json"
+  fi
+  [ -z "$SOURCE_WEB_SKIPPED" ] || return 0
+  if have pnpm; then :
+  elif have corepack; then
+    # The workspace's own scripts call `pnpm`, so corepack's shim goes on this build's PATH.
+    if ! { mkdir -p "$DESKTOP_SCRATCH/corepack" \
+        && corepack enable --install-directory "$DESKTOP_SCRATCH/corepack" pnpm; } >/dev/null 2>&1; then
+      SOURCE_WEB_SKIPPED="corepack could not provide pnpm (install pnpm, or run 'corepack enable pnpm')"
+      return 0
+    fi
+    pnpm_path="$DESKTOP_SCRATCH/corepack:$PATH"
+  else SOURCE_WEB_SKIPPED="pnpm is not on PATH (install it, or enable corepack)"; return 0
+  fi
+  # The CLIO brand, as the release build selects it; a person's own choice is kept.
+  [ -f "$tui/brand.config.local.json" ] \
+    || printf '{ "profile": "clio", "brandingRoot": "%s/branding" }\n' "$1" > "$tui/brand.config.local.json"
+  say "Building the Web UI from $tui while the packages install"
+  ( export PATH="$pnpm_path" && cd "$tui" && pnpm install --frozen-lockfile && pnpm --filter @clio/workspace build ) \
+    > "$DESKTOP_SCRATCH/web-build.log" 2>&1 &
+  SOURCE_WEB_JOB=$!
+}
+finish_source_web() {  # SRC
+  local tui="$1/external/gact-tui"
+  if [ -n "$SOURCE_WEB_JOB" ]; then
+    if wait "$SOURCE_WEB_JOB" && [ -f "$tui/web/dist/index.html" ]; then
+      say "Web UI built: $tui/web/dist (run: clio web)"
+    else
+      tail -n 15 "$DESKTOP_SCRATCH/web-build.log" >&2 2>/dev/null || true
+      warn "the Web UI build failed (its last lines are above); build it with: $(source_web_command "$tui")"
+    fi
+    SOURCE_WEB_JOB=""
+  elif [ -n "$SOURCE_WEB_SKIPPED" ] && [ -f "$tui/package.json" ]; then
+    warn "the Web UI was not built: $SOURCE_WEB_SKIPPED. Build it with: $(source_web_command "$tui")"
+  fi
 }
 
 # ---------- the release's prebuilt agent (Apple Silicon macOS) ---------
@@ -1576,16 +1676,13 @@ finish_release_runtime() {
 # never while the managed runtime step's cache collection looks for live clio-kit.
 CLIO_KIT_JOB=""
 clio_kit_spec=""
-# A CLIO with its own prefix, home, data or user folder keeps clio-kit in uv tool
-# folders inside its prefix, so it never replaces the user's own clio-kit; the launcher
-# puts them on the agent's PATH and uninstall.sh removes them with the payloads. A
-# caller that chose uv's tool folders itself (an SSH deployment) keeps its choice.
-KIT_SCOPED=""
+# Every CLIO keeps clio-kit in uv tool folders inside its prefix, so it never replaces
+# the user's own clio-kit; the launcher and the agent put them on the agent's PATH and
+# uninstall.sh removes them with the payloads. A caller that chose uv's tool folders
+# itself (an SSH deployment) keeps its choice.
+KIT_SCOPED=1
 KIT_TOOL_DIR=""
-if [ -n "${CLIO_PREFIX:-}${CLIO_AGENT_HOME:-}${CLIO_AGENT_DATA_DIR:-}${CLIO_USER_DIR:-}" ]; then
-  KIT_SCOPED=1
-  [ -n "${UV_TOOL_DIR:-}" ] || KIT_TOOL_DIR="$PREFIX/uv-tools"
-fi
+[ -n "${UV_TOOL_DIR:-}" ] || KIT_TOOL_DIR="$PREFIX/uv-tools"
 kit_uv() {  # uv with this installation's tool folders, for that command only
   if [ -n "$KIT_TOOL_DIR" ]; then
     # On PATH for uv only, which otherwise warns that it is not; the launcher adds it.
@@ -1764,6 +1861,10 @@ with zipfile.ZipFile(wheel, "w", zipfile.ZIP_DEFLATED) as archive:
     archive.writestr(f"{info}/RECORD", "".join(record) + f"{info}/RECORD,,\n")
 '
 
+# without_step_summary: the managed-runtime step's output as people read it. Its last
+# line is a JSON summary for this script (read from the saved copy), not for the screen.
+without_step_summary() { sed '/^{"status": /d'; }
+
 # install_runtime_archive SHA BYTES NAME URL PYTHON: $VENV from the release's runtime
 # archive (0), or nothing installed and a reason on stderr (1).
 install_runtime_archive() {
@@ -1881,7 +1982,8 @@ if [ "$OPT_SOURCE" = 1 ]; then
     start_submodules "$SRC"
     submodule_failure="could not update the submodules of '$SRC' (git's message is above); run this installer again"
     py="$(python_of "$SRC/.python-version")"
-    sync_args=(sync --python "$py" --extra argonne --extra flowcept)
+    # --inexact: your checkout's .venv keeps what you installed in it (dev extras).
+    sync_args=(sync --inexact --python "$py" --extra argonne --extra copilot --extra flowcept)
   else
     ref="${OPT_REF:-$([ "$OPT_DEV" = 1 ] && echo develop || echo main)}"
     SRC="$PREFIX/clio-agent"
@@ -1903,7 +2005,7 @@ if [ "$OPT_SOURCE" = 1 ]; then
       submodule_failure="could not fetch the submodules of clio-agent at '$ref' (git's message is above); run this installer again"
     fi
     py="$(python_of "$SRC/.python-version")"
-    sync_args=(sync --locked --python "$py" --extra argonne --extra flowcept)
+    sync_args=(sync --locked --python "$py" --extra argonne --extra copilot --extra flowcept)
   fi
   need_uv  # before the subshell below, which cannot wait for this shell's job
   start_install_downloads "$(source_install_plan "$SRC" "$py")"
@@ -1914,6 +2016,7 @@ if [ "$OPT_SOURCE" = 1 ]; then
   finish_submodules "$submodule_failure"
   [ "$sync_status" = 0 ] \
     || die_with "$sync_status" "uv could not install clio-agent's dependencies (exit $sync_status; uv's message above names the cause). Fix it and run this installer again."
+  start_source_web "$SRC"
 else
   if [ -n "$OPT_VERSION" ]; then
     package_version="$OPT_VERSION"
@@ -1971,9 +2074,14 @@ print(max(v for _, v in found) if sys.argv[1] == "stable" else max(found)[1])
       || { [ "$f" = .python-version ] || die "release $tag has no $f on GitHub"; }
   done
   py="$(python_of "$lockdir/.python-version")"
+  # Copilot runs the agent from the person's Copilot subscription; a release older than
+  # its extra (0.9.6.5) is installed without it.
+  extras=(argonne flowcept)
+  ! grep -q '^copilot = \[' "$lockdir/pyproject.toml" || extras=(argonne copilot flowcept)
+  release_extras="$(IFS=,; echo "${extras[*]}")"
   need_uv
   ( cd "$lockdir" && uv export --quiet --frozen --no-hashes --no-emit-project \
-      --extra argonne --extra flowcept -o constraints.txt ) \
+      "${extras[@]/#/--extra=}" -o constraints.txt ) \
     || die "could not read the dependency lock of release $tag"
   if [ "$OPT_PREPARE_TOOL_SERVERS" = 1 ] || [ -z "$RUNTIME_JOB" ] || ! plan_capable "$install_plan" defers-optional-packages; then
     start_clio_kit "$py"
@@ -1995,7 +2103,7 @@ print(max(v for _, v in found) if sys.argv[1] == "stable" else max(found)[1])
   if [ "$runtime_installed" = 1 ]; then
     CLIO_VERSION="$package_version"
   else
-    pkg_spec="clio-agent[argonne,flowcept]==$package_version"
+    pkg_spec="clio-agent[$release_extras]==$package_version"
     # On macOS, select an available Rasterio wheel for the user's OS instead
     # of trying to compile a newer release against a missing system GDAL.
     wheel_arg=""
@@ -2070,6 +2178,8 @@ move_old_data_aside() {
     || warn "Your data was not moved (exit $status, the reason is above). CLIO reports it when it starts; 'clio reset-store' moves it later."
 }
 
+# A CLIO that was running through this install still runs the version it replaced.
+CLIO_RUNNING=0
 check_old_data() {
   "$VENV/bin/python" -c 'import importlib.util, sys; sys.exit(0 if importlib.util.find_spec("clio_agent.gact.store_reset_command") else 3)' 2>/dev/null \
     || return 0  # a release before the check: its store is its own
@@ -2078,7 +2188,8 @@ check_old_data() {
   "$VENV/bin/python" -m clio_agent.gact.store_reset_command check || status=$?
   case "$status" in
     0) return 0 ;;
-    3) warn "CLIO is running, so your data was not checked. This release cannot open data written by CLIO 0.9.5.1 or older: stop CLIO ('clio stop', or quit CLIO Desktop) and run this installer again, or run 'clio reset-store' if CLIO says your data is from an older version."
+    3) CLIO_RUNNING=1
+       warn "CLIO is running, so your data was not checked. This release cannot open data written by CLIO 0.9.5.1 or older: stop CLIO ('clio stop', or quit CLIO Desktop) and run this installer again, or run 'clio reset-store' if CLIO says your data is from an older version."
        return 0 ;;
     5)
       if [ "$OPT_RESET_OLD_DATA" = 1 ]; then
@@ -2109,7 +2220,8 @@ check_old_data
 migrate_warning() {  # STATUS: the installer's note for a migrate exit status
   case "$1" in
     0) ;;
-    3) warn "store in use by a running CLIO: its next start runs the owed migrations once (or run 'clio stop' then 'clio-agent migrate')" ;;
+    3) CLIO_RUNNING=1
+       warn "store in use by a running CLIO: its next start runs the owed migrations once (or run 'clio stop' then 'clio-agent migrate')" ;;
     5) warn "clio-agent migrate did not run: your data was written by CLIO 0.9.5.1 or older (above); 'clio reset-store' moves it aside" ;;
     *) warn "clio-agent migrate failed (exit $1, see the lines above): CLIO's next start retries the owed migrations once and reports them in 'clio doctor'" ;;
   esac
@@ -2137,7 +2249,7 @@ if [ -n "$DOC_JOB" ]; then
   docs_status=0
   wait "$DOC_JOB" || docs_status=$?
   DOC_JOB=""
-  cat "$DESKTOP_SCRATCH/documents.log" 2>/dev/null || true
+  without_step_summary < "$DESKTOP_SCRATCH/documents.log" 2>/dev/null || true
   [ -z "$INSTALL_DOWNLOADS" ] || finish_downloads
   rm -rf "$RUNTIME_UNPACK"
   [ "$docs_status" = 0 ] \
@@ -2160,7 +2272,8 @@ elif has_module clio_agent.runtime.document_install; then
   ! wants_provider_support || doc_flags+=(--provider-support "$PROVIDER_SUPPORT")
   env ${INSTALL_DOWNLOADS:+"CLIO_INSTALL_DOWNLOADS=$INSTALL_DOWNLOADS"} \
     "$VENV/bin/python" -m clio_agent.runtime.document_install ${doc_flags[@]+"${doc_flags[@]}"} \
-    | tee "$DESKTOP_SCRATCH/document_install.out" || docs_status=$?  # pipefail: its status
+    | tee "$DESKTOP_SCRATCH/document_install.out" | without_step_summary \
+    || docs_status=$?  # pipefail: its status
   [ -z "$INSTALL_DOWNLOADS" ] || finish_downloads
   if [ "$docs_migrate" = 1 ] && [ "$docs_status" = 0 ]; then
     # Its summary (the last line) reports the migration as `clio-agent migrate` would.
@@ -2185,6 +2298,10 @@ fi
 # ---------- provision clio-kit MCP runtime ----------------------------
 # Started alongside the Python install (start_clio_kit, above); reported here.
 finish_clio_kit
+if [ "$CORE_CONFIG_PREEXISTED" = 0 ]; then
+  mkdir -p "$PREFIX"
+  record_installed core-config "$CORE_CONFIG"
+fi
 
 # ---------- tool servers, only when asked (--prepare-tool-servers) ----
 # Nothing is built here by default: CLIO asks when an agent needs a server that is not
@@ -2202,7 +2319,23 @@ if [ "$OPT_PREPARE_TOOL_SERVERS" = 1 ]; then
   fi
 fi
 
+# ---------- the Code engine: CLIO's pinned fx --------------------------
+# Code runs fx, the only engine CLIO provisions. The pinned release is downloaded now, while the network is
+# known to work, and its archive and binary digests are checked before it is kept.
+# CLIO_FX_BIN names a person's own build instead; nothing is then downloaded.
+if [ -n "${CLIO_FX_BIN:-}" ]; then
+  say "Code engine: CLIO_FX_BIN=$CLIO_FX_BIN (no fx download)"
+elif has_module clio_agent.gact.acp.fx_packaging if_missing; then
+  say "Installing the Code engine fx (pinned release, digests checked)"
+  if fx_bin="$("$VENV/bin/python" -m clio_agent.gact.acp --if-missing)"; then
+    say "fx installed: $fx_bin"
+  else
+    warn "fx was not installed (the reason is above). Code needs it: run '$VENV/bin/python -m clio_agent.gact.acp', or set CLIO_FX_BIN to your own fx"
+  fi
+fi
+
 # ---------- install the released Web frontend -------------------------
+[ "$OPT_SOURCE" = 0 ] || finish_source_web "$SRC"
 if [ "$OPT_SOURCE" = 0 ]; then
   tag="$(release_tag "${CLIO_INSTALLED_VERSION:-$CLIO_VERSION}")"
   # Web UI bundle (powers `clio --web`): optional, best-effort. The release
@@ -2301,14 +2434,27 @@ if [ -n "$shell_rc" ]; then
 else
   completion_step="Tab-completion:    clio completion bash|zsh prints a script for your shell"
 fi
+desktop_hint="Desktop is available with --desktop"
+# A source install pairs only with a Desktop built from the same checkout.
+[ "$OPT_SOURCE" != 1 ] || desktop_hint="for Desktop, build it from external/gact-tui and add it with --desktop-package <file>"
+[ "$OPT_SOURCE" != 1 ] || [ -z "$OPT_DESKTOP_PACKAGE" ] || desktop_hint="and Desktop from ${OPT_DESKTOP_PACKAGE##*/} (below)"
 if [ -f "$PREFIX/clio-agent/web/index.html" ]; then
-  frontend="Web; Desktop is available with --desktop"
+  frontend="Web; $desktop_hint"
+  run_step="Run:   clio (Web), or clio start (headless service)"
+elif [ "$OPT_SOURCE" = 1 ] && [ -f "$SRC/external/gact-tui/web/dist/index.html" ]; then
+  frontend="Web, built from $SRC/external/gact-tui; $desktop_hint"
   run_step="Run:   clio (Web), or clio start (headless service)"
 else
-  # Source installs carry no frontend build; say so instead of pointing at Web.
-  frontend="none (source install); Desktop is available with --desktop"
-  run_step="Run:   clio start (headless service); for Web set CLIO_WEB_DIR to a built web dist"
+  # Without a Web build, say so instead of pointing at Web.
+  frontend="none (no Web build); $desktop_hint"
+  if [ "$OPT_SOURCE" = 1 ]; then
+    run_step="Run:   clio start (headless service); for Web build it: $(source_web_command "$SRC/external/gact-tui")"
+  else
+    run_step="Run:   clio start (headless service); run this installer again to fetch the Web bundle"
+  fi
 fi
+[ "$CLIO_RUNNING" = 0 ] \
+  || run_step="Restart CLIO to use this version: clio restart (or quit and reopen CLIO Desktop); the running one is the version this install replaced"
 # Installed: a release install a source install replaced is no longer needed. When its
 # bundled git is the git this install used (a machine without one), that git moves into
 # the source environment instead, where CLIO and the next source install find it.
@@ -2339,3 +2485,9 @@ Next steps:
   5. Uninstall:         clio uninstall   (add --purge to drop config)
 
 EOF
+if [ -n "$OPT_DESKTOP_PACKAGE" ]; then
+  # The source install is finished: its cleanup runs now; the desktop's own takes over.
+  on_exit
+  trap - EXIT
+  install_desktop_package
+fi

@@ -6,7 +6,7 @@
 #
 #   clio                 ensure server is up, then open Web
 #   clio web | --web     ensure server is up, then open the web UI in a browser
-#   clio start           start the headless server
+#   clio start           start the server without opening a browser
 #   clio stop            stop the server and the local services it started (e.g. model servers)
 #   clio restart         stop then start
 #   clio status | ps     PID / port / health
@@ -14,6 +14,8 @@
 #   clio doctor          check prerequisites and install layout
 #   clio sandbox status  show the OS write-fence (sandbox) status row
 #   clio sandbox setup   provision the OS write fence (one UAC prompt; idempotent re-run no-ops)
+#   clio code run --repo R --prompt P [...]  run one prompt headless on a new Code
+#                        thread and print its JSON result (`clio code run --help`)
 #   clio store-check     say whether your data was written by CLIO 0.9.5.1 or older
 #   clio reset-store [--yes]  move that data aside, unchanged (never deleted); CLIO starts empty
 #   clio report          print a diagnostics bundle for GitHub issues
@@ -24,6 +26,7 @@
 # Environment overrides:
 #   CLIO_PREFIX   install root      (default: $HOME\AppData\Local\clio)
 #   CLIO_PORT     server port       (default: gact.port in config.yaml, else 17800)
+#   CLIO_GACT_HOST server bind address (default: 127.0.0.1)
 #   CLIO_BIN_DIR  launcher location (default: ...\WindowsApps)
 param(
     [Parameter(Position = 0)]
@@ -33,6 +36,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# `clio code ...` prints only the CLI result on stdout; launcher status lines go to stderr.
+$script:LogToStderr = ($Command -eq 'code')
+
+function Say  ($m) { if ($script:LogToStderr) { [Console]::Error.WriteLine("==> $m") } else { Write-Host "==> $m" -ForegroundColor Green } }
+function Warn ($m) { if ($script:LogToStderr) { [Console]::Error.WriteLine("!! $m") } else { Write-Host "!! $m" -ForegroundColor Yellow } }
+function Err  ($m) { if ($script:LogToStderr) { [Console]::Error.WriteLine("xx $m") } else { Write-Host "xx $m" -ForegroundColor Red } }
 
 # ---------- resolved paths --------------------------------------------
 if ($env:CLIO_PREFIX) { $Prefix = $env:CLIO_PREFIX } else { $Prefix = Join-Path $(if ($env:CLIO_AGENT_DATA_DIR) { $env:CLIO_AGENT_DATA_DIR } elseif ($env:CLIO_AGENT_HOME) { Join-Path $env:CLIO_AGENT_HOME 'data' } elseif ($env:CLIO_USER_DIR) { Join-Path $env:CLIO_USER_DIR 'data' } else { Join-Path $env:LOCALAPPDATA 'clio-agent\data' }) 'app' }
@@ -89,7 +98,10 @@ except ValueError as exc:
     $StdErrLines = @($ProbeOut | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
     foreach ($line in $StdErrLines) {
         $text = "$line".Trim()
-        if ($text) { Write-Host $text -ForegroundColor Yellow }
+        if ($text) {
+            if ($script:LogToStderr) { [Console]::Error.WriteLine($text) }
+            else { Write-Host $text -ForegroundColor Yellow }
+        }
     }
     if ($StdOutLines.Count -lt 2) { throw 'Cannot resolve Agent state directory' }
     $ClioState = "$($StdOutLines[0])".Trim()
@@ -108,23 +120,46 @@ $ServerErr = Join-Path $ClioState 'clio-server.err.log'
 $GactLog   = Join-Path $ClioState 'gact-stderr.log'
 $ServerBin = Join-Path $Prefix 'clio-agent\.venv\Scripts\clio-agent.exe'
 $WebDir    = Join-Path $Prefix 'clio-agent\web'
-
-function Say  ($m) { Write-Host "==> $m" -ForegroundColor Green }
-function Warn ($m) { Write-Host "!! $m"  -ForegroundColor Yellow }
-function Err  ($m) { Write-Host "xx $m"  -ForegroundColor Red }
+$BindHost = if ($env:CLIO_GACT_HOST) { $env:CLIO_GACT_HOST.Trim('[', ']') } else { '127.0.0.1' }
+if ([Uri]::CheckHostName($BindHost) -eq [UriHostNameType]::Unknown) {
+    throw 'CLIO_GACT_HOST must be a hostname or IP address'
+}
+if ($BindHost -in @('0.0.0.0', 'localhost')) {
+    $ProbeHost = '127.0.0.1'
+} elseif ($BindHost -eq '::') {
+    $ProbeHost = '[::1]'
+} elseif ($BindHost.Contains(':')) {
+    $ProbeHost = "[$BindHost]"
+} else {
+    $ProbeHost = $BindHost
+}
+$ProbeHeaders = @{}
+if ($ProbeHost -notin @('127.0.0.1', '[::1]') -and $env:CLIO_GACT_BEARER_TOKEN) {
+    $ProbeHeaders['Authorization'] = "Bearer $($env:CLIO_GACT_BEARER_TOKEN)"
+}
+$ServerUrl = "http://${ProbeHost}:$Port"
 
 # Test-Health returns $true when the server answers /v1/health.
 # CLIO returns 503 for a reachable server whose dependencies still need
 # user configuration, such as first-run LM provider selection. Treat that
-# as "server is up" so the TUI can surface and resolve the configuration.
+# as "server is up" so the UI can surface and resolve the configuration.
+# Retry once with a 5s timeout so a brief event-loop stall on a busy server
+# does not report "not responding".
 function Test-Health {
-    try {
-        $r = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/v1/health" -UseBasicParsing -TimeoutSec 1
-        return ($r.StatusCode -eq 200 -or $r.StatusCode -eq 503)
-    } catch {
-        $status = $_.Exception.Response.StatusCode.value__
-        return ($status -eq 503)
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        try {
+            $r = Invoke-WebRequest -Uri "$ServerUrl/v1/health" -Headers $ProbeHeaders -UseBasicParsing -TimeoutSec 5
+            if ($r.StatusCode -eq 200 -or $r.StatusCode -eq 503) { return $true }
+        } catch {
+            $status = $null
+            if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
+                $status = $_.Exception.Response.StatusCode.value__
+            }
+            if ($status -eq 503) { return $true }
+        }
+        if ($attempt -eq 1) { Start-Sleep -Milliseconds 200 }
     }
+    return $false
 }
 
 # Test-ServingWeb returns $true when the running server is serving the web
@@ -133,7 +168,7 @@ function Test-Health {
 # restart to pick up the web bundle.
 function Test-ServingWeb {
     try {
-        $r = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/" -UseBasicParsing -TimeoutSec 1
+        $r = Invoke-WebRequest -Uri "$ServerUrl/" -Headers $ProbeHeaders -UseBasicParsing -TimeoutSec 1
         return ($r.Content -match '(?i)<html|<!doctype html')
     } catch {
         return $false
@@ -183,12 +218,17 @@ function Start-Server {
     # redirection avoids that: the server inherits only the log files.
     # The doubled outer quotes are the classic `cmd /c "..."` form so
     # cmd strips exactly one pair and parses the inner quotes itself.
-    $inner = '""{0}" serve --port {1} > "{2}" 2> "{3}""' -f $ServerBin, $Port, $ServerLog, $ServerErr
+    $inner = '""{0}" serve --host "{1}" --port {2} > "{3}" 2> "{4}""' -f $ServerBin, $BindHost, $Port, $ServerLog, $ServerErr
     # CLIO_PORT is the HTTP API setting here, but clio-core also recognizes
     # that generic environment variable for its native RPC listener. Do not
     # let the runtime inherit it; --port already carries the API value.
     $inheritedClioPort = $env:CLIO_PORT
     Remove-Item Env:CLIO_PORT -ErrorAction SilentlyContinue
+    # Every server this launcher starts serves the installed Web bundle, so a later
+    # `clio web` finds it serving and never restarts it (a restart ends running turns).
+    if (-not $env:CLIO_WEB_DIR -and (Test-Path (Join-Path $WebDir 'index.html'))) {
+        $env:CLIO_WEB_DIR = $WebDir
+    }
     New-Item -ItemType Directory -Path $ServerCwd -Force | Out-Null
     try {
         $proc = Start-Process -FilePath $env:ComSpec `
@@ -333,7 +373,7 @@ function Write-Completion ($shell) {
 @'
 Register-ArgumentCompleter -CommandName clio -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
-    @('web','start','stop','restart','status','ps','logs','sandbox','store-check','reset-store','doctor','report','completion','uninstall','help') |
+    @('web','start','stop','restart','status','ps','logs','code','sandbox','store-check','reset-store','doctor','report','completion','uninstall','help') |
         Where-Object { $_ -like "$wordToComplete*" } |
         ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
 }
@@ -383,14 +423,14 @@ switch ($Command) {
             exit 1
         }
         if (-not $env:CLIO_WEB_DIR) { $env:CLIO_WEB_DIR = $WebDir }
-        # The web mount is wired at server startup, so a server already running
-        # WITHOUT the web bundle must be restarted to pick it up.
+        # The web mount is wired at server startup. Servers this launcher starts always
+        # serve the installed bundle, so only a server started elsewhere is restarted.
         if ((Test-Health) -and -not (Test-ServingWeb)) {
             Say "restarting server in web mode"
             Stop-Server
         }
         if (-not (Start-Server)) { exit 1 }
-        $url = "http://127.0.0.1:$Port/"
+        $url = "$ServerUrl/"
         Say "CLIO web UI: $url"
         Open-Url $url
         exit 0
@@ -405,6 +445,24 @@ switch ($Command) {
         # Windows `clio sandbox setup` self-elevates once (one UAC) to provision the write fence.
         if (-not (Test-Path $ServerBin)) { Err "server binary not found: $ServerBin"; exit 1 }
         & $ServerBin sandbox @Rest
+        exit $LASTEXITCODE
+    }
+    "code" {
+        # Passthrough to the installed clio-agent CLI's `code` verb against this server; the
+        # run's own exit code (documented in `clio code run --help`) is the launcher's.
+        if (-not (Test-Path $ServerBin)) { Err "server binary not found: $ServerBin"; exit 1 }
+        foreach ($arg in $Rest) {
+            if ($arg -ceq '--') { break }
+            if ($arg -ceq '--url' -or $arg -clike '--url=*') {
+                & $ServerBin code @Rest
+                exit $LASTEXITCODE
+            }
+        }
+        if (-not (Start-Server)) { exit 1 }
+        if ($Rest.Count -gt 0 -and $Rest[0] -in @('run', 'schedule')) {
+            $Rest = @($Rest) + @('--url', $ServerUrl)
+        }
+        & $ServerBin code @Rest
         exit $LASTEXITCODE
     }
     { $_ -eq "store-check" -or $_ -eq "reset-store" } {

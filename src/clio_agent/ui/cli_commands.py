@@ -36,6 +36,14 @@ def handle_local_command(arguments: Sequence[str]) -> bool:
         from clio_agent.ui.mcp_cli import run_mcp_cli
 
         raise SystemExit(run_mcp_cli(arguments[1:]))
+    if arguments[0] == "code":
+        from clio_agent.ui.code_cli import run_code_cli
+
+        raise SystemExit(run_code_cli(arguments[1:]))
+    if arguments[0] == "web":
+        from clio_agent.ui.web_cli import run_web_cli
+
+        raise SystemExit(run_web_cli(arguments[1:]))
     if arguments[0] == "services":
         from clio_agent.gact.infrastructure.local_services import main as services_main
 

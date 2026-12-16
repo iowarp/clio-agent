@@ -64,7 +64,8 @@ OUT="$(cd "$OUT" && pwd)"
 # --- 1. interpreter: python-build-standalone, copied INTO the runtime ---
 STAGING="$OUT/.uv-python-staging"
 echo "[build-gact-runtime] installing standalone CPython $PYVER"
-uv python install "$PYVER" --install-dir "$STAGING"
+# --no-bin: the build never writes python3.x into the builder's ~/.local/bin.
+uv python install "$PYVER" --install-dir "$STAGING" --no-bin
 # The staging dir holds the real versioned dist plus a bare-minor alias
 # (cpython-<minor>-... -> cpython-<patch>-...). Copy the real one.
 DIST="$(find "$STAGING" -maxdepth 1 -type d -name "cpython-${PYVER}.[0-9]*" | head -1)"
@@ -160,6 +161,16 @@ else
   echo "[build-gact-runtime] building the bundled git"
   "$SCRIPT_DIR/build-bundled-git.sh" "$OUT/git"
 fi
+
+# Code threads run the fx engine. Ship the pinned release, fetched and checked
+# against its SHA-256 by CLIO's own installer, so Code needs no separate setup.
+# The resolver (clio_agent/gact/acp/fx_packaging.py) finds it in bin/.
+FX_CACHE="$(mktemp -d)"
+echo "[build-gact-runtime] installing the pinned fx engine"
+FX_BIN="$("$OUT/$PYBIN_REL" -I -B -m clio_agent.gact.acp --cache-root "$FX_CACHE")"
+cp "$FX_BIN" "$OUT/bin/fx"
+chmod +x "$OUT/bin/fx"
+rm -rf "$FX_CACHE"
 
 SIZE_BEFORE="$(dir_size_mb "$OUT")"
 echo "[build-gact-runtime] size before prune: ${SIZE_BEFORE} MB"
@@ -378,6 +389,20 @@ echo "[build-gact-runtime] sanity (relocated): $RELOC/$PYBIN_REL -m clio_agent.g
 "$RELOC/$PYBIN_REL" -I -B -m clio_agent.gact --help >/dev/null
 "$RELOC/$PYBIN_REL" -I -B -c 'from clio_kit import cli; cli()' --help >/dev/null
 "$RELOC/bin/uv" --version >/dev/null
+echo "[build-gact-runtime] sanity (relocated): Code resolves the bundled fx with nothing on PATH"
+FX_HOME="$(mktemp -d)"
+env -i HOME="$FX_HOME" PATH=/var/empty "$RELOC/$PYBIN_REL" -I -B - <<'PY'
+import subprocess
+
+from clio_agent.gact.acp.fx_packaging import resolve_fx_binary
+
+binary, source = resolve_fx_binary(cache_root=None)
+if binary is None or not source.startswith("bundled:"):
+    raise SystemExit(f"build-gact-runtime: fx resolved to {binary} ({source}), not the bundle")
+version = subprocess.run([binary, "--version"], check=True, capture_output=True, text=True)
+print(f"[build-gact-runtime] bundled fx OK: {binary} {version.stdout.strip()}")
+PY
+rm -rf "$FX_HOME"
 # The bundled git must work with no git on PATH and nothing inherited, through
 # the same resolver CLIO uses (it also supplies Linux's CA bundle).
 echo "[build-gact-runtime] sanity (relocated): bundled git ls-remote with an empty PATH"

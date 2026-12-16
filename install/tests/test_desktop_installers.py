@@ -394,6 +394,44 @@ def test_a_failed_preparation_fails_the_install(tmp_path: Path) -> None:
     assert "ready to open" not in output and "first launch" not in output
 
 
+@pytest.mark.skipif(os.name == "nt", reason="install.sh runs on macOS and Linux")
+@pytest.mark.parametrize("relocated", [False, True])
+def test_a_released_desktop_retires_the_source_agent_marker(
+    tmp_path: Path, relocated: bool
+) -> None:
+    """A released app runs its own agent: a source install's desktop-agent.json goes."""
+    home = tmp_path / "home"
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLIO_", "XDG_"))}
+    env["HOME"] = str(home)
+    config = home / ".config" / "clio-agent"
+    if relocated:
+        env["CLIO_AGENT_HOME"] = str(tmp_path / "agent")
+        config = tmp_path / "agent" / "config"
+    config.mkdir(parents=True)
+    (config / "desktop-agent.json").write_text('{"schema": 1, "agent": "/src"}\n')
+    (config / "config.yaml").write_text("gact: {}\n")
+    result = subprocess.run(
+        ["bash", "-c", _prepare_functions() + "\nprepare_desktop v0.9.4.24 /nonexistent"],
+        text=True,
+        capture_output=True,
+        timeout=30,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not (config / "desktop-agent.json").exists()
+    assert (config / "config.yaml").is_file()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="install.sh runs on macOS and Linux")
+def test_a_source_desktop_package_records_the_source_agent() -> None:
+    """The desktop finds this checkout's agent through desktop-agent.json, not by guessing."""
+    source = (ROOT / "install/install.sh").read_text()
+    package = source.split("install_desktop_package() {", 1)[1].split("\n}\n", 1)[0]
+    branch = package.split('if [ "$OPT_SOURCE" = 1 ]; then', 1)[1].split("elif", 1)[0]
+    assert '"$PREFIX/clio-agent/.venv/bin/python" -I -B - "$PREFIX/clio-agent"' in branch
+    assert "desktop-agent.json" in branch and "'schema': 1, 'agent': sys.argv[1]" in branch
+
+
 def _package_fakes(tmp_path: Path) -> tuple[dict[str, str], Path]:
     """Fake macOS tools for ``--desktop-package``: nothing is mounted or installed for real."""
     calls = tmp_path / "calls.txt"
@@ -428,10 +466,13 @@ fi""",
     return env, calls
 
 
-def _run_installer(args: list[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _run_installer(
+    args: list[str], env: dict[str, str], cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [shutil.which("bash") or "bash", str(ROOT / "install/install.sh"), *args],
         env=env,
+        cwd=cwd,
         text=True,
         capture_output=True,
         timeout=30,
@@ -488,9 +529,9 @@ def test_desktop_test_package_refusals_install_nothing(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the Linux shell installer")
-@pytest.mark.parametrize("proxy", [False, True])
+@pytest.mark.parametrize(("proxy", "relative"), [(False, False), (True, False), (False, True)])
 def test_deb_dependencies_are_fetched_in_parallel_into_a_private_cache(
-    tmp_path: Path, proxy: bool
+    tmp_path: Path, proxy: bool, relative: bool
 ) -> None:
     """apt's serial dependency download is replaced by parallel fetches it then checks."""
     calls = tmp_path / "calls.txt"
@@ -544,12 +585,22 @@ echo "curl $url" >> "$TEST_CALLS"; echo deb > "$out\"""",
     package.write_bytes(b"test build")
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
 
-    result = _run_installer(["--desktop-package", str(package), "--desktop-sha256", digest], env)
+    result = _run_installer(
+        [
+            "--desktop-package",
+            package.name if relative else str(package),
+            "--desktop-sha256",
+            digest,
+        ],
+        env,
+        cwd=tmp_path,
+    )
 
     assert result.returncode == 0, result.stdout + result.stderr
     log = calls.read_text().splitlines()
     install = next(line for line in log if line.startswith("apt-get "))
-    assert install.endswith(str(package))
+    # A bare file name reaches apt-get as a path, never as a package name.
+    assert install.endswith(f" {package.resolve()}")
     assert "app --prepare-runtime" in log
     if proxy:
         assert not any(line.startswith("curl") for line in log)
@@ -563,6 +614,30 @@ echo "curl $url" >> "$TEST_CALLS"; echo deb > "$out\"""",
     archives = install.split("Dir::Cache::Archives=")[1].split()[0]
     assert archives.endswith("/apt/")
     assert log.index(install) > max(i for i, line in enumerate(log) if line.startswith("curl"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the macOS shell installer")
+def test_a_missing_desktop_package_is_refused_before_the_source_install(tmp_path: Path) -> None:
+    env, calls = _package_fakes(tmp_path)
+
+    result = _run_installer(["--source", "--desktop-package", "gone.dmg"], env, cwd=tmp_path)
+
+    assert result.returncode != 0
+    assert f"no such desktop package: gone.dmg (looked in {tmp_path.resolve()})" in result.stderr
+    assert "Installing" not in result.stdout
+    assert not calls.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the macOS shell installer")
+def test_a_source_install_never_pairs_with_a_released_desktop(tmp_path: Path) -> None:
+    """A released app runs its released agent, never this checkout's."""
+    env, calls = _package_fakes(tmp_path)
+
+    result = _run_installer(["--source", "--desktop"], env)
+
+    assert result.returncode != 0
+    assert "--desktop-package <file>" in result.stderr
+    assert not calls.exists()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the macOS shell installer")
