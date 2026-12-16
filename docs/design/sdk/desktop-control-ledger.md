@@ -39,7 +39,7 @@ The Windows phase runs on the person's own machine.
 | DA2 | **The session answers CLIO's cards itself during qualification**, or runs under `bypass`, as it chooses | Message 3 | Qualification rows name which | open |
 | DA3 | **The Linux team runs the Linux phase.** The session writes and tests the Linux code and leaves those rows open under their name | Message 3 | Plan: Phases | done |
 | DA4 | **The release goes out before the Apple secrets exist.** They are not a gate | Message 3 | Plan: FR9, Done 2 | done |
-| DA5 | **The most precise route wins even when the request names the application.** Asked "In Excel, put these twelve values in column A...", the agent wrote `run.xlsx` with a script and said so. That is the wanted behaviour, not a miss | Message 5 | Plan: DP4, "What a row means on Windows". Skill `drive-the-desktop`, "Take the most precise route first" | done |
+| DA5 | **The most precise route wins even when the request names the application.** Asked "In Excel, put these twelve values in column A...", the agent wrote `run.xlsx` with a script and said so. That is the wanted behaviour, not a miss | Messages 5 and 6 | Plan: DP4, "What a row means on Windows". Skill `drive-the-desktop`, "Take the most precise route first" | done |
 
 ## Findings
 
@@ -231,3 +231,7 @@ Told that the hands-off block could start, with the Cua rows able to run while t
 Told that the agent wrote `run.xlsx` with a script and did not open Excel:
 
 > that is my problem, iu agree wiuth the way he did the approach
+
+### Message 6
+
+> desktop control is like the last option to do soemthign
