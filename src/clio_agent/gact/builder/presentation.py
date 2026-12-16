@@ -79,6 +79,12 @@ def session_record(args: Mapping[str, Any], result: Any, structured: Any) -> dic
             f"{int(record.get('size_bytes') or 0) / 1024:.0f} KB",
         ]
         text = ", ".join(facts) + (f"\nMost used: {top}" if top else "")
+        rated = record.get("ratings") or {}
+        if rated:
+            words = {"good": "liked", "bad": "disliked", "comment": "commented on"}
+            text += "\nThe person's ratings: " + ", ".join(
+                f"{count} {words.get(kind, kind)}" for kind, count in sorted(rated.items())
+            )
         issues = [str(x) for x in record.get("issues") or [] if x]
         if issues:
             text += "\nGaps in the record: " + ", ".join(sorted(set(issues)))

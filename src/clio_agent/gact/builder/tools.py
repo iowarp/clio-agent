@@ -82,7 +82,9 @@ def build_session_record_tool() -> Any:
         desc=(
             "Write the full record of sessions (default: this conversation) into this "
             "conversation's scratch folder, children and flows included, and return each "
-            "file's path with a summary (turns, tool calls, children, size). Read the files "
+            "file's path with a summary (turns, tool calls, children, size, the person's "
+            "ratings of its answers). Each record's `ratings` holds every answer the person "
+            "gave a thumb or a comment, with the prompt and answer it belongs to. Read the files "
             "in run_code, not into context. Beside each, <id>.agent.json lists the plugins "
             "its agent carried. Only this conversation, sessions the person referenced with "
             "@ or by id, and the scope optimize_scope showed can be read (session_not_named)."

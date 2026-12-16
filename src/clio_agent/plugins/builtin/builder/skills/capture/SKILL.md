@@ -26,6 +26,10 @@ included, to a file and returns the paths with a summary. Read the files in
 - the corrections and refusals the person gave, and the questions you asked them;
 - the subagents and flows that ran (`children`), the connections and sources used;
 - what was produced (files, figures, answers);
+- how the person rated your answers (`ratings`: each answer they gave a thumb or a
+  comment, with its prompt). A thumbs-down, with its comment, is their objection to how
+  that answer was reached, and what led to it is not carried over; a thumbs-up marks a
+  way of working they accepted. Their ratings outweigh your own reading of the session;
 - what the session itself marked as not good enough: what your own answers reported as
   not checked, as a shortcut or as done another way than a loaded skill or a tool's
   refusal said ("I did not...", "ran it on the login node", "the skill calls for..."),
