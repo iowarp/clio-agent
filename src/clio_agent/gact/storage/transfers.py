@@ -35,6 +35,21 @@ def check_cancel(store: SourceStore, operation_id: str) -> None:
         raise TransferCancelled("Transfer cancelled")
 
 
+def check_grant_active(provider: str) -> None:
+    """Fail closed when a remote capability grant covering ``provider`` is revoked."""
+    from clio_agent.grants import GrantError, get_active_remote_grant_session  # noqa: PLC0415
+
+    session = get_active_remote_grant_session()
+    if session is None or not session.covers_provider(provider):
+        return
+    if session.revoked:
+        raise GrantError(
+            "grant_revoked",
+            f"Remote grant for {provider} has been revoked.",
+            detail={"provider": provider, "grant_id": session.grant.grant_id},
+        )
+
+
 def snapshot_revision(entries: list[FileEntry]) -> str:
     """Identify the exact ordered provider revision snapshot."""
     payload = json.dumps([entry.model_dump() for entry in entries], sort_keys=True).encode()
@@ -165,8 +180,10 @@ def materialize(
         os.mkdir(win_extended_path(stage))
         hashes: dict[str, str] = {}
         seen: set[str] = set()
+        check_grant_active(source.provider)
         for entry in entries:
             check_cancel(store, operation.id)
+            check_grant_active(source.provider)
             collision_key = entry.path.casefold()
             if collision_key in seen:
                 raise ValueError(
@@ -188,42 +205,83 @@ def materialize(
             file_bytes = 0
             # Globus reports exact sizes; a truncated or grown read is a failed transfer.
             globus_size = entry.size if source.provider == "globus" else None
+            from clio_agent.grants import get_active_remote_grant_session  # noqa: PLC0415
+
+            remote_session = get_active_remote_grant_session()
+            unsubscribe_revoke: Callable[[], None] | None = None
             with (
                 adapter.open_read(entry) as reader,
                 open(win_extended_path(destination), "xb") as writer,
             ):
-                while chunk := reader.read(1024 * 1024):
-                    check_cancel(store, operation.id)
-                    file_bytes += len(chunk)
-                    if globus_size is not None and file_bytes > globus_size:
-                        raise ValueError(
-                            "Source file size changed during transfer; retry the transfer"
-                        )
-                    writer.write(chunk)
-                    digest.update(chunk)
-                    done += len(chunk)
-                    current_time = monotonic()
-                    # First bytes are visible immediately. Subsequent progress
-                    # matches the task observer's 5 Hz cadence instead of doing
-                    # a synchronous SQLite commit for every small source file.
-                    if progress_published_at is None or current_time - progress_published_at >= 0.2:
-                        store.update_operation(operation.id, bytes_done=done)
-                        if progress is not None:
-                            progress(done, total)
-                        published_bytes = done
-                        progress_published_at = current_time
-                writer.flush()
-                os.fsync(writer.fileno())
+                if remote_session is not None and remote_session.covers_provider(source.provider):
+                    provider_grant_id = remote_session.grant.grant_id
+
+                    def _abort_reader(
+                        push: object,
+                        _expected_id: str = provider_grant_id,
+                        _close: Callable[[], object] = reader.close,
+                    ) -> None:
+                        if getattr(push, "grant_id", None) not in {None, _expected_id}:
+                            return
+                        try:
+                            _close()
+                        except Exception:
+                            pass
+
+                    unsubscribe_revoke = remote_session.on_revoked(_abort_reader)
+                    check_grant_active(source.provider)
+                try:
+                    while True:
+                        check_cancel(store, operation.id)
+                        check_grant_active(source.provider)
+                        try:
+                            chunk = reader.read(1024 * 1024)
+                        except Exception:
+                            # If the revocation callback closed the stream mid-read,
+                            # surface the typed grant_revoked error rather than an IO error.
+                            check_grant_active(source.provider)
+                            raise
+                        if not chunk:
+                            check_grant_active(source.provider)
+                            break
+                        file_bytes += len(chunk)
+                        if globus_size is not None and file_bytes > globus_size:
+                            raise ValueError(
+                                "Source file size changed during transfer; retry the transfer"
+                            )
+                        writer.write(chunk)
+                        digest.update(chunk)
+                        done += len(chunk)
+                        current_time = monotonic()
+                        # First bytes are visible immediately. Subsequent progress
+                        # matches the task observer's 5 Hz cadence instead of doing
+                        # a synchronous SQLite commit for every small source file.
+                        if (
+                            progress_published_at is None
+                            or current_time - progress_published_at >= 0.2
+                        ):
+                            store.update_operation(operation.id, bytes_done=done)
+                            if progress is not None:
+                                progress(done, total)
+                            published_bytes = done
+                            progress_published_at = current_time
+                    writer.flush()
+                    os.fsync(writer.fileno())
+                finally:
+                    if unsubscribe_revoke is not None:
+                        unsubscribe_revoke()
             if globus_size is not None and file_bytes != globus_size:
                 raise ValueError("Source file was truncated during transfer; retry the transfer")
             hashes[entry.path] = digest.hexdigest()
             if entry.sha256 and hashes[entry.path] != entry.sha256:
                 raise ValueError("Source bytes changed during transfer; refresh to try again")
+        check_grant_active(source.provider)
         if snapshot_revision(adapter.entries()) != revision:
             raise ValueError(
                 "The source changed during transfer; refresh to obtain a consistent copy"
             )
         check_cancel(store, operation.id)
+        check_grant_active(source.provider)
         atomic_replace(stage, baseline)
         manifest = Manifest(
             id=baseline_id, source_id=source.id, revision=revision, entries=entries, hashes=hashes

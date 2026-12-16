@@ -148,9 +148,13 @@ def register_native_storage(
         manifest = service.store.get("manifest", manifest_id, Manifest) if manifest_id else None
         return {
             "source_id": record.source.id,
+            "label": record.source.label,
             "provider": record.source.provider,
             "operation_id": operation.id,
             "state": operation.state,
+            "local_path": record.source.local_path
+            if operation.kind == "materialize" and operation.state == "completed"
+            else None,
             "bytes_done": operation.bytes_done,
             "bytes_total": operation.bytes_total,
             "manifest_id": manifest_id,
@@ -461,12 +465,17 @@ def register_native_storage(
 
     @root.tool(name="connected_data_download", task=TaskConfig(mode="required"))
     async def download(
-        ctx: Context, source_id: str, _clio_submission: str, paths: list[str] | None = None
+        ctx: Context,
+        source_id: str,
+        _clio_submission: str,
+        paths: list[str] | None = None,
+        site: str | None = None,
+        destination_path: str | None = None,
     ) -> dict[str, Any]:
         """Download approved source paths; return a task handle immediately and notify on completion.
 
-        Continue independent work, observe progress or wait_tasks explicitly.
-        Conversation Stop leaves the transfer running; cancel_tasks cancels it.
+        When ``site`` is set, stage remote files directly onto that relay site via
+        ``files(op="fetch")`` without transferring data through this machine.
         """
 
         async def body(context: SubmissionContext, evidence: WorkEvidence) -> dict[str, Any]:
@@ -540,6 +549,42 @@ def register_native_storage(
                     )
                 raise
             evidence.acquiring_effects()
+            if site is not None and site.strip():
+                from clio_agent.gact.storage.relay_stage import (  # noqa: PLC0415
+                    stage_source_to_relay_site,
+                )
+
+                staged_meta: dict[str, Any] = {}
+                try:
+                    staged_meta = await stage_source_to_relay_site(
+                        app,
+                        session_id=context.owner.session_id,
+                        service=service,
+                        record=record,
+                        operation=operation,
+                        site=site,
+                        paths=paths,
+                        destination_path=destination_path,
+                        progress=report,
+                        cancellation_requested=lambda: cancellation_needed(context),
+                    )
+                finally:
+
+                    async def finalize_relay() -> TransferOperation:
+                        settled = await join_off_loop(
+                            service.store.get, "operation", operation.id, TransferOperation
+                        )
+                        if settled.state in {"completed", "failed", "cancelled"}:
+                            evidence.confirm_cleanup()
+                        return settled
+
+                    settled = await join_cleanup(finalize_relay())
+                latest = await asyncio.to_thread(service.get, record.source.workspace_id, source_id)
+                base_out = await asyncio.to_thread(result, latest, settled)
+                base_out["local_path"] = None
+                base_out.update(staged_meta)
+                return base_out
+
             retired = False
             try:
                 retired = not await service.execute_transfer(
@@ -580,10 +625,15 @@ def register_native_storage(
             latest = await asyncio.to_thread(service.get, record.source.workspace_id, source_id)
             return await asyncio.to_thread(result, latest, settled)
 
+        run_args: dict[str, Any] = {"source_id": source_id, "paths": paths}
+        if site is not None:
+            run_args["site"] = site
+        if destination_path is not None:
+            run_args["destination_path"] = destination_path
         return await work.run(
             _clio_submission,
             "connected_data_download",
-            {"source_id": source_id, "paths": paths},
+            run_args,
             body,
         )
 

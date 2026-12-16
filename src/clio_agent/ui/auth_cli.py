@@ -133,9 +133,14 @@ def _cmd_seed(provider: str, from_env: str, username: str, as_json: bool) -> int
     try:
         if provider_id in _OAUTH_ACCOUNT_PROVIDERS:
             from clio_agent.gact.storage.auth import StorageAuth  # noqa: PLC0415
+            from clio_agent.gact.storage.cluster_resource_graph import (  # noqa: PLC0415
+                resolve_storage_root,
+            )
             from clio_agent.gact.storage.store import SourceStore  # noqa: PLC0415
 
-            source_store = SourceStore(paths.user_data_dir() / "connected-sources")
+            source_store = SourceStore(
+                resolve_storage_root(paths.user_data_dir() / "connected-sources")
+            )
             auth = StorageAuth(paths.user_config_dir() / "storage-auth" / "credentials.json")
             principal = "os-owner:" + getpass.getuser()
             key = auth.seed_access_token(

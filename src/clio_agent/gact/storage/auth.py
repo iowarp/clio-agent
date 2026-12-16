@@ -663,6 +663,12 @@ class StorageAuth:
     def require_globus_consent(self, record: SourceRecord, scopes: list[str]) -> None:
         """Retain credentials while requesting consent only for approved collections."""
         scopes = collection_scopes(record, scopes)
+        if self._remote_session("globus") is not None:
+            scope_list = ", ".join(scopes)
+            raise PermissionError(
+                f"Additional Globus collection consent is required on the issuing CLIO for "
+                f"{record.configuration.collection_id}: {scope_list}"
+            )
         with self._lock:
             entries = self._entries()
             account = self._account(entries, record)
@@ -1030,19 +1036,23 @@ class StorageAuth:
             }
             if "scope" in tokens:
                 result["scope"] = str(tokens["scope"])
-            if app.provider == "globus" and collection_id:
-                result["collection_tokens"] = {
+            if app.provider == "globus":
+                collection_tokens = {
                     row["resource_server"]: {
                         "access_token": row["access_token"],
                         "refresh_token": row.get("refresh_token", ""),
                         "expires_at": time.time() + float(row.get("expires_in", 3600)),
                     }
                     for row in candidates
-                    if row.get("resource_server") == collection_id
+                    if isinstance(row.get("resource_server"), str)
+                    and row["resource_server"]
+                    and (not collection_id or row["resource_server"] == collection_id)
                     and isinstance(row.get("access_token"), str)
-                    and f"https://auth.globus.org/scopes/{collection_id}/https"
+                    and f"https://auth.globus.org/scopes/{row['resource_server']}/https"
                     in str(row.get("scope", "")).split()
                 }
+                if collection_tokens or collection_id:
+                    result["collection_tokens"] = collection_tokens
             if app.provider == "globus":
                 # HS4: tokens for other resource servers whose scopes a plugin declared.
                 if scope_tokens := globus_scope_tokens(candidates, resource_server):
@@ -1095,10 +1105,12 @@ class StorageAuth:
             ):
                 tokens = scope_tokens[resource_server]
             elif resource_server is not None:
-                if (
-                    record.source.provider != "globus"
-                    or resource_server != record.configuration.collection_id
-                ):
+                expected_collection = record.configuration.collection_id or (
+                    record.source.root.split(":", 1)[0]
+                    if record.source.provider == "globus" and ":" in record.source.root
+                    else ""
+                )
+                if record.source.provider != "globus" or resource_server != expected_collection:
                     raise PermissionError("The credential belongs to another collection")
                 collections = bundle.get("collection_tokens", {})
                 tokens = collections.get(resource_server) if isinstance(collections, dict) else None
