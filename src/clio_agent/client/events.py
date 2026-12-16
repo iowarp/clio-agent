@@ -331,6 +331,7 @@ class EventStream:
     def __iter__(self) -> Iterator[StreamEvent]:
         attempts_left = self._reconnect_attempts
         while True:
+            seen_before = self.last_event_id
             try:
                 yield from self._consume_once()
                 # Server closed the stream cleanly. SPEC §7.1 says it
@@ -344,6 +345,10 @@ class EventStream:
                     self._response_cm = None
             if self._closed:
                 return
+            if self.last_event_id > seen_before:
+                # The stream delivered events before it dropped: the budget is for
+                # drops in a row, not for every quiet stretch of a long turn.
+                attempts_left = self._reconnect_attempts
             if attempts_left <= 0:
                 raise ClioConnectionError(
                     f"event stream for {self._session_id} dropped "
