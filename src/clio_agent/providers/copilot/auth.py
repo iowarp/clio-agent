@@ -1,16 +1,17 @@
-"""GitHub Copilot sign-in: CLIO's own GitHub account, never the runtime's stored login.
+"""GitHub Copilot sign-in via a remote grant, linked GitHub account or local CLI.
 
 The GACT server registers one token source at startup (the connected-storage
 vault's GitHub account, see ``gact/routes/provider_auth_copilot.py``). The
 provider reads it for the client's ``github_token`` and answers the runtime's
 per-session ``github_token_provider`` callback from it, so a refreshed GitHub
-token reaches a long-lived session without a restart. With no source, or a
-signed-out account, every read raises :class:`CopilotAuthRequiredError`.
+token reaches a long-lived session without a restart. Without a linked account,
+CLIO checks the policy-approved GitHub CLI and then the host's ``copilot login``.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import shutil
 import subprocess
@@ -18,7 +19,8 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from clio_schemas.secret_storage import CredentialLocationInfo
@@ -37,9 +39,11 @@ RUNTIME_MIN_TOKEN_LIFETIME_S = 3600
 #: A token source refreshes a grant once its remaining life falls below this: the
 #: runtime's floor plus a margin, so a session never receives a token at the floor.
 TOKEN_REFRESH_LEAD_S = RUNTIME_MIN_TOKEN_LIFETIME_S + 900
+TOKEN_LIFETIME_S = 2 * RUNTIME_MIN_TOKEN_LIFETIME_S
 
 _LOCK = threading.Lock()
 _SOURCE: TokenSource | None = None
+_CLI_FINGERPRINT: bytes | None = None
 _GH_CACHE_TTL_S = 30.0
 _GH_CACHE_TOKEN = ""
 _GH_CACHE_AT = 0.0
@@ -132,6 +136,45 @@ def set_token_source(source: TokenSource | None) -> None:
     global _SOURCE
     with _LOCK:
         _SOURCE = source
+
+
+def account_changed() -> None:
+    """Retire sessions and model verification belonging to the previous login."""
+    from clio_agent.providers.copilot import host_login  # noqa: PLC0415
+    from clio_agent.providers.copilot.sessions import SESSION_POOL  # noqa: PLC0415
+    from clio_agent.providers.model_discovery.overlay import update_entry_fields  # noqa: PLC0415
+
+    host_login.clear_cache()
+    SESSION_POOL.release_all()
+    update_entry_fields("copilot", {"account_changed_at": datetime.now(timezone.utc).isoformat()})
+
+
+def cli_login() -> tuple[Literal["gh", "host"], str]:
+    """Select the first usable local login and invalidate stale Copilot sessions."""
+    global _CLI_FINGERPRINT
+
+    token = gh_cli_token()
+    source: Literal["gh", "host"] = "gh" if token else "host"
+    if not token:
+        from clio_agent.providers.copilot import host_login  # noqa: PLC0415
+
+        try:
+            token = host_login.host_token()
+        except host_login.HostLoginError as exc:
+            raise CopilotAuthRequiredError(COPILOT_SIGNED_OUT_MESSAGE, detail=exc.reason) from exc
+    fingerprint = hashlib.sha256(token.encode()).digest()
+    with _LOCK:
+        changed = _CLI_FINGERPRINT is not None and _CLI_FINGERPRINT != fingerprint
+        _CLI_FINGERPRINT = fingerprint
+    if changed:
+        account_changed()
+    return source, token
+
+
+def cli_credential() -> tuple[str, int]:
+    """Resolve local CLI sign-ins only when no grant or linked account owns the request."""
+    source, token = cli_login()
+    return token, _GH_DEFAULT_LIFETIME_S if source == "gh" else TOKEN_LIFETIME_S
 
 
 _REMOTE_COPILOT_REVOCATION_WIRED: set[int] = set()
@@ -230,12 +273,7 @@ def github_credential() -> tuple[str, int]:
     with _LOCK:
         source = _SOURCE
     if source is None:
-        cli_tok = gh_cli_token()
-        if cli_tok:
-            return cli_tok, _GH_DEFAULT_LIFETIME_S
-        raise CopilotAuthRequiredError(
-            COPILOT_SIGNED_OUT_MESSAGE, detail="github_sign_in_unavailable"
-        )
+        return cli_credential()
     try:
         token, expires_in = source()
     except PermissionError as exc:

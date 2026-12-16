@@ -383,6 +383,7 @@ class CodexCatalogHandshake(CliCatalogHandshake):
         from clio_agent.providers.codex.credentials import direct_signed_in  # noqa: PLC0415
         from clio_agent.providers.codex.errors import (  # noqa: PLC0415
             CODEX_AUTHENTICATION_ERROR_MESSAGE,
+            CODEX_REAUTHENTICATION_REQUIRED,
         )
 
         if not direct_signed_in():
@@ -393,11 +394,18 @@ class CodexCatalogHandshake(CliCatalogHandshake):
             )
         try:
             overlay = model_discovery.overlay_models_wire(ctx.provider_id, ctx.provider_kind)
+            refused = model_discovery.codex_login_refused()
         except model_discovery.OverlayMalformedError as exc:
             return ConnectivityResult(
                 connectivity=ConnectivityState.UNREACHABLE,
                 auth=AuthState.DEFERRED,
                 error=f"Codex model catalog is invalid: {exc}",
+            )
+        if refused:
+            return ConnectivityResult(
+                connectivity=ConnectivityState.SKIPPED,
+                auth=AuthState.REJECTED,
+                error=f"{CODEX_REAUTHENTICATION_REQUIRED}: {refused}",
             )
         if overlay and overlay.get("models") and not overlay.get("staleness"):
             return ConnectivityResult(
@@ -460,11 +468,18 @@ class ClaudeCodeCatalogHandshake(CliCatalogHandshake):
 
         try:
             overlay = model_discovery.overlay_models_wire(ctx.provider_id, ctx.provider_kind)
+            signed_out = model_discovery.claude_code_signed_out()
         except model_discovery.OverlayMalformedError as exc:
             return ConnectivityResult(
                 connectivity=ConnectivityState.UNREACHABLE,
                 auth=AuthState.DEFERRED,
                 error=f"Claude Code model catalog is invalid: {exc}",
+            )
+        if signed_out:
+            return ConnectivityResult(
+                connectivity=ConnectivityState.SKIPPED,
+                auth=AuthState.MISSING,
+                error=signed_out,
             )
         if overlay and overlay.get("models") and not overlay.get("staleness"):
             return ConnectivityResult(

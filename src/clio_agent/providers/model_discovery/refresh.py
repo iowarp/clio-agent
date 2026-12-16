@@ -52,11 +52,14 @@ async def refresh_subscription_catalogs_at_startup(
         refresh_claude_code_candidates,
     )
 
-    presets = [
-        preset
-        for provider_id in ("copilot", "codex", "claude_code")
-        if (preset := get_provider(provider_id)) is not None and is_provider_configured(preset)
-    ]
+    def _configured_subscription_presets() -> list[Provider]:
+        return [
+            preset
+            for provider_id in ("copilot", "codex", "claude_code")
+            if (preset := get_provider(provider_id)) is not None and is_provider_configured(preset)
+        ]
+
+    presets = await asyncio.to_thread(_configured_subscription_presets)
 
     async def _run_online() -> None:
         await asyncio.to_thread(refresh_online_catalogs)
@@ -231,7 +234,10 @@ async def refresh_all(
     """
     all_presets = list(presets) if presets is not None else list(iter_providers())
     if presets is None and only_configured:
-        all_presets = [p for p in all_presets if is_provider_configured(p)]
+        all_presets = await asyncio.to_thread(
+            lambda items: [p for p in items if is_provider_configured(p)],
+            all_presets,
+        )
 
     explicit_presets = presets is not None
 

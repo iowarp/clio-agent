@@ -26,6 +26,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -93,6 +94,12 @@ def reset_client_cache() -> None:
     """Forget every cached selection (explicit provider check, component update, tests)."""
     with _LOCK:
         _CACHE.clear()
+
+
+def forget_client(key: str) -> None:
+    """Forget one provider's cached selection, so the next call selects again."""
+    with _LOCK:
+        _CACHE.pop(key, None)
 
 
 def parse_version(text: str) -> str:
@@ -240,10 +247,18 @@ def _bundled_version(path: str) -> str:
 
 def bundled_claude_path() -> Path | None:
     """The Agent SDK's own bundled CLI (``<claude_agent_sdk>/_bundled/claude(.exe)``), if vendored."""
-    try:
-        import claude_agent_sdk  # noqa: PLC0415
+    import importlib.util  # noqa: PLC0415
 
-        package_dir = Path(claude_agent_sdk.__file__).resolve().parent
+    try:
+        loaded = sys.modules.get("claude_agent_sdk")
+        if loaded is not None:
+            origin = getattr(loaded, "__file__", None)
+        else:
+            spec = importlib.util.find_spec("claude_agent_sdk")
+            origin = spec.origin if spec is not None else None
+        if not origin:
+            return None
+        package_dir = Path(origin).resolve().parent
     except (ImportError, TypeError, AttributeError, ValueError, OSError):
         return None
     bundled = package_dir / "_bundled" / ("claude.exe" if os.name == "nt" else "claude")

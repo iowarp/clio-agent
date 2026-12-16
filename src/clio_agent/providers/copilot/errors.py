@@ -27,9 +27,10 @@ COPILOT_RUNTIME_MISSING_MESSAGE = (
     "The GitHub Copilot runtime is not staged on the connected agent. "
     "Install GitHub Copilot support from Settings > Providers."
 )
-#: The one line a signed-out or refused GitHub sign-in shows the user.
+#: The one line a missing or refused host ``copilot login`` shows the user.
 COPILOT_SIGNED_OUT_MESSAGE = (
-    "GitHub Copilot needs a GitHub sign-in. Sign in to GitHub in CLIO, then resend."
+    "GitHub Copilot uses this machine's Copilot CLI sign-in. "
+    "Run `copilot login` in a terminal, then resend."
 )
 COPILOT_NO_SEAT_MESSAGE = (
     "The signed-in GitHub account has no GitHub Copilot access. "
@@ -76,7 +77,7 @@ class CopilotNotInstalledError(CopilotRuntimeMissingError):
 
 
 class CopilotAuthRequiredError(CopilotError):
-    """GitHub is signed out in CLIO, or the Copilot service refused the token."""
+    """The host has no ``copilot login``, or the Copilot service refused its token."""
 
     reason = "copilot_auth_required"
 

@@ -45,6 +45,9 @@ class CodexCredentialMissingError(CodexAuthError):
 
     reason = "codex_credential_missing"
 
+    def __init__(self, message: str = "") -> None:
+        super().__init__(message or CODEX_AUTHENTICATION_ERROR_MESSAGE)
+
 
 class CodexRefreshFailedError(CodexAuthError):
     """A 401 refresh attempt failed -- the credential must be treated as invalid."""
@@ -123,7 +126,20 @@ class CodexTransportError(CodexError):
 #: agent" -- that phrasing named the deleted local-CLI transport; the direct
 #: subscription provider authenticates against openai.com, not anything
 #: running on the backend host.
-CODEX_AUTHENTICATION_ERROR_MESSAGE = "Codex sign-in is required"
+CODEX_AUTHENTICATION_ERROR_MESSAGE = (
+    "Codex sign-in is required: sign in to Codex in Settings > Providers, "
+    "or run `codex login` in a terminal"
+)
+
+#: A Codex login that expired and could not be renewed (revoked, or signed out elsewhere).
+CODEX_LOGIN_EXPIRED_MESSAGE = (
+    "The Codex login has expired and could not be renewed: run `codex login` in a terminal, "
+    "or sign in to Codex in Settings > Providers"
+)
+
+#: The catalog's typed reason for a Codex login the backend refused: its action is signing
+#: in again, like ALCF's ``argonne_reauthentication_required``, never another check.
+CODEX_REAUTHENTICATION_REQUIRED = "codex_reauthentication_required"
 
 #: The plain-language refusal for a Codex selection that still names a model
 #: variant (a bind request's or a model reference's ``variant``): Codex has one
@@ -318,6 +334,8 @@ __all__ = [
     "usage_limit_resets_at",
     "CODEX_VARIANT_REMOVED_MESSAGE",
     "CODEX_AUTHENTICATION_ERROR_MESSAGE",
+    "CODEX_LOGIN_EXPIRED_MESSAGE",
+    "CODEX_REAUTHENTICATION_REQUIRED",
     "CODEX_PLAN_LIMIT_MESSAGE_MARKER",
     "CODEX_PLAN_LIMIT_SIGNAL",
     "CodexAuthError",

@@ -35,6 +35,7 @@ import logging
 import threading
 import time
 from collections.abc import AsyncGenerator, Callable
+from functools import partial
 from typing import Any
 
 from clio_agent.providers.claude_code_cancel import register_sdk_stream, unregister_sdk_stream
@@ -54,8 +55,8 @@ from clio_agent.providers.copilot.native_tools import (
     NativeTools,
     ToolRound,
 )
-from clio_agent.providers.copilot.options import client_kwargs, session_kwargs
-from clio_agent.providers.copilot.runtime import runtime_path
+from clio_agent.providers.copilot.options import session_kwargs
+from clio_agent.providers.copilot.runtime import start_client
 from clio_agent.providers.copilot.session_lifecycle import (
     abort_copilot_session,
     drop_copilot_session,
@@ -223,17 +224,18 @@ class CopilotEntry:
             return self._client
         copilot = require_copilot_sdk()
         self._token = github_token()
-        kwargs = client_kwargs(
-            github_token=self._token, runtime_path=runtime_path(), working_directory=cwd
-        )
-        client = copilot.CopilotClient(**kwargs)
-        await start_copilot_client(
-            client,
-            gact_session_id=gact_session_id,
-            stall_wait_s=stall_wait_s,
-            silence_limit_s=silence_limit_s,
-            abandon=abandon,
-            on_stall=on_stall,
+        client = await start_client(
+            copilot,
+            github_token=self._token,
+            working_directory=cwd,
+            start=partial(
+                start_copilot_client,
+                gact_session_id=gact_session_id,
+                stall_wait_s=stall_wait_s,
+                silence_limit_s=silence_limit_s,
+                abandon=abandon,
+                on_stall=on_stall,
+            ),
         )
         on_construct()
         self._client = client
