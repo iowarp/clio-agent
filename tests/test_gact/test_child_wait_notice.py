@@ -23,18 +23,25 @@ def _task(handle: str, kind: str, session: str, parent: str | None = None, **mor
             human_id="h", session_id=session, assignment_id="a", parent_handle=parent
         ),
         "invocation_id": "inv",
+        "label": handle,
     }
     return TaskSnapshot.model_construct(**{**fields, **more})
 
 
 class _History:
-    def __init__(self, assignment: Any) -> None:
-        self.assignment = assignment
+    """Assignments by session and tasks by handle, as the notice reads them."""
+
+    def __init__(self, *assignments: Any, tasks: tuple[Any, ...] = ()) -> None:
+        self.assignments = {a.owner.session_id: a for a in assignments if a is not None}
+        self.tasks = {t.handle: t for t in (*assignments, *tasks) if t is not None}
         self.snapshots: list[Any] = []
         self.written: list[tuple[str, dict[str, Any]]] = []
 
     def latest_assignment(self, session_id: str) -> Any:
-        return self.assignment if self.assignment and session_id == "sess_child" else None
+        return self.assignments.get(session_id)
+
+    def task_snapshot(self, handle: str) -> Any:
+        return self.tasks.get(handle)
 
     def record_snapshot(self, task: Any, *, observation_id: str) -> None:
         assert observation_id
@@ -68,13 +75,14 @@ def test_a_subagents_pending_question_is_published_to_its_owner(
     child = _task("task_child", "Subagent", "sess_child", parent="task_flow")
     history = _History(child)
 
-    assert question_posted(history, QUESTION, CONSENT) is True  # type: ignore[arg-type]
+    assert question_posted(history, QUESTION, CONSENT) == 1  # type: ignore[arg-type]
 
     (notice,) = published
     assert notice["episode"] == WAITING_EPISODE + "task_q"
     assert notice["task"].handle == "task_child"
     message = notice["task"].progress.message
     assert message.startswith("Waiting for the person: a tool it called asked “Allow web searches")
+    assert "Every other call that needs the same answer" in message
     assert "\n" not in message
     assert history.snapshots == [notice["task"]]
     (session, content) = history.written[0]
@@ -83,9 +91,27 @@ def test_a_subagents_pending_question_is_published_to_its_owner(
     assert content["source"] == "search" and content["message"] == message
 
 
+def test_the_notice_travels_up_to_the_root_agent(published: list[dict[str, Any]]) -> None:
+    """leaf asks -> the researcher that started it and the root that started the researcher."""
+    root_turn = _task("task_root_turn", "Session", "sess_root")
+    mid = _task("task_mid", "Subagent", "sess_mid", parent="task_root_turn")
+    mid_call = _task("task_mid_spawn", "Code", "sess_mid", parent="task_mid")
+    leaf = _task("task_child", "Subagent", "sess_child", parent="task_mid_spawn")
+    history = _History(leaf, mid, tasks=(root_turn, mid_call))
+    history.assignments["sess_root"] = root_turn
+
+    assert question_posted(history, QUESTION, CONSENT) == 2  # type: ignore[arg-type]
+
+    assert [n["task"].handle for n in published] == ["task_child", "task_mid"]
+    assert {n["episode"] for n in published} == {WAITING_EPISODE + "task_q"}
+    above = published[1]["task"].progress.message
+    assert above.startswith("A subagent under it (task_child) is waiting for the person")
+    assert [session for session, _ in history.written] == ["sess_child", "sess_mid"]
+
+
 def test_a_root_conversations_question_tells_nobody(published: list[dict[str, Any]]) -> None:
     history = _History(_task("task_turn", "Session", "sess_child"))
-    assert question_posted(history, QUESTION, CONSENT) is False  # type: ignore[arg-type]
+    assert question_posted(history, QUESTION, CONSENT) == 0  # type: ignore[arg-type]
     assert published == [] and history.snapshots == [] and history.written == []
 
 
@@ -97,8 +123,8 @@ def test_a_finished_or_unknown_child_tells_nobody(published: list[dict[str, Any]
         parent="task_flow",
         terminal_at="2026-01-01T00:01:00+00:00",
     )
-    assert question_posted(_History(done), QUESTION, CONSENT) is False  # type: ignore[arg-type]
-    assert question_posted(_History(None), QUESTION, CONSENT) is False  # type: ignore[arg-type]
+    assert question_posted(_History(done), QUESTION, CONSENT) == 0  # type: ignore[arg-type]
+    assert question_posted(_History(), QUESTION, CONSENT) == 0  # type: ignore[arg-type]
     assert published == []
 
 

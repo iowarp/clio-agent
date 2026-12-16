@@ -30,55 +30,88 @@ WAITING_EPISODE = "waiting:"
 PROMPT_CHARS = 240
 
 
-def waiting_message(definition: QuestionDefinition) -> str:
-    """What the parent reads: that the child waits on the person, and for what."""
+MAX_ANCESTORS = 8
+"""How far up the notice travels; spawn depth is bounded at the same number."""
+
+
+def waiting_message(definition: QuestionDefinition, *, through: str = "") -> str:
+    """What an agent reads: who waits on the person, and for what.
+
+    ``through`` names the subagent in between when the reader is further up than the
+    session that asked.
+    """
     prompt = " ".join(definition.prompt.split())
     if len(prompt) > PROMPT_CHARS:
         prompt = prompt[: PROMPT_CHARS - 1].rstrip() + "…"
-    asked_by = "a tool it called" if definition.source != "ask_user" else "it"
+    tool_round = definition.source != "ask_user"
+    asked_by = "a tool it called" if tool_round else "it"
+    where = f"A subagent under it ({through}) is waiting" if through else "Waiting"
+    shared = (
+        " Every other call that needs the same answer, in any subagent, waits on this one"
+        " question too."
+        if tool_round
+        else ""
+    )
     return (
-        f"Waiting for the person: {asked_by} asked “{prompt}”. Nothing it is doing "
-        "goes on until the person answers. The question is shown in this conversation; "
-        "you can tell the person it is waiting, inspect this task, or cancel it."
+        f"{where} for the person: {asked_by} asked “{prompt}”. Nothing that depends on "
+        f"the answer goes on until the person gives it.{shared} The question is shown in "
+        "the person's conversation; you can tell the person it is waiting, inspect this "
+        "task, or cancel it."
     )
 
 
 def question_posted(
     history: TaskHistory, question: TaskSnapshot, definition: QuestionDefinition
-) -> bool:
-    """Report a child's new pending question to its parent; whether a notice was published.
+) -> int:
+    """Report a child's new pending question up its chain of parents; how many were told.
 
-    ``question`` is the posted Question task. Only a session that was started by another
-    task (a subagent, a flow's step) has a parent to tell: a root conversation's question
-    is already in front of the person and wakes nobody.
+    ``question`` is the posted Question task. The session that asked, and every session
+    above it that was itself started by another task, has a parent waiting on it: each of
+    those parents receives one notice, so the root agent learns of it as well as the agent
+    in between. A root conversation's own question is already in front of the person and
+    wakes nobody.
     """
-    child = history.latest_assignment(question.owner.session_id)
-    if child is None or child.terminal_at is not None or child.kind != "Subagent":
-        return False
-    message = waiting_message(definition)
-    observed = child
-    if child.progress.message != message:
-        observed = child.model_copy(
-            update={
-                "progress": child.progress.model_copy(update={"message": message}),
-                "updated_at": now(),
-            }
+    told = 0
+    session_id = question.owner.session_id
+    through = ""
+    for _ in range(MAX_ANCESTORS):
+        child = history.latest_assignment(session_id)
+        if child is None or child.terminal_at is not None or child.kind != "Subagent":
+            break
+        message = waiting_message(definition, through=through)
+        observed = child
+        if child.progress.message != message:
+            observed = child.model_copy(
+                update={
+                    "progress": child.progress.model_copy(update={"message": message}),
+                    "updated_at": now(),
+                }
+            )
+            history.record_snapshot(observed, observation_id=uuid4().hex)
+        content = history.write_content(
+            child.owner.session_id,
+            {
+                "message": message,
+                "session_id": question.owner.session_id,
+                "waiting_on": "person",
+                "question": question.handle,
+                "source": definition.source,
+            },
         )
-        history.record_snapshot(observed, observation_id=uuid4().hex)
-    content = history.write_content(
-        child.owner.session_id,
-        {
-            "message": message,
-            "session_id": question.owner.session_id,
-            "waiting_on": "person",
-            "question": question.handle,
-            "source": definition.source,
-        },
-    )
-    publish_task_notice(
-        history, observed, episode=WAITING_EPISODE + question.handle, attention_content=content
-    )
-    return True
+        publish_task_notice(
+            history,
+            observed,
+            episode=WAITING_EPISODE + question.handle,
+            attention_content=content,
+        )
+        told += 1
+        parent_handle = child.owner.parent_handle
+        parent = history.task_snapshot(parent_handle) if parent_handle else None
+        if parent is None:
+            break
+        through = child.label or session_id
+        session_id = parent.owner.session_id
+    return told
 
 
 def is_waiting_notice(kind: str, episode: str | None) -> bool:
