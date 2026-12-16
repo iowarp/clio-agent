@@ -274,7 +274,7 @@ it works on:
   name: Hybrid Computer Use
   group: Desktop control
   logo: hcu.svg
-  description: Operate desktop apps on this computer through their accessibility tree and the screen, in batches, on a desktop the agent has to itself
+  description: For a desktop the agent has to itself while you step away. Operates desktop apps with real mouse and keyboard input, through their accessibility tree and the screen
   desktop: [x11, windows, macos]
   requires: A signed-in desktop session and the Hybrid Computer Use driver. CLIO's agent can install the driver for you.
   outside_sandbox: It reads other applications' windows and sends real mouse and keyboard input to your desktop.

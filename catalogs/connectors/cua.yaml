@@ -12,7 +12,7 @@
   name: Cua Driver
   group: Desktop control
   logo: cua.svg
-  description: Operate desktop apps on this computer in the background, through their accessibility tree and the screen, while you keep working
+  description: For while you keep working on this computer. Operates desktop apps in the background, through their accessibility tree and the screen
   desktop: [x11, wayland, windows, macos]
   requires: A signed-in desktop session and Cua Driver. CLIO's agent can install it for you.
   outside_sandbox: It reads other applications' windows and sends them mouse and keyboard input.
