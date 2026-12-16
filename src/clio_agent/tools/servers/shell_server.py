@@ -500,7 +500,7 @@ async def bash(
     timeout_s: Annotated[
         float,
         Field(
-            description="Seconds before the command is killed; 0 means no per-command deadline. Omitted uses the configured default; an operator ceiling may still apply. If it is shorter than the time after which a foreground command moves to a background task, the kill comes first; otherwise it still applies to the moved task."
+            description="Seconds before the command is killed; 0 means no per-command deadline. Omitted uses the configured default; an operator ceiling may still apply. It is the command's own deadline: a program the command started and left running is not killed by it, and is stopped by cancelling the task."
         ),
     ] = _DEFAULT_TIMEOUT_S,
     max_output_bytes: int = _SHELL_LIMITS.default_output_bytes,
@@ -760,15 +760,22 @@ async def execute_shell(
         if foreground is not None:
             foreground.attach(process, tree, captures, safe_cwd, spill_root)
 
-        async def settle() -> None:
+        async def exited() -> None:
             await process.wait()
             if foreground is not None:
                 foreground.process_exited(process.returncode)
+
+        async def settle() -> None:
+            await exited()
             while tree.active():
                 await asyncio.sleep(0.05)
 
         try:
-            await asyncio.wait_for(settle(), timeout=timeout or None)
+            # The deadline is the command's own. Once its process has exited in time, a
+            # program it started is not killed by that deadline: it stays the task's,
+            # and cancelling the task ends it.
+            await asyncio.wait_for(exited(), timeout=timeout or None)
+            await settle()
             physical_settlement = True
         except TimeoutError:
             timed_out = True

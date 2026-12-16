@@ -23,8 +23,9 @@ agent. It leaves the foreground in three ways:
 - by the person: ``request_background(session_id)``, which the "send to background" route
   calls with the session's foreground scripts.
 
-An explicit ``timeout_s`` is a kill at that time and is not changed: when it is the
-earlier of the two, the command is killed first; a later one still applies to the task.
+An explicit ``timeout_s`` is the command's own deadline: a command still running at that
+time is killed with everything it started, moved to a task or not. A command that exited
+in time has met it, so a program it left running is not killed by it.
 """
 
 from __future__ import annotations

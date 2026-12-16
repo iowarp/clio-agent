@@ -106,12 +106,12 @@ def _alive(pid: int) -> bool:
 
 
 async def _call(
-    native: NativeTools, owner: TaskOwner, folder: Path, command: str
+    native: NativeTools, owner: TaskOwner, folder: Path, command: str, timeout_s: float = 0
 ) -> dict[str, Any]:
     return await native.submit(
         "shell",
         "bash",
-        {"command": command, "cwd": str(folder), "background": False},
+        {"command": command, "cwd": str(folder), "background": False, "timeout_s": timeout_s},
         kind="Shell",
         owner=owner,
         invocation_id=f"call-{time.monotonic_ns()}",
@@ -234,7 +234,7 @@ async def test_a_finished_command_with_a_program_left_running_says_so_and_stays_
     left = _script(settings, "left.py", _LEFT)
     async with _Stack(arc) as stack:
         started = time.monotonic()
-        value = await _call(stack.native, stack.owner, settings, _launch(left))
+        value = await _call(stack.native, stack.owner, settings, _launch(left), timeout_s=40)
         waited = time.monotonic() - started
         (program,) = _pids(settings, "left.txt")
 
@@ -248,6 +248,10 @@ async def test_a_finished_command_with_a_program_left_running_says_so_and_stays_
         assert "not a stuck command" in value["text"]
         print("COMMAND FINISHED, PROGRAM RUNNING:", {k: value[k] for k in ("moved", "text")})
         assert _alive(program)
+
+        # The command met its own deadline by exiting: the deadline does not end the program.
+        await asyncio.sleep(max(0.0, 43 - (time.monotonic() - started)))
+        assert _alive(program), "the command's deadline killed the program it left running"
 
         # The task still owns the program: cancelling it ends the program.
         await stack.native.cancel(value["handle"])
