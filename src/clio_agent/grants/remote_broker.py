@@ -62,6 +62,7 @@ from pydantic import ValidationError
 
 from clio_agent.grants.client import CredentialClient
 from clio_agent.grants.errors import GrantError
+from clio_agent.grants.gateway_proxy import GATEWAY_HTTP_METHOD, RemoteGatewayHttpProxy
 from clio_agent.grants.local_issuer import IssuerProtocol, LocalIssuer, get_local_issuer
 from clio_agent.grants.provider_catalog import ProviderCatalog, default_provider_catalog
 from clio_agent.grants.token import parse_utc_iso, private_key_from_b64
@@ -492,6 +493,10 @@ def enforce_remote_forwarding_policy(policy: SecretStoragePolicy) -> None:
         )
 
 
+CLAIM_BOOTSTRAP_METHOD = "claim_bootstrap"
+_BOOTSTRAP_DEFAULT_TTL_S = 300.0
+
+
 class LaptopRelayIssuer:
     """Workstation-side ``clio.issuer.v1`` frame dispatcher over :class:`LocalIssuer`.
 
@@ -504,9 +509,11 @@ class LaptopRelayIssuer:
         local_issuer: LocalIssuer | None = None,
         *,
         policy_resolver: Callable[[], SecretStoragePolicy] | None = None,
+        bootstrap_claimer: Callable[[str, str | None], dict[str, Any] | None] | None = None,
     ) -> None:
         self._issuer = local_issuer or get_local_issuer()
         self._policy_resolver = policy_resolver or (lambda: self._issuer.store.policy)
+        self._bootstrap_claimer = bootstrap_claimer
 
     @property
     def local_issuer(self) -> LocalIssuer:
@@ -524,6 +531,169 @@ class LaptopRelayIssuer:
             ok=True,
             payload=push.model_dump(mode="json"),
         )
+
+    def handle_raw_frame(
+        self,
+        raw_frame: Mapping[str, Any] | str,
+        *,
+        target_site: str | None = None,
+    ) -> dict[str, Any]:
+        """Validate and dispatch any ``clio.issuer.v1`` frame, including ``gateway_http``."""
+        try:
+            parsed: Any = json.loads(raw_frame) if isinstance(raw_frame, str) else dict(raw_frame)
+        except ValueError as exc:
+            return IssuerWireFrame(
+                frame_type="response",
+                correlation_id="invalid",
+                method="acquire_credential",
+                ok=False,
+                error=IssuerError(
+                    code="grant_malformed",
+                    message=f"Invalid clio.issuer.v1 JSON: {exc}",
+                ),
+            ).model_dump(mode="json")
+
+        if isinstance(parsed, Mapping) and parsed.get("method") == GATEWAY_HTTP_METHOD:
+            corr_id = str(parsed.get("correlation_id") or "invalid")
+            if parsed.get("frame_type") != "request":
+                err = IssuerError(
+                    code="grant_malformed",
+                    message="Expected request frame for gateway_http.",
+                )
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": corr_id,
+                    "method": GATEWAY_HTTP_METHOD,
+                    "ok": False,
+                    "payload": {},
+                    "error": err.model_dump(mode="json"),
+                }
+            payload_obj = parsed.get("payload")
+            if not isinstance(payload_obj, Mapping):
+                err = IssuerError(
+                    code="grant_malformed",
+                    message="gateway_http frame requires a JSON object payload.",
+                )
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": corr_id,
+                    "method": GATEWAY_HTTP_METHOD,
+                    "ok": False,
+                    "payload": {},
+                    "error": err.model_dump(mode="json"),
+                }
+            try:
+                enforce_remote_forwarding_policy(self._policy_resolver())
+                resp_payload = self._issuer.gateway_proxy.forward_request(
+                    payload_obj,
+                    target_site=target_site,
+                    is_grant_revoked=self._issuer.is_grant_revoked,
+                )
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": corr_id,
+                    "method": GATEWAY_HTTP_METHOD,
+                    "ok": True,
+                    "payload": resp_payload,
+                    "error": None,
+                }
+            except GrantError as exc:
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": corr_id,
+                    "method": GATEWAY_HTTP_METHOD,
+                    "ok": False,
+                    "payload": {},
+                    "error": exc.to_issuer_error().model_dump(mode="json"),
+                }
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "laptop_relay_gateway_http_error error=%s",
+                    type(exc).__name__,
+                )
+                err = IssuerError(
+                    code="transport_unavailable",
+                    message=f"Gateway HTTP forwarding failed ({type(exc).__name__}).",
+                    retryable=True,
+                )
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": corr_id,
+                    "method": GATEWAY_HTTP_METHOD,
+                    "ok": False,
+                    "payload": {},
+                    "error": err.model_dump(mode="json"),
+                }
+
+        if (
+            isinstance(parsed, dict)
+            and parsed.get("frame_type") == "request"
+            and parsed.get("method") == CLAIM_BOOTSTRAP_METHOD
+        ):
+            corr_id = str(parsed.get("correlation_id") or "invalid")
+            payload_obj = parsed.get("payload")
+            token = (
+                str(payload_obj.get("bootstrap_token") or "").strip()
+                if isinstance(payload_obj, Mapping)
+                else ""
+            )
+            if not token or self._bootstrap_claimer is None:
+                err = IssuerError(
+                    code="grant_revoked",
+                    message="Bootstrap token missing, expired, or already claimed.",
+                )
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": corr_id,
+                    "method": CLAIM_BOOTSTRAP_METHOD,
+                    "ok": False,
+                    "payload": {},
+                    "error": err.model_dump(mode="json"),
+                }
+            try:
+                enforce_remote_forwarding_policy(self._policy_resolver())
+                bundle = self._bootstrap_claimer(token, target_site)
+            except GrantError as exc:
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": corr_id,
+                    "method": CLAIM_BOOTSTRAP_METHOD,
+                    "ok": False,
+                    "payload": {},
+                    "error": exc.to_issuer_error().model_dump(mode="json"),
+                }
+            if bundle is None:
+                err = IssuerError(
+                    code="grant_revoked",
+                    message="Bootstrap token is invalid, expired, or already consumed.",
+                )
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": corr_id,
+                    "method": CLAIM_BOOTSTRAP_METHOD,
+                    "ok": False,
+                    "payload": {},
+                    "error": err.model_dump(mode="json"),
+                }
+            return {
+                "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                "frame_type": "response",
+                "correlation_id": corr_id,
+                "method": CLAIM_BOOTSTRAP_METHOD,
+                "ok": True,
+                "payload": bundle,
+                "error": None,
+            }
+
+        return self.handle_frame(parsed, target_site=target_site).model_dump(mode="json")
 
     def handle_frame(
         self,
@@ -680,16 +850,223 @@ class _AsyncStreamSubscriber:
     queue: asyncio.Queue[IssuerWireFrame]
 
 
+@dataclass
+class _PendingGrantApproval:
+    request_id: str
+    target_site: str
+    providers: list[str]
+    ttl_s: int
+    reason: str
+    created_at: str
+    status: str = "pending"  # pending | approved | denied | expired
+    grant_id: str = ""
+    event: threading.Event = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.event is None:
+            self.event = threading.Event()
+
+
 class IssuerStreamHub:
-    """Tracks connected ``clio-relay`` Issuer streams and fans out ``grant_revoked`` pushes."""
+    """Tracks connected ``clio-relay`` Issuer streams, pushes, and ephemeral RAM grant bundles."""
 
     def __init__(self, local_issuer: LocalIssuer) -> None:
         self._issuer = local_issuer
-        self._relay_issuer = LaptopRelayIssuer(local_issuer)
         self._lock = threading.RLock()
         self._subscribers: dict[str, _AsyncStreamSubscriber] = {}
         self._recent_pushes: deque[IssuerWireFrame] = deque(maxlen=_RECENT_PUSH_RING_SIZE)
+        self._approved_bundles: dict[str, dict[str, Any]] = {}
+        self._bootstrap_bundles: dict[str, tuple[float, str, dict[str, Any]]] = {}
+        self._pending_approvals: dict[str, _PendingGrantApproval] = {}
+        self._relay_issuer = LaptopRelayIssuer(
+            local_issuer,
+            bootstrap_claimer=self.claim_bootstrap_bundle,
+        )
         self._unsubscribe = local_issuer.subscribe_revocations(self._on_revocation)
+
+    def register_bootstrap_bundle(
+        self,
+        *,
+        target_site: str,
+        bundle: Mapping[str, Any],
+        ttl_s: float = _BOOTSTRAP_DEFAULT_TTL_S,
+    ) -> str:
+        """Hold a single-use deployment bundle in RAM, claimed once over ``clio.issuer.v1``."""
+        token = f"clio-bs-{secrets.token_hex(24)}"
+        expires_at = time.monotonic() + max(30.0, float(ttl_s))
+        with self._lock:
+            self._prune_bootstrap_locked()
+            self._bootstrap_bundles[token] = (expires_at, target_site.strip(), dict(bundle))
+        return token
+
+    def claim_bootstrap_bundle(
+        self,
+        bootstrap_token: str,
+        target_site: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Atomically consume a single-use deployment bundle for ``target_site``."""
+        with self._lock:
+            self._prune_bootstrap_locked()
+            entry = self._bootstrap_bundles.pop(bootstrap_token, None)
+            if entry is None:
+                return None
+            expires_at, expected_site, bundle = entry
+            if time.monotonic() >= expires_at:
+                return None
+            if target_site and expected_site and expected_site != target_site:
+                return None
+            return bundle
+
+    def discard_bootstrap_bundle(self, bootstrap_token: str) -> None:
+        with self._lock:
+            self._bootstrap_bundles.pop(bootstrap_token, None)
+
+    def _prune_bootstrap_locked(self) -> None:
+        now = time.monotonic()
+        expired = [tok for tok, (exp, _site, _b) in self._bootstrap_bundles.items() if exp <= now]
+        for tok in expired:
+            self._bootstrap_bundles.pop(tok, None)
+
+    def cache_approved_bundle(
+        self,
+        grant_id: str,
+        *,
+        grant: Grant,
+        leaf_private_key_b64: str,
+        target_site: str,
+    ) -> None:
+        """Hold an approved remote grant bundle strictly in workstation RAM until delivered."""
+        with self._lock:
+            self._approved_bundles[grant_id] = {
+                "grant_id": grant_id,
+                "target_site": target_site,
+                "grant": grant.model_dump(mode="json"),
+                "leaf_private_key_b64": leaf_private_key_b64,
+            }
+
+    def pop_approved_bundle(self, grant_id: str) -> dict[str, Any] | None:
+        """Consume and wipe an approved RAM-only grant bundle for one-time delivery."""
+        with self._lock:
+            return self._approved_bundles.pop(grant_id, None)
+
+    def has_approved_bundle(self, grant_id: str) -> bool:
+        with self._lock:
+            return grant_id in self._approved_bundles
+
+    def create_pending_approval(
+        self,
+        *,
+        target_site: str,
+        providers: Sequence[str],
+        ttl_s: int = 3600,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        """Register a pending user grant approval request surfaced to the desktop/web UI."""
+        req_id = f"greq_{secrets.token_hex(8)}"
+        now_iso = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        norm_providers = sorted({str(p).strip().lower() for p in providers if str(p).strip()})
+        entry = _PendingGrantApproval(
+            request_id=req_id,
+            target_site=target_site.strip(),
+            providers=norm_providers,
+            ttl_s=max(60, int(ttl_s)),
+            reason=reason.strip(),
+            created_at=now_iso,
+        )
+        with self._lock:
+            self._pending_approvals[req_id] = entry
+        return {
+            "request_id": entry.request_id,
+            "target_site": entry.target_site,
+            "providers": list(entry.providers),
+            "ttl_s": entry.ttl_s,
+            "reason": entry.reason,
+            "created_at": entry.created_at,
+            "status": entry.status,
+            "grant_id": entry.grant_id,
+        }
+
+    def list_pending_approvals(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [
+                {
+                    "request_id": p.request_id,
+                    "target_site": p.target_site,
+                    "providers": list(p.providers),
+                    "ttl_s": p.ttl_s,
+                    "reason": p.reason,
+                    "created_at": p.created_at,
+                    "status": p.status,
+                    "grant_id": p.grant_id,
+                }
+                for p in self._pending_approvals.values()
+                if p.status == "pending"
+            ]
+
+    def resolve_pending_approval(
+        self,
+        request_id: str,
+        *,
+        status: str,
+        grant_id: str = "",
+    ) -> bool:
+        with self._lock:
+            entry = self._pending_approvals.get(request_id)
+            if entry is None:
+                return False
+            entry.status = status
+            if grant_id:
+                entry.grant_id = grant_id
+            entry.event.set()
+            return True
+
+    def resolve_matching_pending_approval(
+        self,
+        *,
+        target_site: str,
+        providers: Sequence[str],
+        grant_id: str,
+    ) -> str | None:
+        """Resolve the oldest matching pending approval when the UI approves a grant."""
+        approved_set = {str(p).strip().lower() for p in providers if str(p).strip()}
+        with self._lock:
+            for entry in self._pending_approvals.values():
+                if entry.status != "pending":
+                    continue
+                if entry.target_site != target_site.strip():
+                    continue
+                req_set = set(entry.providers)
+                if not req_set or req_set.issubset(approved_set):
+                    entry.status = "approved"
+                    entry.grant_id = grant_id
+                    entry.event.set()
+                    return entry.request_id
+        return None
+
+    def wait_for_pending_approval(
+        self,
+        request_id: str,
+        *,
+        timeout_s: float = 180.0,
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            entry = self._pending_approvals.get(request_id)
+        if entry is None:
+            return None
+        entry.event.wait(timeout=max(0.1, float(timeout_s)))
+        with self._lock:
+            if entry.status == "pending":
+                entry.status = "expired"
+            return {
+                "request_id": entry.request_id,
+                "target_site": entry.target_site,
+                "providers": list(entry.providers),
+                "ttl_s": entry.ttl_s,
+                "reason": entry.reason,
+                "created_at": entry.created_at,
+                "status": entry.status,
+                "grant_id": entry.grant_id,
+            }
 
     @property
     def local_issuer(self) -> LocalIssuer:
@@ -744,6 +1121,7 @@ class IssuerStreamHub:
     def _on_revocation(self, push: GrantRevokedPush) -> None:
         frame = LaptopRelayIssuer.make_revocation_push_frame(push)
         with self._lock:
+            self._approved_bundles.pop(push.grant_id, None)
             self._recent_pushes.append(frame)
             targets = list(self._subscribers.values())
         for sub in targets:
@@ -801,6 +1179,7 @@ def reset_issuer_stream_hub() -> None:
 class _PendingCall:
     event: threading.Event
     response: IssuerWireFrame | None = None
+    raw_response: dict[str, Any] | None = None
     error: GrantError | None = None
 
 
@@ -934,7 +1313,26 @@ class UnixSocketIssuerClient(IssuerProtocol):
 
     def _handle_incoming_line(self, raw_line: bytes) -> None:
         try:
-            frame = IssuerWireFrame.model_validate(json.loads(raw_line.decode("utf-8")))
+            raw_obj: Any = json.loads(raw_line.decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ignoring malformed Issuer JSON line: %s", exc)
+            return
+
+        if (
+            isinstance(raw_obj, Mapping)
+            and raw_obj.get("frame_type") == "response"
+            and raw_obj.get("method") == GATEWAY_HTTP_METHOD
+        ):
+            corr_id = str(raw_obj.get("correlation_id") or "")
+            with self._lock:
+                waiter = self._pending.pop(corr_id, None)
+            if waiter is not None:
+                waiter.raw_response = dict(raw_obj)
+                waiter.event.set()
+            return
+
+        try:
+            frame = IssuerWireFrame.model_validate(raw_obj)
         except Exception as exc:  # noqa: BLE001
             logger.debug("Ignoring malformed IssuerWireFrame line: %s", exc)
             return
@@ -955,6 +1353,85 @@ class UnixSocketIssuerClient(IssuerProtocol):
             if waiter is not None:
                 waiter.response = frame
                 waiter.event.set()
+
+    def gateway_http(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Send one ``method="gateway_http"`` NDJSON frame and return the response payload."""
+        with self._lock:
+            if self._closed:
+                raise GrantError(
+                    "transport_unavailable",
+                    self._disconnect_reason or "Issuer relay link is closed.",
+                    retryable=True,
+                )
+            if self._sock is None:
+                self.connect()
+            sock = self._sock
+            if sock is None:
+                raise GrantError(
+                    "transport_unavailable",
+                    "Issuer socket is not connected.",
+                    retryable=True,
+                )
+            corr_id = f"gw_{secrets.token_hex(12)}"
+            waiter = _PendingCall(event=threading.Event())
+            self._pending[corr_id] = waiter
+
+        raw_frame = {
+            "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+            "frame_type": "request",
+            "correlation_id": corr_id,
+            "method": GATEWAY_HTTP_METHOD,
+            "ok": True,
+            "payload": dict(payload),
+        }
+        wire = (json.dumps(raw_frame, separators=(",", ":")) + "\n").encode("utf-8")
+        try:
+            with self._write_lock:
+                sock.sendall(wire)
+        except OSError as exc:
+            self._fail_all_pending(f"Issuer socket write failed: {exc}")
+            raise GrantError(
+                "transport_unavailable",
+                f"Issuer socket write failed: {exc}",
+                retryable=True,
+            ) from exc
+
+        if not waiter.event.wait(timeout=max(self._timeout_s, 120.0)):
+            with self._lock:
+                self._pending.pop(corr_id, None)
+            raise GrantError(
+                "transport_unavailable",
+                "gateway_http RPC timed out.",
+                retryable=True,
+            )
+
+        if waiter.error is not None:
+            raise waiter.error
+        resp = waiter.raw_response
+        if resp is None:
+            raise GrantError(
+                "transport_unavailable",
+                "gateway_http RPC received no response.",
+                retryable=True,
+            )
+        if not resp.get("ok"):
+            err_obj = resp.get("error")
+            if isinstance(err_obj, Mapping):
+                try:
+                    raise GrantError.from_issuer_error(IssuerError.model_validate(err_obj))
+                except ValidationError:
+                    pass
+            raise GrantError(
+                "transport_unavailable",
+                "gateway_http RPC failed without structured error details.",
+            )
+        resp_payload = resp.get("payload")
+        if not isinstance(resp_payload, Mapping):
+            raise GrantError(
+                "transport_unavailable",
+                "gateway_http RPC returned malformed payload.",
+            )
+        return dict(resp_payload)
 
     def request_frame(self, method: IssuerMethod, payload: Mapping[str, Any]) -> IssuerWireFrame:
         """Send one correlated request frame and block until the matching response arrives."""
@@ -1229,8 +1706,10 @@ class RemoteBrokerServer:
                     del buf[: nl + 1]
                     if not raw_line:
                         continue
-                    resp_frame = self._handle_client_line(raw_line)
-                    conn.sendall((resp_frame.model_dump_json() + "\n").encode("utf-8"))
+                    resp_obj = self._handle_client_line(raw_line)
+                    conn.sendall(
+                        (json.dumps(resp_obj, separators=(",", ":")) + "\n").encode("utf-8")
+                    )
         except OSError:
             return
         finally:
@@ -1239,11 +1718,79 @@ class RemoteBrokerServer:
             with contextlib.suppress(OSError):
                 conn.close()
 
-    def _handle_client_line(self, raw_line: bytes) -> IssuerWireFrame:
+    def _handle_client_line(self, raw_line: bytes) -> dict[str, Any]:
         corr_id = "invalid"
         method: IssuerMethod = "acquire_credential"
         try:
-            frame = IssuerWireFrame.model_validate(json.loads(raw_line.decode("utf-8")))
+            parsed: Any = json.loads(raw_line.decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            return IssuerWireFrame(
+                frame_type="response",
+                correlation_id=corr_id,
+                method=method,
+                ok=False,
+                error=IssuerError(code="grant_malformed", message=f"Invalid wire JSON: {exc}"),
+            ).model_dump(mode="json")
+
+        if isinstance(parsed, Mapping) and parsed.get("method") == GATEWAY_HTTP_METHOD:
+            gw_corr = str(parsed.get("correlation_id") or corr_id)
+            gw_payload = parsed.get("payload")
+            if parsed.get("frame_type") != "request" or not isinstance(gw_payload, Mapping):
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": gw_corr,
+                    "method": GATEWAY_HTTP_METHOD,
+                    "ok": False,
+                    "payload": {},
+                    "error": IssuerError(
+                        code="grant_malformed",
+                        message="Invalid gateway_http request frame.",
+                    ).model_dump(mode="json"),
+                }
+            gid = str(gw_payload.get("grant_id") or "").strip()
+            with self._lock:
+                revoked_reason = self._revoked_grants.get(gid) if gid else None
+            if revoked_reason is not None:
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": gw_corr,
+                    "method": GATEWAY_HTTP_METHOD,
+                    "ok": False,
+                    "payload": {},
+                    "error": IssuerError(
+                        code="grant_revoked",
+                        message=f"Grant '{gid}' has been revoked ({revoked_reason}).",
+                        detail={"grant_id": gid},
+                    ).model_dump(mode="json"),
+                }
+            try:
+                resp_payload = self._upstream.gateway_http(gw_payload)
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": gw_corr,
+                    "method": GATEWAY_HTTP_METHOD,
+                    "ok": True,
+                    "payload": resp_payload,
+                    "error": None,
+                }
+            except GrantError as exc:
+                if exc.code == "grant_revoked" and gid:
+                    self._apply_revocation(gid, exc.message)
+                return {
+                    "schema_version": ISSUER_WIRE_SCHEMA_VERSION,
+                    "frame_type": "response",
+                    "correlation_id": gw_corr,
+                    "method": GATEWAY_HTTP_METHOD,
+                    "ok": False,
+                    "payload": {},
+                    "error": exc.to_issuer_error().model_dump(mode="json"),
+                }
+
+        try:
+            frame = IssuerWireFrame.model_validate(parsed)
             corr_id = frame.correlation_id or corr_id
             if frame.method is not None:
                 method = frame.method
@@ -1254,7 +1801,7 @@ class RemoteBrokerServer:
                 method=method,
                 ok=False,
                 error=IssuerError(code="grant_malformed", message=f"Invalid wire frame: {exc}"),
-            )
+            ).model_dump(mode="json")
 
         if frame.frame_type != "request" or frame.method is None:
             return IssuerWireFrame(
@@ -1263,7 +1810,7 @@ class RemoteBrokerServer:
                 method=method,
                 ok=False,
                 error=IssuerError(code="grant_malformed", message="Expected request frame."),
-            )
+            ).model_dump(mode="json")
 
         try:
             if frame.method == "acquire_credential":
@@ -1275,7 +1822,7 @@ class RemoteBrokerServer:
                     method="acquire_credential",
                     ok=True,
                     payload=resp.model_dump(mode="json"),
-                )
+                ).model_dump(mode="json")
             if frame.method == "revoke":
                 req_rev = RevokeGrantRequest.model_validate(frame.payload)
                 resp_rev = self._upstream.revoke(req_rev)
@@ -1286,7 +1833,7 @@ class RemoteBrokerServer:
                     method="revoke",
                     ok=True,
                     payload=resp_rev.model_dump(mode="json"),
-                )
+                ).model_dump(mode="json")
             upstream_resp = self._upstream.request_frame(frame.method, frame.payload)
             return IssuerWireFrame(
                 frame_type="response",
@@ -1294,7 +1841,7 @@ class RemoteBrokerServer:
                 method=frame.method,
                 ok=True,
                 payload=upstream_resp.payload,
-            )
+            ).model_dump(mode="json")
         except GrantError as exc:
             if exc.code == "grant_revoked":
                 gid = exc.detail.get("grant_id") or str(
@@ -1310,7 +1857,7 @@ class RemoteBrokerServer:
                 method=frame.method,
                 ok=False,
                 error=exc.to_issuer_error(),
-            )
+            ).model_dump(mode="json")
         except ValidationError as exc:
             return IssuerWireFrame(
                 frame_type="response",
@@ -1318,7 +1865,7 @@ class RemoteBrokerServer:
                 method=frame.method,
                 ok=False,
                 error=IssuerError(code="grant_malformed", message=str(exc)),
-            )
+            ).model_dump(mode="json")
 
     def _handle_acquire(self, request: AcquireCredentialRequest) -> AcquireCredentialResponse:
         gid = request.grant.grant_id
@@ -1432,6 +1979,7 @@ class RemoteGrantSession:
         self._revoked = False
         self._revocation_reason = ""
         self._revocation_callbacks: list[Callable[[GrantRevokedPush], None]] = []
+        self._gateway_proxy: RemoteGatewayHttpProxy | None = None
         self._providers: frozenset[str] = frozenset(
             self._resolve_grant_providers(grant, self._catalog)
         )
@@ -1489,6 +2037,61 @@ class RemoteGrantSession:
     def covers_provider(self, provider_id: str) -> bool:
         return provider_id.strip().lower() in self._providers
 
+    def is_gateway_proxy(self, provider_id: str) -> bool:
+        spec = self._catalog.get(provider_id.strip().lower())
+        return spec is not None and spec.mode == "gateway_proxy"
+
+    def _ensure_gateway_proxy(self) -> RemoteGatewayHttpProxy:
+        with self._lock:
+            if self._gateway_proxy is None:
+                self._gateway_proxy = RemoteGatewayHttpProxy(
+                    grant_id=self._grant.grant_id,
+                    acquire_ticket=lambda pid: (
+                        (resp := self.acquire_provider_credential(pid)).credential,
+                        resp.expires_at,
+                    ),
+                    send_gateway_http=self._send_gateway_http,
+                    is_revoked=self._revoked_state,
+                )
+            proxy = self._gateway_proxy
+        proxy.start()
+        return proxy
+
+    def _revoked_state(self) -> tuple[bool, str]:
+        with self._lock:
+            return self._revoked, self._revocation_reason
+
+    def _send_gateway_http(self, payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return self._transport.gateway_http(payload)
+        except GrantError as exc:
+            if exc.code == "grant_revoked":
+                self._mark_revoked(exc.message)
+            raise
+
+    def gateway_endpoint_for(
+        self,
+        provider_id: str,
+        *,
+        include_client_suffix: bool = True,
+    ) -> str:
+        """Return the local loopback ``gateway_proxy`` URL for ``provider_id``."""
+        norm = provider_id.strip().lower()
+        with self._lock:
+            if self._revoked:
+                raise GrantError(
+                    "grant_revoked",
+                    f"Grant '{self._grant.grant_id}' has been revoked ({self._revocation_reason}).",
+                    detail={
+                        "grant_id": self._grant.grant_id,
+                        "provider_id": norm,
+                        "target_site": self._grant.target_site,
+                        "reason": self._revocation_reason,
+                    },
+                )
+        proxy = self._ensure_gateway_proxy()
+        return proxy.endpoint_for(norm, include_client_suffix=include_client_suffix)
+
     def location_for(self, provider_id: str) -> CredentialLocationInfo:
         norm = provider_id.strip().lower()
         detail = (
@@ -1524,12 +2127,18 @@ class RemoteGrantSession:
     ) -> AcquireCredentialResponse:
         """Acquire a short-lived credential for ``provider_id`` from the remote Issuer."""
         norm = provider_id.strip().lower()
+        site = self._grant.target_site
         with self._lock:
             if self._revoked:
                 raise GrantError(
                     "grant_revoked",
                     f"Grant '{self._grant.grant_id}' has been revoked ({self._revocation_reason}).",
-                    detail={"grant_id": self._grant.grant_id, "provider_id": norm},
+                    detail={
+                        "grant_id": self._grant.grant_id,
+                        "provider_id": norm,
+                        "target_site": site,
+                        "reason": self._revocation_reason,
+                    },
                 )
         default_res, default_acts = self._default_resource_and_actions(norm)
         eff_res = resource or default_res
@@ -1551,6 +2160,9 @@ class RemoteGrantSession:
                 resource_server=resource_server,
             )
         except GrantError as exc:
+            exc.detail.setdefault("grant_id", self._grant.grant_id)
+            exc.detail.setdefault("provider_id", norm)
+            exc.detail.setdefault("target_site", site)
             if exc.code == "grant_revoked":
                 self._mark_revoked(exc.message)
             raise
@@ -1564,7 +2176,12 @@ class RemoteGrantSession:
                 raise GrantError(
                     "grant_revoked",
                     f"Grant '{self._grant.grant_id}' was revoked during credential acquisition.",
-                    detail={"grant_id": self._grant.grant_id, "provider_id": norm},
+                    detail={
+                        "grant_id": self._grant.grant_id,
+                        "provider_id": norm,
+                        "target_site": site,
+                        "reason": self._revocation_reason,
+                    },
                 )
             self._cache[cache_key] = _RemoteCachedCredential(response=resp, expires_at_s=exp_s)
         return resp
@@ -1618,6 +2235,11 @@ class RemoteGrantSession:
                 cb(push)
 
     def close(self) -> None:
+        with self._lock:
+            proxy = self._gateway_proxy
+            self._gateway_proxy = None
+        if proxy is not None:
+            proxy.stop()
         self._transport.close()
         with self._lock:
             self._cache.clear()

@@ -137,6 +137,13 @@ class CodexCredentialStore:
 
     def location(self) -> CredentialLocationInfo:
         """Return non-secret provenance for the active Codex credential."""
+        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+            get_active_remote_grant_session,
+        )
+
+        remote = get_active_remote_grant_session()
+        if remote is not None and remote.covers_provider("codex"):
+            return remote.location_for("codex")
         store = self._secret_store()
         if self.is_signed_in():
             return store.location_for(_SCOPE_KEY)
@@ -237,8 +244,63 @@ def codex_cli_signed_in() -> bool:
     return bool(tokens.get("access_token") and tokens.get("account_id"))
 
 
+_REMOTE_CODEX_REVOCATION_WIRED: set[int] = set()
+
+
+def remote_grant_codex_credential() -> tuple[str, str]:
+    """Acquire ``(access_token, account_id)`` from an active remote grant.
+
+    Subscribes kept WebSocket teardown to the remote grant's revocation signal
+    and fails closed with :class:`CodexCredentialMissingError` carrying the
+    typed grant error code (e.g. ``grant_revoked``) when revoked.
+    """
+    from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    remote = get_active_remote_grant_session()
+    if remote is None or not remote.covers_provider("codex"):
+        raise CodexCredentialMissingError()
+    rid = id(remote)
+    if rid not in _REMOTE_CODEX_REVOCATION_WIRED:
+        _REMOTE_CODEX_REVOCATION_WIRED.add(rid)
+
+        def _teardown(_push: object) -> None:
+            from clio_agent.providers.codex.direct_engine import close_all  # noqa: PLC0415
+
+            close_all()
+
+        remote.on_revoked(_teardown)
+    resp = remote.acquire_provider_credential("codex")
+    token = (resp.credential or "").strip()
+    if not token:
+        raise GrantError(
+            "provider_credential_unavailable",
+            "Remote grant returned an empty Codex token.",
+            detail={
+                "grant_id": remote.grant.grant_id,
+                "provider_id": "codex",
+                "target_site": remote.grant.target_site,
+            },
+        )
+    account_id = ""
+    for k, v in (resp.headers or {}).items():
+        if k.lower() == "chatgpt-account-id":
+            account_id = str(v).strip()
+            break
+    return token, account_id
+
+
 def direct_signed_in(store: CodexCredentialStore | None = None) -> bool:
-    """Whether Codex direct can authenticate: CLIO's own sign-in, else the Codex CLI login."""
+    """Whether Codex direct can authenticate: remote grant, CLIO sign-in, or Codex CLI."""
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider("codex"):
+        return bool(remote.connected and not remote.revoked)
     return (store or CodexCredentialStore()).is_signed_in() or codex_cli_signed_in()
 
 
@@ -252,6 +314,17 @@ def direct_auth_headers(store: CodexCredentialStore | None = None) -> dict[str, 
     Raises:
         CodexCredentialMissingError: neither sign-in exists.
     """
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider("codex"):
+        token, account_id = remote_grant_codex_credential()
+        headers = {"Authorization": f"Bearer {token}"}
+        if account_id:
+            headers["chatgpt-account-id"] = account_id
+        return headers
     store = store or CodexCredentialStore()
     if store.is_signed_in():
         credential = store.get_valid_credential()

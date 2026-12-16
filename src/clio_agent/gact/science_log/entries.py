@@ -9,7 +9,8 @@ rules only; whether a claim is right is never judged.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from types import UnionType
+from typing import Any, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -208,13 +209,38 @@ _READ_ONLY_FIELDS = {"view": {"surface_id"}}
 _REQUIRED_ON_WRITE = {"view": {"dashboard_id"}}
 
 
+def _annotation_signature(annotation: Any) -> str:
+    """Compact type hint derived from a Pydantic field's annotation."""
+    origin = get_origin(annotation)
+    if origin is Literal:
+        return "|".join(str(arg) for arg in get_args(annotation))
+    if origin in (Union, UnionType):
+        parts = [arg for arg in get_args(annotation) if arg is not type(None)]
+        return "|".join(_annotation_signature(part) for part in parts)
+    if origin is list:
+        args = get_args(annotation)
+        inner = _annotation_signature(args[0]) if args else "any"
+        return f"list[{inner}]"
+    if origin is dict:
+        args = get_args(annotation)
+        if len(args) == 2:
+            return f"dict[{_annotation_signature(args[0])}, {_annotation_signature(args[1])}]"
+        return "dict"
+    if isinstance(annotation, type):
+        if issubclass(annotation, _Fields):
+            return annotation.__name__
+        return annotation.__name__
+    return str(annotation)
+
+
 def type_signatures() -> str:
-    """One line per entry type: its fields (``?`` optional) and its links, from the models."""
+    """One line per entry type: its typed fields (``?`` optional) and its links, from the models."""
 
     lines = []
     for name, model in FIELDS.items():
         fields = ", ".join(
-            key + ("" if info.is_required() or key in _REQUIRED_ON_WRITE.get(name, ()) else "?")
+            f"{key}{'' if info.is_required() or key in _REQUIRED_ON_WRITE.get(name, ()) else '?'}: "
+            f"{_annotation_signature(info.annotation)}"
             for key, info in model.model_fields.items()
             if key not in _READ_ONLY_FIELDS.get(name, ())
         )

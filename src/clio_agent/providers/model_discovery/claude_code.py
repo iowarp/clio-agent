@@ -77,8 +77,14 @@ def credential_location() -> CredentialLocationInfo:
     """Return non-secret provenance for Claude Code's CLI-managed sign-in."""
     from clio_schemas.secret_storage import CredentialLocationInfo  # noqa: PLC0415
 
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
     from clio_agent.secrets import get_secret_store  # noqa: PLC0415
 
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider("claude_code"):
+        return remote.location_for("claude_code")
     return CredentialLocationInfo(
         backend="external_cli",
         store_label=CLAUDE_CODE_CLI_STORE_LABEL,
@@ -122,6 +128,20 @@ def _auth_status(binary: str, *, timeout: float) -> tuple[bool, str]:
     ``failed_reason`` with ``signed_in=False``. This function makes NO claim
     about which models exist or what they can do; that is the catalog's job.
     """
+    from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider("claude_code"):
+        try:
+            resp = remote.acquire_provider_credential("claude_code")
+        except GrantError as exc:
+            return False, exc.format_user_message(provider_label="Claude Code")
+        if resp.credential:
+            return True, ""
+        return False, "grant_credential_unavailable: empty claude_code token"
     args = [binary, "auth", "status"]
     kwargs: dict[str, Any] = {}
     if os.name == "nt":

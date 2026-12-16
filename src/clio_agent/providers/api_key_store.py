@@ -132,6 +132,13 @@ class ProviderApiKeyStore:
     def location(self, provider_id: str) -> CredentialLocationInfo:
         """Return non-secret provenance describing where ``provider_id``'s active key comes from."""
         store, _ = self._store()
+        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+            get_active_remote_grant_session,
+        )
+
+        remote = get_active_remote_grant_session()
+        if remote is not None and remote.covers_provider(provider_id):
+            return remote.location_for(provider_id)
         scope_key = self._scope_key(provider_id)
         if self.load(provider_id):
             return store.location_for(scope_key)

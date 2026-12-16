@@ -441,7 +441,12 @@ class BuiltinBoundary:
                 source = await self.app.state.task_history.io.run(
                     self.app.state.connected_storage.get, session.workspace_id, public["source_id"]
                 )
-                metadata["summary"] = f"Download {source.source.label}"
+                target_site = str(public.get("site") or "").strip()
+                metadata["summary"] = (
+                    f"Stage {source.source.label} to {target_site}"
+                    if target_site
+                    else f"Download {source.source.label}"
+                )
             gate = (
                 getattr(self.app.state, "pending_permission_gate", None)
                 or self.app.state.make_permission_gate()

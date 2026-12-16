@@ -178,6 +178,22 @@ def resolve(provider: str, credential_ref: str = "") -> str:
             return ""
         return os.environ.get(_named_account_env_var(provider, account), "").strip()
 
+    # Default cloud ref: remote gateway_proxy grant takes precedence on remote
+    # sites so long-lived API keys never leave the workstation (returns an
+    # ephemeral gateway ticket; propagates GrantError directly when revoked so
+    # the shared turn-failure boundary reports grant revocation, not missing key).
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    remote = get_active_remote_grant_session()
+    if (
+        remote is not None
+        and remote.covers_provider(provider)
+        and remote.is_gateway_proxy(provider)
+    ):
+        return remote.acquire_provider_credential(provider).credential
+
     # Default cloud ref: the well-known per-provider env var, read-only.
     # provider_id only, never runtime_kind (Part 3): llama.cpp and vLLM share
     # kind "openai" with the literal OpenAI provider and declare no

@@ -100,6 +100,15 @@ def install_copilot_token_source(service: Any) -> None:
     link = GitHubLink.of(service)
 
     def token() -> tuple[str, int]:
+        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+            get_active_remote_grant_session,
+        )
+
+        remote = get_active_remote_grant_session()
+        if remote is not None and (
+            remote.covers_provider("copilot") or remote.covers_provider(_GITHUB)
+        ):
+            return auth.remote_grant_copilot_credential()
         # Prefer CLIO's linked GitHub vault account; when not linked yet, reuse the
         # machine's gh CLI sign-in that Desktop setup detected.
         if not service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB):
@@ -130,13 +139,15 @@ def copilot_vault_connected(app: Any) -> bool:
     from clio_agent.secrets import get_secret_store  # noqa: PLC0415
 
     service = getattr(app.state, "connected_storage", None)
+    remote = get_active_remote_grant_session()
+    if remote is not None and (
+        remote.covers_provider("copilot") or remote.covers_provider(_GITHUB)
+    ):
+        return bool(remote.connected and not remote.revoked)
     if service is not None:
         return bool(
             service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB)
         )
-    remote = get_active_remote_grant_session()
-    if remote is not None and remote.covers_provider(_GITHUB):
-        return bool(remote.connected and not remote.revoked)
     store = get_secret_store()
     posture = store.posture()
     if posture.locked or posture.active_backend == "policy_blocked":

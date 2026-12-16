@@ -153,6 +153,18 @@ class AsyncCopilotEngine:
         self, request: Request, system: str, cwd: str, identity: tuple[str, ...], kept: bool
     ) -> AsyncGenerator[Any, None]:
         await asyncio.to_thread(require_copilot_sdk)
+        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+            get_active_remote_grant_session,
+        )
+        from clio_agent.providers.copilot.auth import (  # noqa: PLC0415
+            remote_grant_copilot_credential,
+        )
+
+        remote = get_active_remote_grant_session()
+        if remote is not None and (
+            remote.covers_provider("copilot") or remote.covers_provider("github")
+        ):
+            await asyncio.to_thread(remote_grant_copilot_credential)
         gact_session = active_gact_session_id()
         pool_key = gact_session if kept else side_key(gact_session)
         entry = SESSION_POOL.entry_for(pool_key)
