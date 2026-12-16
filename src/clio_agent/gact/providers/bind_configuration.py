@@ -115,6 +115,18 @@ async def _apply_subscription_gate(
             await model_discovery.refresh_all(presets=[provider])
         status, message, verified, default_model = readiness()
     if not verified:
+        from clio_agent.gact.stream_failures import grant_error_info  # noqa: PLC0415
+
+        grant_info = grant_error_info(
+            RuntimeError(message),
+            provider_id=req.provider_id or req.provider,
+            details={},
+        )
+        if grant_info is not None:
+            raise HTTPException(
+                status_code=403,
+                detail=ErrorEnvelope(error=grant_info).model_dump(exclude_none=True),
+            )
         raise HTTPException(
             status_code=401 if status in {"auth_check_required", "auth_required"} else 503,
             detail=ErrorEnvelope(

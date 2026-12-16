@@ -101,6 +101,7 @@ class RemoteClioDeployment:
     remote_session_id: str | None = None
     stream_proc: subprocess.Popen[bytes] | None = None
     status: str = "ready"
+    turn_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def public_summary(self) -> dict[str, Any]:
         return {
@@ -1366,7 +1367,9 @@ class RemoteDeployManager:
                 bearer_token=dep.gact_bearer_token,
                 timeout_s=5.0,
             )
-            if code == 200:
+            # Any HTTP status (including 503 when an LM grant was revoked) proves the
+            # remote GACT server and tunnel are alive; only re-attach on transport loss.
+            if 200 <= code < 600:
                 return
         except (OSError, urllib.error.URLError):
             pass
@@ -1417,62 +1420,65 @@ class RemoteDeployManager:
         if not prompt.strip():
             raise RemoteDeployError("empty_prompt", "Prompt must not be empty.")
 
-        await self._ensure_remote_endpoint(app, dep)
+        # Serialize turns on a single remote deployment because PUT /v1/providers/lm
+        # swaps the remote server's active LM and returns 409 on concurrent binds.
+        async with dep.turn_lock:
+            await self._ensure_remote_endpoint(app, dep)
 
-        session_id = None if new_session else dep.remote_session_id
-        try:
-            if not session_id:
-                create_payload: dict[str, Any] = {
-                    "title": f"Remote CLIO ({dep.site})",
-                    "workspace_root": dep.workspace_dir,
-                    "unattended": True,
-                }
-                code, created = await asyncio.to_thread(
-                    _http_json,
-                    f"{dep.remote_url}/v1/sessions",
-                    method="POST",
-                    bearer_token=dep.gact_bearer_token,
-                    body=create_payload,
-                    timeout_s=60.0,
-                )
-                if code < 200 or code >= 300 or not isinstance(created, dict):
-                    raise RemoteDeployError(
-                        "remote_session_create_failed",
-                        f"Failed to create session on remote CLIO ({code}): {created}",
-                    )
-                session_id = str(created.get("session_id") or created.get("id") or "").strip()
+            session_id = None if new_session else dep.remote_session_id
+            try:
                 if not session_id:
-                    raise RemoteDeployError(
-                        "remote_session_id_missing",
-                        f"Remote /v1/sessions returned no session_id: {created}",
+                    create_payload: dict[str, Any] = {
+                        "title": f"Remote CLIO ({dep.site})",
+                        "workspace_root": dep.workspace_dir,
+                        "unattended": True,
+                    }
+                    code, created = await asyncio.to_thread(
+                        _http_json,
+                        f"{dep.remote_url}/v1/sessions",
+                        method="POST",
+                        bearer_token=dep.gact_bearer_token,
+                        body=create_payload,
+                        timeout_s=60.0,
                     )
-                dep.remote_session_id = session_id
+                    if code < 200 or code >= 300 or not isinstance(created, dict):
+                        raise RemoteDeployError(
+                            "remote_session_create_failed",
+                            f"Failed to create session on remote CLIO ({code}): {created}",
+                        )
+                    session_id = str(created.get("session_id") or created.get("id") or "").strip()
+                    if not session_id:
+                        raise RemoteDeployError(
+                            "remote_session_id_missing",
+                            f"Remote /v1/sessions returned no session_id: {created}",
+                        )
+                    dep.remote_session_id = session_id
 
-            turn_res = await asyncio.to_thread(
-                _run_gact_turn,
-                dep.remote_url,
-                session_id,
-                bearer_token=dep.gact_bearer_token,
-                prompt=prompt,
-                provider_id=provider_id,
-                model_id=model_id,
-                timeout_s=float(timeout_s),
-            )
-        except (OSError, urllib.error.URLError) as exc:
-            raise RemoteDeployError(
-                "remote_turn_transport_error",
-                f"Transport error talking to remote CLIO at {dep.remote_url}: {exc}",
-                detail={"deployment_id": dep.deployment_id, "remote_url": dep.remote_url},
-            ) from exc
-        return {
-            "deployment_id": dep.deployment_id,
-            "site": dep.site,
-            "grant_id": dep.grant_id,
-            "session_id": session_id,
-            "provider_id": provider_id,
-            "model_id": model_id,
-            **turn_res,
-        }
+                turn_res = await asyncio.to_thread(
+                    _run_gact_turn,
+                    dep.remote_url,
+                    session_id,
+                    bearer_token=dep.gact_bearer_token,
+                    prompt=prompt,
+                    provider_id=provider_id,
+                    model_id=model_id,
+                    timeout_s=float(timeout_s),
+                )
+            except (OSError, urllib.error.URLError) as exc:
+                raise RemoteDeployError(
+                    "remote_turn_transport_error",
+                    f"Transport error talking to remote CLIO at {dep.remote_url}: {exc}",
+                    detail={"deployment_id": dep.deployment_id, "remote_url": dep.remote_url},
+                ) from exc
+            return {
+                "deployment_id": dep.deployment_id,
+                "site": dep.site,
+                "grant_id": dep.grant_id,
+                "session_id": session_id,
+                "provider_id": provider_id,
+                "model_id": model_id,
+                **turn_res,
+            }
 
     async def stop_deployment(
         self,
