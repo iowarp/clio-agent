@@ -142,8 +142,27 @@ def shown_result(row: Mapping[str, Any], *, outcome: str) -> dict[str, Any]:
     return result
 
 
-def answered_text(row: Mapping[str, Any]) -> str:
-    """The note the agent gets when the person answers a card it did not wait for."""
+def _asked_for(app: Any, row: Mapping[str, Any]) -> str:
+    """What a declined connector card had asked the person for and had no value for, as
+    the sentence the waited-for offer's result carries; "" for a plugin or a full card."""
+
+    from clio_agent.connectors import state  # noqa: PLC0415
+    from clio_agent.gact import connector_offer_values as values  # noqa: PLC0415
+
+    found = state.all_entries().get(str(row.get("connector_id") or ""))
+    if found is None:
+        return ""
+    offered = dict(row.get("offered_values") or {})
+    return values.unfilled_words(
+        found, values.unfilled(app, str(row["session_id"]), found, offered)
+    )
+
+
+def answered_text(row: Mapping[str, Any], asked: str = "") -> str:
+    """The note the agent gets when the person answers a card it did not wait for.
+
+    ``asked`` is what a declined card had asked for and had no value for (:func:`_asked_for`).
+    """
 
     name = str(row.get("connector_name") or _target(row))
     if row.get("status") == "submitted":
@@ -164,7 +183,7 @@ def answered_text(row: Mapping[str, Any]) -> str:
         )
     return (
         f"The person chose not to add {name} ({_target(row)}), which you offered earlier "
-        "in this conversation. Nothing changed."
+        f"in this conversation. Nothing changed.{asked}"
     )
 
 
@@ -184,8 +203,9 @@ def tell_agent(app: Any, row: Mapping[str, Any]) -> None:
             session_id,
         )
         return
+    asked = "" if row.get("status") == "submitted" else _asked_for(app, row)
     with history.serialized():
-        content = history.write_content(session_id, answered_text(row))
+        content = history.write_content(session_id, answered_text(row, asked))
         history.record_mail(
             MailItem(
                 id="mail_" + uuid4().hex,
