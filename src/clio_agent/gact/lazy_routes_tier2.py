@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import FastAPI
 
 ALL_TIER2_GROUPS: tuple[str, ...] = (
+    "code",
     "connected_storage",
     "plugins",
     "mcp",
@@ -23,6 +24,7 @@ ALL_TIER2_GROUPS: tuple[str, ...] = (
 )
 
 _TIER2_PREFIX_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("/v1/code",), "code"),
     (
         (
             "/v1/plugins",
@@ -126,7 +128,11 @@ def mount_tier2_group(
     data_dir: Path,
 ) -> None:
     """Import and register one Tier-2 route group without loading unrelated groups."""
-    if group == "connected_storage":
+    if group == "code":
+        from clio_agent.gact import host_semantics_boot  # noqa: PLC0415
+
+        host_semantics_boot.install_code(app)
+    elif group == "connected_storage":
         from clio_agent.gact.routes.connected_storage import (  # noqa: PLC0415
             register_connected_storage_routes,
         )
@@ -155,7 +161,8 @@ def mount_tier2_group(
     elif group == "composer":
         from clio_agent.gact import composer_runtime  # noqa: PLC0415
 
-        composer_runtime.initialize_composer_state(app, session_store_path)
+        if getattr(app.state, "resource_store", None) is None:
+            composer_runtime.initialize_composer_state(app, session_store_path)
         composer_runtime.register_composer_routes(app, deps)
     elif group == "artifacts":
         from clio_agent.gact.routes import artifact_workspace  # noqa: PLC0415

@@ -32,7 +32,11 @@ async def relaunch(service: "BrowserService", profile_name: str) -> int:
     if profile is None or profile.browser is not None:  # not started, or the person's Chrome
         return 0
     records = sorted(
-        (r for r in service.pages.values() if r.profile == profile_name and not r.closed),
+        (
+            r
+            for r in service.pages.values()
+            if r.profile == profile_name and not r.closed and r.preview_port is None
+        ),
         key=lambda r: r.id,
     )
     if not records:  # nothing open: the next page launches it with the new keys

@@ -30,6 +30,7 @@ from clio_agent.gact import (
     context,
     external_call_stall,
     external_task_connections,
+    external_task_driving,
     external_task_inputs,
     external_task_records,
     external_task_recovery,
@@ -40,6 +41,7 @@ from clio_agent.gact import view_call_ledger as view_calls
 from clio_agent.gact.assignment_anchor import owning_assignment
 from clio_agent.gact.connector_values import tree_root
 from clio_agent.gact.external_read_only import LazyAdmission, skips_write_ahead
+from clio_agent.gact.external_task_driving import relaunching_text
 from clio_agent.gact.mcp_server_confirm import Flagged, FlaggedCalls
 from clio_agent.gact.mcp_server_confirm import flag as server_confirm_flag
 from clio_agent.gact.mcp_server_confirm import undeclared as server_confirm_undeclared
@@ -49,12 +51,9 @@ from clio_agent.gact.spawn_invocation import spawn_invocation_id
 from clio_agent.gact.task_access import TaskAccessDenied, TaskCaller
 from clio_agent.gact.task_history import RecordingUnconfirmed, content_reference
 from clio_agent.gact.task_index_records import minted_names
-from clio_agent.gact.task_publication import publish_task_notice
 from clio_agent.tools import recorded_results, server_confirm, view_only_results
 from clio_agent.tools.caller_scope import caller_meta
-from clio_agent.tools.mcp_runtime import enter_connection
 from clio_agent.tools.request_locale import with_locale
-from clio_agent.tools.server_exit import MCP_STDIO_SERVER_EXITED, server_exited
 from clio_agent.tools.task_call_context import TASK_CALL, permission_snapshot, safe_description
 from clio_agent.tools.task_client import (
     AcceptedNativeCall,
@@ -69,39 +68,6 @@ logger = logging.getLogger(__name__)
 
 #: A call's server was stopped (replaced, or its fleet closed) before it answered.
 SERVER_STOPPED_UNDER_CALL = "mcp_server_stopped_under_call"
-#: The server answered for a task and has no record of it (or serves no tasks): it ended.
-SERVER_DISOWNED_TASK = "mcp_server_disowned_task"
-
-
-def disowned_text(server: str, reply: str) -> str:
-    """Why a task ended cancelled: its server's own answer that it does not know it."""
-    return (
-        f"{SERVER_DISOWNED_TASK}: the {server} server has no record of this work. It "
-        f"answered: {reply}. Nothing was resubmitted; inspect its effects before "
-        "deliberately retrying."
-    )
-
-
-def relaunching_text(server: str, attempt: int) -> str:
-    """What a task's card says while its exited stdio server is started again."""
-    return (
-        f"{MCP_STDIO_SERVER_EXITED}: the {server} server's process exited. Starting it again "
-        f"to reattach this work (attempt {attempt}); nothing was resubmitted. Retries continue "
-        "until the server answers for it; cancel the task to stop them."
-    )
-
-
-def _disowned(error: BaseException) -> str | None:
-    """The server's own answer, when ``error`` says it does not know the task (an
-    unknown task id) or serves no tasks at all; ``None`` for any other failure."""
-    seen: set[int] = set()
-    current: BaseException | None = error
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        if getattr(current, "code", None) in {mcp_types.INVALID_PARAMS, mcp_types.METHOD_NOT_FOUND}:
-            return str(current) or type(current).__name__
-        current = current.__cause__ or current.__context__
-    return None
 
 
 def _reply_text(reply: Any) -> str:
@@ -176,6 +142,8 @@ class ExternalTasks:
     hold = external_task_connections.hold
     live_client = external_task_connections.live_client
     _retire_connection = external_task_connections.retire_connection
+    _drive = external_task_driving.drive
+    _retire_resources = external_task_driving.retire_resources
 
     async def restore(self, handles: tuple[str, ...] | None = None) -> None:
         """Register recovery of original external identities without submitting work."""
@@ -772,97 +740,6 @@ class ExternalTasks:
                 }
             )
 
-    def _drive(self, host: ExternalConnection, call: AcceptedNativeCall) -> None:
-        if call.task.task_id in host.drivers and not host.drivers[call.task.task_id].done():
-            return
-        current = self.history.task_snapshot(call.submission.handle)
-        if current is not None and current.cancellation_requested_at is not None:
-
-            async def deliver_cancel() -> None:
-                if self._closing:
-                    return
-                task = await self.history.io.run(self.history.task_snapshot, call.submission.handle)
-                if (
-                    task is not None
-                    and task.terminal_at is None
-                    and task.raw_status not in {"completed", "failed", "cancelled"}
-                ):
-                    await self.cancel(task.handle)
-
-            self.recovery.defer("external-cancel-delivery:" + current.handle, deliver_cancel)
-
-        async def result() -> None:
-            try:
-                await call.task.result()  # SDK alone owns polling and input re-entry
-            except Exception as error:
-                logger.exception(
-                    "Task boundary reason=external_observation_failed error_type=%s",
-                    type(error).__name__,
-                )
-                handle = call.submission.handle
-                answer = _disowned(error)
-                if answer is not None:
-                    # The server answered for itself: it has no record of this work.
-                    # Asking again cannot change that, so the task ends here.
-                    await self._record_or_defer(
-                        "external-disowned:" + handle,
-                        partial(self._disown, handle, disowned_text(host.backend.server, answer)),
-                        retire=lambda: self._release(host, call),
-                    )
-                    return
-                reason = external_task_connections.failure_reason(host, error)
-                await self._record_or_defer(
-                    "external-attention:" + handle,
-                    lambda: self._attention(handle, reason),
-                )
-
-                async def reconnect() -> bool:
-                    if self._closing:
-                        return True  # confirmed Core visibility is retained for startup recovery
-                    task = await self.history.io.run(self.history.task_snapshot, handle)
-                    if task is not None and (
-                        task.terminal_at is not None or task.connection_freshness == "fresh"
-                    ):
-                        return True
-                    driver = host.drivers.get(call.task.task_id)
-                    if driver is not None and not driver.done():
-                        return False
-                    stdio = "stdio" in host.backend.transport.casefold()
-                    if stdio and (host.closing or host.superseded):
-                        # Stopped on purpose, not lost: its server may still hold the
-                        # task. Leave the stopped connection and reattach on a live one.
-                        await self._release(host, call)
-                        return await self._reattach(handle)
-                    async with host.reconnect_lock:
-                        assert host.client is not None
-                        if stdio and (server_exited(host.client) or not host.client.is_connected()):
-                            # Its process exited: start it again through its launch path,
-                            # on this connection, and ask the new process for this task.
-                            await self.history.io.run(
-                                partial(
-                                    self._attention,
-                                    handle,
-                                    relaunching_text(host.backend.server, host.relaunches + 1),
-                                )
-                            )
-                            await external_task_connections.revive_locked(
-                                host, by="task", force=True
-                            )
-                        elif not host.client.is_connected():
-                            await host.client.close()
-                            await enter_connection(host.client)
-                        await host.client.check_health()
-                        rebound = call.reconnected(host.client)
-                        host.calls[call.task.task_id] = rebound
-                        self._drive(host, rebound)  # original identity/schema; never tools/call
-                    return False  # only an actual persisted tasks/get reply clears lost visibility
-
-                self.recovery.defer("external-reconnect:" + handle, reconnect)
-
-        driver = asyncio.create_task(result())
-        host.drivers[call.task.task_id] = driver
-        driver.add_done_callback(lambda finished: self._schedule_retirement(host, call))
-
     def _disown(self, handle: str, text: str) -> None:
         """End a call its server has no record of, and publish that ending."""
         external_task_records.disowned(self.history, handle, text)
@@ -901,33 +778,6 @@ class ExternalTasks:
         )
         self._retiring.add(task)
         task.add_done_callback(self._retiring.discard)
-
-    async def _retire_resources(self, host: ExternalConnection, call: AcceptedNativeCall) -> None:
-        current = await self.history.io.run(self.history.task_snapshot, call.submission.handle)
-        driver = host.drivers.get(call.task.task_id)
-        if (
-            current is None
-            or self.history.requires_recovery
-            or current.backend_observation is None
-            or current.raw_status not in {"completed", "failed", "cancelled"}
-            or driver is not None
-            and not driver.done()
-            or host.client is not None
-            and any(error.accepted is call for error in host.client.unconfirmed_adoptions)
-        ):
-            return
-        raw = await self.history.io.run(self.history.read_content, current.backend_observation)
-        reply = ClientGetTaskResult.model_validate(raw)
-        if (
-            current.submission != call.submission.context
-            or current.backend != host.backend.model_copy(update={"task_id": call.task.task_id})
-            or reply.task_id != call.task.task_id
-        ):
-            raise ValueError("External custody differs from the SDK resource being retired")
-        if host.calls.get(call.task.task_id) is call:
-            host.calls.pop(call.task.task_id)
-            host.drivers.pop(call.task.task_id, None)
-        await self._retire_connection(host)
 
     async def _observe(
         self, host: ExternalConnection, task_id: str, reply: ClientGetTaskResult
@@ -972,42 +822,9 @@ class ExternalTasks:
     ) -> None:
         external_task_records.record_progress(self.history, handle, done, total, message)
 
-    @staticmethod
-    def _inline_value(reply: Any) -> dict[str, Any]:
-        """The recorded content of an inline reply."""
-        return {
-            "content": [part.model_dump(mode="json") for part in reply.content],
-            "structuredContent": reply.structured_content,
-            "isError": reply.is_error,
-        }
-
-    def _inline_updates(self, session_id: str, *, reply: Any, at: str = "") -> dict[str, Any]:
-        """Confirm an inline reply's content; the snapshot fields that settle the call
-        (at ``at``, or now)."""
-        result = self.history.write_content(session_id, self._inline_value(reply))
-        return {
-            "status": "failed" if reply.is_error else "completed",
-            "raw_status": "inline",
-            "activity": "",
-            "terminal_at": at or now(),
-            "updated_at": at or now(),
-            "settlement": "external_acknowledged",
-            "result": result,
-            "backend_observation": result,
-            "supported_actions": ("get_result",),
-        }
-
-    def _inline_result(self, handle: str, reply: Any) -> None:
-        with self.history.serialized():
-            current = self.history.task_snapshot(handle)
-            updates = self._inline_updates(current.owner.session_id, reply=reply)
-            # An actual inline result settles this invocation, even if cancellation
-            # was requested while it ran. It is not a remote cleanup receipt.
-            observed = current.model_copy(update=updates)
-            self.history.record_snapshot(observed, observation_id=uuid4().hex)
-            if observed.attention_episode is not None:
-                publish_task_notice(self.history, observed, episode=observed.attention_episode)
-            # Inline output is already this invocation's observation; no task wake.
+    _inline_value = staticmethod(external_task_records.inline_value)
+    _inline_updates = external_task_records.inline_updates
+    _inline_result = external_task_records.inline_result
 
     def _rejected(self, handle: str, reason: str) -> None:
         external_task_records.rejected(self.history, handle, reason)

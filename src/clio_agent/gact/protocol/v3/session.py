@@ -12,7 +12,7 @@ from clio_agent.gact.conversation_origin import (
 from clio_agent.gact.message_marks import MARKS_KEY, saved_message_marks
 from clio_agent.gact.protocol.v3 import utcnow_iso
 from clio_agent.gact.session_defaults import session_effort
-from clio_agent.gact.session_kind import session_kind
+from clio_agent.gact.session_kind import code_identity, session_kind
 from clio_agent.plugins.modes import normalize_conversation_mode
 
 _SESSION_STATE = {
@@ -127,6 +127,10 @@ def session_to_v3(session: Any) -> dict[str, Any]:
             "id": str(own_flow["id"]),
             "options": dict(options) if isinstance(options, Mapping) else {},
         }
+    # A Code session's checkout names where its work lives and opens it in the Code surface.
+    code = code_identity(session)
+    if code:
+        public_metadata["code"] = code
     if public_metadata:
         row["metadata"] = public_metadata
     return row

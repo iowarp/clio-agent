@@ -605,6 +605,8 @@ def _stop_wins(state: Any) -> None:
         stopped_error_info,
     )
 
+    if state.stopped_by_watchdog:
+        return  # the stop was the timeout's own: provider_timeout is the outcome
     event = getattr(state, "turn_cancel_event", None)
     requested = bool(event is not None and event.is_set()) or (
         state.sid in state.app.state.cancel_flags

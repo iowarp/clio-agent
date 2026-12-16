@@ -62,6 +62,10 @@ def node_confinement(app: Any, session_id: str) -> dict[str, Any]:
 
     if is_read_only_side_session(session):
         confinement["read_only"] = True  # its shell writes only scratch and temp
+    from clio_agent.gact.repository_write_guard import owns_repositories  # noqa: PLC0415
+
+    if owns_repositories(session):
+        confinement["code_owns_repositories"] = True  # its shell writes in no repository
     return confinement
 
 

@@ -7,7 +7,7 @@ import logging
 import threading
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -234,3 +234,30 @@ def session_effort(metadata: Mapping[str, object]) -> str | None:
         return None
     value = metadata.get("effort") or metadata.get("thinking_level")
     return str(value) if value else None
+
+
+def default_session_fields(app: Any, metadata: dict[str, Any]) -> dict[str, Any]:
+    """What a conversation the server opens itself takes from Settings > Session defaults.
+
+    Stamps the default effort and pins the default agent into ``metadata`` (in place), so it
+    starts like one opened from New conversation. Raises ``SessionAgentUnavailable`` when
+    the default agent does not resolve.
+    """
+    from clio_agent.gact.agents.resolution import prepare_session_agent  # noqa: PLC0415
+
+    defaults = app.state.session_defaults.get()
+    apply_default_effort(metadata, defaults)
+    resolution = prepare_session_agent(app, metadata)
+    model = (
+        {"provider_id": defaults.provider_id, "model_id": defaults.model_id}
+        if defaults.provider_id and defaults.model_id
+        else None
+    )
+    return {
+        "model": model,
+        "agent": {"id": resolution.agent["id"]},
+        "mode": defaults.mode,
+        "edit_mode": defaults.edit_mode,
+        "routing_mode": defaults.routing_mode,
+        "approval_mode": defaults.approval_mode,
+    }

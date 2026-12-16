@@ -29,11 +29,12 @@ if TYPE_CHECKING:
 
 
 def forget_evicted_session(app: "FastAPI", sid: str, *, is_active: Callable[[], bool]) -> None:
-    """Drop the session's A2UI projection and release ARC's copy and its model clients."""
+    """Drop the session's A2UI projection and release ARC's copy, model clients, and ACP worker."""
 
     _forget_a2ui_projection(app, sid)
     _release_arc_session(app, sid, is_active)
     _release_model_clients(app, sid, is_active)
+    _release_acp_worker(app, sid, is_active)
 
 
 def _forget_a2ui_projection(app: "FastAPI", sid: str) -> None:
@@ -111,3 +112,20 @@ def _release_model_clients(app: "FastAPI", sid: str, is_active: Callable[[], boo
         trace.event("RESIDENT-LEDGER", "model_clients_released session=%s", sid)
 
     schedule_off_loop(release, label="resident_ledger.model_clients_release")
+
+
+def _release_acp_worker(app: "FastAPI", sid: str, is_active: Callable[[], bool]) -> None:
+    """Close an idle ACP subprocess+proxy off the event loop; keep FX_SESSIONS_DIR intact."""
+
+    acp = getattr(app.state, "acp_supervisor", None)
+    if acp is None:
+        return
+
+    def release() -> None:
+        if is_active():
+            trace.event("RESIDENT-LEDGER", "acp_release_skipped_active session=%s", sid)
+            return
+        released = acp.release_idle_sync(sid)
+        trace.event("RESIDENT-LEDGER", "acp_released session=%s released=%s", sid, released)
+
+    schedule_off_loop(release, label="resident_ledger.acp_release")

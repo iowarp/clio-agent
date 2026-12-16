@@ -19,6 +19,7 @@ from mcp.shared.exceptions import MCPError
 
 from clio_agent.gact.agents.resolution import SessionAgentUnavailable, session_resolution
 from clio_agent.gact.parts import Part
+from clio_agent.gact.runtime.command_table import command_row
 from clio_agent.runtime import trace
 
 if TYPE_CHECKING:
@@ -87,34 +88,20 @@ def prompt_rows(app: "FastAPI", sid: str) -> list[dict[str, Any]]:
             arguments = _argument_rows(prompt)
             ident = command_id(server, name)
             rows.append(
-                {
-                    "kind": "mcp_prompt",
-                    "id": ident,
-                    "name": ident,
-                    "qualified_id": ident,
-                    "plugin": "",
-                    "source": "mcp_prompt",
-                    "label": server,
-                    "title": str(getattr(prompt, "title", "") or name),
-                    "description": str(getattr(prompt, "description", "") or ""),
-                    "argument_hint": " ".join(
+                command_row(
+                    ident,
+                    kind="mcp_prompt",
+                    source="mcp_prompt",
+                    label=server,
+                    title=str(getattr(prompt, "title", "") or name),
+                    description=str(getattr(prompt, "description", "") or ""),
+                    argument_hint=" ".join(
                         f"<{a['name']}>" if a["required"] else f"[{a['name']}]" for a in arguments
                     ),
-                    "arguments": arguments,
-                    "aliases": [],
-                    "status": "available",
-                    "enabled": True,
-                    "disabled_reason": "",
-                    "disabled_detail": "",
-                    "unsupported_fields": [],
-                    "agent": "",
-                    "handler": "",
-                    "path": "",
-                    "server": server,
-                    "prompt": name,
-                    "prompt_template": "",
-                    "root": "",
-                }
+                    arguments=arguments,
+                    server=server,
+                    prompt=name,
+                )
             )
     return rows
 

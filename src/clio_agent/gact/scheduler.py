@@ -42,7 +42,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -144,6 +144,9 @@ class Schedule:
     cross_run_memory: str = "same_session"
     #: spawn an AgentTask instead of posting a question (#948 AgentTask). Stored seam.
     spawn_task: bool = False
+    #: A Code job (``gact/code_runs.py``): each fire runs ``question`` on a fresh Code
+    #: thread of this repository spec; ``session_id`` is then empty.
+    code: dict[str, Any] = field(default_factory=dict)
 
     def to_wire(self) -> dict[str, Any]:
         return asdict(self)
@@ -484,6 +487,7 @@ class ScheduleStore:
         cross_run_memory: str = "same_session",
         spawn_task: bool = False,
         goal: str = "",
+        code: Optional[dict[str, Any]] = None,
         now: Optional[datetime] = None,
     ) -> Schedule:
         """Validate + register a schedule, computing its first ``next_fire_at``.
@@ -554,6 +558,7 @@ class ScheduleStore:
             else "same_session",
             spawn_task=bool(spawn_task),
             goal=(goal or "").strip(),
+            code=dict(code or {}),
         )
         with self._lock:
             self._schedules[sid] = sch
@@ -616,14 +621,6 @@ class ScheduleStore:
         if recurring and max_lifetime_s() > 0:
             return ref + timedelta(seconds=max_lifetime_s())
         return None
-
-    def add(self, *, session_id: str, cron: str, question: str) -> Schedule:
-        """Legacy convenience: a recurring cron schedule with server defaults (#21).
-
-        Delegates to :meth:`create` so the HTTP route and older callers get the P4.3
-        timezone + clamp + next-fire behaviour without re-implementing it."""
-
-        return self.create(session_id=session_id, cron=cron, question=question)
 
     # -- reads ------------------------------------------------------------- #
     def get(self, sid: str) -> Optional[Schedule]:

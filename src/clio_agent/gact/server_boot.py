@@ -37,6 +37,54 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
 
 
+_LISTEN_WAIT_CAP_S = 2.0
+_LISTEN_POLL_S = 0.01
+_LISTEN_SETTLE_S = 0.02
+
+
+async def wait_until_listening(app: FastAPI) -> None:
+    """Wait until uvicorn has bound its socket when booting a served app.
+
+    Defers import-lock and GIL-heavy background work until the server can
+    accept and answer ``GET /v1/health`` without competing against cold imports.
+    """
+    if not getattr(app.state, "server_boot", False):
+        return
+    server = getattr(app.state, "uvicorn_server", None)
+    if server is None:
+        await asyncio.sleep(0)
+        return
+    deadline = time.monotonic() + _LISTEN_WAIT_CAP_S
+    while not getattr(server, "started", False) and time.monotonic() < deadline:
+        await asyncio.sleep(_LISTEN_POLL_S)
+    await asyncio.sleep(_LISTEN_SETTLE_S)
+
+
+async def wait_after_task_runtime(app: FastAPI) -> None:
+    """Wait until the server is listening and ``task_runtime`` has settled.
+
+    Keeps optional background probes (orphan census, capabilities prewarm,
+    provider catalog refresh) off CPython's import lock while ``clio-core``
+    attachment and ``task_runtime`` startup are on the critical path.
+    """
+    await wait_until_listening(app)
+    if not getattr(app.state, "server_boot", False):
+        return
+    readiness = getattr(app.state, "task_runtime_start", None)
+    if readiness is None:
+        return
+    try:
+        await asyncio.shield(readiness)
+    except asyncio.CancelledError:
+        raise
+    except BaseException as exc:  # noqa: BLE001 - failure is already recorded on readiness
+        logger.warning(
+            "deferred boot task proceeding after task runtime failure "
+            "reason=task_runtime_not_ready error=%r",
+            exc,
+        )
+
+
 async def reap_orphans(app: FastAPI) -> None:
     """Reap proven orphans of an earlier server and publish the census to health.
 
@@ -44,9 +92,20 @@ async def reap_orphans(app: FastAPI) -> None:
     runs at the end of install or upgrade and in ``clio-agent doctor --gc``
     (:func:`clio_agent.tools.mcp_cache.prune_owned_mcp_cache`).
     """
-    from clio_agent.gact.routes.system import _prime_orphan_scan_cache  # noqa: PLC0415
+    await wait_after_task_runtime(app)
 
-    await _prime_orphan_scan_cache(app)
+    def _load_reaper() -> Any:
+        from clio_agent.runtime.process_census import boot_reap_off_loop  # noqa: PLC0415
+
+        return boot_reap_off_loop
+
+    boot_reap_off_loop = await asyncio.to_thread(_load_reaper)
+    app.state.orphan_scan_refreshing = True
+    try:
+        app.state.orphan_scan_rows = await boot_reap_off_loop()
+        app.state.orphan_scan_at = time.time()
+    finally:
+        app.state.orphan_scan_refreshing = False
 
 
 async def prepare_protection(app: FastAPI, *, windows: bool) -> None:
@@ -414,6 +473,8 @@ def start_task_runtime(
 
         from clio_agent.gact import boot_timing  # noqa: PLC0415
 
+        await wait_until_listening(app)
+
         def _load_task_runtime() -> Any:
             ensure_mcp_sdk_preloaded()
             return importlib.import_module("clio_agent.gact.task_runtime")
@@ -531,6 +592,7 @@ def start_provider_catalog(app: FastAPI) -> asyncio.Task | None:
             logger.exception("auto_default_lm_startup_error reason=unexpected_error")
 
     async def _run() -> None:
+        await wait_after_task_runtime(app)
         await boot_timing.timed(
             app, "copilot_runtime_early", asyncio.to_thread(_prepare_copilot_runtime_early)
         )
@@ -604,9 +666,10 @@ async def close_request_owners(app: "FastAPI") -> None:
     from clio_agent.gact.routes.session_creation import close_creation_executor  # noqa: PLC0415
 
     close_creation_executor(app)
-    boot_doctor = getattr(app.state, "health_boot_task", None)
-    if boot_doctor is not None:
-        boot_doctor.cancel()  # its probe thread ends on its own 1 s timeouts
+    for attr in ("health_boot_starter_task", "health_boot_task"):
+        boot_doctor = getattr(app.state, attr, None)
+        if boot_doctor is not None and not boot_doctor.done():
+            boot_doctor.cancel()  # its probe thread ends on its own 1 s timeouts
     sign_ins = getattr(app.state, "mcp_sign_ins", None)
     if sign_ins is not None:
         await sign_ins.close()
@@ -798,9 +861,26 @@ def start(app: "FastAPI") -> None:
     # the actual install runs in start_after_ready after task_runtime_ready.
     provider_support_boot.claim_at_boot(app)
     from clio_agent.gact.routes import health_boot  # noqa: PLC0415 - routes import this module
-    from clio_agent.gact.routes.system import collect_boot_health_report  # noqa: PLC0415
 
-    health_boot.start_boot_collection(app, collect_boot_health_report)
+    def _collect_boot_health(target_app: "FastAPI") -> Any:
+        from clio_agent.gact.routes.system import collect_boot_health_report  # noqa: PLC0415
+
+        return collect_boot_health_report(target_app)
+
+    async def _start_boot_health() -> None:
+        await wait_until_listening(app)
+        try:
+            health_boot.start_boot_collection(app, _collect_boot_health)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "boot health collection failed to start reason=health_boot_start_failed error=%r",
+                exc,
+            )
+
+    app.state.health_boot_starter_task = asyncio.get_running_loop().create_task(
+        _start_boot_health(),
+        name="clio-health-boot-start",
+    )
     from clio_agent.gact import session_scratch_sweep  # noqa: PLC0415
 
     session_scratch_sweep.start(app)  # stale per-session scratch folders (TD56)

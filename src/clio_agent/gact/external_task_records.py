@@ -196,3 +196,42 @@ def rejected(history: Any, handle: str, reason: str) -> None:
             ),
             observation_id=uuid4().hex,
         )
+
+
+def inline_value(reply: Any) -> dict[str, Any]:
+    """The recorded content of an inline reply."""
+    return {
+        "content": [part.model_dump(mode="json") for part in reply.content],
+        "structuredContent": reply.structured_content,
+        "isError": reply.is_error,
+    }
+
+
+def inline_updates(tasks: Any, session_id: str, *, reply: Any, at: str = "") -> dict[str, Any]:
+    """Confirm an inline reply's content; the snapshot fields that settle the call
+    (at ``at``, or now)."""
+    result = tasks.history.write_content(session_id, inline_value(reply))
+    return {
+        "status": "failed" if reply.is_error else "completed",
+        "raw_status": "inline",
+        "activity": "",
+        "terminal_at": at or now(),
+        "updated_at": at or now(),
+        "settlement": "external_acknowledged",
+        "result": result,
+        "backend_observation": result,
+        "supported_actions": ("get_result",),
+    }
+
+
+def inline_result(tasks: Any, handle: str, reply: Any) -> None:
+    with tasks.history.serialized():
+        current = tasks.history.task_snapshot(handle)
+        updates = inline_updates(tasks, current.owner.session_id, reply=reply)
+        # An actual inline result settles this invocation, even if cancellation
+        # was requested while it ran. It is not a remote cleanup receipt.
+        observed = current.model_copy(update=updates)
+        tasks.history.record_snapshot(observed, observation_id=uuid4().hex)
+        if observed.attention_episode is not None:
+            publish_task_notice(tasks.history, observed, episode=observed.attention_episode)
+        # Inline output is already this invocation's observation; no task wake.

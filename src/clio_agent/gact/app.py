@@ -475,8 +475,28 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     from clio_agent.gact import capabilities_snapshot  # noqa: PLC0415
 
-    # Collect the capabilities snapshot now, so the first probe already finds it.
-    capabilities_snapshot.start(app)
+    # Collect the capabilities snapshot after uvicorn binds on served boots so cold
+    # catalog parsing does not contend with socket bind and the first health probe.
+    capabilities_boot_task: Optional[asyncio.Task] = None
+    if getattr(app.state, "server_boot", False):
+
+        async def _start_capabilities_after_listen() -> None:
+            await server_boot.wait_after_task_runtime(app)
+            try:
+                capabilities_snapshot.start(app)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "capabilities snapshot failed to start "
+                    "reason=capabilities_snapshot_start_failed error=%r",
+                    exc,
+                )
+
+        capabilities_boot_task = asyncio.create_task(
+            _start_capabilities_after_listen(),
+            name="clio-capabilities-snapshot-start",
+        )
+    else:
+        capabilities_snapshot.start(app)
 
     try:
         from clio_agent.secrets import get_secret_store, migrate_legacy_secrets  # noqa: PLC0415
@@ -537,6 +557,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         bundled_archives_task = getattr(app.state, "bundled_archives_task", None)
         await server_boot.stop_producers(
             task,
+            capabilities_boot_task,
             post_ready_task,
             agent_task,
             lm_config_task,
@@ -627,14 +648,19 @@ async def _construct_agent_async(app: "FastAPI") -> None:
 
         return dspy, ClioAgent, load_config_from_env
 
+    async def _preload_after_listen() -> tuple[Any, Any, Any]:
+        await server_boot.wait_until_listening(app)
+        return await asyncio.to_thread(_preload_agent_modules)
+
     try:
         # The ONE per-process ARC, injected so the agent never mints its own (no per-build
         # ARC churn / trace ⊋ ARC split). Overlap clio-core attach with importing dspy and
-        # ClioAgent off-loop; openai/numpy/litellm stay lazy so native SDK providers
-        # (copilot, claude_code, codex) never pay their 3.5-29 s import cost at boot.
+        # ClioAgent off-loop once uvicorn is listening; openai/numpy/litellm stay lazy so
+        # native SDK providers (copilot, claude_code, codex) never pay their 3.5-29 s import
+        # cost at boot.
         arc, (dspy, ClioAgent, load_config_from_env) = await asyncio.gather(
             server_boot.process_arc_off_loop(app),
-            asyncio.to_thread(_preload_agent_modules),
+            _preload_after_listen(),
         )
     except Exception as exc:  # noqa: BLE001
         from clio_agent.gact.agent_initialization import record_init_failure  # noqa: PLC0415
@@ -773,6 +799,9 @@ def build_app(
         version=GACT_BACKEND_VERSION,
         lifespan=_lifespan,
     )
+    # Install the final State object before middleware captures it.
+    session_store_path = sessions_path if sessions_path is not None else _default_store_path()
+    install_lazy_a2ui_store(app, session_store_path.parent)
 
     install_protocol_negotiation(app)
     asyncio_wait_release.install()  # a pooled MCP session never keeps a tool call's turn
@@ -800,7 +829,6 @@ def build_app(
     # context (TestClient normally runs it, but older FastAPI + some
     # test-utility paths don't).
     app.state.started_at = time.time()
-    session_store_path = sessions_path if sessions_path is not None else _default_store_path()
     app.state.sessions = SessionStore(path=session_store_path)
     app.state.agent = agent  # may be None; POST message checks before using
     _set_app_arc(app, arc)  # arc may be None; /v1/memory/stats returns zeros then
@@ -816,7 +844,6 @@ def build_app(
     # per-session pub/sub. POST /messages
     # publishes; /v1/sessions/{sid}/events subscribers consume.
     app.state.bus = EventBus()
-    install_lazy_a2ui_store(app, session_store_path.parent)
     trace_root = (
         paths.user_state_dir() / "traces"
         if session_store_path.parent == paths.server_state_dir()
@@ -1063,7 +1090,7 @@ def build_app(
     app.state.schedules = _SchedStore(
         path=session_store_path.with_name("schedules.json") if session_store_path else None
     )
-    initialize_session_defaults(app, sessions_path)
+    initialize_session_defaults(app, session_store_path)
     app.state.scheduler_task = None
     # iowarp/clio-agent#22: shared session tokens.
     app.state.shared_tokens = {}
@@ -1448,12 +1475,10 @@ def run_server(
     app_to_run.state.want_agent = not no_agent and bool(explicit_lm_provider())
 
     if reload:
-        uvicorn.run(
-            app_to_run,
-            host=host,
-            port=port,
-            reload=True,
-        )
+        from clio_agent.gact.auth import refuse_open_bind  # noqa: PLC0415
+
+        refuse_open_bind(host)
+        uvicorn.run(app_to_run, host=host, port=port, reload=True)
         return
 
     desktop_lifecycle.serve_foreground(app_to_run, host=host, port=port)

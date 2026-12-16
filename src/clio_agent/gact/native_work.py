@@ -121,6 +121,7 @@ class NativeWork:
 
         async def execute() -> dict[str, Any]:
             from clio_agent.tools.write_scope import (  # noqa: PLC0415
+                tool_code_owns_repositories_context,
                 tool_read_only_context,
                 tool_write_root_context,
             )
@@ -135,6 +136,9 @@ class NativeWork:
                     tool_workspace_context(submission.workspace),
                     tool_write_root_context(node),
                     tool_read_only_context(bool(submission.confinement.get("read_only"))),
+                    tool_code_owns_repositories_context(
+                        bool(submission.confinement.get("code_owns_repositories"))
+                    ),
                     pinned_room(room),
                 ):
                     return await body(submission, evidence)

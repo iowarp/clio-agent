@@ -82,6 +82,11 @@ def _fire_schedule(app: "FastAPI", sch: Any) -> None:
     (including this mark, for anything it successfully fires) before ``due_now()`` is
     queried, so a schedule fired via the retry path can't reappear in the due-scan."""
 
+    if sch.code:
+        from clio_agent.gact.code_jobs import fire_code_job  # noqa: PLC0415
+
+        fire_code_job(app, sch)  # a fresh Code thread each fire, not a session's turn
+        return
     if not admit_loop_wakeup(app, sch):
         return
     sess = app.state.sessions.get(sch.session_id)
@@ -206,6 +211,7 @@ async def _scheduler_tick(app: "FastAPI") -> None:
     the next minute boundary so slow ticks don't drift past cron minutes."""
 
     reconciled = False
+    app.state.scheduler_loop = asyncio.get_running_loop()  # where a Code job's run starts
     while True:
         try:
             if not reconciled:

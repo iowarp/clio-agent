@@ -32,6 +32,7 @@ class RunRequestFields(BaseModel):
     unattended: bool = False
     max_turns: Optional[int] = Field(default=None, ge=1)
     max_budget_usd: Optional[float] = Field(default=None, gt=0)
+    max_budget_tokens: Optional[int] = Field(default=None, ge=1)
 
     def run_limits(self) -> dict[str, Any]:
         """The limits this request sets (empty when none)."""
@@ -41,6 +42,7 @@ class RunRequestFields(BaseModel):
             for key, value in (
                 ("max_turns", self.max_turns),
                 ("max_budget_usd", self.max_budget_usd),
+                ("max_budget_tokens", self.max_budget_tokens),
             )
             if value is not None
         }

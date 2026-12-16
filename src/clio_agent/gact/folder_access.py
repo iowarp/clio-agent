@@ -34,7 +34,14 @@ FOLDER_RESOLUTION_LOCK = threading.RLock()
 
 
 def bind_folder_gate(app: FastAPI, gate: Callable[..., str]) -> Callable[..., str]:
-    """Ground direct permission calls in their session's actual workspace."""
+    """Ground direct permission calls in their session's actual workspace.
+
+    A write to a file a repository tracks is refused there first, before ``gate`` asks
+    (:mod:`clio_agent.gact.repository_write_guard`).
+    """
+    from clio_agent.gact.repository_write_guard import guard_repository_writes  # noqa: PLC0415
+
+    gate = guard_repository_writes(app, gate)
 
     def grounded(
         name: str, args: Mapping[str, Any], context: Mapping[str, Any] | None = None

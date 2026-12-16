@@ -14,6 +14,7 @@ from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.gact.child_report_fit import report_room
 from clio_agent.gact.off_loop import join_off_loop
 from clio_agent.gact.read_only_outcomes import outcomes_recorded
+from clio_agent.gact.session_kind import session_kind
 from clio_agent.gact.task_access import TaskAccess
 from clio_agent.gact.task_tool_collection import collected as _collected
 from clio_agent.gact.tool_observation import CollectedTaskResult
@@ -238,14 +239,21 @@ def build_task_tools() -> list[Any]:
                     raise ValueError("Message recipient is unavailable")
             except ValueError:
                 raise ValueError("Message recipient is unavailable") from None
-            if app.state.sessions.get(recipient) is None:
+            session = app.state.sessions.get(recipient)
+            if session is None:
                 raise ValueError("Message recipient is unavailable")
+            if session_kind(session) == "code":
+                return {"code_session": recipient}
             mail = app.state.conversations.mail.peer(
                 caller, target, message, invocation_id=invocation, reply_to=reply_to
             )
             return {"message_id": mail.id, "session_id": mail.recipient_session, "accepted": True}
 
-        return await app.state.task_history.io.run(send)
+        sent = await app.state.task_history.io.run(send)
+        if "code_session" in sent:
+            # A Code engine never reads the session mailbox: the message steers its turn.
+            return await app.state.acp_tasks.message(sent["code_session"], message)
+        return sent
 
     tools = [
         _tool(

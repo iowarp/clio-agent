@@ -43,7 +43,7 @@ from typing import Literal
 from fastapi import WebSocket
 from starlette.datastructures import State
 
-from clio_agent.gact.auth import supplied_bearer_token
+from clio_agent.gact.auth import browser_cookie_admits, supplied_bearer_token
 from clio_agent.gact.infrastructure.models import InfrastructureTarget
 from clio_agent.gact.origin_guard import browser_origin_allowed
 
@@ -140,7 +140,7 @@ def transport_refusal(
     if expected is None:
         return None
     supplied = supplied_bearer_token(websocket.scope)
-    if hmac.compare_digest(supplied, expected):
+    if hmac.compare_digest(supplied, expected) or browser_cookie_admits(websocket.scope, app_state):
         return None
     return TransportRefusal(
         4401,

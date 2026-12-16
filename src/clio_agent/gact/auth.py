@@ -144,6 +144,89 @@ def is_loopback_address(address: str | None) -> bool:
     return bool(mapped is not None and mapped.is_loopback)
 
 
+CODE_API_PREFIX = "/v1/code/"
+REMOTE_CODE_REFUSED = "remote_code_requires_token"
+_REMOTE_CODE_MESSAGE = (
+    "Code is not served beyond this computer without a bearer token. Reach CLIO through "
+    "an SSH tunnel to 127.0.0.1, or set CLIO_GACT_BEARER_TOKEN."
+)
+
+
+def _is_network_peer(address: str | None) -> bool:
+    """A peer with a non-loopback IP address (an in-process client has none)."""
+
+    try:
+        ipaddress.ip_address(address or "")
+    except ValueError:
+        return False
+    return not is_loopback_address(address)
+
+
+def _trusted_loopback(scope: Scope, state: State) -> bool:
+    """A loopback peer, on a server that does not treat loopback as the network."""
+
+    getter: PeerAddressGetter = getattr(state, "peer_address_getter", peer_address_from_scope)
+    return is_loopback_address(getter(scope)) and not getattr(
+        state, "loopback_requires_token", False
+    )
+
+
+def browser_cookie_admits(scope: Scope, state: State) -> bool:
+    """Whether a loopback request carries the cookie a ``clio web`` ticket set.
+
+    See :mod:`clio_agent.gact.browser_tickets`.
+    """
+
+    tickets = getattr(state, "browser_tickets", None)
+    return tickets is not None and _trusted_loopback(scope, state) and tickets.admits_cookie(scope)
+
+
+def caller_may_mint_browser_ticket(scope: Scope, state: State) -> bool:
+    """Only this server's own user on loopback, or a valid bearer, may mint a ticket."""
+
+    if has_valid_bearer(scope, getattr(state, "bearer_token", None)):
+        return True
+    same_user: PeerUserCheck = getattr(state, "peer_user_check", loopback_peer_is_server_user)
+    return _trusted_loopback(scope, state) and same_user(scope)
+
+
+def tokenless_code_refusal(scope: Scope, state: State) -> str | None:
+    """Why a Code request is refused on a server with no bearer token, or ``None``.
+
+    Code edits repositories and opens a shell, so without a token only this
+    server's own user on loopback reaches it, or a browser it signed in with
+    ``clio web``: a network peer gets ``remote_code_requires_token`` and another
+    account's loopback peer ``authentication_required``.
+    """
+
+    if getattr(state, "bearer_token", None) is not None:
+        return None
+    getter: PeerAddressGetter = getattr(state, "peer_address_getter", peer_address_from_scope)
+    address = getter(scope)
+    if _is_network_peer(address):
+        return REMOTE_CODE_REFUSED
+    same_user: PeerUserCheck = getattr(state, "peer_user_check", loopback_peer_is_server_user)
+    if (
+        is_loopback_address(address)
+        and not same_user(scope)
+        and not browser_cookie_admits(scope, state)
+    ):
+        return "authentication_required"
+    return None
+
+
+def _remote_code_refusal() -> JSONResponse:
+    envelope = ErrorEnvelope(
+        error=ErrorInfo(
+            error=REMOTE_CODE_REFUSED,
+            message=_REMOTE_CODE_MESSAGE,
+            details={"path_prefix": CODE_API_PREFIX},
+            recoverable=False,
+        )
+    )
+    return JSONResponse(status_code=403, content=envelope.model_dump(exclude_none=True))
+
+
 def _is_session_sse_path(path: str) -> bool:
     parts = path.strip("/").split("/")
     return len(parts) == 4 and parts[:2] == ["v1", "sessions"] and parts[3] == "events"
@@ -227,11 +310,13 @@ class BearerAuthMiddleware:
     """Require the configured bearer token from every HTTP peer but this server's own user.
 
     A loopback peer is admitted without the token only when its socket belongs to
-    the account this server runs as (:mod:`clio_agent.gact.peer_user`). Another
+    the account this server runs as (:mod:`clio_agent.gact.peer_user`), or when it
+    carries the cookie of a browser ticket (:mod:`clio_agent.gact.browser_tickets`). Another
     account's loopback connection is handled like a remote peer. With no token
     configured, remote peers are admitted as before (``serve`` refuses to bind
-    beyond loopback without one), and another account's loopback peer is refused,
-    since it has no way to authenticate.
+    beyond loopback without one) except on the Code API, which refuses them with
+    ``remote_code_requires_token`` however the server was started; another
+    account's loopback peer is refused, since it has no way to authenticate.
     """
 
     def __init__(self, app: ASGIApp, *, token: str | None, state: State) -> None:
@@ -254,10 +339,21 @@ class BearerAuthMiddleware:
             same_user: PeerUserCheck = getattr(
                 self._state, "peer_user_check", loopback_peer_is_server_user
             )
-            if same_user(scope):
+            own = same_user(scope)
+            tickets = getattr(self._state, "browser_tickets", None)
+            if tickets is not None and _host_trusted(scope):
+                redeemed = tickets.redemption(scope, same_user=own)
+                if redeemed is not None:
+                    await redeemed(scope, receive, send)
+                    return
+            if own or browser_cookie_admits(scope, self._state):
                 await self._app(scope, receive, send)
                 return
         elif self._token is None:
+            path = str(scope.get("path") or "")
+            if path.startswith(CODE_API_PREFIX) and _is_network_peer(getter(scope)):
+                await _remote_code_refusal()(scope, receive, send)
+                return
             await self._app(scope, receive, send)
             return
 
@@ -280,12 +376,26 @@ class BearerAuthMiddleware:
             return
 
         if loopback and not getattr(self._state, "loopback_requires_token", False):
+            from clio_agent.gact.browser_tickets import signed_out_page  # noqa: PLC0415
+
+            page = signed_out_page(scope)
+            if page is not None:
+                await page(scope, receive, send)
+                return
             await _authentication_refusal(
-                "This connection comes from another account on this computer; "
-                "it needs this server's bearer token."
+                "This connection comes from another account on this computer; it needs "
+                "this server's bearer token, or a browser opened with 'clio web'."
             )(scope, receive, send)
             return
         await _authentication_refusal()(scope, receive, send)
+
+
+def _host_trusted(scope: Scope) -> bool:
+    """The origin guard's Host check passes, so a ticket's cookie lands on this server."""
+
+    from clio_agent.gact.origin_guard import trust_refusal  # noqa: PLC0415
+
+    return trust_refusal(scope) is None
 
 
 def _sandbox_document_or_service(scope: Scope) -> bool:
@@ -313,6 +423,13 @@ def configure_bearer_auth(app: FastAPI) -> None:
     app.state.peer_address_getter = peer_address_from_scope
     app.state.peer_user_check = loopback_peer_is_server_user
     app.state.loopback_requires_token = token is not None and loopback_requires_token()
+    from clio_agent.gact.browser_tickets import (  # noqa: PLC0415
+        BrowserTickets,
+        register_browser_ticket_route,
+    )
+
+    app.state.browser_tickets = BrowserTickets()
+    register_browser_ticket_route(app)
     # Inner to the bearer check: a request admitted without a valid token
     # (loopback, or no token configured) still may not change state from an
     # untrusted web page.

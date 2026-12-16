@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from clio_agent.gact import context as gact_context
 from clio_agent.gact.agents.resolution import SessionAgentUnavailable, session_agent_def
+from clio_agent.gact.runtime.command_table import command_row
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -52,31 +53,18 @@ def skill_rows(app: "FastAPI", sid: str) -> list[dict[str, Any]]:
         qualifier = plugin or ("user" if ref.scope in {"global", "user"} else "project")
         hint = ref.meta.get("argument-hint") or ref.meta.get("argument_hint") or ""
         rows.append(
-            {
-                "kind": "skill",
-                "id": f"/{skill_id}",
-                "name": f"/{skill_id}",
-                "qualified_id": f"/{qualifier}:{skill_id}",
-                "plugin": plugin,
-                "source": f"skill_{ref.scope}",
-                "label": "",
-                "title": ref.title or skill_id,
-                "description": ref.description,
-                "argument_hint": str(hint),
-                "arguments": [],
-                "aliases": [],
-                "status": "available",
-                "enabled": True,
-                "disabled_reason": "",
-                "disabled_detail": "",
-                "unsupported_fields": [],
-                "agent": "",
-                "handler": "",
-                "path": ref.path,
-                "skill_id": skill_id,
-                "prompt_template": "",
-                "root": "",
-            }
+            command_row(
+                skill_id,
+                qualifier,
+                kind="skill",
+                plugin=plugin,
+                source=f"skill_{ref.scope}",
+                title=ref.title or skill_id,
+                description=ref.description,
+                argument_hint=str(hint),
+                path=ref.path,
+                skill_id=skill_id,
+            )
         )
     return rows
 
