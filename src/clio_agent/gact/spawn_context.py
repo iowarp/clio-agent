@@ -149,6 +149,13 @@ def resolve_child_agent(
     try:
         child = resolve_for_session(app, agent_id)
     except SessionAgentUnavailable as exc:
+        owners = _plugins_defining(plugin_service(app), agent_id)
+        if owners:
+            raise ValueError(
+                f"{agent_id!r} is a subagent of the {' and '.join(owners)} plugin, which is "
+                "not in this conversation. Add that plugin to the conversation first "
+                "(offer_plugin), then start the subagent again."
+            ) from exc
         defined = ", ".join(row["id"] for row in delegable_subagents(parent)) or "none"
         raise ValueError(
             f"Requested child agent {agent_id!r} is neither a subagent of "
@@ -159,6 +166,17 @@ def resolve_child_agent(
         AGENT_DELTA_KEY: {"add": [], "remove": []},
         AGENT_RESOLUTION_KEY: child.digest,
     }
+
+
+def _plugins_defining(service: Any, subagent_id: str) -> list[str]:
+    """The installed plugins that define ``subagent_id`` as a subagent agents may start."""
+    return sorted(
+        {
+            record.id
+            for record in service.catalog().records
+            if any(sub.id == subagent_id and not sub.internal for sub in record.subagents)
+        }
+    )
 
 
 def prepare_child_session(
