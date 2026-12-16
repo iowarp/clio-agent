@@ -172,12 +172,12 @@ def _is_tool_error(raw: Any) -> bool:
 
 def _resolve_local_gact_connection() -> tuple[str, str | None]:
     """Return ``(ws_issuer_stream_url, bearer_token)`` for this running GACT server."""
-    from clio_agent import conf  # noqa: PLC0415
     from clio_agent.gact.auth import configured_bearer_token  # noqa: PLC0415
     from clio_agent.gact.server_credentials import (  # noqa: PLC0415
         RECORD_DIR_NAME,
         _records_root,
     )
+    from clio_agent.server_port import claimed_port, configured_port  # noqa: PLC0415
 
     explicit = os.environ.get("CLIO_GACT_LOCAL_URL", "").strip().rstrip("/")
     bearer = configured_bearer_token()
@@ -200,8 +200,7 @@ def _resolve_local_gact_connection() -> tuple[str, str | None]:
                     tok = str(rec_token).strip() if isinstance(rec_token, str) else bearer
                     return f"ws://127.0.0.1:{port}/v1/auth/grants/issuer/stream", tok or None
 
-    raw_port = conf.as_int(conf.resolve("gact.port", env="CLIO_GACT_PORT", default=17800))
-    port = int(raw_port) if raw_port is not None else 17800
+    port = claimed_port() or configured_port()
     return f"ws://127.0.0.1:{port}/v1/auth/grants/issuer/stream", bearer
 
 
