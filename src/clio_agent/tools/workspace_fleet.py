@@ -93,7 +93,7 @@ def resolve_workspace_executor(agent: Any) -> Any:
                     agent._fleet_resolves_in_flight -= 1
                 if getattr(agent, "_workspace_fleet_closed", False):
                     # The agent shut down while the fleet was built: never leave it running.
-                    if executors.get(key) is executor:
+                    if key in executors and executors[key] is executor:
                         executors.pop(key, None)
                     closing = executor
                 elif executors.get(key) is executor and not getattr(executor, "closed", False):
@@ -178,7 +178,7 @@ def _resolve_locked(
     if executor is None or stale or configuration_switched:
         if configuration_switched:
             # Out of the registry before the close waits on the loop (lock released there).
-            if executors.get(key) is executor:
+            if key in executors and executors[key] is executor:
                 executors.pop(key, None)
             assert executor is not None
             try:

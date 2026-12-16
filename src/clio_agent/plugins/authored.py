@@ -360,12 +360,20 @@ def _parts(tree: ast.Module, relative: str) -> dict[str, list[dict[str, Any]]]:
                     )
         elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
             name, args, kwargs = _decorator(node.value)
-            if name == "Subagent" and args and isinstance(args[0], str):
+            if name in {"Subagent", "CodingEngine"} and args and isinstance(args[0], str):
                 found["subagents"].append(
                     {
                         "id": args[0],
                         "description": str(kwargs.get("description") or ""),
                         "file": relative,
+                        **(
+                            {
+                                "kind": "coding_engine",
+                                "engine": str(kwargs.get("engine") or "fx"),
+                            }
+                            if name == "CodingEngine"
+                            else {}
+                        ),
                     }
                 )
     return found

@@ -13,7 +13,8 @@ Kept free of heavy imports so the file policy can read it on every call.
 from __future__ import annotations
 
 import contextvars
-from collections.abc import Iterator
+import os
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -25,6 +26,58 @@ _ACTIVE_TOOL_WRITE_ROOT: contextvars.ContextVar[str] = contextvars.ContextVar(
 _ACTIVE_TOOL_READ_ONLY: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "clio_active_tool_read_only", default=False
 )
+
+#: An Agent session's tool call while the Code engine is installed: a git repository's
+#: work tree is Code's (``gact.repository_write_guard``), so the shell's fence drops it.
+_CODE_OWNS_REPOSITORIES: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "clio_code_owns_repositories", default=False
+)
+
+
+@contextmanager
+def tool_code_owns_repositories_context(owns: bool) -> Iterator[None]:
+    """Bind whether a git repository's changes belong to Code for the calling session."""
+
+    token = _CODE_OWNS_REPOSITORIES.set(bool(owns))
+    try:
+        yield
+    finally:
+        _CODE_OWNS_REPOSITORIES.reset(token)
+
+
+def code_owns_repositories() -> bool:
+    """Whether the calling session's writes stay out of every git repository."""
+
+    return _CODE_OWNS_REPOSITORIES.get()
+
+
+def git_work_tree(path: str | Path) -> Path | None:
+    """The folder holding ``.git`` that ``path`` is in or is, ``None`` outside a repository."""
+
+    start = Path(path).expanduser().absolute()
+    ceilings = {Path(c) for c in os.environ.get("GIT_CEILING_DIRECTORIES", "").split(os.pathsep)}
+    for folder in (start, *start.parents):
+        if (folder / ".git").exists():
+            return folder
+        if folder.parent in ceilings:
+            return None  # git stops its search here too
+    return None
+
+
+def code_owned_refusal(paths: Iterable[str | Path]) -> str:
+    """The refusal for writes inside a Code-owned repository, ``""`` when none is."""
+
+    if not code_owns_repositories():
+        return ""
+    repositories = sorted({str(root) for p in paths if (root := git_work_tree(p))})
+    if not repositories:
+        return ""
+    return (
+        f"CLIO's sandbox blocked this write: {', '.join(repositories)} is a git repository, "
+        "and changes to a repository are made in a Code session, so a folder grant does not "
+        "open it. Hand the change to spawn_agent_task with agent acp (code.repo_path names "
+        "the repository), with the goal, the files and the constraints."
+    )
 
 
 @contextmanager
@@ -100,8 +153,12 @@ def narrowed_write_roots(node: Path, workspace: Path | None) -> tuple[Path, ...]
 
 __all__ = [
     "active_tool_read_only",
+    "code_owned_refusal",
+    "code_owns_repositories",
+    "git_work_tree",
     "active_tool_write_root",
     "narrowed_write_roots",
+    "tool_code_owns_repositories_context",
     "tool_read_only_context",
     "tool_write_root_context",
 ]

@@ -115,25 +115,7 @@ class Resolution:
     kernel_bindings: list[dict[str, Any]] = field(default_factory=list)
 
     def body(self) -> dict[str, Any]:
-        return {
-            "agent": self.agent,
-            "plugins": self.plugins,
-            "removed": self.removed,
-            "tools": self.tools,
-            "mcp_servers": self.mcp_servers,
-            "skills": self.skills,
-            "hooks": self.hooks,
-            "subagents": self.subagents,
-            "flows": self.flows,
-            "catalogs": self.catalogs,
-            "commands": self.commands,
-            "prompt": self.prompt,
-            "model": self.model,
-            "workflow_state": self.workflow_state,
-            "delta": self.delta,
-            "diagnostics": self.diagnostics,
-            "kernel_bindings": self.kernel_bindings,
-        }
+        return {k: getattr(self, k) for k in self.__dataclass_fields__ if k != "digest"}
 
     def to_dict(self) -> dict[str, Any]:
         return {**self.body(), "digest": self.digest}
@@ -345,38 +327,23 @@ def _order_hooks(entries: list[Entry], builder: _Builder) -> list[dict[str, Any]
 
 
 def _hook_dict(hook: Any) -> dict[str, Any]:
-    return {
-        "id": hook.id,
-        "event": hook.event,
-        "kind": hook.kind,
-        "module": hook.module,
-        "attr": hook.attr,
-        "command": hook.command,
-        "args": list(hook.args),
-        "tools": hook.tools,
-        "timeout_ms": hook.timeout_ms,
-        "before": list(hook.before),
-        "after": list(hook.after),
-        "fail_closed": hook.fail_closed,
-    }
+    row = asdict(hook)
+    for key in ("args", "before", "after"):
+        row[key] = list(row[key])
+    return row
 
 
 def _provenance(entry: Entry) -> dict[str, str]:
-    if entry.source == "core":
-        return {"source": "core", "via": "core", "label": "core"}
+    if entry.source in ("core", "user"):
+        return {"source": entry.source, "via": entry.source, "label": entry.source}
     if entry.source == "mode":
         return {
             "source": "mode",
             "via": entry.via,
             "label": mode_provenance_label(entry.via),
         }
-    if entry.source == "pack":
-        return {"source": "pack", "via": entry.via, "label": f"pack {entry.via}"}
-    if entry.source == "required":
-        return {"source": "required", "via": entry.via, "label": f"required by {entry.via}"}
-    if entry.source == "user":
-        return {"source": "user", "via": "user", "label": "user"}
-    return {"source": "agent", "via": entry.via, "label": entry.via}
+    prefix = {"pack": "pack ", "required": "required by "}.get(entry.source, "")
+    return {"source": entry.source, "via": entry.via, "label": f"{prefix}{entry.via}"}
 
 
 def _resolve_set(
@@ -488,14 +455,7 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                 )
                 continue
             skill_owner[skill.id] = record.id
-            skills.append(
-                {
-                    "id": skill.id,
-                    "plugin": record.id,
-                    "path": skill.path,
-                    "description": skill.description,
-                }
-            )
+            skills.append({**asdict(skill), "plugin": record.id})
         for sub in record.subagents:
             if sub.id in sub_owner:
                 builder.error(
@@ -515,19 +475,9 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
                 )
                 continue
             flow_owner[flow.id] = record.id
-            flows.append(
-                {
-                    "id": flow.id,
-                    "plugin": record.id,
-                    "module": flow.module,
-                    "attr": flow.attr,
-                    "root": record.root,
-                    "description": flow.description,
-                    "shape": flow.shape,
-                }
-            )
+            flows.append({**asdict(flow), "plugin": record.id, "root": record.root})
         for catalog in record.catalogs:
-            catalogs.append({"id": catalog.id, "plugin": record.id, "path": catalog.path})
+            catalogs.append({**asdict(catalog), "plugin": record.id})
         for command in record.commands:
             # ``root``: the plugin folder ``${CLAUDE_PLUGIN_ROOT}`` and ``@`` lines resolve in.
             row = {**asdict(command), "aliases": list(command.aliases), "root": record.root}
@@ -551,6 +501,17 @@ def _collect(builder: _Builder, entries: list[Entry]) -> dict[str, Any]:
         "commands": commands,
         "workflow_state": workflow_state[1] if workflow_state else None,
     }
+
+
+def _subagent_entry(owner: str, sub: SubagentRecord) -> dict[str, Any]:
+    row = asdict(sub)
+    row["plugin"] = owner
+    row["plugins"] = list(sub.plugins)
+    row["tools"] = list(sub.tools) if sub.tools is not None else None
+    if sub.kind != "coding_engine":
+        for key in ("kind", "engine", "contract"):
+            row.pop(key, None)
+    return row
 
 
 #: Install locations: where a store keeps a plugin is not part of what resolved.
@@ -586,7 +547,7 @@ def _finish(
         allowed = set(tool_allowlist)
         tools = [row for row in tools if row["name"] in allowed or row.get("plugin") == "core"]
     flows = collected["flows"]
-    if flow_id not in {row["id"] for row in flows}:
+    if agent.get("kind") != "coding_engine" and flow_id not in {row["id"] for row in flows}:
         builder.error(
             "flow_missing",
             f"{agent['id']} selects flow {flow_id!r}, which no plugin provides",
@@ -625,24 +586,7 @@ def _finish(
         mcp_servers=collected["servers"],
         skills=collected["skills"],
         hooks=hooks,
-        subagents=[
-            {
-                "id": sub.id,
-                "plugin": owner,
-                "description": sub.description,
-                "plugins": list(sub.plugins),
-                "tools": list(sub.tools) if sub.tools is not None else None,
-                "flow": sub.flow,
-                "max_iters": sub.max_iters,
-                "prefers": dict(sub.prefers),
-                "structured_outputs": dict(sub.structured_outputs),
-                "prompt": sub.prompt,
-                "internal": sub.internal,
-                "derive": sub.derive,
-                "effects": sub.effects,
-            }
-            for owner, sub in collected["subagents"]
-        ],
+        subagents=[_subagent_entry(owner, sub) for owner, sub in collected["subagents"]],
         flows=flows,
         catalogs=collected["catalogs"],
         commands=collected["commands"],
@@ -787,6 +731,8 @@ def resolve_subagent(catalog: Catalog, parent: Resolution, subagent_id: str) -> 
         selections += [(PluginRef.parse(ref), "agent", row["plugin"], 1) for ref in row["plugins"]]
     removed = _resolve_set(builder, selections, Delta(), user_depth=2)
     entries = sorted(builder.entries.values(), key=lambda e: e.order)
+    is_coding = row.get("kind") == "coding_engine"
+    sub_flow = "" if is_coding else str(row.get("flow") or "react")
     agent = {
         "ref": f"{parent.agent.get('ref')}#{subagent_id}",
         "id": subagent_id,
@@ -795,15 +741,17 @@ def resolve_subagent(catalog: Catalog, parent: Resolution, subagent_id: str) -> 
         "description": row["description"],
         "version": parent.agent.get("version", ""),
         "marketplace": parent.agent.get("marketplace", ""),
-        "flow": {"id": row.get("flow") or "react", "options": {}},
+        "flow": {"id": sub_flow, "options": {}},
         "parent": parent.agent.get("ref", ""),
         "owner_plugin": row["plugin"],
-        "kind": "subagent",
+        "kind": "coding_engine" if is_coding else "subagent",
         "max_iters": row.get("max_iters", 0),
         "structured_outputs": row.get("structured_outputs") or {},
         "derive": row.get("derive") or "",
         "effects": row.get("effects") or "",
     }
+    if is_coding:
+        agent.update(engine=row.get("engine", ""), contract=dict(row.get("contract") or {}))
     return _finish(
         builder,
         agent=agent,
@@ -814,5 +762,5 @@ def resolve_subagent(catalog: Catalog, parent: Resolution, subagent_id: str) -> 
         prefers=row.get("prefers") or {},
         delta=Delta(),
         tool_allowlist=row.get("tools"),
-        flow_id=str(row.get("flow") or "react"),
+        flow_id=sub_flow,
     )

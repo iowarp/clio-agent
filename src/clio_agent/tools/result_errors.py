@@ -82,7 +82,22 @@ def structured_tool_result_error(result: Any) -> str | None:
     if explicitly_failed is not True:
         return None
     # A failed result's own text (e.g. a ToolError's code and message) beats a bare flag.
-    return _first_text(result) or "tool_result_is_error"
+    # A recorded result drops the text block that only repeats its structured content.
+    return _first_text(result) or _structured_text(result) or "tool_result_is_error"
+
+
+def _structured_text(result: Any) -> str:
+    """A failed result's structured content as text, for one whose text block was dropped."""
+    result_map = result if isinstance(result, Mapping) else {}
+    structured = getattr(result, "structured_content", None)
+    if structured is None:
+        structured = result_map.get("structuredContent", result_map.get("structured_content"))
+    if structured is None:
+        # A live client result may carry only its parsed value, as the observer copy reads it.
+        structured = getattr(result, "data", result_map.get("data"))
+    if not structured:
+        return ""
+    return json.dumps(structured, default=str, ensure_ascii=False)[:_TEXT_LIMIT]
 
 
 def _first_text(result: Any, limit: int = _TEXT_LIMIT) -> str:

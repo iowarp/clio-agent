@@ -1,7 +1,8 @@
-"""The build shim for a clio-kit without ``mcp-server --prepare``.
+"""The script that builds an older clio-kit server's environment without starting it.
 
-Moved whole from :mod:`clio_agent.tools.mcp_prepare` (#714 size ratchet), which
-imports these names.
+:mod:`clio_agent.tools.mcp_prepare` runs :data:`_KIT_BUILD_SHIM` in the launcher's own
+interpreter when a clio-kit lacks ``mcp-server --prepare`` and builds run outside the
+fence. Its exit status and repair-failure marker are the contract that module reads.
 """
 
 from __future__ import annotations
