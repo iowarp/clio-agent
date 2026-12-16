@@ -503,6 +503,70 @@ def _extract_assistant_reply(
     }
 
 
+def _ensure_remote_active_lm(
+    base_url: str,
+    *,
+    bearer_token: str | None,
+    provider_id: str,
+    model_id: str | None,
+    timeout_s: float,
+) -> tuple[bool, str, str, int, Any]:
+    """Ensure the remote GACT instance's active LM matches ``provider_id``/``model_id``.
+
+    GACT rejects per-message model overrides that differ from the active global LM
+    with HTTP 501, so multi-provider remote turns switch the active LM via
+    ``PUT /v1/providers/lm`` first.
+    """
+    pid = provider_id.strip()
+    raw_mid = (model_id or "").strip()
+    mid = "" if raw_mid.lower() == "auto" else raw_mid
+
+    lm_timeout = min(90.0, max(30.0, float(timeout_s)))
+    gcode, gbody = _http_json(
+        f"{base_url}/v1/providers/lm",
+        method="GET",
+        bearer_token=bearer_token,
+        timeout_s=lm_timeout,
+    )
+    active_pid = ""
+    active_mid = ""
+    preset_model = ""
+    if 200 <= gcode < 300 and isinstance(gbody, dict):
+        active_pid = str(gbody.get("provider_id") or gbody.get("provider") or "").strip()
+        active_mid = str(gbody.get("model") or "").strip()
+        for preset in gbody.get("presets") or []:
+            if isinstance(preset, dict) and str(preset.get("id") or "").strip() == pid:
+                preset_model = str(preset.get("suggested_model") or "").strip()
+                break
+
+    if active_pid == pid and (not mid or active_mid == mid) and active_mid:
+        return True, active_pid, active_mid, gcode, gbody
+
+    target_model = mid or preset_model
+    pcode, pbody = _http_json(
+        f"{base_url}/v1/providers/lm",
+        method="PUT",
+        bearer_token=bearer_token,
+        body={
+            "provider": pid,
+            "provider_id": pid,
+            "api_base": "",
+            "model": target_model,
+            "api_key": "x",
+        },
+        timeout_s=lm_timeout,
+    )
+    if pcode < 200 or pcode >= 300:
+        return False, pid, target_model, pcode, pbody
+
+    resolved_pid = pid
+    resolved_mid = target_model
+    if isinstance(pbody, dict):
+        resolved_pid = str(pbody.get("provider_id") or pbody.get("provider") or pid).strip()
+        resolved_mid = str(pbody.get("model") or target_model).strip()
+    return True, resolved_pid, resolved_mid, pcode, pbody
+
+
 def _run_gact_turn(
     base_url: str,
     session_id: str,
@@ -514,15 +578,37 @@ def _run_gact_turn(
     timeout_s: float,
 ) -> dict[str, Any]:
     """Post a turn to a remote GACT server and wait until the turn settles."""
-    if provider_id and model_id:
+    resolved_provider = (provider_id or "").strip() or None
+    resolved_model = (model_id or "").strip() or None
+    if resolved_provider:
+        swapped, r_pid, r_mid, scode, sbody = _ensure_remote_active_lm(
+            base_url,
+            bearer_token=bearer_token,
+            provider_id=resolved_provider,
+            model_id=resolved_model,
+            timeout_s=timeout_s,
+        )
+        if not swapped:
+            return {
+                "ok": False,
+                "status_code": scode,
+                "turn_id": None,
+                "text": "",
+                "tool_calls": [],
+                "error": sbody if isinstance(sbody, dict) else {"message": str(sbody)},
+            }
+        resolved_provider = r_pid or resolved_provider
+        resolved_model = r_mid or resolved_model
+
+    if resolved_provider and resolved_model:
         pcode, pbody = _http_json(
             f"{base_url}/v1/sessions/{session_id}",
             method="PATCH",
             bearer_token=bearer_token,
             body={
                 "model": {
-                    "provider_id": provider_id.strip(),
-                    "model_id": model_id.strip(),
+                    "provider_id": resolved_provider,
+                    "model_id": resolved_model,
                 }
             },
             timeout_s=60.0,
@@ -538,10 +624,10 @@ def _run_gact_turn(
             }
 
     msg_body: dict[str, Any] = {"parts": [{"type": "text", "text": prompt}]}
-    if provider_id and model_id:
+    if resolved_provider and resolved_model:
         msg_body["model"] = {
-            "provider_id": provider_id.strip(),
-            "model_id": model_id.strip(),
+            "provider_id": resolved_provider,
+            "model_id": resolved_model,
         }
 
     code = 0
