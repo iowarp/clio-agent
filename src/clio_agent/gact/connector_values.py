@@ -113,6 +113,23 @@ def session_choice(app: Any, sid: str, found: Entry) -> state.Choice:
     return dataclasses.replace(choice, values={**choice.values, **own})
 
 
+def choice_in_effect(found: Entry) -> state.Choice:
+    """The choice for ``found`` as the running call's conversation sees it.
+
+    The conversation's values over the person's (:func:`session_choice`) when a
+    conversation's tool call is running in this context; the person's choice otherwise
+    (a listing made outside any conversation).
+    """
+
+    from clio_agent.gact import context  # noqa: PLC0415
+
+    app = context.active_app()
+    sid = str(context.active_tool_session_id() or context.active_session_id() or "")
+    if app is None or not sid:
+        return state.choice(found.id)
+    return session_choice(app, sid, found)
+
+
 def write_overlay(
     app: Any, sid: str, connector_id: str, changes: Mapping[str, str | None]
 ) -> dict[str, str]:

@@ -199,7 +199,8 @@ async def retry_after_setup(
     connector = str(getattr(spec, "connector", "") or "")
     # A call routed through the proxy loses the error's type; the refused sign-in was
     # forgotten (``DurableOAuthProvider``), so CLIO's own record then says what is missing.
-    if not connector or not await asyncio.to_thread(held_for_setup, connector, error):
+    # Judged in the call's own context: the conversation's values are what its server ran with.
+    if not connector or not await asyncio.to_thread(context.run, held_for_setup, connector, error):
         return False
 
     def wait() -> Any:

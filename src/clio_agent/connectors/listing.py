@@ -94,15 +94,21 @@ def held_for_setup(connector_id: str, error: BaseException) -> bool:
     connector says a required value, secret or sign-in is missing. The second matters
     when the listing went through a proxy, which hands the error back as a protocol
     error and so drops its type (AQ6).
+
+    The record is the one the failing server was started under: the values of the
+    conversation making the call over the person's own
+    (:func:`clio_agent.gact.connector_values.choice_in_effect`). A value only the person's
+    default lacks is not what stopped a server this conversation started with its own.
     """
 
     if needs_setup(error):
         return True
     from clio_agent.connectors import state  # noqa: PLC0415
+    from clio_agent.gact.connector_values import choice_in_effect  # noqa: PLC0415
     from clio_agent.gact.connectors_service import missing  # noqa: PLC0415
 
     entry = state.all_entries().get(connector_id)
-    return entry is not None and bool(missing(entry, state.choice(connector_id)))
+    return entry is not None and bool(missing(entry, choice_in_effect(entry)))
 
 
 def offered(connector_id: str, tools: list[Any]) -> list[Any]:
