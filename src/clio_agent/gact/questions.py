@@ -18,6 +18,7 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
     question_surface_resource,
 )
+from clio_agent.gact import child_wait_notice
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
 from clio_agent.gact.task_history import TaskHistory
 from clio_agent.gact.task_publication import publish_task_notice
@@ -242,7 +243,10 @@ class QuestionCommands:
             if self.on_change is not None:
                 self.on_change(posted)
             reply = self.auto_reply(posted, definition) if self.auto_reply is not None else None
-            return self.answer(posted.handle, reply) if reply is not None else posted
+            if reply is not None:
+                return self.answer(posted.handle, reply)
+            child_wait_notice.question_posted(self.history, posted, definition)
+            return posted
 
     def annotate(self, handle: str, metadata: dict[str, Any]) -> TaskSnapshot:
         """Record trusted routing facts without replacing a Question's input contract."""
