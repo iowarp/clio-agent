@@ -1,0 +1,10 @@
+[project]
+name = "clio-remote"
+version = "0.1.0"
+description = "Site-agnostic JARVIS service repository for deploying an ephemeral grant-backed CLIO agent."
+requires-python = ">=3.11"
+dependencies = []
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"

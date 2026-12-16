@@ -722,6 +722,16 @@ class ClaudeStreamClientPool:
             reap_idle_session_entry(key, entry)
         return len(evicted)
 
+    def release_all_nonblocking(self) -> int:
+        """Close and drop every pooled Claude CLI client without blocking the caller."""
+        with self._guard:
+            entries = list(self._entries.values())
+            self._entries.clear()
+        for entry in entries:
+            with contextlib.suppress(Exception):
+                entry.close_nonblocking()
+        return len(entries)
+
     def release(self, session_id: str) -> None:
         """Close and drop the entry keyed to ``session_id`` (session-end teardown).
 
