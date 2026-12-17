@@ -445,6 +445,21 @@ What this decided (DA11):
 
 Not done in the hour: four repetitions of a cell under one unchanged page; any model but Sonnet 5.5 after the page changes; the plain request through `hcu`; the same probes on a desktop without the tiling window manager; Linux and macOS.
 
+### Window-only tasks through `cua`, and the split between the tree and pixels
+
+17 Dec 2026 (00:31Z), after Message 19. Two fixtures whose result exists only in their window (`.cloud-run/win/fixture_wizard.ps1`, `fixture_canvas.py`), `cua-operator` on Sonnet 5.5, foreground forbidden, ours, one run each, each result read from the fixture's own log.
+
+| Task | What is in the accessibility tree | Result | Operator time | Calls | What the operator did |
+| --- | --- | --- | --- | --- | --- |
+| A four-page set-up wizard: accept the terms, install type Custom, a folder, Finish | every control | pass | 25.5 s | 9 | one read of the tree with no picture, then five batches by element token, each field checked with `expect`; no picture, no pixel |
+| A colour picker whose swatches and Apply are only drawn | the window and nothing in it | pass | 15.2 s | 6 | one read of the tree, found nothing, one read with a picture, then two pixel clicks in one batch, delivered in the background |
+
+The focus log shows the picker's window in front for one second when it opened and the operator's clicks taking nothing. The wizard's window held the focus for the 56 s it was open: the fixture's doing, on a desktop whose window manager focuses and tiles new windows (DN64), not the driver's.
+
+Over the fourteen earlier `cua-operator` runs of 16 Dec (`m-b1-*`, `m-b2-*`, `m-bg-*`): 236 actions aimed through the tree (an element token or a name), 54 key presses, 23 pixel actions, 8 other. The pixel actions are in the Paint runs (the canvas) and in the Office document runs (a cell or the page body). After the operator page asked for reads without a picture, the Notepad runs took none and the Paint run three.
+
+What an operator's request carries, from a batch 2 run (`m-b2-notes-cua-operator-r1.json`): a 20,687-character system prompt and fifteen listed tools of 25,994 characters, none of them the driver's (`wait_tasks`, `ask_user`, `create_artifact`, `deploy_remote_clio`, `offer_plugin`, `plan_enter`, `plan_exit`, `plan_update`, `run_python`, `run_remote_clio_turn`, `search_tools`, `show_in_workbench`, `write_todos`, `load_skill`, `submit`); the driver's tools are deferred and loaded with the first step. That is 25,859 input tokens at the first step and the same again, cached, at every later one: 385,771 input tokens for the nine-call wizard task. The operator is a subagent the plugin defines, as Message 13 said it could be. A subagent without core's tools and prompt parts does not exist on this branch or on `develop` at `4a7e93035` (`sdk/subagent.py` has no such field; `bare` exists for an agent and means no tools at all), and the owner's instruction was to change nothing in clio-agent for it, so the lean operator is not built.
+
 ### The plain request again, end to end
 
 Session `sess_a4d5f9863d2f`, the request of the earlier rows word for word ("In Excel, in its window so I can watch: …"), nothing directed, the fleet's fast role unset. The conversation's agent (Sonnet 5.5) offered the connector, loaded `drive-the-desktop`, started `hcu-operator` by itself, which ran on Haiku 5.5, then parsed the saved file itself and said "the mouse and keyboard are yours again". Whole turn **142.8 s**, a correct file. The same request took 252 s to 22 minutes before. The conversation's agent now accounts for most of it: eleven steps and 1.08 USD of its own (four tool searches and three skill loads before the hand-off), against about 0.02 USD for the operator.
@@ -621,3 +636,10 @@ On keeping Hybrid Computer Use as a second driver:
 > Basically, what I'm saying is based on what you have presented to me as of right now, the paper does not validate and does not reproduce. And so, based on the current results, I would say we are throwing out HCU and just doing core. It's not core first and HCU second, it's core only because HCU makes no sense. So that's you, and I don't know how, in what universe you saw those results and you thought that we should keep HCU. What is the fundamental? Why would we ever, right? Use HCU. HCU was first because it was supposed to be significantly faster, significantly cheaper, even though it's more annoying to use. It has to be compiled by us and maintained by us. And even though it doesn't support background actions, right? So everything on HCU is worse, other than the fact that it's supposed to be faster and cheaper. If you cannot show that it is faster and cheaper, then we will nuke it, right? I still don't understand under what universe you've decided, yeah, let's keep HCU second. Like, then what's the point of keeping HCU?
 
 "Core" and "ACU" are the dictation's spellings of Cua.
+
+### Message 19
+
+After the removal:
+
+> then the question, is does clio using cua use properly the visual vs accesibiluity approaches? did we buyild adn thest the packaged included subagent type? since you complained about how big the system prompt was?
+
