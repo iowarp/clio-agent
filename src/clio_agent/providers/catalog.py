@@ -127,7 +127,7 @@ PROVIDERS: tuple[Provider, ...] = (
     # ----- cloud / proxy ---------------------------------------------
     Provider(
         id="openai",
-        fast_model_family="mini",
+        fast_model_family="luna",
         label="OpenAI API",
         description=(
             "Direct OpenAI API. Requires "
