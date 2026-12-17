@@ -199,7 +199,7 @@ def _structured_probe_error(
     """Return structured ``{message, code, detail, ...}`` for a failed MCP probe."""
     from clio_agent.tools import start_failure  # noqa: PLC0415
 
-    if (typed := start_failure.describe(exc)) is not None:  # DC5, HS5: typed, with the path
+    if (typed := start_failure.describe(exc)) is not None:  # DC5: typed, with the path
         return {
             "message": redact_mcp_text(typed.message, private),
             "code": typed.code,

@@ -27,7 +27,7 @@ from typing import Any
 from fastmcp.client.transports import StdioTransport
 
 from clio_agent.runtime import trace
-from clio_agent.tools import spawn_diet, system_policy
+from clio_agent.tools import spawn_diet
 
 #: The typed reason a dieted transport spawns its declared command instead.
 TRANSPORT_REDECLARED = "transport_redeclared"
@@ -56,19 +56,14 @@ class RootedStdioTransport(StdioTransport):
             recreate_root(str(self.cwd), "missing_before_spawn")
         sink = getattr(self, "_clio_stderr_sink", None)
         if not spawning or sink is None:
-            try:
-                return await super().connect(**kwargs)
-            except BaseException as exc:
-                system_policy.attach(exc, self.command)
-                raise
+            return await super().connect(**kwargs)
 
         pipe = sink.open_pipe()
         self._clio_stderr_pipe = pipe
         self.log_file = pipe.writer
         try:
             session = await super().connect(**kwargs)
-        except BaseException as exc:
-            system_policy.attach(exc, self.command)  # a refused executable is named (HS5)
+        except BaseException:
             pipe.drain(timeout=0.5)
             raise
         finally:

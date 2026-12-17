@@ -71,7 +71,7 @@ def record(cwd: str | None, name: str, exc: BaseException) -> None:
     from clio_agent.tools import start_failure  # noqa: PLC0415
 
     logger.warning("failed to mount declared MCP %r: %s", name, exc)
-    typed = start_failure.describe(exc)  # the typed reason travels to the agent (HS5, DC5)
+    typed = start_failure.describe(exc)  # the typed reason travels to the agent (DC5)
     with _LOCK:
         _FAILED[(canonical_workspace_root(cwd), name)] = typed.for_agent if typed else str(exc)
 

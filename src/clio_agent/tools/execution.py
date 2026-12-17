@@ -736,7 +736,7 @@ class SyncMCPToolExecutor(SyncNamespacePreparationMixin):
                 notify_tool_observer(tool_observer, name, effective_args, "completed", error_text)
                 raise uncertain from exc
             error_text = repr(exc)
-            if (typed := start_failure.describe(exc)) is not None:  # HS5, DC5: the typed reason
+            if (typed := start_failure.describe(exc)) is not None:  # DC5: the typed reason
                 exc.add_note(typed.for_agent)
                 mount_failures.record(get_active_tool_workspace_root(), _ns, exc)
             if hint := missing_path_hint(effective_args):

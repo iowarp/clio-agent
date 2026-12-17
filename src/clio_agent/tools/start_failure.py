@@ -1,13 +1,9 @@
-"""Typed words for a stdio server that cannot be started (DC5, HS5).
+"""Typed words for a stdio server that cannot be started (DC5).
 
-Two failures say more than "could not be started or reached", and both are recognised from
-the error itself, never from its text:
-
-* the declared command names no program (:class:`~clio_agent.tools.mcp_config.LauncherNotFound`):
-  code :data:`LAUNCHER_MISSING_CODE`, the command in ``detail``;
-* the operating system refused to run the executable
-  (:mod:`clio_agent.tools.system_policy`): code ``blocked_by_system_policy``, the file in
-  ``detail``.
+One failure says more than "could not be started or reached", and it is recognised from the
+error itself, never from its text: the declared command names no program
+(:class:`~clio_agent.tools.mcp_config.LauncherNotFound`), code
+:data:`LAUNCHER_MISSING_CODE`, the command in ``detail``.
 
 The message is plain words with no exception class or stack. One description feeds the
 connector row, the conversation's mount failure and the agent's tool-call error.
@@ -19,12 +15,10 @@ import os
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from clio_agent.tools import system_policy
-
 #: The code the connector row carries for a command that names no program (what the
 #: Tools settings page special-cases).
 LAUNCHER_MISSING_CODE = "launcher_missing"
-CODES = frozenset({LAUNCHER_MISSING_CODE, system_policy.REASON})
+CODES = frozenset({LAUNCHER_MISSING_CODE})
 
 
 @dataclass(frozen=True)
@@ -79,10 +73,6 @@ def describe(exc: BaseException) -> StartFailure | None:
     """The typed start failure in ``exc``'s chain, or ``None`` for any other error."""
 
     from clio_agent.tools.mcp_config import LauncherNotFound  # noqa: PLC0415 - cycle
-
-    refused = system_policy.find(exc)
-    if refused is not None:
-        return StartFailure(system_policy.REASON, refused.message, refused.path)
     from clio_agent.tools.mcp_prepare import LAUNCHER_MISSING, PrepareError  # noqa: PLC0415
 
     for leaf in _chain(exc):

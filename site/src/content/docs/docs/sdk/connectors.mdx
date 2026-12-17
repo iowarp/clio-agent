@@ -396,21 +396,9 @@ exception's name. It is recognized from the error itself, never from its text.
 | Code | Meaning | `detail` |
 |---|---|---|
 | `launcher_missing` | The declared command names no program: no file at the path, a folder, or a name that is not on `PATH`. | The command. |
-| `blocked_by_system_policy` | The operating system refused to run the file before it started. | The file. |
 
-`blocked_by_system_policy` covers these refusals, and no ordinary "permission denied":
-
-- **Windows**, by the error of the failed process creation: `4551`
-  (`ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION`, from App Control for Business or Smart App
-  Control), `1260` (`ERROR_ACCESS_DISABLED_BY_POLICY`, group policy such as AppLocker) and
-  `225` (`ERROR_VIRUS_INFECTED`, the computer's security software).
-- **macOS**, a quarantined executable (`EPERM` on a file with the `com.apple.quarantine`
-  attribute).
-
-Its message is "This computer's security policy refused to run" followed by the file's
-path and a sentence saying CLIO cannot override that, and that someone who manages the
-computer has to allow the file or another program has to be used. A `launcher_missing`
-message for a path that names no file is followed by the entry's `requires` sentence.
+A `launcher_missing` message for a path that names no file is followed by the entry's
+`requires` sentence.
 
 The same code appears in three places:
 
