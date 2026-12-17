@@ -49,6 +49,7 @@ The Windows phase runs on the person's own machine.
 | DA10 | **Timing runs use `bypass`, and one-time work is not charged to every task.** A conversation's first desktop request finds the connector and loads the skills once; a timing is given as repetitions in one conversation with the first set apart. A provider's fast model may be named in the catalog, and an agent should still be able to pick a faster model without it | Message 10 | Speed: "Repetitions in one conversation". DN47, DN48 | done |
 | DA11 | **Decide what CLIO serves: one driver, the other, or both under conditions.** The owner had been told that Hybrid Computer Use is the faster driver and Cua the one that works in the background, had seen the first slow and the second take the foreground, and asked for a test, an evaluation and a decision in one hour with the desktop free | Message 16 | Decided here, for the owner to confirm: **both stay; `cua` becomes the first choice in every situation, `hcu` the second driver** (what `cua` cannot do, and long runs of keyboard commands in a spreadsheet on a free desktop); raw control stays the last fallback. Section "The two drivers side by side". Changed: `drive-the-desktop` (choice table, no question before choosing), both operator pages, the two catalog descriptions, the user page | superseded by DA12 |
 | DA12 | **Hybrid Computer Use is removed. Cua Driver is the only desktop driver; raw control is the fallback.** Two rulings in a row. First: a task inside Excel is no indicator, because CLIO changes a spreadsheet as a file and never through a driver. Then: the driver was carried only for being significantly faster and cheaper, at the price of a fork to build and maintain and no background mode; the results show neither, so it goes, and "second driver" is not a place it earns | Messages 17 and 18 | Done in the three trees: the `hcu` plugin deleted and the three skills rewritten for one driver (marketplace `ce46771`); `catalogs/connectors/hcu.yaml` and its logo deleted, the user and developer pages rewritten, the plan amended (this commit). Left for the owner because they cannot be undone: the fork's draft pull request and its prerelease `v1.0.2-clio.1`. With the Office tasks taken out, the comparison that remains is three tasks, and `cua` was faster on each: 33 against 63 s, 41 against 102 s, 27 against 40 s. Cost with pictures off: 0.13 against 0.23 USD on the Notepad task | done in CLIO; the fork's pull request and release await the owner |
+| DA13 | **What was built only for the removed driver is removed before the merge.** Asked what had changed outside the marketplace, the session listed the host semantics and named two with no use left; the owner: "Remove them first" | Message 20 | HS4 reverted (`8a79764d0`, the commit `50ca2e05b` undone; checked first: `tools/list` of Cua Driver 0.76.3 gives 63 tools, every input schema a plain object, none with a top-level `oneOf`, `anyOf` or `allOf`). The system-policy refusal removed (`907459b09`: `tools/system_policy.py` deleted, `start_failure` keeps `launcher_missing`, the contract test rewritten for that case and passing, the developer page). gact-tui `9701c83b4` (the refusal's sentence, its fixture case, the catalogs). Marketplace iowarp/clio-agent-marketplace#166 (the install skill's paragraph) | done |
 
 ## Findings
 
@@ -654,4 +655,10 @@ On keeping Hybrid Computer Use as a second driver:
 After the removal:
 
 > then the question, is does clio using cua use properly the visual vs accesibiluity approaches? did we buyild adn thest the packaged included subagent type? since you complained about how big the system prompt was?
+
+### Message 20
+
+Asked whether to remove the two pieces built only for the removed driver before merging:
+
+> Remove them first
 

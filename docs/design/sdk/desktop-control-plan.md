@@ -6,7 +6,8 @@ This plan lets CLIO's agent operate desktop applications on the machine it runs 
 >
 > - **Withdrawn:** workstream 1 whole (FR1 to FR9, the fork's releases and installers) with DQ1 to DQ6; the `hcu` connector entry (DC1) and its logo; the `hcu` plugin (DP1); DQ15, DQ17 and DQ19, which test `hcu`'s input; DL1, DL2, DL6 and DL7. Contract rules that exist for the fork (no change to an upstream file, an unsigned Windows build) have nothing left to govern.
 > - **Read with `cua`:** DQ14 (the agent starts with `cua` and asks nothing about who is at the machine), DL4 (the installer's pages through `cua`, the foreground agreed), DL10 (`cua` on Wayland). The question the plan had the agent ask, who keeps working, is replaced by one rule: ask before the first step that takes the foreground.
-> - **Unchanged:** the `cua` entry and plugin, `desktop-control` and its three skills, the host semantics HS1 to HS7, raw control and its rows.
+> - **Withdrawn on 17 December, with the owner's agreement (ledger DA13):** HS4 (the provider view of a tool schema that opens with `oneOf`) and the system-policy half of HS5 (`blocked_by_system_policy`), with DQ10's schema half, DQ11's refusal rows and DL2. Both were written for Hybrid Computer Use: its two tools published such schemas and its Windows build was unsigned. All 63 tools of Cua Driver publish a plain object schema and its executables are signed.
+> - **Unchanged:** the `cua` entry and plugin, `desktop-control` and its three skills, the host semantics HS1 to HS3, HS6 and HS7, the missing-program half of HS5 (`launcher_missing`, DC5), raw control and its rows.
 >
 > The text below is the plan as it was agreed on 15 December and is kept for the record; where it names two drivers, this amendment governs.
 
