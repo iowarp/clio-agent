@@ -456,6 +456,18 @@ Not done in the hour: four repetitions of a cell under one unchanged page; any m
 
 The focus log shows the picker's window in front for one second when it opened and the operator's clicks taking nothing. The wizard's window held the focus for the 56 s it was open: the fixture's doing, on a desktop whose window manager focuses and tiles new windows (DN64), not the driver's.
 
+The same two fixtures on the fast model each account resolves to when no role is set (17 Dec, 01:16Z; ours, one run each, foreground forbidden, each result read from the fixture's log):
+
+| Operator model | Wizard | Colour picker |
+| --- | --- | --- |
+| Sonnet 5.5 (set through the explore role) | pass, 25.5 s, 9 calls, 0.37 USD | pass, 15.2 s, 6 calls, 0.14 USD |
+| Haiku 5.5, the `claude_code` default | pass, 18.5 s, 11 calls, 0.011 USD | pass, 19.8 s, 9 calls, 0.010 USD |
+| GPT-6 Luna, the `codex` default | pass, 48.1 s, 8 calls, 0.020 USD | pass, 12.7 s, 5 calls, 0.013 USD |
+
+In these four runs the person's window kept the focus; the picker's own window had it for one sample when it opened in one run. Both fixtures now hand the focus back themselves.
+
+What each account's fast family resolves to on this machine's stack (`GET /v1/fleet?refresh=true`, 17 Dec): `codex` `luna` gives `gpt-6-luna`; `claude_code` `haiku` gives `claude-haiku-5-5`; `copilot` `haiku` gives `claude-haiku-5.5`. No other account is signed in here. `openai` named `mini`, which no current OpenAI model carries (GPT-5 mini was shut down on 11 Dec 2026; the cheap tier is GPT-6 Luna), so it is now `luna` (`50b37bf43`), read from OpenAI's pages and the Codex and Copilot listings and not checked on an API-key account. `gemini` names `flash`, which still matches `gemini-3.8-flash` while the Gemini 4 models carry other names; left as it is. `anthropic` names `haiku`, not checked on an API-key account.
+
 Over the fourteen earlier `cua-operator` runs of 16 Dec (`m-b1-*`, `m-b2-*`, `m-bg-*`): 236 actions aimed through the tree (an element token or a name), 54 key presses, 23 pixel actions, 8 other. The pixel actions are in the Paint runs (the canvas) and in the Office document runs (a cell or the page body). After the operator page asked for reads without a picture, the Notepad runs took none and the Paint run three.
 
 What an operator's request carries, from a batch 2 run (`m-b2-notes-cua-operator-r1.json`): a 20,687-character system prompt and fifteen listed tools of 25,994 characters, none of them the driver's (`wait_tasks`, `ask_user`, `create_artifact`, `deploy_remote_clio`, `offer_plugin`, `plan_enter`, `plan_exit`, `plan_update`, `run_python`, `run_remote_clio_turn`, `search_tools`, `show_in_workbench`, `write_todos`, `load_skill`, `submit`); the driver's tools are deferred and loaded with the first step. That is 25,859 input tokens at the first step and the same again, cached, at every later one: 385,771 input tokens for the nine-call wizard task. The operator is a subagent the plugin defines, as Message 13 said it could be. A subagent without core's tools and prompt parts does not exist on this branch or on `develop` at `4a7e93035` (`sdk/subagent.py` has no such field; `bare` exists for an agent and means no tools at all), and the owner's instruction was to change nothing in clio-agent for it, so the lean operator is not built.
