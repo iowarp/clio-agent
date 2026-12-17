@@ -48,7 +48,9 @@ def test_a_documented_windows_refusal_is_blocked_by_system_policy(winerror: int,
 
     wrapped = ExceptionGroup("connect", [RuntimeError("closed")])
     wrapped.exceptions[0].__cause__ = exc
-    system_policy.attach(wrapped, PROGRAM)  # what the transport does where it first catches it
+    system_policy.attach(
+        wrapped, PROGRAM, platform="win32"
+    )  # what the transport does where it first catches it
     typed = start_failure.describe(wrapped)
     assert typed is not None
     assert typed.code == "blocked_by_system_policy"
@@ -130,7 +132,7 @@ def test_a_command_that_names_no_file_has_a_typed_error_with_its_path(
 def test_the_mount_failure_the_agent_reads_carries_the_reason(tmp_path: Path) -> None:
     root = str(tmp_path)
     refused = _WindowsError(4551)
-    system_policy.attach(refused, PROGRAM)
+    system_policy.attach(refused, PROGRAM, platform="win32")
     mount_failures.record(root, "driver", refused)
     try:
         note = mount_failures.note(root, ["driver_click"])

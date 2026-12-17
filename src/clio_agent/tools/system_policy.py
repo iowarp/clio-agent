@@ -134,15 +134,16 @@ def _walk(exc: BaseException) -> Iterator[BaseException]:
             pending.append(current.__context__)
 
 
-def attach(exc: BaseException, command: str) -> None:
+def attach(exc: BaseException, command: str, *, platform: str | None = None) -> None:
     """Record, on each refusing error in ``exc``'s chain, which file was refused.
 
     Called where the spawn's error is first caught (the transport knows the executable;
     Windows' process-creation errors do not name it). Nothing changes for any other error.
+    ``platform`` names the system whose errors these are, the running one by default.
     """
 
     for leaf in _walk(exc):
-        found = refusal(leaf, command)
+        found = refusal(leaf, command, platform=platform)
         if found is not None:
             setattr(leaf, _ATTRIBUTE, found)
             trace.event("TOOLS", "%s path=%s source=%s", REASON, found.path, found.source)
