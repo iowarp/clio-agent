@@ -27,6 +27,7 @@ from clio_agent.secrets import (
     BackendProbeResult,
     SecretStore,
     SecretStoreBlockedError,
+    SecretVaultConflictError,
     SecretVaultInvalidPassphraseError,
     SecretVaultLockedError,
     SecretVaultTamperedError,
@@ -261,6 +262,104 @@ def test_legacy_migration_and_fail_closed_policy(tmp_path: Path) -> None:
     assert "gw-secret-value-123" not in (config_dir / "mcp.yaml").read_text(encoding="utf-8")
     assert "sk-legacy-openai-999" in file_store.known_secret_values()
     assert "gho_legacy_token_999999" in file_store.known_secret_values()
+
+
+def test_encrypted_vault_setup_restart_and_reset_contract(tmp_path: Path) -> None:
+    secret_dir = tmp_path / "home" / "config" / "storage-auth"
+    no_os = BackendProbeResult(available=False, reason="test_os_refused")
+
+    # 1. Start on owner_file fallback -> can_set_up_encrypted_vault is True.
+    store = SecretStore(
+        secret_dir=secret_dir,
+        config_dir=secret_dir.parent,
+        env={},
+        os_probe=no_os,
+        scrypt_n=2**14,
+    )
+    assert store.posture().active_backend == "owner_file"
+    assert store.can_set_up_encrypted_vault() is True
+    store.set_secret("provider-key/openai", "sk-owner-secret-12345")
+    owner_path = secret_dir / "vault.v2.json"
+    enc_path = secret_dir / "vault.v2.enc"
+    assert owner_path.is_file()
+
+    # 2. Setup copies and verifies every owner-file entry, writes home preference, deletes owner file.
+    posture = store.setup_encrypted_vault("vault-passphrase-1")
+    assert posture["active_backend"] == "encrypted_file"
+    assert posture["locked"] is False
+    assert posture["can_set_up_encrypted_vault"] is False
+    assert not owner_path.exists()
+    assert enc_path.is_file()
+    assert "sk-owner-secret-12345" not in enc_path.read_text(encoding="utf-8")
+    assert store.get_secret("provider-key/openai") == "sk-owner-secret-12345"
+
+    # Second setup must conflict (already encrypted_file).
+    with pytest.raises(SecretVaultConflictError):
+        store.setup_encrypted_vault("vault-passphrase-2")
+
+    # 3. Restart with no env var loads encrypted_file in locked state; explicit CLIO_SECRET_STORE wins.
+    restarted = SecretStore(
+        secret_dir=secret_dir,
+        config_dir=secret_dir.parent,
+        env={},
+        os_probe=no_os,
+        scrypt_n=2**14,
+    )
+    assert restarted.posture().active_backend == "encrypted_file"
+    assert restarted.posture().locked is True
+    assert restarted.can_set_up_encrypted_vault() is False
+    with pytest.raises(SecretVaultLockedError):
+        restarted.get_secret("provider-key/openai")
+    restarted.unlock("vault-passphrase-1")
+    assert restarted.get_secret("provider-key/openai") == "sk-owner-secret-12345"
+
+    explicit_file = SecretStore(
+        secret_dir=secret_dir,
+        config_dir=secret_dir.parent,
+        env={"CLIO_SECRET_STORE": "file"},
+        os_probe=no_os,
+        scrypt_n=2**14,
+    )
+    assert explicit_file.posture().active_backend == "owner_file"
+    assert explicit_file.can_set_up_encrypted_vault() is False
+
+    # 4. Reset deletes vault and sign-ins and stays fail-closed (encrypted_file, locked) across restarts.
+    reset_posture = restarted.reset_encrypted_vault()
+    assert reset_posture["active_backend"] == "encrypted_file"
+    assert reset_posture["locked"] is True
+    assert not enc_path.exists()
+    assert not owner_path.exists()
+    assert restarted.list_metadata() == {}
+
+    after_reset = SecretStore(
+        secret_dir=secret_dir,
+        config_dir=secret_dir.parent,
+        env={},
+        os_probe=no_os,
+        scrypt_n=2**14,
+    )
+    assert after_reset.posture().active_backend == "encrypted_file"
+    assert after_reset.posture().locked is True
+    with pytest.raises(SecretVaultLockedError):
+        after_reset.set_secret("provider-key/openai", "sk-should-fail-locked")
+    after_reset.unlock("fresh-passphrase-2")
+    after_reset.set_secret("provider-key/openai", "sk-after-reset-67890")
+    assert after_reset.get_secret("provider-key/openai") == "sk-after-reset-67890"
+
+    # 5. Policy os_required / locked policy forbids setup.
+    blocked_dir = tmp_path / "blocked" / "config" / "storage-auth"
+    locked_policy_store = SecretStore(
+        secret_dir=blocked_dir,
+        config_dir=blocked_dir.parent,
+        policy=SecretStoragePolicy(mode="os_preferred"),
+        policy_locked=True,
+        env={},
+        os_probe=no_os,
+        scrypt_n=2**14,
+    )
+    assert locked_policy_store.can_set_up_encrypted_vault() is False
+    with pytest.raises(SecretVaultConflictError):
+        locked_policy_store.setup_encrypted_vault("nope")
 
 
 def test_secrets_package_is_self_contained() -> None:

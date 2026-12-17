@@ -465,6 +465,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_AUTH_TOKEN` | secret | `src/clio_agent/gact/auth.py`, `src/clio_agent/gact/desktop_boot.py` |
 | `CLIO_BIN_DIR` | unmigrated | `src/clio_agent/gact/infrastructure/native_service_platform.py`, `src/clio_agent/gact/infrastructure/node_models.py`, `src/clio_agent/runtime/tool_isolation.py` |
 | `CLIO_BOOTSTRAP_SYNC_SECONDS` | unmigrated | `src/clio_agent/runtime/office_bootstrap.py` |
+| `CLIO_BOOTSTRAP_TOKEN` | unmigrated | `src/clio_agent/remote_deploy/jarvis_repo/clio_remote/clio_remote/clio_agent/supervisor.py` |
 | `CLIO_BUNDLE_EXTRACT_DIR` | unmigrated | `src/clio_agent/gact/browser/driver.py`, `src/clio_agent/runtime/document_stack/process.py` |
 | `CLIO_CODEX_RELEASE_TOKEN` | unmigrated | `src/clio_agent/runtime/codex_windows_helpers.py` |
 | `CLIO_CODEX_VARIANT` | unmigrated | `src/clio_agent/runtime/status.py` |
@@ -486,6 +487,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_ENV_FILE` | bootstrap | `src/clio_agent/env_file.py` |
 | `CLIO_FROM_SCRATCH` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py`, `src/clio_agent/gact/infrastructure/reuse.py` |
 | `CLIO_GACT_CAPABILITIES_REFRESH_S` | unmigrated | `src/clio_agent/gact/capabilities_snapshot.py` |
+| `CLIO_GACT_LOCAL_URL` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
 | `CLIO_GIT` | unmigrated | `src/clio_agent/runtime/git_executable.py` |
 | `CLIO_GRANT_BUNDLE_FILE` | unmigrated | `src/clio_agent/grants/remote_broker.py` |
 | `CLIO_HOME_IMPORT_EXPORTER` | unmigrated | `src/clio_agent/arc/home_import.py` |
@@ -506,10 +508,16 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_PERSON_GIT_SSH_COMMAND` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PERSON_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PROVENANCE_PROVIDERS` | unmigrated | `src/clio_agent/provenance_config.py` |
+| `CLIO_RELAY_BIN` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
+| `CLIO_RELAY_CONFIG_DIR` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
+| `CLIO_RELAY_HOME` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
 | `CLIO_RELAY_ISSUER_SOCK` | unmigrated | `src/clio_agent/grants/remote_broker.py` |
+| `CLIO_RELAY_SITES` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
+| `CLIO_RELAY_STATE_DIR` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
+| `CLIO_REMOTE_PYTHON` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
 | `CLIO_RUNTIME_STATE_DIR` | unmigrated | `src/clio_agent/arc/clio_core_config.py`, `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/arc/home_runtime.py` |
 | `CLIO_SANDBOX_MODE` | unmigrated | `src/clio_agent/gact/routes/boot_doctor_cache.py`, `src/clio_agent/gact/sandbox_setup.py` |
-| `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/secrets/backends.py` |
+| `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/secrets/backends.py`, `src/clio_agent/secrets/protocol.py` |
 | `CLIO_SECRET_VARIABLES` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py` |
 | `CLIO_SEMANTIC_TRACE_BACKEND` | unmigrated | `src/clio_agent/provenance_config.py` |
 | `CLIO_SHUTDOWN_BUDGET_S` | unmigrated | `src/clio_agent/gact/shutdown_budget.py` |
@@ -521,6 +529,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_STORAGE_NDP_CLIENT_ID` | unmigrated | `src/clio_agent/gact/storage/ndp_oauth.py` |
 | `CLIO_STORAGE_NDP_ENDPOINTS` | unmigrated | `src/clio_agent/gact/storage/ndp_catalog.py` |
 | `CLIO_STORAGE_NDP_ISSUER` | unmigrated | `src/clio_agent/gact/storage/ndp_oauth.py` |
+| `CLIO_STORAGE_ROOT` | unmigrated | `src/clio_agent/gact/storage/cluster_resource_graph.py` |
 | `CLIO_TELEMETRY_AUTH_TOKEN` | unmigrated | `src/clio_agent/telemetry/config.py` |
 | `CLIO_UDP_EGRESS` | unmigrated | `src/clio_agent/runtime/net_udp_client.py` |
 | `CLIO_VAULT_PASSPHRASE` | unmigrated | `src/clio_agent/secrets/encrypted_vault.py` |

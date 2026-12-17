@@ -101,6 +101,7 @@ class RemoteClioDeployment:
     remote_session_id: str | None = None
     stream_proc: subprocess.Popen[bytes] | None = None
     status: str = "ready"
+    turn_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def public_summary(self) -> dict[str, Any]:
         return {
@@ -171,12 +172,12 @@ def _is_tool_error(raw: Any) -> bool:
 
 def _resolve_local_gact_connection() -> tuple[str, str | None]:
     """Return ``(ws_issuer_stream_url, bearer_token)`` for this running GACT server."""
-    from clio_agent import conf  # noqa: PLC0415
     from clio_agent.gact.auth import configured_bearer_token  # noqa: PLC0415
     from clio_agent.gact.server_credentials import (  # noqa: PLC0415
         RECORD_DIR_NAME,
         _records_root,
     )
+    from clio_agent.server_port import claimed_port, configured_port  # noqa: PLC0415
 
     explicit = os.environ.get("CLIO_GACT_LOCAL_URL", "").strip().rstrip("/")
     bearer = configured_bearer_token()
@@ -199,8 +200,7 @@ def _resolve_local_gact_connection() -> tuple[str, str | None]:
                     tok = str(rec_token).strip() if isinstance(rec_token, str) else bearer
                     return f"ws://127.0.0.1:{port}/v1/auth/grants/issuer/stream", tok or None
 
-    raw_port = conf.as_int(conf.resolve("gact.port", env="CLIO_GACT_PORT", default=17800))
-    port = int(raw_port) if raw_port is not None else 17800
+    port = claimed_port() or configured_port()
     return f"ws://127.0.0.1:{port}/v1/auth/grants/issuer/stream", bearer
 
 
@@ -1366,7 +1366,9 @@ class RemoteDeployManager:
                 bearer_token=dep.gact_bearer_token,
                 timeout_s=5.0,
             )
-            if code == 200:
+            # Any HTTP status (including 503 when an LM grant was revoked) proves the
+            # remote GACT server and tunnel are alive; only re-attach on transport loss.
+            if 200 <= code < 600:
                 return
         except (OSError, urllib.error.URLError):
             pass
@@ -1417,62 +1419,70 @@ class RemoteDeployManager:
         if not prompt.strip():
             raise RemoteDeployError("empty_prompt", "Prompt must not be empty.")
 
-        await self._ensure_remote_endpoint(app, dep)
-
-        session_id = None if new_session else dep.remote_session_id
+        # Serialize turns on a single remote deployment because PUT /v1/providers/lm
+        # swaps the remote server's active LM and returns 409 on concurrent binds.
+        # Parallel tool calls execute across distinct worker event loops, so use a
+        # thread-safe lock acquired off-loop rather than an asyncio.Lock.
+        await asyncio.to_thread(dep.turn_lock.acquire)
         try:
-            if not session_id:
-                create_payload: dict[str, Any] = {
-                    "title": f"Remote CLIO ({dep.site})",
-                    "workspace_root": dep.workspace_dir,
-                    "unattended": True,
-                }
-                code, created = await asyncio.to_thread(
-                    _http_json,
-                    f"{dep.remote_url}/v1/sessions",
-                    method="POST",
-                    bearer_token=dep.gact_bearer_token,
-                    body=create_payload,
-                    timeout_s=60.0,
-                )
-                if code < 200 or code >= 300 or not isinstance(created, dict):
-                    raise RemoteDeployError(
-                        "remote_session_create_failed",
-                        f"Failed to create session on remote CLIO ({code}): {created}",
-                    )
-                session_id = str(created.get("session_id") or created.get("id") or "").strip()
-                if not session_id:
-                    raise RemoteDeployError(
-                        "remote_session_id_missing",
-                        f"Remote /v1/sessions returned no session_id: {created}",
-                    )
-                dep.remote_session_id = session_id
+            await self._ensure_remote_endpoint(app, dep)
 
-            turn_res = await asyncio.to_thread(
-                _run_gact_turn,
-                dep.remote_url,
-                session_id,
-                bearer_token=dep.gact_bearer_token,
-                prompt=prompt,
-                provider_id=provider_id,
-                model_id=model_id,
-                timeout_s=float(timeout_s),
-            )
-        except (OSError, urllib.error.URLError) as exc:
-            raise RemoteDeployError(
-                "remote_turn_transport_error",
-                f"Transport error talking to remote CLIO at {dep.remote_url}: {exc}",
-                detail={"deployment_id": dep.deployment_id, "remote_url": dep.remote_url},
-            ) from exc
-        return {
-            "deployment_id": dep.deployment_id,
-            "site": dep.site,
-            "grant_id": dep.grant_id,
-            "session_id": session_id,
-            "provider_id": provider_id,
-            "model_id": model_id,
-            **turn_res,
-        }
+            session_id = None if new_session else dep.remote_session_id
+            try:
+                if not session_id:
+                    create_payload: dict[str, Any] = {
+                        "title": f"Remote CLIO ({dep.site})",
+                        "workspace_root": dep.workspace_dir,
+                        "unattended": True,
+                    }
+                    code, created = await asyncio.to_thread(
+                        _http_json,
+                        f"{dep.remote_url}/v1/sessions",
+                        method="POST",
+                        bearer_token=dep.gact_bearer_token,
+                        body=create_payload,
+                        timeout_s=60.0,
+                    )
+                    if code < 200 or code >= 300 or not isinstance(created, dict):
+                        raise RemoteDeployError(
+                            "remote_session_create_failed",
+                            f"Failed to create session on remote CLIO ({code}): {created}",
+                        )
+                    session_id = str(created.get("session_id") or created.get("id") or "").strip()
+                    if not session_id:
+                        raise RemoteDeployError(
+                            "remote_session_id_missing",
+                            f"Remote /v1/sessions returned no session_id: {created}",
+                        )
+                    dep.remote_session_id = session_id
+
+                turn_res = await asyncio.to_thread(
+                    _run_gact_turn,
+                    dep.remote_url,
+                    session_id,
+                    bearer_token=dep.gact_bearer_token,
+                    prompt=prompt,
+                    provider_id=provider_id,
+                    model_id=model_id,
+                    timeout_s=float(timeout_s),
+                )
+            except (OSError, urllib.error.URLError) as exc:
+                raise RemoteDeployError(
+                    "remote_turn_transport_error",
+                    f"Transport error talking to remote CLIO at {dep.remote_url}: {exc}",
+                    detail={"deployment_id": dep.deployment_id, "remote_url": dep.remote_url},
+                ) from exc
+            return {
+                "deployment_id": dep.deployment_id,
+                "site": dep.site,
+                "grant_id": dep.grant_id,
+                "session_id": session_id,
+                "provider_id": provider_id,
+                "model_id": model_id,
+                **turn_res,
+            }
+        finally:
+            dep.turn_lock.release()
 
     async def stop_deployment(
         self,

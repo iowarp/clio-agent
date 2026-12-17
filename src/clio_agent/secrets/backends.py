@@ -20,7 +20,7 @@ import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from clio_schemas.secret_storage import (
     SecretBackendKind,
@@ -51,6 +51,8 @@ __all__ = [
     "OWNER_FILE_LABEL",
     "OWNER_FILE_SCHEMA",
     "POLICY_BLOCKED_LABEL",
+    "STORE_PREFERENCE_FILENAME",
+    "STORE_PREFERENCE_SCHEMA",
     "BackendProbeResult",
     "EncryptedFileBackend",
     "MemorySecretBackend",
@@ -59,10 +61,53 @@ __all__ = [
     "PolicyBlockedBackend",
     "SecretBackend",
     "SecretStoreBlockedError",
+    "delete_store_preference",
     "effective_policy_mode",
     "probe_os_keyring",
+    "read_store_preference",
     "resolve_backend",
+    "write_store_preference",
 ]
+
+STORE_PREFERENCE_FILENAME = "store_preference.json"
+STORE_PREFERENCE_SCHEMA = "clio.secret_store_preference/v1"
+
+
+def read_store_preference(secret_dir: Path) -> Literal["encrypted_file"] | None:
+    """Read this CLIO home's persisted secret-store preference, if any."""
+    pref_path = secret_dir / STORE_PREFERENCE_FILENAME
+    if not pref_path.exists():
+        return None
+    try:
+        raw = json.loads(read_private_text(pref_path))
+    except (OSError, ValueError) as exc:
+        logger.warning("secret_store_preference_unreadable path=%s error=%s", pref_path, exc)
+        return None
+    if not isinstance(raw, dict) or raw.get("schema") != STORE_PREFERENCE_SCHEMA:
+        return None
+    backend = str(raw.get("backend") or "").strip().lower()
+    if backend == "encrypted_file":
+        return "encrypted_file"
+    return None
+
+
+def write_store_preference(secret_dir: Path, backend: Literal["encrypted_file"]) -> None:
+    """Persist this CLIO home's secret-store preference with owner-only permissions."""
+    pref_path = secret_dir / STORE_PREFERENCE_FILENAME
+    payload = {
+        "schema": STORE_PREFERENCE_SCHEMA,
+        "backend": backend,
+    }
+    write_private_text(pref_path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
+
+
+def delete_store_preference(secret_dir: Path) -> bool:
+    """Remove this CLIO home's persisted secret-store preference, if present."""
+    pref_path = secret_dir / STORE_PREFERENCE_FILENAME
+    existed = pref_path.exists()
+    pref_path.unlink(missing_ok=True)
+    return existed
+
 
 OWNER_FILE_FILENAME = "vault.v2.json"
 OWNER_FILE_SCHEMA = "clio.secret_vault.owner/v2"
@@ -432,6 +477,18 @@ class OwnerFileBackend:
         with self._thread_lock, self._file_lock():
             return sorted(self._read_entries().keys())
 
+    def read_all(self) -> dict[str, str]:
+        """Return a copy of every key-value pair currently stored in ``vault.v2.json``."""
+        with self._thread_lock, self._file_lock():
+            return dict(self._read_entries())
+
+    def delete_file(self) -> bool:
+        """Delete the plaintext ``vault.v2.json`` file from disk."""
+        with self._thread_lock, self._file_lock():
+            existed = self._path.exists()
+            self._path.unlink(missing_ok=True)
+            return existed
+
 
 class EncryptedFileBackend:
     """Passphrase-encrypted ``Scrypt + AES-256-GCM`` file vault backend."""
@@ -486,6 +543,12 @@ class EncryptedFileBackend:
 
     def lock(self) -> None:
         self._vault.lock()
+
+    def initialize_with_entries(self, passphrase: str, entries: Mapping[str, str]) -> None:
+        self._vault.initialize_with_entries(passphrase, entries)
+
+    def reset(self) -> bool:
+        return self._vault.reset()
 
     def stored_keys(self) -> list[str]:
         if self._vault.is_locked:
@@ -688,6 +751,16 @@ def resolve_backend(
             )
         reason = f"os_keyring_requested_unavailable:{probe.reason or 'os_keyring_unavailable'}"
         return PolicyBlockedBackend(reason=reason)
+
+    # Persisted per-home choice (set by POST /v1/auth/vault/setup). Explicit
+    # CLIO_SECRET_STORE overrides above still win; policy os_required above still wins.
+    if read_store_preference(secret_dir) == "encrypted_file":
+        return EncryptedFileBackend(
+            secret_dir,
+            env=source_env,
+            host_reason="configured_home_encrypted_file",
+            scrypt_n=scrypt_n,
+        )
 
     probe = _probe()
     if probe.available and probe.backend is not None:
