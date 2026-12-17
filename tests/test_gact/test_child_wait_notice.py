@@ -185,3 +185,28 @@ def test_a_finished_task_is_not_reported_as_waiting(published: list[dict[str, An
 
     assert question_posted(_History(tasks=(run,)), question, _approval("request-7")) == 0  # type: ignore[arg-type]
     assert published == []
+
+
+def test_a_subagents_silent_tool_call_is_told_to_every_agent_above_it(
+    published: list[dict[str, Any]],
+) -> None:
+    """SABOTAGE: drop ``call_stalled`` and a parent waits behind a call it cannot see."""
+    middle = _task("task_mid", "Subagent", "sess_mid", parent="task_root_turn", label="lane-a")
+    leaf = _task("task_leaf", "Subagent", "sess_leaf", parent="task_mid_turn")
+    turn = _task("task_mid_turn", "Session", "sess_mid")
+    history = _History(middle, leaf, tasks=(turn,))
+
+    told = child_wait_notice.call_stalled(history, "sess_leaf", "relay", "exec_read", 95.0, "c1")  # type: ignore[arg-type]
+
+    assert told == 2
+    first, second = published
+    assert first["task"].handle == "task_leaf" and second["task"].handle == "task_mid"
+    assert is_waiting_notice("attention", first["episode"])
+    assert first["episode"] == second["episode"] and "stall:relay:exec_read:c1" in first["episode"]
+    assert "relay exec_read has been silent for 1m 35s" in first["task"].progress.message
+    assert second["task"].progress.message.startswith("A subagent under it (")
+
+
+def test_a_root_conversations_silent_call_tells_nobody(published: list[dict[str, Any]]) -> None:
+    assert child_wait_notice.call_stalled(_History(), "sess_root", "relay", "run", 40.0, "c") == 0  # type: ignore[arg-type]
+    assert published == []

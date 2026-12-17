@@ -12,6 +12,10 @@ starts with :data:`WAITING_EPISODE`. :mod:`clio_agent.gact.session_mail` lets th
 episode end a ``wait_tasks``, so the parent reads who is waiting on what and decides:
 tell the person, look at the child, cancel it, or go on waiting.
 
+A subagent's tool call that gets no reply is carried up the same way
+(:func:`call_stalled`, from the call's own silence watcher), so the agent waiting on that
+subagent knows what it is waiting behind.
+
 A task of the agent's own can do the same after its call has returned a handle (a run
 held for the person's approval): :func:`asking_task` finds it and the agent that holds
 the handle is told the same way.
@@ -22,6 +26,7 @@ harness itself created (a pending question) to the agent that depends on it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from uuid import uuid4
 
 from clio_agent.arc.task_types import QuestionDefinition, TaskSnapshot
@@ -127,54 +132,40 @@ def _tell_owner_its_task_asked(
     )
 
 
-def question_posted(
-    history: TaskHistory, question: TaskSnapshot, definition: QuestionDefinition
+def _tell_ancestors(
+    history: TaskHistory,
+    session_id: str,
+    episode: str,
+    message: Callable[[str], str],
+    facts: dict[str, str],
 ) -> int:
-    """Report a child's new pending question up its chain of parents; how many were told.
+    """One notice to every agent above ``session_id``; how many were told.
 
-    ``question`` is the posted Question task. The session that asked, and every session
-    above it that was itself started by another task, has a parent waiting on it: each of
-    those parents receives one notice, so the root agent learns of it as well as the agent
-    in between. A root conversation's own question is already in front of the person and
-    wakes nobody.
+    The session, and every session above it that was itself started by another task, has
+    a parent waiting on it. ``message`` is given the subagent in between ("" for the
+    direct parent). A root conversation has nobody above it.
     """
     told = 0
-    asker = asking_task(history, question, definition)
-    if asker is not None:
-        _tell_owner_its_task_asked(history, asker, question, task_waiting_message(definition))
-        told += 1
-    session_id = question.owner.session_id
+    asked_in = session_id
     through = ""
     for _ in range(MAX_ANCESTORS):
         child = history.latest_assignment(session_id)
         if child is None or child.terminal_at is not None or child.kind != "Subagent":
             break
-        message = waiting_message(definition, through=through)
+        text = message(through)
         observed = child
-        if child.progress.message != message:
+        if child.progress.message != text:
             observed = child.model_copy(
                 update={
-                    "progress": child.progress.model_copy(update={"message": message}),
+                    "progress": child.progress.model_copy(update={"message": text}),
                     "updated_at": now(),
                 }
             )
             history.record_snapshot(observed, observation_id=uuid4().hex)
         content = history.write_content(
-            child.owner.session_id,
-            {
-                "message": message,
-                "session_id": question.owner.session_id,
-                "waiting_on": "person",
-                "question": question.handle,
-                "source": definition.source,
-            },
+            child.owner.session_id, {"message": text, "session_id": asked_in, **facts}
         )
-        publish_task_notice(
-            history,
-            observed,
-            episode=WAITING_EPISODE + question.handle,
-            attention_content=content,
-        )
+        publish_task_notice(history, observed, episode=episode, attention_content=content)
         told += 1
         parent_handle = child.owner.parent_handle
         parent = history.task_snapshot(parent_handle) if parent_handle else None
@@ -183,6 +174,71 @@ def question_posted(
         through = child.label or session_id
         session_id = parent.owner.session_id
     return told
+
+
+def question_posted(
+    history: TaskHistory, question: TaskSnapshot, definition: QuestionDefinition
+) -> int:
+    """Report a new pending question to whoever depends on the asker; how many were told.
+
+    ``question`` is the posted Question task. A task of the session's own that asked after
+    its call returned is reported to the session; a subagent's question is reported up its
+    chain of parents, so the root agent learns of it as well as the agent in between. A
+    root conversation's own question is already in front of the person and wakes nobody.
+    """
+    told = 0
+    asker = asking_task(history, question, definition)
+    if asker is not None:
+        _tell_owner_its_task_asked(history, asker, question, task_waiting_message(definition))
+        told += 1
+    return told + _tell_ancestors(
+        history,
+        question.owner.session_id,
+        WAITING_EPISODE + question.handle,
+        lambda through: waiting_message(definition, through=through),
+        {"waiting_on": "person", "question": question.handle, "source": definition.source},
+    )
+
+
+def stalled_message(server: str, tool: str, silent_s: float, *, through: str = "") -> str:
+    """What an agent reads when a call under it has had no reply."""
+    minutes, rest = divmod(int(silent_s), 60)
+    waited = f"{minutes}m {rest:02d}s" if minutes else f"{rest}s"
+    where = f"A subagent under it ({through}) has" if through else "It has"
+    return (
+        f"{where} a tool call with no reply: {server} {tool} has been silent for {waited} "
+        "and is still waiting. Nothing has failed and there is no time limit on the call. "
+        "You can go on waiting, inspect this task, tell the person, or cancel it."
+    )
+
+
+def call_stalled(
+    history: TaskHistory, session_id: str, server: str, tool: str, silent_s: float, call: str
+) -> int:
+    """Report a subagent's silent tool call up its chain of parents; how many were told.
+
+    ``call`` names the one call (its notices repeat as the silence grows; each parent is
+    told once per call). The session that made the call reads the notice on the call's
+    own row, so only the agents above it are told here.
+    """
+    return _tell_ancestors(
+        history,
+        session_id,
+        f"{WAITING_EPISODE}stall:{server}:{tool}:{call}",
+        lambda through: stalled_message(server, tool, silent_s, through=through),
+        {"waiting_on": "tool", "server": server, "tool": tool, "silent_s": str(round(silent_s))},
+    )
+
+
+async def report_stalled_call(server: str, tool: str, silent_s: float, call: str) -> None:
+    """From the call's own watcher: tell the agents above the calling session, if any."""
+    from clio_agent.gact import context  # noqa: PLC0415
+
+    app, session_id = context.active_app(), context.active_session_id()
+    history = getattr(getattr(app, "state", None), "task_history", None)
+    if history is None or not session_id:
+        return
+    await history.io.run(call_stalled, history, session_id, server, tool, silent_s, call)
 
 
 def is_waiting_notice(kind: str, episode: str | None) -> bool:
