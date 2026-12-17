@@ -9,6 +9,7 @@ from fastmcp import Context
 from fastmcp.utilities.tasks import TaskConfig
 
 from clio_agent.arc.task_types import SubmissionContext
+from clio_agent.gact import shell_foreground
 from clio_agent.gact.native_progress import NativeProgress
 from clio_agent.gact.native_work import NativeWork, WorkEvidence
 from clio_agent.tools.native_roots import NativeRoot
@@ -70,6 +71,7 @@ def register_native_shell(root: NativeRoot, work: NativeWork) -> None:
                 cleanup=evidence,
                 access_paths=access_paths,
                 outside_sandbox=outside_sandbox,
+                foreground=shell_foreground.lookup(submission.handle),
             )
 
         return await work.run(

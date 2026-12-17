@@ -63,6 +63,40 @@ def in_conversation(app: Any, session_id: str, connector_id: str) -> list[str]:
     return [row["id"] for row in resolution.plugins if row.get("follows") == connector_id]
 
 
+def joined_with(resolution: Any, plugins: list[str]) -> list[dict[str, Any]]:
+    """Every plugin of ``resolution`` that came with ``plugins`` (the connector's followers):
+    them and each plugin they require that the resolver pulled in (``required``, transitively).
+
+    Returns ``[{plugin, required_by, skills: [{id, description}]}]``; ``required_by`` is the
+    plugin that pulled it in, ``None`` for a follower. A plugin the conversation already had
+    for another reason (the agent's, a mode's) is not here: it did not join with these.
+    """
+
+    rows = {str(row["id"]): row for row in resolution.plugins}
+    wanted: dict[str, str | None] = {pid: None for pid in plugins if pid in rows}
+    grew = True
+    while grew:
+        grew = False
+        for pid, row in rows.items():
+            via = (row.get("provenance") or {}).get("via")
+            if pid not in wanted and (row.get("provenance") or {}).get("source") == "required":
+                if via in wanted:
+                    wanted[pid] = str(via)
+                    grew = True
+    return [
+        {
+            "plugin": pid,
+            "required_by": by,
+            "skills": [
+                {"id": str(skill["id"]), "description": str(skill.get("description") or "")}
+                for skill in resolution.skills
+                if skill.get("plugin") == pid
+            ],
+        }
+        for pid, by in wanted.items()
+    ]
+
+
 def add_to_conversation(app: Any, session_id: str, connector_id: str) -> list[str]:
     """Add the connector's plugin to this conversation's delta, as a note-mode change.
 

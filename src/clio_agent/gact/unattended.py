@@ -11,6 +11,10 @@ library sends) and every session spawned beneath it never wait on a person:
   reviewer, has its asks denied, typed ``unattended_no_person``, never left waiting.)
 * **Plugins** an agent or flow needs are trusted and added, and each trust is recorded
   on the run's root session (``unattended_trusted``) so the script can report it.
+* **An offer that needs a person** (a connector that is not on, or still needs a value, in
+  ``offer_plugin``) returns at once with the typed refusal ``unattended_no_person``, no
+  card, and is recorded on the root (``unattended_refused``). An offer for a connector that
+  is on and complete just adds it to the conversation (recorded as approved).
 * **A tool's own input request** (an MCP form, such as search asking to send queries
   to a source) is accepted with the defaults the tool declares, and recorded on the root (``unattended_approved``). A script run is never
   interactive: a form with no default (a key, an account) is declined with the
@@ -34,6 +38,7 @@ RUN_LIMITS_KEY = "run_limits"
 TRUSTED_KEY = "unattended_trusted"
 LIMIT_REACHED_KEY = "run_limit_reached"
 APPROVED_KEY = "unattended_approved"
+REFUSED_KEY = "unattended_refused"
 _ELICITATION_SOURCE = "mcp_elicitation"
 #: Session metadata only the server sets: a client's ``metadata`` may not carry them
 #: (``agent_flow`` comes only from the validated ``flow`` field, so lineage is not forged).
@@ -45,6 +50,7 @@ RESERVED_METADATA_KEYS = frozenset(
         TRUSTED_KEY,
         LIMIT_REACHED_KEY,
         APPROVED_KEY,
+        REFUSED_KEY,
         "mcp_app_view_grants",  # a person's allow of a view (mcp_app_view_grants)
     }
 )
@@ -212,6 +218,29 @@ def record_approved(app: Any, session_id: str, prompt: str, answer: dict[str, An
     app.state.sessions.update(root.id, metadata_patch={APPROVED_KEY: rows})
 
 
+def record_refused(app: Any, session_id: str, what: str, why: str) -> None:
+    """Record on the run's root that ``what`` needed a person and none was there.
+
+    ``what`` names the offer (a connector), ``why`` says what a person has to do first.
+    """
+
+    root = run_root(app, session_id)
+    if root is None:
+        return
+    rows = list((root.metadata or {}).get(REFUSED_KEY) or [])
+    rows.append(
+        {
+            "what": what,
+            "why": why,
+            "reason": REASON_NO_PERSON,
+            "session_id": session_id,
+            "refused_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    logger.warning("unattended run %s refused %r: %s", root.id, what, why)
+    app.state.sessions.update(root.id, metadata_patch={REFUSED_KEY: rows})
+
+
 def _settings(app: Any, marketplace: str) -> list[dict[str, Any]]:
     """What each plugin of ``marketplace`` reads from the environment, and its state."""
 
@@ -255,6 +284,7 @@ __all__ = [
     "LIMIT_REACHED_KEY",
     "NOT_AVAILABLE_REPLY",
     "REASON_NO_PERSON",
+    "REFUSED_KEY",
     "RESERVED_METADATA_KEYS",
     "RUN_LIMITS_KEY",
     "TRUSTED_KEY",
@@ -263,6 +293,7 @@ __all__ = [
     "grant_folders",
     "is_unattended",
     "record_approved",
+    "record_refused",
     "record_trusted",
     "refuse_ask",
     "reserved_keys",

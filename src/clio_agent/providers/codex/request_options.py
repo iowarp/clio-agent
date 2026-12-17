@@ -1,4 +1,4 @@
-"""Codex request preflight and reasoning-summary options."""
+"""Codex request preflight, reasoning-summary and tool-argument options."""
 
 from __future__ import annotations
 
@@ -47,6 +47,29 @@ def with_reasoning_summary(request: Request) -> Request:
         return dataclasses.replace(request, config=dataclasses.replace(config, reasoning=reasoning))
     extensions = dict(config.extensions or {})
     extensions.setdefault("reasoning", {"summary": "auto"})
+    return dataclasses.replace(request, config=dataclasses.replace(config, extensions=extensions))
+
+
+def with_optional_tool_arguments(request: Request) -> Request:
+    """Send function tools as non-strict, so an optional argument can be left out.
+
+    The Responses API reads a function tool sent without ``strict`` as strict: every
+    declared property becomes required, and the model fills each one it did not mean with
+    an empty value (``""``, ``0``, ``[]``). That value reaches the tool as if it had been
+    chosen: a desktop driver given ``"path": ""`` beside ``"name": "notepad"`` launched
+    nothing (2026-12-16). With ``strict: false`` the model sends the arguments it means
+    and the tool's own schema says which are required. A caller's own ``strict_tools``
+    choice is kept.
+    """
+    if not request.tools:
+        return request
+    config = request.config
+    extensions = dict(config.extensions or {})
+    compat = dict(extensions.get("openai_responses_compat") or {})
+    if "strict_tools" in compat:
+        return request
+    compat["strict_tools"] = "include"
+    extensions["openai_responses_compat"] = compat
     return dataclasses.replace(request, config=dataclasses.replace(config, extensions=extensions))
 
 

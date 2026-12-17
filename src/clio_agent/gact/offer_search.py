@@ -37,7 +37,7 @@ LEFT_OUT = "left_out_by_person"
 #: The session facts' name for the entries with no category (``offer_plugin`` takes it).
 UNCATEGORIZED = "uncategorized"
 #: Fields copied into a returned row (the model's view: no keys, no keywords).
-_ROW_FIELDS = ("kind", "id", "name", "summary", "category", "marketplace", "enabled")
+_ROW_FIELDS = ("kind", "id", "name", "summary", "category", "marketplace", "enabled", "settable")
 
 
 def left_out_fact(count: int) -> str:

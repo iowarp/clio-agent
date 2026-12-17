@@ -52,6 +52,12 @@ and waits on the same native workload. Conversation Stop ends your model executi
 and waiter. Accepted background tasks continue and their results may wake you
 after Stop. Stop also cancels a foreground shell command and waits for its actual
 process-tree cleanup. To cancel background work, call cancel_tasks explicitly.
+A foreground shell command that is still running after its time, or whose shell has
+exited while a program it started stays open, is handed to a Shell task and the call
+returns status "moved_to_background" with that handle and the output so far. Nothing
+was stopped: a slow command may be working or stuck (observe_tasks shows its output),
+and "the command finished; a program it started is still running" is not a stuck
+command: go on, and cancel_tasks ends the program. Stop no longer ends a moved command.
 
 run_python background=True is a Code task: the script runs in its own kernel, with no
 time or call limit, until it finishes or someone cancels it, and its variables are

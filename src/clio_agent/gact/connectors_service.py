@@ -40,8 +40,15 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from clio_agent.connectors import (
+    desktop_availability,
+    listing,
+    materialize,
+    outside_sandbox,
+    secrets,
+    state,
+)
 from clio_agent.connectors import entries as entries_mod
-from clio_agent.connectors import listing, materialize, outside_sandbox, secrets, state
 from clio_agent.connectors import refresh as saved_copy
 from clio_agent.connectors.entries import Entry, Need
 from clio_agent.connectors.overlay import value_problem
@@ -240,8 +247,17 @@ def unreachable_error(
             **extras,
         }
     if structured and str(structured.get("message") or "").strip():
+        message = str(structured["message"]).strip()
+        from clio_agent.tools import start_failure  # noqa: PLC0415
+
+        if (
+            code == start_failure.LAUNCHER_MISSING_CODE
+            and found.requires
+            and start_failure.names_a_path(raw_detail)
+        ):  # DC5: a path that names no file is followed by the entry's own words
+            message = f"{message} {found.requires}"
         return {
-            "message": str(structured["message"]).strip(),
+            "message": message,
             "code": code,
             "detail": raw_detail,
             **extras,
@@ -558,6 +574,7 @@ def row(app: Any, found: Entry, choice: state.Choice | None = None) -> dict[str,
     from clio_agent.connectors.follow import plugin_refs  # noqa: PLC0415
 
     records = _records(app)
+    why = desktop_availability.unavailable(found)
     return {
         "id": found.id,
         "name": found.name,
@@ -572,6 +589,9 @@ def row(app: Any, found: Entry, choice: state.Choice | None = None) -> dict[str,
         "requires": found.requires or None,
         # What its server starts outside the sandbox, and the person's decision on it.
         "outside_sandbox": outside_sandbox.wire(found.id),
+        # The desktop sessions it works on, and why it cannot be used on this computer (HS2).
+        "desktop": list(found.desktop) or None,
+        "unavailable": why.to_dict() if why else None,
         "enabled": choice.enabled,
         "plugin": _plugin(records, found),
         # What a conversation's plugin picker adds for this connector (CN9 *Amended*).
@@ -595,6 +615,8 @@ def check_soon(app: Any, found: Entry, choice: state.Choice, *, force: bool = Fa
     """
 
     if not choice.enabled or any(n.kind != "sign-in" for n in missing(found, choice)):
+        return
+    if desktop_availability.unavailable(found):  # its row says why; no server is started
         return
     key = _probe_key(found, choice)
     cached = _probes(app).get(found.id)
@@ -809,6 +831,12 @@ async def enable(app: Any, connector_id: str, *, wait_for_probe: bool = True) ->
     """Install and ready the connector; it joins no conversation by itself (CN10)."""
 
     found = entry(connector_id)
+    why = await asyncio.to_thread(desktop_availability.unavailable, found)
+    if why is not None:
+        trace.event(
+            "TOOLS", "connector_enable_refused connector=%s reason=%s", found.id, why.reason
+        )
+        raise ConnectorError(why.reason, why.message, 409)
     if saved_connection(found.id) is None:
         from clio_agent.gact.mcp_user_configuration import get_user_mcp_server  # noqa: PLC0415
 

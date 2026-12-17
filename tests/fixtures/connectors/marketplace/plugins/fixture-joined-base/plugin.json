@@ -1,0 +1,8 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "fixture-joined-base",
+  "version": "0.1.0",
+  "description": "Required by fixture-joined-skills; brings a skill of its own.",
+  "author": {"name": "IoWarp Team"},
+  "license": "BSD-3-Clause"
+}

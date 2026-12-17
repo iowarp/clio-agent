@@ -236,6 +236,12 @@ def print_approved(question: str, answer: dict[str, Any]) -> None:
     print(f"clio: approved for this run: {question} ({chosen}).", file=sys.stderr, flush=True)
 
 
+def print_refused(what: str, why: str) -> None:
+    """Announce an offer refused because nobody was there to answer it, on stderr."""
+
+    print(f"clio: not done in this run: {what}. {why}", file=sys.stderr, flush=True)
+
+
 def print_trusted(plugin: str, settings: list[dict[str, Any]] | None = None) -> None:
     """Announce a plugin trusted during a run, and what each of its settings is, on stderr."""
 
@@ -256,5 +262,6 @@ __all__ = [
     "open_connection",
     "print_banner",
     "print_approved",
+    "print_refused",
     "print_trusted",
 ]

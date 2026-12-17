@@ -1,0 +1,35 @@
+# Cua Driver (CUA): `cua-driver mcp`, an MCP server from trycua/cua (MIT, Cua AI, Inc.)
+# that operates desktop apps in the background of a shared desktop through their
+# accessibility tree and the screen, and reports when an action needs the foreground.
+# Pinned to the tag cua-driver-rs-v0.76.3, whose GitHub release publishes the signed,
+# checksummed archives and installers CLIO's agent runs with the person's approval. CLIO
+# runs it as its own process and never bundles or imports it. It works on X11, Wayland
+# (depending on the compositor), Windows and macOS (desktop control plan DC2, HS2).
+# cua.svg is Cua's own mark, from docs/public/img/cua-logo-accent.svg at that tag; the
+# repository is MIT and the logo is a trademark that may be used to refer to the project
+# accurately (legal/TRADEMARKS.md; desktop control ledger, DC4).
+- id: cua
+  name: Cua Driver
+  group: Desktop control
+  logo: cua.svg
+  description: Operates desktop apps through their accessibility tree and the screen, behind your own window where the application allows, so you can keep working
+  desktop: [x11, wayland, windows, macos]
+  requires: A signed-in desktop session and Cua Driver. CLIO's agent can install it for you.
+  outside_sandbox: It reads other applications' windows and sends them mouse and keyboard input.
+  server:
+    command: ${need.driver}
+    args: [mcp]
+    env:
+      # The driver records pseudonymous usage metadata unless this is off (ledger DN11).
+      CUA_DRIVER_RS_TELEMETRY_ENABLED: "0"
+      # Its native Wayland backend is off unless this is in the driver's own environment
+      # (its LINUX.md, section Wayland; ledger DN12). It changes nothing elsewhere.
+      CUA_DRIVER_RS_ENABLE_WAYLAND: "1"
+  needs:
+    - key: driver
+      kind: value
+      label: Where the driver is
+      required: true
+      agent_settable: true
+      help: The full path to cua-driver (cua-driver.exe on Windows). CLIO's agent fills this in when it installs the driver.
+  plugin: cua
