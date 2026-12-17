@@ -38,8 +38,6 @@ from dspy.lm15 import (
     ToolResultPart,
 )
 
-from clio_agent.lm.tool_schema_view import tool_parameters
-
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -94,7 +92,7 @@ class ToolSchemas(dict):  # type: ignore[type-arg]
         if tool is None:
             return default
         try:
-            schema = tool_parameters(tool)
+            schema = tool.format_as_litellm_function_call()["function"]["parameters"]
         except (AttributeError, KeyError, TypeError) as exc:
             logger.warning("No parameter schema for unlisted tool %s: %s", name, exc)
             return default

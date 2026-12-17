@@ -93,7 +93,6 @@ from clio_agent.gact.plan_reasoning import PlanEffortSwitch
 from clio_agent.lm.engines.text_tools import CALLABLE_TOOL_DEFS, CALLABLE_TOOLS, INVALID_TOOL_CALL
 from clio_agent.lm.request_builder import sendable_lm_kwargs
 from clio_agent.lm.request_config import config_from_lm_kwargs
-from clio_agent.lm.tool_schema_view import PROVIDER_ID, provider_view
 from clio_agent.runtime.fresh_loop import run_in_new_loop
 
 __all__ = ["ClioReAct"]
@@ -217,15 +216,12 @@ class ClioReAct(dspy.Module):
 # --------------------------------------------------------------------------- #
 
 
-def _function_tool(tool: dspy.Tool, provider_id: str | None = None) -> FunctionTool:
-    """The tool as the provider's model is shown it (``tool_schema_view`` decides the shape)."""
+def _function_tool(tool: dspy.Tool) -> FunctionTool:
     spec = tool.format_as_litellm_function_call()["function"]
     return FunctionTool(
         name=spec["name"],
         description=spec.get("description") or None,
-        parameters=provider_view(
-            spec["parameters"], tool_name=spec["name"], provider_id=provider_id
-        ),
+        parameters=spec["parameters"],
     )
 
 
@@ -374,7 +370,6 @@ class _Loop:
             self.recorder.user_message(self.head)
         parent_token = _ctx.set_parent_span(expert_span)
         loop_token = _ACTIVE_LOOP.set(self)
-        provider_token = PROVIDER_ID.set(str(getattr(self.lm, "_clio_provider_id", "") or ""))
         with _RUNNING_LOCK:
             _RUNNING.add(self)
         try:
@@ -409,7 +404,6 @@ class _Loop:
             self.plan_effort.close()
             with _RUNNING_LOCK:
                 _RUNNING.discard(self)
-            PROVIDER_ID.reset(provider_token)
             _ACTIVE_LOOP.reset(loop_token)
             _ctx.reset(parent_token)
             if continue_token is not None:
@@ -419,12 +413,7 @@ class _Loop:
         from clio_agent.gact.agents.tool_settings import unlisted_tools  # noqa: PLC0415
 
         unlisted = unlisted_tools(self.agent) - getattr(self, "_loaded", frozenset())
-        provider_id = str(getattr(self.lm, "_clio_provider_id", "") or "")
-        return tuple(
-            _function_tool(t, provider_id)
-            for t in self.agent.tools.values()
-            if t.name not in unlisted
-        )
+        return tuple(_function_tool(t) for t in self.agent.tools.values() if t.name not in unlisted)
 
     def _reads_unlisted_calls(self) -> bool:
         """Whether the engine reads a call to a tool it was not sent (a text call block).
