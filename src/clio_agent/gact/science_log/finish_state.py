@@ -3,8 +3,9 @@
 Two states are read from what the log and the transcript hold, never from the agent's
 prose:
 
-* **Concluded, with entries undecided.** The branch has a standing Conclusion while its
-  question, a hypothesis or an experiment still carries its first status. A reader of
+* **Concluded, with entries undecided.** The branch has a standing Conclusion while a
+  question, a hypothesis or an experiment written before it still carries its first
+  status. A reader of
   the Science log sees a finished study whose question is open. One ``set_status`` per
   entry settles it, so the turn is held until none is left.
 * **Work since the last entry.** After the branch's latest entry the conversation made
@@ -30,14 +31,24 @@ NAMED_TOOLS = 8
 
 
 def undecided_after_conclusion(entries: list[dict[str, Any]], branch: str) -> list[dict[str, str]]:
-    """The branch's undecided entries, when it also holds a standing Conclusion."""
-    concluded = any(
-        entry.get("type") == "conclusion"
+    """The branch's entries that a standing Conclusion left undecided.
+
+    Only entries written before the branch's latest standing Conclusion count: an
+    experiment started after it is new work, and one that waits on the person's review
+    is rightly still ``running`` when the turn ends.
+    """
+    concluded = [
+        str(entry.get("created_at") or "")
+        for entry in entries
+        if entry.get("type") == "conclusion"
         and entry.get("branch") == branch
         and entry.get("status") in STANDING
-        for entry in entries
-    )
-    return unsettled(entries, branch=branch) if concluded else []
+    ]
+    if not concluded:
+        return []
+    latest = max(concluded)
+    earlier = [entry for entry in entries if str(entry.get("created_at") or "") <= latest]
+    return unsettled(earlier, branch=branch)
 
 
 def _part(part: Any, key: str) -> Any:

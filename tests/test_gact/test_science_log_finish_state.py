@@ -10,9 +10,30 @@ from clio_agent.gact.science_log.finish_state import (
     work_message,
 )
 
-QUESTION = {"id": "q", "type": "question", "status": "open", "branch": "s", "fields": {}}
-RUNNING = {"id": "e", "type": "experiment", "status": "running", "branch": "s", "fields": {}}
-CONCLUSION = {"id": "c", "type": "conclusion", "status": "recorded", "branch": "s", "fields": {}}
+QUESTION = {
+    "id": "q",
+    "type": "question",
+    "status": "open",
+    "branch": "s",
+    "fields": {},
+    "created_at": "1",
+}
+RUNNING = {
+    "id": "e",
+    "type": "experiment",
+    "status": "running",
+    "branch": "s",
+    "fields": {},
+    "created_at": "2",
+}
+CONCLUSION = {
+    "id": "c",
+    "type": "conclusion",
+    "status": "recorded",
+    "branch": "s",
+    "fields": {},
+    "created_at": "3",
+}
 
 
 def test_an_open_study_without_a_conclusion_may_end_a_turn() -> None:
@@ -30,6 +51,13 @@ def test_a_withdrawn_conclusion_or_another_branchs_does_not_hold() -> None:
     elsewhere = {**CONCLUSION, "branch": "other"}
     assert undecided_after_conclusion([QUESTION, withdrawn], "s") == []
     assert undecided_after_conclusion([QUESTION, elsewhere], "s") == []
+
+
+def test_an_experiment_started_after_the_conclusion_may_wait_on_the_person() -> None:
+    """Live: a review opened in 3D Slicer after a first conclusion looped the hold."""
+    review = {**RUNNING, "id": "e2", "created_at": "4"}
+    settled = [{**QUESTION, "status": "answered"}, {**RUNNING, "status": "done"}, CONCLUSION]
+    assert undecided_after_conclusion([*settled, review], "s") == []
 
 
 def _call(name: str, at: str) -> dict[str, object]:

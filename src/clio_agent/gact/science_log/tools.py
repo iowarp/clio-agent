@@ -24,7 +24,8 @@ SCIENCE_LOG_TOOLS: tuple[str, ...] = (
 )
 
 
-from clio_agent.gact.science_log.unsettled import said, unsettled
+from clio_agent.gact.science_log.finish_state import undecided_after_conclusion
+from clio_agent.gact.science_log.unsettled import said
 
 
 def _context() -> tuple[Any, str, str]:
@@ -76,7 +77,7 @@ def log_entry(type: str, fields: dict[str, Any], links: Any = None) -> dict[str,
         return refused.to_dict()
     summary = _summary(entry)
     if entry["type"] == "conclusion":
-        rows = unsettled(log.effective(entry["study"]), branch=entry["branch"])
+        rows = undecided_after_conclusion(log.effective(entry["study"]), entry["branch"])
         if rows:
             summary["unsettled"] = rows
             summary["not_closed"] = said(rows)
