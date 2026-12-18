@@ -16,56 +16,20 @@ Settings > Sources, and that drops the Copilot sessions too
 
 from __future__ import annotations
 
-import asyncio
 import importlib.util
-import secrets
 from typing import Any
 
-from fastapi import HTTPException
-
 from clio_agent.gact.provider_catalog_snapshot import invalidate_provider
-from clio_agent.gact.types import ErrorEnvelope, ErrorInfo, LMProviderPreset
-from clio_agent.providers.dependencies import (
-    ProviderDependencyInstallError,
-    ensure_copilot_support,
-)
+from clio_agent.gact.types import LMProviderPreset
 
 __all__ = [
-    "copilot_complete",
     "copilot_handshake_gate",
     "copilot_readiness",
-    "copilot_start",
-    "copilot_status",
+    "copilot_vault_connected",
     "install_copilot_token_source",
 ]
 
-#: Flow ids for a start that reused the already signed-in GitHub account.
-READY_FLOW_PREFIX = "github-account-ready:"
 _GITHUB = "github"
-
-
-def _error(status_code: int, *, error: str, message: str) -> HTTPException:
-    return HTTPException(
-        status_code=status_code,
-        detail=ErrorEnvelope(
-            error=ErrorInfo(error=error, message=message, recoverable=True)
-        ).model_dump(exclude_none=True),
-    )
-
-
-def _storage(app: Any) -> Any:
-    service = getattr(app.state, "connected_storage", None)
-    if service is None:
-        raise _error(
-            503,
-            error="github_sign_in_unavailable",
-            message="GitHub sign-in is not available on this CLIO.",
-        )
-    return service
-
-
-def _account(service: Any) -> Any:
-    return service.auth.account_login(service.principal, service.store.clio_id, _GITHUB)
 
 
 def _github_grant_changed() -> None:
@@ -272,133 +236,3 @@ async def copilot_handshake_gate(
         auth="missing" if status in {"auth_required", "install_required"} else "deferred",
         at=datetime.now(timezone.utc).isoformat(),
     )
-
-
-async def copilot_start(
-    preset: LMProviderPreset, body: dict[str, Any], app: Any, presets: list[LMProviderPreset]
-) -> dict[str, Any]:
-    """Start (or reuse) CLIO's GitHub sign-in for the Copilot row."""
-    del preset, presets
-    from clio_agent.gact.storage.auth import application  # noqa: PLC0415
-    from clio_agent.secrets import SecretVaultLockedError, get_secret_store  # noqa: PLC0415
-
-    if get_secret_store().posture().locked:
-        raise SecretVaultLockedError("Encrypted secret vault is locked.")
-    service = _storage(app)
-    try:
-        installed = await asyncio.to_thread(ensure_copilot_support)
-    except ProviderDependencyInstallError as exc:
-        raise _error(
-            503,
-            error="dependency_install_failed",
-            message=f"CLIO could not install GitHub Copilot support on the connected agent: {exc}",
-        ) from exc
-    prefix = "Installed GitHub Copilot support on this agent. " if installed else ""
-    record = _account(service)
-    if not body.get("force") and await asyncio.to_thread(service.auth.connected, record):
-        name = service.auth.account_name(service.principal, service.store.clio_id, _GITHUB)
-        return {
-            "flow_id": READY_FLOW_PREFIX + secrets.token_urlsafe(12),
-            "instructions": prefix
-            + f"Using CLIO's GitHub sign-in{f' ({name})' if name else ''}. Checking Copilot.",
-        }
-    try:
-        started = await asyncio.to_thread(service.auth.start, record, application(_GITHUB))
-    except (ValueError, PermissionError) as exc:
-        raise _error(502, error="github_auth_failed", message=str(exc)) from exc
-    return {
-        "flow_id": started["flow_id"],
-        "device": {
-            "user_code": started["user_code"],
-            "verification_url": started["authorization_url"],
-            "interval": int(started["interval"]),
-        },
-        "instructions": prefix
-        + "Enter the code on GitHub. This one GitHub sign-in covers GitHub sources, Copilot "
-        "and the agent's GitHub CLI (gh).",
-    }
-
-
-_SIGNED_OUT_REASON = "CLIO is not signed in to GitHub. Start sign-in to use GitHub Copilot."
-
-
-async def _account_state(app: Any) -> dict[str, Any]:
-    """Whether CLIO is signed in to GitHub, read from local state (``signed_in``/``signed_out``)."""
-    from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
-
-    service = _storage(app)
-    vault_connected = await asyncio.to_thread(
-        service.auth.account_connected, service.principal, service.store.clio_id, _GITHUB
-    )
-    signed_in = vault_connected or bool(await asyncio.to_thread(copilot_auth.gh_cli_token))
-    return {
-        "state": "signed_in" if signed_in else "signed_out",
-        "reason": "" if signed_in else _SIGNED_OUT_REASON,
-        "is_authenticated": signed_in,
-    }
-
-
-async def _poll(app: Any, flow_id: str, presets: list[LMProviderPreset]) -> tuple[str, str]:
-    """``(state, reason)`` for a Copilot sign-in flow (polls GitHub at its own interval).
-
-    ``unknown`` means this server holds no such flow (never started, already finished,
-    or lost with a restart): that is not a failure, so callers answer with the account.
-    """
-    from clio_agent.gact.storage.oauth_application import SignInUnknownError
-
-    service = _storage(app)
-    record = _account(service)
-    if flow_id.startswith(READY_FLOW_PREFIX):
-        if await asyncio.to_thread(service.auth.connected, record):
-            return "complete", ""
-        return "failed", "CLIO is no longer signed in to GitHub. Sign in again."
-    try:
-        approved = await asyncio.to_thread(service.auth.complete, record, flow_id, "")
-    except SignInUnknownError:
-        return "unknown", ""
-    except (ValueError, PermissionError) as exc:
-        return "failed", str(exc)
-    if not approved:
-        return "pending", ""
-    _refresh_copilot(app, service, presets)
-    return "complete", ""
-
-
-async def copilot_status(
-    preset: LMProviderPreset, flow_id: str, app: Any, presets: list[LMProviderPreset]
-) -> dict[str, Any]:
-    """Poll the device code: pending until GitHub reports it approved.
-
-    Without a ``flow_id``, or with one this server does not hold (finished, or lost
-    with a restart), there is no sign-in attempt to poll, so the answer is whether
-    CLIO is signed in to GitHub (``signed_in`` / ``signed_out``), read from local
-    state. A missing or unknown attempt is not an expired one; ``failed`` is kept
-    for real failures of a flow the server knows.
-    """
-    del preset
-    if not flow_id:
-        return await _account_state(app)
-    state, reason = await _poll(app, flow_id, presets)
-    if state == "unknown":
-        return await _account_state(app)
-    return {"state": state, "reason": reason}
-
-
-async def copilot_complete(
-    preset: LMProviderPreset, body: dict[str, Any], app: Any, presets: list[LMProviderPreset]
-) -> dict[str, Any]:
-    """The device flow has nothing to paste: ``complete`` is one more poll."""
-    del preset
-    state, reason = await _poll(app, str(body.get("flow_id", "")), presets)
-    if state == "unknown":
-        account = await _account_state(app)
-        state = "complete" if account["is_authenticated"] else "failed"
-        reason = account["reason"]
-    if state == "failed":
-        raise _error(401, error="github_auth_failed", message=reason)
-    return {
-        "is_authenticated": state == "complete",
-        "instructions": "Signed in to GitHub. Checking Copilot."
-        if state == "complete"
-        else "Waiting for GitHub to confirm the code...",
-    }

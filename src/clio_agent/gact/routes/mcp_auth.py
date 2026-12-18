@@ -109,19 +109,28 @@ def register_mcp_auth_routes(app: FastAPI) -> None:
 
     @app.post("/v1/mcp/configuration/{name}/sign-in/{flow_id}/complete")
     async def complete(name: str, flow_id: str, request: Request) -> dict[str, Any]:
+        from clio_agent.auth.engine import get_auth_engine  # noqa: PLC0415
+
         body = await json_body(request, route="MCP sign-in return")
         try:
-            return await sign_ins(app).complete(name, flow_id, str(body.get("callback_url") or ""))
+            pub = await sign_ins(app).complete(name, flow_id, str(body.get("callback_url") or ""))
+            engine = get_auth_engine(app)
+            if pub.get("state") == "connected":
+                await engine.check_subject(f"mcp:oauth:{name}", await_probe=False)
+            return pub
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
 
     @app.delete("/v1/mcp/configuration/{name}/sign-in/{flow_id}")
     async def cancel(name: str, flow_id: str) -> dict[str, Any]:
+        from clio_agent.auth.engine import get_auth_engine  # noqa: PLC0415
+
         try:
             flow = sign_ins(app).get(flow_id)
             if flow.name != name:
                 raise ValueError("Sign-in not found")
             await sign_ins(app).cancel(flow_id)
+            await get_auth_engine(app).cancel_sign_in(f"mcp:oauth:{name}", flow_id=flow_id)
             return flow.public()
         except ValueError as exc:
             raise HTTPException(404, str(exc)) from None
@@ -130,6 +139,7 @@ def register_mcp_auth_routes(app: FastAPI) -> None:
     async def forget(name: str) -> dict[str, Any]:
         import asyncio  # noqa: PLC0415
 
+        from clio_agent.auth.engine import get_auth_engine  # noqa: PLC0415
         from clio_agent.gact.routes.mcp_configuration import (
             _refresh_agent_tool_gateway,  # noqa: PLC0415
         )
@@ -141,6 +151,7 @@ def register_mcp_auth_routes(app: FastAPI) -> None:
         connection_id = (spec.get("auth") or {}).get("connection_id")
         url = str(in_use(spec)["url"])  # a connector's template names its address in use
         await asyncio.to_thread(DurableFileTokenStorage(url, connection_id=connection_id).clear)
+        await get_auth_engine(app).sign_out(f"mcp:oauth:{name}")
         await _refresh_agent_tool_gateway(app)
         _connector_signed(app, name)
         return {"name": name, "state": "signed_out"}

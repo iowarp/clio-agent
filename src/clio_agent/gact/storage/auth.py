@@ -1057,7 +1057,22 @@ class StorageAuth:
                 app.token_url, data=payload, headers={"Accept": "application/json"}
             )
             if not response.is_success:
-                raise ValueError("Storage authorization was rejected; start sign-in again")
+                provider_error = ""
+                try:
+                    err_body = response.json()
+                    if isinstance(err_body, dict):
+                        provider_error = str(
+                            err_body.get("error_description")
+                            or err_body.get("message")
+                            or err_body.get("detail")
+                            or err_body.get("error")
+                            or ""
+                        ).strip()
+                except Exception:  # noqa: BLE001
+                    provider_error = response.text.strip()[:300]
+                raise ValueError(
+                    provider_error or "Storage authorization was rejected; start sign-in again"
+                )
             tokens = response.json()
             if app.provider == "github":
                 return github_oauth.token_bundle(tokens)
