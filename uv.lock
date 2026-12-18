@@ -914,7 +914,7 @@ requires-dist = [
     { name = "claude-agent-sdk", marker = "extra == 'claude-code'", specifier = ">=0.2.193" },
     { name = "clio-agent", extras = ["optimizers", "adios", "argonne", "claude-code", "copilot", "desktop", "flowcept", "dev"], marker = "extra == 'all'" },
     { name = "clio-kit", specifier = "==2.14.0" },
-    { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas.git?rev=3ef57d04389bd54148be4e9e8c4068e5ceba4b65" },
+    { name = "clio-schemas", git = "https://github.com/iowarp/clio-schemas.git?rev=62108752df76f670be7c4155cb85b4b37a932e09" },
     { name = "cryptography", specifier = ">=51.0.1" },
     { name = "distlib", marker = "sys_platform == 'win32'", specifier = ">=0.4,<1" },
     { name = "dspy", specifier = "==3.4.0" },
@@ -1020,8 +1020,8 @@ wheels = [
 
 [[package]]
 name = "clio-schemas"
-version = "0.9.11"
-source = { git = "https://github.com/iowarp/clio-schemas.git?rev=3ef57d04389bd54148be4e9e8c4068e5ceba4b65#3ef57d04389bd54148be4e9e8c4068e5ceba4b65" }
+version = "0.9.12"
+source = { git = "https://github.com/iowarp/clio-schemas.git?rev=62108752df76f670be7c4155cb85b4b37a932e09#62108752df76f670be7c4155cb85b4b37a932e09" }
 dependencies = [
     { name = "annotated-types" },
     { name = "jsonschema", extra = ["format"] },
