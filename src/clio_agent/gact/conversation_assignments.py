@@ -12,6 +12,7 @@ from uuid import uuid4
 from clio_agent.arc.task_types import (
     AssignmentDetails,
     AssignmentEvidence,
+    AssignmentTurn,
     BackendReference,
     ContextBoundary,
     CoordinationGrant,
@@ -396,6 +397,24 @@ def _finish_segment(
             segment.session_id,
             outcome.error or assignment_outputs(self.history, details, outcome.outputs),
         )
+        stamp = now()
+        settled_terminal = (
+            not startup_error and not gated and (execution_failed or disposition == "complete")
+        )
+        updated_turns = details.turns
+        if settled_terminal and (current.turn > 1 or details.turns):
+            settled_entry = AssignmentTurn(
+                turn=current.turn,
+                invocation_id=details.active_turn_invocation or current.invocation_id,
+                status="failed" if execution_failed else "completed",
+                started_at=details.active_turn_started_at or current.created_at,
+                terminal_at=stamp,
+                result=output,
+            )
+            updated_turns = (
+                *(entry for entry in details.turns if entry.turn != current.turn),
+                settled_entry,
+            )
         detail_ref = self.history.write_content(
             segment.session_id,
             details.model_copy(
@@ -403,10 +422,10 @@ def _finish_segment(
                     "context": outcome.context or details.context,
                     "disposition": disposition,
                     "last_output": output,
+                    "turns": updated_turns,
                 }
             ).model_dump(mode="json"),
         )
-        stamp = now()
         updates: dict[str, Any] = {
             "activity": "yielded",
             "updated_at": stamp,
@@ -420,7 +439,7 @@ def _finish_segment(
                 progress=current.progress.model_copy(update={"message": startup_error}),
                 attention_episode=current.attention_episode or uuid4().hex,
             )
-        elif not gated and (execution_failed or disposition == "complete"):
+        elif settled_terminal:
             updates.update(
                 status="failed" if execution_failed else "completed",
                 raw_status="failed" if execution_failed else "completed",

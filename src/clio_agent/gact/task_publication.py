@@ -136,7 +136,12 @@ def _publish_task_notice(
                 if current.kind == "Question" and current.status == "completed"
                 else "task_result"
             )
-            identity, stamp = f"outcome:{current.handle}", current.terminal_at
+            identity = (
+                f"outcome:{current.handle}"
+                if current.turn <= 1
+                else f"outcome:{current.handle}:turn:{current.turn}"
+            )
+            stamp = current.terminal_at
             content = current.result
         elif episode:
             kind, identity, stamp = (
