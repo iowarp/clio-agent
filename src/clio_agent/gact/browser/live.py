@@ -38,7 +38,7 @@ from urllib.parse import urlsplit
 
 from fastapi import WebSocket
 
-from clio_agent.gact.browser import picker, settings
+from clio_agent.gact.browser import page_presentation, picker, settings
 from clio_agent.gact.browser.settings import BrowserError, page_errors
 from clio_agent.runtime import trace
 
@@ -497,13 +497,16 @@ def _on_page_change(kind: str, record: Any) -> None:
 def _open_for_person(svc: Any, session_id: str, url: str) -> Any:
     """The conversation's page already on ``url``, or a new one the person navigates there
     (their navigation: its host is granted for the conversation)."""
+    presentation = page_presentation.choose(None, url)  # a file is content, a site is a site
     for record in svc.session_pages(session_id):
         if record.url().split("#", 1)[0] == url.split("#", 1)[0]:
             if url.lower().startswith("file:"):  # opened again: show the file as it is now
                 record.last_person_input = time.monotonic()
+                if record.presentation != presentation:  # the file, opened for them again
+                    page_presentation.present(record, presentation, url)
                 svc.submit(record.page.reload())
             return record
-    record = svc.wait(svc.open(session_id, ""))
+    record = svc.wait(svc.open(session_id, "", presentation=presentation, url=url))
     record.last_person_input = time.monotonic()
     svc.submit(record.page.goto(url))
     return record
@@ -593,6 +596,18 @@ def register_browser_routes(app: Any) -> None:
             return await asyncio.to_thread(trust, svc, record, scope)
         except BrowserError as exc:
             raise HTTPException(status_code=409, detail=exc.message) from exc
+
+    @app.post("/v1/sessions/{session_id}/browser/pages/{page_id}/show-address")
+    async def browser_show_address(session_id: str, page_id: str) -> dict[str, Any]:
+        """The person asks for the address of a page drawn as content: it is drawn as a
+        website from now on (:mod:`page_presentation`)."""
+        svc = service()
+        record = svc.pages.get(page_id)
+        if record is None or record.closed or not _in_family(app, record.session_id, session_id):
+            raise HTTPException(status_code=404, detail="browser page not found")
+        svc.app = app
+        page_presentation.show_address(svc, record)
+        return {"page": svc.state(record)}
 
     @app.post("/v1/sessions/{session_id}/browser/pages/{page_id}/allow-host")
     async def browser_allow_host(session_id: str, page_id: str) -> dict[str, Any]:
