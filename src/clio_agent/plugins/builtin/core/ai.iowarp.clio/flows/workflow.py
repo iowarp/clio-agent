@@ -232,6 +232,8 @@ class _WorkflowRun:
         self.awaiting: dict[str, dict[str, Any]] = {}
         #: A repaired step's repair, which its dependents wait on instead.
         self.stand_ins: dict[str, str] = {}
+        #: Inverse of ``stand_ins``: the failed step a repair step replaces.
+        self.repaired_from: dict[str, str] = {}
         #: A step's forks by label (``<step>~<n>``): the step it forked, handle, status.
         self.forks: dict[str, dict[str, Any]] = {}
 
@@ -304,6 +306,12 @@ class _WorkflowRun:
         return {"task": self.task, "instructions": step.description}
 
     def summary(self) -> dict[str, Any]:
+        step_errors = {
+            step_id: str(err.get("message") or err.get("error") or err.get("stall") or "").strip()
+            for step_id, err in self.errors.items()
+            if isinstance(err, dict)
+        }
+        step_errors = {k: v for k, v in step_errors.items() if v}
         return {
             "steps": [
                 {
@@ -316,6 +324,8 @@ class _WorkflowRun:
             "forks": [{"id": label, **row} for label, row in self.forks.items()],
             "added": self.added,
             "rounds": self.rounds,
+            **({"stand_ins": dict(self.stand_ins)} if self.stand_ins else {}),
+            **({"step_errors": step_errors} if step_errors else {}),
         }
 
     def _for_editor(self) -> dict[str, Any]:
@@ -487,7 +497,15 @@ class _WorkflowRun:
                 target=step.target,
             )
         target = Flow(step.target, **step.options) if step.options else step.target
-        call = self.ctx.call(target, payload, key=f"step:{step.id}", model=step.model)
+        failed_id = self.repaired_from.get(step.id, "")
+        repairs_ref = (
+            self.invocations.get(failed_id, "") or self.handles.get(failed_id, "")
+            if failed_id
+            else ""
+        )
+        call = self.ctx.call(
+            target, payload, key=f"step:{step.id}", model=step.model, repairs=repairs_ref
+        )
         if step.timeout_s > 0:
             # A tool call never becomes an assignment, so a deadline on it would
             # not cancel anything. Say so instead of storing a deadline nobody reads.
@@ -754,6 +772,7 @@ class _WorkflowRun:
                     )
             self.status[repairing] = "repaired"
             self.stand_ins[repairing] = step_id
+            self.repaired_from[step_id] = repairing
         # `approved` records that the person was asked and said yes, so a client can show it.
         await self.ctx.record_event({**event, "event": "step_added", "approved": self.approve})
         return True
