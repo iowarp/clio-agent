@@ -72,12 +72,9 @@ def _resolve_remote_items(
             return out
 
     if provider == "globus":
-        from clio_agent.gact.storage.globus import GlobusSource  # noqa: PLC0415
+        from clio_agent.gact.storage.globus import GlobusSource, globus_location  # noqa: PLC0415
 
-        collection = record.configuration.collection_id
-        if not collection:
-            raise ValueError(f"Globus source {record.source.id} has no collection_id")
-        root = record.source.root or "/"
+        collection, root = globus_location(record.source.root, record.configuration.collection_id)
         entries_meta: list[tuple[str, int | None]] = []
         if paths is not None:
             entries_meta = [(rel, None) for rel in paths]
