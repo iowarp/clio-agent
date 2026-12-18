@@ -126,9 +126,7 @@ async def set_status(entry_id: str, status: str, reason: str) -> dict[str, Any]:
     app, session_id, invocation = _context()
     log = science_log(app)
     try:
-        ask = await asyncio.to_thread(
-            log.approval_for_status, session_id, entry_id, status, reason
-        )
+        ask = await asyncio.to_thread(log.approval_for_status, session_id, entry_id, status, reason)
         decision, waiting = await _decided(app, session_id, ask, invocation)
         if waiting is not None:
             return waiting

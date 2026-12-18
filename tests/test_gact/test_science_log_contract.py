@@ -152,7 +152,9 @@ def _frame(s: Study) -> dict[str, str]:
         {"question": question["id"]},
     )
     experiment = s.entry(
-        "experiment", {"method": "Sweep the arm length", "sample_size": 3}, {"hypothesis": idea["id"]}
+        "experiment",
+        {"method": "Sweep the arm length", "sample_size": 3},
+        {"hypothesis": idea["id"]},
     )
     assert all(row["accepted"] for row in (question, idea, experiment))
     return {"question": question["id"], "idea": idea["id"], "experiment": experiment["id"]}
@@ -390,7 +392,9 @@ def test_a_failed_evidence_check_informs_and_does_not_refuse(study: Study) -> No
     informed = study.run(ids["experiment"], evidence, {"value": False}, "value")
     accepted = _conclude(study, ids["question"], [passed["id"], informed["id"]])
     assert accepted["accepted"]
-    states = {row["id"]: row["state"] for row in study.entries()[accepted["id"]]["derived"]["checks"]}
+    states = {
+        row["id"]: row["state"] for row in study.entries()[accepted["id"]]["derived"]["checks"]
+    }
     assert states == {target: "pass", evidence: "fail"}
 
 
@@ -586,7 +590,7 @@ def test_the_study_sources_have_their_rows(study: Study) -> None:
     bad = study.client.post(
         f"/v1/studies/{study_id}/table-query", json={"source": "nothing"}, headers=HEADERS
     )
-    assert bad.status_code == 400 and bad.json()["error"]["code"] == "study_uri_invalid"
+    assert bad.status_code == 400 and bad.json()["error"]["error"] == "study_uri_invalid"
 
 
 def test_the_refusals_that_guard_links_citations_and_sources(study: Study) -> None:
@@ -621,7 +625,10 @@ def test_the_refusals_that_guard_links_citations_and_sources(study: Study) -> No
     assert (
         refused(
             "observation",
-            {"from_calls": [call], "measurements": [{"metric": "m", "source": {"call": call, "field": "no"}}]},
+            {
+                "from_calls": [call],
+                "measurements": [{"metric": "m", "source": {"call": call, "field": "no"}}],
+            },
             observe,
         )
         == "measurement_field_unknown"
@@ -629,7 +636,10 @@ def test_the_refusals_that_guard_links_citations_and_sources(study: Study) -> No
     assert (
         refused(
             "observation",
-            {"from_calls": [call], "measurements": [{"metric": "m", "source": {"call": "call_zz", "field": "x"}}]},
+            {
+                "from_calls": [call],
+                "measurements": [{"metric": "m", "source": {"call": "call_zz", "field": "x"}}],
+            },
             observe,
         )
         == "measurement_call_uncited"
@@ -637,7 +647,11 @@ def test_the_refusals_that_guard_links_citations_and_sources(study: Study) -> No
     assert (
         refused(
             "conclusion",
-            {"claims": [{"text": "x", "cites": ["e_missing"]}], "confidence": "low", "relation": "answers"},
+            {
+                "claims": [{"text": "x", "cites": ["e_missing"]}],
+                "confidence": "low",
+                "relation": "answers",
+            },
             {"question": ids["question"]},
         )
         == "citation_unknown"
@@ -663,9 +677,7 @@ def test_a_budget_is_charged_by_every_observation(tmp_path: Path) -> None:
     with TestClient(app) as client:
         session = app.state.sessions.create(workspace_id="ws_default", title="Budgeted")
         s = Study(app, client, session.id)
-        question = s.entry(
-            "question", {"statement": "q", "budget": {"amount": 2, "unit": "runs"}}
-        )
+        question = s.entry("question", {"statement": "q", "budget": {"amount": 2, "unit": "runs"}})
         idea = s.entry(
             "hypothesis", {"claim": "c", "refuting_prediction": "p"}, {"question": question["id"]}
         )
@@ -692,7 +704,9 @@ def test_a_study_reads_another_study_of_its_workspace_and_cites_only_its_own(
     listed = study.tool("list_studies", sid=later.id)
     assert listed["own_study"] == ""
     [row] = listed["studies"]
-    assert {key: row[key] for key in ("study", "question", "concluded", "ideas", "runs", "checks")} == {
+    assert {
+        key: row[key] for key in ("study", "question", "concluded", "ideas", "runs", "checks")
+    } == {
         "study": ids["question"],
         "question": "What sets the period?",
         "concluded": True,

@@ -359,9 +359,7 @@ def _named(checks: list[dict[str, Any]]) -> str:
     )
 
 
-def gate_conclusion(
-    entries: list[dict[str, Any]], question: str, fields: dict[str, Any]
-) -> None:
+def gate_conclusion(entries: list[dict[str, Any]], question: str, fields: dict[str, Any]) -> None:
     """Refuse a conclusion on structure, in order: a check in scope with no outcome, an
     objective no claim cites a passing run of, and nothing checked with nothing said.
 

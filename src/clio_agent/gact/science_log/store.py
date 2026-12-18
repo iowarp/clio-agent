@@ -669,9 +669,7 @@ class ScienceLog:
         if not str(reason or "").strip():
             raise EntryRejected("status_reason_missing", "a status change gives its reason")
         fields: dict[str, Any] = {"entry": target, "status": status, "reason": reason}
-        return self._meta(
-            session_id, "status", fields, (target,), invocation, decision=decision
-        )
+        return self._meta(session_id, "status", fields, (target,), invocation, decision=decision)
 
     # ------------------------------------------------------------- internals
     def _check_view_dashboard(self, session_id: str, fields: dict[str, Any]) -> str:

@@ -202,9 +202,7 @@ def _waiting_questions(app: Any, branch_ids: list[str]) -> list[dict[str, Any]]:
                 ):
                     continue
                 seen.add(handle)
-                definition = QuestionDefinition.model_validate(
-                    history.read_content(task.details)
-                )
+                definition = QuestionDefinition.model_validate(history.read_content(task.details))
                 rows.append(
                     {
                         "handle": task.handle,
