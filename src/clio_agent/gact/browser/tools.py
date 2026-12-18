@@ -108,6 +108,11 @@ def _choice(value: Any, allowed: tuple[str, ...], name: str) -> str:
     return text
 
 
+#: The widths a screenshot may lay the page out at, and how long the page gets to settle.
+_MIN_SHOT_WIDTH, _MAX_SHOT_WIDTH = 240, 3840
+_RELAYOUT_MS = 400
+
+
 # ---- the tools ---------------------------------------------------------------------------
 def browser_open(
     url: str | None = None,
@@ -380,16 +385,36 @@ def browser_wait(
     return _result(app, record, until=until)
 
 
-def browser_screenshot(page: str, target: Any = None, full_page: bool = False) -> dict[str, Any]:
-    """Write a PNG of the page (or one element) to scratch and return its path."""
+def browser_screenshot(
+    page: str, target: Any = None, full_page: bool = False, width: int | None = None
+) -> dict[str, Any]:
+    """Write a PNG of the page (or one element) to scratch and return its path.
+
+    ``width`` lays the page out that many pixels wide for the shot (a phone is about 390)
+    and puts it back as the person has it.
+    """
     app, record = _record(page)
     path = files.screenshot_path(record.session_id, record.id, record.host())
+    if width is not None and not _MIN_SHOT_WIDTH <= int(width) <= _MAX_SHOT_WIDTH:
+        raise BrowserError(
+            "browser_argument_invalid",
+            f"width is between {_MIN_SHOT_WIDTH} and {_MAX_SHOT_WIDTH} pixels",
+        )
 
     async def shoot(r: PageRecord) -> None:
-        if target is not None:
-            await (await resolve(r.page, target)).screenshot(path=str(path))
-        else:
-            await r.page.screenshot(path=str(path), full_page=bool(full_page))
+        shown = r.page.viewport_size
+        resized = width is not None and shown is not None and int(width) != shown["width"]
+        if resized and shown is not None and width is not None:
+            await r.page.set_viewport_size({"width": int(width), "height": shown["height"]})
+            await r.page.wait_for_timeout(_RELAYOUT_MS)  # the page lays itself out again
+        try:
+            if target is not None:
+                await (await resolve(r.page, target)).screenshot(path=str(path))
+            else:
+                await r.page.screenshot(path=str(path), full_page=bool(full_page))
+        finally:
+            if resized and shown is not None:
+                await r.page.set_viewport_size(shown)
 
     service().run(record, "screenshot", shoot)
     import hashlib  # noqa: PLC0415
@@ -400,6 +425,7 @@ def browser_screenshot(page: str, target: Any = None, full_page: bool = False) -
         "media_type": "image/png",
         "size_bytes": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
+        **({"width": int(width)} if width is not None else {}),
         **files.mint(app, record.session_id, path, image=True, page_url=record.url()),
     }
     return _result(app, record, screenshot=shot)
@@ -529,6 +555,15 @@ BUILDERS: dict[str, Callable[[], Any]] = {
         page=_PAGE,
         target=_TARGET,
         full_page={"type": "boolean", "default": False},
+        width={
+            "anyOf": [
+                {"type": "integer", "minimum": _MIN_SHOT_WIDTH, "maximum": _MAX_SHOT_WIDTH},
+                {"type": "null"},
+            ],
+            "default": None,
+            "description": "Lay the page out this many pixels wide for the shot (a phone is "
+            "about 390); the page goes back to the person's size afterwards.",
+        },
     ),
     "browser_evaluate": _builder(
         browser_evaluate,

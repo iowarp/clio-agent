@@ -185,7 +185,8 @@ def _body(
             blocks.append(
                 {"id": "screenshot", "type": "text", "label": "Saved", "text": str(shot["path"])}
             )
-        return f"PNG, {size // 1024} KB" if size else "Screenshot", blocks
+        at = f" at {int(shot['width'])} px wide" if shot.get("width") else ""
+        return (f"PNG, {size // 1024} KB{at}" if size else f"Screenshot{at}"), blocks
     if name == "browser_evaluate":
         script = {
             "id": "expression",
