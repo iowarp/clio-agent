@@ -235,7 +235,6 @@ class FlowContext:
         label: str = "",
         title: str = "",
         report_outcome: bool = False,
-        repairs: str = "",
     ) -> FlowCall:
         """Run a subagent, agent, flow or tool and return its result (awaitable).
 
@@ -250,8 +249,6 @@ class FlowContext:
         node's call by node id); keys must be unique within the run.
         ``label`` names the child in its conversation, permissions and work views;
         it does not replace the target or the durable invocation identity.
-        ``repairs`` names the earlier call's handle or invocation that this call
-        automatically repairs, so the run view folds both attempts into one step.
         """
 
         kind, name, spec = self._resolve_target(target)
@@ -271,7 +268,6 @@ class FlowContext:
             label,
             title=title,
             report_outcome=report_outcome,
-            repairs=repairs,
         )
         if kind == "flow":
             call.target = spec
@@ -288,7 +284,6 @@ class FlowContext:
         label: str = "",
         title: str = "",
         report_outcome: bool = False,
-        repairs: str = "",
     ) -> str:
         """Like :meth:`call`, but return the task handle once it is accepted."""
 
@@ -301,7 +296,6 @@ class FlowContext:
             label=label,
             title=title,
             report_outcome=report_outcome,
-            repairs=repairs,
         )
         if call.kind == "tool":
             raise CallRefused(

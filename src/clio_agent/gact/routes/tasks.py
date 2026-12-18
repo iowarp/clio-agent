@@ -308,22 +308,17 @@ def register_task_routes(app: FastAPI) -> None:
                 successor = restarted_as(app.state.task_history, task.handle)
                 if successor:
                     run["restarted_as"] = successor
-                # The diagram needs timestamps and models for every step and folded
-                # repair attempt, not one full agent projection per node.
-                # Read these from the same authorized task view and history lane.
+                # The diagram needs timestamps and models for every step, not one
+                # full agent projection per node. Read these from the same
+                # authorized task view and history lane.
                 handles: set[str] = {task.handle}
 
                 def _collect_handles(rows: Any) -> None:
                     if not isinstance(rows, list):
                         return
                     for row in rows:
-                        if not isinstance(row, dict):
-                            continue
-                        if row.get("handle"):
+                        if isinstance(row, dict) and row.get("handle"):
                             handles.add(str(row["handle"]))
-                        for attempt in row.get("attempts") or ():
-                            if isinstance(attempt, dict) and attempt.get("handle"):
-                                handles.add(str(attempt["handle"]))
 
                 _collect_handles(run.get("calls"))
                 _collect_handles(run.get("execution"))

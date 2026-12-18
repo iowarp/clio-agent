@@ -29,22 +29,16 @@ def _as_prediction(value: Any) -> Any:
 
 
 def render_input(value: Any) -> str:
-    """The assignment text a child receives for a call's input.
-
-    Structured values are normalized via :func:`_plain` and serialized as strict
-    RFC 8259 JSON inside an exact ``Input:\\n```json\\n...\\n``` `` envelope so
-    downstream UIs can parse them deterministically without regex ambiguity.
-    """
+    """The assignment text a child receives for a call's input."""
 
     if isinstance(value, str):
         return value
     if isinstance(value, CallResult):
         return value.response_text
-    return (
-        "Input:\n```json\n"
-        + json.dumps(_plain(value), indent=2, sort_keys=True, ensure_ascii=False)
-        + "\n```"
-    )
+    try:
+        return "Input:\n```json\n" + json.dumps(value, indent=2, sort_keys=True) + "\n```"
+    except (TypeError, ValueError):
+        return f"Input:\n{value!r}"
 
 
 def _plain(value: Any) -> Any:

@@ -15,8 +15,8 @@ from datetime import datetime
 from typing import Any
 
 from clio_agent.flows.execution_view import execution_view
-from clio_agent.flows.repairs import fold_call_repairs, fold_workflow_repairs
 from clio_agent.flows.result_view import normalize_result
+from clio_agent.flows.workflow_fold import STALL_STEP_TIMEOUT
 
 #: Call statuses after which the call no longer waits on anything.
 _SETTLED = frozenset({"completed", "failed", "cancelled", "task_state_uncertain"})
@@ -39,13 +39,15 @@ def flow_run(
     events = list((content.get("events") or {}).values())
     view = content.get("view")
     if isinstance(view, dict) and isinstance(view.get("steps"), list):
-        steps = [_step(row, calls) for row in view["steps"]]
-        folded_view = fold_workflow_repairs({**view, "steps": steps}, calls, events)
+        steps = _annotate_workflow_steps(
+            [_step(row, calls) for row in view["steps"]],
+            calls,
+            events,
+            view.get("editors"),
+        )
         view = {
-            **folded_view,
-            "steps": [
-                row for step in folded_view["steps"] for row in (step, *_forks(history, step))
-            ],
+            **view,
+            "steps": [row for step in steps for row in (step, *_forks(history, step))],
         }
     status = str(content.get("status") or "running")
     raw_result = content.get("result")
@@ -54,7 +56,7 @@ def flow_run(
         if status == "completed" and isinstance(raw_result, dict)
         else ""
     )
-    raw_calls = [
+    projected_calls = [
         {
             "invocation": invocation,
             "kind": row.get("kind", ""),
@@ -65,7 +67,6 @@ def flow_run(
             "status": row.get("status", ""),
             **({"outcome": row["outcome"]} if row.get("outcome") else {}),
             **({"reason": row["reason"]} if row.get("reason") else {}),
-            **({"repairs": row["repairs"]} if row.get("repairs") else {}),
             **({"recovered": True} if row.get("recovered") else {}),
             **({"returned_after_stop": True} if row.get("returned_after_stop") else {}),
             # Calls started together (one ``gather``) share the first one's invocation.
@@ -73,11 +74,6 @@ def flow_run(
             **({"gather_limit": row["gather_limit"]} if row.get("gather_limit") else {}),
         }
         for invocation, row in calls.items()
-    ]
-    folded_calls = fold_call_repairs(raw_calls, events)
-    public_calls = [
-        {k: v for k, v in row.items() if not k.startswith("_") and k != "reason"}
-        for row in folded_calls
     ]
     projected = {
         "run_id": content.get("run_id", ""),
@@ -90,7 +86,7 @@ def flow_run(
         "entries": int(content.get("entries") or 0),
         "input": content.get("request"),
         "view": view,
-        "calls": public_calls,
+        "calls": projected_calls,
         "steps": [
             {
                 "invocation": invocation,
@@ -112,7 +108,7 @@ def flow_run(
         **({"verdict": verdict} if verdict else {}),
     }
     if content["flow"] not in {"workflow", "council", "arena"}:
-        projected["execution"] = execution_view(content, folded_calls)
+        projected["execution"] = execution_view(content, projected_calls)
     return projected
 
 
@@ -230,3 +226,99 @@ def _step(row: dict[str, Any], calls: dict[str, dict[str, Any]]) -> dict[str, An
         "handle": row.get("handle") or call.get("handle", ""),
         "task_status": call.get("status", ""),
     }
+
+
+def _repair_editor(
+    event: dict[str, Any],
+    orig_step: str,
+    calls: dict[str, dict[str, Any]],
+    editors: Any,
+) -> str:
+    explicit = str(event.get("editor") or "").strip()
+    if explicit:
+        return explicit
+    prefix = f":key=repair:{orig_step}:"
+    completed_target = ""
+    fallback = ""
+    for invocation, row in calls.items():
+        if prefix not in invocation or not isinstance(row, dict):
+            continue
+        target = str(row.get("target") or "").strip()
+        if not target:
+            continue
+        if row.get("status") == "completed":
+            completed_target = target
+        else:
+            fallback = target
+    if completed_target:
+        return completed_target
+    if fallback:
+        return fallback
+    if isinstance(editors, list) and len(editors) == 1 and str(editors[0]).strip():
+        return str(editors[0]).strip()
+    return "editor"
+
+
+def _annotate_workflow_steps(
+    steps: list[dict[str, Any]],
+    calls: dict[str, dict[str, Any]],
+    events: list[Any],
+    editors: Any,
+) -> list[dict[str, Any]]:
+    """Keep replaced and replacement workflow steps as honest separate steps.
+
+    Derived strictly from recorded ``step_failed`` and ``step_added`` events:
+    - The failed/timed-out original step keeps its honest failure or timeout status
+      with ``replaced_by`` and ``detail: "Replaced by <new>"``.
+    - The editor's replacement step carries ``added_by``, ``replaces``, and
+      ``detail: "Added by <editor> for <orig>"``.
+    """
+
+    failed_by_step: dict[str, dict[str, Any]] = {}
+    replaced_by: dict[str, str] = {}
+    added_for: dict[str, tuple[str, str]] = {}
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        kind = event.get("event")
+        if kind == "step_failed":
+            step_id = str(event.get("step") or "").strip()
+            if step_id:
+                failed_by_step[step_id] = event
+        elif kind == "step_added":
+            new_step = str(event.get("step") or "").strip()
+            by = str(event.get("by") or "").strip()
+            orig_step = str(event.get("repairing") or "").strip()
+            if not orig_step and by.startswith("repair:"):
+                orig_step = by.removeprefix("repair:").strip()
+            if new_step and orig_step and new_step != orig_step:
+                editor = _repair_editor(event, orig_step, calls, editors)
+                replaced_by[orig_step] = new_step
+                added_for[new_step] = (editor, orig_step)
+
+    annotated: list[dict[str, Any]] = []
+    for step in steps:
+        row = dict(step)
+        sid = str(row.get("id") or "")
+        failed_event = failed_by_step.get(sid)
+        timed_out = bool(
+            failed_event and str(failed_event.get("stall") or "") == STALL_STEP_TIMEOUT
+        )
+        if sid in replaced_by or row.get("status") == "repaired":
+            row["status"] = "timed_out" if timed_out else "failed"
+        elif timed_out and row.get("status") == "failed":
+            row["status"] = "timed_out"
+        notes: list[str] = []
+        if sid in added_for:
+            editor, orig = added_for[sid]
+            row["added_by"] = editor
+            row["replaces"] = orig
+            notes.append(f"Added by {editor} for {orig}")
+        if sid in replaced_by:
+            replacement = replaced_by[sid]
+            row["replaced_by"] = replacement
+            notes.append(f"Replaced by {replacement}")
+        if notes:
+            row["detail"] = ". ".join(notes)
+        annotated.append(row)
+    return annotated
