@@ -1,0 +1,783 @@
+"""The science log as gact-tui and the agent see it.
+
+The log read (``GET /v1/sessions/{sid}/science-log``) for every entry type, every
+refusal's reason code as the tool returns it, and the rows of each study source. The
+tools are the functions the ``science-log`` plugin claims, called with the turn's
+context, and the calls an observation cites are transcript rows as the tool observer
+records them.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from clio_agent.gact import context
+from clio_agent.gact.app import build_app
+from clio_agent.gact.science_log import tools
+from clio_agent.gact.science_log.entries import EntryRejected
+from clio_agent.gact.science_log.store import science_log
+from clio_agent.gact.types import Message, Part
+
+HEADERS = {"X-GACT-Version": "0.3"}
+PERSON = {"approved": True, "answered_by": {"kind": "person", "id": "local"}, "question": "Allow?"}
+NO = {**PERSON, "approved": False}
+
+
+class Study:
+    """One conversation in a study: its tools called the way a turn calls them."""
+
+    def __init__(self, app: Any, client: TestClient, sid: str) -> None:
+        self.app, self.client, self.sid = app, client, sid
+        self.log = science_log(app)
+        self._calls = 0
+
+    def tool(self, name: str, *args: Any, sid: str | None = None, **kwargs: Any) -> Any:
+        tokens = [context.set_app(self.app), context.set_session_id(sid or self.sid)]
+        try:
+            result = getattr(tools, name)(*args, **kwargs)
+            return asyncio.run(result) if asyncio.iscoroutine(result) else result
+        finally:
+            for token in reversed(tokens):
+                context.reset(token)
+
+    def entry(self, kind: str, fields: dict[str, Any], links: Any = None, **kw: Any) -> Any:
+        return self.tool("log_entry", kind, fields, links, **kw)
+
+    def call(
+        self,
+        tool: str,
+        result: Any,
+        *,
+        structured: bool = True,
+        sid: str | None = None,
+        args: dict[str, Any] | None = None,
+        started_at: str = "",
+    ) -> str:
+        """Record one finished call in the transcript; returns its call id."""
+
+        self._calls += 1
+        owner = sid or self.sid
+        call_id = f"call_{self._calls}"
+        began = datetime.now(timezone.utc) + timedelta(seconds=self._calls)
+        started = started_at or began.isoformat()
+        ended = (datetime.fromisoformat(started) + timedelta(seconds=30)).isoformat()
+        self.app.state.messages.setdefault(owner, []).append(
+            Message(
+                id="msg_" + call_id,
+                session_id=owner,
+                role="assistant",
+                created_at=started,
+                updated_at=started,
+                parts=[
+                    Part(
+                        type="tool_call",
+                        call_id=call_id,
+                        tool_name=tool,
+                        input=args or {"setting": 2},
+                        metadata={"started_at": started},
+                    ),
+                    Part(
+                        type="tool_result",
+                        call_id=call_id,
+                        tool_name=tool,
+                        content=[Part(type="text", text=json.dumps(result))],
+                        structured_content=result if structured else None,
+                        metadata={"completed_at": ended},
+                    ),
+                ],
+            )
+        )
+        return call_id
+
+    def run(
+        self,
+        experiment: str,
+        check: str,
+        result: Any,
+        field: str,
+        *,
+        tool: str = "run_python",
+        **kw: Any,
+    ) -> Any:
+        """An observation that resolves ``check`` from a new call's result."""
+
+        call_id = self.call(tool, result, **kw)
+        return self.entry(
+            "observation",
+            {"from_calls": [call_id], "outcome": {"call": call_id, "field": field}},
+            {"experiment": experiment, "check": check},
+            sid=kw.get("sid"),
+        )
+
+    def read(self) -> dict[str, Any]:
+        response = self.client.get(f"/v1/sessions/{self.sid}/science-log", headers=HEADERS)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def entries(self) -> dict[str, dict[str, Any]]:
+        return {entry["id"]: entry for entry in self.read()["entries"]}
+
+    def source(self, study: str, source: str, **body: Any) -> dict[str, Any]:
+        response = self.client.post(
+            f"/v1/studies/{study}/table-query",
+            json={"source": source, **body},
+            headers=HEADERS,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+
+@pytest.fixture
+def study(tmp_path: Path) -> Any:
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+    with TestClient(app) as client:
+        session = app.state.sessions.create(workspace_id="ws_default", title="Bench study")
+        yield Study(app, client, session.id)
+
+
+def _frame(s: Study) -> dict[str, str]:
+    """A question, one idea and one experiment under it."""
+
+    question = s.entry("question", {"statement": "What sets the period?"})
+    idea = s.entry(
+        "hypothesis",
+        {"claim": "Arm length sets it", "refuting_prediction": "No change with length"},
+        {"question": question["id"]},
+    )
+    experiment = s.entry(
+        "experiment", {"method": "Sweep the arm length", "sample_size": 3}, {"hypothesis": idea["id"]}
+    )
+    assert all(row["accepted"] for row in (question, idea, experiment))
+    return {"question": question["id"], "idea": idea["id"], "experiment": experiment["id"]}
+
+
+def _check(s: Study, serves: str, role: str = "objective", **fields: Any) -> Any:
+    return s.entry(
+        "check",
+        {
+            "statement": "Ten-cycle time within 0.2 s of 12 s",
+            "role": role,
+            "method": "check script; verdict in value.ok",
+            "basis": "the person's request",
+            **fields,
+        },
+        {"serves": serves},
+    )
+
+
+def _conclude(s: Study, question: str, cites: list[str], **fields: Any) -> Any:
+    return s.entry(
+        "conclusion",
+        {
+            "claims": [{"text": "The arm length gives the time", "cites": cites}],
+            "confidence": "medium",
+            "relation": "answers",
+            **fields,
+        },
+        {"question": question},
+    )
+
+
+def test_a_check_is_refused_without_basis_serves_or_with_two_statements(study: Study) -> None:
+    ids = _frame(study)
+    before = len(study.read()["entries"])
+    no_basis = study.entry(
+        "check",
+        {"statement": "x", "role": "objective", "method": "m"},
+        {"serves": ids["question"]},
+    )
+    no_serves = study.entry(
+        "check", {"statement": "x", "role": "objective", "method": "m", "basis": "b"}
+    )
+    both = study.entry(
+        "check",
+        {"statement": "x", "plan_item": 1, "role": "objective", "method": "m", "basis": "b"},
+        {"serves": ids["question"]},
+    )
+    assert [row["reason"] for row in (no_basis, no_serves, both)] == [
+        "entry_fields_invalid",
+        "entry_links_invalid",
+        "check_statement_with_plan_item",
+    ]
+    assert "basis" in no_basis["error"] and "serves" in no_serves["error"]
+    # A plan item needs an approved plan, which this conversation does not have.
+    unplanned = study.entry(
+        "check",
+        {"plan_item": 1, "role": "objective", "method": "m", "basis": "the plan"},
+        {"serves": ids["question"]},
+    )
+    assert unplanned["reason"] == "plan_missing"
+    assert len(study.read()["entries"]) == before
+
+
+def test_an_outcome_is_copied_from_a_cited_call_and_never_typed(study: Study) -> None:
+    ids = _frame(study)
+    check = _check(study, ids["question"])["id"]
+    cited = study.call("run_python", {"value": {"ok": True, "note": "probably fine"}})
+    other = study.call("run_python", {"value": {"ok": True}})
+    links = {"experiment": ids["experiment"], "check": check}
+
+    def observe(fields: dict[str, Any], links: Any = links) -> str:
+        return study.entry("observation", {"from_calls": [cited], **fields}, links)["reason"]
+
+    assert observe({"outcome": {"call": cited, "field": "value.ok"}}, ids["experiment"]) == (
+        "entry_links_invalid"
+    )
+    assert (
+        observe(
+            {"outcome": {"call": cited, "field": "value.ok"}}, {"experiment": ids["experiment"]}
+        )
+        == "outcome_without_check"
+    )
+    assert observe({}) == "outcome_missing"
+    assert observe({"outcome": {"call": other, "field": "value.ok"}}) == "outcome_call_uncited"
+    assert observe({"outcome": {"call": cited, "field": "value.note"}}) == "outcome_value_invalid"
+    assert observe({"outcome": {"call": cited, "field": "value.missing"}}) == (
+        "measurement_field_unknown"
+    )
+    # The verdict in the writer's own words is not a field the entry has.
+    assert observe({"outcome": {"call": cited, "field": "value.ok", "value": "pass"}}) == (
+        "entry_fields_invalid"
+    )
+    assert study.entries()[check]["derived"]["state"] == "unresolved"
+
+
+def test_a_check_keeps_every_outcome_under_its_idea(study: Study) -> None:
+    ids = _frame(study)
+    check = _check(study, ids["question"])["id"]
+    first = study.run(ids["experiment"], check, {"value": False}, "value")
+    second = study.run(
+        ids["experiment"], check, {"exit_code": 3, "stdout": ""}, "exit_code", tool="shell"
+    )
+    third = study.run(
+        ids["experiment"], check, {"verdict": {"holds": True}}, "verdict.holds", tool="measure"
+    )
+    entries = study.entries()
+    assert [entries[row["id"]]["fields"]["outcome"]["value"] for row in (first, second, third)] == [
+        "fail",
+        "fail",
+        "pass",
+    ]
+    derived = entries[check]["derived"]
+    assert (derived["state"], derived["runs"]) == ("mixed", 3)
+    assert derived["ideas"] == [
+        {
+            "hypothesis": ids["idea"],
+            "pass": 1,
+            "fail": 2,
+            "inconclusive": 0,
+            "observations": [first["id"], second["id"], third["id"]],
+        }
+    ]
+    assert derived["declared_after_run"] is False and derived["approved_in_plan"] is False
+    # The text forms and a zero exit code read the same way.
+    for result, field, value in (
+        ({"value": "inconclusive"}, "value", "inconclusive"),
+        ({"exit_code": 0}, "exit_code", "pass"),
+        ({"value": "FAIL"}, "value", "fail"),
+    ):
+        made = study.run(ids["experiment"], check, result, field)
+        assert study.entries()[made["id"]]["fields"]["outcome"]["value"] == value
+
+
+def test_a_check_written_after_its_run_says_so(study: Study) -> None:
+    ids = _frame(study)
+    early = study.call("run_python", {"value": True}, started_at="2020-01-01T00:00:00+00:00")
+    check = _check(study, ids["experiment"], role="evidence")
+    assert check["accepted"]
+    made = study.entry(
+        "observation",
+        {"from_calls": [early], "outcome": {"call": early, "field": "value"}},
+        {"experiment": ids["experiment"], "check": check["id"]},
+    )
+    assert made["accepted"]
+    assert study.entries()[check["id"]]["derived"]["declared_after_run"] is True
+
+
+def test_superseding_asks_only_after_an_outcome(study: Study) -> None:
+    ids = _frame(study)
+    untested = _check(study, ids["question"])["id"]
+    replaced = study.entry(
+        "check",
+        {"statement": "Within 0.3 s", "role": "objective", "method": "m", "basis": "the person"},
+        {"serves": ids["question"], "supersedes": untested},
+    )
+    assert replaced["accepted"]
+    entries = study.entries()
+    assert entries[untested]["status"] == "superseded"
+    assert entries[untested]["status_reason"] == replaced["id"]
+    assert entries[replaced["id"]]["derived"]["changed_after_outcome"] is False
+
+    study.run(ids["experiment"], replaced["id"], {"value": False}, "value")
+    fields = {"statement": "Within 0.5 s", "role": "objective", "method": "m", "basis": "person"}
+    links = {"serves": ids["question"], "supersedes": replaced["id"]}
+    ask = study.log.approval_for_write(study.sid, "check", fields, links)
+    assert ask is not None and ask["decision"] == "supersede" and "Within 0.5 s" in ask["prompt"]
+    with pytest.raises(EntryRejected) as unasked:
+        study.log.write(study.sid, "check", fields, links, "sup-unasked")
+    assert unasked.value.reason == "approval_required"
+    with pytest.raises(EntryRejected) as refused:
+        study.log.write(study.sid, "check", fields, links, "sup-no", decision=NO)
+    assert refused.value.reason == "not_approved"
+    assert study.entries()[replaced["id"]]["status"] == "open"
+    allowed = study.log.write(study.sid, "check", fields, links, "sup-yes", decision=PERSON)
+    entries = study.entries()
+    assert entries[replaced["id"]]["status"] == "superseded"
+    assert entries[replaced["id"]]["status_by"] == PERSON["answered_by"]
+    assert entries[replaced["id"]]["derived"]["superseded_by"] == allowed["id"]
+    assert entries[allowed["id"]]["derived"]["changed_after_outcome"] is True
+    decisions = [row for row in study.read()["stops"] if row["kind"] == "decision"]
+    assert [(row["attempted"], row["approved"]) for row in decisions] == [
+        ("supersede", False),
+        ("supersede", True),
+    ]
+
+
+def test_the_conclusion_gate_names_the_checks_and_records_each_stop(study: Study) -> None:
+    ids = _frame(study)
+    target = _check(study, ids["question"])["id"]
+    first = _conclude(study, ids["question"], [ids["idea"]])
+    assert (first["reason"], first["checks"]) == ("check_unresolved", [target])
+    failed = study.run(ids["experiment"], target, {"value": False}, "value")
+    second = _conclude(study, ids["question"], [failed["id"]])
+    assert (second["reason"], second["checks"]) == ("objective_unmet", [target])
+    passed = study.run(ids["experiment"], target, {"value": True}, "value")
+    # A passing run stands, and the answer still has to name it.
+    uncited = _conclude(study, ids["question"], [failed["id"]])
+    assert uncited["reason"] == "objective_unmet"
+    third = _conclude(study, ids["question"], [passed["id"]])
+    assert third["reason"] == "validation_missing"
+    stops = study.read()["stops"]
+    assert [(row["kind"], row["attempted"], row["reason"]) for row in stops] == [
+        ("stop", "conclusion", "check_unresolved"),
+        ("stop", "conclusion", "objective_unmet"),
+        ("stop", "conclusion", "objective_unmet"),
+        ("stop", "conclusion", "validation_missing"),
+    ]
+    assert stops[0]["checks"] == [target] and stops[0]["branch"] == study.sid
+    assert not [e for e in study.read()["entries"] if e["type"] == "conclusion"]
+    # The same stops reach the agent through its read.
+    assert [row["reason"] for row in study.tool("query_log", {"type": "check"})["stops"]] == [
+        row["reason"] for row in stops
+    ]
+
+    accepted = _conclude(
+        study, ids["question"], [passed["id"]], unvalidated=["Lift: no solver here"]
+    )
+    assert accepted["accepted"]
+    record = study.entries()[accepted["id"]]
+    assert record["fields"]["unvalidated"] == ["Lift: no solver here"]
+    assert record["derived"]["checks"] == [
+        {"id": target, "role": "objective", "status": "open", "state": "mixed"}
+    ]
+    [stood] = record["derived"]["targets"]
+    assert stood["cited"] == [passed["id"]] and stood["hypothesis"] == ids["idea"]
+    assert stood["others"] == [{"observation": failed["id"], "value": "fail"}]
+
+
+def test_a_failed_evidence_check_informs_and_does_not_refuse(study: Study) -> None:
+    ids = _frame(study)
+    target = _check(study, ids["question"])["id"]
+    evidence = _check(study, ids["idea"], role="evidence", statement="Textbook law holds")["id"]
+    passed = study.run(ids["experiment"], target, {"value": True}, "value")
+    informed = study.run(ids["experiment"], evidence, {"value": False}, "value")
+    accepted = _conclude(study, ids["question"], [passed["id"], informed["id"]])
+    assert accepted["accepted"]
+    states = {row["id"]: row["state"] for row in study.entries()[accepted["id"]]["derived"]["checks"]}
+    assert states == {target: "pass", evidence: "fail"}
+
+
+def test_no_run_overtakes_another_across_ideas(study: Study) -> None:
+    ids = _frame(study)
+    other = study.entry(
+        "hypothesis",
+        {"claim": "Temperature sets it", "refuting_prediction": "No change with temperature"},
+        {"question": ids["question"], "arises_from": ids["idea"]},
+    )
+    second = study.entry(
+        "experiment", {"method": "Sweep the temperature"}, {"hypothesis": other["id"]}
+    )
+    target = _check(study, ids["question"])["id"]
+    passed = study.run(ids["experiment"], target, {"value": True}, "value")
+    failed = study.run(second["id"], target, {"value": False}, "value")
+    on_failure = _conclude(study, ids["question"], [failed["id"]], unvalidated=["nothing else"])
+    assert on_failure["reason"] == "objective_unmet"
+    accepted = _conclude(study, ids["question"], [passed["id"]], unvalidated=["nothing else"])
+    assert accepted["accepted"]
+    [stood] = study.entries()[accepted["id"]]["derived"]["targets"]
+    assert stood["hypothesis"] == ids["idea"] and stood["others"] == []
+    assert stood["elsewhere"] == [
+        {"observation": failed["id"], "value": "fail", "hypothesis": other["id"]}
+    ]
+    assert study.entries()[accepted["id"]]["derived"]["one_idea"] is True
+
+
+def test_a_waive_carries_the_persons_answer(study: Study) -> None:
+    ids = _frame(study)
+    target = _check(study, ids["question"])["id"]
+    failed = study.run(ids["experiment"], target, {"value": False}, "value")
+    ask = study.log.approval_for_status(study.sid, target, "waived", "out of reach here")
+    assert ask is not None
+    assert ask["prompt"] == (
+        "Waive check 'Ten-cycle time within 0.2 s of 12 s': out of reach here. Allow?"
+    )
+    with pytest.raises(EntryRejected) as refused:
+        study.log.set_status(study.sid, target, "waived", "out of reach here", "w1", decision=NO)
+    assert refused.value.reason == "not_approved"
+    assert study.entries()[target]["status"] == "open"
+    study.log.set_status(study.sid, target, "waived", "out of reach here", "w2", decision=PERSON)
+    waived = study.entries()[target]
+    assert (waived["status"], waived["status_reason"]) == ("waived", "out of reach here")
+    assert waived["status_by"] == {"kind": "person", "id": "local"}
+    accepted = _conclude(study, ids["question"], [failed["id"]], unvalidated=["The target"])
+    assert accepted["accepted"]
+    assert study.entries()[accepted["id"]]["derived"]["checks"] == [
+        {"id": target, "role": "objective", "status": "waived", "state": "fail"}
+    ]
+    # Superseded is only ever derived from the check that replaces it.
+    direct = study.tool("set_status", target, "superseded", "changed my mind")
+    assert direct["reason"] == "status_invalid"
+
+
+def test_the_log_read_carries_every_entry_type(study: Study) -> None:
+    ids = _frame(study)
+    target = _check(study, ids["question"], kind="target")["id"]
+    call = study.call("measure", {"reading": {"seconds": 12.1}, "ok": True})
+    run = study.entry(
+        "observation",
+        {
+            "from_calls": [call],
+            "result": "12.1 s at 0.35 m",
+            "measurements": [
+                {"metric": "ten_cycle_time", "source": {"call": call, "field": "reading.seconds"}}
+            ],
+            "outcome": {"call": call, "field": "ok"},
+        },
+        {"experiment": ids["experiment"], "check": target},
+    )
+    evidence = study.entry(
+        "evidence",
+        {"interpretation": "Longer arm, longer period", "strength": "moderate"},
+        {"observation": run["id"], "supports": ids["idea"]},
+    )
+    conflict = study.entry(
+        "conflict", {"description": "Two runs disagree"}, {"between": [run["id"], evidence["id"]]}
+    )
+    second = study.entry("question", {"statement": "Does temperature matter?"})
+    reframe = study.entry(
+        "reframe",
+        {"rationale": "Length alone does not explain it"},
+        {"old_question": ids["question"], "new_question": second["id"], "evidence": run["id"]},
+    )
+    conclusion = _conclude(study, ids["question"], [run["id"]], unvalidated=["Humidity"])
+    for made in (run, evidence, conflict, second, reframe, conclusion):
+        assert made["accepted"], made
+    read = study.read()
+    assert read["in_study"] and read["study"] == ids["question"]
+    by_type: dict[str, list[dict[str, Any]]] = {}
+    for entry in read["entries"]:
+        by_type.setdefault(entry["type"], []).append(entry)
+    assert set(by_type) == {
+        "question",
+        "hypothesis",
+        "experiment",
+        "observation",
+        "evidence",
+        "conflict",
+        "reframe",
+        "conclusion",
+        "check",
+    }
+    [observation] = by_type["observation"]
+    assert observation["fields"]["outcome"] == {
+        "call": f"call:{study.sid}/{call}",
+        "field": "ok",
+        "value": "pass",
+        "raw": True,
+    }
+    assert observation["fields"]["measurements"][0]["value"] == 12.1
+    assert observation["fields"]["lineage"][0]["tool"] == "measure"
+    [check] = by_type["check"]
+    assert check["status"] == "open" and check["fields"]["kind"] == "target"
+    assert check["derived"]["state"] == "pass" and check["derived"]["question"] == ids["question"]
+    assert check["derived"]["newest_outcome"] == observation["id"]
+    assert by_type["experiment"][0]["status"] == "running"
+    assert read["stops"] == []
+    # The agent's read returns the same checks, and its type filter takes "check".
+    queried = study.tool("query_log", {"type": "check"})
+    assert [entry["id"] for entry in queried["entries"]] == [target]
+    assert queried["entries"][0]["derived"]["runs"] == 1
+
+
+def test_the_study_sources_have_their_rows(study: Study) -> None:
+    ids = _frame(study)
+    target = _check(study, ids["question"], kind="target")["id"]
+    call = study.call("measure", {"seconds": 12.1, "ok": True})
+    run = study.entry(
+        "observation",
+        {
+            "from_calls": [call],
+            "measurements": [
+                {
+                    "metric": "ten_cycle_time",
+                    "source": {"call": call, "field": "seconds"},
+                    "unit": "s",
+                    "conditions": {"arm_m": 0.35},
+                }
+            ],
+            "outcome": {"call": call, "field": "ok"},
+        },
+        {"experiment": ids["experiment"], "check": target},
+    )
+    study_id = ids["question"]
+    checks = study.source(study_id, "checks")
+    assert checks["totalRows"] == 1
+    row = {name: values[0] for name, values in checks["columns"].items()}
+    assert {
+        key: row[key]
+        for key in (
+            "id",
+            "role",
+            "kind",
+            "status",
+            "state",
+            "runs",
+            "passes",
+            "failures",
+            "declared_after_run",
+            "changed_after_outcome",
+            "approved_in_plan",
+            "newest_outcome",
+        )
+    } == {
+        "id": target,
+        "role": "objective",
+        "kind": "target",
+        "status": "open",
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "declared_after_run": False,
+        "changed_after_outcome": False,
+        "approved_in_plan": False,
+        "newest_outcome": run["id"],
+    }
+    assert row["statement"] and row["method"] and row["basis"] and row["resolved_at"]
+    assert row["serves"] == ids["question"] and row["branch"] == study.sid
+    measurements = study.source(study_id, "measurements")
+    assert measurements["columns"]["value"] == [12.1]
+    assert measurements["columns"]["condition.arm_m"] == [0.35]
+    entries = study.source(study_id, "entries")
+    assert sorted(set(entries["columns"]["type"])) == [
+        "check",
+        "experiment",
+        "hypothesis",
+        "observation",
+        "question",
+    ]
+    bad = study.client.post(
+        f"/v1/studies/{study_id}/table-query", json={"source": "nothing"}, headers=HEADERS
+    )
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "study_uri_invalid"
+
+
+def test_the_refusals_that_guard_links_citations_and_sources(study: Study) -> None:
+    orphan = study.entry(
+        "hypothesis", {"claim": "c", "refuting_prediction": "p"}, {"question": "e_none"}
+    )
+    assert orphan["reason"] == "study_missing"
+    ids = _frame(study)
+    call = study.call("measure", {"seconds": 12.1})
+
+    def refused(kind: str, fields: dict[str, Any], links: Any = None) -> str:
+        return study.entry(kind, fields, links)["reason"]
+
+    assert refused("theory", {}) == "entry_type_unknown"
+    assert refused("question", {"statement": "q", "budget": {"amount": 1, "unit": "run"}}) == (
+        "budget_not_root"
+    )
+    assert refused("hypothesis", {"claim": "c"}, {"question": ids["question"]}) == (
+        "entry_fields_invalid"
+    )
+    assert refused("experiment", {"method": "m"}, {"hypothesis": "e_missing"}) == (
+        "link_target_unknown"
+    )
+    assert refused("experiment", {"method": "m"}, {"hypothesis": ids["question"]}) == (
+        "link_target_type"
+    )
+    observe = {"experiment": ids["experiment"]}
+    assert refused("observation", {"from_calls": []}, observe) == "lineage_missing"
+    assert refused("observation", {"from_calls": ["call:nowhere/call_x"]}, observe) == (
+        "lineage_call_unknown"
+    )
+    assert (
+        refused(
+            "observation",
+            {"from_calls": [call], "measurements": [{"metric": "m", "source": {"call": call, "field": "no"}}]},
+            observe,
+        )
+        == "measurement_field_unknown"
+    )
+    assert (
+        refused(
+            "observation",
+            {"from_calls": [call], "measurements": [{"metric": "m", "source": {"call": "call_zz", "field": "x"}}]},
+            observe,
+        )
+        == "measurement_call_uncited"
+    )
+    assert (
+        refused(
+            "conclusion",
+            {"claims": [{"text": "x", "cites": ["e_missing"]}], "confidence": "low", "relation": "answers"},
+            {"question": ids["question"]},
+        )
+        == "citation_unknown"
+    )
+    assert refused("view", {"title": "t", "purpose": "p"}, {"serves": ids["question"]}) == (
+        "view_needs_dashboard"
+    )
+    assert refused(
+        "view", {"title": "t", "purpose": "p", "dashboard_id": "rep_x"}, {"serves": ids["question"]}
+    ) == ("view_dashboard_missing")
+    assert study.tool("link", ids["idea"], "proves", ids["question"])["reason"] == (
+        "link_relation_invalid"
+    )
+    assert study.tool("link", ids["idea"], "relates_to", "e_missing")["reason"] == "entry_unknown"
+    assert study.tool("set_status", ids["idea"], "refuted", " ")["reason"] == (
+        "status_reason_missing"
+    )
+    assert study.tool("set_status", ids["idea"], "waived", "why")["reason"] == "status_invalid"
+
+
+def test_a_budget_is_charged_by_every_observation(tmp_path: Path) -> None:
+    app = build_app(sessions_path=tmp_path / "sessions.json", agent=None)
+    with TestClient(app) as client:
+        session = app.state.sessions.create(workspace_id="ws_default", title="Budgeted")
+        s = Study(app, client, session.id)
+        question = s.entry(
+            "question", {"statement": "q", "budget": {"amount": 2, "unit": "runs"}}
+        )
+        idea = s.entry(
+            "hypothesis", {"claim": "c", "refuting_prediction": "p"}, {"question": question["id"]}
+        )
+        experiment = s.entry("experiment", {"method": "m"}, {"hypothesis": idea["id"]})
+        call = s.call("measure", {"v": 1})
+        links = {"experiment": experiment["id"]}
+        assert s.entry("observation", {"from_calls": [call]}, links)["reason"] == "cost_missing"
+        assert s.entry("observation", {"from_calls": [call], "cost": 2}, links)["accepted"]
+        assert s.entry("observation", {"from_calls": [call], "cost": 1}, links)["reason"] == (
+            "budget_exhausted"
+        )
+
+
+def test_a_study_reads_another_study_of_its_workspace_and_cites_only_its_own(
+    study: Study,
+) -> None:
+    ids = _frame(study)
+    target = _check(study, ids["question"])["id"]
+    passed = study.run(ids["experiment"], target, {"value": True}, "value")
+    answer = _conclude(study, ids["question"], [passed["id"]], unvalidated=["Humidity"])
+    later = study.app.state.sessions.create(workspace_id="ws_default", title="Follow-up")
+    elsewhere = study.app.state.sessions.create(workspace_id="ws_other", title="Elsewhere")
+
+    listed = study.tool("list_studies", sid=later.id)
+    assert listed["own_study"] == ""
+    [row] = listed["studies"]
+    assert {key: row[key] for key in ("study", "question", "concluded", "ideas", "runs", "checks")} == {
+        "study": ids["question"],
+        "question": "What sets the period?",
+        "concluded": True,
+        "ideas": 1,
+        "runs": 1,
+        "checks": 1,
+    }
+    assert study.tool("query_log", None, sid=later.id)["reason"] == "study_missing"
+    earlier = study.tool("query_log", {"study": ids["question"], "type": "check"}, sid=later.id)
+    assert earlier["study"] == ids["question"]
+    assert earlier["entries"][0]["derived"]["state"] == "pass"
+    outside = study.tool("query_log", {"study": ids["question"]}, sid=elsewhere.id)
+    assert outside["reason"] == "study_outside_workspace"
+    assert study.tool("list_studies", sid=elsewhere.id)["studies"] == []
+    assert study.tool("query_log", {"study": "e_nothing"}, sid=later.id)["reason"] == (
+        "study_not_found"
+    )
+
+    new = study.entry(
+        "question",
+        {"statement": "Does it hold when warmer?"},
+        {"builds_on": answer["id"]},
+        sid=later.id,
+    )
+    assert new["accepted"] and new["study"] == new["id"]
+    idea = study.entry(
+        "hypothesis",
+        {"claim": "It holds", "refuting_prediction": "The time moves"},
+        {"question": new["id"]},
+        sid=later.id,
+    )
+    experiment = study.entry(
+        "experiment", {"method": "Repeat warmer"}, {"hypothesis": idea["id"]}, sid=later.id
+    )
+    own_call = study.call("measure", {"v": 1}, sid=later.id)
+    borrowed = study.entry(
+        "evidence",
+        {"interpretation": "The first study says so", "strength": "weak"},
+        {"observation": passed["id"], "supports": idea["id"]},
+        sid=later.id,
+    )
+    assert borrowed["reason"] == "link_target_unknown"
+    own_check = study.entry(
+        "check",
+        {"statement": "s", "role": "objective", "method": "m", "basis": "b"},
+        {"serves": new["id"]},
+        sid=later.id,
+    )
+    earlier_call = study.app.state.messages[study.sid][0].parts[0].call_id
+    cited = study.entry(
+        "observation",
+        {
+            "from_calls": [f"call:{study.sid}/{earlier_call}"],
+            "outcome": {"call": earlier_call, "field": "value"},
+        },
+        {"experiment": experiment["id"], "check": own_check["id"]},
+        sid=later.id,
+    )
+    assert cited["reason"] == "lineage_call_outside_branch"
+    quoted = study.entry(
+        "conclusion",
+        {
+            "claims": [{"text": "x", "cites": [passed["id"]]}],
+            "confidence": "low",
+            "relation": "answers",
+        },
+        {"question": new["id"]},
+        sid=later.id,
+    )
+    assert quoted["reason"] == "citation_unknown"
+    assert own_call
+    # builds_on leaves the study and nothing else does.
+    stray = study.entry(
+        "question", {"statement": "Another"}, {"builds_on": new["id"]}, sid=later.id
+    )
+    assert stray["reason"] == "link_target_unknown"
+    follow_up = Study(study.app, study.client, later.id).read()
+    assert follow_up["builds_on"] == [
+        {
+            "from": new["id"],
+            "entry": answer["id"],
+            "type": "conclusion",
+            "study": ids["question"],
+            "session_id": study.sid,
+            "question": "What sets the period?",
+            "summary": "The arm length gives the time",
+        }
+    ]

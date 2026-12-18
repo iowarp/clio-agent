@@ -138,7 +138,89 @@ def science_log_view(app: Any, sid: str) -> dict[str, Any]:
         "branches": [_branch(app, branch, root) for branch in branch_ids],
         "entries": reconciled,
         "views": study_views(app, reconciled, root),
+        "stops": log.stops(study),
+        "builds_on": _builds_on(log, reconciled),
+        "questions": _waiting_questions(app, branch_ids),
     }
+
+
+def _builds_on(log: Any, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What this study's questions start from in other studies of the workspace (SL12)."""
+
+    from clio_agent.gact.science_log.sources import _summary  # noqa: PLC0415
+
+    rows = []
+    for entry in entries:
+        for link in entry.get("links") or ():
+            if link.get("relation") != "builds_on":
+                continue
+            target = log.find_entry(str(link["to"]), workspace_of=str(entry["branch"]))
+            if target is None:
+                continue
+            root = next(
+                (e for e in log.study_entries(target["study"]) if e["id"] == target["study"]),
+                None,
+            )
+            rows.append(
+                {
+                    "from": entry["id"],
+                    "entry": target["id"],
+                    "type": target["type"],
+                    "study": target["study"],
+                    "session_id": str((root or target).get("branch") or ""),
+                    "question": str(((root or {}).get("fields") or {}).get("statement") or ""),
+                    "summary": _summary(target),
+                }
+            )
+    return rows
+
+
+def _waiting_questions(app: Any, branch_ids: list[str]) -> list[dict[str, Any]]:
+    """The questions from this study's conversations that wait on the person."""
+
+    from clio_agent.arc.task_types import QuestionDefinition  # noqa: PLC0415
+
+    history = getattr(app.state, "task_history", None)
+    if history is None:
+        return []
+    rows = []
+    human = getattr(app.state, "human_principal", "")
+    with history.serialized():
+        seen: set[str] = set()
+        for session_id in branch_ids:
+            order = history.task_order(
+                "tree", session_id, human_id=human, kind="Question", active_only=True
+            )
+            for _created, handle in order:
+                task = history.task_snapshot(handle)
+                if (
+                    handle in seen
+                    or task is None
+                    or task.owner.session_id not in branch_ids
+                    or task.raw_status != "pending"
+                    or task.details is None
+                ):
+                    continue
+                seen.add(handle)
+                definition = QuestionDefinition.model_validate(
+                    history.read_content(task.details)
+                )
+                rows.append(
+                    {
+                        "handle": task.handle,
+                        "session_id": task.owner.session_id,
+                        "prompt": definition.prompt,
+                        "source": definition.source,
+                        "options": [
+                            {"label": option.label, "value": option.value}
+                            for option in definition.options
+                        ],
+                        "decision": str(definition.metadata.get("science_decision") or ""),
+                        "check": str(definition.metadata.get("science_check") or ""),
+                        "asked_at": task.created_at,
+                    }
+                )
+    return sorted(rows, key=lambda row: str(row["asked_at"]))
 
 
 def register_science_log_routes(app: FastAPI) -> None:
