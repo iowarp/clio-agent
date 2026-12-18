@@ -385,6 +385,38 @@ def _stop_dispatcher_always_deny(tmp_path: Path):  # noqa: ANN202
     return make_command_dispatcher(tmp_path, event=STOP, body=body, hook_id="test-gate")
 
 
+def test_a_stop_gate_does_not_send_a_failed_turn_round_again(tmp_path: Path) -> None:
+    """Seen live: a turn that ended on the provider's usage limit was sent back by a Stop
+    gate and failed again four seconds later. A failed turn gets no further turn; the
+    skip is a typed reason and the stop-sequence counters do not move.
+
+    SABOTAGE: drop the ``completion.error`` check and a re-drive is queued.
+    """
+    from clio_agent.gact.conversation_assignments import ConversationOutcome  # noqa: PLC0415
+
+    install_global_dispatcher(_stop_dispatcher_always_deny(tmp_path))
+    try:
+        app = build_app(sessions_path=tmp_path / "s.json", agent=_Agent())
+        sess = app.state.sessions.create(workspace_id="w", title="t")
+        baseline = len(hook_reasons())
+        failed = ConversationOutcome(outputs={}, error={"error": "provider_error"})
+        result = run_stop_hooks(
+            app, session_id=sess.id, turn_id="t0", cwd="", payload={}, completion=failed
+        )
+        assert not result.redrive and not result.capped
+        assert result.blocking_hook_ids
+        skipped = [
+            r
+            for r in hook_reasons()[baseline:]
+            if r["reason"] == "stop_redrive_skipped_turn_failed"
+        ]
+        assert skipped and skipped[-1]["error"] == "provider_error"
+        assert app.state.task_history.pending_mail(sess.id) == []
+        assert read_stop_loop_state(app.state.sessions.get(sess.id)).get("count", 0) == 0
+    finally:
+        install_global_dispatcher(None)
+
+
 def test_stop_loop_always_blocks_redrives_to_cap_then_settles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
