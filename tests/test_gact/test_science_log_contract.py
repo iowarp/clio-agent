@@ -795,3 +795,71 @@ def test_a_study_reads_another_study_of_its_workspace_and_cites_only_its_own(
             "summary": "The arm length gives the time",
         }
     ]
+
+
+PLAN = """# Plan
+
+## Stages
+
+1. Sweep the arm length.
+
+## Acceptance checklist
+
+1. The law predicts three settings it was not fitted on
+2. The write-up names the apparatus
+"""
+
+
+def test_a_checklist_item_becomes_a_check_and_the_plan_closes_on_it(study: Study) -> None:
+    from clio_agent.gact.session_plan import PlanError, update_plan
+
+    ids = _frame(study)
+    bound_fields = {"role": "objective", "method": "script; value.ok", "basis": "the approved plan"}
+    serves = {"serves": ids["question"]}
+    no_plan = study.entry("check", {**bound_fields, "plan_item": 1}, serves)
+    assert no_plan["reason"] == "plan_missing"
+    update_plan(study.app, study.sid, content=PLAN, status="active")
+    assert study.entry("check", {**bound_fields, "plan_item": 3}, serves)["reason"] == (
+        "plan_item_unknown"
+    )
+    check = study.entry("check", {**bound_fields, "plan_item": 1}, serves)
+    entry = study.entries()[check["id"]]
+    assert entry["fields"]["statement"] == "The law predicts three settings it was not fitted on"
+    assert entry["derived"]["approved_in_plan"] is True
+
+    def refused(**kwargs: Any) -> str:
+        with pytest.raises(PlanError) as error:
+            update_plan(study.app, study.sid, **kwargs)
+        return str(error.value.reason)
+
+    words = [{"item": 1, "evidence": "it looked right"}]
+    assert refused(evidence=words) == "plan_evidence_bound"
+    assert refused(status="done") == "plan_checks_open"
+    stop = study.read()["stops"][-1]
+    assert (stop["attempted"], stop["reason"], stop["checks"]) == (
+        "close_plan",
+        "plan_checks_open",
+        [check["id"]],
+    )
+    failed = study.run(ids["experiment"], check["id"], {"value": False}, "value")
+    assert refused(status="done") == "plan_checks_open"  # a target with no passing run
+    rows = update_plan(
+        study.app, study.sid, evidence=[{"item": 2, "evidence": "section 1 names it"}]
+    )["checklist"]
+    assert rows[0] == {
+        "item": 1,
+        "text": entry["fields"]["statement"],
+        "evidence": "",
+        "check": check["id"],
+    }
+    passed = study.run(ids["experiment"], check["id"], {"value": True}, "value")
+    closed = update_plan(study.app, study.sid, status="done")
+    assert closed["status"] == "done"
+    assert closed["checklist"][0]["evidence"] == f"check {check['id']}: pass ({passed['id']})"
+    assert failed["id"] not in closed["checklist"][0]["evidence"]
+
+
+def test_an_export_names_its_format_and_refuses_an_empty_one(study: Study) -> None:
+    _frame(study)
+    assert study.tool("export_measurements", None, "xlsx")["reason"] == "export_format_invalid"
+    assert study.tool("export_measurements", None, "csv")["reason"] == "export_empty"

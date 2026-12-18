@@ -94,6 +94,9 @@ The parts of a plan, each scaled to the task and left out when it has nothing to
   output, a figure or page inspected, a measurement with its analysis, a citation
   checked. It includes that what stays as it is still holds. A stage's check shows one
   step worked; this list shows the result does what was asked.
+  An item that a run can decide (a script, a solver, a tool or an instrument returns
+  whether it holds) is written so it can become a check of the study: one statement of
+  what must hold, with every number it depends on and where that number comes from.
 - **Risks**: what can go wrong while carrying it out, how you would notice, and what you
   would do.
 
@@ -136,7 +139,10 @@ what the plan left unsettled:
 ## Close it
 
 The plan is done when its checklist is: each item checked against its evidence, then
-`plan_update` with status `done`. An item not yet shown is work still to do: keep at it,
+`plan_update` with status `done`. In a study, after the plan is approved, each item a
+run can decide is logged as a check with `plan_item` set to its number: the check takes the
+item's approved text as its statement, the item's evidence is then the check's recorded
+runs, and the plan closes when the study's checks are resolved. An item not yet shown is work still to do: keep at it,
 ask the person about a real blocker with `ask_user`, or link the running work it waits on
 with `plan_update(waiting_on=[...])`. A plan is `abandoned` only when the work changes
 course from it (a finding changes the question, or the person redirects it), with what
