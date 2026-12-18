@@ -121,15 +121,39 @@ class FlowJournal:
                     return replacement + invocation[len(prefix) :]
             return invocation
 
-        calls = {
-            key(invocation): row
-            for invocation, row in (previous.get("calls") or {}).items()
-            if row.get("status") == "completed"
-        }
+        calls: dict[str, dict[str, Any]] = {}
+        for invocation, row in (previous.get("calls") or {}).items():
+            if not isinstance(row, dict):
+                continue
+            turns = row.get("turns")
+            if isinstance(turns, list) and turns:
+                kept_turns = [
+                    {**turn, "invocation": key(str(turn.get("invocation") or ""))}
+                    for turn in turns
+                    if isinstance(turn, dict) and turn.get("status") == "completed"
+                ]
+                if not kept_turns:
+                    continue
+                carried = {
+                    **row,
+                    "status": "completed",
+                    "turn": int(kept_turns[-1].get("turn") or len(kept_turns)),
+                    "turns": kept_turns,
+                }
+                carried.pop("outcome", None)
+                carried.pop("reason", None)
+                calls[key(invocation)] = carried
+            elif row.get("status") == "completed":
+                calls[key(invocation)] = row
         steps = {key(invocation): row for invocation, row in (previous.get("steps") or {}).items()}
         self.content["calls"].update(calls)
         self.content["steps"].update(steps)
-        self.content["entries"] = len(self.content["calls"]) + len(self.content["steps"])
+        follow_up_entries = sum(
+            max(0, len(row.get("turns") or ()) - 1) for row in self.content["calls"].values()
+        )
+        self.content["entries"] = (
+            len(self.content["calls"]) + len(self.content["steps"]) + follow_up_entries
+        )
         self.content.setdefault("resumed_from", []).append(
             {"run_id": old, "root_handle": root_handle, "calls": len(calls), "steps": len(steps)}
         )
@@ -148,7 +172,28 @@ class FlowJournal:
 
     # ------------------------------------------------------------- entries
     def call(self, invocation: str) -> dict[str, Any] | None:
-        return self.content["calls"].get(invocation)
+        direct = self.content["calls"].get(invocation)
+        if direct is not None:
+            return direct
+        for origin_invocation, row in self.content["calls"].items():
+            for entry in row.get("turns") or ():
+                if isinstance(entry, dict) and entry.get("invocation") == invocation:
+                    return {
+                        **entry,
+                        "handle": row.get("handle", ""),
+                        "target": row.get("target", ""),
+                        "kind": row.get("kind", "subagent"),
+                        "origin_invocation": origin_invocation,
+                        "follow_up": True,
+                    }
+        return None
+
+    def find_call_by_handle(self, handle: str) -> tuple[str, dict[str, Any]] | None:
+        """Locate the journaled call row owning ``handle``, if recorded in this run."""
+        for invocation, row in self.content["calls"].items():
+            if row.get("handle") == handle:
+                return invocation, row
+        return None
 
     def step(self, invocation: str) -> dict[str, Any] | None:
         return self.content["steps"].get(invocation)
@@ -156,6 +201,104 @@ class FlowJournal:
     async def record_call(self, invocation: str, row: dict[str, Any]) -> None:
         self._count(invocation not in self.content["calls"])
         self.content["calls"][invocation] = row
+        await self.save()
+
+    async def record_follow_up(
+        self,
+        handle: str,
+        invocation: str,
+        *,
+        turn: int,
+        status: str,
+        outcome: str = "",
+        reason: str = "",
+        started_at: str = "",
+        completed_at: str = "",
+        target: str = "",
+        kind: str = "subagent",
+    ) -> None:
+        """Journal a follow-up turn under the existing child call row (same handle)."""
+        found = self.find_call_by_handle(handle)
+        if found is None:
+            origin_inv = invocation
+            row: dict[str, Any] = {
+                "kind": kind,
+                "target": target or handle,
+                "handle": handle,
+                "status": status,
+                "turn": turn,
+            }
+            self._count(True)
+            self.content["calls"][origin_inv] = row
+        else:
+            origin_inv, row = found
+        turns: list[dict[str, Any]] = [
+            dict(entry) for entry in (row.get("turns") or ()) if isinstance(entry, dict)
+        ]
+        if not turns:
+            turn_one: dict[str, Any] = {
+                "turn": 1,
+                "invocation": origin_inv,
+                "handle": handle,
+                "status": str(row.get("status") or ""),
+            }
+            if row.get("outcome"):
+                turn_one["outcome"] = row["outcome"]
+            if row.get("reason"):
+                turn_one["reason"] = row["reason"]
+            turns.append(turn_one)
+        existing = next(
+            (
+                entry
+                for entry in turns
+                if entry.get("invocation") == invocation or entry.get("turn") == turn
+            ),
+            None,
+        )
+        if existing is None:
+            self._count(True)
+            entry_dict: dict[str, Any] = {
+                "turn": turn,
+                "invocation": invocation,
+                "handle": handle,
+                "status": status,
+            }
+            if started_at:
+                entry_dict["started_at"] = started_at
+            if completed_at:
+                entry_dict["completed_at"] = completed_at
+            if outcome:
+                entry_dict["outcome"] = outcome
+            if reason:
+                entry_dict["reason"] = reason
+            turns.append(entry_dict)
+        else:
+            existing["status"] = status
+            if started_at and not existing.get("started_at"):
+                existing["started_at"] = started_at
+            if completed_at:
+                existing["completed_at"] = completed_at
+            if outcome:
+                existing["outcome"] = outcome
+            else:
+                existing.pop("outcome", None)
+            if reason:
+                existing["reason"] = reason
+            else:
+                existing.pop("reason", None)
+        turns.sort(key=lambda item: int(item.get("turn") or 0))
+        row["turns"] = turns
+        latest = turns[-1]
+        row["turn"] = int(latest.get("turn") or turn)
+        row["status"] = str(latest.get("status") or status)
+        if latest.get("outcome"):
+            row["outcome"] = latest["outcome"]
+        else:
+            row.pop("outcome", None)
+        if latest.get("reason"):
+            row["reason"] = latest["reason"]
+        else:
+            row.pop("reason", None)
         await self.save()
 
     async def record_step(self, invocation: str, row: dict[str, Any]) -> None:

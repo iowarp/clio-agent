@@ -65,6 +65,12 @@ def flow_run(
             **({"title": row["title"]} if row.get("title") else {}),
             "handle": row.get("handle", ""),
             "status": row.get("status", ""),
+            **({"turn": int(row["turn"])} if row.get("turn") else {}),
+            **(
+                {"turns": _project_turns(history, str(row.get("handle") or ""), row["turns"])}
+                if isinstance(row.get("turns"), list) and row["turns"]
+                else {}
+            ),
             **({"outcome": row["outcome"]} if row.get("outcome") else {}),
             **({"reason": row["reason"]} if row.get("reason") else {}),
             **({"recovered": True} if row.get("recovered") else {}),
@@ -219,12 +225,66 @@ def _forks(history: Any, step: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+def _project_turns(history: Any, handle: str, raw_turns: list[Any]) -> list[dict[str, Any]]:
+    """Project journaled follow-up turns of one handle, enriching timestamps from task details."""
+    from clio_agent.arc.task_types import AssignmentDetails  # noqa: PLC0415
+
+    recorded_by_turn: dict[int, tuple[str, str]] = {}
+    if handle:
+        snapshot = history.task_snapshot(handle)
+        if (
+            snapshot is not None
+            and snapshot.kind in {"Session", "Subagent"}
+            and snapshot.details is not None
+        ):
+            try:
+                details = AssignmentDetails.model_validate(history.read_content(snapshot.details))
+            except Exception:  # noqa: BLE001 - best-effort timestamp enrichment on read-only view
+                details = None
+            if details is not None:
+                for entry in details.turns:
+                    recorded_by_turn[entry.turn] = (entry.started_at, entry.terminal_at or "")
+                if snapshot.turn not in recorded_by_turn:
+                    recorded_by_turn[snapshot.turn] = (
+                        details.active_turn_started_at or snapshot.created_at,
+                        snapshot.terminal_at or "",
+                    )
+    projected: list[dict[str, Any]] = []
+    for entry in raw_turns:
+        if not isinstance(entry, dict):
+            continue
+        turn_no = int(entry.get("turn") or len(projected) + 1)
+        started_default, completed_default = recorded_by_turn.get(turn_no, ("", ""))
+        started = str(entry.get("started_at") or started_default)
+        completed = str(entry.get("completed_at") or completed_default)
+        item: dict[str, Any] = {
+            "turn": turn_no,
+            "invocation": str(entry.get("invocation") or ""),
+            "handle": str(entry.get("handle") or handle),
+            "status": str(entry.get("status") or ""),
+        }
+        if started:
+            item["started_at"] = started
+        if completed:
+            item["completed_at"] = completed
+        if entry.get("outcome"):
+            item["outcome"] = entry["outcome"]
+        projected.append(item)
+    return projected
+
+
 def _step(row: dict[str, Any], calls: dict[str, dict[str, Any]]) -> dict[str, Any]:
     call = calls.get(str(row.get("invocation") or "")) or {}
     return {
         **row,
         "handle": row.get("handle") or call.get("handle", ""),
         "task_status": call.get("status", ""),
+        **({"turn": int(call["turn"])} if call.get("turn") else {}),
+        **(
+            {"turns": call["turns"]}
+            if isinstance(call.get("turns"), list) and call["turns"]
+            else {}
+        ),
     }
 
 

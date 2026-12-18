@@ -128,8 +128,15 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             previous = batch or previous
             batch = []
         group = together
+        turns = call.get("turns") if isinstance(call.get("turns"), list) else None
+        multi_turn = bool(turns and len(turns) >= 2)
         status = str(call.get("status") or "unknown")
-        detail = str(call.get("reason") or "").strip() if status != "completed" else ""
+        if multi_turn and turns is not None:
+            detail = f"Continued the same child conversation across {len(turns)} turns ({status})."
+        elif status != "completed":
+            detail = str(call.get("reason") or "").strip()
+        else:
+            detail = ""
         key = add(
             invocation or f"call:{index}",
             label,
@@ -139,6 +146,8 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             target=call.get("target", ""),
             invocation=invocation,
             kind=call.get("kind", "agent"),
+            **({"turn": int(call["turn"])} if call.get("turn") else {}),
+            **({"turns": turns} if turns else {}),
             **({"question": question} if question else {}),
             detail=detail,
         )

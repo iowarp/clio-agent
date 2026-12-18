@@ -28,6 +28,7 @@ from clio_agent.gact import (
     context,
     conversation_assignments,
     conversation_controls,
+    conversation_follow_up,
     conversation_recovery,
     conversation_restart_hold,
     conversation_stop_hold,
@@ -821,6 +822,7 @@ class Conversations:
     cancel = on_owner_loop(conversation_controls.cancel)
 
     spawn = conversation_assignments.spawn
+    follow_up = conversation_follow_up.follow_up
 
     restart = on_owner_loop(to_latest_flow_assignment(conversation_controls.restart))
 

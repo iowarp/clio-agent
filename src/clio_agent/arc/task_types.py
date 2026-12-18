@@ -178,6 +178,8 @@ class TaskSnapshot(TaskRecord):
     #: The latest ``_meta`` an MCP server sent on this task's status or ``tasks/get``
     #: reply, passed through for renderers of a server's typed data (e.g. a job card).
     metadata: dict[str, Any] | None = None
+    #: Monotonic turn number for a conversation assignment continued under the same handle.
+    turn: int = Field(default=1, ge=1)
 
     @classmethod
     def read_history(cls, record: dict[str, Any]) -> TaskSnapshot:
@@ -259,10 +261,29 @@ class TaskSnapshot(TaskRecord):
             and previous.cancellation_requested_at != self.cancellation_requested_at
         ):
             raise ValueError("A cancellation intent cannot be silently cleared")
-        if previous.terminal_at is not None and (
-            self.terminal_at != previous.terminal_at
-            or self.status != previous.status
-            or self.result != previous.result
+        if self.turn < previous.turn:
+            raise ValueError("Task turn counter cannot move backward")
+        follow_up_reopen = (
+            previous.kind == "Subagent"
+            and previous.cancellation_requested_at is None
+            and self.turn == previous.turn + 1
+            and self.status == "active"
+            and self.activity == "queued"
+            and self.terminal_at is None
+            and self.result is None
+            and self.settlement == "unknown"
+            and (previous.terminal_at is None or previous.status == "completed")
+        )
+        if self.turn != previous.turn and not follow_up_reopen:
+            raise ValueError("Task turn counter may advance only on an explicit subagent follow-up")
+        if (
+            not follow_up_reopen
+            and previous.terminal_at is not None
+            and (
+                self.terminal_at != previous.terminal_at
+                or self.status != previous.status
+                or self.result != previous.result
+            )
         ):
             raise ValueError("A historical terminal outcome cannot be reopened or replaced")
 
@@ -455,6 +476,17 @@ class AssignmentEvidence(TaskRecord):
     partial: bool = False
 
 
+class AssignmentTurn(TaskRecord):
+    """One settled turn archived on a conversation assignment continued under the same handle."""
+
+    turn: int = Field(ge=1)
+    invocation_id: str
+    status: str
+    started_at: str
+    terminal_at: str | None = None
+    result: CoreReference | None = None
+
+
 class DeferredCompletion(TaskRecord):
     """The exact model outcome awaiting a trusted completion decision."""
 
@@ -491,6 +523,10 @@ class AssignmentDetails(TaskRecord):
     cancellation_reason: str | None = None
     input_evidence: tuple[AssignmentEvidence, ...] = ()
     evidence_assignment: str | None = None
+    #: Prior settled turns when this handle was continued via follow-up; immutable per turn.
+    turns: tuple[AssignmentTurn, ...] = ()
+    active_turn_invocation: str | None = None
+    active_turn_started_at: str | None = None
 
     @model_validator(mode="after")
     def validate_execution_deadline(self) -> AssignmentDetails:
