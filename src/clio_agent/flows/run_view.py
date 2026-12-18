@@ -15,6 +15,8 @@ from datetime import datetime
 from typing import Any
 
 from clio_agent.flows.execution_view import execution_view
+from clio_agent.flows.repairs import fold_call_repairs, fold_workflow_repairs
+from clio_agent.flows.result_view import normalize_result
 
 #: Call statuses after which the call no longer waits on anything.
 _SETTLED = frozenset({"completed", "failed", "cancelled", "task_state_uncertain"})
@@ -34,17 +36,49 @@ def flow_run(
     calls = dict(content.get("calls") or {})
     if reconcile_children:
         calls = _confirmed_children(history, handle, content, calls)
+    events = list((content.get("events") or {}).values())
     view = content.get("view")
     if isinstance(view, dict) and isinstance(view.get("steps"), list):
         steps = [_step(row, calls) for row in view["steps"]]
-        view = {**view, "steps": [row for step in steps for row in (step, *_forks(history, step))]}
+        folded_view = fold_workflow_repairs({**view, "steps": steps}, calls, events)
+        view = {
+            **folded_view,
+            "steps": [
+                row for step in folded_view["steps"] for row in (step, *_forks(history, step))
+            ],
+        }
     status = str(content.get("status") or "running")
-    result = content.get("result")
+    raw_result = content.get("result")
     verdict = (
-        str(result.get("verdict") or "").strip()
-        if status == "completed" and isinstance(result, dict)
+        str(raw_result.get("verdict") or "").strip()
+        if status == "completed" and isinstance(raw_result, dict)
         else ""
     )
+    raw_calls = [
+        {
+            "invocation": invocation,
+            "kind": row.get("kind", ""),
+            "target": row.get("target", ""),
+            **({"label": row["label"]} if row.get("label") else {}),
+            **({"title": row["title"]} if row.get("title") else {}),
+            "handle": row.get("handle", ""),
+            "status": row.get("status", ""),
+            **({"outcome": row["outcome"]} if row.get("outcome") else {}),
+            **({"reason": row["reason"]} if row.get("reason") else {}),
+            **({"repairs": row["repairs"]} if row.get("repairs") else {}),
+            **({"recovered": True} if row.get("recovered") else {}),
+            **({"returned_after_stop": True} if row.get("returned_after_stop") else {}),
+            # Calls started together (one ``gather``) share the first one's invocation.
+            **({"together": row["together"]} if row.get("together") else {}),
+            **({"gather_limit": row["gather_limit"]} if row.get("gather_limit") else {}),
+        }
+        for invocation, row in calls.items()
+    ]
+    folded_calls = fold_call_repairs(raw_calls, events)
+    public_calls = [
+        {k: v for k, v in row.items() if not k.startswith("_") and k != "reason"}
+        for row in folded_calls
+    ]
     projected = {
         "run_id": content.get("run_id", ""),
         "flow": content["flow"],
@@ -54,25 +88,9 @@ def flow_run(
         "max_concurrency": int(content.get("max_concurrency") or 0),
         "root_handle": content.get("root_handle", handle),
         "entries": int(content.get("entries") or 0),
+        "input": content.get("request"),
         "view": view,
-        "calls": [
-            {
-                "invocation": invocation,
-                "kind": row.get("kind", ""),
-                "target": row.get("target", ""),
-                **({"label": row["label"]} if row.get("label") else {}),
-                **({"title": row["title"]} if row.get("title") else {}),
-                "handle": row.get("handle", ""),
-                "status": row.get("status", ""),
-                **({"outcome": row["outcome"]} if row.get("outcome") else {}),
-                **({"recovered": True} if row.get("recovered") else {}),
-                **({"returned_after_stop": True} if row.get("returned_after_stop") else {}),
-                # Calls started together (one ``gather``) share the first one's invocation.
-                **({"together": row["together"]} if row.get("together") else {}),
-                **({"gather_limit": row["gather_limit"]} if row.get("gather_limit") else {}),
-            }
-            for invocation, row in calls.items()
-        ],
+        "calls": public_calls,
         "steps": [
             {
                 "invocation": invocation,
@@ -88,13 +106,13 @@ def flow_run(
             for row in calls.values()
             if row.get("kind") == "ask" and row.get("status") not in _SETTLED
         ],
-        "events": list((content.get("events") or {}).values()),
-        "outcome": result if status not in {"running", "completed"} else None,
-        "result": result if status == "completed" else None,
+        "events": events,
+        "outcome": raw_result if status not in {"running", "completed"} else None,
+        "result": normalize_result(content),
         **({"verdict": verdict} if verdict else {}),
     }
     if content["flow"] not in {"workflow", "council", "arena"}:
-        projected["execution"] = execution_view(content, projected["calls"])
+        projected["execution"] = execution_view(content, folded_calls)
     return projected
 
 

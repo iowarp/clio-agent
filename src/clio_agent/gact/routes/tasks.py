@@ -308,19 +308,44 @@ def register_task_routes(app: FastAPI) -> None:
                 successor = restarted_as(app.state.task_history, task.handle)
                 if successor:
                     run["restarted_as"] = successor
-                run["usage"] = {"calls": call_models(app, run["calls"])}
-                # The diagram needs timestamps, not one full agent projection per node.
+                # The diagram needs timestamps and models for every step and folded
+                # repair attempt, not one full agent projection per node.
                 # Read these from the same authorized task view and history lane.
-                handles = {task.handle, *(row["handle"] for row in run["calls"] if row["handle"])}
+                handles: set[str] = {task.handle}
+
+                def _collect_handles(rows: Any) -> None:
+                    if not isinstance(rows, list):
+                        return
+                    for row in rows:
+                        if not isinstance(row, dict):
+                            continue
+                        if row.get("handle"):
+                            handles.add(str(row["handle"]))
+                        for attempt in row.get("attempts") or ():
+                            if isinstance(attempt, dict) and attempt.get("handle"):
+                                handles.add(str(attempt["handle"]))
+
+                _collect_handles(run.get("calls"))
+                _collect_handles(run.get("execution"))
+                _collect_handles((run.get("view") or {}).get("steps"))
+                authorized_handles: list[str] = []
                 run["timings"] = {}
                 for child_handle in handles:
                     snapshot = app.state.task_history.task_snapshot(child_handle)
                     if snapshot is not None and snapshot.owner.human_id == task.owner.human_id:
+                        authorized_handles.append(child_handle)
                         run["timings"][child_handle] = {
                             "created_at": snapshot.created_at,
                             "updated_at": snapshot.updated_at,
                             "terminal_at": snapshot.terminal_at,
                         }
+                run["usage"] = {
+                    "calls": call_models(
+                        app,
+                        run["calls"],
+                        extra_handles=tuple(h for h in authorized_handles if h != task.handle),
+                    )
+                }
                 step_usage: dict[str, Any] = {}
                 for step in run.get("steps") or []:
                     inv = str(step.get("invocation") or "")

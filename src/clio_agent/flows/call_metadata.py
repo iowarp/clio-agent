@@ -108,12 +108,14 @@ class FlowCall:
         label: str = "",
         title: str = "",
         report_outcome: bool = False,
+        repairs: str = "",
     ) -> None:
         self.ctx = ctx
         self.model = model
         self.label = label.strip()
         self.title = title.strip()
         self.report_outcome = bool(report_outcome)
+        self.repairs = repairs.strip()
         self.target = target
         self.kind = kind
         self.name = name

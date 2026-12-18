@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from clio_agent.flows.repairs import invocation_site, repair_detail
+
 
 def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Project recorded work, its stopping point and unexecuted delivery stages."""
@@ -83,14 +85,10 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             )
         ]
 
-    rejected_outputs = {
-        str(event["critic"]): event.get("problems") or []
-        for event in (content.get("events") or {}).values()
-        if event.get("event") == "critic_audit_repair" and event.get("critic")
-    }
     for index, call in enumerate(call for call in calls if call.get("kind") != "ask"):
         invocation = str(call.get("invocation") or "")
-        site = invocation.split(":", 2)[-1].rsplit(":", 2)[0]
+        origin_invocation = str(call.get("_origin_invocation") or invocation)
+        site = invocation_site(origin_invocation)
         follow_up = re.fullmatch(r"key=research:g(\d+)\.\d+", site)
         if follow_up:
             coordinate(int(follow_up[1]) - 1)  # it decided these follow-ups
@@ -111,7 +109,7 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             # A detached branch preserves the known launch without claiming that
             # the parent waited for it before stopping.
             add(
-                str(call["invocation"]),
+                origin_invocation or invocation,
                 label,
                 "returned_after_stop"
                 if call.get("returned_after_stop")
@@ -135,31 +133,42 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             previous = batch or previous
             batch = []
         group = together
+        repaired = bool(call.get("repaired"))
+        attempts = call.get("attempts") if isinstance(call.get("attempts"), list) else None
+        rejection_reason = str(call.get("_rejection_reason") or "").strip()
         status = str(call.get("status") or "unknown")
-        # Returning means the child executed, not that its claims passed review.
-        if status == "completed":
-            status = "returned"
-        rejection = rejected_outputs.get(str(call.get("handle") or ""))
-        if rejection and status == "returned":
-            status = "output_rejected"
+        if repaired:
+            status = "completed"
+        else:
+            # Returning means the child executed, not that its claims passed review.
+            if status == "completed":
+                status = "returned"
+            if rejection_reason and status == "returned":
+                status = "output_rejected"
+        if attempts and len(attempts) >= 2:
+            detail = repair_detail(call)
+        elif rejection_reason:
+            detail = (
+                "It answered, but the flow found problems in the answer and asked for a "
+                f"correction:\n{rejection_reason}"
+            )
+        elif status == "returned":
+            detail = "It answered. The flow checks the answer before using it."
+        else:
+            detail = ""
         key = add(
-            str(call.get("invocation") or f"call:{index}"),
+            origin_invocation or f"call:{index}",
             label,
             status,
             previous,
             handle=call.get("handle", ""),
             target=call.get("target", ""),
-            invocation=call.get("invocation", ""),
+            invocation=invocation,
             kind=call.get("kind", "agent"),
+            **({"repaired": True} if repaired else {}),
+            **({"attempts": attempts} if attempts else {}),
             **({"question": question} if question else {}),
-            detail=(
-                "It answered, but the flow found problems in the answer and asked for a "
-                "correction:\n" + "\n".join(str(problem) for problem in rejection)
-                if rejection
-                else "It answered. The flow checks the answer before using it."
-                if status == "returned"
-                else ""
-            ),
+            detail=detail,
         )
         batch.append(key)
     for round_no in sorted(coordinations):
