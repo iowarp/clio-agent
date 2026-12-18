@@ -231,7 +231,7 @@ async def stage_source_to_relay_site(
 
     try:
         for rel_path, _expected_size, source_spec in items:
-            if cancellation_requested is not None and cancellation_requested():
+            if cancellation_requested is not None and await join_off_loop(cancellation_requested):
                 await join_off_loop(
                     service.store.update_operation,
                     operation.id,
@@ -310,7 +310,7 @@ async def stage_source_to_relay_site(
                 bytes_total=eff_total,
             )
             if progress is not None:
-                progress(bytes_done, eff_total)
+                await join_off_loop(progress, bytes_done, eff_total)
 
         eff_total = max(total_expected, bytes_done)
         await join_off_loop(
