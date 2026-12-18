@@ -36,12 +36,14 @@ def install(app: Any) -> None:
 
 
 def start(app: Any) -> asyncio.Task[None]:
-    """Start the account grant file sync (HS4) and the plugin update follow (HS3)."""
+    """Start the unified AuthEngine grant-file sync (HS4) and plugin update follow (HS3)."""
 
-    from clio_agent.gact import account_grant_files, plugin_update_follow  # noqa: PLC0415
+    from clio_agent.auth.engine import get_auth_engine  # noqa: PLC0415
+    from clio_agent.gact import plugin_update_follow  # noqa: PLC0415
 
     plugin_update_follow.start(app)
-    return account_grant_files.start(app)
+    engine = get_auth_engine(app)
+    return engine.grant_observer.start()
 
 
 async def stop(app: Any) -> None:
