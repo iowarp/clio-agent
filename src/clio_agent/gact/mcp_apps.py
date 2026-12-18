@@ -763,7 +763,7 @@ async def _run_bound(
         try:
             with (
                 _gact_app_context(app),
-                _tool_session_context(sid),
+                _tool_session_context(sid, residency=True),
                 view_call_transcript.collecting(app, sid),  # never inside an open turn
                 call_origin.scope("view"),  # the server sees the view's call (FP-D7)
             ):

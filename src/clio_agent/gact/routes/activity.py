@@ -121,13 +121,18 @@ def _collect_activity(app: FastAPI) -> dict[str, Any]:
         for sid in all_sids:
             if not sid or sid.startswith("plugin_page:"):
                 continue
-            if not turn_runner.busy(sid):
+            working = getattr(turn_runner, "working", None)
+            if callable(working):
+                if not working(sid):
+                    continue
+            elif not turn_runner.busy(sid):
                 continue
             session = sessions_store.get(sid)
             if session is None:
                 continue
-            kind = str(getattr(session, "kind", "") or "primary")
-            if kind != "primary":
+            from clio_agent.gact.session_kind import session_kind  # noqa: PLC0415
+
+            if session_kind(session) not in {"conversation", "branch"}:
                 continue
             if getattr(session, "archived_at", None):
                 continue

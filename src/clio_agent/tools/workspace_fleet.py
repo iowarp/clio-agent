@@ -86,6 +86,7 @@ def resolve_workspace_executor(agent: Any) -> Any:
             closing = None
             with holding(lock):
                 await_source_policy_settled(agent, lock)
+                policy_epoch = getattr(agent, "_source_policy_epoch", 0)
                 agent._fleet_resolves_in_flight = getattr(agent, "_fleet_resolves_in_flight", 0) + 1
                 try:
                     executor = _resolve_locked(agent, key, root, server_set, executors, leases)
@@ -101,6 +102,14 @@ def resolve_workspace_executor(agent: Any) -> Any:
                     # #1230: resolve-for-use counts as activity (resolve-to-busy gap).
                     if reaper is not None:
                         reaper.note_resolved(key)
+                        if getattr(agent, "_source_policy_epoch", 0) != policy_epoch:
+                            reaper._pending_restarts.add(key)
+                            trace.event(
+                                "TOOLS",
+                                "workspace_fleet_resolve_policy_changed root=%s key=%s",
+                                root,
+                                key,
+                            )
                     return executor
             if closing is not None:
                 closing.close()
