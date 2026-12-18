@@ -107,6 +107,31 @@ def session_record(args: Mapping[str, Any], result: Any, structured: Any) -> dic
     }
 
 
+def plugin_files(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, Any]:
+    """Read plugin <name>: how many files, their paths, and what was cut or left out."""
+
+    row = _row(result, structured)
+    name = str(row.get("plugin") or args.get("plugin") or "")
+    blocks: list[dict[str, Any]] = [{"id": "plugin", "type": "text", "text": name}]
+    if not row.get("read"):
+        return {**_failed("Read plugin", row, blocks), "subject": "plugin"}
+    files = row.get("files") or {}
+    lines = [f"{path} ({len(str(text)):,} characters)" for path, text in files.items()]
+    cut = sorted(row.get("cut_at_chars") or {})
+    if cut:
+        lines.append("Cut at 60,000 characters: " + ", ".join(cut))
+    skipped = [str(x) for x in row.get("not_text") or []]
+    if skipped:
+        lines.append("Not text, left out: " + ", ".join(skipped))
+    blocks.append({"id": "files", "type": "text", "text": "\n".join(lines)})
+    return {
+        "action": "Read plugin",
+        "subject": "plugin",
+        "summary": _plural(len(files), "file"),
+        "blocks": blocks,
+    }
+
+
 def optimize_scope(args: Mapping[str, Any], result: Any, structured: Any) -> dict[str, Any]:
     row = _row(result, structured)
     plugin = str(args.get("plugin") or "")

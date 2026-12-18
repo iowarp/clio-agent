@@ -123,11 +123,11 @@ a diagnostic. When the name is refused:
 
 ## 7. Review
 
-Start the `capture-reviewer` subagent with the plugin's name, the `folder` and `files`
-that `make_plugin` returned, and the names and descriptions of the skills this
-conversation lists, and not the session. It reads every file from the folder itself,
-scripts included, so do not retell them: a retelling is your reading of the plugin, and
-the review is for what your reading missed. It reports what a stranger would get wrong. Fix what it reports with
+Start the `capture-reviewer` subagent with the plugin's name and the names and
+descriptions of the skills this conversation lists, and not the session. It reads every
+file itself with `plugin_files`, scripts included, so do not retell them: a retelling is
+your reading of the plugin, and the review is for what your reading missed. A review that
+comes back saying it could not read the files is not a review: say so to the person. It reports what a stranger would get wrong. Fix what it reports with
 `make_plugin` again (same name: a new version), and tell the person in one line what
 changed because of the review.
 

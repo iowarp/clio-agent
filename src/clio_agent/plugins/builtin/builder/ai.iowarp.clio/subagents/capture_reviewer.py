@@ -9,7 +9,10 @@ capture_reviewer = Subagent(
         "Reviews a plugin just written from a session, without seeing the session: reports "
         "what a stranger would get wrong (a description that will not trigger, a value "
         "still specific to one run, a fragment over budget, a hook that blocks too much). "
-        "Give it the plugin's name and the folder make_plugin returned, not the session."
+        "Give it the plugin's name, not the session and not your description of the files: "
+        "it reads them itself with plugin_files."
     ),
+    plugins=["builder"],
+    tools=["plugin_files", "load_skill"],
     effects="read",
 )
