@@ -1,0 +1,29 @@
+# Lean: oOo0oOo/lean-lsp-mcp (MIT, on PyPI), a community MCP server for the Lean 4 proof
+# checker. CLIO starts it as its own process through uvx at the pinned release and never
+# bundles or imports it. The server runs `lake serve` in the Lean project a file belongs
+# to, so with "Lean project folder" empty it serves the workspace's own project (the lean
+# folder the lean plugin's prove-in-lean skill creates) and any other project a file is in.
+# It starts and lists its tools on a machine without Lean; the lean plugin's install-lean
+# skill finds or installs the toolchain (elan) with the person's consent. Proofs are
+# checked on this computer; the server's library searches (LeanSearch, Loogle, Lean Finder,
+# premise search) send the query to those public services (Lean ledger LN1 to LN3).
+# lean.svg and lean-dark.svg are the Lean FRO's official logo files, unchanged, with their
+# TM mark (lean-lang.org/logos; Lean trademark policy: Lean ledger, "Logo").
+- id: lean
+  name: Lean
+  logo: lean.svg
+  logo_dark: lean-dark.svg
+  description: State and prove mathematics in Lean 4 with Mathlib, checked on this computer
+  server:
+    command: uvx
+    args: [lean-lsp-mcp==0.33.0]
+    env:
+      LEAN_PROJECT_PATH: ${need.lean_project}
+  needs:
+    - key: lean_project
+      kind: value
+      label: Lean project folder
+      required: false
+      agent_settable: true
+      help: Leave empty to use the lean folder of the workspace. Otherwise the folder that holds lakefile and lean-toolchain.
+  plugin: lean
