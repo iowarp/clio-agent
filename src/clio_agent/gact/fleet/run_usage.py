@@ -36,7 +36,7 @@ def _call_model(app: "FastAPI", handle: str) -> dict[str, Any] | None:
 def call_models(
     app: "FastAPI", calls: list[dict[str, Any]], *, extra_handles: tuple[str, ...] = ()
 ) -> dict[str, Any]:
-    """Per call/attempt handle, the model its child runs on and its ``model_choice``."""
+    """Per call handle, the model its child runs on and its ``model_choice``."""
 
     handles: list[str] = []
     seen: set[str] = set()
@@ -49,9 +49,6 @@ def call_models(
 
     for call in calls:
         add(call.get("handle"))
-        for attempt in call.get("attempts") or ():
-            if isinstance(attempt, dict):
-                add(attempt.get("handle"))
     for handle in extra_handles:
         add(handle)
     return {handle: found for handle in handles if (found := _call_model(app, handle)) is not None}

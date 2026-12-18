@@ -10,8 +10,6 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from clio_agent.flows.repairs import invocation_site, repair_detail
-
 
 def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Project recorded work, its stopping point and unexecuted delivery stages."""
@@ -87,8 +85,7 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
 
     for index, call in enumerate(call for call in calls if call.get("kind") != "ask"):
         invocation = str(call.get("invocation") or "")
-        origin_invocation = str(call.get("_origin_invocation") or invocation)
-        site = invocation_site(origin_invocation)
+        site = invocation.split(":", 2)[-1].rsplit(":", 2)[0]
         follow_up = re.fullmatch(r"key=research:g(\d+)\.\d+", site)
         if follow_up:
             coordinate(int(follow_up[1]) - 1)  # it decided these follow-ups
@@ -109,12 +106,10 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             # A detached branch preserves the known launch without claiming that
             # the parent waited for it before stopping.
             add(
-                origin_invocation or invocation,
+                invocation,
                 label,
                 "returned_after_stop"
                 if call.get("returned_after_stop")
-                else "returned"
-                if call.get("status") == "completed"
                 else str(call.get("status") or "unknown"),
                 previous.copy(),
                 handle=call.get("handle", ""),
@@ -133,38 +128,17 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             previous = batch or previous
             batch = []
         group = together
-        repaired = bool(call.get("repaired"))
-        attempts = call.get("attempts") if isinstance(call.get("attempts"), list) else None
         turns = call.get("turns") if isinstance(call.get("turns"), list) else None
         multi_turn = bool(turns and len(turns) >= 2)
-        rejection_reason = str(call.get("_rejection_reason") or "").strip()
         status = str(call.get("status") or "unknown")
-        if repaired or (multi_turn and status == "completed"):
-            status = "completed"
-        else:
-            # Returning means the child executed, not that its claims passed review.
-            if status == "completed":
-                status = "returned"
-            if rejection_reason and status == "returned":
-                status = "output_rejected"
-        if attempts and len(attempts) >= 2:
-            detail = repair_detail(call)
-        elif multi_turn and turns is not None:
-            detail = (
-                f"Continued the same child conversation across {len(turns)} turns ({status})."
-                + (f"\nEarlier review note:\n{rejection_reason}" if rejection_reason else "")
-            )
-        elif rejection_reason:
-            detail = (
-                "It answered, but the flow found problems in the answer and asked for a "
-                f"correction:\n{rejection_reason}"
-            )
-        elif status == "returned":
-            detail = "It answered. The flow checks the answer before using it."
+        if multi_turn and turns is not None:
+            detail = f"Continued the same child conversation across {len(turns)} turns ({status})."
+        elif status != "completed":
+            detail = str(call.get("reason") or "").strip()
         else:
             detail = ""
         key = add(
-            origin_invocation or f"call:{index}",
+            invocation or f"call:{index}",
             label,
             status,
             previous,
@@ -174,8 +148,6 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             kind=call.get("kind", "agent"),
             **({"turn": int(call["turn"])} if call.get("turn") else {}),
             **({"turns": turns} if turns else {}),
-            **({"repaired": True} if repaired else {}),
-            **({"attempts": attempts} if attempts else {}),
             **({"question": question} if question else {}),
             detail=detail,
         )
