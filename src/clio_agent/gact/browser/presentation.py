@@ -133,7 +133,9 @@ def _body(
     page = _mapping(row.get("page"))
     page_id = str(page.get("id") or args.get("page") or "")
     if name == "browser_open":
-        return f"Opened {page_id}", _page_link(row)
+        # A page drawn as content has no address row, so the row says how it opened.
+        opened = f"Opened {page_id} as an app" if row.get("presentation") == "app" else ""
+        return opened or f"Opened {page_id}", _page_link(row)
     if name == "browser_pages":
         pages = [p for p in row.get("pages") or () if isinstance(p, Mapping)]
         lines = [f"{p.get('id')}: {p.get('label') or 'untitled'}, {p.get('url')}" for p in pages]

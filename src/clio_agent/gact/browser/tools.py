@@ -16,7 +16,7 @@ import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from clio_agent.gact.browser import files
+from clio_agent.gact.browser import files, page_presentation
 from clio_agent.gact.browser.presence import resolve
 from clio_agent.gact.browser.service import PageRecord, service
 from clio_agent.gact.browser.settings import BrowserError
@@ -109,20 +109,31 @@ def _choice(value: Any, allowed: tuple[str, ...], name: str) -> str:
 
 
 # ---- the tools ---------------------------------------------------------------------------
-def browser_open(url: str | None = None, label: str = "", show: bool = False) -> dict[str, Any]:
+def browser_open(
+    url: str | None = None,
+    label: str = "",
+    show: bool = False,
+    presentation: str | None = None,
+) -> dict[str, Any]:
     """Open a page for this conversation, loading ``url`` when given; returns its id.
 
     Pass ``show=True`` when the person asked to see the page so the UI brings the
-    shared Browser tab on screen in the workbench.
+    shared Browser tab on screen in the workbench. ``presentation`` is how the tab draws
+    the page: ``browser`` with the address row, or ``app`` for content the person reads
+    and operates, drawn under its label with no address row. Left out, a web address
+    opens as ``browser`` and a local file as ``app``.
     """
     app, session_id = _session()
+    chosen = page_presentation.choose(presentation, url)
     session = app.state.sessions.get(session_id) if app is not None else None
     name = label or str(getattr(session, "title", "") or "")
     from clio_agent.gact.approval_wait_timing import active_call_ids  # noqa: PLC0415
 
     svc = service()
     same = [page_info(r) for r in svc.session_pages(session_id) if url and _same_url(r, url)]
-    record = svc.wait(svc.open(session_id, name, call_ids=active_call_ids()))
+    record = svc.wait(
+        svc.open(session_id, name, call_ids=active_call_ids(), presentation=chosen, url=url)
+    )
     if url:
         svc.run(
             record, f"open {url}", lambda r: r.page.goto(url, wait_until="load"), navigates=True
@@ -142,7 +153,9 @@ def browser_open(url: str | None = None, label: str = "", show: bool = False) ->
                 "url": record.url(),
             },
         )
-    return _result(app, record, opened=True, label=record.label, **extra)
+    return _result(
+        app, record, opened=True, label=record.label, presentation=record.presentation, **extra
+    )
 
 
 def _same_url(record: PageRecord, url: str) -> bool:
@@ -448,6 +461,16 @@ BUILDERS: dict[str, Callable[[], Any]] = {
         url={"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
         label={"type": "string", "default": ""},
         show={"type": "boolean", "default": False},
+        presentation={
+            "anyOf": [
+                {"type": "string", "enum": list(page_presentation.PRESENTATIONS)},
+                {"type": "null"},
+            ],
+            "default": None,
+            "description": "How the Browser tab draws the page: browser (with the address "
+            "row) or app (content under its label, no address row). Left out: browser for "
+            "a web address, app for a local file.",
+        },
     ),
     "browser_pages": _builder(browser_pages, "List pages", True),
     "browser_close": _builder(browser_close, "Close page", False, page=_PAGE),
