@@ -2035,11 +2035,27 @@ class RemoteGrantSession:
         return _unsub
 
     def covers_provider(self, provider_id: str) -> bool:
-        return provider_id.strip().lower() in self._providers
+        return self._catalog.canonical_id(provider_id) in self._providers
 
     def is_gateway_proxy(self, provider_id: str) -> bool:
-        spec = self._catalog.get(provider_id.strip().lower())
+        spec = self._catalog.get(self._catalog.canonical_id(provider_id))
         return spec is not None and spec.mode == "gateway_proxy"
+
+    def assert_active(self, provider_id: str) -> None:
+        """Fail closed immediately with ``grant_revoked`` if this grant was revoked."""
+        norm = self._catalog.canonical_id(provider_id)
+        with self._lock:
+            if self._revoked:
+                raise GrantError(
+                    "grant_revoked",
+                    f"Grant '{self._grant.grant_id}' has been revoked ({self._revocation_reason}).",
+                    detail={
+                        "grant_id": self._grant.grant_id,
+                        "provider_id": provider_id.strip().lower() or norm,
+                        "target_site": self._grant.target_site,
+                        "reason": self._revocation_reason,
+                    },
+                )
 
     def _ensure_gateway_proxy(self) -> RemoteGatewayHttpProxy:
         with self._lock:
@@ -2076,7 +2092,7 @@ class RemoteGrantSession:
         include_client_suffix: bool = True,
     ) -> str:
         """Return the local loopback ``gateway_proxy`` URL for ``provider_id``."""
-        norm = provider_id.strip().lower()
+        norm = self._catalog.canonical_id(provider_id)
         with self._lock:
             if self._revoked:
                 raise GrantError(
@@ -2093,7 +2109,7 @@ class RemoteGrantSession:
         return proxy.endpoint_for(norm, include_client_suffix=include_client_suffix)
 
     def location_for(self, provider_id: str) -> CredentialLocationInfo:
-        norm = provider_id.strip().lower()
+        norm = self._catalog.canonical_id(provider_id)
         detail = (
             f"Grant revoked ({self._revocation_reason})"
             if self.revoked
@@ -2109,7 +2125,7 @@ class RemoteGrantSession:
         )
 
     def _default_resource_and_actions(self, provider_id: str) -> tuple[str, list[str]]:
-        norm = provider_id.strip().lower()
+        norm = self._catalog.canonical_id(provider_id)
         for perm in self._grant.blocks[-1].permissions:
             spec = self._catalog.resolve_for_resource(perm.resource)
             if spec is not None and spec.provider_id == norm:
@@ -2126,7 +2142,7 @@ class RemoteGrantSession:
         resource_server: str | None = None,
     ) -> AcquireCredentialResponse:
         """Acquire a short-lived credential for ``provider_id`` from the remote Issuer."""
-        norm = provider_id.strip().lower()
+        norm = self._catalog.canonical_id(provider_id)
         site = self._grant.target_site
         with self._lock:
             if self._revoked:

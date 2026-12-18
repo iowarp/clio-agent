@@ -176,6 +176,18 @@ async def prepare_bind_configuration(
         try:
             resolved_api_key = _resolve_argonne_runtime_api_key()
         except Exception as exc:
+            from clio_agent.gact.stream_failures import grant_error_info  # noqa: PLC0415
+
+            grant_info = grant_error_info(
+                exc,
+                provider_id=req.provider_id or req.provider,
+                details={},
+            )
+            if grant_info is not None:
+                raise HTTPException(
+                    status_code=403,
+                    detail=ErrorEnvelope(error=grant_info).model_dump(exclude_none=True),
+                ) from exc
             logger.exception("Provider authentication failed reason=argonne_auth_required")
             resolved_api_key = ""
             auth_exc = exc
