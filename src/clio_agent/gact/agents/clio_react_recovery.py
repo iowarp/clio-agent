@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from dspy.lm15 import FunctionTool, Request, Response
+from dspy.lm15 import FunctionTool, Request, Response, ToolCallPart
 from dspy.utils.exceptions import LMStreamAssemblyError, LMTimeoutError, LMTransportError
 
 from clio_agent.gact.reasoning_extract import ANSWER, Piece, _get, chunk_delta
@@ -148,3 +148,58 @@ def recover_stream(
                 check_cancel()
                 time.sleep(min(0.25, remaining))
     raise AssertionError("retry loop must return or raise")
+
+
+def reasoning_only_truncation(response: Response) -> bool:
+    """The reply ran out of output budget before any visible text or tool call."""
+    from clio_agent.gact.agents.clio_react_stream import reply_thinking_and_text  # noqa: PLC0415
+
+    if response.finish_reason != "length":
+        return False
+    if any(isinstance(p, ToolCallPart) for p in response.message.parts):
+        return False
+    _thinking, text, _origin = reply_thinking_and_text(response)
+    return not text.strip()
+
+
+def resample_truncated_reasoning(
+    response: Response,
+    resend: Callable[[], Response],
+    check_cancel: Callable[[], None],
+) -> Response:
+    """Send the step again while its reply spent the whole output budget reasoning.
+
+    Such a reply carries no answer text and no call, so nothing ran and nothing is
+    lost: a reasoning model samples another path on the next try. Bounded by
+    ``lm_retries()``. Any other truncated reply, or one still truncated after the
+    retries, is returned unchanged for the caller to fail the turn.
+    """
+    from clio_agent.lm.policy import lm_retries  # noqa: PLC0415
+    from clio_agent.runtime.stream_audit import stream_audit  # noqa: PLC0415
+
+    maximum = lm_retries()
+    attempt = 0
+    while attempt < maximum and reasoning_only_truncation(response):
+        check_cancel()
+        attempt += 1
+        stream_audit(
+            "lm.truncation.retry",
+            reason="reasoning_only_truncation",
+            attempt=attempt,
+            retry_limit=maximum,
+        )
+        _truncation_notice(attempt, maximum)
+        response = resend()
+    return response
+
+
+def _truncation_notice(attempt: int, maximum: int) -> None:
+    from clio_agent.gact.model_notices import post_model_notice  # noqa: PLC0415
+
+    post_model_notice(
+        "model_truncation_retry",
+        f"The model used its whole output limit on reasoning, with no answer or tool call. "
+        f"Asking again ({attempt}/{maximum}).",
+        retry_attempt=attempt,
+        retry_limit=maximum,
+    )
