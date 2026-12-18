@@ -135,9 +135,11 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
         group = together
         repaired = bool(call.get("repaired"))
         attempts = call.get("attempts") if isinstance(call.get("attempts"), list) else None
+        turns = call.get("turns") if isinstance(call.get("turns"), list) else None
+        multi_turn = bool(turns and len(turns) >= 2)
         rejection_reason = str(call.get("_rejection_reason") or "").strip()
         status = str(call.get("status") or "unknown")
-        if repaired:
+        if repaired or (multi_turn and status == "completed"):
             status = "completed"
         else:
             # Returning means the child executed, not that its claims passed review.
@@ -147,6 +149,11 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
                 status = "output_rejected"
         if attempts and len(attempts) >= 2:
             detail = repair_detail(call)
+        elif multi_turn and turns is not None:
+            detail = (
+                f"Continued the same child conversation across {len(turns)} turns ({status})."
+                + (f"\nEarlier review note:\n{rejection_reason}" if rejection_reason else "")
+            )
         elif rejection_reason:
             detail = (
                 "It answered, but the flow found problems in the answer and asked for a "
@@ -165,6 +172,8 @@ def execution_view(content: dict[str, Any], calls: list[dict[str, Any]]) -> list
             target=call.get("target", ""),
             invocation=invocation,
             kind=call.get("kind", "agent"),
+            **({"turn": int(call["turn"])} if call.get("turn") else {}),
+            **({"turns": turns} if turns else {}),
             **({"repaired": True} if repaired else {}),
             **({"attempts": attempts} if attempts else {}),
             **({"question": question} if question else {}),
