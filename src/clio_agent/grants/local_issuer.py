@@ -931,7 +931,11 @@ class LocalIssuer:
             if meta is None:
                 meta = self._store.list_metadata(prefix=target_key).get(target_key)
 
-            if issuer_location != "in_process_local" and meta is not None:
+            if (
+                issuer_location != "in_process_local"
+                and meta is not None
+                and spec.mode != "gateway_proxy"
+            ):
                 if meta.export_class == "never":
                     raise GrantError(
                         "issuer_policy_denied",
@@ -1025,18 +1029,10 @@ class LocalIssuer:
                 expires_at_s=default_exp,
             )
 
-        # Remote placement: enforce export_class strictly (never leak refresh tokens
-        # and never forward long-lived API keys for gateway_proxy providers).
-        export_class = meta.export_class if meta is not None else "never"
-        if export_class == "never":
-            raise GrantError(
-                "issuer_policy_denied",
-                (
-                    f"Credential '{target_key}' has export_class='never' "
-                    "and cannot be forwarded to remote agents."
-                ),
-                detail={"provider_id": provider_id, "export_class": "never"},
-            )
+        # Remote placement: gateway_proxy keeps the raw secret strictly on the
+        # workstation and exports only an opaque gateway_ticket; delegated_token
+        # providers enforce export_class strictly so refresh tokens and non-exportable
+        # static secrets never leave the machine.
         if spec.mode == "gateway_proxy":
             bound_key = target_key
 
@@ -1050,12 +1046,45 @@ class LocalIssuer:
                 secret_loader=_load_store_secret,
                 now=now,
             )
+
+        export_class = meta.export_class if meta is not None else "never"
+        if export_class == "never":
+            raise GrantError(
+                "issuer_policy_denied",
+                (
+                    f"Credential '{target_key}' has export_class='never' "
+                    "and cannot be forwarded to remote agents."
+                ),
+                detail={"provider_id": provider_id, "export_class": "never"},
+            )
         if export_class == "access_token_only":
             token, token_exp = _extract_access_token_only(
                 raw,
                 resource_server=request.resource_server,
                 fallback_exp=default_exp,
             )
+            bounded = min(token_exp, grant_expires_at_s, now + float(spec.max_ttl_s))
+            needs_refresh = (
+                not token
+                or bounded <= now
+                or (request.min_ttl_s > 0 and (bounded - now) < float(request.min_ttl_s))
+            )
+            if needs_refresh and allow_fallback and fallback_resolver is not None:
+                refreshed = fallback_resolver(ctx)
+                if refreshed is not None and refreshed.credential:
+                    refreshed_exp = min(
+                        refreshed.expires_at_s,
+                        grant_expires_at_s,
+                        now + float(spec.max_ttl_s),
+                    )
+                    if refreshed_exp > now:
+                        return MaterialResolution(
+                            credential=refreshed.credential,
+                            credential_type=refreshed.credential_type,
+                            expires_at_s=refreshed_exp,
+                            endpoint=refreshed.endpoint,
+                            headers=dict(refreshed.headers),
+                        )
             if not token:
                 raise GrantError(
                     "provider_credential_unavailable",
@@ -1070,7 +1099,6 @@ class LocalIssuer:
                     ),
                     detail={"provider_id": provider_id},
                 )
-            bounded = min(token_exp, grant_expires_at_s, now + float(spec.max_ttl_s))
             if bounded <= now:
                 raise GrantError(
                     "provider_credential_unavailable",
@@ -1337,20 +1365,31 @@ def _extract_access_token_only(
                 return val.strip(), _exp_from(root)
 
     # Nested resource-server maps (e.g., Argonne/Globus token maps) when resource_server is omitted.
+    # Prefer service resource servers over identity-only "auth.globus.org".
+    def _iter_rs_entries(mapping: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+        primary: list[Mapping[str, Any]] = []
+        secondary: list[Mapping[str, Any]] = []
+        for k, entry in mapping.items():
+            if not isinstance(entry, Mapping):
+                continue
+            if str(k).strip().lower() == "auth.globus.org":
+                secondary.append(entry)
+            else:
+                primary.append(entry)
+        return primary + secondary
+
     for root in candidate_roots:
         for container_key in ("by_resource_server", "scope_tokens", "collection_tokens", "tokens"):
             nested = root.get(container_key)
             if isinstance(nested, Mapping):
-                for entry in nested.values():
-                    if isinstance(entry, Mapping):
-                        tok = entry.get("access_token") or entry.get("token")
-                        if isinstance(tok, str) and tok.strip():
-                            return tok.strip(), _exp_from(entry)
-        for entry in root.values():
-            if isinstance(entry, Mapping):
-                tok = entry.get("access_token") or entry.get("token")
-                if isinstance(tok, str) and tok.strip():
-                    return tok.strip(), _exp_from(entry)
+                for entry in _iter_rs_entries(nested):
+                    tok = entry.get("access_token") or entry.get("token")
+                    if isinstance(tok, str) and tok.strip():
+                        return tok.strip(), _exp_from(entry)
+        for entry in _iter_rs_entries(root):
+            tok = entry.get("access_token") or entry.get("token")
+            if isinstance(tok, str) and tok.strip():
+                return tok.strip(), _exp_from(entry)
 
     return None, fallback_exp
 
