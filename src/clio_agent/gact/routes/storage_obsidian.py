@@ -53,31 +53,52 @@ def register_storage_obsidian_routes(
 
     @app.post("/v1/storage/obsidian/login")
     async def login(body: ObsidianSignIn) -> dict[str, Any]:
-        def sign_in() -> dict[str, Any]:
+        from fastapi import HTTPException  # noqa: PLC0415
+
+        from clio_agent.auth.engine import get_auth_engine  # noqa: PLC0415
+        from clio_agent.auth.types import AuthError  # noqa: PLC0415
+
+        def _prepare() -> None:
             for record in service.store.list("source", SourceRecord):
                 if record.source.provider == "obsidian":
                     service.require_idle(record)
             service.obsidian_sync.shutdown()
-            return account.login(
-                body.email, body.password.get_secret_value(), body.mfa.get_secret_value()
-            )
 
-        return await change_access(sign_in)
+        await run(_prepare)
+        try:
+            snap = await get_auth_engine(app).complete_sign_in(
+                "storage:obsidian:default",
+                input_data={
+                    "method": "credentials",
+                    "email": body.email,
+                    "password": body.password.get_secret_value(),
+                    "mfa": body.mfa.get_secret_value(),
+                },
+                await_probe=False,
+            )
+        except AuthError as exc:
+            raise HTTPException(exc.status_code, exc.message) from exc
+        return {**account.status(), "lifecycle_state": snap.state, "subject_id": snap.subject_id}
 
     @app.post("/v1/storage/obsidian/logout")
     async def logout() -> dict[str, Any]:
-        def sign_out() -> dict[str, Any]:
-            records = [
-                row
-                for row in service.store.list("source", SourceRecord)
-                if row.source.provider == "obsidian"
-            ]
-            for record in records:
-                service.require_idle(record)
-            service.obsidian_sync.shutdown()
-            return account.logout()
+        from fastapi import HTTPException  # noqa: PLC0415
 
-        return await change_access(sign_out)
+        from clio_agent.auth.engine import get_auth_engine  # noqa: PLC0415
+        from clio_agent.auth.types import AuthError  # noqa: PLC0415
+
+        def _prepare() -> None:
+            for record in service.store.list("source", SourceRecord):
+                if record.source.provider == "obsidian":
+                    service.require_idle(record)
+            service.obsidian_sync.shutdown()
+
+        await run(_prepare)
+        try:
+            snap = await get_auth_engine(app).sign_out("storage:obsidian:default")
+        except AuthError as exc:
+            raise HTTPException(exc.status_code, exc.message) from exc
+        return {**account.status(), "lifecycle_state": snap.state, "subject_id": snap.subject_id}
 
     @app.get("/v1/storage/obsidian/vaults")
     async def vaults() -> dict[str, Any]:

@@ -93,6 +93,8 @@ def workspace_tier2_group(path: str) -> str | None:
 
 def tier2_groups_for_path(path: str) -> tuple[str, ...]:
     """Return the specific Tier-2 group(s) owning ``path``, or ``()`` to mount all."""
+    if path.startswith("/v1/auth/subjects"):
+        return ("connected_storage", "session_extras")
     workspace_group = workspace_tier2_group(path)
     if workspace_group is not None:
         return (workspace_group,)
@@ -201,6 +203,9 @@ def mount_tier2_group(
         from clio_agent.gact.routes.auth_grants import (  # noqa: PLC0415
             register_auth_grants_routes,
         )
+        from clio_agent.gact.routes.auth_unified import (  # noqa: PLC0415
+            register_auth_unified_routes,
+        )
         from clio_agent.gact.routes.auth_vault import (  # noqa: PLC0415
             register_auth_vault_routes,
         )
@@ -214,6 +219,7 @@ def mount_tier2_group(
 
         register_auth_vault_routes(app)
         register_auth_grants_routes(app)
+        register_auth_unified_routes(app)
         from clio_agent.gact.routes.provider_models_refresh import (  # noqa: PLC0415
             register_provider_models_refresh_routes,
         )

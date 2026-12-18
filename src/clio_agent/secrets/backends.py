@@ -235,7 +235,7 @@ def _check_linux_os_keyring_ready(backend: Any, env: Mapping[str, str]) -> str |
 
     if (module, name) == ("keyring.backends.SecretService", "Keyring"):
         try:
-            import secretstorage  # noqa: PLC0415
+            import secretstorage  # type: ignore[import-not-found]  # noqa: PLC0415
         except Exception as exc:  # noqa: BLE001
             return f"linux_secretstorage_missing:{type(exc).__name__}"
         bus = None
@@ -314,21 +314,106 @@ def probe_os_keyring(
     )
 
 
+def _is_winvault_backend(backend: Any) -> bool:
+    """Return True when ``backend`` is keyring's Windows Credential Manager backend."""
+    mod, cls_name = _backend_class_id(backend)
+    return mod == "keyring.backends.Windows" and cls_name == "WinVaultKeyring"
+
+
 class _KeyringRawAdapter:
-    """Adapts a ``keyring`` backend + ``service_name`` to :class:`RawKVBackend`."""
+    """Adapts a ``keyring`` backend + ``service_name`` to :class:`RawKVBackend`.
+
+    On Windows Credential Manager (``WinVaultKeyring``), python-keyring's default
+    ``set_password(service, key, value)`` writes the most recently saved entry onto
+    bare ``TargetName = service`` and shifts only colliding prior entries onto
+    ``<key>@<service>``. To keep every credential (model OAuth like ALCF, API keys,
+    storage OAuth, MCP) on one deterministic ``<key>@<service>`` naming while
+    preserving existing bare-target sign-ins without re-login, WinVault reads/writes
+    go straight to ``<key>@<service>`` and migrate any bare ``<service>`` entry in
+    place (verified copy, then delete).
+    """
 
     def __init__(self, backend: Any, service_name: str) -> None:
         self._backend = backend
         self._service_name = service_name
+        self._winvault = _is_winvault_backend(backend) and all(
+            callable(getattr(backend, attr, None))
+            for attr in ("_read_credential", "_set_password", "_delete_password")
+        )
+
+    def _compound_target(self, key: str) -> str:
+        return f"{key}@{self._service_name}"
+
+    def _migrate_bare_target(self, expected_key: str | None = None) -> tuple[str, str] | None:
+        """Move a legacy bare ``<service_name>`` WinVault entry to ``<key>@<service_name>``.
+
+        Returns ``(username, value)`` when migrated, or ``None`` if no matching bare
+        entry exists. Byte-verifies the compound write before deleting the bare target.
+        """
+        if not self._winvault:
+            return None
+        bare = self._backend._read_credential(self._service_name)
+        if not bare:
+            return None
+        username = str(bare.get("UserName") or "")
+        if not username:
+            return None
+        if expected_key is not None and username != expected_key:
+            return None
+        value = str(bare.value)
+        compound = self._compound_target(username)
+        self._backend._set_password(compound, username, value)
+        verify = self._backend._read_credential(compound)
+        if not verify or str(verify.value) != value:
+            raise RuntimeError(
+                f"WinVault compound migration verification failed for key {username!r}"
+            )
+        self._backend._delete_password(self._service_name)
+        return username, value
+
+    def migrate_bare_entry(self) -> str | None:
+        """Migrate any bare ``<service_name>`` WinVault entry in place; returns migrated key."""
+        migrated = self._migrate_bare_target(expected_key=None)
+        return migrated[0] if migrated is not None else None
 
     def get_raw(self, key: str) -> str | None:
+        if self._winvault:
+            compound = self._compound_target(key)
+            res = self._backend._read_credential(compound)
+            if res is not None:
+                return str(res.value)
+            migrated = self._migrate_bare_target(expected_key=key)
+            if migrated is not None:
+                return migrated[1]
+            return None
         value = self._backend.get_password(self._service_name, key)
         return str(value) if value is not None else None
 
     def set_raw(self, key: str, value: str) -> None:
+        if self._winvault:
+            text = str(value)
+            compound = self._compound_target(key)
+            self._backend._set_password(compound, key, text)
+            bare = self._backend._read_credential(self._service_name)
+            if bare and str(bare.get("UserName") or "") == key:
+                verify = self._backend._read_credential(compound)
+                if verify is not None and str(verify.value) == text:
+                    self._backend._delete_password(self._service_name)
+            return
         self._backend.set_password(self._service_name, key, value)
 
     def delete_raw(self, key: str) -> bool:
+        if self._winvault:
+            compound = self._compound_target(key)
+            deleted = False
+            if self._backend._read_credential(compound) is not None:
+                self._backend._delete_password(compound)
+                deleted = True
+            bare = self._backend._read_credential(self._service_name)
+            if bare and str(bare.get("UserName") or "") == key:
+                self._backend._delete_password(self._service_name)
+                deleted = True
+            return deleted
         try:
             self._backend.delete_password(self._service_name, key)
             return True
@@ -346,6 +431,11 @@ class OSKeyringBackend:
         self._service_name = service_name
         self._store_label = store_label
         self._lock = threading.RLock()
+
+    def migrate_bare_entry(self) -> str | None:
+        """Migrate any legacy bare ``<service_name>`` WinVault entry to ``<key>@<service_name>``."""
+        with self._lock:
+            return self._raw.migrate_bare_entry()
 
     @property
     def service_name(self) -> str:
