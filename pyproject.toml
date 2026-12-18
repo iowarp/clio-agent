@@ -202,7 +202,7 @@ argonne = [
     # Globus Auth bridge for the ALCF inference gateway (Sophia/Polaris vLLM).
     # Optional: only needed when CLIO_LM_PROVIDER=argonne. See
     # src/clio_agent/providers/argonne_auth.py.
-    "globus-sdk>=3.0.0",
+    "globus-sdk>=4.6.0",
 ]
 
 desktop = [

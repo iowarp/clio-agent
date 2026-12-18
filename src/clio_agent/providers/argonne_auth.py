@@ -190,9 +190,11 @@ def _domain_error_handler(app: Any, error: Any, *, allow_interactive: bool = Tru
             "argonne login required: interactive Globus login is disabled for "
             "passive probes (reason=argonne_login_required)"
         )
-    globus_sdk = _require_globus()
+    _require_globus()
+    from globus_sdk.gare import GlobusAuthorizationParameters  # type: ignore[import-not-found]
+
     logger.warning("Globus auth error %r — re-running login flow", error)
-    auth_params = globus_sdk.gare.GlobusAuthorizationParameters(**_session_requirements())
+    auth_params = GlobusAuthorizationParameters(**_session_requirements())
     app.login(auth_params=auth_params)
 
 
@@ -257,7 +259,10 @@ def _save_stored_argonne_map(by_rs: dict[str, dict[str, Any]]) -> None:
 
 def _build_token_storage(globus_sdk: Any) -> Any:
     """Return a Globus ``TokenStorage`` backed by CLIO's :class:`SecretStore`."""
-    from globus_sdk.tokenstorage import TokenData, TokenStorage  # type: ignore[import-not-found]
+    from globus_sdk.token_storage import (  # type: ignore[import-not-found]
+        TokenStorage,
+        TokenStorageData,
+    )
 
     class _SecretStoreGlobusTokenStorage(TokenStorage):
         def __init__(self) -> None:
@@ -277,7 +282,7 @@ def _build_token_storage(globus_sdk: Any) -> Any:
             out: dict[str, Any] = {}
             for rs, item in raw_map.items():
                 try:
-                    out[rs] = TokenData.from_dict(item)
+                    out[rs] = TokenStorageData.from_dict(item)
                 except Exception:  # noqa: BLE001
                     continue
             return out
@@ -300,6 +305,7 @@ def _build_user_app(force: bool = False, *, allow_interactive: bool = True) -> A
     ``TokenStorage`` adapter instead of plaintext ``~/.globus/app/.../tokens.json``.
     """
     globus_sdk = _require_globus()
+    from globus_sdk.gare import GlobusAuthorizationParameters  # type: ignore[import-not-found]
 
     class _Handler:
         def __call__(self, app: Any, error: Any) -> None:
@@ -317,7 +323,7 @@ def _build_user_app(force: bool = False, *, allow_interactive: bool = True) -> A
     )
 
     if force:
-        auth_params = globus_sdk.gare.GlobusAuthorizationParameters(**_session_requirements())
+        auth_params = GlobusAuthorizationParameters(**_session_requirements())
         app.login(auth_params=auth_params)
 
     return app
@@ -667,6 +673,11 @@ def complete_authentication(flow_id: str, authorization_code: str) -> None:
             normalized_flow_id[:6],
             type(exc).__name__,
         )
+        if getattr(exc, "http_status", None) == 400 and "invalid_grant" in str(exc).lower():
+            raise GlobusAuthError(
+                "This Globus sign-in code has expired or was already used. "
+                "Start sign-in over to get a fresh code."
+            ) from exc
         raise GlobusAuthError(f"Could not complete ALCF sign-in: {exc}") from exc
     with _pending_authentications_lock:
         _finished_authentications[normalized_flow_id] = time.monotonic() + _AUTH_FLOW_TTL_SECONDS
