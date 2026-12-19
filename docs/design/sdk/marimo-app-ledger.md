@@ -50,38 +50,34 @@ its `checks/` folder and the fixture's generator in `fixture/`.
 
 ## Where this stands
 
-Updated 19 December 2026 (Windows continuation).
+Updated 19 December 2026 (Windows live qualification in progress).
 
 - **Integration branch merged.** `origin/claude/pensive-carson-bs4jtd` (carrying `develop`)
   was merged (`--no-ff`) into `claude/pensive-carson-bs4jtd-marimo` across
-  `external/clio-agent-marketplace` (`f142055`), `external/gact-tui` (`08e4762e8`), and
-  `clio-agent`.
-- **Implemented and statically checked (not yet run live).**
-  - MR9 and MR10: page presentation in clio-agent `gact/browser/` and the app row in
-    gact-tui.
-  - Browser tool presentation & showcase: `src/clio_agent/gact/browser/presentation.py`
-    (human subjects, app presentation, width screenshots), `src/clio_agent/gact/browser/redact.py`
-    (URL redaction), and the `gact-tui` `tool-operations` showcase (`web/tests/review/tool-operations*`,
-    `web/vite.config.ts`) built with `CLIO_REVIEW_FIXTURES=1`. `pnpm typecheck`, `pnpm lint`,
-    `ruff check`, `ruff format --check`, and `mypy src/clio_agent/gact/browser/` are clean.
-  - MR1 to MR8 in the marketplace: `plugins/marimo` 1.1.0 and `plugins/browser` 1.1.0.
-    `plugins/marimo/skills/use-marimo/SKILL.md` was reworded so `--no-token` and `0.0.0.0`
-    no longer appear anywhere in `plugins/marimo` outside `skills/marimo-pair/` (resolving
-    the MQ10 literal check). `clio-agent plugin check` passes on both plugins.
-- **Checks & harness.** `docs/design/evidence/marimo-app-2026-12/checks/ask.mjs` and
-  `scripts/cloud/ui_check.mjs` were updated for the live qualification runs.
-- **Qualification.** No MQ row has passed yet. MQ1–MQ12 are ready to run against the live
-  Windows CLIO stack on ports `18811`/`18812`. The fixture generator
-  `fixture/make_oscillator.py` writes `oscillator.csv` (600 readings, sha256 in
-  `fixture/oscillator.csv.sha256`).
-- **Not started.** The site's browser page and "Web apps on your computer" section, and the
-  `guide` plugin's copy.
+  `external/clio-agent-marketplace` (`f142055`), `external/gact-tui` (`b6af4fe4c`), and
+  `clio-agent` (`892fd1682`).
+- **Live runtime fixes verified on Windows.**
+  - Windows MXC sandbox loopback splice (`15f6ea625` in `clio-agent`): `fence_loopback_resolve.py`
+    publishes fenced `127.0.0.1` listeners (such as `marimo run` and `marimo edit`) to a host
+    loopback port and rewrites `browser_open` URLs while preserving the agent-facing subject.
+  - Browser presentation, `select_option`, and WebSocket live proxy (`c7dc3a2` in
+    `clio-agent-marketplace`, `d8224548d` in `clio-agent`): `presentation_observer.py` preserves
+    string `"presentation"` fields (`"app"` / `"browser"`) on `browser_open`; `Locator.select_option`
+    and `browser_act(action="select")` accept `label=` / `index=` / dict specs with a bounded
+    `QUIET_S * 1000` timeout; `serve_web_build.mjs` forwards `/v1/*` WebSocket upgrades.
+- **Passed live (`copilot` / `gpt-6.2-sol`, `sess_22118d978216` in `ws_b26370439af2`).**
+  - **MQ1, MQ2, MQ3, MQ11, MQ12** all passed live (`MR1`–`MR6` verified live, including
+    `browser_screenshot(width=1440)` and `browser_screenshot(width=390)`).
+  - **MQ10** socket check verified across MQ1–MQ3 (`marimo run` on `127.0.0.1:28147`,
+    `marimo edit` on `127.0.0.1:28148` / `127.0.0.1:28149`; zero `--no-token` or `0.0.0.0`
+    outside `skills/marimo-pair/`); final socket snapshot awaits MQ4.
+  - Second-window check: opening a second UI window simultaneously renders `View only` with
+    `phoneConsoleErrors: []` and `phoneHttpErrors: []` (no `403 rate limit exceeded`).
+- **In progress.** MQ4, MQ9, MQ5, MQ6 on `sess_22118d978216`, followed by MQ7, MQ8, and
+  site / `guide` plugin docs.
 - **Open points.**
-  - Confirm `consoleErrors` stays empty during live UI runs (earlier cloud run logged a
-    403 rate-limit error on a second window).
   - `browser.use` in `plugins/browser` is about 162 tokens against the 150-token fragment
-    budget (`clio-agent plugin check` warns; fragment was unchanged by this work).
-- **Waiting on.** Live MQ1–MQ12 qualification runs.
+    budget (`clio-agent plugin check` warns; fragment predates and was unchanged by this work).
 
 ## The earlier builder's saved work
 
@@ -147,22 +143,34 @@ hold when the default follows the address.
 
 | ID | Decision | Where it is implemented | Evidence | Status |
 | --- | --- | --- | --- | --- |
-| MR1 | Two ways to open one notebook | marketplace `plugins/marimo/skills/use-marimo/SKILL.md`, "Two ways to open one notebook"; one server section with `MODE` as `edit` or `run` | `clio-agent plugin check external/clio-agent-marketplace/plugins/marimo`: `ok plugin marimo@1.1.0`. Live: MQ1, MQ2 | static |
-| MR2 | The app server | the same skill, "Server, page and kernel": `marimo run ... --headless --host 127.0.0.1 -p PORT --token-password-file TOKEN_FILE --watch`, `--sandbox` for a script header | Probe on 0.26.1: the command serves the app and `/health` answers. Live: MQ1, MQ10 | static |
-| MR3 | Both at once | the same skill, "Both at once" | Probe: an edit to the file reloads a `--watch` app without a page reload. Live: MQ3 | static |
-| MR4 | The page | the same skill, "The page": `browser.open(url, label=..., presentation="app")`; marketplace `plugins/browser/ai.iowarp.clio/kernel/browser.py::Browser.open` | Live: MQ1 | static |
-| MR5 | The fragment | marketplace `plugins/marimo/ai.iowarp.clio/prompt/use.md`, one added sentence | plugin check passes with no fragment budget warning for `marimo.use` | static |
-| MR6 | The layout skill | marketplace `plugins/marimo/skills/build-marimo-app/SKILL.md`, "Layout" and "Review it as the person sees it"; clio-agent `gact/browser/tools.py::browser_screenshot(width=)` (P3) | Live: MQ1, MQ12 | static |
+| MR1 | Two ways to open one notebook | marketplace `plugins/marimo/skills/use-marimo/SKILL.md`, "Two ways to open one notebook"; one server section with `MODE` as `edit` or `run` | `clio-agent plugin check external/clio-agent-marketplace/plugins/marimo`: `ok plugin marimo@1.1.0`. Live (`copilot` / `gpt-6.2-sol`, `sess_22118d978216`): MQ1, MQ2 | passed (live) |
+| MR2 | The app server | the same skill, "Server, page and kernel": `marimo run ... --headless --host 127.0.0.1 -p PORT --token-password-file TOKEN_FILE --watch`, `--sandbox` for a script header | Live (`sess_22118d978216`): `marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 28147 --token-password-file ...\marimo-token --watch` (`MQ10/listeners-mq1.json`, `MQ1/`) | passed (live) |
+| MR3 | Both at once | the same skill, "Both at once" | Live (`sess_22118d978216`): `marimo run --watch` (`p1`) and `marimo edit` (`p4`/`p5`) open together; pairing edit updates `p1` with 0 `browser_navigate` calls (`MQ2/`, `MQ3/`) | passed (live) |
+| MR4 | The page | the same skill, "The page": `browser.open(url, label=..., presentation="app")`; marketplace `plugins/browser/ai.iowarp.clio/kernel/browser.py::Browser.open`; `presentation_observer.py` preserves string `"presentation"` | Live (`sess_22118d978216`): `browser_open` returns `"Opened p1 as an app"` with `?access_token=[redacted]`; `[data-presentation="app"]` hides address row (`MQ1/`, `MR4-width/`, `showcase/`) | passed (live) |
+| MR5 | The fragment | marketplace `plugins/marimo/ai.iowarp.clio/prompt/use.md`, one added sentence | `clio-agent plugin check` passes with no fragment budget warning for `marimo.use`; agent spontaneously calls `offer_plugin("marimo")` on plain MQ1 request (`MQ1/turns-mq1-mq3.json`) | passed (live) |
+| MR6 | The layout skill | marketplace `plugins/marimo/skills/build-marimo-app/SKILL.md`, "Layout" and "Review it as the person sees it"; clio-agent `gact/browser/tools.py::browser_screenshot(width=)` (P3) | Live (`sess_22118d978216`): agent uses `mo.sidebar` for damping and calls `browser_screenshot` at `1440 px wide` and `390 px wide` (`MQ1/`, `MQ12/`, `MR4-width/`) | passed (live) |
 | MR7 | A slow computation is a task that writes a file | the same skill, "Slow cells: a task writes, the app reads", with the worked pair of cells (P2) | Probe on 0.26.1: the pair shows a result that appears later and one renamed over, in app mode, with no reload. Live: MQ4 | static |
 | MR8 | A page for outside CLIO | the same skill, "Export: a page for outside CLIO" (P1) | Probe on 0.26.1: a folder export served from `http.server` and a single-file export opened from disk both run the pair of cells; the folder shows the `public/` result, the single file opens without it. Live: MQ5, MQ6 | static |
-| MR9 | A page has a presentation | clio-agent `gact/browser/page_presentation.py`, `service.py` (`PageRecord.presentation`, `framenavigated`), `tools.py::browser_open`, `live.py` (`show-address` route); gact-tui `web/src/components/clio/browser-frame.tsx`, `browser-surface.tsx`, `packages/core/src/v3/browser-repository.ts` (P4) | `tests/test_gact/test_browser_page_presentation.py` 3 passed; gact-tui `browser-page-presentation.test.ts` 4 passed, both on the one fixture. Live: MQ1, MQ8, MQ9 | tests only |
-| MR10 | HTML files open as content | clio-agent `page_presentation.choose` (a `file:` address is `app`), used by `live.py::_open_for_person` and `browser_open` | the contract test's `p3`. Live: MQ7 | tests only |
+| MR9 | A page has a presentation | clio-agent `gact/browser/page_presentation.py`, `service.py` (`PageRecord.presentation`, `framenavigated`), `tools.py::browser_open`, `live.py` (`show-address` route); gact-tui `web/src/components/clio/browser-frame.tsx`, `browser-surface.tsx`, `packages/core/src/v3/browser-repository.ts` (P4) | Contract tests + live MQ1 (`[data-presentation="app"]`, address hidden); MQ8 and MQ9 pending | tests only |
+| MR10 | HTML files open as content | clio-agent `page_presentation.choose` (a `file:` address is `app`), used by `live.py::_open_for_person` and `browser_open` | the contract test's `p3`. Live: MQ7 pending | tests only |
 
 ## Qualification
 
-No row has been run to a result yet (see Where this stands). Rows run against a freshly
-restarted stack, provider `claude_code`, model `claude-sonnet-5-5`; the requests in MQ1 to
-MQ6 are typed as the plan gives them and name no tool and no steps.
+Live qualification runs on Windows against the isolated stack (`18811`/`18812`), provider
+`copilot`, model `gpt-6.2-sol`, marimo `0.26.1`; the requests in MQ1 to MQ6 are typed
+verbatim from the plan and name no tool and no steps.
 
 | ID | Scenario | Run | Evidence | Status |
 | --- | --- | --- | --- | --- |
+| MQ1 | "Build me an app from oscillator.csv where I pick the damping and see the fitted decay rate." | `copilot` / `gpt-6.2-sol`, `ws_b26370439af2`, `sess_22118d978216` (marimo `0.26.1`) | App opens in `[data-presentation="app"]` (`Oscillator decay`, no address row, no code). `mo.sidebar` holds Damping (`0.02 -> 0.1168 s⁻¹`, `0.05 -> 0.2806 s⁻¹`, `0.10 -> 0.5521 s⁻¹`); changing it updates chart and rate live. `MQ1/01-app-desktop-1440x900.png`, `MQ1/02-sidebar-open-desktop.png`, `MQ1/03-damping-0.02-updated-desktop.png`, `MQ1/turns-mq1-mq3.json`, `MR4-width/` | passed (live) |
+| MQ2 | "Show me the code behind it." | `copilot` / `gpt-6.2-sol`, `sess_22118d978216` | Opens `oscillator_app.py` via `marimo edit` in a second browser page (`Oscillator decay source`, `[data-presentation="browser"]`) showing editable cells and code while `Oscillator decay` stays open. `MQ2/01-marimo-edit-second-page-desktop.png`, `MQ1/turns-mq1-mq3.json` | passed (live) |
+| MQ3 | While both are open: "Fit an exponential with an offset instead." | `copilot` / `gpt-6.2-sol`, `sess_22118d978216` | Agent edits `fit_decay` through the `marimo edit` pairing kernel (`ke(...)` + save); `--watch` app page `p1` updates live to `C + A exp(-k Δt)` (`0.02 -> 0.1251 s⁻¹ / +0.0270`, `0.05 -> 0.3151 s⁻¹ / +0.0289`, `0.10 -> 0.6199 s⁻¹ / +0.0281`) with `0` `browser_navigate`/reload calls. `MQ3/01-before-offset-fit-app.png`, `MQ3/03-live-watch-update-in-flight.png`, `MQ3/02-after-offset-fit-app-no-reload.png`, `MQ3/04-paired-editor-cell-updated.png` | passed (live) |
+| MQ4 | "Add a bootstrap of the decay rate with enough resamples that it takes a few minutes." | pending | — | open |
+| MQ5 | "Give me a version I can put on a web page." | pending | — | open |
+| MQ6 | "And one I can email." | pending | — | open |
+| MQ7 | Open a workspace HTML file that draws a three.js scene, from Files | pending | — | open |
+| MQ8 | In MQ7's page, follow a link to an outside site | pending | — | open |
+| MQ9 | In the app of MQ1, choose **Show the address** | pending | — | open |
+| MQ10 | List listening sockets while MQ1 to MQ4 run, and search the plugin | `copilot` / `gpt-6.2-sol`, `sess_22118d978216` (MQ1–MQ3 captured; MQ4 pending) | `marimo run` bound to `127.0.0.1:28147`, `marimo edit` bound to `127.0.0.1:28148` / `127.0.0.1:28149` (`MQ10/listeners-mq1.json`, `MQ10/listeners-mq2-run-and-edit.json`, `MQ10/summary.json`; `0` `--no-token`/`0.0.0.0` hits outside vendored `skills/marimo-pair/`) | open |
+| MQ11 | Search clio-agent and gact-tui for "marimo" | static audit on `claude/pensive-carson-bs4jtd-marimo` | `0` matches in `clio-agent` (`src/`, `tests/` `*.py`) and `external/gact-tui` (`*.ts`, `*.tsx`); showcase fixtures use generic copy (`MQ11/marimo-search.json`, `MQ11/literal-audit.json`) | passed (live) |
+| MQ12 | MQ1 at 390 by 844 | `copilot` / `gpt-6.2-sol`, `sess_22118d978216` (`390×844`, `hasTouch: true`, `isMobile: true`) | Sidebar collapses to `≡`; chart and rate are legible; tapping `≡` opens `mo.sidebar` and changing Damping updates the fit live (`0.02 -> 0.05`, `0.2806 s⁻¹`), with `phoneConsoleErrors: []` and `phoneHttpErrors: []` (plus simultaneous second-window `View only` check with zero 403s). `MQ12/00-second-window-view-only-no-403.png`..`04-phone-damping-0.05-updated-390x844.png` | passed (live) |

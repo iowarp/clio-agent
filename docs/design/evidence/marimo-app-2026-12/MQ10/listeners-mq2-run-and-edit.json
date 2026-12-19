@@ -1,0 +1,48 @@
+[
+  {
+    "pid": 42368,
+    "name": "python.exe",
+    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 28147 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-token --watch",
+    "listeners": []
+  },
+  {
+    "pid": 49204,
+    "name": "python.exe",
+    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 28148 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-edit-token --skip-update-check",
+    "listeners": [
+      {
+        "laddr": "127.0.0.1:28148",
+        "status": "LISTEN"
+      }
+    ]
+  },
+  {
+    "pid": 49860,
+    "name": "marimo.exe",
+    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 28148 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-edit-token --skip-update-check",
+    "listeners": []
+  },
+  {
+    "pid": 50656,
+    "name": "python.exe",
+    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 28147 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-token --watch",
+    "listeners": [
+      {
+        "laddr": "127.0.0.1:28147",
+        "status": "LISTEN"
+      }
+    ]
+  },
+  {
+    "pid": 50776,
+    "name": "marimo.exe",
+    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 28147 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-token --watch",
+    "listeners": []
+  },
+  {
+    "pid": 52664,
+    "name": "python.exe",
+    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 28148 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-edit-token --skip-update-check",
+    "listeners": []
+  }
+]

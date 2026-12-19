@@ -1,0 +1,161 @@
+[
+  {
+    "pid": 4012,
+    "name": "clio-run.exe",
+    "cmdline": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\iowarp_core\\bin\\clio-run.exe start",
+    "listeners": [
+      {
+        "laddr": "127.0.0.1:28814",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:28813",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:28811",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:28812",
+        "status": "LISTEN"
+      }
+    ]
+  },
+  {
+    "pid": 29820,
+    "name": "python.exe",
+    "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811",
+    "listeners": [
+      {
+        "laddr": "127.0.0.1:58551",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "::1:28147",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "::1:54382",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:51177",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:58893",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:58552",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:18811",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:60941",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:63719",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:55354",
+        "status": "LISTEN"
+      }
+    ]
+  },
+  {
+    "pid": 35176,
+    "name": "python.exe",
+    "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe tests\\browser\\fixtures\\site\\server.py --port 18813 --tls-port 18814 --state D:\\scratch-verif-marimo\\fixture-site",
+    "listeners": [
+      {
+        "laddr": "127.0.0.1:18813",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:18814",
+        "status": "LISTEN"
+      }
+    ]
+  },
+  {
+    "pid": 35964,
+    "name": "codex.exe",
+    "cmdline": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dbaf8e88-29820 --permission-profile clio -C D:\\scratch-verif-marimo\\workspace-clean -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S -B D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_container_env.py {\"LOCALAPPDATA\":\"D:\\\\scratch-verif-marimo\\\\home\\\\cache\\\\sandbox\\\\cbc24566e6201633bae6e3a3\",\"TEMP\":\"D:\\\\scratch-verif-marimo\\\\home\\\\cache\\\\sandbox\\\\cbc24566e6201633bae6e3a3\\\\Temp\",\"TMP\":\"D:\\\\scratch-verif-marimo\\\\home\\\\cache\\\\sandbox\\\\cbc24566e6201633bae6e3a3\\\\Temp\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:58893\",\"http_proxy\":\"http://127.0.0.1:58893\",\"HTTPS_PROXY\":\"http://127.0.0.1:58893\",\"https_proxy\":\"http://127.0.0.1:58893\",\"ALL_PROXY\":\"http://127.0.0.1:58893\",\"all_proxy\":\"http://127.0.0.1:58893\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:58893\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:58893\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:58893\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:58893\",\"FTP_PROXY\":\"http://127.0.0.1:58893\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:58893\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:58893\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:58893\",\"PIP_PROXY\":\"http://127.0.0.1:58893\",\"WS_PROXY\":\"http://127.0.0.1:58893\",\"WSS_PROXY\":\"http://127.0.0.1:58893\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:58893\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:58893\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"} D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -X utf8 D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\gact\\code_mode\\kernel_main.py",
+    "listeners": [
+      {
+        "laddr": "127.0.0.1:58894",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:58895",
+        "status": "LISTEN"
+      }
+    ]
+  },
+  {
+    "pid": 36792,
+    "name": "python.exe",
+    "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -Command try{[Console]::OutputEncoding=[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)}catch{};$OutputEncoding=[System.Text.UTF8Encoding]::new($false);foreach($c in 'Get-Content','Select-String','Import-Csv'){$PSDefaultParameterValues[\"${c}:Encoding\"]='UTF8'};if($PSVersionTable.PSEdition -eq 'Desktop'){$p=@($env:HTTPS_PROXY,$env:ALL_PROXY,$env:HTTP_PROXY)|?{$_ -like 'http://*'}|select -First 1;if($p){try{[System.Net.WebRequest]::DefaultWebProxy=New-Object System.Net.WebProxy($p,$true)}catch{}}};if($PSVersionTable.PSEdition -eq 'Desktop'){foreach($a in 'curl','wget','sc'){try{$ExecutionContext.SessionState.InvokeProvider.Item.Remove([string[]]\"alias:\\$a\",$false,$true,$true)}catch{}};$ExecutionContext.SessionState.PSVariable.Remove('a')};$tokenFile = 'D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-token'; & $env:CLIO_PYTHON -c \"import pathlib,secrets,sys; p=pathlib.Path(sys.argv[1]); p.touch(mode=0o600,exist_ok=False); p.write_text(secrets.token_urlsafe(24),encoding='ascii')\" $tokenFile; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; try { & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with 'marimo>=0.21.1' --with altair --with numpy --with pandas --with scipy marimo run oscillator_app.py --headless --host 127.0.0.1 -p 28147 --token-password-file $tokenFile --watch } finally { Remove-Item -LiteralPath $tokenFile -ErrorAction SilentlyContinue }",
+    "listeners": [
+      {
+        "laddr": "127.0.0.1:54382",
+        "status": "LISTEN"
+      }
+    ]
+  },
+  {
+    "pid": 43740,
+    "name": "codex.exe",
+    "cmdline": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dbaf8e88-29820 --permission-profile clio -C D:\\scratch-verif-marimo\\workspace-clean -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S -B D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_container_env.py {\"LOCALAPPDATA\":\"D:\\\\scratch-verif-marimo\\\\home\\\\cache\\\\sandbox\\\\cbc24566e6201633bae6e3a3\",\"TEMP\":\"D:\\\\scratch-verif-marimo\\\\tmp\\\\clio-w-eb59cbd1cd4a3941\",\"TMP\":\"D:\\\\scratch-verif-marimo\\\\tmp\\\\clio-w-eb59cbd1cd4a3941\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:60941\",\"http_proxy\":\"http://127.0.0.1:60941\",\"HTTPS_PROXY\":\"http://127.0.0.1:60941\",\"https_proxy\":\"http://127.0.0.1:60941\",\"ALL_PROXY\":\"http://127.0.0.1:60941\",\"all_proxy\":\"http://127.0.0.1:60941\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:60941\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:60941\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:60941\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:60941\",\"FTP_PROXY\":\"http://127.0.0.1:60941\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:60941\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:60941\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:60941\",\"PIP_PROXY\":\"http://127.0.0.1:60941\",\"WS_PROXY\":\"http://127.0.0.1:60941\",\"WSS_PROXY\":\"http://127.0.0.1:60941\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:60941\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:60941\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"} D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"try{[Console]::OutputEncoding=[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)}catch{};$OutputEncoding=[System.Text.UTF8Encoding]::new($false);foreach($c in 'Get-Content','Select-String','Import-Csv'){$PSDefaultParameterValues[\\\"${c}:Encoding\\\"]='UTF8'};if($PSVersionTable.PSEdition -eq 'Desktop'){$p=@($env:HTTPS_PROXY,$env:ALL_PROXY,$env:HTTP_PROXY)|?{$_ -like 'http://*'}|select -First 1;if($p){try{[System.Net.WebRequest]::DefaultWebProxy=New-Object System.Net.WebProxy($p,$true)}catch{}}};if($PSVersionTable.PSEdition -eq 'Desktop'){foreach($a in 'curl','wget','sc'){try{$ExecutionContext.SessionState.InvokeProvider.Item.Remove([string[]]\\\"alias:\\$a\\\",$false,$true,$true)}catch{}};$ExecutionContext.SessionState.PSVariable.Remove('a')};$tokenFile = 'D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-token'; & $env:CLIO_PYTHON -c \\\"import pathlib,secrets,sys; p=pathlib.Path(sys.argv[1]); p.touch(mode=0o600,exist_ok=False); p.write_text(secrets.token_urlsafe(24),encoding='ascii')\\\" $tokenFile; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; try { & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with 'marimo>=0.21.1' --with altair --with numpy --with pandas --with scipy marimo run oscillator_app.py --headless --host 127.0.0.1 -p 28147 --token-password-file $tokenFile --watch } finally { Remove-Item -LiteralPath $tokenFile -ErrorAction SilentlyContinue }\"",
+    "listeners": [
+      {
+        "laddr": "127.0.0.1:60944",
+        "status": "LISTEN"
+      },
+      {
+        "laddr": "127.0.0.1:60945",
+        "status": "LISTEN"
+      }
+    ]
+  },
+  {
+    "pid": 44536,
+    "name": "node.exe",
+    "cmdline": "C:\\Program Files\\nodejs\\node.exe D:\\scratch-verif-marimo\\tmp\\ui_driver.mjs",
+    "listeners": [
+      {
+        "laddr": "127.0.0.1:18819",
+        "status": "LISTEN"
+      }
+    ]
+  },
+  {
+    "pid": 50656,
+    "name": "python.exe",
+    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 28147 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-token --watch",
+    "listeners": [
+      {
+        "laddr": "127.0.0.1:28147",
+        "status": "LISTEN"
+      }
+    ]
+  },
+  {
+    "pid": 50916,
+    "name": "python.exe",
+    "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -X utf8 D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\gact\\code_mode\\kernel_main.py",
+    "listeners": [
+      {
+        "laddr": "127.0.0.1:60940",
+        "status": "LISTEN"
+      }
+    ]
+  }
+]

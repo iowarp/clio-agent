@@ -1,0 +1,12 @@
+{
+  "id": "sess_22118d978216",
+  "workspace_id": "ws_b26370439af2",
+  "title": "Oscillator decay app",
+  "model": {
+    "provider_id": "copilot",
+    "model_id": "gpt-6.2-sol",
+    "variant": ""
+  },
+  "provider_id": null,
+  "model_id": null
+}
