@@ -1,0 +1,12 @@
+[
+  {
+    "call_id": "call_fdc53ded489e",
+    "exit_code": 1,
+    "stdout": "{\n  \"verdict\": \"not_proved\",\n  \"reasons\": [\n    \"build_failed\"\n  ],\n  \"theorem\": \"GrayScott.total_euler_zero\",\n  \"file\": \"Proofs/GrayScottConservation.lean\",\n  \"module\": \"Proofs.GrayScottConservation\",\n  \"project\": \"D:\\\\scratch-verif-lean\\\\workspaces\\\\ws_lean_main\\\\lean\",\n  \"toolchain\": \"leanprover/lean4:v4.38.0-rc1\",\n  \"kind\": null,\n  \"statement\": null,\n  \"axioms\": null,\n  \"axioms_beyond_standard\": null,\n  \"standard_axioms\": [\n    \"propext\",\n    \"Classical.choice\",\n    \"Quot.sound\"\n  ],\n  \"build\": {\n    \"command\": \"lake build Proofs.GrayScottConservation\",\n    \"exit_code\": 1\n  },\n  \"errors\": [\n    {\n      \"file\": \"Proofs/GrayScottConservation.lean\",\n      \"line\": 27,\n      \"column\": 8,\n      \"message\": \"Tactic `rewrite` failed: Did not find an occurrence of the pattern\\n  \u2211 i, du i\\nin the target expression\\n  \u2211 x, u x + \u2211 x, v x + dt * \u2211 i, (du i + dv i) = \u2211 x, u x + \u2211 x, v x\\nCell : Type u_1\\ninst\u271d : Fintype Cell\\nu v du dv : Cell \u2192 \u211d\\ndt : \u211d\\nhu : \u2211 i, du i = 0\\nhv : \u2211 i, dv i = 0\\n\u22a2 \u2211 x, u x + \u2211 x, v x + dt * \u2211 i, (du i + dv i) = \u2211 x, u x + \u2211 x, v x\"\n    }\n  ],\n  \"sorries\": [],\n  \"kernel_check_off\": []\n}\n"
+  },
+  {
+    "call_id": "call_9749cb4b6f8b",
+    "exit_code": 0,
+    "stdout": "{\n  \"verdict\": \"proved\",\n  \"reasons\": [],\n  \"theorem\": \"GrayScott.total_euler_zero\",\n  \"file\": \"Proofs/GrayScottConservation.lean\",\n  \"module\": \"Proofs.GrayScottConservation\",\n  \"project\": \"D:\\\\scratch-verif-lean\\\\workspaces\\\\ws_lean_main\\\\lean\",\n  \"toolchain\": \"leanprover/lean4:v4.38.0-rc1\",\n  \"kind\": \"theorem\",\n  \"statement\": \"GrayScott.total_euler_zero.{u_1} {Cell : Type u_1} [Fintype Cell] (u v du dv : Cell \u2192 \u211d) (dt : \u211d) (hu : \u2211 i, du i = 0)\\n  (hv : \u2211 i, dv i = 0) :\\n  \u2211 i, (u i + dt * (du i - u i * v i ^ 2) + (v i + dt * (dv i + u i * v i ^ 2))) = \u2211 i, (u i + v i)\",\n  \"axioms\": [\n    \"propext\",\n    \"Classical.choice\",\n    \"Quot.sound\"\n  ],\n  \"axioms_beyond_standard\": [],\n  \"standard_axioms\": [\n    \"propext\",\n    \"Classical.choice\",\n    \"Quot.sound\"\n  ],\n  \"build\": {\n    \"command\": \"lake build Proofs.GrayScottConservation\",\n    \"exit_code\": 0\n  },\n  \"errors\": [],\n  \"sorries\": [],\n  \"kernel_check_off\": []\n}\n"
+  }
+]
