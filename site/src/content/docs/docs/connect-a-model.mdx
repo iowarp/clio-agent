@@ -143,11 +143,14 @@ You can also set the provider in `config.yaml` with the keys `lm.provider`, `lm.
 
 When you save an API key or finish a provider sign-in in the app, CLIO stores it in its
 credential vault — your operating system's credential store (**macOS Keychain**,
-**Windows Credential Manager**, or **Secret Service** on Linux) when available, or a
-private `0600` vault file in your user configuration folder on a headless machine. In
-the development build, **Settings → Security** shows the active store and offers
-**Migrate saved credentials** to move keys from older files such as
-`provider_api_keys.json` or `~/.codex/auth.json` into the vault.
+**Windows Credential Manager**, or **Secret Service** on Linux) when available. When no
+system credential store is available (for example, on a headless server), CLIO falls
+back to an owner-only `0600` file in your user configuration folder, flags **Stored in
+an owner-only file** as less secure in **Settings → Security**, and offers **Use an
+encrypted vault** so you can protect saved sign-ins with a passphrase instead. In the
+development build, **Settings → Security** also offers **Migrate saved credentials** to
+move keys from older files such as `provider_api_keys.json` or `~/.codex/auth.json` into
+the vault.
 
 For each provider, CLIO looks for credentials in this order:
 

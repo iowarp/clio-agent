@@ -931,6 +931,10 @@
     "source": "site/src/assets/captures/vault/security-active-share-phone.png",
     "hash": "e8c7400e34956b6b"
   },
+  "security-file-fallback": {
+    "source": "site/src/assets/captures/vault/security-file-fallback.png",
+    "hash": "919c95f6423a899b"
+  },
   "selected-image": {
     "source": "site/src/assets/tutorials/hybrid-qml/selected-image.png",
     "hash": "40a4287663256329"

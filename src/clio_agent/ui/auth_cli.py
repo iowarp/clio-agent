@@ -212,7 +212,7 @@ def _cmd_status(as_json: bool) -> int:
     active_delegations = sum(1 for d in vault.delegations() if d.state != "ended")
 
     if as_json:
-        payload = posture.model_dump(mode="json")
+        payload = vault.posture_dict()
         payload.update(
             {
                 "vault_id": vault.identity.id,
@@ -535,7 +535,7 @@ def _cmd_unlock(passphrase_env: str, as_json: bool) -> int:
         return _emit_error(str(exc), as_json=as_json)
     posture = vault.posture()
     if as_json:
-        print(json.dumps(posture.model_dump(mode="json"), indent=2))
+        print(json.dumps(vault.posture_dict(), indent=2))
     else:
         print(f"Vault unlocked ({posture.active_backend}, {len(vault.list())} entries).")
     return 0
@@ -546,7 +546,7 @@ def _cmd_lock(as_json: bool) -> int:
     vault.lock()
     posture = vault.posture()
     if as_json:
-        print(json.dumps(posture.model_dump(mode="json"), indent=2))
+        print(json.dumps(vault.posture_dict(), indent=2))
     else:
         print(f"Vault locked ({posture.active_backend}, locked={posture.locked}).")
     return 0
@@ -565,7 +565,7 @@ def _cmd_migrate(as_json: bool) -> int:
         **data,
         "status": status,
         "total_migrated": total,
-        "posture": vault.posture().model_dump(mode="json"),
+        "posture": vault.posture_dict(),
     }
     if as_json:
         print(json.dumps(payload, indent=2))

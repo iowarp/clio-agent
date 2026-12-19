@@ -10,6 +10,7 @@ import logging
 import os
 import platform
 import secrets
+import sys
 import threading
 import time
 from collections.abc import Mapping, Sequence
@@ -85,8 +86,10 @@ from .signin.loopback_pkce import ChatGPTPlanSignInFlow, LoopbackPkceSignInFlow
 from .signin.paste import PasteSignInFlow
 from .store import (
     EncryptedFileStore,
+    EntryFileStore,
     PolicyBlockedStore,
     SecretStoreBlockedError,
+    SecretVaultConflictError,
     SecretVaultLockedError,
     VaultStore,
     delete_store_preference,
@@ -477,6 +480,21 @@ class Vault:
     # ------------------------------------------------------------------ #
     # Posture, locking, and store switching
     # ------------------------------------------------------------------ #
+    def _has_explicit_store_override(self) -> bool:
+        source_env = os.environ if self._env is None else self._env
+        override = source_env.get("CLIO_SECRET_STORE", "").strip().lower()
+        return override in {"keyring", "encrypted_file", "file", "memory"}
+
+    def can_set_up_encrypted_vault(self) -> bool:
+        """Return ``True`` if this vault can be upgraded to an encrypted file vault."""
+        return (
+            self.identity.role == "home"
+            and self.store.backend_kind == "owner_file"
+            and effective_policy_mode(self.settings.policy) != "os_required"
+            and not self.settings.policy_locked
+            and not self._has_explicit_store_override()
+        )
+
     def posture(self) -> SecretStorePosture:
         """Return the current non-secret storage posture of this vault."""
         return SecretStorePosture(
@@ -488,6 +506,13 @@ class Vault:
             host_reason=self._host_reason,
             home_scope=self._home_scope,
         )
+
+    def posture_dict(self) -> dict[str, Any]:
+        """Return the JSON-serializable posture payload including UI remediation flags."""
+        payload = self.posture().model_dump(mode="json")
+        payload["can_set_up_encrypted_vault"] = self.can_set_up_encrypted_vault()
+        payload["host_platform"] = sys.platform
+        return payload
 
     def _invalidate_secret_cache(self) -> None:
         with self._lock:
@@ -508,38 +533,72 @@ class Vault:
 
     def enable_encrypted_store(self, passphrase: str) -> SecretStorePosture:
         """Switch this home vault to a passphrase-encrypted ``vault.v2.enc`` store."""
-        if self.identity.role != "home":
-            raise RuntimeError("Encrypted file store is only supported on home vaults.")
-        if effective_policy_mode(self.settings.policy) == "os_required":
-            raise RuntimeError("Organization policy requires the OS secret store.")
+        if not passphrase:
+            raise ValueError("Vault passphrase must be non-empty.")
+        with self._lock:
+            if self.identity.role != "home":
+                raise SecretVaultConflictError(
+                    "Encrypted file store is only supported on home vaults."
+                )
+            if self.store.backend_kind == "os_keyring":
+                raise SecretVaultConflictError(
+                    "Encrypted file vault is unavailable while the OS secret store is active."
+                )
+            if self.store.backend_kind == "encrypted_file":
+                raise SecretVaultConflictError("Encrypted file vault is already active.")
+            if (
+                self.store.backend_kind == "policy_blocked"
+                or effective_policy_mode(self.settings.policy) == "os_required"
+                or self.settings.policy_locked
+            ):
+                raise SecretVaultConflictError(
+                    "Organization policy prevents switching to an encrypted file vault."
+                )
+            if not isinstance(self.store, EntryFileStore):
+                raise SecretVaultConflictError(
+                    "Encrypted file vault setup requires an active owner-only file fallback store."
+                )
+            if self._has_explicit_store_override():
+                raise SecretVaultConflictError(
+                    "Cannot enable encrypted file vault while CLIO_SECRET_STORE override is set."
+                )
 
-        creds = self._load_all_credentials()
-        named = {
-            name: val
-            for name in self.store.list_named_keys()
-            if (val := self.store.get_named(name)) is not None
-        }
+            old_store = self.store
+            creds = self._load_all_credentials()
+            named = {
+                name: val
+                for name in old_store.list_named_keys()
+                if (val := old_store.get_named(name)) is not None
+            }
 
-        enc = EncryptedFileStore(self.directory)
-        raw_map: dict[str, str] = {}
-        index_entries: dict[str, dict[str, Any]] = {}
-        for cred in creds:
-            raw_map[f"cred/{cred.id}"] = cred.model_dump_json()
-            index_entries[cred.id] = self._credential_info(cred).model_dump(mode="json")
-        for name, val in named.items():
-            raw_map[f"named/{name}"] = val
-        enc.initialize_with_entries(
-            passphrase,
-            raw_map,
-            index_infos=index_entries,
-            named_keys=sorted(named),
-        )
-        write_store_preference(self.directory, "encrypted_file")
-        self.store = enc
-        self._host_reason = "user_selected_encrypted_vault"
-        self._write_vault_meta()
-        self._invalidate_secret_cache()
-        return self.posture()
+            enc = EncryptedFileStore(
+                self.directory,
+                host_reason="configured_home_encrypted_file",
+            )
+            raw_map: dict[str, str] = {}
+            index_entries: dict[str, dict[str, Any]] = {}
+            for cred in creds:
+                raw_map[f"cred/{cred.id}"] = cred.model_dump_json()
+                index_entries[cred.id] = self._credential_info(cred).model_dump(mode="json")
+            for name, val in named.items():
+                raw_map[f"named/{name}"] = val
+            enc.initialize_with_entries(
+                passphrase,
+                raw_map,
+                index_infos=index_entries,
+                named_keys=sorted(named),
+            )
+            try:
+                write_store_preference(self.directory, "encrypted_file")
+            except Exception:
+                enc.reset()
+                raise
+            self.store = enc
+            self._host_reason = "configured_home_encrypted_file"
+            self._write_vault_meta()
+            old_store.purge_all()
+            self._invalidate_secret_cache()
+            return self.posture()
 
     def disable_encrypted_store(self) -> SecretStorePosture:
         """Migrate entries back out of ``vault.v2.enc`` to the host's default store."""
