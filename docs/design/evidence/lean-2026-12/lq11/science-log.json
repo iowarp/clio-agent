@@ -1,0 +1,305 @@
+{
+  "session_id": "sess_0f6b7ed1074a",
+  "in_study": true,
+  "study": "e_73eefa1a5a79",
+  "root_session_id": "sess_0f6b7ed1074a",
+  "branches": [
+    {
+      "session_id": "sess_0f6b7ed1074a",
+      "title": "LQ5 Langmuir isotherm",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_240ad3298b5e451e8cddadb3f8ae60d0",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_73eefa1a5a79",
+      "study": "e_73eefa1a5a79",
+      "branch": "sess_0f6b7ed1074a",
+      "session": "sess_0f6b7ed1074a",
+      "type": "question",
+      "fields": {
+        "statement": "Does the Langmuir isotherm follow from equal adsorption and desorption rates under the standard Langmuir rate laws?",
+        "scope": "Exact algebra over the reals; no empirical fit."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T10:18:54.846078+00:00",
+      "invocation": "call_d0bf50a9dcd6",
+      "status_reason": "The standard rate-balance implication was proved in Lean and its statement independently reviewed.",
+      "status_at": "2026-12-19T10:23:53.813911+00:00",
+      "status_branch": "sess_0f6b7ed1074a"
+    },
+    {
+      "id": "e_7df3bff49d36",
+      "study": "e_73eefa1a5a79",
+      "branch": "sess_0f6b7ed1074a",
+      "session": "sess_0f6b7ed1074a",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "For the standard Langmuir rates k_ads P (1−θ) and k_des θ, equality implies θ = KP/(1+KP), where K = k_ads/k_des, k_ads and P are nonnegative and k_des is positive.",
+        "refuting_prediction": "A real-valued counterexample satisfying these sign conditions and rate balance but not the coverage formula.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_73eefa1a5a79"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T10:19:00.836083+00:00",
+      "invocation": "call_b4b2f4a98253",
+      "status_reason": "Lean proved the conditional implication under the stated rate laws and signs.",
+      "status_at": "2026-12-19T10:23:46.735084+00:00",
+      "status_branch": "sess_0f6b7ed1074a"
+    },
+    {
+      "id": "e_e69d6fd33687",
+      "study": "e_73eefa1a5a79",
+      "branch": "sess_0f6b7ed1074a",
+      "session": "sess_0f6b7ed1074a",
+      "type": "experiment",
+      "fields": {
+        "method": "Formalize the Langmuir rate balance over the reals and independently check the completed proof with Lean."
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_7df3bff49d36"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T10:20:03.379407+00:00",
+      "invocation": "call_3d7b5f170f73",
+      "status_reason": "Independent kernel verdict returned exit code 0.",
+      "status_at": "2026-12-19T10:23:46.812497+00:00",
+      "status_branch": "sess_0f6b7ed1074a"
+    },
+    {
+      "id": "e_7a83cb657c47",
+      "study": "e_73eefa1a5a79",
+      "branch": "sess_0f6b7ed1074a",
+      "session": "sess_0f6b7ed1074a",
+      "type": "check",
+      "fields": {
+        "statement": "Lean proves langmuir_of_rate_balance with the standard rate laws and explicit sign assumptions.",
+        "role": "objective",
+        "method": "lean_verdict.py Proofs/Langmuir.lean langmuir_of_rate_balance; exit_code",
+        "basis": "The formal implication tests whether the stated coverage follows from the balance equation.",
+        "kind": "lean_proof"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_7df3bff49d36"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T10:20:03.402278+00:00",
+      "invocation": "call_c2128699a397",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_fb88bd90016e",
+            "value": "pass",
+            "hypothesis": "e_7df3bff49d36",
+            "experiment": "e_e69d6fd33687",
+            "branch": "sess_0f6b7ed1074a",
+            "at": "2026-12-19T10:23:42.686199+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_7df3bff49d36",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_fb88bd90016e"
+            ]
+          }
+        ],
+        "newest_outcome": "e_fb88bd90016e",
+        "resolved_at": "2026-12-19T10:23:42.686199+00:00",
+        "question": "e_73eefa1a5a79"
+      }
+    },
+    {
+      "id": "e_fb88bd90016e",
+      "study": "e_73eefa1a5a79",
+      "branch": "sess_0f6b7ed1074a",
+      "session": "sess_0f6b7ed1074a",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_0f6b7ed1074a/call_97fd3ce4918c"
+        ],
+        "result": "Independent kernel verdict: proved; build and theorem checks passed, no sorry or nonstandard axioms.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_0f6b7ed1074a/call_97fd3ce4918c",
+          "field": "outcomes.0.result.result.structuredContent.exit_code",
+          "value": "pass",
+          "raw": 0
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_97fd3ce4918c",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_154ccab403e44002b30ea6c00bec24d4",
+              "return_when": "all",
+              "timeout_s": null,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-19T10:23:00.229224+00:00",
+            "completed_at": "2026-12-19T10:23:39.935972+00:00",
+            "result_sha256": "aa123925b75d75cf042070c15f30b33dcfcbe1a87f3f390520ca4dee1c5337f7",
+            "reference": "call:sess_0f6b7ed1074a/call_97fd3ce4918c",
+            "session": "sess_0f6b7ed1074a",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_e69d6fd33687"
+        },
+        {
+          "relation": "check",
+          "to": "e_7a83cb657c47"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T10:23:42.686199+00:00",
+      "invocation": "call_d33a03fb4f66"
+    },
+    {
+      "id": "e_df991b78e258",
+      "study": "e_73eefa1a5a79",
+      "branch": "sess_0f6b7ed1074a",
+      "session": "sess_0f6b7ed1074a",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Independent review confirmed statement fidelity: θ is fractional coverage, P is pressure, and ka and kd are the adsorption and desorption rate constants. Equality is specifically between ka P (1−θ) and kd θ; arbitrary equal rates do not imply the isotherm. The explicit domain assumptions are P ≥ 0, ka ≥ 0 and kd > 0; K is ka/kd.",
+        "strength": "strong",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_fb88bd90016e"
+        },
+        {
+          "relation": "supports",
+          "to": "e_7df3bff49d36"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T10:23:46.655906+00:00",
+      "invocation": "call_b4e7e3d79f5c"
+    },
+    {
+      "id": "e_2f68768edae6",
+      "study": "e_73eefa1a5a79",
+      "branch": "sess_0f6b7ed1074a",
+      "session": "sess_0f6b7ed1074a",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Yes, under the standard Langmuir rate laws.",
+        "claims": [
+          {
+            "text": "With P and k_ads nonnegative and k_des positive, equal Langmuir rates imply fractional coverage KP/(1+KP), where K=k_ads/k_des.",
+            "cites": [
+              "e_fb88bd90016e",
+              "e_df991b78e258"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [],
+        "relation": "answers",
+        "unvalidated": [
+          "Whether these rate laws describe any particular surface or experimental system was not tested."
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_73eefa1a5a79"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T10:23:51.759930+00:00",
+      "invocation": "call_3dd9d0eeb93b",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_7a83cb657c47",
+            "role": "objective",
+            "status": "open",
+            "state": "pass"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_7a83cb657c47",
+            "status": "open",
+            "cited": [
+              "e_fb88bd90016e"
+            ],
+            "hypothesis": "e_7df3bff49d36",
+            "verdict": "supported",
+            "verdict_reason": "Lean proved the conditional implication under the stated rate laws and signs.",
+            "others": [],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_73eefa1a5a79/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 11,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}
