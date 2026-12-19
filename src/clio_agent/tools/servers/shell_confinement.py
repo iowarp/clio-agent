@@ -105,7 +105,19 @@ def confine(
     seam carries no pdeathsig today, so it stays off here. ``temp`` is the session scratch
     ``TEMP``/``TMP``, kept inside Windows' MXC container, which would replace them.
     """
-    from clio_agent.runtime import sandbox  # noqa: PLC0415 - avoid import cycle
+    from dataclasses import replace  # noqa: PLC0415
+
+    from clio_agent.runtime import egress_origin, sandbox  # noqa: PLC0415 - avoid import cycle
+    from clio_agent.runtime.fence_loopback import (  # noqa: PLC0415
+        AGENT_OUTSIDE,
+        publisher,
+        wrap_publishing,
+    )
+    from clio_agent.runtime.fence_loopback_resolve import (  # noqa: PLC0415
+        published_ports,
+        rewrite_command_ports,
+        shell_identity,
+    )
     from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
 
     if outside_sandbox:
@@ -120,9 +132,20 @@ def confine(
                 reason="outside_sandbox_allowed",
             ),
         )
-    return sandbox.wrap_confined(
-        argv[0],
-        argv[1:],
+    workspace_root = Path(get_active_tool_workspace_root() or safe_cwd)
+    identity = shell_identity(workspace_root)
+    mapping = published_ports(identity)
+    cmd = argv[0]
+    args = [rewrite_command_ports(arg, mapping) for arg in argv[1:]]
+    state = sandbox.current_state()
+    loopback_env: dict[str, str] = {}
+    token = ""
+    if not AGENT_OUTSIDE:
+        cmd, args, loopback_env, token = wrap_publishing(cmd, args, state, "", identity)
+    container_env = {**(temp or {}), **loopback_env} if (temp or loopback_env) else None
+    confined = sandbox.wrap_confined(
+        cmd,
+        args,
         write_roots=sandbox.effective_write_roots(
             sandbox.PROFILE_SHELL, workspace_root=_write_root_for(safe_cwd)
         ),
@@ -130,9 +153,23 @@ def confine(
         profile=sandbox.PROFILE_SHELL,
         pdeathsig=False,
         cwd=safe_cwd,
-        egress_root=get_active_tool_workspace_root() or safe_cwd,
-        container_env=temp,
+        egress_root=workspace_root,
+        container_env=container_env,
     )
+    if AGENT_OUTSIDE and confined.result.active:
+        wrapped_cmd, wrapped_args, loopback_env, token = wrap_publishing(
+            confined.command, confined.args, state, "", identity
+        )
+        if token:
+            confined = replace(confined, command=wrapped_cmd, args=wrapped_args)
+    if loopback_env:
+        confined = replace(confined, env_overlay={**confined.env_overlay, **loopback_env})
+    net_child = str(confined.result.details.get("net_child_id") or "")
+    if net_child:
+        egress_origin.serves(net_child, identity)
+    if token:
+        publisher().label(token, net_child)
+    return confined
 
 
 def _write_root_for(safe_cwd: Path) -> str | None:
