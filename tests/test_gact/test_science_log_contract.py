@@ -1578,6 +1578,68 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     )
     assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {"bench_measure": 1}
 
+    # Authoring a dashboard JSON file published via publish_dashboard_report does NOT count.
+    dash_messages = [
+        Message(
+            id="msg_dash_1",
+            session_id=study.sid,
+            role="assistant",
+            created_at="2026-12-19T12:06:00+00:00",
+            updated_at="2026-12-19T12:06:05+00:00",
+            parts=[
+                Part(
+                    id="prt_dw_1",
+                    type="tool_call",
+                    call_id="c_dw",
+                    tool_name="fs_write_file",
+                    input={"filepath": "dashboards/study_checks.json", "content": "{}"},
+                    metadata={"started_at": "2026-12-19T12:06:01+00:00"},
+                ),
+                Part(
+                    id="prt_dw_2",
+                    type="tool_call",
+                    call_id="c_dp",
+                    tool_name="publish_dashboard_report",
+                    input={"definition_path": "dashboards/study_checks.json"},
+                    metadata={"started_at": "2026-12-19T12:06:02+00:00"},
+                ),
+            ],
+        )
+    ]
+    assert dict(empirical_calls_since(dash_messages, since, app=study.app)) == {}
+
+    # stop_decision watermarks work_after_last_entry so an interposed non-empirical turn
+    # (held_before=False) never re-fires on an already-held call until new empirical work runs.
+    from clio_agent.gact import context as gact_context
+    from clio_agent.gact.science_log.finish_state import stop_decision
+
+    late_ts = "2999-01-01T00:01:00+00:00"
+    study.app.state.messages[study.sid].append(
+        Message(
+            id="msg_late_work",
+            session_id=study.sid,
+            role="assistant",
+            created_at=late_ts,
+            updated_at=late_ts,
+            parts=[
+                Part(
+                    id="prt_late_work",
+                    type="tool_call",
+                    call_id="c_late_meas",
+                    tool_name="bench_measure",
+                    input={"arm_length_m": 1.2},
+                    metadata={"started_at": late_ts},
+                )
+            ],
+        )
+    )
+    with gact_context.bind_turn(app=study.app, session_id=study.sid):
+        first_hold = stop_decision(study.sid, held_before=False)
+        assert first_hold is not None and first_hold["state"] == "work_after_last_entry"
+        # Even when held_before resets to False on an interposed plan_reminder/conversational turn,
+        # the already-held call does not re-trigger work_after_last_entry.
+        assert stop_decision(study.sid, held_before=False) is None
+
 
 def test_study_report_compiles_checks_normalizes_citations_and_versions(
     study: Study,

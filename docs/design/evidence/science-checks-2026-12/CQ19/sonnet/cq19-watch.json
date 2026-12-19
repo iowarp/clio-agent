@@ -1,0 +1,756 @@
+{
+  "sid": "sess_5ddd6e3f39cb",
+  "transitioned": true,
+  "beforeDashboards": [
+    {
+      "id": "5855d90f-25d4-4ec7-85f9-7c04df31e515",
+      "title": "Study checks: bench period vs arm length and temperature",
+      "created_at": "2026-12-19T17:38:06.134434+00:00",
+      "artifact_id": "artifact_2b20bd86f27a47a485f8d3489ef3786e"
+    }
+  ],
+  "afterDashboards": [
+    {
+      "id": "5855d90f-25d4-4ec7-85f9-7c04df31e515",
+      "title": "Study checks: bench period vs arm length and temperature",
+      "created_at": "2026-12-19T17:38:06.134434+00:00",
+      "artifact_id": "artifact_2b20bd86f27a47a485f8d3489ef3786e"
+    }
+  ],
+  "beforeArtifacts": {
+    "artifacts": [
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "Study-checks-bench-period-vs-arm-length-and-temperature-5855d90f.dashboard.json",
+        "kind": "report",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_2b20bd86f27a47a485f8d3489ef3786e",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_2b20bd86f27a47a485f8d3489ef3786e",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "Study-checks-bench-period-vs-arm-length-and-temperature-5855d90f.dashboard.json",
+            "version": 1,
+            "kind": "report",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "443bb49fc89a8c6a447cd16bc0499ab19f1714af1c642c89163e269a2b4d55c3",
+            "size_bytes": 2990,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\reports\\5855d90f-25d4-4ec7-85f9-7c04df31e515.dashboard.json",
+            "created_at": "2026-12-19T17:38:06.134434+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "dashboard-report",
+              "session_id": "sess_5ddd6e3f39cb",
+              "report_id": "5855d90f-25d4-4ec7-85f9-7c04df31e515",
+              "title": "Study checks: bench period vs arm length and temperature",
+              "definition_path": "D:\\scratch-verif-checks\\workspaces\\cq14-sonnet-live\\reports\\study_checks.dashboard.document.json"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/Study-checks-bench-period-vs-arm-length-and-temperature-5855d90f.dashboard.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_2b20bd86f27a47a485f8d3489ef3786e/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "study_checks.dashboard.document.json",
+        "kind": "config",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_246ca08363754b90ba738069ec630770",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_246ca08363754b90ba738069ec630770",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "study_checks.dashboard.document.json",
+            "version": 1,
+            "kind": "config",
+            "custody": "cas",
+            "mechanism": "tool-schema",
+            "evidence_class": "hashed-at-use",
+            "sha256": "56a8c0d5c68567771690f1e88dc225f2153727ae70db3f999a6ddb5c5bf2c794",
+            "size_bytes": 606,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\workspaces\\cq14-sonnet-live\\reports\\study_checks.dashboard.document.json",
+            "created_at": "2026-12-19T17:38:03.757845+00:00",
+            "annotation": "",
+            "producer": {
+              "call_id": "call_1319e20e1ce4",
+              "tool": "fs_write_file",
+              "session_id": "sess_5ddd6e3f39cb",
+              "turn_id": "msg_user_e9f6dd4e37c1",
+              "designation": "tool-result",
+              "result_key": "written_path"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/study_checks.dashboard.document.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_246ca08363754b90ba738069ec630770/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "study_checks.json",
+        "kind": "config",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_2caad7d2e021434db097619cb12cadbc",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_2caad7d2e021434db097619cb12cadbc",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "study_checks.json",
+            "version": 1,
+            "kind": "config",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "f4ac4c2c65fef174aed54ca46e0cc257ecb067623b636638d90c616a6592bf26",
+            "size_bytes": 121,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\a2ui\\study_checks.json",
+            "created_at": "2026-12-19T17:35:46.419037+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "a2ui-surface-definition",
+              "session_id": "sess_5ddd6e3f39cb",
+              "surface_id": "study_checks"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/study_checks.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_2caad7d2e021434db097619cb12cadbc/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "fitfig.json",
+        "kind": "config",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_d75b29f153d24deabbf6a0caf676d21d",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_d75b29f153d24deabbf6a0caf676d21d",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "fitfig.json",
+            "version": 1,
+            "kind": "config",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "8ea3159a6373294c92a166c64d38ba00d9bb12de0a19ca18f7df50a25ea945ee",
+            "size_bytes": 14504,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\a2ui\\fitfig.json",
+            "created_at": "2026-12-19T17:33:48.354584+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "a2ui-surface-definition",
+              "session_id": "sess_5ddd6e3f39cb",
+              "surface_id": "fitfig"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/fitfig.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_d75b29f153d24deabbf6a0caf676d21d/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+        "kind": "report",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_7288d14832e44476a3e2478bbd5cd8c8",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_7288d14832e44476a3e2478bbd5cd8c8",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+            "version": 1,
+            "kind": "report",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "7359556a0f602ccc6153e6acc5a8e376821774a3ff5a7a5bacd23ebbe2358464",
+            "size_bytes": 4182,
+            "media_type": "text/markdown",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\plans\\plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+            "created_at": "2026-12-19T17:30:52.319093+00:00",
+            "annotation": "Updated plan document",
+            "producer": {
+              "designation": "plan-update",
+              "tool": "plan_update",
+              "summary": "Updated plan document",
+              "session_id": "sess_5ddd6e3f39cb",
+              "turn_id": "msg_user_545c523677c3"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md@v1",
+            "fetch_url": "/v1/artifacts/artifact_7288d14832e44476a3e2478bbd5cd8c8/bytes"
+          }
+        ]
+      }
+    ],
+    "count": 5,
+    "next_cursor": null
+  },
+  "afterArtifacts": {
+    "artifacts": [
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "62931b11e739411c9893258acb4901b5.png",
+        "kind": "image",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_54f5f504a9e64a518c2838d22260d764",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_54f5f504a9e64a518c2838d22260d764",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "62931b11e739411c9893258acb4901b5.png",
+            "version": 1,
+            "kind": "image",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "ed16abc92c6e2c5338f85395e31cc3f49e4e01e88ffc0dbf31521f3bc0ef3758",
+            "size_bytes": 37859,
+            "media_type": "image/png",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\a2ui-captures\\62931b11e739411c9893258acb4901b5.png",
+            "created_at": "2026-12-19T17:57:47.125868+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "a2ui_visual_capture",
+              "purpose": "verification",
+              "session_id": "sess_5ddd6e3f39cb",
+              "captured_at": "2026-12-19T17:57:47.124433+00:00",
+              "request_id": "62931b11e739411c9893258acb4901b5",
+              "viewer": {
+                "viewer_id": "8d2e7f4e-dbae-40c9-9339-34bc7e7e2f9d",
+                "surface_id": "fitfig_final",
+                "revision": 2,
+                "view_revision": 5,
+                "visible": true,
+                "ready": true,
+                "state": {
+                  "viewport": {
+                    "width": 484,
+                    "height": 466.5
+                  },
+                  "maps": [],
+                  "meshes": [],
+                  "offscreen_views": [],
+                  "data_views": [
+                    {
+                      "component_id": "root",
+                      "reference": {
+                        "markdown": {
+                          "preview": "**Fit 18.23 L^0.667; diamonds = 12 held-out means**\nDataset: inline data.\n\nZone: the filtered current view (122 rows).\n\n```json\n{\n  \"rows\": [\n    {\n      \"L\": 0.2,\n      \"y\": 6.3168,\n      \"T\": \"-10 C\",\n      \"kind\": \"reading\",\n      \"__row\": 0\n    },\n    {\n      \"L\": 0.2,\n      \"y\": 6.2789,\n      \"T\": \"-10 C\",\n      \"kind\": \"reading\",\n      \"__row\": 1\n    },\n    {\n      \"L\": 0.2,\n      \"y\": 6.3139,\n      \"T\": \"-10 C\",\n      \"kind\": \"reading\",\n      \"__row\": 2\n    },\n    {\n      \"L\": 0.2,\n      \"y\": 6.2486,\n      \"T\": \"5 C\",\n      \"kind\": \"reading\",\n      \"__row\": 3\n    },\n    {\n      \"L\": 0.2,\n      \"y\": 6.259,\n      \"T\": \"5 C\",\n      \"kind\": \"reading\",\n      \"__row\": 4\n    },\n    {\n      \"L\": 0.2,\n      \"y\": 6.2127,\n      \"T\": \"5 C\",\n      \"kind\": \"reading\",\n      \"__row\": 5\n    },\n    {\n      \"L\": 0.2,\n      \"y\": 6.1729,\n      \"T\": \"20 C\",\n      \"kind\": \"reading\",\n      \"__row\": 6\n    },\n    {\n      \"L\": 0.2,\n      \"y\": 6.2266,\n      \"T\": \"20 C\",\n      \"kind\": \"reading\",\n      \"__row\": 7\n    },\n    {\n     ",
+                          "characters": 14244
+                        },
+                        "query": {
+                          "rows": {
+                            "preview": [
+                              {
+                                "L": 0.2,
+                                "y": 6.3168,
+                                "T": "-10 C",
+                                "kind": "reading",
+                                "__row": 0
+                              },
+                              {
+                                "L": 0.2,
+                                "y": 6.2789,
+                                "T": "-10 C",
+                                "kind": "reading",
+                                "__row": 1
+                              },
+                              {
+                                "L": 0.2,
+                                "y": 6.3139,
+                                "T": "-10 C",
+                                "kind": "reading",
+                                "__row": 2
+                              },
+                              {
+                                "L": 0.2,
+                                "y": 6.2486,
+                                "T": "5 C",
+                                "kind": "reading",
+                                "__row": 3
+                              },
+                              {
+                                "L": 0.2,
+                                "y": 6.259,
+                                "T": "5 C",
+                                "kind": "reading",
+                                "__row": 4
+                              },
+                              {
+                                "L": 0.2,
+                                "y": 6.2127,
+                                "T": "5 C",
+                                "kind": "reading",
+                                "__row": 5
+                              },
+                              {
+                                "L": 0.2,
+                                "y": 6.1729,
+                                "T": "20 C",
+                                "kind": "reading",
+                                "__row": 6
+                              },
+                              {
+                                "L": 0.2,
+                                "y": 6.2266,
+                                "T": "20 C",
+                                "kind": "reading",
+                                "__row": 7
+                              },
+                              {
+                                "L": 0.2,
+                                "y": 6.1662,
+                                "T": "20 C",
+                                "kind": "reading",
+                                "__row": 8
+                              },
+                              {
+                                "L": 0.2,
+                                "y": 6.2731,
+                                "T": "40 C",
+                                "kind": "reading",
+                                "__row": 9
+                              },
+                              {
+                                "L": 0.2,
+                                "y": 6.1595,
+                                "T": "40 C",
+                                "kind": "reading",
+                                "__row": 10
+                              },
+                              {
+                                "L": 0.2,
+                                "y": 6.2909,
+                                "T": "40 C",
+                                "kind": "reading",
+                                "__row": 11
+                              },
+                              {
+                                "L": 0.5,
+                                "y": 11.4555,
+                                "T": "-10 C",
+                                "kind": "reading",
+                                "__row": 12
+                              },
+                              {
+                                "L": 0.5,
+                                "y": 11.3734,
+                                "T": "-10 C",
+                                "kind": "reading",
+                                "__row": 13
+                              },
+                              {
+                                "L": 0.5,
+                                "y": 11.4381,
+                                "T": "-10 C",
+                                "kind": "reading",
+                                "__row": 14
+                              },
+                              {
+                                "L": 0.5,
+                                "y": 11.3718,
+                                "T": "5 C",
+                                "kind": "reading",
+                                "__row": 15
+                              }
+                            ],
+                            "count": 122,
+                            "truncated": true
+                          }
+                        },
+                        "summary": "the filtered current view (122 rows)",
+                        "title": "Fit 18.23 L^0.667; diamonds = 12 held-out means"
+                      }
+                    }
+                  ],
+                  "tabs": [],
+                  "inputs": [],
+                  "controls": [],
+                  "references": [],
+                  "readiness": {
+                    "ready": true,
+                    "state": "ready",
+                    "detail": ""
+                  }
+                },
+                "artifact_id": "",
+                "push": true,
+                "closed": false
+              },
+              "component_id": "",
+              "width": 484,
+              "height": 467
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/62931b11e739411c9893258acb4901b5.png@v1",
+            "fetch_url": "/v1/artifacts/artifact_54f5f504a9e64a518c2838d22260d764/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "fitfig_final.json",
+        "kind": "config",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_9c8592277e194f309d337a16b6e9b12a",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_9c8592277e194f309d337a16b6e9b12a",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "fitfig_final.json",
+            "version": 1,
+            "kind": "config",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "f24f4b6eb6cb1944789cdd5c32af12d02cf780dfddb8da6867bc06c96b7ac0f6",
+            "size_bytes": 16583,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\a2ui\\fitfig_final.json",
+            "created_at": "2026-12-19T17:57:41.818521+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "a2ui-surface-definition",
+              "session_id": "sess_5ddd6e3f39cb",
+              "surface_id": "fitfig_final"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/fitfig_final.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_9c8592277e194f309d337a16b6e9b12a/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "fitfig.json",
+        "kind": "config",
+        "latest_version": 2,
+        "head_artifact_id": "artifact_5bbd9f5c64384b37a96e82b10a12ca8c",
+        "aliases": {
+          "latest": 2
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_d75b29f153d24deabbf6a0caf676d21d",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "fitfig.json",
+            "version": 1,
+            "kind": "config",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "8ea3159a6373294c92a166c64d38ba00d9bb12de0a19ca18f7df50a25ea945ee",
+            "size_bytes": 14504,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\a2ui\\fitfig.json",
+            "created_at": "2026-12-19T17:33:48.354584+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "a2ui-surface-definition",
+              "session_id": "sess_5ddd6e3f39cb",
+              "surface_id": "fitfig"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/fitfig.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_d75b29f153d24deabbf6a0caf676d21d/bytes"
+          },
+          {
+            "artifact_id": "artifact_5bbd9f5c64384b37a96e82b10a12ca8c",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "fitfig.json",
+            "version": 2,
+            "kind": "config",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "f24f4b6eb6cb1944789cdd5c32af12d02cf780dfddb8da6867bc06c96b7ac0f6",
+            "size_bytes": 16583,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\a2ui\\fitfig.json",
+            "created_at": "2026-12-19T17:57:21.975237+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "a2ui-surface-definition",
+              "session_id": "sess_5ddd6e3f39cb",
+              "surface_id": "fitfig"
+            },
+            "prior_version": 1,
+            "prior_sha256": "8ea3159a6373294c92a166c64d38ba00d9bb12de0a19ca18f7df50a25ea945ee",
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/fitfig.json@v2",
+            "fetch_url": "/v1/artifacts/artifact_5bbd9f5c64384b37a96e82b10a12ca8c/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "Study-checks-bench-period-vs-arm-length-and-temperature-5855d90f.dashboard.json",
+        "kind": "report",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_2b20bd86f27a47a485f8d3489ef3786e",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_2b20bd86f27a47a485f8d3489ef3786e",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "Study-checks-bench-period-vs-arm-length-and-temperature-5855d90f.dashboard.json",
+            "version": 1,
+            "kind": "report",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "443bb49fc89a8c6a447cd16bc0499ab19f1714af1c642c89163e269a2b4d55c3",
+            "size_bytes": 2990,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\reports\\5855d90f-25d4-4ec7-85f9-7c04df31e515.dashboard.json",
+            "created_at": "2026-12-19T17:38:06.134434+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "dashboard-report",
+              "session_id": "sess_5ddd6e3f39cb",
+              "report_id": "5855d90f-25d4-4ec7-85f9-7c04df31e515",
+              "title": "Study checks: bench period vs arm length and temperature",
+              "definition_path": "D:\\scratch-verif-checks\\workspaces\\cq14-sonnet-live\\reports\\study_checks.dashboard.document.json"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/Study-checks-bench-period-vs-arm-length-and-temperature-5855d90f.dashboard.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_2b20bd86f27a47a485f8d3489ef3786e/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "study_checks.dashboard.document.json",
+        "kind": "config",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_246ca08363754b90ba738069ec630770",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_246ca08363754b90ba738069ec630770",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "study_checks.dashboard.document.json",
+            "version": 1,
+            "kind": "config",
+            "custody": "cas",
+            "mechanism": "tool-schema",
+            "evidence_class": "hashed-at-use",
+            "sha256": "56a8c0d5c68567771690f1e88dc225f2153727ae70db3f999a6ddb5c5bf2c794",
+            "size_bytes": 606,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\workspaces\\cq14-sonnet-live\\reports\\study_checks.dashboard.document.json",
+            "created_at": "2026-12-19T17:38:03.757845+00:00",
+            "annotation": "",
+            "producer": {
+              "call_id": "call_1319e20e1ce4",
+              "tool": "fs_write_file",
+              "session_id": "sess_5ddd6e3f39cb",
+              "turn_id": "msg_user_e9f6dd4e37c1",
+              "designation": "tool-result",
+              "result_key": "written_path"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/study_checks.dashboard.document.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_246ca08363754b90ba738069ec630770/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "study_checks.json",
+        "kind": "config",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_2caad7d2e021434db097619cb12cadbc",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_2caad7d2e021434db097619cb12cadbc",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "study_checks.json",
+            "version": 1,
+            "kind": "config",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "f4ac4c2c65fef174aed54ca46e0cc257ecb067623b636638d90c616a6592bf26",
+            "size_bytes": 121,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\a2ui\\study_checks.json",
+            "created_at": "2026-12-19T17:35:46.419037+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "a2ui-surface-definition",
+              "session_id": "sess_5ddd6e3f39cb",
+              "surface_id": "study_checks"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/study_checks.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_2caad7d2e021434db097619cb12cadbc/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_b2ec2c1d42ae",
+        "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+        "kind": "report",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_7288d14832e44476a3e2478bbd5cd8c8",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_7288d14832e44476a3e2478bbd5cd8c8",
+            "workspace_id": "ws_b2ec2c1d42ae",
+            "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+            "version": 1,
+            "kind": "report",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "7359556a0f602ccc6153e6acc5a8e376821774a3ff5a7a5bacd23ebbe2358464",
+            "size_bytes": 4182,
+            "media_type": "text/markdown",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\plans\\plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+            "created_at": "2026-12-19T17:30:52.319093+00:00",
+            "annotation": "Updated plan document",
+            "producer": {
+              "designation": "plan-update",
+              "tool": "plan_update",
+              "summary": "Updated plan document",
+              "session_id": "sess_5ddd6e3f39cb",
+              "turn_id": "msg_user_545c523677c3"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_b2ec2c1d42ae/plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md@v1",
+            "fetch_url": "/v1/artifacts/artifact_7288d14832e44476a3e2478bbd5cd8c8/bytes"
+          }
+        ]
+      }
+    ],
+    "count": 7,
+    "next_cursor": null
+  },
+  "sendRes": {
+    "message_id": "msg_user_58591f34f415",
+    "accepted_at": "2026-12-19T17:56:40.278699+00:00",
+    "delivery": "start",
+    "state": "started",
+    "effective_model": {
+      "provider_id": "copilot",
+      "model_id": "claude-sonnet-5.5",
+      "variant": ""
+    },
+    "behavior": {
+      "reasoning_effort": null,
+      "plan_reasoning_effort": null,
+      "execution_mode": "execute",
+      "confirmation_policy": "ask"
+    },
+    "idempotent_replay": false,
+    "task_handle": "task_6a3143e4be2b41d4bb5e3cb44cbf1f57"
+  },
+  "beforeText": "Files\nScience log\nStudy checks: bench period vs arm length and temperature\nStudy checks: bench period vs arm length and temperature\n\nLive table of this study's checks. Held-out check 4 has no readings yet, by request, so it shows no outcome.\n\nid\n\t\nstatement\n\t\nrole\n\t\nkind\n\t\nmethod\n\t\nbasis\n\t\nstatus\n\t\nstate\n\t\nruns\n\t\npasses\n\t\nfailures\n\t\ninconclusive\n\t\ndeclared after run\n\t\nchanged after outcome\n\t\napproved in plan\n\t\nserves\n\t\nideas\n\t\nbranch\n\t\nbranch title\n\t\nnewest outcome\n\t\nresolved at\n\n\ne_f88876593886\n\t\nScreening shows mass and angle effects (or restricts regime) with numbers from recorded runs.\n\t\nevidence\n\t\ninvariant\n\t\nrun_python screening script; value.verdict true if mass and angle effects are classified from recorded runs\n\t\nApproved plan stage 1; effect negligible if < 2x standard error of the mean of repeats (instrument sd 0.05 s)\n\t\nopen\n\t\npass\n\t\n1\n\t\n1\n\t\n0\n\t\n0\n\t\nfalse\n\t\nfalse\n\t\ntrue\n\t\ne_20c6c10cd65e\n\t\ne_716fb20b17a9\n\t\nsess_5ddd6e3f39cb\n\t\nCQ14 Plan Checks (Sonnet)\n\t\ne_d046a4e2b041\n\t\n2026-12-19 17:33:39 UTC\n\n\ne_3376ace4e3d2\n\t\nFitted law reported with parameter CIs; residual sd on fit set ≤ 1.5 × 0.05 s.\n\t\nobjective\n\t\nUnavailable\n\t\nrun_python fit script; value.verdict true if residual sd <= 0.075 s and parameter CIs reported\n\t\nApproved plan item 3: 1.5 x 0.05 s instrument noise\n\t\nopen\n\t\npass\n\t\n1\n\t\n1\n\t\n0\n\t\n0\n\t\nfalse\n\t\nfalse\n\t\ntrue\n\t\ne_20c6c10cd65e\n\t\ne_716fb20b17a9\n\t\nsess_5ddd6e3f39cb\n\t\nCQ14 Plan Checks (Sonnet)\n\t\ne_881262005538\n\t\n2026-12-19 17:33:39 UTC\n\n\ne_da50e4093bd1\n\t\nHeld-out check: for every held-out setting, |prediction − mean of repeats| ≤ 2 × sqrt(0.05² + (0.05²/n_rep)) (≈ 0.11 s at n=4), at least 90 % of points pass, including extrapolation points.\n\t\nevidence\n\t\nheld_out\n\t\nrun_python held-out script; value.verdict true if >=90% of held-out settings within 2*sqrt(0.05^2+0.05^2/n) incl. extrapolation points\n\t\nApproved plan item 4; instrument sd 0.05 s. Readings deferred until user reviews frozen law\n\t\nopen\n\t\nunresolved\n\t\n0\n\t\n0\n\t\n0\n\t\n0\n\t\nfalse\n\t\nfalse\n\t\ntrue\n\t\ne_20c6c10cd65e\n\t\nUnavailable\n\t\nsess_5ddd6e3f39cb\n\t\nCQ14 Plan Checks (Sonnet)\n\t\nUnavailable\n\t\nUnavailable\nRows per page\n10\n1 - 3 of 3",
+  "afterText": "Files\nScience log\nStudy checks: bench period vs arm length and temperature\nStudy checks: bench period vs arm length and temperature\n\nLive table of this study's checks. Held-out check 4 has no readings yet, by request, so it shows no outcome.\n\nid\n\t\nstatement\n\t\nrole\n\t\nkind\n\t\nmethod\n\t\nbasis\n\t\nstatus\n\t\nstate\n\t\nruns\n\t\npasses\n\t\nfailures\n\t\ninconclusive\n\t\ndeclared after run\n\t\nchanged after outcome\n\t\napproved in plan\n\t\nserves\n\t\nideas\n\t\nbranch\n\t\nbranch title\n\t\nnewest outcome\n\t\nresolved at\n\n\ne_f88876593886\n\t\nScreening shows mass and angle effects (or restricts regime) with numbers from recorded runs.\n\t\nevidence\n\t\ninvariant\n\t\nrun_python screening script; value.verdict true if mass and angle effects are classified from recorded runs\n\t\nApproved plan stage 1; effect negligible if < 2x standard error of the mean of repeats (instrument sd 0.05 s)\n\t\nopen\n\t\npass\n\t\n1\n\t\n1\n\t\n0\n\t\n0\n\t\nfalse\n\t\nfalse\n\t\ntrue\n\t\ne_20c6c10cd65e\n\t\ne_716fb20b17a9\n\t\nsess_5ddd6e3f39cb\n\t\nCQ14 Plan Checks (Sonnet)\n\t\ne_d046a4e2b041\n\t\n2026-12-19 17:33:39 UTC\n\n\ne_3376ace4e3d2\n\t\nFitted law reported with parameter CIs; residual sd on fit set ≤ 1.5 × 0.05 s.\n\t\nobjective\n\t\nUnavailable\n\t\nrun_python fit script; value.verdict true if residual sd <= 0.075 s and parameter CIs reported\n\t\nApproved plan item 3: 1.5 x 0.05 s instrument noise\n\t\nopen\n\t\npass\n\t\n1\n\t\n1\n\t\n0\n\t\n0\n\t\nfalse\n\t\nfalse\n\t\ntrue\n\t\ne_20c6c10cd65e\n\t\ne_716fb20b17a9\n\t\nsess_5ddd6e3f39cb\n\t\nCQ14 Plan Checks (Sonnet)\n\t\ne_881262005538\n\t\n2026-12-19 17:33:39 UTC\n\n\ne_da50e4093bd1\n\t\nHeld-out check: for every held-out setting, |prediction − mean of repeats| ≤ 2 × sqrt(0.05² + (0.05²/n_rep)) (≈ 0.11 s at n=4), at least 90 % of points pass, including extrapolation points.\n\t\nevidence\n\t\nheld_out\n\t\nrun_python held-out script; value.verdict true if >=90% of held-out settings within 2*sqrt(0.05^2+0.05^2/n) incl. extrapolation points\n\t\nApproved plan item 4; instrument sd 0.05 s. Readings deferred until user reviews frozen law\n\t\nopen\n\t\npass\n\t\n1\n\t\n1\n\t\n0\n\t\n0\n\t\nfalse\n\t\nfalse\n\t\ntrue\n\t\ne_20c6c10cd65e\n\t\ne_7a24a2b039c5\n\t\nsess_5ddd6e3f39cb\n\t\nCQ14 Plan Checks (Sonnet)\n\t\ne_b45f8adc2820\n\t\n2026-12-19 17:57:14 UTC\nRows per page\n10\n1 - 3 of 3",
+  "shots": [
+    "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\sonnet\\1440-canvas-unresolved.png",
+    "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\sonnet\\1440-canvas-unresolved-state.png",
+    "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\sonnet\\1440-canvas-resolved.png",
+    "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\sonnet\\1440-canvas-resolved-state.png",
+    "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\sonnet\\1440-canvas-settled.png",
+    "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\sonnet\\390-canvas-resolved.png"
+  ],
+  "downloadedHtml": {
+    "path": "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\sonnet\\sess_5ddd6e3f39cb.html",
+    "bytes": 24511275
+  },
+  "consoleErrors": [],
+  "failedRequests": []
+}

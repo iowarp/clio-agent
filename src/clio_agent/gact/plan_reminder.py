@@ -206,6 +206,28 @@ def _skip(session_id: str, reason: str) -> None:
     trace.event("PLAN", "plan_reminder_skipped reason=%s session=%s", reason, session_id)
 
 
+def _latest_human_origin(messages: list[Any]) -> str:
+    """Latest timestamp of a human user message or answered question/approval."""
+    latest = ""
+    for message in messages:
+        role = str(getattr(message, "role", "") or "")
+        created = str(getattr(message, "created_at", "") or "")
+        if role == "user":
+            if created > latest:
+                latest = created
+            continue
+        if role == "assistant":
+            for part in getattr(message, "parts", None) or ():
+                if getattr(part, "type", "") != "injection":
+                    continue
+                text = str(getattr(part, "text", "") or "")
+                if text.startswith(("[CLIO; question_answer;", "[CLIO; approval;")):
+                    if created > latest:
+                        latest = created
+                    break
+    return latest
+
+
 def _waits_on_person(app: Any, session_id: str) -> bool:
     history = app.state.task_history
     if history.task_handles(kind="Question", session_id=session_id, active_only=True):
@@ -280,6 +302,12 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
             **{f"open:{row['id']}": row["missing"] for row in open_checks},
         },
     )
+    session_messages = (
+        list(app.state.messages.get(session_id, []))
+        if hasattr(getattr(app.state, "messages", None), "get")
+        else []
+    )
+    origin = _latest_human_origin(session_messages)
     stored_reminder = metadata.get(REMINDER_KEY)
     prior: dict[str, Any] = stored_reminder if isinstance(stored_reminder, dict) else {}
     previous = history.mail_item(session_id, str(prior.get("mail_id") or "")) if prior else None
@@ -288,16 +316,20 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
         and previous.admission is not None
         and previous.admission.turn_id == turn_id
     )
+    same_origin = bool(prior and "origin" in prior and prior.get("origin") == origin)
+    continuing = started_by_reminder or same_origin
     unchanged = (
         int(prior.get("unchanged") or 0) + 1
-        if started_by_reminder and prior.get("fingerprint") == fingerprint
+        if continuing and prior.get("fingerprint") == fingerprint
         else 0
     )
-    count = int(prior.get("count") or 0) + 1 if started_by_reminder else 1
+    count = int(prior.get("count") or 0) + 1 if continuing else 1
     if unchanged >= _UNCHANGED_LIMIT:
         app.state.sessions.update(
             session_id,
-            metadata_patch={REMINDER_KEY: {**prior, "unchanged": unchanged, "mail_id": ""}},
+            metadata_patch={
+                REMINDER_KEY: {**prior, "origin": origin, "unchanged": unchanged, "mail_id": ""}
+            },
         )
         _skip(session_id, "plan_reminder_unanswered")
         return False
@@ -308,6 +340,7 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
             REMINDER_KEY: {
                 "fingerprint": fingerprint,
                 "mail_id": mail_id,
+                "origin": origin,
                 "unchanged": unchanged,
                 "count": count,
             }

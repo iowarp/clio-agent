@@ -1,0 +1,599 @@
+{
+  "id": "sess_5ddd6e3f39cb",
+  "workspace_id": "ws_b2ec2c1d42ae",
+  "title": "CQ14 Plan Checks (Sonnet)",
+  "status": "idle",
+  "created_at": "2026-12-19T17:30:16.939909+00:00",
+  "updated_at": "2026-12-19T17:57:58.960314+00:00",
+  "last_interaction_at": "2026-12-19T17:57:58.135895+00:00",
+  "message_count": 34,
+  "parent_session_id": "",
+  "model": {
+    "provider_id": "copilot",
+    "model_id": "claude-sonnet-5.5",
+    "variant": ""
+  },
+  "agent": {
+    "id": "science",
+    "mode": ""
+  },
+  "tokens_input": 5700748,
+  "tokens_output": 23465,
+  "cost_usd": 11.636146000000002,
+  "mode": "edit",
+  "conversation_mode": "science",
+  "edit_mode": "diff",
+  "routing_mode": "auto",
+  "approval_mode": "bypass",
+  "metadata": {
+    "a2ui_client_capabilities": {
+      "v0.9": {
+        "supportedCatalogIds": [
+          "https://iowarp.ai/a2ui/catalogs/clio-workspace/v1"
+        ]
+      }
+    },
+    "agent_delta": {
+      "add": [
+        "hidden-law-bench"
+      ],
+      "remove": []
+    },
+    "agent_ref": "science",
+    "agent_resolution": "0594afc416abdd99b580971638cb8676790f01c7fa1d05b66b6eb1534f04197b",
+    "artifacts": {
+      "count": 7,
+      "names": {
+        "62931b11e739411c9893258acb4901b5.png": {
+          "v": 1,
+          "id": "artifact_54f5f504a9e64a518c2838d22260d764",
+          "kind": "image"
+        },
+        "Study-checks-bench-period-vs-arm-length-and-temperature-5855d90f.dashboard.json": {
+          "v": 1,
+          "id": "artifact_2b20bd86f27a47a485f8d3489ef3786e",
+          "kind": "report"
+        },
+        "fitfig.json": {
+          "v": 2,
+          "id": "artifact_5bbd9f5c64384b37a96e82b10a12ca8c",
+          "kind": "config"
+        },
+        "fitfig_final.json": {
+          "v": 1,
+          "id": "artifact_9c8592277e194f309d337a16b6e9b12a",
+          "kind": "config"
+        },
+        "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md": {
+          "v": 1,
+          "id": "artifact_7288d14832e44476a3e2478bbd5cd8c8",
+          "kind": "report"
+        },
+        "study_checks.dashboard.document.json": {
+          "v": 1,
+          "id": "artifact_246ca08363754b90ba738069ec630770",
+          "kind": "config"
+        },
+        "study_checks.json": {
+          "v": 1,
+          "id": "artifact_2caad7d2e021434db097619cb12cadbc",
+          "kind": "config"
+        }
+      },
+      "names_truncated": false
+    },
+    "composer_queue_paused": false,
+    "context_usage_by_scope": {
+      "science": {
+        "used_tokens": 129491,
+        "source": "provider",
+        "model": "copilot/claude-sonnet-5.5",
+        "cache_read_tokens": 129893,
+        "cache_write_tokens": 666,
+        "cache_tokens_measured": true,
+        "prompt_breakdown": {
+          "method": "characters_div_4",
+          "tokens_estimated": 85744,
+          "media_items": 1,
+          "sections": [
+            {
+              "id": "system",
+              "label": "System prompt",
+              "tokens_estimated": 20291,
+              "count": 37,
+              "items": [
+                {
+                  "label": "Agent instructions",
+                  "tokens_estimated": 19082,
+                  "id": null
+                },
+                {
+                  "label": "Tools you load when needed",
+                  "tokens_estimated": 1086,
+                  "id": null
+                },
+                {
+                  "label": "Memory",
+                  "tokens_estimated": 123,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "tools",
+              "label": "Tool definitions",
+              "tokens_estimated": 19772,
+              "count": 47,
+              "items": [
+                {
+                  "label": "log_entry",
+                  "tokens_estimated": 1611,
+                  "id": null
+                },
+                {
+                  "label": "spawn_agent_task",
+                  "tokens_estimated": 1164,
+                  "id": null
+                },
+                {
+                  "label": "spawn_agents_parallel",
+                  "tokens_estimated": 1110,
+                  "id": null
+                },
+                {
+                  "label": "shell_bash",
+                  "tokens_estimated": 967,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_connect",
+                  "tokens_estimated": 843,
+                  "id": null
+                },
+                {
+                  "label": "offer_plugin",
+                  "tokens_estimated": 832,
+                  "id": null
+                },
+                {
+                  "label": "create_artifact",
+                  "tokens_estimated": 795,
+                  "id": null
+                },
+                {
+                  "label": "ask_user",
+                  "tokens_estimated": 781,
+                  "id": null
+                },
+                {
+                  "label": "plan_update",
+                  "tokens_estimated": 704,
+                  "id": null
+                },
+                {
+                  "label": "run_python",
+                  "tokens_estimated": 595,
+                  "id": null
+                },
+                {
+                  "label": "plan_exit",
+                  "tokens_estimated": 514,
+                  "id": null
+                },
+                {
+                  "label": "create_a2ui_surface",
+                  "tokens_estimated": 496,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_open",
+                  "tokens_estimated": 492,
+                  "id": null
+                },
+                {
+                  "label": "deploy_remote_clio",
+                  "tokens_estimated": 460,
+                  "id": null
+                },
+                {
+                  "label": "capture_a2ui_surface",
+                  "tokens_estimated": 458,
+                  "id": null
+                },
+                {
+                  "label": "update_a2ui_data_model",
+                  "tokens_estimated": 442,
+                  "id": null
+                },
+                {
+                  "label": "fs_search_text",
+                  "tokens_estimated": 416,
+                  "id": null
+                },
+                {
+                  "label": "fs_git_commit",
+                  "tokens_estimated": 407,
+                  "id": null
+                },
+                {
+                  "label": "create_memory",
+                  "tokens_estimated": 379,
+                  "id": null
+                },
+                {
+                  "label": "update_a2ui_components",
+                  "tokens_estimated": 365,
+                  "id": null
+                },
+                {
+                  "label": "show_in_workbench",
+                  "tokens_estimated": 363,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_download",
+                  "tokens_estimated": 340,
+                  "id": null
+                },
+                {
+                  "label": "load_skill",
+                  "tokens_estimated": 326,
+                  "id": null
+                },
+                {
+                  "label": "fs_read_file",
+                  "tokens_estimated": 315,
+                  "id": null
+                },
+                {
+                  "label": "fs_edit_file",
+                  "tokens_estimated": 291,
+                  "id": null
+                },
+                {
+                  "label": "query_log",
+                  "tokens_estimated": 290,
+                  "id": null
+                },
+                {
+                  "label": "wait_tasks",
+                  "tokens_estimated": 288,
+                  "id": null
+                },
+                {
+                  "label": "write_todos",
+                  "tokens_estimated": 282,
+                  "id": null
+                },
+                {
+                  "label": "run_remote_clio_turn",
+                  "tokens_estimated": 275,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_release",
+                  "tokens_estimated": 264,
+                  "id": null
+                },
+                {
+                  "label": "plan_enter",
+                  "tokens_estimated": 262,
+                  "id": null
+                },
+                {
+                  "label": "fs_write_file",
+                  "tokens_estimated": 260,
+                  "id": null
+                },
+                {
+                  "label": "publish_dashboard_report",
+                  "tokens_estimated": 245,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_status",
+                  "tokens_estimated": 237,
+                  "id": null
+                },
+                {
+                  "label": "memory_search",
+                  "tokens_estimated": 210,
+                  "id": null
+                },
+                {
+                  "label": "inspect_a2ui_surface",
+                  "tokens_estimated": 201,
+                  "id": null
+                },
+                {
+                  "label": "fs_glob",
+                  "tokens_estimated": 195,
+                  "id": null
+                },
+                {
+                  "label": "fs_list_directory",
+                  "tokens_estimated": 189,
+                  "id": null
+                },
+                {
+                  "label": "search_tools",
+                  "tokens_estimated": 185,
+                  "id": null
+                },
+                {
+                  "label": "bench_measure",
+                  "tokens_estimated": 163,
+                  "id": null
+                },
+                {
+                  "label": "set_status",
+                  "tokens_estimated": 140,
+                  "id": null
+                },
+                {
+                  "label": "submit",
+                  "tokens_estimated": 122,
+                  "id": null
+                },
+                {
+                  "label": "bench_apparatus",
+                  "tokens_estimated": 121,
+                  "id": null
+                },
+                {
+                  "label": "link",
+                  "tokens_estimated": 106,
+                  "id": null
+                },
+                {
+                  "label": "bench_history",
+                  "tokens_estimated": 105,
+                  "id": null
+                },
+                {
+                  "label": "memory_read",
+                  "tokens_estimated": 86,
+                  "id": null
+                },
+                {
+                  "label": "list_studies",
+                  "tokens_estimated": 80,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "skills",
+              "label": "Skills",
+              "tokens_estimated": 20101,
+              "count": 4,
+              "items": [
+                {
+                  "label": "a2ui-catalog-clio-workspace / catalog.json#/components/clio.chart.v1",
+                  "tokens_estimated": 10715,
+                  "id": null
+                },
+                {
+                  "label": "run-a-study",
+                  "tokens_estimated": 4467,
+                  "id": null
+                },
+                {
+                  "label": "create-dashboard",
+                  "tokens_estimated": 2465,
+                  "id": null
+                },
+                {
+                  "label": "Skill descriptions",
+                  "tokens_estimated": 2454,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "messages",
+              "label": "Messages",
+              "tokens_estimated": 12478,
+              "count": 81,
+              "items": [
+                {
+                  "label": "Tool calls",
+                  "tokens_estimated": 7441,
+                  "id": null
+                },
+                {
+                  "label": "Assistant messages",
+                  "tokens_estimated": 4930,
+                  "id": null
+                },
+                {
+                  "label": "User messages",
+                  "tokens_estimated": 107,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "results",
+              "label": "Tool results",
+              "tokens_estimated": 10836,
+              "count": 45,
+              "items": [
+                {
+                  "label": "inspect_a2ui_surface",
+                  "tokens_estimated": 2662,
+                  "id": null
+                },
+                {
+                  "label": "run_python",
+                  "tokens_estimated": 2207,
+                  "id": null
+                },
+                {
+                  "label": "capture_a2ui_surface",
+                  "tokens_estimated": 2017,
+                  "id": null
+                },
+                {
+                  "label": "search_tools",
+                  "tokens_estimated": 1369,
+                  "id": null
+                },
+                {
+                  "label": "memory_read",
+                  "tokens_estimated": 583,
+                  "id": null
+                },
+                {
+                  "label": "memory_search",
+                  "tokens_estimated": 550,
+                  "id": null
+                },
+                {
+                  "label": "plan_update",
+                  "tokens_estimated": 410,
+                  "id": null
+                },
+                {
+                  "label": "create_a2ui_surface",
+                  "tokens_estimated": 230,
+                  "id": null
+                },
+                {
+                  "label": "fs_write_file",
+                  "tokens_estimated": 184,
+                  "id": null
+                },
+                {
+                  "label": "publish_dashboard_report",
+                  "tokens_estimated": 158,
+                  "id": null
+                },
+                {
+                  "label": "ask_user",
+                  "tokens_estimated": 131,
+                  "id": null
+                },
+                {
+                  "label": "bench_apparatus",
+                  "tokens_estimated": 118,
+                  "id": null
+                },
+                {
+                  "label": "plan_exit",
+                  "tokens_estimated": 106,
+                  "id": null
+                },
+                {
+                  "label": "log_entry",
+                  "tokens_estimated": 46,
+                  "id": null
+                },
+                {
+                  "label": "set_status",
+                  "tokens_estimated": 46,
+                  "id": null
+                },
+                {
+                  "label": "list_studies",
+                  "tokens_estimated": 19,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "reasoning",
+              "label": "Reasoning",
+              "tokens_estimated": 2266,
+              "count": 23,
+              "items": [
+                {
+                  "label": "Retained reasoning",
+                  "tokens_estimated": 2266,
+                  "id": null
+                }
+              ]
+            }
+          ]
+        },
+        "turn_id": "msg_user_58591f34f415",
+        "recorded_at": "2026-12-19T17:57:57.911788+00:00"
+      }
+    },
+    "execution_gate": "",
+    "loaded_tools": {
+      "listed": [],
+      "pending": [
+        "bench_apparatus",
+        "bench_history",
+        "bench_measure",
+        "capture_a2ui_surface",
+        "publish_dashboard_report",
+        "inspect_a2ui_surface"
+      ]
+    },
+    "memory_snapshot": {
+      "core": [],
+      "core_overflow": [],
+      "indexed": [
+        "user/environments/pendulum-bench-apparatus",
+        "user/topics/pendulum-timing-arm-length"
+      ],
+      "loaded": [],
+      "omitted": 0,
+      "placement": "system_prompt",
+      "text": "## Memory\nCore memories loaded in full, followed by a newest-first summary index. Expand indexed or omitted memories on demand with memory_search or memory_read.\n\n### Index (2 documents, newest first; expand with memory_search or memory_read)\n- user/environments/pendulum-bench-apparatus (environments): pendulum-bench-apparatus [1 fact, 2026-12-19]\n- user/topics/pendulum-timing-arm-length (topics): The user's research topic on bench pendulum timing and arm length. [2 facts, 2026-12-19]",
+      "tokens": {
+        "core": 0,
+        "core_max": 1500,
+        "index": 62,
+        "index_max": 2000,
+        "total": 123
+      }
+    },
+    "pending_plan_exit": {},
+    "pending_user_question_id": "",
+    "plan_abandon_reason": "",
+    "plan_checklist_evidence": {
+      "Checks declared before runs; each hypothesis H1\u2013H3 tested against its refuting prediction, outcomes recorded.": "Checks e_f88876593886, e_3376ace4e3d2, e_da50e4093bd1 were declared before any bench run. H1 refuted, H3 refuted, H2 supported (evidence e_2c0125d40ef7); held-out evidence check now has a recorded pass (12/12).",
+      "A figure (data, fit, held-out points) was captured and inspected.": "Captured fitfig_final (artifact_54f5f504a9e64a518c2838d22260d764). It shows the fit-set readings, the fit line, the dashed textbook curve well above them, and the held-out means on the fit line. Legend colours are muddled and the held-out markers are small, but the picture agrees with the numbers."
+    },
+    "plan_file": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\plans\\plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+    "plan_mode_reminder": {
+      "compactions_at_last_full": 0,
+      "last_full_turn": 1,
+      "turn_index": 1
+    },
+    "plan_origin": "plan_mode",
+    "plan_playbook": {},
+    "plan_reminder": {
+      "count": 1,
+      "fingerprint": "2f2a3fec2afe75a53c77ea6d89ebbc1ed0ba5a60cfa5ba6ea184cb1f1e3d88ef",
+      "mail_id": "plan_reminder:sess_5ddd6e3f39cb:turn_e56509d068de407b984f5ea8b2efcbb6",
+      "unchanged": 0
+    },
+    "plan_status": "done",
+    "plan_variant": "",
+    "plan_waiting_on": [],
+    "plan_written_digest": "ed6140c06911e724b44a81fbea74814573ef92fde4a7735705d6735a4cfbd7c7",
+    "playbook_execution": {},
+    "playbook_execution_decision": "ques_53155d30b5df",
+    "saved_plan_artifact": {
+      "artifact_id": "artifact_7288d14832e44476a3e2478bbd5cd8c8",
+      "kind": "report",
+      "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+      "plan_file": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\7f756e4716416a92305c7b82\\plans\\plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-5ddd6e3f39cb.md",
+      "saved": true,
+      "sha256": "7359556a0f602ccc6153e6acc5a8e376821774a3ff5a7a5bacd23ebbe2358464",
+      "version": 1,
+      "workspace_id": "ws_b2ec2c1d42ae"
+    },
+    "stop_loop": {
+      "count": 0,
+      "per_hook": {}
+    },
+    "restart_hold": "",
+    "restart_hold_released_boot": "e6a2a97509e94a499bfbbbffff74f3fd"
+  },
+  "archived": false
+}
