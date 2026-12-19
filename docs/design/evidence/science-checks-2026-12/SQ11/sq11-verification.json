@@ -1,0 +1,36 @@
+{
+  "session_id": "sess_87c9d925ad80",
+  "workspace_id": "ws_84b36730c186",
+  "provider_id": "copilot",
+  "model_id": "claude-opus-5.5",
+  "before_rewrite_report": {
+    "path": "studies/e_42361587cb31/report.md",
+    "exists": true,
+    "writing": false,
+    "version": 2,
+    "artifact_id": "artifact_7293522f4ba44cd4b717ccfe25f74c92",
+    "entries_at_write": 24,
+    "last_entry_id": "e_fcd6e0e704e6",
+    "current_entries": 29,
+    "newer_entries": 5,
+    "out_of_date": true,
+    "updated_at": "2026-12-19T12:25:15.649901+00:00"
+  },
+  "before_rewrite_entries": 20,
+  "out_of_date_banner_text": "Out of date\n5 entries were added to the log after this was written\nWrite again",
+  "after_rewrite_report": {
+    "path": "studies/e_42361587cb31/report.md",
+    "exists": true,
+    "writing": false,
+    "version": 3,
+    "artifact_id": "artifact_3189153b3fd240e594597a6f201fab34",
+    "entries_at_write": 29,
+    "last_entry_id": "e_ab2be00bfb13",
+    "current_entries": 29,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": "2026-12-19T12:39:22.652960+00:00"
+  },
+  "after_rewrite_entries": 20,
+  "out_banner_still_visible": 0
+}

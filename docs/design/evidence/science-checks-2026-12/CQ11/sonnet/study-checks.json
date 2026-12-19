@@ -1,0 +1,192 @@
+{
+  "study": "e_b1be9d1ddca1",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_7487226d2940",
+      "e_4137e905408d"
+    ],
+    "statement": [
+      "Mean of repeated readings at the chosen arm length is within 0.15 s of 18.0 s.",
+      "Result is insensitive to the other inputs: readings at mass 0.1/1.9 kg, angle 5/30 deg, temp 0/35 degC stay within 0.15 s of the baseline."
+    ],
+    "role": [
+      "objective",
+      "evidence"
+    ],
+    "kind": [
+      "",
+      "invariant"
+    ],
+    "method": [
+      "run_python computes mean of bench readings; value.verdict = abs(mean-18)<=0.15",
+      "run_python compares each reading to baseline; value.verdict = max deviation <=0.15"
+    ],
+    "basis": [
+      "User's tolerance 0.15 s; noise sd 0.05 s from apparatus.",
+      "User tolerance 0.15 s; unknown user conditions for the other inputs, so trust depends on this."
+    ],
+    "status": [
+      "open",
+      "open"
+    ],
+    "state": [
+      "mixed",
+      "fail"
+    ],
+    "runs": [
+      2.0,
+      1.0
+    ],
+    "passes": [
+      1.0,
+      0.0
+    ],
+    "failures": [
+      1.0,
+      1.0
+    ],
+    "inconclusive": [
+      0.0,
+      0.0
+    ],
+    "declared_after_run": [
+      false,
+      false
+    ],
+    "changed_after_outcome": [
+      false,
+      false
+    ],
+    "approved_in_plan": [
+      false,
+      false
+    ],
+    "serves": [
+      "e_b1be9d1ddca1",
+      "e_7b6f4bde0f59"
+    ],
+    "ideas": [
+      "e_7b6f4bde0f59",
+      "e_7b6f4bde0f59"
+    ],
+    "branch": [
+      "sess_c445f370dc06",
+      "sess_c445f370dc06"
+    ],
+    "branch_title": [
+      "CQ11 Sonnet Take 7",
+      "CQ11 Sonnet Take 7"
+    ],
+    "newest_outcome": [
+      "e_1f1254e5e352",
+      "e_b805e98f7e6f"
+    ],
+    "resolved_at": [
+      "2026-12-19T11:37:31.289668+00:00",
+      "2026-12-19T11:37:31.272687+00:00"
+    ]
+  },
+  "totalRows": 2,
+  "matchedRows": 2,
+  "returnedRows": 2,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0,
+      1
+    ]
+  },
+  "cached": false
+}

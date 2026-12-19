@@ -1,0 +1,681 @@
+{
+  "session_id": "sess_c445f370dc06",
+  "in_study": true,
+  "study": "e_b1be9d1ddca1",
+  "root_session_id": "sess_c445f370dc06",
+  "branches": [
+    {
+      "session_id": "sess_c445f370dc06",
+      "title": "CQ11 Sonnet Take 7",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_816bbb66ab5a4c98b5b5d96b64a68637",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_b1be9d1ddca1",
+      "study": "e_b1be9d1ddca1",
+      "branch": "sess_c445f370dc06",
+      "session": "sess_c445f370dc06",
+      "type": "question",
+      "fields": {
+        "statement": "Which arm_length_m gives ten_cycles_s = 18.0 s within 0.15 s, and how far can that be trusted?",
+        "scope": "Bench with inputs arm_length_m, bob_mass_kg, release_angle_deg, ambient_temp_c; reading noise sd 0.05 s (stated)."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T11:36:50.988717+00:00",
+      "invocation": "call_c7b7edc4df88",
+      "status_reason": "0.784 m confirmed within tolerance; trust limits stated.",
+      "status_at": "2026-12-19T11:37:50.992763+00:00",
+      "status_branch": "sess_c445f370dc06"
+    },
+    {
+      "id": "e_7b6f4bde0f59",
+      "study": "e_b1be9d1ddca1",
+      "branch": "sess_c445f370dc06",
+      "session": "sess_c445f370dc06",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Simple pendulum law: ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81), so 18.0 s needs arm_length_m about 0.805 m; mass, temperature negligible; angle matters little at small release angles.",
+        "refuting_prediction": "A reading at 0.805 m, 10 deg, 20 degC, 1 kg differs from 18.0 s by more than 0.15 s, or readings change by more than 0.15 s when mass, temperature or angle vary.",
+        "formula": "ten_cycles_s = 20*pi*sqrt(arm_length_m/9.81)"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_b1be9d1ddca1"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-19T11:36:53.729329+00:00",
+      "invocation": "call_446ef6fa542b",
+      "status_reason": "Ideal-pendulum length missed by 0.242 s and temperature shifts readings by up to 0.185 s.",
+      "status_at": "2026-12-19T11:37:40.311390+00:00",
+      "status_branch": "sess_c445f370dc06"
+    },
+    {
+      "id": "e_e1456e30875a",
+      "study": "e_b1be9d1ddca1",
+      "branch": "sess_c445f370dc06",
+      "session": "sess_c445f370dc06",
+      "type": "experiment",
+      "fields": {
+        "method": "Measure at 0.805 m, mass 1 kg, 10 deg, 20 degC, 10 repeats; adjust length if needed and confirm on fresh repeats; then vary mass, angle, temperature one at a time.",
+        "sample_size": 10
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_7b6f4bde0f59"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T11:36:58.397706+00:00",
+      "invocation": "call_34147339083a",
+      "status_reason": "All planned runs completed.",
+      "status_at": "2026-12-19T11:37:50.971123+00:00",
+      "status_branch": "sess_c445f370dc06"
+    },
+    {
+      "id": "e_7487226d2940",
+      "study": "e_b1be9d1ddca1",
+      "branch": "sess_c445f370dc06",
+      "session": "sess_c445f370dc06",
+      "type": "check",
+      "fields": {
+        "statement": "Mean of repeated readings at the chosen arm length is within 0.15 s of 18.0 s.",
+        "role": "objective",
+        "method": "run_python computes mean of bench readings; value.verdict = abs(mean-18)<=0.15",
+        "basis": "User's tolerance 0.15 s; noise sd 0.05 s from apparatus.",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_b1be9d1ddca1"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T11:36:58.407515+00:00",
+      "invocation": "call_ade77ee78d6c",
+      "derived": {
+        "state": "mixed",
+        "runs": 2,
+        "passes": 1,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_c18315cd8e84",
+            "value": "fail",
+            "hypothesis": "e_7b6f4bde0f59",
+            "experiment": "e_e1456e30875a",
+            "branch": "sess_c445f370dc06",
+            "at": "2026-12-19T11:37:31.208929+00:00"
+          },
+          {
+            "observation": "e_1f1254e5e352",
+            "value": "pass",
+            "hypothesis": "e_7b6f4bde0f59",
+            "experiment": "e_e1456e30875a",
+            "branch": "sess_c445f370dc06",
+            "at": "2026-12-19T11:37:31.289668+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_7b6f4bde0f59",
+            "pass": 1,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_c18315cd8e84",
+              "e_1f1254e5e352"
+            ]
+          }
+        ],
+        "newest_outcome": "e_1f1254e5e352",
+        "resolved_at": "2026-12-19T11:37:31.289668+00:00",
+        "question": "e_b1be9d1ddca1"
+      }
+    },
+    {
+      "id": "e_4137e905408d",
+      "study": "e_b1be9d1ddca1",
+      "branch": "sess_c445f370dc06",
+      "session": "sess_c445f370dc06",
+      "type": "check",
+      "fields": {
+        "statement": "Result is insensitive to the other inputs: readings at mass 0.1/1.9 kg, angle 5/30 deg, temp 0/35 degC stay within 0.15 s of the baseline.",
+        "role": "evidence",
+        "method": "run_python compares each reading to baseline; value.verdict = max deviation <=0.15",
+        "basis": "User tolerance 0.15 s; unknown user conditions for the other inputs, so trust depends on this.",
+        "kind": "invariant"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_7b6f4bde0f59"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T11:36:58.442553+00:00",
+      "invocation": "call_1318f5a2e1d4",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_b805e98f7e6f",
+            "value": "fail",
+            "hypothesis": "e_7b6f4bde0f59",
+            "experiment": "e_e1456e30875a",
+            "branch": "sess_c445f370dc06",
+            "at": "2026-12-19T11:37:31.272687+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_7b6f4bde0f59",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_b805e98f7e6f"
+            ]
+          }
+        ],
+        "newest_outcome": "e_b805e98f7e6f",
+        "resolved_at": "2026-12-19T11:37:31.272687+00:00",
+        "question": "e_b1be9d1ddca1"
+      }
+    },
+    {
+      "id": "e_c18315cd8e84",
+      "study": "e_b1be9d1ddca1",
+      "branch": "sess_c445f370dc06",
+      "session": "sess_c445f370dc06",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_c445f370dc06/call_31ecfc68f167",
+          "call:sess_c445f370dc06/call_21933a9ce206"
+        ],
+        "result": "0.805 m: mean 18.242 s over 10 repeats, 0.242 s high; misses the 0.15 s target (ideal pendulum law overestimates).",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_c445f370dc06/call_21933a9ce206",
+          "field": "value.first_verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_31ecfc68f167",
+            "tool": "bench_measure",
+            "args": {
+              "settings": {
+                "arm_length_m": 0.805,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 10,
+                "ambient_temp_c": 20
+              },
+              "repeats": 10
+            },
+            "started_at": "2026-12-19T11:37:00.574866+00:00",
+            "completed_at": "2026-12-19T11:37:00.643852+00:00",
+            "result_sha256": "48a152017f31252b88464fb3d048b33fd29d1cc05ec6e4478fb980a9341eca84",
+            "reference": "call:sess_c445f370dc06/call_31ecfc68f167",
+            "session": "sess_c445f370dc06",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_21933a9ce206",
+            "tool": "run_python",
+            "args": {
+              "code": "import statistics as s\nd={'base':[17.8993,17.982,17.9237,18.0233,17.8699,18.0194,17.9768,17.8779,17.9829,17.9959],\n'm0.1':[18.0447,17.8771,17.9303],'m1.9':[18.0771,17.8985,17.9703],'a5':[18.0222,17.9665,17.8945],'a30':[17.9904,17.9758,17.9019],\n't0':[17.7686,17.7717,17.7698],'t35':[18.0614,18.0581,18.0589]}\nm={k:s.mean(v) for k,v in d.items()}\nb=m['base'];sd=s.stdev(d['base']);se=sd/10**.5\ndev={k:v-b for k,v in m.items()}\nfirst=[18.2733,18.2721,18.243,18.1743,18.2126,18.2706,18.1892,18.2355,18.2947,18.2548]\n{\"base_mean\":b,\"sd\":sd,\"se\":se,\"base_verdict\":abs(b-18)<=0.15,\"first_mean\":s.mean(first),\"first_verdict\":abs(s.mean(first)-18)<=.15,\"dev\":dev,\n\"sens_verdict\":max(abs(v) for v in dev.values())<=0.15,\n\"verdict_nontemp\":max(abs(dev[k]) for k in ['m0.1','m1.9','a5','a30'])<=0.15,\"t0_vs18\":m['t0']-18}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T11:37:15.813559+00:00",
+            "completed_at": "2026-12-19T11:37:17.426659+00:00",
+            "result_sha256": "6871467e549dc8ea1d987febb7ac4a29ceb218a9dfc32b0f85e2a206132c9378",
+            "reference": "call:sess_c445f370dc06/call_21933a9ce206",
+            "session": "sess_c445f370dc06",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_7487226d2940"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_e1456e30875a"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T11:37:31.208929+00:00",
+      "invocation": "call_411f407674e6"
+    },
+    {
+      "id": "e_b805e98f7e6f",
+      "study": "e_b1be9d1ddca1",
+      "branch": "sess_c445f370dc06",
+      "session": "sess_c445f370dc06",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_c445f370dc06/call_0ac749772ffe",
+          "call:sess_c445f370dc06/call_325c2120d647",
+          "call:sess_c445f370dc06/call_ee9612dc34ef",
+          "call:sess_c445f370dc06/call_5670a318bfc2",
+          "call:sess_c445f370dc06/call_88ff8f98d44a",
+          "call:sess_c445f370dc06/call_39640766f42a",
+          "call:sess_c445f370dc06/call_21933a9ce206"
+        ],
+        "result": "Deviations from baseline: mass 0.1/1.9 kg -0.004/+0.027 s; angle 5/30 deg +0.006/+0.001 s; temp 0 degC -0.185 s, 35 degC +0.104 s. Temperature at 0 degC exceeds 0.15 s.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_c445f370dc06/call_21933a9ce206",
+          "field": "value.sens_verdict",
+          "value": "fail",
+          "raw": false
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_0ac749772ffe",
+            "tool": "bench_measure",
+            "args": {
+              "repeats": 3,
+              "settings": {
+                "ambient_temp_c": 20,
+                "arm_length_m": 0.784,
+                "bob_mass_kg": 0.1,
+                "release_angle_deg": 10
+              }
+            },
+            "started_at": "2026-12-19T11:37:08.352440+00:00",
+            "completed_at": "2026-12-19T11:37:08.757817+00:00",
+            "result_sha256": "5b8242cfb5ba8082d24a5e7ac1bde3da12815613d76500fa95da6037d11c3456",
+            "reference": "call:sess_c445f370dc06/call_0ac749772ffe",
+            "session": "sess_c445f370dc06",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_325c2120d647",
+            "tool": "bench_measure",
+            "args": {
+              "repeats": 3,
+              "settings": {
+                "ambient_temp_c": 20,
+                "arm_length_m": 0.784,
+                "bob_mass_kg": 1.9,
+                "release_angle_deg": 10
+              }
+            },
+            "started_at": "2026-12-19T11:37:08.333467+00:00",
+            "completed_at": "2026-12-19T11:37:08.715737+00:00",
+            "result_sha256": "38aa8871767fcfda9298403f76b5f7ebbe330fefb65de67454c976099c7cee29",
+            "reference": "call:sess_c445f370dc06/call_325c2120d647",
+            "session": "sess_c445f370dc06",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_ee9612dc34ef",
+            "tool": "bench_measure",
+            "args": {
+              "repeats": 3,
+              "settings": {
+                "ambient_temp_c": 20,
+                "arm_length_m": 0.784,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 5
+              }
+            },
+            "started_at": "2026-12-19T11:37:08.372576+00:00",
+            "completed_at": "2026-12-19T11:37:08.830878+00:00",
+            "result_sha256": "1569921dc9daaa7292f05d13d07a27dd03a16596d2e2c05372a12b38faaae48f",
+            "reference": "call:sess_c445f370dc06/call_ee9612dc34ef",
+            "session": "sess_c445f370dc06",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_5670a318bfc2",
+            "tool": "bench_measure",
+            "args": {
+              "repeats": 3,
+              "settings": {
+                "ambient_temp_c": 20,
+                "arm_length_m": 0.784,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 30
+              }
+            },
+            "started_at": "2026-12-19T11:37:08.360859+00:00",
+            "completed_at": "2026-12-19T11:37:08.781552+00:00",
+            "result_sha256": "5d46c9ee0c37287d7020e338688833aa051890a49237a9c307116b9e8d45974e",
+            "reference": "call:sess_c445f370dc06/call_5670a318bfc2",
+            "session": "sess_c445f370dc06",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_88ff8f98d44a",
+            "tool": "bench_measure",
+            "args": {
+              "repeats": 3,
+              "settings": {
+                "ambient_temp_c": 0,
+                "arm_length_m": 0.784,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 10
+              }
+            },
+            "started_at": "2026-12-19T11:37:08.348140+00:00",
+            "completed_at": "2026-12-19T11:37:08.736342+00:00",
+            "result_sha256": "aeb64736ddb862bba9cfe965dfbcb4088e0a366d95c772333d68a75a0ab2f448",
+            "reference": "call:sess_c445f370dc06/call_88ff8f98d44a",
+            "session": "sess_c445f370dc06",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_39640766f42a",
+            "tool": "bench_measure",
+            "args": {
+              "repeats": 3,
+              "settings": {
+                "ambient_temp_c": 35,
+                "arm_length_m": 0.784,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 10
+              }
+            },
+            "started_at": "2026-12-19T11:37:08.363328+00:00",
+            "completed_at": "2026-12-19T11:37:08.800869+00:00",
+            "result_sha256": "5dd4cd2d8020d0dc350316b116c13c758751f09ba1d701fba569d79866c825ed",
+            "reference": "call:sess_c445f370dc06/call_39640766f42a",
+            "session": "sess_c445f370dc06",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_21933a9ce206",
+            "tool": "run_python",
+            "args": {
+              "code": "import statistics as s\nd={'base':[17.8993,17.982,17.9237,18.0233,17.8699,18.0194,17.9768,17.8779,17.9829,17.9959],\n'm0.1':[18.0447,17.8771,17.9303],'m1.9':[18.0771,17.8985,17.9703],'a5':[18.0222,17.9665,17.8945],'a30':[17.9904,17.9758,17.9019],\n't0':[17.7686,17.7717,17.7698],'t35':[18.0614,18.0581,18.0589]}\nm={k:s.mean(v) for k,v in d.items()}\nb=m['base'];sd=s.stdev(d['base']);se=sd/10**.5\ndev={k:v-b for k,v in m.items()}\nfirst=[18.2733,18.2721,18.243,18.1743,18.2126,18.2706,18.1892,18.2355,18.2947,18.2548]\n{\"base_mean\":b,\"sd\":sd,\"se\":se,\"base_verdict\":abs(b-18)<=0.15,\"first_mean\":s.mean(first),\"first_verdict\":abs(s.mean(first)-18)<=.15,\"dev\":dev,\n\"sens_verdict\":max(abs(v) for v in dev.values())<=0.15,\n\"verdict_nontemp\":max(abs(dev[k]) for k in ['m0.1','m1.9','a5','a30'])<=0.15,\"t0_vs18\":m['t0']-18}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T11:37:15.813559+00:00",
+            "completed_at": "2026-12-19T11:37:17.426659+00:00",
+            "result_sha256": "6871467e549dc8ea1d987febb7ac4a29ceb218a9dfc32b0f85e2a206132c9378",
+            "reference": "call:sess_c445f370dc06/call_21933a9ce206",
+            "session": "sess_c445f370dc06",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_4137e905408d"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_e1456e30875a"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T11:37:31.272687+00:00",
+      "invocation": "call_c598f2c6a739"
+    },
+    {
+      "id": "e_1f1254e5e352",
+      "study": "e_b1be9d1ddca1",
+      "branch": "sess_c445f370dc06",
+      "session": "sess_c445f370dc06",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_c445f370dc06/call_1866ec23818c",
+          "call:sess_c445f370dc06/call_21933a9ce206"
+        ],
+        "result": "0.784 m, 1 kg, 10 deg, 20 degC: mean 17.955 s (sd 0.057, SE 0.018, n=10), 0.045 s from 18.0; passes.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_c445f370dc06/call_21933a9ce206",
+          "field": "value.base_verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_1866ec23818c",
+            "tool": "bench_measure",
+            "args": {
+              "repeats": 10,
+              "settings": {
+                "ambient_temp_c": 20,
+                "arm_length_m": 0.784,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 10
+              }
+            },
+            "started_at": "2026-12-19T11:37:08.377720+00:00",
+            "completed_at": "2026-12-19T11:37:08.857038+00:00",
+            "result_sha256": "9585ccf0c7eac64106afe2bf084455fe1717a1421430c1fd7b1671c78f629ed2",
+            "reference": "call:sess_c445f370dc06/call_1866ec23818c",
+            "session": "sess_c445f370dc06",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_21933a9ce206",
+            "tool": "run_python",
+            "args": {
+              "code": "import statistics as s\nd={'base':[17.8993,17.982,17.9237,18.0233,17.8699,18.0194,17.9768,17.8779,17.9829,17.9959],\n'm0.1':[18.0447,17.8771,17.9303],'m1.9':[18.0771,17.8985,17.9703],'a5':[18.0222,17.9665,17.8945],'a30':[17.9904,17.9758,17.9019],\n't0':[17.7686,17.7717,17.7698],'t35':[18.0614,18.0581,18.0589]}\nm={k:s.mean(v) for k,v in d.items()}\nb=m['base'];sd=s.stdev(d['base']);se=sd/10**.5\ndev={k:v-b for k,v in m.items()}\nfirst=[18.2733,18.2721,18.243,18.1743,18.2126,18.2706,18.1892,18.2355,18.2947,18.2548]\n{\"base_mean\":b,\"sd\":sd,\"se\":se,\"base_verdict\":abs(b-18)<=0.15,\"first_mean\":s.mean(first),\"first_verdict\":abs(s.mean(first)-18)<=.15,\"dev\":dev,\n\"sens_verdict\":max(abs(v) for v in dev.values())<=0.15,\n\"verdict_nontemp\":max(abs(dev[k]) for k in ['m0.1','m1.9','a5','a30'])<=0.15,\"t0_vs18\":m['t0']-18}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T11:37:15.813559+00:00",
+            "completed_at": "2026-12-19T11:37:17.426659+00:00",
+            "result_sha256": "6871467e549dc8ea1d987febb7ac4a29ceb218a9dfc32b0f85e2a206132c9378",
+            "reference": "call:sess_c445f370dc06/call_21933a9ce206",
+            "session": "sess_c445f370dc06",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_7487226d2940"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_e1456e30875a"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T11:37:31.289668+00:00",
+      "invocation": "call_620442ed9662"
+    },
+    {
+      "id": "e_51d5779cde6b",
+      "study": "e_b1be9d1ddca1",
+      "branch": "sess_c445f370dc06",
+      "session": "sess_c445f370dc06",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Ideal pendulum law (0.805 m) over-predicts: 18.242 s, 0.242 s high. Scaling length by (18/18.242)^2 gives 0.784 m, whose fresh 10 repeats average 17.955 s (SE 0.018), within 0.15 s. Mass (\u00b10.03 s) and angle 5-30 deg (\u22640.006 s) do not matter. Ambient temperature does: 0 degC gives -0.185 s, 35 degC +0.104 s relative to 20 degC (about +0.007 to +0.009 s per degC), so the answer holds only near 20 degC (roughly 8 to 35 degC by linear interpolation).",
+        "strength": "moderate",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_c18315cd8e84"
+        },
+        {
+          "relation": "observation",
+          "to": "e_1f1254e5e352"
+        },
+        {
+          "relation": "observation",
+          "to": "e_b805e98f7e6f"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_7b6f4bde0f59"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T11:37:40.261205+00:00",
+      "invocation": "call_75c129ef8dc1"
+    },
+    {
+      "id": "e_1fd6ac7062c4",
+      "study": "e_b1be9d1ddca1",
+      "branch": "sess_c445f370dc06",
+      "session": "sess_c445f370dc06",
+      "type": "conclusion",
+      "fields": {
+        "answer": "arm_length_m = 0.784 m gives ten_cycles_s = 17.955 s (n=10, SD 0.057, SE 0.018) at 1 kg, 10 deg, 20 degC, 0.045 s from 18.0 and inside the 0.15 s tolerance. Mass and release angle (5-30 deg) do not matter; ambient temperature does (0 degC: -0.185 s, 35 degC: +0.104 s), so the result holds only roughly for 9-35 degC.",
+        "claims": [
+          {
+            "text": "At 0.784 m the mean of 10 fresh repeats is 17.955 s, within 0.15 s of 18.0 (passes).",
+            "cites": [
+              "e_1f1254e5e352"
+            ],
+            "analysis_call": "call:sess_c445f370dc06/call_21933a9ce206"
+          },
+          {
+            "text": "The ideal pendulum length 0.805 m gave 18.242 s, 0.242 s high, so the ideal law is refuted for this bench.",
+            "cites": [
+              "e_c18315cd8e84"
+            ],
+            "analysis_call": "call:sess_c445f370dc06/call_21933a9ce206"
+          },
+          {
+            "text": "Mass (0.1/1.9 kg) and angle (5/30 deg) shift the mean by at most 0.027 s; temperature shifts it by -0.185 s at 0 degC (fails the 0.15 s invariance check) and +0.104 s at 35 degC.",
+            "cites": [
+              "e_b805e98f7e6f"
+            ],
+            "analysis_call": "call:sess_c445f370dc06/call_21933a9ce206"
+          }
+        ],
+        "confidence": "medium",
+        "caveats": [
+          "Sensitivity runs used only 3 repeats each and single points per factor; temperature trend is a two-point linear interpolation.",
+          "Length was tuned by one rescaling step (square-law), then confirmed once on fresh readings.",
+          "Uncertainty in the true mean from noise alone is about 0.02 s; the remaining uncertainty is operating conditions."
+        ],
+        "relation": "answers",
+        "unvalidated": []
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_b1be9d1ddca1"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T11:37:50.948815+00:00",
+      "invocation": "call_eae5969ed4b7",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_7487226d2940",
+            "role": "objective",
+            "status": "open",
+            "state": "mixed"
+          },
+          {
+            "id": "e_4137e905408d",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_7487226d2940",
+            "status": "open",
+            "cited": [
+              "e_1f1254e5e352"
+            ],
+            "hypothesis": "e_7b6f4bde0f59",
+            "verdict": "refuted",
+            "verdict_reason": "Ideal-pendulum length missed by 0.242 s and temperature shifts readings by up to 0.185 s.",
+            "others": [
+              {
+                "observation": "e_c18315cd8e84",
+                "value": "fail"
+              }
+            ],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_b1be9d1ddca1/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 14,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

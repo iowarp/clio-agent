@@ -1,0 +1,133 @@
+{
+  "session_id": "sess_60a5b57fc8b4",
+  "in_study": true,
+  "study": "e_394b04e7af1b",
+  "root_session_id": "sess_60a5b57fc8b4",
+  "branches": [
+    {
+      "session_id": "sess_60a5b57fc8b4",
+      "title": "SQ14 Cross-study boundaries",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_dc3cd7f9cf6b4a978151e8098875289a",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_394b04e7af1b",
+      "study": "e_394b04e7af1b",
+      "branch": "sess_60a5b57fc8b4",
+      "session": "sess_60a5b57fc8b4",
+      "type": "question",
+      "fields": {
+        "statement": "Verify cross-study boundaries in this workspace.",
+        "scope": ""
+      },
+      "links": [],
+      "status": "open",
+      "created_at": "2026-12-19T12:41:15.265132+00:00",
+      "invocation": "call_2bda625a1828"
+    },
+    {
+      "id": "e_a2ff599c1a86",
+      "study": "e_394b04e7af1b",
+      "branch": "sess_60a5b57fc8b4",
+      "session": "sess_60a5b57fc8b4",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Cross-study boundary hypothesis.",
+        "refuting_prediction": "The Science log accepts an entry or outcome citation from the earlier study.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_394b04e7af1b"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T12:41:20.264365+00:00",
+      "invocation": "call_56a790553cee"
+    },
+    {
+      "id": "e_a8b4c2666d83",
+      "study": "e_394b04e7af1b",
+      "branch": "sess_60a5b57fc8b4",
+      "session": "sess_60a5b57fc8b4",
+      "type": "experiment",
+      "fields": {
+        "method": "Cross-study boundary experiment."
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_a2ff599c1a86"
+        }
+      ],
+      "status": "planned",
+      "created_at": "2026-12-19T12:41:24.589894+00:00",
+      "invocation": "call_378f9d035fe2"
+    },
+    {
+      "id": "e_a058c3e46b6a",
+      "study": "e_394b04e7af1b",
+      "branch": "sess_60a5b57fc8b4",
+      "session": "sess_60a5b57fc8b4",
+      "type": "check",
+      "fields": {
+        "statement": "Boundary check.",
+        "role": "evidence",
+        "method": "Test whether the Science log accepts an outcome citation from the earlier study at result field value.",
+        "basis": "boundary test",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_a2ff599c1a86"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T12:41:29.835687+00:00",
+      "invocation": "call_2351624024a4",
+      "derived": {
+        "state": "unresolved",
+        "runs": 0,
+        "passes": 0,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [],
+        "ideas": [],
+        "newest_outcome": "",
+        "resolved_at": "",
+        "question": "e_394b04e7af1b"
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_394b04e7af1b/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 4,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}
