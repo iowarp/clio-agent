@@ -735,6 +735,58 @@
     "source": "site/src/assets/captures/papers/latex-workspace-source-to-pdf.png",
     "hash": "85b6b7237c5ca1d6"
   },
+  "lean-discover-card": {
+    "source": "site/src/assets/captures/lean/lean-discover-card.png",
+    "hash": "773914b4eb761631"
+  },
+  "lean-export-menu": {
+    "source": "site/src/assets/captures/lean/lean-export-menu.png",
+    "hash": "ab5c8813567f4b2b"
+  },
+  "lean-exported-html": {
+    "source": "site/src/assets/captures/lean/lean-exported-html.png",
+    "hash": "2045f5adf95ae357"
+  },
+  "lean-failed-verdict": {
+    "source": "site/src/assets/captures/lean/lean-failed-verdict.png",
+    "hash": "e5565b0cef45ad76"
+  },
+  "lean-failed-verdict-phone": {
+    "source": "site/src/assets/captures/lean/lean-failed-verdict-phone.png",
+    "hash": "6f7ab2e339d11a44"
+  },
+  "lean-install-ask": {
+    "source": "site/src/assets/captures/lean/lean-install-ask.png",
+    "hash": "1d44bfdb81c3ec98"
+  },
+  "lean-install-ask-phone": {
+    "source": "site/src/assets/captures/lean/lean-install-ask-phone.png",
+    "hash": "c67fb01719894814"
+  },
+  "lean-offer-card": {
+    "source": "site/src/assets/captures/lean/lean-offer-card.png",
+    "hash": "ea288cd194d80bcf"
+  },
+  "lean-plan-card": {
+    "source": "site/src/assets/captures/lean/lean-plan-card.png",
+    "hash": "7be6106f284a1682"
+  },
+  "lean-setup-progress": {
+    "source": "site/src/assets/captures/lean/lean-setup-progress.png",
+    "hash": "e3ec7a13b232d5af"
+  },
+  "lean-study-log": {
+    "source": "site/src/assets/captures/lean/lean-study-log.png",
+    "hash": "3a45ba7d6dd55a03"
+  },
+  "lean-verified-verdict": {
+    "source": "site/src/assets/captures/lean/lean-verified-verdict.png",
+    "hash": "414c0accc77c0532"
+  },
+  "lean-verified-verdict-phone": {
+    "source": "site/src/assets/captures/lean/lean-verified-verdict-phone.png",
+    "hash": "074efd66e025126f"
+  },
   "local-add": {
     "source": "site/src/assets/captures/relay/local-add.png",
     "hash": "11cd0f9b1d55349f"

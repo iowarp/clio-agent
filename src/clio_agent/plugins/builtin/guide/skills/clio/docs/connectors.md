@@ -362,6 +362,9 @@ folder** row. Proofs are checked locally on this computer, while library searche
 (LeanSearch, Loogle, Lean Finder and premise search) send the search query to those public
 services. See [Prove mathematics with Lean](docs/lean.md).
 
+![A Langmuir isotherm proof in CLIO: the conversation states that Lean 4 kernel-checked both theorems with standard axioms and no sorry, beside Langmuir.lean open in the workbench](plugin-asset://guide/captures/lean-verified-verdict.webp)
+*Proving the Langmuir isotherm equivalence and coverage range in Lean 4, with Langmuir.lean open beside the conversation.*
+
 ## Plugins CLIO includes
 
 These plugins bring skills together with an MCP server, and are enabled the same way.
