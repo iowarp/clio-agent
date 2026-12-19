@@ -150,7 +150,7 @@ class LMProviderConfig:
         temperature: Sampling temperature
         max_tokens: Maximum tokens per response
         environment: Deployment environment (dev/staging/production)
-        codex_transport: Codex transport: "websocket" (default, A.6) or "sse"
+        codex_transport: Codex transport: "sse" (legacy "websocket" migrates to "sse")
     """
 
     # ProviderKind (the dialect selector, not an identity -- Part 3): the
@@ -188,7 +188,7 @@ class LMProviderConfig:
     seed: int | None = None
     context_length: int = 0
     environment: str = "dev"
-    codex_transport: Literal["websocket", "sse"] = "websocket"
+    codex_transport: Literal["sse"] = "sse"
     # "sdk" (the only transport since v0.8.0): the in-process Claude Agent SDK
     #   with a persistent CLI session — no per-call spawn, streaming-capable, and
     #   setting_sources=[] keeps the user's ~/.claude/CLAUDE.md out of the prompt.
@@ -314,10 +314,11 @@ class LMProviderConfig:
             Literal["bounded", "single_attempt"],
             defaults.get("parse_retry_capability", "bounded"),
         )
-        if self.codex_transport not in {"websocket", "sse"}:
-            raise ValueError(
-                f"codex_transport must be 'websocket' or 'sse' (got {self.codex_transport!r})"
-            )
+        if self.codex_transport == "websocket":  # type: ignore[comparison-overlap]
+            logger.info("reason=codex_transport_migrated_to_sse")
+            self.codex_transport = "sse"
+        if self.codex_transport != "sse":
+            raise ValueError(f"codex_transport must be 'sse' (got {self.codex_transport!r})")
         if self.claude_code_transport != "sdk":
             raise ValueError(
                 "claude_code_transport 'exec' was removed in the v0.8.0 cleanup — "
@@ -463,7 +464,7 @@ def load_config_from_env() -> LMProviderConfig:
         ``lm.temperature`` / CLIO_LM_TEMPERATURE: Override reasoner/chat temperature
         ``lm.max_tokens`` / CLIO_LM_MAX_TOKENS: Override max tokens
         ``lm.top_p`` / ``lm.top_k`` / ``lm.min_p`` / ``lm.presence_penalty``: sampling
-        ``lm.codex_transport`` / CLIO_CODEX_TRANSPORT: direct codex transport (websocket/sse)
+        ``lm.codex_transport`` / CLIO_CODEX_TRANSPORT: Codex transport ("sse"; legacy "websocket" migrates to "sse")
         ``lm.claude_code_transport`` / CLIO_CLAUDE_CODE_TRANSPORT: Claude Code transport
         ``lm.context_window`` / CLIO_LM_CONTEXT_WINDOW: Override effective context window
             (tokens); 0 = auto-derive from handshake (default). Set to assert a larger

@@ -24,7 +24,7 @@ from clio_agent.tools.mcp_config import (
     spec_from_declaration,
     transport_for,
 )
-from clio_agent.tools.mcp_oauth_storage import DurableFileTokenStorage
+from clio_agent.tools.mcp_durable_oauth import DurableFileTokenStorage
 from clio_agent.tools.mcp_probe_hardening import probe_server_context
 from clio_agent.tools.mcp_redaction import redact_mcp_error, redact_mcp_spec, redact_mcp_text
 from clio_agent.tools.mcp_runtime import make_mcp_client
@@ -593,17 +593,33 @@ def register_mcp_configuration_routes(app: FastAPI) -> None:
             labels = await asyncio.to_thread(user_mcp_labels)
         except McpUserConfigurationError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
-        from clio_agent.tools.mcp_stderr import stderr_log_for_server  # noqa: PLC0415
+        from clio_schemas.secret_storage import CredentialLocationInfo  # noqa: PLC0415
 
-        secret_store = get_secret_store()
+        from clio_agent.tools.mcp_stderr import stderr_log_for_server  # noqa: PLC0415
+        from clio_agent.vault import get_vault  # noqa: PLC0415
+
+        vault = get_vault()
+        posture = vault.posture()
+        all_secret_names = sorted(vault.list_secret_names())
+
+        def _location(scope: str) -> dict[str, Any]:
+            return CredentialLocationInfo(
+                backend=posture.active_backend,
+                store_label=posture.store_label,
+                scope=scope,
+                locked=posture.locked,
+                policy_locked=posture.policy_locked,
+                detail=posture.host_reason if posture.active_backend == "policy_blocked" else "",
+                swarm=vault.credential_swarm_info("mcp", signed_in=True),
+            ).model_dump(mode="json")
 
         def _mcp_cred_loc(
             server_name: str, server_spec: Mapping[str, Any]
         ) -> dict[str, Any] | None:
-            secret_keys = sorted(secret_store.list_metadata(prefix=f"mcp-secret/{server_name}/"))
+            prefix = f"mcp-secret/{server_name}/"
+            secret_keys = [k for k in all_secret_names if k.startswith(prefix)]
             if secret_keys:
-                return secret_store.location_for(secret_keys[0]).model_dump(mode="json")
+                return _location(secret_keys[0])
             url = server_spec.get("url")
             if isinstance(url, str) and url.strip():
                 auth_cfg = server_spec.get("auth")
@@ -613,8 +629,8 @@ def register_mcp_configuration_routes(app: FastAPI) -> None:
                     else server_name
                 )
                 storage = DurableFileTokenStorage(server_url=url.strip(), connection_id=conn_id)
-                if secret_store.get_metadata(storage._tokens_key) is not None:
-                    return storage.credential_location().model_dump(mode="json")
+                if storage.has_tokens():
+                    return _location(f"mcp/{conn_id}")
             return None
 
         return {

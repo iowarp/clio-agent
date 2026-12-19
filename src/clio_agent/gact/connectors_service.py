@@ -76,7 +76,7 @@ def entry(connector_id: str) -> Entry:
 
 
 def _sign_in_storage(found: Entry, values: Mapping[str, str]) -> Any:
-    from clio_agent.tools.mcp_oauth_storage import DurableFileTokenStorage  # noqa: PLC0415
+    from clio_agent.tools.mcp_durable_oauth import DurableFileTokenStorage  # noqa: PLC0415
 
     url = materialize.resolved(found, values).get("url") or ""
     return DurableFileTokenStorage(str(url), connection_id=found.id)

@@ -112,22 +112,33 @@ def build_sdk_options(
             writes (only piped by the SDK when this is set). ``None`` disables it.
     """
     from claude_agent_sdk import ClaudeAgentOptions  # noqa: PLC0415
-
-    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
-        get_active_remote_grant_session,
+    from clio_schemas.vault import (  # noqa: PLC0415
+        Bearer,
+        CredentialExpired,
+        CredentialMissing,
     )
+
     from clio_agent.providers.claude_code_runtime import (  # noqa: PLC0415
         MAX_BUFFER_SIZE,
         QUIET_ENV,
         resolve_cli_path,
     )
+    from clio_agent.vault import get_vault  # noqa: PLC0415
 
     env_map: dict[str, str] = {**_claude_isolated_env(), **QUIET_ENV}
-    remote = get_active_remote_grant_session()
-    if remote is not None and remote.covers_provider("claude_code"):
-        resp = remote.acquire_provider_credential("claude_code")
-        if resp.credential:
-            env_map["CLAUDE_CODE_OAUTH_TOKEN"] = resp.credential
+    site_vault = bool(os.environ.get("CLIO_VAULT_DIR", "").strip())
+    try:
+        cred = get_vault().get("claude_code")
+    except CredentialExpired as exc:
+        raise PermissionError(f"Claude Code credential has expired: {exc}") from exc
+    except CredentialMissing as exc:
+        if site_vault:
+            raise PermissionError(
+                "Claude Code credential is not available in the site vault."
+            ) from exc
+        cred = None
+    if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token.strip():
+        env_map["CLAUDE_CODE_OAUTH_TOKEN"] = cred.secret.token.strip()
 
     kwargs: dict[str, Any] = {
         "tools": [],

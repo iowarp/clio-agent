@@ -153,18 +153,19 @@ class AsyncCopilotEngine:
         self, request: Request, system: str, cwd: str, identity: tuple[str, ...], kept: bool
     ) -> AsyncGenerator[Any, None]:
         await asyncio.to_thread(require_copilot_sdk)
-        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
-            get_active_remote_grant_session,
-        )
-        from clio_agent.providers.copilot.auth import (  # noqa: PLC0415
-            remote_grant_copilot_credential,
-        )
+        from clio_schemas.vault import VaultError  # noqa: PLC0415
 
-        remote = get_active_remote_grant_session()
-        if remote is not None and (
-            remote.covers_provider("copilot") or remote.covers_provider("github")
-        ):
-            await asyncio.to_thread(remote_grant_copilot_credential)
+        from clio_agent.providers.copilot.auth import (  # noqa: PLC0415
+            get_vault_copilot_credential,
+        )
+        from clio_agent.vault import get_vault  # noqa: PLC0415
+
+        vault_cred = None
+        try:
+            vault_cred = await asyncio.to_thread(get_vault_copilot_credential)
+        except VaultError:
+            SESSION_POOL.release_all()
+            raise
         gact_session = active_gact_session_id()
         pool_key = gact_session if kept else side_key(gact_session)
         entry = SESSION_POOL.entry_for(pool_key)
@@ -255,8 +256,14 @@ class AsyncCopilotEngine:
             if exc.reading is not None:
                 attach_reading(refused, *exc.reading)
             raise refused from exc
-        except CopilotError:
+        except CopilotError as exc:
             _reset(entry, send)
+            if vault_cred is not None and (
+                getattr(exc, "status_code", None) == 401
+                or type(exc).__name__ == "CopilotAuthRequiredError"
+            ):
+                await asyncio.to_thread(get_vault().rejected, vault_cred)
+                SESSION_POOL.release_all()
             raise
         except CopilotStreamSilent as exc:
             _reset(entry, send)

@@ -1,11 +1,8 @@
 """Deterministic multi-home isolation for OS credential store service namespaces.
 
 Default CLIO homes use ``service = "ai.iowarp.clio"``. Relocated or test homes
-(``CLIO_AGENT_HOME``, ``CLIO_USER_DIR``, ``CLIO_AGENT_CONFIG_DIR``, or any explicit
-non-default config directory) receive ``service = "ai.iowarp.clio.home-<12hex>"``
-derived from the canonical resolved config directory path, so isolated homes never
-clobber the user's default OS Credential Manager / Keychain entries and can be
-purged cleanly via ``clio auth purge-home``.
+receive ``service = "ai.iowarp.clio.home-<12hex>"`` derived from the canonical
+resolved config directory path.
 """
 
 from __future__ import annotations
@@ -18,8 +15,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from clio_agent import paths
-from clio_agent.secrets.windows_acl import write_private_text
+from clio_agent.vault.paths_internal import Platform, default_user_config_dir
+from clio_agent.vault.store.windows_acl import write_private_text
 
 __all__ = [
     "DEFAULT_SERVICE",
@@ -31,7 +28,6 @@ __all__ = [
 
 DEFAULT_SERVICE = "ai.iowarp.clio"
 HOME_SCOPE_FILE = "home_scope.json"
-_HOME_OVERRIDE_VARS = ("CLIO_AGENT_HOME", "CLIO_USER_DIR", "CLIO_AGENT_CONFIG_DIR")
 
 
 @dataclass(frozen=True)
@@ -53,6 +49,16 @@ def _canonical_path_key(path: Path, *, platform: str | None = None) -> str:
     return text
 
 
+def _platform_arg(platform: str | None) -> Platform | None:
+    if platform is None:
+        return None
+    if platform in {"win32", "windows"}:
+        return "windows"
+    if platform in {"darwin", "macos"}:
+        return "macos"
+    return "linux"
+
+
 def resolve_home_scope(
     *,
     config_dir: Path | None = None,
@@ -61,14 +67,15 @@ def resolve_home_scope(
 ) -> HomeScope:
     """Compute the deterministic ``HomeScope`` for the current or given config dir."""
     source = os.environ if env is None else env
-    has_override = any(bool(source.get(var, "").strip()) for var in _HOME_OVERRIDE_VARS)
+    has_override = bool(
+        source.get("CLIO_AGENT_HOME", "").strip()
+        or source.get("CLIO_USER_DIR", "").strip()
+        or source.get("CLIO_AGENT_CONFIG_DIR", "").strip()
+    )
+    plat_arg = _platform_arg(platform)
 
     if config_dir is None:
-        resolved_config = (
-            paths.user_config_dir()
-            if env is None
-            else paths.user_config_dir_for(Path.home(), source)
-        )
+        resolved_config = default_user_config_dir(env=source, platform=plat_arg)
         if not has_override:
             return HomeScope(
                 home_scope="default",
@@ -80,11 +87,7 @@ def resolve_home_scope(
         resolved_config = config_dir.expanduser().resolve()
         if not has_override:
             try:
-                default_config = (
-                    paths.user_config_dir()
-                    if env is None
-                    else paths.user_config_dir_for(Path.home(), source)
-                )
+                default_config = default_user_config_dir(env=source, platform=plat_arg)
                 if _canonical_path_key(resolved_config, platform=platform) == _canonical_path_key(
                     default_config, platform=platform
                 ):
@@ -94,7 +97,7 @@ def resolve_home_scope(
                         config_dir=resolved_config,
                         is_default=True,
                     )
-            except paths.HomeDirectoryUnavailable:
+            except (RuntimeError, ValueError):
                 pass
 
     canonical = _canonical_path_key(resolved_config, platform=platform)

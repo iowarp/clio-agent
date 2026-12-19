@@ -13,13 +13,13 @@ from clio_agent.auth.types import (
     ProbeOutcome,
     StoredCredentialBundle,
 )
-from clio_agent.secrets import SecretStore
+from clio_agent.vault import Vault
 
 
 @dataclass(slots=True)
 class FlowBeginContext:
     key: AuthSubjectKey
-    store: SecretStore
+    store: Vault
     app: Any
     method: str | None = None
     redirect_uri: str | None = None
@@ -30,7 +30,7 @@ class FlowBeginContext:
 @dataclass(slots=True)
 class FlowExchangeContext:
     key: AuthSubjectKey
-    store: SecretStore
+    store: Vault
     app: Any
     flow_id: str
     method: str
@@ -41,7 +41,7 @@ class FlowExchangeContext:
 @dataclass(slots=True)
 class RefreshContext:
     key: AuthSubjectKey
-    store: SecretStore
+    store: Vault
     app: Any
     bundle: StoredCredentialBundle
 
@@ -49,7 +49,7 @@ class RefreshContext:
 @dataclass(slots=True)
 class RevokeContext:
     key: AuthSubjectKey
-    store: SecretStore
+    store: Vault
     app: Any
     bundle: StoredCredentialBundle | None
 
@@ -57,7 +57,7 @@ class RevokeContext:
 @dataclass(slots=True)
 class ProbeContext:
     key: AuthSubjectKey
-    store: SecretStore
+    store: Vault
     app: Any
     bundle: StoredCredentialBundle | None
     force_refresh: bool = False
@@ -71,7 +71,7 @@ class AuthProviderAdapter:
         raise NotImplementedError
 
     def secret_key(self, key: AuthSubjectKey) -> str:
-        """SecretStore key for ``key`` (preserves existing Credential Manager keys)."""
+        """Vault key for ``key``."""
         prefix = self.spec.secret_key_prefix
         if not prefix:
             return ""
@@ -80,19 +80,19 @@ class AuthProviderAdapter:
         return prefix
 
     def load_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any
+        self, key: AuthSubjectKey, store: Vault, app: Any
     ) -> StoredCredentialBundle | None:
         """Load the stored credential bundle (if any) from ``store``."""
         del key, store, app
         return None
 
     def save_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any, bundle: StoredCredentialBundle
+        self, key: AuthSubjectKey, store: Vault, app: Any, bundle: StoredCredentialBundle
     ) -> None:
         """Persist ``bundle`` into ``store`` with non-secret metadata."""
         del key, store, app, bundle
 
-    def delete_credential(self, key: AuthSubjectKey, store: SecretStore, app: Any) -> None:
+    def delete_credential(self, key: AuthSubjectKey, store: Vault, app: Any) -> None:
         """Delete stored credential(s) for ``key`` from ``store``."""
         del key, store, app
 

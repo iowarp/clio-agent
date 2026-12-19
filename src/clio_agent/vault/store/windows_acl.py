@@ -1,10 +1,9 @@
 """Cross-platform private file/directory enforcement (Windows NTFS DACL + POSIX 0700/0600).
 
 On Windows, ``os.chmod(..., 0o600)`` only toggles the DOS read-only bit and leaves
-inherited NTFS ACLs intact (so homes on non-profile drives like ``D:\\`` remain
-readable by ``BUILTIN\\Users`` / ``Authenticated Users``). This module applies a
-protected NTFS DACL granting Full Control strictly to the current Windows user SID
-and ``NT AUTHORITY\\SYSTEM`` via pure ``ctypes`` Win32 calls — no subprocesses.
+inherited NTFS ACLs intact. This module applies a protected NTFS DACL granting
+Full Control strictly to the current Windows user SID and ``NT AUTHORITY\\SYSTEM``
+via pure ``ctypes`` Win32 calls.
 
 On POSIX, ``restrict_to_current_user`` is a no-op and ``ensure_private_*`` /
 ``read_private_text`` / ``write_private_text`` enforce ``0700``/``0600`` and refuse
@@ -20,7 +19,7 @@ import stat
 import sys
 from pathlib import Path
 
-from clio_agent.platform_paths import atomic_write_text, win_extended_path
+from clio_agent.vault.paths_internal import atomic_write_text, win_extended_path
 
 logger = logging.getLogger(__name__)
 
@@ -90,8 +89,7 @@ def _current_windows_user_sid() -> str:
     if not advapi32.OpenProcessToken(
         kernel32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)
     ):
-        err = ctypes.get_last_error()
-        raise ctypes.WinError(err)
+        raise ctypes.WinError(ctypes.get_last_error())
 
     sid_ptr = wintypes.LPWSTR()
     try:
@@ -107,7 +105,6 @@ def _current_windows_user_sid() -> str:
         ):
             raise ctypes.WinError(ctypes.get_last_error())
 
-        # TOKEN_USER starts with SID_AND_ATTRIBUTES { PSID Sid; DWORD Attributes; }.
         user_sid = ctypes.c_void_p.from_buffer_copy(buf.raw[: ctypes.sizeof(ctypes.c_void_p)])
         if not advapi32.ConvertSidToStringSidW(user_sid, ctypes.byref(sid_ptr)):
             raise ctypes.WinError(ctypes.get_last_error())
@@ -124,12 +121,7 @@ def _current_windows_user_sid() -> str:
 
 
 def restrict_to_current_user(path: str | Path) -> None:
-    """Apply a protected NTFS DACL granting Full Control only to current user + SYSTEM.
-
-    No-op on non-Windows platforms. On Windows, strips inherited ACEs (such as
-    ``BUILTIN\\Users`` or ``Authenticated Users`` on ``D:\\``) via
-    ``SetNamedSecurityInfoW`` with ``PROTECTED_DACL_SECURITY_INFORMATION``.
-    """
+    """Apply a protected NTFS DACL granting Full Control only to current user and SYSTEM."""
     if sys.platform != "win32":
         return
 
@@ -257,7 +249,7 @@ def read_private_text(path: Path) -> str:
 
 
 def write_private_text(path: Path, text: str) -> None:
-    """Atomically write ``text`` to ``path`` with 0600 + Windows user-only DACL."""
+    """Atomically write ``text`` to ``path`` with 0600 and Windows user-only DACL."""
     ensure_private_dir(path.parent)
     if path.is_symlink():
         raise PermissionError(f"Refusing symlink for private file: {path}")

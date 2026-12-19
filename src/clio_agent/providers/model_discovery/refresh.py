@@ -153,7 +153,7 @@ def is_provider_configured(preset: Provider) -> bool:
       local server is actually running.
     """
     if preset.provider_kind == "codex":
-        from clio_agent.providers.codex.credentials import direct_signed_in  # noqa: PLC0415
+        from clio_agent.providers.codex.oauth import direct_signed_in  # noqa: PLC0415
 
         return direct_signed_in()
     if preset.provider_kind == "copilot":

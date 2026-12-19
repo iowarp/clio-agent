@@ -64,24 +64,49 @@ def install_copilot_token_source(service: Any) -> None:
     link = GitHubLink.of(service)
 
     def token() -> tuple[str, int]:
-        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
-            get_active_remote_grant_session,
+        from datetime import UTC, datetime  # noqa: PLC0415
+
+        from clio_schemas.vault import (  # noqa: PLC0415
+            Bearer,
+            CredentialExpired,
+            VaultError,
         )
 
-        remote = get_active_remote_grant_session()
-        if remote is not None and (
-            remote.covers_provider("copilot") or remote.covers_provider(_GITHUB)
-        ):
-            return auth.remote_grant_copilot_credential()
-        # Prefer CLIO's linked GitHub vault account; when not linked yet, reuse the
-        # machine's gh CLI sign-in that Desktop setup detected.
-        from clio_agent.secrets import SecretVaultLockedError, get_secret_store  # noqa: PLC0415
+        from clio_agent.vault import SecretVaultLockedError, get_vault  # noqa: PLC0415
 
-        secret_store = get_secret_store()
-        if secret_store.posture().locked and secret_store.list_metadata("storage-oauth/github/"):
+        vault = get_vault()
+        if vault.identity.role == "site":
+            try:
+                cred = auth.get_vault_copilot_credential()
+            except (CredentialExpired, VaultError) as exc:
+                raise PermissionError(str(exc)) from exc
+            if cred is None or not isinstance(cred.secret, Bearer) or not cred.secret.token.strip():
+                raise PermissionError("No delegated GitHub Copilot credential in this site vault.")
+            rem = 86400
+            if cred.expires_at is not None:
+                rem = int((cred.expires_at - datetime.now(UTC)).total_seconds())
+                if rem <= 0:
+                    raise PermissionError("Delegated GitHub Copilot credential has expired.")
+                rem = max(rem, auth.RUNTIME_MIN_TOKEN_LIFETIME_S + 60)
+            return cred.secret.token.strip(), max(1, rem)
+
+        # Prefer an explicit vaulted Copilot credential first, then CLIO's linked
+        # GitHub vault account, and finally the machine's gh CLI sign-in.
+        if vault.posture().locked and (
+            vault.list(provider=_GITHUB) or vault.list(provider="copilot")
+        ):
             raise SecretVaultLockedError(
                 "The encrypted credential vault is locked. Unlock it in Security settings to use GitHub Copilot."
             )
+        active_copilot = [
+            e
+            for e in vault.list(provider="copilot", include_external=False)
+            if e.rejected_at is None
+        ]
+        if active_copilot:
+            cred = auth.get_vault_copilot_credential()
+            if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token.strip():
+                return cred.secret.token.strip(), 86400
         if not service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB):
             cli_tok = auth.gh_cli_token()
             if cli_tok:
@@ -104,27 +129,34 @@ def copilot_vault_connected(app: Any) -> bool:
     """Return True when CLIO's vault holds a usable GitHub account grant.
 
     Works both before and after ``app.state.connected_storage`` lazily mounts,
-    and returns ``False`` when the secret store is locked or policy-blocked.
+    and returns ``False`` when the vault is locked or policy-blocked.
     """
-    from clio_agent.grants.remote_broker import get_active_remote_grant_session  # noqa: PLC0415
-    from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+    from clio_schemas.vault import VaultError  # noqa: PLC0415
 
-    service = getattr(app.state, "connected_storage", None)
-    remote = get_active_remote_grant_session()
-    if remote is not None and (
-        remote.covers_provider("copilot") or remote.covers_provider(_GITHUB)
+    from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
+    from clio_agent.vault import get_vault  # noqa: PLC0415
+
+    vault = get_vault()
+    if vault.identity.role == "site":
+        try:
+            return copilot_auth.get_vault_copilot_credential() is not None
+        except VaultError:
+            return False
+    posture = vault.posture()
+    if posture.locked or posture.active_backend == "policy_blocked":
+        return False
+    if any(
+        entry.rejected_at is None
+        for entry in vault.list(provider="copilot", include_external=False)
     ):
-        return bool(remote.connected and not remote.revoked)
+        return True
+    service = getattr(app.state, "connected_storage", None)
     if service is not None:
         return bool(
             service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB)
         )
-    store = get_secret_store()
-    posture = store.posture()
-    if posture.locked or posture.active_backend == "policy_blocked":
-        return False
-    gh_meta = store.list_metadata("storage-oauth/github/")
-    return any(not meta.extra.get("invalid") for meta in gh_meta.values())
+    entries = vault.list(provider=_GITHUB)
+    return any(entry.rejected_at is None for entry in entries)
 
 
 def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, str, bool, str]:
@@ -139,13 +171,12 @@ def copilot_readiness(app: Any, *, ignore_startup: bool = False) -> tuple[str, s
     from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
     from clio_agent.providers.copilot.errors import COPILOT_SIGNED_OUT_MESSAGE  # noqa: PLC0415
     from clio_agent.providers.support_restore import missing_support_status  # noqa: PLC0415
+    from clio_agent.vault import get_vault  # noqa: PLC0415
 
     if importlib.util.find_spec("copilot") is None:
         return (*missing_support_status("copilot"), False, "")
-    from clio_agent.secrets import get_secret_store  # noqa: PLC0415
-
-    secret_store = get_secret_store()
-    if secret_store.posture().locked and secret_store.list_metadata("storage-oauth/github/"):
+    vault = get_vault()
+    if vault.posture().locked and (vault.list(provider=_GITHUB) or vault.list(provider="copilot")):
         return (
             "auth_required",
             "The encrypted credential vault is locked. Unlock it in Security settings to use GitHub Copilot.",

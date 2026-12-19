@@ -50,10 +50,18 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: Codes the Codex CLI treats as final that lm15 does not classify itself (lm15 already
-#: types ``context_length_exceeded``, ``insufficient_quota``, ``invalid_prompt`` and the
+#: Codes treated as final that lm15 does not classify itself (lm15 already types
+#: ``context_length_exceeded``, ``insufficient_quota``, ``invalid_prompt`` and the
 #: sign-in codes as non-retryable errors).
-CODEX_FINAL_ERROR_CODES = frozenset({"usage_not_included", "usage_limit_reached"})
+CODEX_FINAL_ERROR_CODES = frozenset(
+    {
+        "usage_not_included",
+        "usage_limit_reached",
+        "insufficient_quota",
+        "subscription_sharing_usage_limit_exceeded",
+        "subscription_sharing_usage_unavailable",
+    }
+)
 
 #: HTTP statuses (carried by a WebSocket ``error`` frame) that stay retryable among the
 #: 4xx: a request timeout and a rate limit. Every other 4xx is the request's own fault.

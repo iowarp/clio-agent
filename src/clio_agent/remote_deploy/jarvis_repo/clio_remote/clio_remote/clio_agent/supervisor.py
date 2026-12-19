@@ -1,26 +1,22 @@
-"""Supervisor for an ephemeral, tmpfs-isolated remote CLIO GACT service.
+"""Supervisor for an ephemeral, scratch-isolated remote CLIO GACT service.
 
 Security invariants:
-- Never writes secrets or grant bundles to ``$HOME``, ``~/.config``, or
-  ``state_dir``: every runtime directory (``CLIO_AGENT_HOME``,
+- Points ``CLIO_VAULT_DIR`` at the site token vault (default
+  ``~/.config/clio/vault``) — no bootstrap token, no issuer stream, and no SSH
+  socket forwarding.
+- Keeps every ephemeral runtime directory (``CLIO_AGENT_HOME``,
   ``CLIO_RUNTIME_STATE_DIR``, ``XDG_CONFIG_HOME``, ``CODEX_HOME``,
-  ``CLAUDE_CONFIG_DIR``, ``GH_CONFIG_DIR``, ``TMPDIR``) lives strictly inside
-  an ephemeral ``0700`` tmpfs directory under ``$XDG_RUNTIME_DIR`` (or
-  ``/dev/shm`` if ``XDG_RUNTIME_DIR`` is unset).
-- Moves the staged ``0600`` grant bundle into this node's ephemeral tmpfs and
-  immediately unlinks the staged source copy when distinct.
-- When running on a compute node (``hostname != issuer_host``), establishes a
-  private same-UID ``ssh -N -L <compute_tmpfs_sock>:<issuer_socket> <issuer_host>``
-  forward with ``StreamLocalBindMask=0177`` so ``CLIO_RELAY_ISSUER_SOCK`` is a
-  ``0600`` local Unix socket on the compute node.
-- Wipes the entire ephemeral tmpfs directory and tears down all child processes
-  on ``SIGTERM``, ``SIGINT``, child exit, or ``max_lifetime`` expiry.
+  ``CLAUDE_CONFIG_DIR``, ``TMPDIR``) in a node-local ``0700`` scratch directory
+  and ``XDG_RUNTIME_DIR`` / ``GH_CONFIG_DIR`` in ``0700`` tmpfs when available.
+- Reads the per-deployment ``CLIO_GACT_BEARER_TOKEN`` exclusively from a
+  ``0600`` token file (never ``argv``) and strips ambient provider secrets.
+- Wipes ephemeral runtime directories and tears down the child process on
+  ``SIGTERM``, ``SIGINT``, child exit, or ``max_lifetime`` expiry.
 """
 
 from __future__ import annotations
 
 import argparse
-import ipaddress
 import json
 import os
 import secrets
@@ -44,7 +40,10 @@ def _harden_process() -> None:
     try:
         import resource  # noqa: PLC0415
 
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        setrlimit = getattr(resource, "setrlimit", None)
+        rlimit_core = getattr(resource, "RLIMIT_CORE", None)
+        if setrlimit is not None and rlimit_core is not None:
+            setrlimit(rlimit_core, (0, 0))
     except (ImportError, OSError, ValueError):
         pass
     try:
@@ -81,16 +80,10 @@ def _linux_mount_fstype(path: Path) -> str | None:
         return None
 
 
-def _create_ephemeral_tmpfs_root() -> Path:
-    """Create a ``0700`` RAM-only directory for secrets, sockets, and ``XDG_RUNTIME_DIR``.
-
-    Prefers ``$XDG_RUNTIME_DIR`` when set on ``tmpfs``, then ``/run/lock`` (a
-    standard Linux ``tmpfs`` that ``systemd-logind`` ``RemoveIPC=yes`` does NOT
-    wipe when an unrelated SSH session to the compute node closes), and falls
-    back to ``/dev/shm`` only when ``/run/lock`` is unavailable.
-    """
+def _create_ephemeral_tmpfs_root() -> Path | None:
+    """Create a ``0700`` RAM-only directory for ``XDG_RUNTIME_DIR`` when tmpfs is available."""
     uid = os.getuid() if hasattr(os, "getuid") else 0
-    tag = f"clio-remote-sec-{uid}-{os.getpid()}-{secrets.token_hex(6)}"
+    tag = f"clio-remote-rt-{uid}-{os.getpid()}-{secrets.token_hex(6)}"
     xdg = os.environ.get("XDG_RUNTIME_DIR", "").strip()
     candidates: list[Path] = []
     if xdg:
@@ -111,22 +104,11 @@ def _create_ephemeral_tmpfs_root() -> Path:
             return root
         except OSError:
             continue
-    raise RuntimeError(
-        "tmpfs_unavailable: neither $XDG_RUNTIME_DIR, /run/lock, nor /dev/shm is a writable "
-        "tmpfs; refusing to place remote CLIO credentials on persistent disk"
-    )
+    return None
 
 
-def _create_ephemeral_scratch_root(fallback: Path) -> Path:
-    """Create a node-local ``0700`` scratch directory for non-secret runtime state.
-
-    Keeping ``CLIO_AGENT_HOME``, caches, and ARC runtime state on node-local
-    ephemeral storage (``$SLURM_TMPDIR``/``/tmp``) keeps them off shared
-    ``$HOME`` / NFS, avoids ``/run/lock``'s 5 MiB quota, and prevents
-    ``systemd-logind`` ``RemoveIPC=yes`` from deleting the server's cwd or ARC
-    store mid-job. Secrets and grant bundles NEVER live here — they stay
-    strictly inside :func:`_create_ephemeral_tmpfs_root`.
-    """
+def _create_ephemeral_scratch_root(fallback: Path | None) -> Path:
+    """Create a node-local ``0700`` scratch directory for non-secret runtime state."""
     uid = os.getuid() if hasattr(os, "getuid") else 0
     tag = f"clio-remote-{uid}-{os.getpid()}-{secrets.token_hex(6)}"
     candidates: list[Path] = []
@@ -145,7 +127,9 @@ def _create_ephemeral_scratch_root(fallback: Path) -> Path:
             return root
         except OSError:
             continue
-    return fallback
+    if fallback is not None:
+        return fallback
+    raise RuntimeError("Unable to create an ephemeral node-local scratch directory")
 
 
 def _pick_free_port(requested: int) -> int:
@@ -162,219 +146,33 @@ def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def _write_grant_bundle_tmpfs(
-    parsed: dict[str, Any],
-    tmpfs_root: Path,
-) -> tuple[Path, str | None]:
-    bearer_token = str(parsed.pop("gact_bearer_token", "") or "").strip() or None
-    dest = tmpfs_root / "grant-bundle.json"
-    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(json.dumps(parsed, separators=(",", ":")))
-    os.chmod(dest, 0o600)
-    return dest, bearer_token
-
-
-def _claim_bootstrap_over_socket(
-    local_sock: str,
-    bootstrap_token: str,
-    tmpfs_root: Path,
-    *,
-    ssh_proc: subprocess.Popen[bytes] | None = None,
-    ssh_log_path: Path | None = None,
-) -> tuple[Path, str | None]:
-    """Claim the single-use grant bundle over the ``0600`` ``clio.issuer.v1`` Unix socket."""
-    corr_id = f"bs_{secrets.token_hex(8)}"
-    req = {
-        "schema_version": "clio.issuer.v1",
-        "frame_type": "request",
-        "correlation_id": corr_id,
-        "method": "claim_bootstrap",
-        "payload": {"bootstrap_token": bootstrap_token},
-    }
-    raw = (json.dumps(req, separators=(",", ":")) + "\n").encode("utf-8")
-    buf = bytearray()
-    last_exc: OSError | None = None
-    for attempt in range(4):
-        buf.clear()
-        try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-                sock.settimeout(20.0)
-                sock.connect(local_sock)
-                sock.sendall(raw)
-                while True:
-                    chunk = sock.recv(65536)
-                    if not chunk:
-                        break
-                    buf.extend(chunk)
-                    if b"\n" in buf:
-                        break
-            if buf:
-                last_exc = None
-                break
-        except OSError as exc:
-            last_exc = exc
-        if attempt < 3:
-            time.sleep(0.5)
-    if last_exc is not None or not buf:
-        ssh_rc = ssh_proc.poll() if ssh_proc is not None else None
-        ssh_err = ""
-        if ssh_log_path is not None and ssh_log_path.is_file():
+def _read_bearer_token(bearer_token_file: str, authorization_file: str) -> str | None:
+    """Read the per-deployment GACT bearer token from a 0600 file or env (never argv)."""
+    staged = bearer_token_file.strip()
+    if staged:
+        src = Path(staged)
+        if src.is_file():
             try:
-                ssh_err = ssh_log_path.read_text(encoding="utf-8", errors="replace").strip()[-500:]
-            except OSError:
-                ssh_err = ""
-        detail = f"ssh_rc={ssh_rc}"
-        if ssh_err:
-            detail += f" ssh_stderr={ssh_err!r}"
-        if last_exc is not None:
-            raise RuntimeError(f"bootstrap_socket_error: {last_exc} ({detail})") from last_exc
-        raise RuntimeError(
-            f"bootstrap_empty_response: issuer socket closed before replying ({detail})"
-        )
-    line = buf.split(b"\n", 1)[0].decode("utf-8", errors="replace").strip()
-    if not line:
-        raise RuntimeError("bootstrap_empty_response: issuer socket closed before replying")
-    resp = json.loads(line)
-    if not isinstance(resp, dict) or not resp.get("ok"):
-        err = resp.get("error") if isinstance(resp, dict) else None
-        code = err.get("code", "bootstrap_failed") if isinstance(err, dict) else "bootstrap_failed"
-        msg = err.get("message", "bootstrap claim failed") if isinstance(err, dict) else str(resp)
-        raise RuntimeError(f"{code}: {msg}")
-    payload = resp.get("payload")
-    if not isinstance(payload, dict):
-        raise RuntimeError("bootstrap_invalid_payload: response payload is not an object")
-    return _write_grant_bundle_tmpfs(dict(payload), tmpfs_root)
-
-
-def _ingest_grant_bundle(staged_path: str, tmpfs_root: Path) -> tuple[Path, str | None]:
-    """Copy a staged 0600 grant bundle into compute tmpfs, extract optional bearer, unlink src."""
-    src = Path(staged_path)
-    if not src.is_file():
-        raise RuntimeError(f"grant_bundle_missing: staged bundle not found at {staged_path}")
-    raw = src.read_text(encoding="utf-8")
-    parsed = json.loads(raw)
-    if not isinstance(parsed, dict):
-        raise RuntimeError("grant_bundle_invalid: bundle JSON must be an object")
-    dest, bearer_token = _write_grant_bundle_tmpfs(parsed, tmpfs_root)
-    try:
-        if src.resolve() != dest.resolve():
-            src.unlink(missing_ok=True)
-    except OSError:
-        pass
-    return dest, bearer_token
-
-
-def _short_host(name: str) -> str:
-    return (name or "").strip().split(".")[0].lower()
-
-
-def _resolve_ssh_target(issuer_host: str) -> str:
-    """Return a non-loopback SSH target when ``issuer_host`` resolves to 127.0.0.0/8.
-
-    Debian/Ubuntu clusters commonly list ``127.0.1.1 <fqdn>`` ahead of the
-    routable cluster IP in ``/etc/hosts``. Passing that FQDN directly to
-    ``ssh`` makes a compute node connect to its own loopback interface instead
-    of the login node hosting the relay socket.
-    """
-    candidates = [issuer_host]
-    short = _short_host(issuer_host)
-    if short and short != issuer_host.lower():
-        candidates.append(short)
-    for cand in candidates:
-        try:
-            infos = socket.getaddrinfo(cand, 22, type=socket.SOCK_STREAM)
-        except OSError:
-            continue
-        addrs = [str(info[4][0]) for info in infos if info[4]]
-        if not addrs:
-            continue
-        try:
-            first_ip = ipaddress.ip_address(addrs[0].split("%", 1)[0])
-        except ValueError:
-            return cand
-        if not first_ip.is_loopback:
-            return cand
-        for addr in addrs[1:]:
-            try:
-                if not ipaddress.ip_address(addr.split("%", 1)[0]).is_loopback:
-                    return addr
-            except ValueError:
-                continue
-    return issuer_host
-
-
-def _setup_issuer_socket(
-    issuer_socket: str,
-    issuer_host: str,
-    tmpfs_root: Path,
-) -> tuple[str, subprocess.Popen[bytes] | None, Path | None]:
-    """Ensure a local ``0600`` Unix socket reaches the workstation's relay issuer stream."""
-    local_host = _short_host(socket.gethostname())
-    target_host = _short_host(issuer_host)
-    if (not target_host or target_host == local_host) and os.path.exists(issuer_socket):
-        return issuer_socket, None, None
-    if not issuer_host:
-        raise RuntimeError(
-            f"issuer_socket_unreachable: {issuer_socket} not present locally and no issuer_host set"
-        )
-    ssh_target = _resolve_ssh_target(issuer_host)
-    local_sock = tmpfs_root / "issuer.sock"
-    local_sock.unlink(missing_ok=True)
-    ssh_log = tmpfs_root / "ssh-forward.log"
-    cmd = [
-        "ssh",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ExitOnForwardFailure=yes",
-        "-o",
-        "StrictHostKeyChecking=no",
-        "-o",
-        "UserKnownHostsFile=/dev/null",
-        "-o",
-        "StreamLocalBindMask=0177",
-        "-o",
-        "StreamLocalBindUnlink=yes",
-        "-o",
-        "ServerAliveInterval=15",
-        "-o",
-        "ServerAliveCountMax=3",
-        "-N",
-        "-L",
-        f"{local_sock}:{issuer_socket}",
-        ssh_target,
-    ]
-    log_fd = os.open(ssh_log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        proc = subprocess.Popen(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=log_fd,
-        )
-    finally:
-        os.close(log_fd)
-    deadline = time.monotonic() + 20.0
-    while time.monotonic() < deadline:
-        if local_sock.exists():
-            try:
-                os.chmod(local_sock, 0o600)
+                os.chmod(src, 0o600)
             except OSError:
                 pass
-            time.sleep(0.15)
-            return str(local_sock), proc, ssh_log
-        rc = proc.poll()
-        if rc is not None:
-            err = ssh_log.read_text(encoding="utf-8", errors="replace") if ssh_log.is_file() else ""
-            raise RuntimeError(
-                f"issuer_socket_forward_failed: ssh -L to {issuer_host} exited {rc}: {err.strip()}"
-            )
-        time.sleep(0.1)
-    proc.terminate()
-    raise RuntimeError(
-        f"issuer_socket_forward_timeout: forwarded socket {local_sock} did not appear within 20s"
-    )
+            token = src.read_text(encoding="utf-8").strip()
+            auth_path = Path(authorization_file.strip()) if authorization_file.strip() else None
+            try:
+                if auth_path is None or src.resolve() != auth_path.resolve():
+                    src.unlink(missing_ok=True)
+            except OSError:
+                pass
+            if token:
+                return token
+    auth = authorization_file.strip()
+    if auth:
+        src = Path(auth)
+        if src.is_file():
+            token = src.read_text(encoding="utf-8").strip()
+            if token:
+                return token
+    return os.environ.get("CLIO_GACT_BEARER_TOKEN", "").strip() or None
 
 
 def _init_reporter(args: argparse.Namespace, *, host: str, port: int) -> Any | None:
@@ -454,10 +252,8 @@ def main() -> int:
     parser.add_argument("--state-dir", required=True)
     parser.add_argument("--clio-python", required=True)
     parser.add_argument("--port", type=int, default=0)
-    parser.add_argument("--grant-bundle", default="")
-    parser.add_argument("--bootstrap-token", default="")
-    parser.add_argument("--issuer-socket", required=True)
-    parser.add_argument("--issuer-host", default="")
+    parser.add_argument("--vault-dir", default="")
+    parser.add_argument("--bearer-token-file", default="")
     parser.add_argument("--workspace-dir", default="")
     parser.add_argument("--start-timeout", type=int, default=300)
     parser.add_argument("--grace", type=int, default=15)
@@ -482,7 +278,6 @@ def main() -> int:
 
     tmpfs_root: Path | None = None
     scratch_root: Path | None = None
-    ssh_proc: subprocess.Popen[bytes] | None = None
     gact_proc: subprocess.Popen[bytes] | None = None
     log_fh: Any | None = None
     reporter: Any | None = None
@@ -491,8 +286,9 @@ def main() -> int:
     try:
         tmpfs_root = _create_ephemeral_tmpfs_root()
         scratch_root = _create_ephemeral_scratch_root(tmpfs_root)
+        runtime_base = tmpfs_root if tmpfs_root is not None else scratch_root
         for sub in ("xdg-runtime", "gh"):
-            d = tmpfs_root / sub
+            d = runtime_base / sub
             d.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.chmod(d, 0o700)
         for sub in (
@@ -509,26 +305,12 @@ def main() -> int:
             d.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.chmod(d, 0o700)
 
-        local_sock, ssh_proc, ssh_log_path = _setup_issuer_socket(
-            args.issuer_socket, args.issuer_host, tmpfs_root
+        vault_dir = (
+            args.vault_dir.strip()
+            or os.environ.get("CLIO_VAULT_DIR", "").strip()
+            or str(Path.home() / ".config" / "clio" / "vault")
         )
-        bootstrap_token = (
-            args.bootstrap_token.strip() or os.environ.get("CLIO_BOOTSTRAP_TOKEN", "").strip()
-        )
-        if bootstrap_token:
-            bundle_path, bearer_token = _claim_bootstrap_over_socket(
-                local_sock,
-                bootstrap_token,
-                tmpfs_root,
-                ssh_proc=ssh_proc,
-                ssh_log_path=ssh_log_path,
-            )
-        elif args.grant_bundle.strip():
-            bundle_path, bearer_token = _ingest_grant_bundle(args.grant_bundle, tmpfs_root)
-        else:
-            raise RuntimeError(
-                "grant_bundle_missing: neither --bootstrap-token nor --grant-bundle provided"
-            )
+        bearer_token = _read_bearer_token(args.bearer_token_file, args.authorization_file)
         port = _pick_free_port(args.port)
         host = socket.gethostname()
         reporter = _init_reporter(args, host=host, port=port)
@@ -544,10 +326,8 @@ def main() -> int:
                 env["PATH"] = (
                     f"{local_bin}{os.pathsep}{current_path}" if current_path else local_bin
                 )
-        # Strict isolation: secrets/sockets live in RAM-only tmpfs_root and
-        # ephemeral non-secret runtime state lives in node-local scratch_root,
-        # so remote CLIO never reads personal ~/.config, ~/.claude, ~/.codex,
-        # or ~/.config/gh and persists zero files to $HOME.
+        # Keep CLIO runtime state ephemeral on node-local scratch while reading
+        # delegated credentials strictly from the site token vault (CLIO_VAULT_DIR).
         allowed_roots = [str(scratch_root / "clio-home"), str(scratch_root / "tmp")]
         workspace_root = args.workspace_dir.strip()
         if workspace_root and workspace_root not in allowed_roots:
@@ -555,25 +335,24 @@ def main() -> int:
         env.update(
             {
                 "PYTHONUNBUFFERED": "1",
+                "CLIO_VAULT_DIR": str(vault_dir),
                 "CLIO_AGENT_HOME": str(scratch_root / "clio-home"),
                 "CLIO_RUNTIME_STATE_DIR": str(scratch_root / "runtime-state"),
                 "CLIO_ALLOWED_ROOTS": os.pathsep.join(allowed_roots),
-                "XDG_RUNTIME_DIR": str(tmpfs_root / "xdg-runtime"),
+                "XDG_RUNTIME_DIR": str(runtime_base / "xdg-runtime"),
                 "XDG_CONFIG_HOME": str(scratch_root / "xdg-config"),
                 "XDG_DATA_HOME": str(scratch_root / "xdg-data"),
                 "XDG_CACHE_HOME": str(scratch_root / "xdg-cache"),
                 "CODEX_HOME": str(scratch_root / "codex"),
                 "CLAUDE_CONFIG_DIR": str(scratch_root / "claude"),
-                "GH_CONFIG_DIR": str(tmpfs_root / "gh"),
+                "GH_CONFIG_DIR": str(runtime_base / "gh"),
                 "TMPDIR": str(scratch_root / "tmp"),
-                "CLIO_RELAY_ISSUER_SOCK": local_sock,
-                "CLIO_GRANT_BUNDLE_FILE": str(bundle_path),
                 "CLIO_NO_BROWSER": "1",
                 "CLIO_BROWSER_PREPARE_AT_START": "0",
                 "CLIO_GACT_LOOPBACK_REQUIRES_TOKEN": "1" if bearer_token else "0",
             }
         )
-        # Strip ambient provider secrets so only leased grants authorize remote calls.
+        # Strip ambient provider secrets so only the site token vault authorizes remote calls.
         for key in (
             "GH_TOKEN",
             "GITHUB_TOKEN",
@@ -588,8 +367,6 @@ def main() -> int:
         if bearer_token:
             env["CLIO_GACT_BEARER_TOKEN"] = bearer_token
 
-        # Keep server cwd inside ephemeral node-local scratch so paths.arc_data_dir()
-        # never attaches to a pre-existing $HOME/.clio/agent/arc legacy directory.
         cwd = str(scratch_root / "clio-home")
         log_fh = (state_dir / LOG_FILE).open("wb")
         bind_host = "0.0.0.0" if bearer_token else "127.0.0.1"
@@ -637,7 +414,7 @@ def main() -> int:
                 "port": port,
                 "pid": gact_proc.pid,
                 "supervisor_pid": os.getpid(),
-                "tmpfs_isolated": True,
+                "vault_dir": str(vault_dir),
                 "ready_at": time.time(),
             },
         )
@@ -654,12 +431,6 @@ def main() -> int:
                     "message": f"clio-agent serve exited with code {gact_proc.returncode}",
                 }
                 break
-            if ssh_proc is not None and ssh_proc.poll() is not None:
-                cause = {
-                    "code": "issuer_socket_lost",
-                    "message": f"ssh issuer forward exited with code {ssh_proc.returncode}",
-                }
-                break
             if lifetime_end is not None and time.monotonic() >= lifetime_end:
                 cause = {"code": "max_lifetime", "message": "max_lifetime reached"}
                 break
@@ -670,23 +441,12 @@ def main() -> int:
     finally:
         _report_lifecycle(reporter, "STOPPING", message=cause.get("message"))
         _stop_proc(gact_proc, grace_s=float(args.grace))
-        _stop_proc(ssh_proc, grace_s=5.0)
         if log_fh is not None:
             try:
                 log_fh.close()
             except OSError:
                 pass
         if tmpfs_root is not None:
-            bundle = tmpfs_root / "grant-bundle.json"
-            if bundle.is_file():
-                try:
-                    size = bundle.stat().st_size
-                    if size > 0:
-                        with bundle.open("r+b") as bfh:
-                            bfh.write(b"\x00" * size)
-                            bfh.flush()
-                except OSError:
-                    pass
             shutil.rmtree(tmpfs_root, ignore_errors=True)
         if scratch_root is not None and scratch_root != tmpfs_root:
             shutil.rmtree(scratch_root, ignore_errors=True)

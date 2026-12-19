@@ -37,6 +37,14 @@ def redact_provider_error(text: str, *, store: Any | None = None) -> str:
                 cleaned = str(redact(cleaned))
             except Exception:  # noqa: BLE001
                 pass
+        secret_strings_fn = getattr(store, "secret_strings", None)
+        if callable(secret_strings_fn):
+            try:
+                for secret_val in sorted(secret_strings_fn(), key=len, reverse=True):
+                    if secret_val and len(secret_val) >= 6 and secret_val in cleaned:
+                        cleaned = cleaned.replace(secret_val, "[REDACTED]")
+            except Exception:  # noqa: BLE001
+                pass
     cleaned = _SECRET_PATTERNS[0].sub(r"\1[REDACTED]", cleaned)
     cleaned = _SECRET_PATTERNS[1].sub(r"\1\2[REDACTED]", cleaned)
     return cleaned

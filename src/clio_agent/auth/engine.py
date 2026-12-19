@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from clio_agent import paths
 from clio_agent.auth.adapter import (
     AuthProviderAdapter,
     FlowBeginContext,
@@ -44,7 +45,8 @@ from clio_agent.auth.types import (
     StoredCredentialBundle,
 )
 from clio_agent.gact.events import Event
-from clio_agent.secrets import SecretStore, get_secret_store
+from clio_agent.vault import Vault, get_vault
+from clio_agent.vault.store import SecretVaultLockedError
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +54,7 @@ logger = logging.getLogger(__name__)
 class AuthEngine:
     """Centralized sign-in, refresh, probe, sign-out, and SSE status orchestrator."""
 
-    def __init__(self, app: Any, *, store: SecretStore | None = None) -> None:
+    def __init__(self, app: Any, *, store: Vault | None = None) -> None:
         self._app = app
         self._store = store
         self._state = AuthStateMachine()
@@ -64,14 +66,14 @@ class AuthEngine:
         self._extra_observers: list[Callable[[AuthSubjectSnapshot], None]] = []
 
     @property
-    def store(self) -> SecretStore:
-        return self._store if self._store is not None else get_secret_store()
+    def store(self) -> Vault:
+        return self._store if self._store is not None else get_vault()
 
     @property
     def coordinator(self) -> SubjectCoordinator:
         coord = getattr(self, "_coordinator", None)
         if coord is None:
-            coord = SubjectCoordinator(self.store.secret_dir / "locks")
+            coord = SubjectCoordinator(paths.user_state_dir() / "auth-locks")
             self._coordinator = coord
         return coord
 
@@ -120,12 +122,20 @@ class AuthEngine:
     # -- Subject initialization & reads ---------------------------------------
 
     def _credential_location_wire(self, secret_key: str) -> dict[str, Any] | None:
+        if not secret_key:
+            return None
         try:
-            meta = self.store.get_metadata(secret_key)
+            exists = (
+                self.store.store.get_entry_raw(secret_key) is not None
+                or self.store.secret(secret_key) is not None
+            )
+            if not exists and "/" in secret_key:
+                provider = secret_key.split("/", 1)[0]
+                exists = bool(self.store.list(provider=provider))
             posture = self.store.posture()
         except Exception:  # noqa: BLE001
             return None
-        if meta is None:
+        if not exists:
             return None
         return {
             "backend": posture.active_backend,
@@ -303,8 +313,6 @@ class AuthEngine:
         self.ensure_subject(key)
 
         if self.store.posture().locked:
-            from clio_agent.secrets import SecretVaultLockedError  # noqa: PLC0415
-
             raise SecretVaultLockedError("Encrypted secret vault is locked.")
 
         async with self.coordinator.subject_lock(key.subject_id):
@@ -406,8 +414,6 @@ class AuthEngine:
         self.ensure_subject(key)
 
         if self.store.posture().locked:
-            from clio_agent.secrets import SecretVaultLockedError  # noqa: PLC0415
-
             raise SecretVaultLockedError("Encrypted secret vault is locked.")
 
         payload = dict(input_data or {})

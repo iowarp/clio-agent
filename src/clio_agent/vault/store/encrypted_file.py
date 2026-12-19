@@ -1,16 +1,8 @@
-"""Passphrase-encrypted authenticated secret vault (``Scrypt + AES-256-GCM``).
+"""Passphrase-encrypted ``Scrypt + AES-256-GCM`` vault store (``vault.v2.enc``).
 
-Used on headless hosts (such as shared HPC clusters like Ares) when users or
-institutional policy (``mode: "encrypted_or_os"``) require encryption at rest.
-
-Design invariants:
-- No self-keyed "transparent" encryption: the derived 256-bit key lives only in
-  process memory and is zeroized on ``lock()``.
-- Every write generates a fresh random 96-bit AES-GCM nonce and binds the schema
-  header as authenticated associated data (AAD), so any ciphertext or envelope
-  modification raises ``SecretVaultTamperedError``.
-- Cross-process writes are serialized with ``filelock.FileLock``, written atomically
-  with ``0600`` / Windows user-only NTFS DACL, and refuse symlinks.
+Maintains a non-secret ``index.json`` under ``FileLock`` so ``Vault.list()``
+works without prompting or unlocking, while all credential secrets and named
+secrets live encrypted inside ``vault.v2.enc``.
 """
 
 from __future__ import annotations
@@ -21,28 +13,33 @@ import os
 import threading
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
+from clio_schemas.secret_storage import SecretBackendKind
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from filelock import FileLock
 
-from clio_agent.secrets.windows_acl import (
+from clio_agent.vault.store.os_keyring import _VaultIndexFile
+from clio_agent.vault.store.windows_acl import (
     ensure_private_dir,
     read_private_text,
     write_private_text,
 )
 
 __all__ = [
+    "ENCRYPTED_FILE_LABEL",
     "ENCRYPTED_VAULT_FILENAME",
     "ENCRYPTED_VAULT_SCHEMA",
-    "EncryptedVault",
+    "EncryptedFileStore",
     "SecretVaultConflictError",
     "SecretVaultInvalidPassphraseError",
     "SecretVaultLockedError",
     "SecretVaultTamperedError",
 ]
 
+ENCRYPTED_FILE_LABEL = "Encrypted Vault"
 ENCRYPTED_VAULT_FILENAME = "vault.v2.enc"
 ENCRYPTED_VAULT_SCHEMA = "clio.secret_vault.encrypted/v2"
 _AAD = ENCRYPTED_VAULT_SCHEMA.encode("utf-8")
@@ -98,20 +95,22 @@ def _passphrase_from_env(env: Mapping[str, str] | None = None) -> str | None:
     return direct if direct else None
 
 
-class EncryptedVault:
-    """Thread-safe, cross-process-locked ``Scrypt + AES-256-GCM`` key-value vault."""
+class EncryptedFileStore:
+    """Thread-safe, cross-process-locked ``Scrypt + AES-256-GCM`` vault store."""
 
     def __init__(
         self,
-        secret_dir: Path,
+        directory: Path,
         *,
         env: Mapping[str, str] | None = None,
+        host_reason: str = "",
         scrypt_n: int = _SCRYPT_N,
     ) -> None:
-        self._dir = secret_dir
-        self._path = secret_dir / ENCRYPTED_VAULT_FILENAME
-        self._lock_path = secret_dir / ".vault.lock"
+        self._dir = directory.expanduser().resolve()
+        self._path = self._dir / ENCRYPTED_VAULT_FILENAME
+        self._lock_path = self._dir / ".vault.lock"
         self._thread_lock = threading.RLock()
+        self._host_reason = host_reason
         self._scrypt_n = scrypt_n
         self._key: bytearray | None = None
         self._salt: bytes | None = None
@@ -121,6 +120,7 @@ class EncryptedVault:
             "p": _SCRYPT_P,
             "dklen": _KEY_LEN,
         }
+        self._index = _VaultIndexFile(self._dir)
 
         initial_passphrase = _passphrase_from_env(env)
         if initial_passphrase:
@@ -131,9 +131,21 @@ class EncryptedVault:
         return self._path
 
     @property
+    def backend_kind(self) -> SecretBackendKind:
+        return "encrypted_file"
+
+    @property
+    def store_label(self) -> str:
+        return ENCRYPTED_FILE_LABEL
+
+    @property
     def is_locked(self) -> bool:
         with self._thread_lock:
             return self._key is None
+
+    @property
+    def host_reason(self) -> str:
+        return self._host_reason
 
     def _file_lock(self) -> FileLock:
         ensure_private_dir(self._dir)
@@ -252,15 +264,18 @@ class EncryptedVault:
             _zeroize(self._key)
             self._key = None
 
-    def initialize_with_entries(self, passphrase: str, entries: Mapping[str, str]) -> None:
-        """Create a new encrypted vault containing ``entries`` and verify read-back decryption.
-
-        Refuses to overwrite an existing ``vault.v2.enc``. If writing or decrypt-verifying
-        fails partway, removes any newly created vault file and zeroizes derived key material.
-        """
+    def initialize_with_entries(
+        self,
+        passphrase: str,
+        raw_entries: Mapping[str, str],
+        *,
+        index_infos: Mapping[str, Mapping[str, Any]] | None = None,
+        named_keys: list[str] | None = None,
+    ) -> None:
+        """Create a new encrypted vault containing ``raw_entries`` and verify read-back."""
         if not passphrase:
             raise ValueError("Vault passphrase must be non-empty")
-        expected = {str(k): str(v) for k, v in entries.items()}
+        expected = {str(k): str(v) for k, v in raw_entries.items()}
         with self._thread_lock, self._file_lock():
             if self._path.exists():
                 raise SecretVaultConflictError(
@@ -284,8 +299,6 @@ class EncryptedVault:
             try:
                 self._encrypt_and_write(expected)
                 created_file = True
-                # Re-read the persisted envelope from disk and re-derive the key from
-                # the stored salt/KDF parameters to verify the written ciphertext end-to-end.
                 envelope = self._read_envelope()
                 if envelope is None:
                     raise SecretVaultTamperedError("Written encrypted vault could not be read back")
@@ -299,27 +312,31 @@ class EncryptedVault:
                     raise SecretVaultTamperedError(
                         "Encrypted vault verification failed: copied entries did not match"
                     )
+                if index_infos is not None:
+                    for eid, info in index_infos.items():
+                        self._index.upsert_entry(eid, info)
+                if named_keys is not None:
+                    for nkey in named_keys:
+                        self._index.add_named(nkey)
             except Exception:
                 self._key = old_key
                 self._salt = old_salt
                 self._kdf_params = old_params
                 _zeroize(derived)
                 if created_file:
-                    try:
-                        self._path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                    self._path.unlink(missing_ok=True)
                 raise
             _zeroize(old_key)
 
     def reset(self) -> bool:
-        """Zeroize in-memory key material and delete ``vault.v2.enc`` from disk."""
+        """Zeroize key material, delete ``vault.v2.enc``, and clear ``index.json``."""
         with self._thread_lock, self._file_lock():
             _zeroize(self._key)
             self._key = None
             self._salt = None
             existed = self._path.exists()
             self._path.unlink(missing_ok=True)
+            self._index.clear()
             return existed
 
     def _require_unlocked_entries(self) -> dict[str, str]:
@@ -332,29 +349,90 @@ class EncryptedVault:
             return {}
         return self._decrypt_entries(bytes(self._key), envelope)
 
-    def get_raw(self, key: str) -> str | None:
+    def get_legacy_raw(self, scope_key: str) -> str | None:
         with self._thread_lock, self._file_lock():
-            return self._require_unlocked_entries().get(key)
+            return self._require_unlocked_entries().get(scope_key)
 
-    def set_raw(self, key: str, value: str) -> None:
+    def delete_legacy_raw(self, scope_key: str) -> bool:
         with self._thread_lock, self._file_lock():
             entries = self._require_unlocked_entries()
-            entries[key] = value
-            self._encrypt_and_write(entries)
-
-    def delete_raw(self, key: str) -> bool:
-        with self._thread_lock, self._file_lock():
-            entries = self._require_unlocked_entries()
-            if key not in entries:
+            if scope_key not in entries:
                 return False
-            del entries[key]
+            del entries[scope_key]
             self._encrypt_and_write(entries)
             return True
 
-    def list_keys(self) -> list[str]:
+    def list_legacy_keys(self) -> list[str]:
         with self._thread_lock, self._file_lock():
-            return sorted(self._require_unlocked_entries().keys())
+            return sorted(
+                k
+                for k in self._require_unlocked_entries()
+                if not k.startswith("cred/") and not k.startswith("named/")
+            )
 
-    def all_values(self) -> dict[str, str]:
+    def get_entry_raw(self, entry_id: str) -> str | None:
         with self._thread_lock, self._file_lock():
-            return dict(self._require_unlocked_entries())
+            return self._require_unlocked_entries().get(f"cred/{entry_id}")
+
+    def put_entry_raw(
+        self,
+        entry_id: str,
+        text: str,
+        *,
+        info: dict[str, Any] | None = None,
+    ) -> None:
+        with self._thread_lock, self._file_lock():
+            entries = self._require_unlocked_entries()
+            entries[f"cred/{entry_id}"] = text
+            self._encrypt_and_write(entries)
+        self._index.upsert_entry(entry_id, info if info is not None else {"id": entry_id})
+
+    def delete_entry_raw(self, entry_id: str) -> bool:
+        with self._thread_lock, self._file_lock():
+            entries = self._require_unlocked_entries()
+            removed = entries.pop(f"cred/{entry_id}", None) is not None
+            if removed:
+                self._encrypt_and_write(entries)
+        removed_idx = self._index.remove_entry(entry_id)
+        return removed or removed_idx
+
+    def list_entry_raws(self) -> list[str]:
+        with self._thread_lock, self._file_lock():
+            entries = self._require_unlocked_entries()
+            return [entries[k] for k in sorted(entries) if k.startswith("cred/")]
+
+    def list_indexed_infos(self) -> dict[str, dict[str, Any]] | None:
+        entries, _ = self._index.read()
+        return entries
+
+    def get_named(self, name: str) -> str | None:
+        with self._thread_lock, self._file_lock():
+            return self._require_unlocked_entries().get(f"named/{name}")
+
+    def put_named(self, name: str, value: str) -> None:
+        if not name:
+            raise ValueError("Secret name must be non-empty")
+        with self._thread_lock, self._file_lock():
+            entries = self._require_unlocked_entries()
+            entries[f"named/{name}"] = value
+            self._encrypt_and_write(entries)
+        self._index.add_named(name)
+
+    def delete_named(self, name: str) -> bool:
+        with self._thread_lock, self._file_lock():
+            entries = self._require_unlocked_entries()
+            removed = entries.pop(f"named/{name}", None) is not None
+            if removed:
+                self._encrypt_and_write(entries)
+        removed_idx = self._index.remove_named(name)
+        return removed or removed_idx
+
+    def list_named_keys(self) -> list[str]:
+        _, named = self._index.read()
+        if named:
+            return named
+        if self.is_locked:
+            return []
+        with self._thread_lock, self._file_lock():
+            entries = self._require_unlocked_entries()
+            return sorted(k[len("named/") :] for k in entries if k.startswith("named/"))

@@ -41,9 +41,9 @@ def _require_hub() -> None:
 
 def _resolve_hub_ingest_token() -> str:
     try:
-        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+        from clio_agent.vault import get_vault  # noqa: PLC0415
 
-        stored = get_secret_store().get_secret("hub/ingest_token")
+        stored = get_vault().secret("hub/ingest_token")
         if stored and stored.strip():
             return stored.strip()
     except Exception:  # noqa: BLE001

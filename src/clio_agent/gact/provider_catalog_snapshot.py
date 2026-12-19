@@ -246,7 +246,7 @@ def _saved_servers() -> list[tuple[str, "LMProviderPreset"]]:
     A custom server (``server-<slug>``) is reached through the preset it was
     saved with (the OpenAI-compatible ``vllm`` one), at its own address and
     under its own id, so discovery lists its models and the fleet sees it as an
-    account. Its key is resolved by id (``providers.api_key_store``). Returns
+    account. Its key is resolved by id via ``clio_agent.vault``. Returns
     ``(id of the preset it is reached through, its own preset)`` pairs. Never
     raises: an unreadable configuration lists no servers.
     """

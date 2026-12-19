@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
+import os
+from datetime import UTC, datetime
 from typing import Any
+
+from clio_schemas.vault import (
+    Bearer,
+    Credential,
+    SignedInOrigin,
+    Upkeep,
+    VaultError,
+)
 
 from clio_agent.auth.adapter import (
     AuthProviderAdapter,
@@ -20,7 +30,7 @@ from clio_agent.auth.types import (
     ProbeOutcome,
     StoredCredentialBundle,
 )
-from clio_agent.secrets import SecretStore
+from clio_agent.vault import Vault
 
 
 class ClaudeCodeAuthAdapter(AuthProviderAdapter):
@@ -32,7 +42,7 @@ class ClaudeCodeAuthAdapter(AuthProviderAdapter):
             provider_id="claude_code",
             display_name="Claude Code",
             methods=("paste_code",),
-            secret_key_prefix="",
+            secret_key_prefix="claude_code/",
             export_class="never",
             dependent_targets=dependent_targets,
             requires_data_access_guard=False,
@@ -51,9 +61,24 @@ class ClaudeCodeAuthAdapter(AuthProviderAdapter):
         return CLAUDE_CODE_AUTH_STATUS_TIMEOUT_S
 
     def load_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any
+        self, key: AuthSubjectKey, store: Vault, app: Any
     ) -> StoredCredentialBundle | None:
-        del key, store, app
+        del app
+        account = key.account_key or "default"
+        try:
+            cred = store.get("claude_code", account=account)
+        except VaultError:
+            cred = None
+        if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token:
+            return StoredCredentialBundle(
+                secret_key=cred.id,
+                payload={"source": "vault"},
+                access_token=cred.secret.token,
+                expires_at=cred.expires_at.timestamp() if cred.expires_at is not None else None,
+                account_label="Claude Code",
+            )
+        if os.environ.get("CLIO_VAULT_DIR", "").strip():
+            return None
         # Claude Code manages its own CLI credentials; check overlay readiness passively.
         try:
             from clio_agent.providers import model_discovery  # noqa: PLC0415
@@ -70,12 +95,28 @@ class ClaudeCodeAuthAdapter(AuthProviderAdapter):
         return None
 
     def save_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any, bundle: StoredCredentialBundle
+        self, key: AuthSubjectKey, store: Vault, app: Any, bundle: StoredCredentialBundle
     ) -> None:
-        del key, store, app, bundle
+        del app
+        if bundle.access_token:
+            account = key.account_key or "default"
+            store.put(
+                Credential(
+                    id=f"claude_code/{account}",
+                    provider="claude_code",
+                    account=account,
+                    kind="setup_token",
+                    secret=Bearer(token=bundle.access_token),
+                    upkeep=Upkeep.NOTHING,
+                    origin=SignedInOrigin(),
+                    updated_at=datetime.now(UTC),
+                )
+            )
 
-    def delete_credential(self, key: AuthSubjectKey, store: SecretStore, app: Any) -> None:
-        del key, store, app
+    def delete_credential(self, key: AuthSubjectKey, store: Vault, app: Any) -> None:
+        del app
+        account = key.account_key or "default"
+        store.sign_out(f"claude_code/{account}")
 
     def begin_flow(self, ctx: FlowBeginContext) -> BegunFlow:
         del ctx

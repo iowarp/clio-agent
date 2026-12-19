@@ -59,6 +59,50 @@ def canonical_policy_sha256(
     return hashlib.sha256(raw).hexdigest()
 
 
+def _strip_deprecated_policy_fields(
+    data: Mapping[str, Any],
+    *,
+    source: PolicyDeliverySource,
+) -> tuple[dict[str, Any], bool]:
+    """Strip retired policy fields from older managed policy documents before validation."""
+    cleaned: dict[str, Any] = dict(data)
+    dropped = False
+
+    def _strip_secret_storage(container: Mapping[str, Any]) -> dict[str, Any]:
+        nonlocal dropped
+        copy = dict(container)
+        sec = copy.get("security")
+        if isinstance(sec, Mapping):
+            sec_copy = dict(sec)
+            ss = sec_copy.get("secret_storage")
+            if isinstance(ss, Mapping) and "allowed_issuer_locations" in ss:
+                ss_copy = dict(ss)
+                ss_copy.pop("allowed_issuer_locations", None)
+                sec_copy["secret_storage"] = ss_copy
+                copy["security"] = sec_copy
+                dropped = True
+        return copy
+
+    cleaned = _strip_secret_storage(cleaned)
+    if isinstance(cleaned.get("profile"), Mapping):
+        cleaned["profile"] = _strip_secret_storage(cleaned["profile"])
+
+    for map_key in ("locked", "defaults", "lock_reasons"):
+        raw_map = cleaned.get(map_key)
+        if isinstance(raw_map, Mapping) and "secrets.allowed_issuer_locations" in raw_map:
+            map_copy = dict(raw_map)
+            map_copy.pop("secrets.allowed_issuer_locations", None)
+            cleaned[map_key] = map_copy
+            dropped = True
+
+    if dropped:
+        logger.info(
+            "managed_policy_deprecated_field_dropped field=allowed_issuer_locations source=%s",
+            source,
+        )
+    return cleaned, dropped
+
+
 def _parse_policy_document(
     data: Mapping[str, Any],
     *,
@@ -67,47 +111,70 @@ def _parse_policy_document(
     """Parse either a full ``PolicyEnvelope`` or a raw ``PolicyProfile`` + optional locks."""
     if not isinstance(data, Mapping) or not data:
         return None
-    if "profile" in data and isinstance(data["profile"], Mapping):
-        raw = dict(data)
+    cleaned, dropped = _strip_deprecated_policy_fields(data, source=source)
+    if "profile" in cleaned and isinstance(cleaned["profile"], Mapping):
+        raw = dict(cleaned)
         raw.setdefault("source", source)
         envelope = PolicyEnvelope.model_validate(raw)
         if envelope.sha256:
             expected = canonical_policy_sha256(envelope.profile, envelope.locked, envelope.defaults)
             if envelope.sha256.lower() != expected.lower():
-                logger.warning(
-                    "managed_policy_rejected reason=sha256_mismatch source=%s expected=%s got=%s",
-                    source,
-                    expected,
-                    envelope.sha256,
-                )
-                return None
+                raw_matches = False
+                if dropped:
+                    orig_payload = {
+                        "profile": dict(data["profile"]),
+                        "locked": dict(sorted((data.get("locked") or {}).items()))
+                        if isinstance(data.get("locked"), Mapping)
+                        else {},
+                        "defaults": dict(sorted((data.get("defaults") or {}).items()))
+                        if isinstance(data.get("defaults"), Mapping)
+                        else {},
+                    }
+                    orig_sha = hashlib.sha256(
+                        json.dumps(orig_payload, sort_keys=True, separators=(",", ":")).encode(
+                            "utf-8"
+                        )
+                    ).hexdigest()
+                    raw_matches = envelope.sha256.lower() == orig_sha.lower()
+                if not raw_matches:
+                    logger.warning(
+                        "managed_policy_rejected reason=sha256_mismatch source=%s expected=%s got=%s",
+                        source,
+                        expected,
+                        envelope.sha256,
+                    )
+                    return None
         return envelope
 
     # Allow raw PolicyProfile YAML/JSON (compile via PolicyFactory).
-    if "profile_id" in data and "name" in data and "version" in data:
+    if "profile_id" in cleaned and "name" in cleaned and "version" in cleaned:
         from clio_agent.policy.factory import PolicyFactory  # noqa: PLC0415
 
-        profile = PolicyProfile.model_validate(dict(data))
+        profile = PolicyProfile.model_validate(dict(cleaned))
         return PolicyFactory.compile(profile, source=source)
 
     # Allow simple flat {locked: {...}, defaults: {...}} system file for quick IT drops.
-    if "locked" in data or "defaults" in data:
-        locked = dict(data.get("locked") or {}) if isinstance(data.get("locked"), Mapping) else {}
+    if "locked" in cleaned or "defaults" in cleaned:
+        locked = (
+            dict(cleaned.get("locked") or {}) if isinstance(cleaned.get("locked"), Mapping) else {}
+        )
         defaults = (
-            dict(data.get("defaults") or {}) if isinstance(data.get("defaults"), Mapping) else {}
+            dict(cleaned.get("defaults") or {})
+            if isinstance(cleaned.get("defaults"), Mapping)
+            else {}
         )
         lock_reasons = (
-            {str(k): str(v) for k, v in data["lock_reasons"].items()}
-            if isinstance(data.get("lock_reasons"), Mapping)
+            {str(k): str(v) for k, v in cleaned["lock_reasons"].items()}
+            if isinstance(cleaned.get("lock_reasons"), Mapping)
             else {}
         )
         profile = PolicyProfile(
-            profile_id=str(data.get("profile_id") or "managed-system-policy"),
-            name=str(data.get("name") or "Managed Policy"),
-            version=str(data.get("version") or "1"),
-            organization=str(data.get("organization") or ""),
-            contact_email=str(data.get("contact_email") or ""),
-            reason=str(data.get("reason") or "Locked by organizational policy"),
+            profile_id=str(cleaned.get("profile_id") or "managed-system-policy"),
+            name=str(cleaned.get("name") or "Managed Policy"),
+            version=str(cleaned.get("version") or "1"),
+            organization=str(cleaned.get("organization") or ""),
+            contact_email=str(cleaned.get("contact_email") or ""),
+            reason=str(cleaned.get("reason") or "Locked by organizational policy"),
         )
         return PolicyEnvelope(
             profile=profile,
@@ -271,35 +338,12 @@ def reload_managed_policy() -> PolicyEnvelope | None:
         _CACHED_LOADED = True
         env = _CACHED_ENVELOPE
     try:
-        from clio_agent.secrets.protocol import reset_secret_store  # noqa: PLC0415
+        from clio_agent.vault import reset_vault  # noqa: PLC0415
 
-        reset_secret_store()
-    except Exception:  # noqa: BLE001
-        pass
-    try:
-        from clio_agent.grants.local_issuer import reload_local_issuer_policy  # noqa: PLC0415
-
-        reload_local_issuer_policy()
+        reset_vault()
     except Exception:  # noqa: BLE001
         pass
     return env
-
-
-_VALID_ISSUER_LOCATIONS: tuple[str, ...] = ("in_process_local", "laptop_relay", "org_hub")
-
-
-def _parse_issuer_locations(raw: Any, default: list[str]) -> list[str]:
-    if isinstance(raw, (list, tuple)):
-        parsed = [str(item).strip() for item in raw if str(item).strip() in _VALID_ISSUER_LOCATIONS]
-        return parsed
-    if isinstance(raw, str):
-        stripped = raw.strip()
-        if not stripped:
-            return list(default)
-        return [
-            part.strip() for part in stripped.split(",") if part.strip() in _VALID_ISSUER_LOCATIONS
-        ]
-    return list(default)
 
 
 def _parse_optional_ttl_s(raw: Any) -> int | None:
@@ -336,10 +380,6 @@ def active_secret_storage_policy() -> tuple[Any, bool]:
                 ss.allow_remote_grant_forwarding,
             )
         )
-        allowed_locations = _parse_issuer_locations(
-            locked.get("secrets.allowed_issuer_locations", ss.allowed_issuer_locations),
-            list(ss.allowed_issuer_locations),
-        )
         max_remote_ttl = _parse_optional_ttl_s(
             locked.get("secrets.max_remote_grant_ttl_s", ss.max_remote_grant_ttl_s)
         )
@@ -351,7 +391,6 @@ def active_secret_storage_policy() -> tuple[Any, bool]:
                 allow_env_credential_seeding=allow_env,
                 require_revoke_on_signout=require_revoke,
                 allow_remote_grant_forwarding=allow_remote,
-                allowed_issuer_locations=allowed_locations,  # type: ignore[arg-type]
                 max_remote_grant_ttl_s=max_remote_ttl,
             ),
             is_locked,
@@ -403,12 +442,6 @@ def active_secret_storage_policy() -> tuple[Any, bool]:
                 cast=conf.as_bool,
             )
         )
-        raw_locations = conf.resolve(
-            "secrets.allowed_issuer_locations",
-            env="CLIO_SECRETS_ALLOWED_ISSUER_LOCATIONS",
-            default="",
-        )
-        allowed_locations = _parse_issuer_locations(raw_locations, list(_VALID_ISSUER_LOCATIONS))
         raw_max_ttl = conf.resolve(
             "secrets.max_remote_grant_ttl_s",
             env="CLIO_SECRETS_MAX_REMOTE_GRANT_TTL_S",
@@ -422,7 +455,6 @@ def active_secret_storage_policy() -> tuple[Any, bool]:
                 allow_env_credential_seeding=allow_env,
                 require_revoke_on_signout=require_revoke,
                 allow_remote_grant_forwarding=allow_remote,
-                allowed_issuer_locations=allowed_locations,  # type: ignore[arg-type]
                 max_remote_grant_ttl_s=max_remote_ttl,
             ),
             False,
@@ -432,15 +464,15 @@ def active_secret_storage_policy() -> tuple[Any, bool]:
 
 
 def resolve_hub_enrollment_token() -> str:
-    """Resolve the Hub policy-enrollment bearer token from SecretStore or env."""
+    """Resolve the Hub policy-enrollment bearer token from the Vault or env."""
     try:
-        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+        from clio_agent.vault import get_vault  # noqa: PLC0415
 
-        stored = get_secret_store().get_secret("hub/enrollment_token")
+        stored = get_vault().secret("hub/enrollment_token")
         if stored and stored.strip():
             return stored.strip()
     except Exception as exc:  # noqa: BLE001
-        logger.debug("hub_enrollment_token_secret_store_unavailable error=%r", exc)
+        logger.debug("hub_enrollment_token_vault_unavailable error=%r", exc)
     return (os.environ.get("CLIO_HUB_ENROLLMENT_TOKEN") or "").strip()
 
 

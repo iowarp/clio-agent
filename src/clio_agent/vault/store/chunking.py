@@ -1,21 +1,17 @@
 """Deterministic two-phase UTF-16 credential chunking for OS keyrings.
 
 Windows Credential Manager enforces ``CRED_MAX_CREDENTIAL_BLOB_SIZE = 2,560`` bytes
-(1,280 UTF-16LE code units). Large Globus multi-resource token bundles, OIDC JWTs,
-MCP registration blobs, and SSH private keys routinely reach 4-16 KB.
-
+(1,280 UTF-16LE code units). Large credential payloads routinely exceed this limit.
 This module implements one identical chunking wire format across Windows, macOS,
 and Linux:
 
-- Inline fast path (``<= 960`` UTF-16 units = ``<= 1,920`` bytes):
-  writes ``clio-inline:v1:<payload>`` directly at ``<scope_key>``.
-- Chunked path (``> 960`` UTF-16 units, up to 64 chunks = ~60 KB):
+- Inline fast path (``<= 960`` UTF-16 units): writes ``clio-inline:v1:<payload>``.
+- Chunked path (``> 960`` UTF-16 units, up to 64 chunks):
   1. Split on valid Unicode code-point boundaries into slices of ``<= 960`` UTF-16 units.
-  2. Mint a random 16-byte hex generation ``gen`` (32 lowercase hex chars).
+  2. Mint a random 16-byte hex generation ``gen``.
   3. Write ``<scope_key>#<gen>#0`` .. ``<scope_key>#<gen>#<N-1>``.
   4. Write manifest ``clio-chunked:v1:<gen>:<N>`` to ``<scope_key>`` (atomic commit point).
-  5. Best-effort delete prior generation chunks ``<scope_key>#<old_gen>#*``.
-- Delete: read manifest, delete ``<scope_key>`` first, then delete all chunk keys.
+  5. Best-effort delete prior generation chunks.
 """
 
 from __future__ import annotations
@@ -105,12 +101,7 @@ def split_utf16_chunks(text: str, *, max_units: int = MAX_CHUNK_UTF16_UNITS) -> 
 
 
 def parse_chunked_manifest(raw: str) -> tuple[str, int] | None:
-    """Parse ``clio-chunked:v1:<gen>:<count>`` or return ``None`` if not a chunked manifest.
-
-    Raises:
-        SecretChunkCorruptedError: When ``raw`` starts with ``clio-chunked:v1:``
-            but has an invalid generation or chunk count.
-    """
+    """Parse ``clio-chunked:v1:<gen>:<count>`` or return ``None`` if not a chunked manifest."""
     if not raw.startswith(CHUNKED_PREFIX):
         return None
     rest = raw[len(CHUNKED_PREFIX) :]
@@ -151,11 +142,7 @@ def write_chunked(
     *,
     max_units: int = MAX_CHUNK_UTF16_UNITS,
 ) -> int:
-    """Write ``value`` at ``scope_key`` atomically via inline or two-phase generation chunking.
-
-    Returns:
-        The number of stored segments (``1`` for inline, ``N`` for chunked).
-    """
+    """Write ``value`` at ``scope_key`` atomically via inline or two-phase generation chunking."""
     old_manifest: tuple[str, int] | None = None
     existing = backend.get_raw(scope_key)
     if existing is not None:
@@ -177,8 +164,6 @@ def write_chunked(
         for idx, part in enumerate(chunks):
             backend.set_raw(chunk_key(scope_key, generation, idx), part)
             written_count += 1
-
-        # Atomic commit point: readers see the old generation until this manifest write lands.
         backend.set_raw(scope_key, f"{CHUNKED_PREFIX}{generation}:{len(chunks)}")
     except Exception:
         if written_count > 0:

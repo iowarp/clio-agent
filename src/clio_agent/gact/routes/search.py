@@ -26,10 +26,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from clio_schemas.vault import VaultError
 from fastapi import FastAPI, HTTPException, Request
 
 from clio_agent.gact.routes._body import json_body
-from clio_agent.providers.api_key_store import ProviderApiKeyStore
 from clio_agent.search import broker, http
 from clio_agent.search.catalog import LITERATURE_INFO, WEB_INFO
 from clio_agent.search.fetch import web_fetch
@@ -49,14 +49,21 @@ from clio_agent.search.terms import TIER_WORDS, terms_for, tier_of
 from clio_agent.search.web import SearchFailure, web_search
 from clio_agent.search.web_sources import WebQuery
 from clio_agent.tools.servers.web_limits import SEARCH_LIMITS
+from clio_agent.vault import get_vault
 
 _KNOWN = (*WEB_VENDORS, SERVICE_SOURCE, *LITERATURE_SOURCES)
 _OPENALEX_KEYS = "https://api.openalex.org/api-keys"
 
 
+def _secret_key(source: str) -> str:
+    return f"provider-key/{key_ref(source)}"
+
+
 def _has_key(source: str) -> bool:
-    # load() reads an unreadable or mismatched store as "no key"; it does not raise.
-    return bool(ProviderApiKeyStore().load(key_ref(source)))
+    try:
+        return bool((get_vault().secret(_secret_key(source)) or "").strip())
+    except VaultError:
+        return False
 
 
 def _row(
@@ -192,7 +199,7 @@ def register_search_routes(app: FastAPI) -> None:
         key = str(body.get("api_key") or "").strip()
         if not key:
             raise HTTPException(status_code=422, detail="api_key is required")
-        await asyncio.to_thread(ProviderApiKeyStore().save, key_ref(name), key)
+        await asyncio.to_thread(get_vault().set_secret, _secret_key(name), key)
         SEARCH_LIMITS.clear(name)
         settings = await asyncio.to_thread(load_search_settings)
         if name in WEB_VENDORS and str(body.get("placement") or "first") == "first":
@@ -203,7 +210,7 @@ def register_search_routes(app: FastAPI) -> None:
     @app.delete("/v1/search/providers/{source}/key")
     async def clear_source_key(source: str) -> dict[str, Any]:
         name = _source(source)
-        removed = await asyncio.to_thread(ProviderApiKeyStore().clear, key_ref(name))
+        removed = await asyncio.to_thread(get_vault().delete_secret, _secret_key(name))
         return {"source": name, "removed": removed}
 
     @app.post("/v1/search/openalex-key")
@@ -221,7 +228,7 @@ def register_search_routes(app: FastAPI) -> None:
             ) from exc
         key = str(answer.get("api_key") or "") if isinstance(answer, dict) else ""
         if key:
-            await asyncio.to_thread(ProviderApiKeyStore().save, key_ref("openalex"), key)
+            await asyncio.to_thread(get_vault().set_secret, _secret_key("openalex"), key)
         return {
             "saved": bool(key),
             "status": answer.get("status") if isinstance(answer, dict) else None,

@@ -1,4 +1,4 @@
-"""JARVIS ``Service`` package for deploying an ephemeral grant-backed CLIO agent."""
+"""JARVIS ``Service`` package for deploying an ephemeral site-vault-backed CLIO agent."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ STOP_GRACE_SECONDS = 15
 
 
 class ClioAgent(Service):
-    """Run an ephemeral, tmpfs-isolated CLIO GACT server backed by a relay grant."""
+    """Run an ephemeral, scratch-isolated CLIO GACT server backed by a site token vault."""
 
     def _init(self) -> None:
         self._clio_service_exec: Any = None
@@ -48,26 +48,14 @@ class ClioAgent(Service):
                 "default": "",
             },
             {
-                "name": "grant_bundle",
-                "msg": "Optional path to a staged 0600 tmpfs grant bundle JSON",
+                "name": "vault_dir",
+                "msg": "Path to the site token vault directory (defaults to ~/.config/clio/vault)",
                 "type": str,
                 "default": "",
             },
             {
-                "name": "bootstrap_token",
-                "msg": "Single-use bootstrap token claimed over issuer_socket (preferred, zero disk staging)",
-                "type": str,
-                "default": "",
-            },
-            {
-                "name": "issuer_socket",
-                "msg": "Path to the clio-relay clio.issuer.v1 Unix socket on the issuer host",
-                "type": str,
-                "default": "",
-            },
-            {
-                "name": "issuer_host",
-                "msg": "Hostname running the clio-relay issuer socket (e.g. login node)",
+                "name": "bearer_token_file",
+                "msg": "Optional 0600 file holding CLIO_GACT_BEARER_TOKEN",
                 "type": str,
                 "default": "",
             },
@@ -166,11 +154,22 @@ class ClioAgent(Service):
         )
         descriptor_path = state_dir / DESCRIPTOR_FILE
         descriptor_path.write_text(descriptor.to_json() + "\n", encoding="utf-8")
+        token_value = secrets.token_hex(32)
+        staged_bearer = str(self.config.get("bearer_token_file") or "").strip()
+        if staged_bearer:
+            staged_path = Path(staged_bearer)
+            if staged_path.is_file():
+                try:
+                    loaded_tok = staged_path.read_text(encoding="utf-8").strip()
+                    if loaded_tok:
+                        token_value = loaded_tok
+                except OSError:
+                    pass
         token_path = state_dir / AUTHORIZATION_FILE
         token_path.unlink(missing_ok=True)
         fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="ascii") as stream:
-            stream.write(secrets.token_hex(32) + "\n")
+            stream.write(token_value + "\n")
         return [
             "--descriptor",
             str(descriptor_path),
@@ -195,14 +194,10 @@ class ClioAgent(Service):
             str(self.config["clio_python"]),
             "--port",
             str(int(self.config.get("port") or 0)),
-            "--grant-bundle",
-            str(self.config.get("grant_bundle") or ""),
-            "--bootstrap-token",
-            str(self.config.get("bootstrap_token") or ""),
-            "--issuer-socket",
-            str(self.config.get("issuer_socket") or ""),
-            "--issuer-host",
-            str(self.config.get("issuer_host") or ""),
+            "--vault-dir",
+            str(self.config.get("vault_dir") or ""),
+            "--bearer-token-file",
+            str(self.config.get("bearer_token_file") or ""),
             "--workspace-dir",
             str(self.config.get("workspace_dir") or ""),
             "--start-timeout",
@@ -258,7 +253,7 @@ class ClioAgent(Service):
                 return
             time.sleep(0.2)
         try:
-            os.kill(pid, signal.SIGKILL)
+            os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
         except ProcessLookupError:
             pass
 

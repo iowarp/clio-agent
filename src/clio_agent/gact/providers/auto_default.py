@@ -46,7 +46,7 @@ def _ready_model_for(app: "FastAPI", provider_id: str) -> str:
             return ""
         return default_model or _first_overlay_model("copilot")
     if provider_id == "codex":
-        from clio_agent.providers.codex.credentials import direct_signed_in  # noqa: PLC0415
+        from clio_agent.providers.codex.oauth import direct_signed_in  # noqa: PLC0415
 
         if not direct_signed_in():
             return ""

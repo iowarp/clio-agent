@@ -1,54 +1,44 @@
 """Site-agnostic orchestrator that deploys an ephemeral CLIO agent via ``clio-relay`` + JARVIS.
 
 Lifecycle:
-1. Inspect the target site via ``clio-relay`` (resource-graph defaults, hostname,
-   workspace, and remote ``clio-agent`` Python interpreter) — never hardcoding any
-   site name or path.
-2. Validate placement for all requested providers (inference + data) via
-   :func:`clio_agent.grants.plan_placement` (fails closed on policy denial).
-3. Obtain ONE unified user grant approval via :class:`IssuerStreamHub` (or reuse
-   an explicit pre-approved ``grant_id`` from ``POST /v1/auth/grants/approve``).
-4. Open the bidirectional ``clio.issuer.v1`` relay stream (``clio-relay stream``)
-   bound to the local GACT WebSocket ``/v1/auth/grants/issuer/stream``.
-5. Stage the bundled ``clio_remote`` JARVIS repository onto the site and register
-   ``clio_remote.clio_agent`` via ``clio-relay`` ``packages(op="add")``.
-6. Register a single-use RAM bootstrap bundle (grant + ephemeral leaf key +
-   per-deployment GACT bearer token) on :class:`IssuerStreamHub` — zero secret
-   files are staged to ``$HOME`` or login-node disk.
-7. Launch ``clio_remote.clio_agent`` via ``clio-relay`` ``serve`` (pilot-sized
-   1-node service), verify ``/v1/health`` through the forwarded loopback port,
-   and expose ``run_remote_turn`` + ``stop_deployment``.
+1. Plan and delegate the requested provider credentials (inference + data) into
+   the target site's token vault via :class:`clio_agent.vault.Vault` and
+   :class:`clio_agent.gact.relay_carrier.RelayCarrier` (no bootstrap token, no
+   issuer stream, no SSH socket forwarding).
+2. Inspect the target site via ``clio-relay`` (resource-graph defaults, home
+   directory, workspace, and remote ``clio-agent`` Python interpreter) — never
+   hardcoding any site name or path.
+3. Stage the bundled ``clio_remote`` JARVIS repository onto the site and
+   register ``clio_remote.clio_agent`` via ``clio-relay`` ``packages(op="add")``.
+4. Stage a per-deployment GACT bearer token file (never passed on ``argv``),
+   configure ``clio_remote.clio_agent`` with ``vault_dir`` (pointing
+   ``CLIO_VAULT_DIR`` at the site vault), launch ``serve``, verify
+   ``/v1/health`` through the forwarded loopback port, and expose
+   ``run_remote_turn`` + ``stop_deployment``.
 """
 
 from __future__ import annotations
 
 import asyncio
-import atexit
 import json
 import logging
 import os
 import posixpath
 import secrets
-import shutil
-import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from clio_agent.grants import (
-    GrantError,
-    PlacementRequest,
-    RevokeGrantRequest,
-    default_provider_catalog,
-    get_issuer_stream_hub,
-    get_local_issuer,
-    plan_issuer_placement,
-)
+from clio_schemas.vault import VaultError
+
+from clio_agent.gact.relay_carrier import get_relay_carrier
+from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError, get_vault
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +46,6 @@ JARVIS_REPO_ROOT = Path(__file__).resolve().parent / "jarvis_repo" / "clio_remot
 JARVIS_PACKAGE_NAME = "clio_remote.clio_agent"
 RELAY_PLUGIN_ID = "clio-relay"
 DEFAULT_WALLTIME_S = 1200
-DEFAULT_APPROVAL_WAIT_S = 180.0
 DEFAULT_TURN_TIMEOUT_S = 180.0
 
 
@@ -88,19 +77,17 @@ class RemoteClioDeployment:
 
     deployment_id: str
     site: str
-    grant_id: str
+    delegation_id: str
+    vault_dir: str
     providers: list[str]
-    placement: dict[str, str]
+    upkeep: dict[str, str]
     remote_url: str
     gact_bearer_token: str
     service_operation_id: str
-    remote_socket_path: str
-    issuer_host: str
     workspace_dir: str
     clio_python: str
     created_at: float = field(default_factory=time.time)
     remote_session_id: str | None = None
-    stream_proc: subprocess.Popen[bytes] | None = None
     status: str = "ready"
     turn_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
@@ -108,189 +95,27 @@ class RemoteClioDeployment:
         return {
             "deployment_id": self.deployment_id,
             "site": self.site,
-            "grant_id": self.grant_id,
+            "delegation_id": self.delegation_id,
+            "vault_dir": self.vault_dir,
             "providers": list(self.providers),
-            "placement": dict(self.placement),
+            "upkeep": dict(self.upkeep),
             "remote_url": self.remote_url,
             "service_operation_id": self.service_operation_id,
-            "remote_socket_path": self.remote_socket_path,
-            "issuer_host": self.issuer_host,
             "workspace_dir": self.workspace_dir,
             "clio_python": self.clio_python,
             "remote_session_id": self.remote_session_id,
-            "stream_pid": self.stream_proc.pid if self.stream_proc is not None else None,
             "status": self.status,
             "created_at": self.created_at,
         }
 
 
-def _structured_from_tool_result(raw: Any) -> dict[str, Any]:
-    """Extract structured JSON content from a FastMCP ``ToolResult`` or dict."""
-    if isinstance(raw, Mapping):
-        sc = raw.get("structuredContent") or raw.get("structured_content")
-        if isinstance(sc, Mapping):
-            inner = sc.get("result")
-            return dict(inner) if isinstance(inner, Mapping) else dict(sc)
-        return dict(raw)
-    sc = getattr(raw, "structured_content", None)
-    if isinstance(sc, Mapping):
-        inner = sc.get("result")
-        return dict(inner) if isinstance(inner, Mapping) else dict(sc)
-    content = getattr(raw, "content", None)
-    if isinstance(content, list):
-        for item in content:
-            text = getattr(item, "text", None)
-            if isinstance(text, str) and text.strip().startswith("{"):
-                try:
-                    parsed = json.loads(text)
-                    if isinstance(parsed, dict):
-                        return parsed
-                except ValueError:
-                    pass
-    return {}
-
-
-def _text_from_tool_result(raw: Any) -> str:
-    if isinstance(raw, Mapping):
-        return str(raw.get("text") or raw.get("message") or raw)
-    content = getattr(raw, "content", None)
-    if isinstance(content, list):
-        parts = [
-            str(getattr(item, "text", ""))
-            for item in content
-            if isinstance(getattr(item, "text", None), str)
-        ]
-        if parts:
-            return "\n".join(parts)
-    return str(raw)
-
-
-def _is_tool_error(raw: Any) -> bool:
-    if isinstance(raw, Mapping):
-        return bool(raw.get("isError") or raw.get("is_error") or raw.get("refusal"))
-    return bool(getattr(raw, "is_error", False) or getattr(raw, "isError", False))
-
-
-def _resolve_local_gact_connection() -> tuple[str, str | None]:
-    """Return ``(ws_issuer_stream_url, bearer_token)`` for this running GACT server."""
-    from clio_agent.gact.auth import configured_bearer_token  # noqa: PLC0415
-    from clio_agent.gact.server_credentials import (  # noqa: PLC0415
-        RECORD_DIR_NAME,
-        _records_root,
-    )
-    from clio_agent.server_port import claimed_port, configured_port  # noqa: PLC0415
-
-    explicit = os.environ.get("CLIO_GACT_LOCAL_URL", "").strip().rstrip("/")
-    bearer = configured_bearer_token()
-    if explicit:
-        ws_base = explicit.replace("https://", "wss://").replace("http://", "ws://")
-        return f"{ws_base}/v1/auth/grants/issuer/stream", bearer
-
-    my_pid = os.getpid()
-    records_dir = _records_root() / RECORD_DIR_NAME
-    if records_dir.is_dir():
-        for rec_file in sorted(records_dir.glob("*.json")):
-            try:
-                loaded = json.loads(rec_file.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if isinstance(loaded, dict) and int(loaded.get("pid") or -1) == my_pid:
-                port = int(loaded.get("port") or 0)
-                rec_token = loaded.get("bearer_token")
-                if port > 0:
-                    tok = str(rec_token).strip() if isinstance(rec_token, str) else bearer
-                    return f"ws://127.0.0.1:{port}/v1/auth/grants/issuer/stream", tok or None
-
-    port = claimed_port() or configured_port()
-    return f"ws://127.0.0.1:{port}/v1/auth/grants/issuer/stream", bearer
-
-
-def _resolve_relay_env_and_binary() -> tuple[list[str], dict[str, str]]:
-    """Locate the ``clio-relay`` CLI binary and matching config environment."""
-    env = dict(os.environ)
-    try:
-        from clio_agent.plugins.servers import plugin_data_dir  # noqa: PLC0415
-
-        pdata = plugin_data_dir(RELAY_PLUGIN_ID)
-        if pdata.is_dir():
-            cfg_dir = pdata / "config" if (pdata / "config").is_dir() else pdata
-            if not env.get("CLIO_RELAY_CONFIG_DIR"):
-                env["CLIO_RELAY_CONFIG_DIR"] = str(cfg_dir)
-            sites_yaml = cfg_dir / "sites.yaml"
-            if sites_yaml.is_file() and not env.get("CLIO_RELAY_SITES"):
-                env["CLIO_RELAY_SITES"] = str(sites_yaml)
-            if not env.get("CLIO_RELAY_STATE_DIR"):
-                env["CLIO_RELAY_STATE_DIR"] = str(pdata / "state")
-            if not env.get("CLIO_RELAY_HOME"):
-                env["CLIO_RELAY_HOME"] = str(pdata)
-    except Exception:  # noqa: BLE001
-        pass
-
-    explicit = os.environ.get("CLIO_RELAY_BIN", "").strip()
-    if explicit:
-        return [explicit], env
-
-    # Check the installed clio-relay plugin venv first so we match the trusted plugin version.
-    try:
-        from clio_agent import paths  # noqa: PLC0415
-
-        plugin_roots = [
-            paths.user_data_dir() / "plugins",
-            paths.user_cache_dir() / "plugins",
-        ]
-        exe_names = ("clio-relay.exe", "clio-relay") if os.name == "nt" else ("clio-relay",)
-        for root in plugin_roots:
-            if not root.is_dir():
-                continue
-            for exe_name in exe_names:
-                for match in root.rglob(exe_name):
-                    if RELAY_PLUGIN_ID in str(match) and match.is_file():
-                        return [str(match)], env
-    except Exception:  # noqa: BLE001
-        pass
-
-    found = shutil.which("clio-relay")
-    if found:
-        return [found], env
-
-    raise RemoteDeployError(
-        "relay_cli_missing",
-        "Could not locate the 'clio-relay' CLI binary (set CLIO_RELAY_BIN or install the "
-        "clio-relay plugin).",
-    )
-
-
 class _RelayMcpCaller:
-    """Calls ``clio-relay`` MCP tools through the active CLIO plugin page context."""
+    """Calls ``clio-relay`` MCP tools through :class:`clio_agent.gact.relay_carrier.RelayMcpCaller`."""
 
     def __init__(self, app: Any) -> None:
-        self._app = app
-        self._page_row: dict[str, Any] | None = None
+        from clio_agent.gact.relay_carrier import RelayMcpCaller  # noqa: PLC0415
 
-    async def _find_page_row(self) -> dict[str, Any]:
-        if self._page_row is not None:
-            return self._page_row
-        from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
-        from clio_agent.gact.plugin_pages import declared_pages  # noqa: PLC0415
-        from clio_agent.gact.relay_quit import relay_status  # noqa: PLC0415
-
-        status = await run_off_loop(relay_status, self._app)
-        if not status.get("available"):
-            reason = "not_installed" if not status.get("installed") else "no_endpoints"
-            raise RemoteDeployError(
-                "relay_plugin_unavailable",
-                f"The 'clio-relay' plugin is unavailable ({reason}).",
-                detail={"status": status},
-            )
-        pages = await run_off_loop(declared_pages, self._app)
-        row = next((page for page in pages if page.get("plugin") == RELAY_PLUGIN_ID), None)
-        if row is None or not row.get("server"):
-            raise RemoteDeployError(
-                "relay_plugin_unavailable",
-                "The 'clio-relay' plugin has no MCP server page configured.",
-            )
-        self._page_row = dict(row)
-        return self._page_row
+        self._caller = RelayMcpCaller(app)
 
     async def call(
         self,
@@ -299,52 +124,16 @@ class _RelayMcpCaller:
         *,
         quiet: bool = True,
     ) -> dict[str, Any]:
-        row = await self._find_page_row()
-        namespace = str(row["server"])
-        from clio_agent.gact import context as gact_context  # noqa: PLC0415
-        from clio_agent.gact.mcp_apps import _run_bound  # noqa: PLC0415
-        from clio_agent.gact.plugin_pages import plugin_pages  # noqa: PLC0415
-        from clio_agent.gact.plugin_tabs import _prepare_server  # noqa: PLC0415
-        from clio_agent.gact.runtime.tool_permission_layers import (  # noqa: PLC0415
-            person_answered,
-        )
-        from clio_agent.tools.tool_observation import quiet_harness_call  # noqa: PLC0415
+        from clio_agent.gact.relay_carrier import CarrierError  # noqa: PLC0415
 
-        active_sid = gact_context.active_session_id()
-        if not quiet and active_sid:
-            bound_sid = active_sid
-        else:
-            bound_sid = await plugin_pages(self._app).context(
-                str(row["plugin"]),
-                str(row["page"]),
-                create=True,
-            )
-
-        def _invoke(executor: Any) -> Any:
-            _prepare_server(executor, namespace)
-            full = f"{namespace}_{tool_name}"
-            if quiet:
-                with person_answered(full), quiet_harness_call():
-                    return executor.call_tool_result(full, arguments)
-            with person_answered(full):
-                return executor.call_tool_result(full, arguments)
-
-        raw = await _run_bound(self._app, bound_sid, _invoke)
-        structured = _structured_from_tool_result(raw)
-        if _is_tool_error(raw):
-            reason = str(
-                structured.get("reason")
-                or structured.get("error")
-                or structured.get("code")
-                or "relay_tool_failed"
-            )
-            msg = str(structured.get("message") or _text_from_tool_result(raw))
+        try:
+            return await self._caller.call(tool_name, arguments, quiet=quiet)
+        except CarrierError as exc:
             raise RemoteDeployError(
-                reason,
-                f"clio-relay {tool_name} failed: {msg}",
-                detail={"tool": tool_name, "response": structured},
-            )
-        return structured
+                exc.reason,
+                str(exc),
+                detail=exc.detail,
+            ) from exc
 
 
 def _collect_port_candidates(ports: Any, out: list[str]) -> None:
@@ -717,20 +506,6 @@ def _run_gact_turn(
     }
 
 
-def _terminate_proc(proc: subprocess.Popen[bytes] | None) -> None:
-    if proc is None or proc.poll() is not None:
-        return
-    try:
-        proc.terminate()
-        proc.wait(timeout=5.0)
-    except (OSError, subprocess.SubprocessError):
-        try:
-            proc.kill()
-            proc.wait(timeout=3.0)
-        except (OSError, subprocess.SubprocessError):
-            pass
-
-
 class RemoteDeployManager:
     """Manages active remote CLIO deployments owned by this workstation GACT process."""
 
@@ -746,122 +521,6 @@ class RemoteDeployManager:
         with self._lock:
             return self._deployments.get(deployment_id)
 
-    def _start_relay_stream(
-        self,
-        *,
-        site: str,
-        timeout_s: float = 60.0,
-    ) -> tuple[subprocess.Popen[bytes], str, str]:
-        """Launch ``clio-relay stream <site>`` and return ``(proc, remote_socket_path, host)``."""
-        ws_url, bearer = _resolve_local_gact_connection()
-        relay_cmd, base_env = _resolve_relay_env_and_binary()
-        cmd = [
-            *relay_cmd,
-            "stream",
-            site,
-            "--upstream",
-            ws_url,
-            "--timeout-s",
-            str(int(max(10, timeout_s))),
-        ]
-        if bearer:
-            base_env["CLIO_ISSUER_STREAM_TOKEN"] = bearer
-            cmd += ["--token-env", "CLIO_ISSUER_STREAM_TOKEN"]
-
-        proc = subprocess.Popen(
-            cmd,
-            env=base_env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        assert proc.stdout is not None
-        ready_line = ""
-        deadline = time.monotonic() + max(15.0, timeout_s)
-        while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                err = (proc.stderr.read() if proc.stderr else b"").decode("utf-8", errors="replace")
-                raise RemoteDeployError(
-                    "relay_stream_failed",
-                    f"clio-relay stream {site} exited with code {proc.returncode}: {err.strip()}",
-                )
-            line_bytes = proc.stdout.readline()
-            if line_bytes:
-                candidate = line_bytes.decode("utf-8", errors="replace").strip()
-                if candidate.startswith("{"):
-                    ready_line = candidate
-                    break
-            else:
-                time.sleep(0.1)
-
-        if not ready_line:
-            _terminate_proc(proc)
-            raise RemoteDeployError(
-                "relay_stream_timeout",
-                f"clio-relay stream {site} did not emit its ready JSON line within {timeout_s}s.",
-            )
-
-        try:
-            ready = json.loads(ready_line)
-        except ValueError as exc:
-            _terminate_proc(proc)
-            raise RemoteDeployError(
-                "relay_stream_malformed",
-                f"clio-relay stream {site} returned non-JSON ready line: {exc}",
-            ) from exc
-
-        remote_sock = str(ready.get("remote_socket_path") or "").strip()
-        issuer_host = str(ready.get("host") or ready.get("remote_host") or "").strip()
-        if not remote_sock:
-            _terminate_proc(proc)
-            raise RemoteDeployError(
-                "relay_stream_no_socket",
-                f"clio-relay stream {site} did not report remote_socket_path.",
-                detail={"ready": ready},
-            )
-
-        hub = get_issuer_stream_hub()
-        ws_deadline = time.monotonic() + 15.0
-        while time.monotonic() < ws_deadline:
-            if site in hub.connected_sites():
-                break
-            if proc.poll() is not None:
-                err = (proc.stderr.read() if proc.stderr else b"").decode("utf-8", errors="replace")
-                raise RemoteDeployError(
-                    "relay_stream_disconnected",
-                    f"clio-relay stream {site} disconnected before WS handshake: {err.strip()}",
-                )
-            time.sleep(0.1)
-        if site not in hub.connected_sites():
-            _terminate_proc(proc)
-            raise RemoteDeployError(
-                "relay_stream_ws_timeout",
-                f"Workstation Issuer stream hub did not see site '{site}' connect.",
-            )
-
-        def _drain(stream: Any, label: str) -> None:
-            if stream is None:
-                return
-            try:
-                for raw_line in iter(stream.readline, b""):
-                    if not raw_line:
-                        break
-                    text = raw_line.decode("utf-8", errors="replace").strip()
-                    if text and label == "stderr":
-                        logger.debug("relay_stream_stderr site=%s line=%s", site, text[:240])
-            except OSError:
-                pass
-
-        for pipe, label in ((proc.stdout, "stdout"), (proc.stderr, "stderr")):
-            if pipe is not None:
-                threading.Thread(
-                    target=_drain,
-                    args=(pipe, label),
-                    name=f"clio-relay-stream-{site}-{label}",
-                    daemon=True,
-                ).start()
-        return proc, remote_sock, issuer_host
-
     async def _discover_site_facts(
         self,
         relay: _RelayMcpCaller,
@@ -871,7 +530,7 @@ class RemoteDeployManager:
         workspace_dir: str | None,
         queue: str | None,
     ) -> dict[str, Any]:
-        """Query ``clio-relay`` resource graph for site defaults, hostname, and Python."""
+        """Query ``clio-relay`` resource graph for site defaults, home directory, and Python."""
         described = await relay.call("describe", {"site": site})
         site_info = (
             described.get("site") if isinstance(described.get("site"), Mapping) else described
@@ -886,20 +545,8 @@ class RemoteDeployManager:
         resolved_workspace = (workspace_dir or "").strip() or str(
             defaults.get("workspace") or defaults.get("workdir") or ""
         ).strip()
-        issuer_host = str(facts_map.get("host") or "").strip()
         remote_home = str(facts_map.get("home") or "").strip()
         resolved_python = (clio_python or os.environ.get("CLIO_REMOTE_PYTHON") or "").strip()
-
-        if not issuer_host:
-            host_res = await relay.call(
-                "exec_read",
-                {"site": site, "command": ["hostname"], "timeout_s": 10.0},
-            )
-            issuer_host = (
-                str(host_res.get("stdout") or "").strip().splitlines()[0].strip()
-                if str(host_res.get("stdout") or "").strip()
-                else ""
-            )
 
         if not remote_home:
             pwd_res = await relay.call(
@@ -947,8 +594,8 @@ class RemoteDeployManager:
         return {
             "queue": resolved_queue,
             "account": resolved_account,
+            "remote_home": remote_home,
             "workspace_dir": resolved_workspace or remote_home,
-            "issuer_host": issuer_host,
             "clio_python": resolved_python,
             "stage_base": stage_base,
             "describe": described,
@@ -1075,122 +722,111 @@ class RemoteDeployManager:
         providers: Sequence[str],
         ttl_s: int = 3600,
         reason: str = "",
-        grant_id: str | None = None,
-        wait_for_approval_s: float = DEFAULT_APPROVAL_WAIT_S,
+        delegation_id: str | None = None,
         clio_python: str | None = None,
         workspace_dir: str | None = None,
         queue: str | None = None,
         walltime_s: int = DEFAULT_WALLTIME_S,
         serve_wait_s: float = 120.0,
     ) -> dict[str, Any]:
-        """Deploy an ephemeral grant-backed CLIO agent on ``site`` via ``clio-relay`` + JARVIS."""
+        """Deploy an ephemeral site-vault-backed CLIO agent on ``site`` via ``clio-relay`` + JARVIS."""
+        del reason
         norm_site = site.strip()
-        catalog = default_provider_catalog()
-        norm_providers = sorted({catalog.canonical_id(str(p)) for p in providers if str(p).strip()})
+        vault = get_vault()
+        norm_providers = sorted(
+            {vault.catalog.canonical_id(str(p)) for p in providers if str(p).strip()}
+        )
         if not norm_site:
             raise RemoteDeployError("invalid_site", "Target site name is required.")
         if not norm_providers:
             raise RemoteDeployError(
                 "providers_required",
-                "Specify at least one provider (inference and/or data) for the remote CLIO grant.",
+                "Specify at least one provider (inference and/or data) for the remote CLIO deployment.",
             )
 
-        # Step 1: Fail-closed placement planning BEFORE touching the site or asking the user.
-        issuer = get_local_issuer()
+        carrier = get_relay_carrier(app)
+        resolved_delegation_id = (delegation_id or "").strip()
+        upkeep_map: dict[str, str] = {}
+        vault_dir = ""
+        created_here = False
+
+        # Step 1: Delegate requested providers into the site vault (or reuse an existing delegation).
         try:
-            plan = plan_issuer_placement(
-                PlacementRequest(
-                    providers=tuple(norm_providers),
-                    is_local=False,
-                    num_holders=1,
-                    calendar_ttl_s=max(60, int(ttl_s)),
-                    policy=issuer.store.policy,
-                    target_site=norm_site,
-                )
-            )
-        except GrantError as exc:
-            raise RemoteDeployError(exc.code, exc.message, detail=exc.detail) from exc
-        placement_map = {
-            spec.provider_id: f"{plan.issuer_location}:{spec.mode}" for spec in plan.provider_specs
-        }
-
-        # Step 2: Obtain ONE unified user grant approval (UI sheet or pre-approved grant_id).
-        hub = get_issuer_stream_hub()
-        resolved_grant_id = (grant_id or "").strip()
-        bundle: dict[str, Any] | None = None
-        if resolved_grant_id:
-            bundle = hub.pop_approved_bundle(resolved_grant_id)
-            if bundle is None:
-                raise RemoteDeployError(
-                    "grant_bundle_unavailable",
-                    f"Approved grant '{resolved_grant_id}' is not present in workstation RAM "
-                    "(already consumed or not approved through /v1/auth/grants/approve).",
-                    detail={"grant_id": resolved_grant_id},
-                )
-        else:
-            pending = hub.create_pending_approval(
-                target_site=norm_site,
-                providers=norm_providers,
-                ttl_s=ttl_s,
-                reason=reason or f"Deploy remote CLIO agent on {norm_site}",
-            )
-            req_id = str(pending["request_id"])
-            if wait_for_approval_s <= 0:
-                return {
-                    "status": "awaiting_approval",
-                    "request_id": req_id,
-                    "site": norm_site,
-                    "providers": norm_providers,
-                    "placement": placement_map,
-                    "ttl_s": int(ttl_s),
-                    "message": (
-                        f"Waiting for user approval of unified grant for {norm_site} "
-                        f"({', '.join(norm_providers)})."
-                    ),
-                }
-            settled = await asyncio.to_thread(
-                hub.wait_for_pending_approval,
-                req_id,
-                timeout_s=float(wait_for_approval_s),
-            )
-            if settled is None or settled.get("status") == "pending":
-                return {
-                    "status": "awaiting_approval",
-                    "request_id": req_id,
-                    "site": norm_site,
-                    "providers": norm_providers,
-                    "placement": placement_map,
-                    "ttl_s": int(ttl_s),
-                    "message": (
-                        f"Grant approval request '{req_id}' for {norm_site} is still pending "
-                        "in the CLIO UI. Approve it and re-run with grant_id."
-                    ),
-                }
-            if settled.get("status") == "expired":
-                raise RemoteDeployError(
-                    "approval_timed_out",
-                    f"Grant approval request '{req_id}' for site '{norm_site}' timed out "
-                    "waiting for user approval in the CLIO UI.",
-                    detail={"request_id": req_id, "site": norm_site},
-                )
-            if settled.get("status") == "denied":
-                raise RemoteDeployError(
-                    "approval_denied",
-                    f"User denied the grant approval request for site '{norm_site}'.",
-                    detail={"request_id": req_id, "site": norm_site},
-                )
-            resolved_grant_id = str(settled.get("grant_id") or "").strip()
-            bundle = hub.pop_approved_bundle(resolved_grant_id)
-            if bundle is None:
-                raise RemoteDeployError(
-                    "grant_bundle_unavailable",
-                    f"Grant '{resolved_grant_id}' was approved but its RAM bundle was unavailable.",
+            if resolved_delegation_id:
+                existing = vault.ledger.get(resolved_delegation_id)
+                if existing is None or existing.state == "ended":
+                    raise RemoteDeployError(
+                        "delegation_not_found",
+                        f"Delegation '{resolved_delegation_id}' is not active in the home vault.",
+                        detail={"delegation_id": resolved_delegation_id},
+                    )
+                if existing.site_id != norm_site:
+                    raise RemoteDeployError(
+                        "delegation_site_mismatch",
+                        f"Delegation '{resolved_delegation_id}' targets '{existing.site_id}', "
+                        f"not '{norm_site}'.",
+                        detail={"delegation_id": resolved_delegation_id, "site": norm_site},
+                    )
+                upkeep_map = {p.provider: str(p.upkeep) for p in existing.providers}
+                status = await asyncio.to_thread(carrier.where, norm_site)
+                vault_dir = status.vault_dir
+            else:
+                from clio_agent.gact.routes.auth_delegations import (  # noqa: PLC0415
+                    request_or_auto_delegate,
                 )
 
-        # Step 3: Discover site resource-graph facts and stage JARVIS repo.
+                lease_s = max(int(ttl_s), int(walltime_s), 60)
+                lease_until = datetime.now(UTC) + timedelta(seconds=lease_s)
+                launch_result = await request_or_auto_delegate(
+                    app,
+                    providers=norm_providers,
+                    sites=[norm_site],
+                    lease_until=lease_until,
+                    run_label=f"Remote deploy on {norm_site}",
+                )
+                if launch_result.status == "pending":
+                    pending = launch_result.pending
+                    raise RemoteDeployError(
+                        "consent_required",
+                        f"Sharing credentials with '{norm_site}' requires your approval before launch.",
+                        detail={
+                            "site": norm_site,
+                            "request_id": pending.request_id if pending is not None else "",
+                            "pending": pending.model_dump(mode="json")
+                            if pending is not None
+                            else None,
+                        },
+                    )
+                if not launch_result.delegations:
+                    raise RemoteDeployError(
+                        "delegation_failed",
+                        f"Vault delegation to '{norm_site}' produced no active delegation.",
+                        detail={"site": norm_site},
+                    )
+                delegation = launch_result.delegations[0]
+                resolved_delegation_id = delegation.id
+                upkeep_map = {p.provider: str(p.upkeep) for p in delegation.providers}
+                vault_dir = (
+                    launch_result.plan.sites[0].vault_dir if launch_result.plan.sites else ""
+                )
+                created_here = True
+        except RemoteDeployError:
+            raise
+        except SecretVaultLockedError as exc:
+            raise RemoteDeployError("vault_locked", str(exc)) from exc
+        except SecretStoreBlockedError as exc:
+            raise RemoteDeployError("secret_store_policy_blocked", str(exc)) from exc
+        except VaultError as exc:
+            raise RemoteDeployError(
+                str(exc.code),
+                exc.message,
+                detail=exc.to_payload().model_dump(mode="json"),
+            ) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise RemoteDeployError("delegation_failed", str(exc)) from exc
+
+        # Step 2: Discover site resource-graph facts and stage the JARVIS repo.
         relay = _RelayMcpCaller(app)
-        stream_proc: subprocess.Popen[bytes] | None = None
-        bootstrap_token: str | None = None
         try:
             facts = await self._discover_site_facts(
                 relay,
@@ -1205,32 +841,38 @@ class RemoteDeployManager:
                 stage_base=str(facts["stage_base"]),
             )
 
-            # Step 4: Open clio-relay stream for clio.issuer.v1.
-            stream_proc, remote_sock, stream_host = await asyncio.to_thread(
-                self._start_relay_stream,
-                site=norm_site,
-            )
-            issuer_host = stream_host or str(facts["issuer_host"] or "")
-
-            # Step 5: Register single-use RAM bootstrap bundle (zero secret files on site!).
-            gact_bearer_token = secrets.token_urlsafe(32)
-            full_bundle = dict(bundle)
-            full_bundle["gact_bearer_token"] = gact_bearer_token
-            bootstrap_token = hub.register_bootstrap_bundle(
-                target_site=norm_site,
-                bundle=full_bundle,
-                ttl_s=max(300.0, float(serve_wait_s) + 120.0),
+            remote_home = str(facts.get("remote_home") or "").strip()
+            resolved_vault_dir = vault_dir.strip() or (
+                posixpath.join(remote_home, ".config", "clio", "vault")
+                if remote_home
+                else "~/.config/clio/vault"
             )
 
-            # Step 6: Launch pilot-sized 1-node JARVIS service via clio-relay serve.
+            # Step 3: Stage per-deployment GACT bearer token to a 0600 file (never argv).
             deployment_id = f"rdep_{secrets.token_hex(6)}"
+            gact_bearer_token = secrets.token_urlsafe(32)
+            bearer_token_path = posixpath.join(
+                str(facts["stage_base"]),
+                f"service-authorization-{deployment_id}.token",
+            )
+            await relay.call(
+                "files",
+                {
+                    "site": norm_site,
+                    "op": "write",
+                    "path": bearer_token_path,
+                    "content": gact_bearer_token + "\n",
+                    "overwrite": True,
+                },
+            )
+
+            # Step 4: Launch pilot-sized 1-node JARVIS service via clio-relay serve.
             bounded_walltime = max(120, int(walltime_s))
             pkg_params: dict[str, Any] = {
                 "port": 0,
                 "clio_python": str(facts["clio_python"]),
-                "bootstrap_token": bootstrap_token,
-                "issuer_socket": remote_sock,
-                "issuer_host": issuer_host,
+                "vault_dir": resolved_vault_dir,
+                "bearer_token_file": bearer_token_path,
                 "workspace_dir": str(facts["workspace_dir"]),
                 "start_timeout": 300,
                 "walltime": bounded_walltime,
@@ -1285,7 +927,7 @@ class RemoteDeployManager:
                 wait_s=wait_budget_s,
             )
 
-            # Step 7: Verify remote /v1/health through the forwarded loopback port
+            # Step 5: Verify remote /v1/health through the forwarded loopback port
             # and wait until background boot (task_runtime / agent_construct) is ready.
             healthy = False
             health_deadline = time.monotonic() + 90.0
@@ -1312,9 +954,6 @@ class RemoteDeployManager:
                             break
                 except (OSError, urllib.error.URLError):
                     consecutive_conn_errors += 1
-                    # On Windows MXC / Linux netns fences, fence_loopback may publish
-                    # the host port a moment after the first serve poll; re-querying
-                    # serve picks up the rewritten host loopback URL.
                     if op_id and consecutive_conn_errors % 3 == 0:
                         try:
                             obs = await relay.call(
@@ -1345,17 +984,15 @@ class RemoteDeployManager:
             deployment = RemoteClioDeployment(
                 deployment_id=deployment_id,
                 site=norm_site,
-                grant_id=resolved_grant_id,
+                delegation_id=resolved_delegation_id,
+                vault_dir=resolved_vault_dir,
                 providers=norm_providers,
-                placement=placement_map,
+                upkeep=upkeep_map,
                 remote_url=remote_url,
                 gact_bearer_token=gact_bearer_token,
                 service_operation_id=op_id,
-                remote_socket_path=remote_sock,
-                issuer_host=issuer_host,
                 workspace_dir=str(facts["workspace_dir"]),
                 clio_python=str(facts["clio_python"]),
-                stream_proc=stream_proc,
                 status="ready",
             )
             with self._lock:
@@ -1365,9 +1002,15 @@ class RemoteDeployManager:
                 **deployment.public_summary(),
             }
         except Exception:
-            if bootstrap_token:
-                hub.discard_bootstrap_bundle(bootstrap_token)
-            _terminate_proc(stream_proc)
+            if created_here and resolved_delegation_id:
+                try:
+                    await asyncio.to_thread(vault.recall, resolved_delegation_id, carrier)
+                except Exception:  # noqa: BLE001
+                    logger.debug(
+                        "remote_deploy_rollback_recall_failed delegation_id=%s",
+                        resolved_delegation_id,
+                        exc_info=True,
+                    )
             raise
 
     async def _ensure_remote_endpoint(self, app: Any, dep: RemoteClioDeployment) -> None:
@@ -1488,7 +1131,7 @@ class RemoteDeployManager:
             return {
                 "deployment_id": dep.deployment_id,
                 "site": dep.site,
-                "grant_id": dep.grant_id,
+                "delegation_id": dep.delegation_id,
                 "session_id": session_id,
                 "provider_id": provider_id,
                 "model_id": model_id,
@@ -1502,10 +1145,11 @@ class RemoteDeployManager:
         app: Any,
         *,
         deployment_id: str,
-        revoke_grant: bool = True,
+        recall_delegation: bool = True,
         reason: str = "Remote CLIO deployment stopped",
     ) -> dict[str, Any]:
-        """Stop the remote JARVIS service, optionally revoke its grant, and close the stream."""
+        """Stop the remote JARVIS service and optionally take back its site-vault delegation."""
+        del reason
         with self._lock:
             dep = self._deployments.pop(deployment_id, None)
         if dep is None:
@@ -1513,16 +1157,6 @@ class RemoteDeployManager:
                 "deployment_not_found",
                 f"No active remote CLIO deployment with id '{deployment_id}'.",
             )
-
-        revoked = False
-        if revoke_grant and dep.grant_id:
-            try:
-                get_local_issuer().revoke(RevokeGrantRequest(grant_id=dep.grant_id, reason=reason))
-                revoked = True
-                # Brief pause so the live grant_revoked push reaches the remote before closing.
-                await asyncio.sleep(0.25)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("remote_deploy_revoke_failed grant_id=%s err=%s", dep.grant_id, exc)
 
         stop_error: str | None = None
         if dep.service_operation_id:
@@ -1532,24 +1166,33 @@ class RemoteDeployManager:
             except Exception as exc:  # noqa: BLE001
                 stop_error = str(exc)
 
-        _terminate_proc(dep.stream_proc)
+        recalled = False
+        pending_recall = False
+        if recall_delegation and dep.delegation_id:
+            try:
+                vault = get_vault()
+                carrier = get_relay_carrier(app)
+                res = await asyncio.to_thread(vault.recall, dep.delegation_id, carrier)
+                recalled = bool(res.site_reached)
+                pending_recall = not res.site_reached
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "remote_deploy_recall_failed delegation_id=%s err=%s",
+                    dep.delegation_id,
+                    exc,
+                )
+
         dep.status = "stopped"
         return {
             "deployment_id": dep.deployment_id,
             "site": dep.site,
-            "grant_id": dep.grant_id,
-            "grant_revoked": revoked,
+            "delegation_id": dep.delegation_id,
+            "delegation_recalled": recalled,
+            "pending_recall": pending_recall,
             "service_operation_id": dep.service_operation_id,
             "status": "stopped",
             **({"stop_warning": stop_error} if stop_error else {}),
         }
-
-    def close_all_streams(self) -> None:
-        """Terminate all owned ``clio-relay stream`` subprocesses at process exit."""
-        with self._lock:
-            deps = list(self._deployments.values())
-        for dep in deps:
-            _terminate_proc(dep.stream_proc)
 
 
 _MANAGER_LOCK = threading.Lock()
@@ -1561,5 +1204,4 @@ def get_remote_deploy_manager() -> RemoteDeployManager:
     with _MANAGER_LOCK:
         if _DEFAULT_MANAGER is None:
             _DEFAULT_MANAGER = RemoteDeployManager()
-            atexit.register(_DEFAULT_MANAGER.close_all_streams)
         return _DEFAULT_MANAGER

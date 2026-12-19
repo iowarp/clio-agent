@@ -9,6 +9,7 @@ import os
 from collections.abc import Callable
 from typing import Any
 
+from clio_schemas.vault import VaultError
 from fastapi import FastAPI
 from starlette.datastructures import Headers, QueryParams, State
 from starlette.responses import JSONResponse
@@ -17,11 +18,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from clio_agent import conf
 from clio_agent.gact.peer_user import loopback_peer_is_server_user
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
-from clio_agent.secrets import (
-    SecretStoreBlockedError,
-    SecretVaultLockedError,
-    get_secret_store,
-)
+from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError, get_vault
 
 PeerAddressGetter = Callable[[Scope], str | None]
 PeerUserCheck = Callable[[Scope], bool]
@@ -30,16 +27,8 @@ _GACT_BEARER_SCOPE_KEY = "gact-auth/bearer_token"
 
 
 def save_bearer_token(token: str) -> None:
-    """Persist the GACT instance bearer token in ``SecretStore`` (never exportable)."""
-    get_secret_store().set_secret(
-        _GACT_BEARER_SCOPE_KEY,
-        token.strip(),
-        metadata={
-            "provider": "gact",
-            "export_class": "never",
-            "label": "GACT bearer token",
-        },
-    )
+    """Persist the GACT instance bearer token in the Vault (never exportable)."""
+    get_vault().set_secret(_GACT_BEARER_SCOPE_KEY, token.strip())
 
 
 def _strip_plaintext_bearer_from_config() -> None:
@@ -47,7 +36,7 @@ def _strip_plaintext_bearer_from_config() -> None:
         import yaml  # noqa: PLC0415
 
         from clio_agent import paths  # noqa: PLC0415
-        from clio_agent.secrets.windows_acl import write_private_text  # noqa: PLC0415
+        from clio_agent.vault.store.windows_acl import write_private_text  # noqa: PLC0415
 
         cfg_path = paths.user_config_dir() / "config.yaml"
         if not cfg_path.is_file():
@@ -68,7 +57,7 @@ def _strip_plaintext_bearer_from_config() -> None:
 
 
 def configured_bearer_token() -> str | None:
-    """Resolve the optional GACT bearer token: env, SecretStore, config, then desktop launcher.
+    """Resolve the optional GACT bearer token: env, Vault, config, then desktop launcher.
 
     ``CLIO_AUTH_TOKEN`` is the desktop launcher's contract, not a GACT config
     knob: the desktop shell mints a one-use token and exports it to the server
@@ -82,10 +71,10 @@ def configured_bearer_token() -> str | None:
         return env_token
 
     try:
-        stored = get_secret_store().get_secret(_GACT_BEARER_SCOPE_KEY)
+        stored = get_vault().secret(_GACT_BEARER_SCOPE_KEY)
         if stored and stored.strip():
             return stored.strip()
-    except (SecretStoreBlockedError, SecretVaultLockedError):
+    except (SecretStoreBlockedError, SecretVaultLockedError, VaultError):
         pass
 
     raw_value: Any = conf.resolve(
@@ -97,7 +86,7 @@ def configured_bearer_token() -> str | None:
             try:
                 save_bearer_token(token)
                 _strip_plaintext_bearer_from_config()
-            except (SecretStoreBlockedError, SecretVaultLockedError):
+            except (SecretStoreBlockedError, SecretVaultLockedError, VaultError):
                 pass
             return token
     return os.environ.get("CLIO_AUTH_TOKEN", "").strip() or None

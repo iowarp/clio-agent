@@ -2410,9 +2410,6 @@ secrets.allow_env_credential_seeding: true
 # CLIO_SECRETS_ALLOW_REMOTE_GRANT_FORWARDING  (bool)  <- src/clio_agent/policy/loader.py
 secrets.allow_remote_grant_forwarding: true
 
-# CLIO_SECRETS_ALLOWED_ISSUER_LOCATIONS  (str)  <- src/clio_agent/policy/loader.py
-# secrets.allowed_issuer_locations:  # default unset; resolved in code
-
 # CLIO_SECRETS_FORBID_PLAINTEXT_FILE_FALLBACK  (bool)  <- src/clio_agent/policy/loader.py
 secrets.forbid_plaintext_file_fallback: false
 
