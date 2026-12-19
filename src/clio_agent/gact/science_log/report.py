@@ -837,8 +837,12 @@ def build_report_prompt(study: str) -> str:
     return (
         f"Write a standalone Markdown report for study `{study}` for a reader who has not seen "
         "the science log.\n\n"
-        "First inspect the study using `query_log` (without modifying the log or any workspace "
-        "files), then call `write_study_report(markdown=...)` once with the complete report.\n\n"
+        f'First inspect the study using `query_log` — pass `filter={{"study": "{study}", '
+        '"type": ["question", "hypothesis", "reframe", "conclusion", "conflict", "check"]}}` '
+        'for the core structure and `filter={"study": "'
+        f'{study}", "type": "observation", "limit": 25}}` (or `ids=[...]` for specific cited '
+        "runs) so large studies stay compact — without modifying the log or any workspace files. "
+        "Then call `write_study_report(markdown=...)` once with the complete report.\n\n"
         "Requirements:\n"
         "1. Start with `# <Study question / title>` and a clear lead paragraph stating what was "
         "asked and the answer (or current state if there is no standing conclusion yet).\n"
@@ -897,6 +901,22 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
 
     async with lock:
         _WRITING_KEYS.add(key)
+        bus = getattr(app.state, "bus", None)
+        if bus is not None:
+            from clio_agent.gact.events import Event  # noqa: PLC0415
+
+            starting_status = await run_off_loop(report_status, app, session_id, study)
+            bus.publish(
+                Event(
+                    type="science.entry",
+                    session_id=session_id,
+                    payload={
+                        "study": study,
+                        "kind": "report",
+                        "report": starting_status,
+                    },
+                )
+            )
         side_id = ""
         try:
             entries_before = len(await run_off_loop(log.study_entries, study))
