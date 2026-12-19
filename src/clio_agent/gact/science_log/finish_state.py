@@ -69,6 +69,8 @@ NON_EMPIRICAL_TOOLS = LOG_TOOLS | frozenset(
         "update_a2ui_components",
         "update_a2ui_data_model",
         "delete_a2ui_surface",
+        "inspect_a2ui_surface",
+        "capture_a2ui_surface",
         "publish_dashboard_report",
         "designate_artifact",
         "plan_create",
@@ -96,8 +98,11 @@ NON_EMPIRICAL_TOOLS = LOG_TOOLS | frozenset(
     }
 )
 CODE_TOOLS = frozenset({"run_python", "run_code"})
+FILE_WRITE_TOOLS = frozenset({"fs_write_file", "fs_edit_file", "write_file", "edit_file"})
 STANDING = frozenset({"recorded"})
 NAMED_TOOLS = 8
+STOP_WATERMARK_KEY = "science_log_stop_watermark"
+UNCONCLUDED_ORIGIN_KEY = "science_log_unconcluded_origin"
 
 
 def undecided_after_conclusion(entries: list[dict[str, Any]], branch: str) -> list[dict[str, str]]:
@@ -219,20 +224,53 @@ def _counts(
     )
 
 
-def empirical_calls_since(messages: Iterable[Any], since: str, *, app: Any = None) -> Counter[str]:
-    """Empirical tool calls started after ``since`` that run or mutate study work.
+def _norm_workspace_path(raw: Any) -> str:
+    return str(raw or "").replace("\\", "/").strip().lower()
 
-    Excludes failed calls, read-only calls (built-in catalog, native ``READ_ONLY_ATTR``,
-    and workspace MCP ``readOnlyHint`` annotations), :data:`NON_EMPIRICAL_TOOLS` (views,
-    dashboards, browser/screenshots, plans/todos, ``ask_user``, task waits), and
-    ``run_python`` / ``run_code`` scripts whose nested ``parent_call_id`` calls are
-    non-empty and consist solely of read-only or non-empirical calls.
-    """
+
+def _dashboard_definition_paths(messages: Iterable[Any]) -> set[str]:
+    paths: set[str] = set()
+    for message in messages:
+        for part in _part(message, "parts") or ():
+            if _part(part, "type") != "tool_call":
+                continue
+            if str(_part(part, "tool_name") or "") != "publish_dashboard_report":
+                continue
+            inp = _part(part, "input")
+            if isinstance(inp, Mapping):
+                norm = _norm_workspace_path(inp.get("definition_path") or inp.get("path"))
+                if norm:
+                    paths.add(norm)
+    return paths
+
+
+def _is_dashboard_definition_write(name: str, inp: Any, dashboard_paths: set[str]) -> bool:
+    if not dashboard_paths or name not in FILE_WRITE_TOOLS or not isinstance(inp, Mapping):
+        return False
+    target = _norm_workspace_path(inp.get("filepath") or inp.get("path"))
+    if not target:
+        return False
+    rel_target = target.lstrip("./")
+    for dp in dashboard_paths:
+        rel_dp = dp.lstrip("./")
+        if (
+            target == dp
+            or (rel_dp and target.endswith("/" + rel_dp))
+            or (rel_target and dp.endswith("/" + rel_target))
+        ):
+            return True
+    return False
+
+
+def _empirical_calls_and_latest(
+    messages: Iterable[Any], since: str, *, app: Any = None
+) -> tuple[Counter[str], str]:
     read_only_fn = _tool_read_only_lookup(app)
     message_list = list(messages)
+    dashboard_paths = _dashboard_definition_paths(message_list)
     failed_ids: set[str] = set()
     children_by_parent: dict[str, list[tuple[str, Any, str]]] = {}
-    top_calls: list[tuple[str, Any, str]] = []
+    top_calls: list[tuple[str, Any, str, str]] = []
 
     for message in message_list:
         fallback = str(_part(message, "created_at") or "")
@@ -263,11 +301,14 @@ def empirical_calls_since(messages: Iterable[Any], since: str, *, app: Any = Non
                 if parent_id:
                     children_by_parent.setdefault(parent_id, []).append((name, inp, cid))
                 elif name and started > since:
-                    top_calls.append((name, inp, cid))
+                    top_calls.append((name, inp, cid, started))
 
     found: Counter[str] = Counter()
-    for name, inp, cid in top_calls:
+    latest = ""
+    for name, inp, cid, started in top_calls:
         if cid and cid in failed_ids:
+            continue
+        if _is_dashboard_definition_write(name, inp, dashboard_paths):
             continue
         if not _counts(name, inp, read_only_fn=read_only_fn):
             continue
@@ -275,11 +316,28 @@ def empirical_calls_since(messages: Iterable[Any], since: str, *, app: Any = Non
             children = children_by_parent[cid]
             if children and all(
                 (child_id and child_id in failed_ids)
+                or _is_dashboard_definition_write(child_name, child_inp, dashboard_paths)
                 or not _counts(child_name, child_inp, read_only_fn=read_only_fn)
                 for child_name, child_inp, child_id in children
             ):
                 continue
         found[name] += 1
+        if started > latest:
+            latest = started
+    return found, latest
+
+
+def empirical_calls_since(messages: Iterable[Any], since: str, *, app: Any = None) -> Counter[str]:
+    """Empirical tool calls started after ``since`` that run or mutate study work.
+
+    Excludes failed calls, read-only calls (built-in catalog, native ``READ_ONLY_ATTR``,
+    and workspace MCP ``readOnlyHint`` annotations), :data:`NON_EMPIRICAL_TOOLS` (views,
+    dashboards, browser/screenshots, plans/todos, ``ask_user``, task waits), dashboard
+    definition files written for ``publish_dashboard_report``, and ``run_python`` /
+    ``run_code`` scripts whose nested ``parent_call_id`` calls are non-empty and consist
+    solely of read-only or non-empirical calls.
+    """
+    found, _ = _empirical_calls_and_latest(messages, since, app=app)
     return found
 
 
@@ -473,6 +531,34 @@ def _opened_in_current_redrive(
     return bool(curr_asst_started and root_created and root_created >= curr_asst_started)
 
 
+def _latest_human_origin(messages: Iterable[Any]) -> str:
+    """Latest timestamp of a human turn or answered question/approval in ``messages``."""
+    latest = ""
+    for message in messages:
+        role = str(_part(message, "role") or "")
+        created = str(_part(message, "created_at") or "")
+        if role == "user":
+            if created > latest:
+                latest = created
+            continue
+        if role == "assistant":
+            for part in _part(message, "parts") or ():
+                if _part(part, "type") != "injection":
+                    continue
+                text = str(_part(part, "text") or "")
+                if text.startswith(("[CLIO; question_answer;", "[CLIO; approval;")):
+                    if created > latest:
+                        latest = created
+                    break
+    return latest
+
+
+def _record_session_meta(app: Any, session_id: str, patch: dict[str, Any]) -> None:
+    sessions = getattr(app.state, "sessions", None)
+    if sessions is not None and hasattr(sessions, "update"):
+        sessions.update(session_id, metadata_patch=patch)
+
+
 def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, str] | None:
     """A ``deny`` with its reason while the study is not in a state to end on; else None.
 
@@ -484,8 +570,20 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
     app = context.active_app()
     if app is None or not session_id or _pauses_turn(app, session_id):
         return None
+    sessions = getattr(app.state, "sessions", None)
+    session = (
+        sessions.get(session_id) if sessions is not None and hasattr(sessions, "get") else None
+    )
+    meta = getattr(session, "metadata", None) if session is not None else None
+    watermark = str(meta.get(STOP_WATERMARK_KEY) or "") if isinstance(meta, Mapping) else ""
+    prior_origin = (
+        meta.get(UNCONCLUDED_ORIGIN_KEY)
+        if isinstance(meta, Mapping) and UNCONCLUDED_ORIGIN_KEY in meta
+        else None
+    )
     messages = getattr(app.state, "messages", {})
     session_messages = list(messages.get(session_id, [])) if hasattr(messages, "get") else []
+    human_origin = _latest_human_origin(session_messages)
     log = science_log(app)
     study = log.study_of(session_id)
     if study is None:
@@ -494,9 +592,13 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
         turn_since = _latest_user_at(session_messages)
         if not _is_dedicated_science_turn(app, session_id, session_messages, turn_since):
             return None
-        turn_calls = empirical_calls_since(session_messages, turn_since, app=app)
+        turn_calls, latest_call_at = _empirical_calls_and_latest(
+            session_messages, max(turn_since, watermark), app=app
+        )
         if not turn_calls:
             return None
+        if latest_call_at:
+            _record_session_meta(app, session_id, {STOP_WATERMARK_KEY: latest_call_at})
         return {
             "decision": "deny",
             "reason": study_not_opened_message(turn_calls),
@@ -515,15 +617,26 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
     if not own:
         return None
     since = max(str(entry.get("created_at") or "") for entry in own)
-    calls = empirical_calls_since(session_messages, since, app=app)
-    if not _has_open_plan(app, session_id) and empirical_calls_since(session_messages, "", app=app):
+    effective_since = max(since, watermark)
+    calls, latest_call_at = _empirical_calls_and_latest(session_messages, effective_since, app=app)
+    if (
+        not _has_open_plan(app, session_id)
+        and (calls or prior_origin != human_origin)
+        and empirical_calls_since(session_messages, "", app=app)
+    ):
         unconcluded = unconcluded_study_message(
             effective, session_id, calls_after=calls, since=since
         )
         if unconcluded:
+            patch: dict[str, Any] = {UNCONCLUDED_ORIGIN_KEY: human_origin}
+            if latest_call_at:
+                patch[STOP_WATERMARK_KEY] = max(watermark, latest_call_at)
+            _record_session_meta(app, session_id, patch)
             return {"decision": "deny", "reason": unconcluded, "state": "study_unconcluded"}
     if held_before or not calls:
         return None
+    if latest_call_at:
+        _record_session_meta(app, session_id, {STOP_WATERMARK_KEY: latest_call_at})
     return {
         "decision": "deny",
         "reason": work_message(calls, since),
