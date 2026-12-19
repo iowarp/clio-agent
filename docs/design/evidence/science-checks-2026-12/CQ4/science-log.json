@@ -1,0 +1,211 @@
+{
+  "session_id": "sess_1141f6c4fc68",
+  "in_study": true,
+  "study": "e_0e51e8555679",
+  "root_session_id": "sess_1141f6c4fc68",
+  "branches": [
+    {
+      "session_id": "sess_1141f6c4fc68",
+      "title": "CQ4 declared after run",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_f2151087627644c6aa1544fb22808811",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_0e51e8555679",
+      "study": "e_0e51e8555679",
+      "branch": "sess_1141f6c4fc68",
+      "session": "sess_1141f6c4fc68",
+      "type": "question",
+      "fields": {
+        "statement": "Does a check written after its run mark declared_after_run?",
+        "scope": ""
+      },
+      "links": [],
+      "status": "open",
+      "created_at": "2026-12-19T09:37:40.099154+00:00",
+      "invocation": "call_476784d28f0d"
+    },
+    {
+      "id": "e_35a084551668",
+      "study": "e_0e51e8555679",
+      "branch": "sess_1141f6c4fc68",
+      "session": "sess_1141f6c4fc68",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "A post-hoc check records declared_after_run",
+        "refuting_prediction": "After the observation is accepted, the check's derived declared_after_run is false or absent.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_0e51e8555679"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:37:42.087590+00:00",
+      "invocation": "call_d7f493b8c905"
+    },
+    {
+      "id": "e_67e3a4c0c9f7",
+      "study": "e_0e51e8555679",
+      "branch": "sess_1141f6c4fc68",
+      "session": "sess_1141f6c4fc68",
+      "type": "experiment",
+      "fields": {
+        "method": "Run probe BEFORE writing the check"
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_35a084551668"
+        }
+      ],
+      "status": "running",
+      "created_at": "2026-12-19T09:37:44.047454+00:00",
+      "invocation": "call_ef88c8cd7274",
+      "status_reason": "first observation e_47cb0fcc0728 recorded",
+      "status_at": "2026-12-19T09:37:58.970791+00:00",
+      "status_branch": "sess_1141f6c4fc68",
+      "status_stale": true,
+      "status_stale_reason": "No active run in this branch"
+    },
+    {
+      "id": "e_2a9216817c43",
+      "study": "e_0e51e8555679",
+      "branch": "sess_1141f6c4fc68",
+      "session": "sess_1141f6c4fc68",
+      "type": "check",
+      "fields": {
+        "statement": "Probe returns True",
+        "role": "evidence",
+        "method": "run_python value",
+        "basis": "mechanism test",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_0e51e8555679"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T09:37:56.925397+00:00",
+      "invocation": "call_6baf0c8daf6a",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": true,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_47cb0fcc0728",
+            "value": "pass",
+            "hypothesis": "e_35a084551668",
+            "experiment": "e_67e3a4c0c9f7",
+            "branch": "sess_1141f6c4fc68",
+            "at": "2026-12-19T09:37:58.970791+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_35a084551668",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_47cb0fcc0728"
+            ]
+          }
+        ],
+        "newest_outcome": "e_47cb0fcc0728",
+        "resolved_at": "2026-12-19T09:37:58.970791+00:00",
+        "question": "e_0e51e8555679"
+      }
+    },
+    {
+      "id": "e_47cb0fcc0728",
+      "study": "e_0e51e8555679",
+      "branch": "sess_1141f6c4fc68",
+      "session": "sess_1141f6c4fc68",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_1141f6c4fc68/call_0a6bd11640fb"
+        ],
+        "result": "R1 returned True before check C was declared",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_1141f6c4fc68/call_0a6bd11640fb",
+          "field": "value",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_0a6bd11640fb",
+            "tool": "run_python",
+            "args": {
+              "code": "True",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T09:37:46.013665+00:00",
+            "completed_at": "2026-12-19T09:37:51.645089+00:00",
+            "result_sha256": "728d534062d082b615ece9ad6f1bf10140e29083322e0f917da3a4a6e3812b97",
+            "reference": "call:sess_1141f6c4fc68/call_0a6bd11640fb",
+            "session": "sess_1141f6c4fc68",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_67e3a4c0c9f7"
+        },
+        {
+          "relation": "check",
+          "to": "e_2a9216817c43"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T09:37:58.970791+00:00",
+      "invocation": "call_6368e2a565b8"
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_0e51e8555679/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 6,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}
