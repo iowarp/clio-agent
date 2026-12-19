@@ -77,7 +77,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
     payload: dict[str, Any] = {
         "vault": vault.identity.model_dump(mode="json"),
         "vault_dir": str(vault.directory),
-        "posture": posture.model_dump(mode="json"),
+        "posture": vault.posture_dict(),
         "credential_count": len(entries),
         "providers": providers,
     }
