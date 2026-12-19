@@ -160,9 +160,9 @@ Both files below are untouched CLIO HTML exports produced with **Omit attached d
 content** checked. Opening them runs locally in your browser without contacting any
 server.
 
-- [Open the optical interface twin session](https://clio.iowarp.ai/conversations/papers/optics-interface/): The recorded Optics Express 1.6-Tbps session: blind reading passes, 22 pre-declared checks, marimo twin, WebAssembly export and Science log. 45 MB.
+- [Open the optical interface twin session](https://clio.iowarp.ai/conversations/papers/optics-interface/): The recorded Optics Express 1.6-Tbps session: blind reading passes, 22 pre-declared checks, marimo twin, WebAssembly export and Science log. 26 MB.
 
-- [Open the Gray–Scott twin session](https://clio.iowarp.ai/conversations/papers/gray-scott/): The recorded reaction-diffusion session: background PDE runs, kinetics and Lyapunov checks, region-comment edit, fit-supersede check and Science log. 55 MB.
+- [Open the Gray–Scott twin session](https://clio.iowarp.ai/conversations/papers/gray-scott/): The recorded reaction-diffusion session: background PDE runs, kinetics and Lyapunov checks, region-comment edit, fit-supersede check and Science log. 43 MB.
 
 ## What these recordings show
 

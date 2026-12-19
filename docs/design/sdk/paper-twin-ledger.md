@@ -111,12 +111,20 @@ scoring, fixed-version verification, annotated PDF check, and neutral-wording sw
   and `paper/annotated.pdf` verified with `7` `/Highlight` annotations at the finding passages), and
   `PQ29` (full sweep across all `280` items in `PQ22`, `PQ24`, `PQ25`, `PQ26`, and `PQ27`: **`0`
   causes attributed and `0` persons named**).
-- Added the general `omit_document_renders` (`Omit document images`) option to CLIO's Export menu
-  (`PT-D3`: `src/clio_agent/gact/session_export_document_media.py`, `routes/session_export.py`,
-  `session_export_archive.py`, `session_export_document.py`, and `external/gact-tui` `177a37593`),
-  live-verified on the running stack (`docs/design/evidence/paper-twin-2026-12/export-omit-document-images/`),
-  pushed untouched CLIO HTML exports of Paper A (`44,650,780` B) and Paper B (`54,862,361` B) to
-  `JaimeCernuda/clio-exports` (`fca99fdc7a136dc53088a92f32e275e10ced1f46`), pinned them in
+- Added and widened the general `omit_document_renders` (`Omit attached document content`) option in
+  CLIO's Export menu (`PT-D3`: `src/clio_agent/gact/session_export_document_media.py`,
+  `routes/session_export.py`, `session_export_archive.py`, `session_export_document.py`, and
+  `external/gact-tui` `82108ea0b`), omitting copied source-document passages (~12+ consecutive words
+  replaced with `"Passage from <document>, p. N, omitted"`), rendered pages/figures, and copied binary
+  documents across parent/child transcripts, tool previews, and snapshots while showing per-document
+  omitted passage and image counts in the Export dialog and preserving short quotes/citations,
+  transcript, tool calls, Science log, and computed/app captures. Live-verified on the running stack
+  (`docs/design/evidence/paper-twin-2026-12/export-omit-document-images/`), pushed untouched CLIO HTML
+  exports of Paper A (`26,478,103` B; `paper-a.pdf` 40-char samples `223/263` → `1/263` at `step=140`
+  and `170/196` → `2/196` at `step=185`, `0` body-prose hits, `0` page renders, `0` `%PDF-` blobs) and
+  Paper B (`42,500,706` B; `source.pdf` 40-char samples `93/213` → `1/213` at `step=80` and
+  `76/158` → `0/158` at `step=110`, `text.tex` `145/145` → `0/145`, `0` page renders, `0` `%PDF-`
+  blobs) to `JaimeCernuda/clio-exports` (`88e171f4bfbe54e91ba3091d2396231e7c777f5b`), pinned them in
   `site/src/lib/published-conversations.ts`, authored
   `site/src/content/docs/docs/examples/paper-twin.mdx` (plus `examples/index.mdx`, `sidebar.mjs`,
   `exports.mdx`), and updated the bundled `guide` plugin docs (`export-docs-markdown.mjs --check`
@@ -137,8 +145,8 @@ scoring, fixed-version verification, annotated PDF check, and neutral-wording sw
 | --- | --- | --- | --- |
 | clio-agent | `claude/pensive-carson-bs4jtd-paper-twin` | `36e8db76a`, merged `e062b258`, `-marimo` `8d781427`, and `-checks` `cd37e34ee` | updated on commit |
 | clio-agent-marketplace | `claude/pensive-carson-bs4jtd-paper-twin` | `f4ddb9c`, merged `92b7d54a`, `-marimo` `c7dc3a28`, and `-checks` `bfbc8496` | `bfbc8496` |
-| gact-tui | `claude/pensive-carson-bs4jtd-paper-twin` | `5ee0b518b`, merged `0cc1e7f74`, `-marimo` `b6af4fe4`, and `-checks` `502d0145` | `177a37593` |
-| clio-exports (`JaimeCernuda/clio-exports`) | `claude/pensive-carson-bs4jtd-paper-twin` | `main` | `fca99fdc7a136dc53088a92f32e275e10ced1f46` |
+| gact-tui | `claude/pensive-carson-bs4jtd-paper-twin` | `5ee0b518b`, merged `0cc1e7f74`, `-marimo` `b6af4fe4`, and `-checks` `502d0145` | `82108ea0b` |
+| clio-exports (`JaimeCernuda/clio-exports`) | `claude/pensive-carson-bs4jtd-paper-twin` | `main` | `88e171f4bfbe54e91ba3091d2396231e7c777f5b` |
 | clio-schemas | none | pinned by clio-agent `pyproject.toml`. Not changed by this plan | unchanged |
 
 **Base.**
@@ -190,22 +198,41 @@ envelopes) and merged `--no-ff` into `claude/pensive-carson-bs4jtd-paper-twin` (
 Verified live in `sess_6028077175c1`: all 22 quantitative evidence checks and 5 study targets
 resolved cleanly through `outcome` with zero `measurement_field_unknown` errors.
 
-**PT-D3 (settled). General `Omit document images` (`omit_document_renders`) export option and untouched published exports.**
-Neither Paper A (`Optica Open Access Publishing Agreement`) nor Paper B (unverified arXiv deposit)
-permits republishing rendered manuscript pages, and published evidence must be CLIO's own untouched
-HTML export. Added `omit_document_renders: bool = False` across `clio-agent`
-(`src/clio_agent/gact/session_export_document_media.py`, `routes/session_export.py`,
-`session_export_archive.py`, `session_export_document.py`) and `external/gact-tui` (`177a37593`:
-`Omit document images` option in the Export menu and `Document image omitted from this export`
-placeholder card naming the source document and page range). Verified live across parent and child
-sessions (`0` page renders, `0` base64 PDF blobs, all app/marimo/chart images retained;
-`docs/design/evidence/paper-twin-2026-12/export-omit-document-images/`), pushed untouched HTML
-exports to `JaimeCernuda/clio-exports` on `claude/pensive-carson-bs4jtd-paper-twin`
-(`fca99fdc7a136dc53088a92f32e275e10ced1f46`: `papers/Optics-Express-1600G-conversation.html`,
-`44,650,780` B, `sha256: bd3a9a4a685730a3ad5fa6c99b950f2deb910d38c35b606c23bfa0326782774c`;
-`papers/Gray-Scott-patterns-conversation.html`, `54,862,361` B,
-`sha256: cbb2f9ce1de6331864a7d752f731d64aec31ab1ad19066d295a7e45e87111d7f`), pinned that commit in
-`site/src/lib/published-conversations.ts` (`/conversations/papers/optics-interface/` and
+**PT-D3 (settled). General `Omit attached document content` (`omit_document_renders`) export option and untouched published exports.**
+Neither Paper A (`Optica Open Access Publishing Agreement`) nor Paper B (*Science* / arXiv deposit)
+permits republishing the manuscript's full text or rendered pages, and published evidence must be
+CLIO's own untouched HTML export. Added and widened `omit_document_renders: bool = False` across
+`clio-agent` (`src/clio_agent/gact/session_export_document_media.py`, `routes/session_export.py`,
+`session_export_archive.py`, `session_export_document.py`) and `external/gact-tui` (`82108ea0b`:
+`Omit attached document content` (`passages and images`) option in the Export menu, live per-document
+omitted passage and image counts via `GET /v1/sessions/{session_id}/export/document-omissions`,
+omission of non-viewer archive binaries in transcript-only snapshots, `"Passage from <document>, p. N, omitted"`
+for copied runs of ~12+ consecutive source words across parent/child transcripts, tool previews, and
+snapshots, `"Document image omitted (<document>, page N)"` for rendered document pages/figures, and
+omission of whole-document binary copies such as `annotated.pdf`). Verified live on the running stack
+(`docs/design/evidence/paper-twin-2026-12/export-omit-document-images/`):
+- **Paper A (`sess_a443fba55c41` → `papers/Optics-Express-1600G-conversation.html`)**: Export dialog
+  reported `paper-a.pdf: 89 passages, 10 images`; untouched export size reduced from `41,026,562` B to
+  `26,478,103` B (`25.25 MiB`, `sha256: 5584eea032b1bd32d93a1c8d8ad36f17c459fc2ecc7377ebb254539964cd96b7`).
+  40-char passage sampling across `paper-a.pdf` dropped from `223/263` → **`1/263`** at `step=140`
+  (sole hit: 6-word cited reference title `'geneous Integration for Silicon Photonic'` on p. 17) and
+  `170/196` → **`2/196`** at `step=185` (two bibliography URLs on p. 17; `0` body-prose hits across all
+  17 pages), `3,128` passage placeholders and `212` image placeholders written across archive views,
+  `0` rendered document page images, `0` `%PDF-` blobs, and all `3` marimo/WebAssembly browser captures
+  preserved.
+- **Paper B (`sess_f263b9935aee` → `papers/Gray-Scott-patterns-conversation.html`)**: Export dialog
+  reported `source.pdf: 49 passages, 3 images`, `text.tex: 80 passages, 0 images`,
+  `fig1.ps: 0 passages, 2 images`; untouched export size reduced from `46,230,662` B to `42,500,706` B
+  (`40.53 MiB`, `sha256: 104a3067fa304263bb87cc30d1913ff9c94beaa19c7bc0b1df237458cb88ce13`). 40-char
+  passage sampling across `source.pdf` dropped from `93/213` → **`1/213`** at `step=80` (sole hit:
+  Kuramoto's 5-word cited book title `'hemical Oscillations, Waves, and Turbule'` on p. 8) and
+  `76/158` → **`0/158`** at `step=110`, and across `text.tex` dropped from `145/145` → **`0/145`** at
+  `step=75`, with `5,532` passage placeholders and `115` image placeholders across archive views, `0`
+  rendered document page/figure images, `0` `%PDF-` blobs, and all `9` computed simulation/marimo
+  browser captures preserved.
+Pushed both untouched exports to `JaimeCernuda/clio-exports` on
+`claude/pensive-carson-bs4jtd-paper-twin` (`88e171f4bfbe54e91ba3091d2396231e7c777f5b`), pinned that
+commit in `site/src/lib/published-conversations.ts` (`/conversations/papers/optics-interface/` and
 `/conversations/papers/gray-scott/`), and authored `site/src/content/docs/docs/examples/paper-twin.mdx`
 and `site/src/content/docs/docs/exports.mdx`.
 

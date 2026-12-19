@@ -154,11 +154,45 @@ _MAX_TEXT_EXTRACT_BYTES = 32 * 1024 * 1024
 _MAX_DOC_CACHE_ENTRIES = 64
 
 _PAGE_RE = re.compile(r"^(?:page|pg|p)[-_]?0*([1-9]\d*)(?:[-_.].*)?$", re.IGNORECASE)
+_BARE_PAGE_RE = re.compile(r"^0*([1-9]\d{0,3})$")
+_TRAILING_PAGE_RE = re.compile(
+    r"(?:^|[-_.])(?:page|paper|pg|doc|document)[-_.]*0*([1-9]\d{0,3})$",
+    re.IGNORECASE,
+)
 _SLIDE_RE = re.compile(r"^(?:slide|sheet)[-_]?0*([1-9]\d*)(?:[-_.].*)?$", re.IGNORECASE)
 _CONTACT_RE = re.compile(r"^contact[-_]?0*sheet[-_]?0*([1-9]\d*)(?:[-_.].*)?$", re.IGNORECASE)
 _FIGURE_RE = re.compile(r"^(?:fig(?:ure)?)[-_.]?0*([1-9]\d*[a-z]?)(?:[-_.].*)?$", re.IGNORECASE)
+_HEX_STEM_RE = re.compile(r"^[0-9a-f]{12,64}$", re.IGNORECASE)
+_DOC_RENDER_MARKERS = (
+    "fitz.",
+    "import fitz",
+    "pymupdf",
+    "pypdfium2",
+    "pdfdocument",
+    "pdfreader",
+    "pdf2image",
+    "pdftoppm",
+    "pdfimages",
+    "arxiv.org/src/",
+    "arxiv.org/pdf/",
+)
+_PLOT_LIBRARY_MARKERS = (
+    "matplotlib",
+    "plt.savefig",
+    "fig.savefig",
+    "plotly",
+)
+_IMG_PATH_IN_TEXT_RE = re.compile(
+    r"""(?P<path>(?:[A-Za-z]:[\\/]|/)(?:[^\r\n"'`<>|*?]+?\.(?:png|jpe?g|webp|gif|bmp|tiff?)))""",
+    re.IGNORECASE,
+)
+_DIR_PATH_IN_TEXT_RE = re.compile(
+    r"""(?P<path>(?:[A-Za-z]:[\\/]|/)[^\r\n"'`<>|*?]{4,240})""",
+)
 _DATA_IMAGE_RE = re.compile(r"^data:image/[a-z0-9.+-]+;base64,", re.IGNORECASE)
-_DEHYPHEN_RE = re.compile(r"([A-Za-z])-\s*\r?\n\s*([a-z])")
+_DEHYPHEN_RE = re.compile(
+    r"([A-Za-z])-\s*(?:(?:\\+r)?\\+n|\r?\n)(?:[ \t]*\d{1,6}(?:\t|\\+t))?\s*([a-z])"
+)
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _SLIDE_XML_RE = re.compile(r"^ppt/slides/slide(\d+)\.xml$", re.IGNORECASE)
 _DOC_PATH_IN_TEXT_RE = re.compile(
@@ -166,7 +200,8 @@ _DOC_PATH_IN_TEXT_RE = re.compile(
     re.IGNORECASE,
 )
 _ESCAPE_OR_WORD_RE = re.compile(
-    r"""\\(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[nrtbfv\\'"])|([^\W_]+(?:\u00ad[^\W_]+)*)""",
+    r"""(?:\A|\r?\n|(?:\\+r)?\\+n)[ \t]*\d{1,6}(?:\t|\\+t)"""
+    r"""|\\+(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[nrtbfv'"])|\\+|([^\W_]+(?:\u00ad[^\W_]+)*)""",
     re.UNICODE,
 )
 _BINARY_BASE64_PREFIXES = (
@@ -328,17 +363,21 @@ def _choose_primary_document(
     if not candidates:
         return ("", None)
 
-    def rank(item: Path) -> tuple[int, int, int, str]:
+    def rank(item: Path) -> tuple[int, int, int, int, str]:
         stem = item.stem.lower()
         ext_priority = 0 if item.suffix.lower() == ".pdf" else 1
         derived = 1 if stem.startswith(_DERIVED_DOC_PREFIXES) else 0
+        hex_hash = 1 if _HEX_STEM_RE.match(stem) else 0
         generic = 1 if stem in _GENERIC_DOC_STEMS else 0
-        return (derived, generic, ext_priority, item.name.lower())
+        return (derived, hex_hash, generic, ext_priority, item.name.lower())
 
     ordered = sorted(candidates, key=rank)
     best = ordered[0]
-    if best.stem.lower() in _GENERIC_DOC_STEMS or best.stem.lower().startswith(
-        _DERIVED_DOC_PREFIXES
+    best_stem = best.stem.lower()
+    if (
+        best_stem in _GENERIC_DOC_STEMS
+        or best_stem.startswith(_DERIVED_DOC_PREFIXES)
+        or _HEX_STEM_RE.match(best_stem)
     ):
         sha = _file_sha256(best)
         if sha and sha in sha_to_root_name:
@@ -503,11 +542,17 @@ def _extract_document_units(path: Path) -> list[tuple[str, int, str]]:
 
 
 def _normalize_unicode_token(raw: str) -> str:
+    if raw.isascii():
+        low = raw.lower()
+        return low if low.isalnum() else "".join(ch for ch in low if ch.isalnum())
     cleaned = unicodedata.normalize("NFKC", raw.replace("\u00ad", "")).casefold()
     return "".join(ch for ch in cleaned if ch.isalnum())
 
 
 def _normalize_ascii_alpha_token(raw: str) -> str:
+    if raw.isascii():
+        low = raw.lower()
+        return low if low.isalpha() else "".join(ch for ch in low if "a" <= ch <= "z")
     cleaned = unicodedata.normalize("NFKC", raw.replace("\u00ad", "")).casefold()
     return "".join(ch for ch in cleaned if "a" <= ch <= "z")
 
@@ -548,10 +593,15 @@ def _extract_location_label(
 
     if match := _PAGE_RE.match(stem):
         return f"page {int(match.group(1))}"
+    if match := _TRAILING_PAGE_RE.search(stem):
+        return f"page {int(match.group(1))}"
     if match := _SLIDE_RE.match(stem):
         return f"slide {int(match.group(1))}"
     if match := _CONTACT_RE.match(stem):
         return f"contact sheet {int(match.group(1))}"
+    norm_full = _norm_path(path_str).lower()
+    if (doc_path is not None or "/pages/" in norm_full) and (match := _BARE_PAGE_RE.match(stem)):
+        return f"page {int(match.group(1))}"
     if match := _FIGURE_RE.match(stem):
         fig_id = match.group(1).lower()
         if doc_path is not None and doc_path.suffix.lower() == ".pdf":
@@ -566,6 +616,8 @@ def _extract_location_label(
             if fig_id in fig_map:
                 return f"page {fig_map[fig_id]} (figure {fig_id})"
         return f"figure {fig_id}"
+    if "/scratch/" in norm_full or "/.tmp" in norm_full or "/temp/" in norm_full:
+        return "rendered view"
     return stem or "rendered view"
 
 
@@ -582,6 +634,7 @@ class DocumentRenderIndex:
         self._by_call_id: dict[str, OmittedDocumentRender] = {}
         self._doc_file_by_norm_path: dict[str, OmittedDocumentRender] = {}
         self._doc_file_by_sha: dict[str, OmittedDocumentRender] = {}
+        self._doc_path_by_name: dict[str, Path] = {}
         self._figure_page_cache: dict[str, dict[str, int]] = {}
 
         self._ordered_documents: list[str] = []
@@ -589,11 +642,12 @@ class DocumentRenderIndex:
         self._alnum_shingles: dict[tuple[str, ...], list[tuple[int, int]]] = {}
         self._alpha_shingles: dict[tuple[str, ...], list[tuple[int, int]]] = {}
         self._ascii_alpha_shingles: dict[tuple[str, ...], list[tuple[int, int]]] = {}
+        self._token_vocab: set[str] = set()
+        self._text_cache: dict[str, str] = {}
         self._passage_hits_by_doc: dict[str, set[tuple[Any, ...]]] = {}
         self._image_hits_by_doc: dict[str, set[str]] = {}
         self._placeholder_guard_re = re.compile(
-            r"Passage from [^,\r\n]+(?:, (?:pp?\.|slides?|sheets?|sections?) [0-9-]+)?, omitted"
-            r"|Passage from [^\r\n]+ omitted"
+            r"Passage from [^\r\n\t\\]{1,120}?(?:, (?:pp?\.|slides?|sheets?|sections?) [0-9-]+)?,? omitted"
         )
         self._build(app, transcript)
 
@@ -676,6 +730,7 @@ class DocumentRenderIndex:
         self._register_document_name(clean)
         if path is None:
             return
+        self._doc_path_by_name.setdefault(clean, path)
         display = str(path).removeprefix("\\\\?\\")
         info = OmittedDocumentRender(
             document=clean,
@@ -708,6 +763,7 @@ class DocumentRenderIndex:
     ) -> None:
         if len(tokens) < _PASSAGE_MIN_WORDS:
             return
+        self._token_vocab.update(tokens)
         stream_idx = len(self._streams)
         self._streams.append(
             _IndexedStream(
@@ -861,7 +917,19 @@ class DocumentRenderIndex:
         if payload.get("schema") != "clio.document-preparation.v1":
             return ""
         source = str(payload.get("source") or payload.get("pdf") or "")
-        doc_name = Path(source.replace("\\", "/")).name if source else "attached document"
+        doc_name = ""
+        if source:
+            src_norm = _norm_path(source)
+            if src_norm in self._doc_file_by_norm_path:
+                doc_name = self._doc_file_by_norm_path[src_norm].document
+            else:
+                src_sha = _file_sha256(Path(source))
+                if src_sha and src_sha in self._doc_file_by_sha:
+                    doc_name = self._doc_file_by_sha[src_sha].document
+            if not doc_name:
+                doc_name = Path(source.replace("\\", "/")).name
+        if not doc_name:
+            doc_name = "attached document"
         self._register_document_name(doc_name)
         for item in payload.get("images") or ():
             if not isinstance(item, Mapping):
@@ -1390,12 +1458,73 @@ class DocumentRenderIndex:
                             resolved_c = cpath
                         if resolved_c.is_file() and not resolved_c.is_symlink():
                             context_docs.append((cpath.name, resolved_c))
+
+        # Index source document text FIRST so SHA-256 canonical document names
+        # (e.g. workspace source.pdf vs hex-hashed prepare_document cache copies)
+        # and known document filenames are populated before image classification:
+        # 0) Explicit user context_files (excluding agent-written files)
+        # 1) Non-derived workspace documents (excluding agent-written files)
+        # 2) Tool-referenced documents in workspace or system temp dir (human names before hex hashes)
+        indexed_paths: set[str] = set()
+        indexed_shas: set[str] = set()
+        deferred_docs: list[tuple[str, Path]] = list(workspace_derived_docs)
+
+        for doc_name, doc_path in context_docs:
+            norm = _norm_path(doc_path)
+            if norm in produced_paths:
+                deferred_docs.append((doc_name, doc_path))
+                continue
+            if norm in indexed_paths:
+                continue
+            indexed_paths.add(norm)
+            sha = _file_sha256(doc_path)
+            if sha and sha in indexed_shas:
+                existing_info = self._doc_file_by_sha.get(sha)
+                self._register_document_file(
+                    existing_info.document if existing_info else doc_name, doc_path
+                )
+                continue
+            if sha:
+                indexed_shas.add(sha)
+            self._index_document_units(
+                doc_name, _extract_document_units(doc_path), source_path=doc_path
+            )
+
+        tool_docs = self._discover_tool_referenced_documents(rows)
+        ordered_source_docs = sorted(
+            [*workspace_primary_docs, *tool_docs],
+            key=lambda item: 1 if _HEX_STEM_RE.match(Path(item[0]).stem) else 0,
+        )
+        for doc_name, doc_path in ordered_source_docs:
+            norm = _norm_path(doc_path)
+            if norm in indexed_paths:
+                continue
+            if norm in produced_paths and not _HEX_STEM_RE.match(doc_path.stem):
+                deferred_docs.append((doc_name, doc_path))
+                continue
+            indexed_paths.add(norm)
+            sha = _file_sha256(doc_path)
+            if sha and sha in indexed_shas:
+                existing_info = self._doc_file_by_sha.get(sha)
+                self._register_document_file(
+                    existing_info.document if existing_info else doc_name, doc_path
+                )
+                continue
+            if sha:
+                indexed_shas.add(sha)
+            self._index_document_units(
+                doc_name, _extract_document_units(doc_path), source_path=doc_path
+            )
+
+        for row in rows:
             for record in row.get("tool_records") or ():
                 if not isinstance(record, Mapping):
                     continue
                 unwrapped = self._unwrap_tool_result(record.get("output"))
                 if unwrapped is not None:
                     self._record_manifest_payload(unwrapped)
+
+        self._discover_script_rendered_images(rows)
 
         # Two passes so workspace hits populate SHA-256 table before scratch copies are checked.
         pending: list[tuple[str, str, str, str, dict[str, Any]]] = []
@@ -1430,6 +1559,23 @@ class DocumentRenderIndex:
                         in {"clio.workspace_image.v1", "clio.workspace_pdf.v1"}
                     ):
                         pending.append((sid, wid, call_id, tool_name, dict(result)))
+                msg_meta = message.get("metadata")
+                tools_called = (
+                    msg_meta.get("tools_called") if isinstance(msg_meta, Mapping) else None
+                )
+                if isinstance(tools_called, list):
+                    for tc in tools_called:
+                        if not isinstance(tc, Mapping):
+                            continue
+                        tc_cid = str(tc.get("call_id") or tc.get("id") or "")
+                        tc_name = str(tc.get("tool_name") or tc.get("name") or "")
+                        tc_res = self._unwrap_tool_result(tc.get("result") or tc.get("output"))
+                        if tc_res is not None and (
+                            tc_name in {"view_image", "view_pdf"}
+                            or tc_res.get("type")
+                            in {"clio.workspace_image.v1", "clio.workspace_pdf.v1"}
+                        ):
+                            pending.append((sid, wid, tc_cid, tc_name, tc_res))
             # Collect any viewed-*.pdf snapshots in case the original PDF was moved/removed.
             if roots and sid:
                 s_dir = spill_directory(roots[0], session_id=sid)
@@ -1511,56 +1657,6 @@ class DocumentRenderIndex:
                         is_pdf_view=is_pdf_view,
                     )
 
-        # Index source document text in priority order:
-        # 0) Explicit user context_files (excluding agent-written files)
-        # 1) Non-derived workspace documents (excluding agent-written files)
-        # 2) Tool-referenced documents in workspace or system temp dir
-        # 3) Retained view_pdf snapshot slices when source file is absent
-        # 4) Derived/produced documents (e.g. annotated.pdf): deduplicated against 0-3
-        indexed_paths: set[str] = set()
-        indexed_shas: set[str] = set()
-        deferred_docs: list[tuple[str, Path]] = list(workspace_derived_docs)
-
-        for doc_name, doc_path in context_docs:
-            norm = _norm_path(doc_path)
-            if norm in produced_paths:
-                deferred_docs.append((doc_name, doc_path))
-                continue
-            if norm in indexed_paths:
-                continue
-            indexed_paths.add(norm)
-            sha = _file_sha256(doc_path)
-            if sha and sha in indexed_shas:
-                self._register_document_file(doc_name, doc_path)
-                continue
-            if sha:
-                indexed_shas.add(sha)
-            self._index_document_units(
-                doc_name, _extract_document_units(doc_path), source_path=doc_path
-            )
-
-        tool_docs = self._discover_tool_referenced_documents(rows)
-        for doc_name, doc_path in [*workspace_primary_docs, *tool_docs]:
-            norm = _norm_path(doc_path)
-            if norm in indexed_paths:
-                continue
-            if norm in produced_paths:
-                deferred_docs.append((doc_name, doc_path))
-                continue
-            indexed_paths.add(norm)
-            sha = _file_sha256(doc_path)
-            if sha and sha in indexed_shas:
-                existing_info = self._doc_file_by_sha.get(sha)
-                self._register_document_file(
-                    existing_info.document if existing_info else doc_name, doc_path
-                )
-                continue
-            if sha:
-                indexed_shas.add(sha)
-            self._index_document_units(
-                doc_name, _extract_document_units(doc_path), source_path=doc_path
-            )
-
         for doc_name, snap_file, req_pages in viewed_pdf_snapshots:
             clean_label = _clean_doc_label(doc_name)
             if clean_label in self._ordered_documents:
@@ -1589,6 +1685,126 @@ class DocumentRenderIndex:
                 source_path=doc_path,
                 deduplicate_derived=True,
             )
+
+    def _discover_script_rendered_images(self, rows: list[Mapping[str, Any]]) -> None:
+        """Register scratch/temp images rendered from source documents by scripts."""
+        doc_names_lower = [
+            (doc_name.lower(), doc_name, self._doc_path_by_name.get(doc_name))
+            for doc_name in self._ordered_documents
+            if not _HEX_STEM_RE.match(Path(doc_name).stem)
+        ]
+        for row in rows:
+            wid = str((row.get("session") or {}).get("workspace_id") or "")
+            ws_roots = self._roots_by_wid.get(wid, [])
+            for record in row.get("tool_records") or ():
+                if not isinstance(record, Mapping):
+                    continue
+                t_name = str(record.get("tool") or "")
+                if t_name in {"view_image", "view_pdf", "prepare_document"}:
+                    continue
+                in_strings: list[str] = []
+                out_strings: list[str] = []
+                self._collect_strings(record.get("input"), in_strings)
+                self._collect_strings(record.get("output"), out_strings)
+                combined = "\n".join([*in_strings, *out_strings])
+                if not combined:
+                    continue
+                combined_low = combined.lower()
+                has_render_marker = any(m in combined_low for m in _DOC_RENDER_MARKERS)
+                matched_doc = ""
+                matched_doc_path: Path | None = None
+                for low_name, orig_name, d_path in doc_names_lower:
+                    if low_name and low_name in combined_low:
+                        matched_doc = orig_name
+                        matched_doc_path = d_path
+                        break
+                if not has_render_marker and not matched_doc:
+                    continue
+                has_plot_marker = any(m in combined_low for m in _PLOT_LIBRARY_MARKERS)
+                if has_plot_marker and not has_render_marker:
+                    continue
+                doc_name = matched_doc or self._default_document_for_workspace(wid)
+                if matched_doc_path is None:
+                    matched_doc_path = self._doc_path_by_name.get(doc_name)
+
+                candidate_files: list[Path] = []
+                for m in _IMG_PATH_IN_TEXT_RE.finditer(combined):
+                    raw_img = m.group("path").strip().replace("\\\\", "\\")
+                    if _is_app_capture_path(raw_img):
+                        continue
+                    p_img = Path(raw_img)
+                    try:
+                        res = (
+                            p_img.resolve()
+                            if p_img.is_absolute()
+                            else (ws_roots[0] / p_img).resolve()
+                            if ws_roots
+                            else None
+                        )
+                    except OSError:
+                        res = None
+                    if res is not None and res.is_file() and not res.is_symlink():
+                        norm_res = _norm_path(res).lower()
+                        if (
+                            "/scratch/" in norm_res
+                            or "/.tmp" in norm_res
+                            or "/temp/" in norm_res
+                            or "/paper/" in norm_res
+                        ):
+                            candidate_files.append(res)
+
+                input_joined = "\n".join(in_strings).lower()
+                seen_dirs: set[str] = set()
+                for dm in _DIR_PATH_IN_TEXT_RE.finditer(combined):
+                    raw_dir = dm.group("path").strip().rstrip("\\/.,;:)]}").replace("\\\\", "\\")
+                    norm_d = _norm_path(raw_dir).lower()
+                    if "/scratch/" not in norm_d and "/.tmp" not in norm_d:
+                        continue
+                    if norm_d in seen_dirs:
+                        continue
+                    seen_dirs.add(norm_d)
+                    d_obj = Path(raw_dir)
+                    try:
+                        ext_dir = Path(win_extended_path(d_obj))
+                        if not ext_dir.is_dir():
+                            continue
+                        entries = list(ext_dir.iterdir())
+                    except OSError:
+                        continue
+                    for entry in entries:
+                        if entry.suffix.lower() not in _IMAGE_EXTENSIONS or not entry.is_file():
+                            continue
+                        entry_str = str(entry).removeprefix("\\\\?\\")
+                        if _is_app_capture_path(entry_str):
+                            continue
+                        stem_low = entry.stem.lower()
+                        prefix_low = re.sub(r"[-_.]?\d+$", "", stem_low)
+                        if (
+                            entry.name.lower() in combined_low
+                            or stem_low in input_joined
+                            or (len(prefix_low) >= 4 and prefix_low in input_joined)
+                        ):
+                            candidate_files.append(Path(entry_str))
+
+                for img_file in candidate_files:
+                    norm_img = _norm_path(img_file)
+                    if norm_img in self._by_norm_path:
+                        continue
+                    page_label = _extract_location_label(
+                        str(img_file),
+                        doc_path=matched_doc_path,
+                        figure_page_cache=self._figure_page_cache,
+                    )
+                    info = OmittedDocumentRender(
+                        document=doc_name,
+                        page=page_label,
+                        placeholder=build_placeholder(doc_name, page_label),
+                        source_path=str(img_file),
+                    )
+                    self._by_norm_path[norm_img] = info
+                    sha = _file_sha256(img_file)
+                    if sha:
+                        self._by_sha.setdefault(sha, info)
 
     def _scan_text_pass(
         self,
@@ -1759,6 +1975,11 @@ class DocumentRenderIndex:
         """Replace >=12-word copied source-document runs with page-attributed placeholders."""
         if not self.has_passage_index or len(text) < 35:
             return text
+        cacheable = len(text) <= 262_144
+        if cacheable:
+            cached = self._text_cache.get(text)
+            if cached is not None:
+                return cached
         if _DATA_IMAGE_RE.match(text):
             return text
         if len(text) > 4096 and re.search(r"[\s\\]", text[:1024]) is None:
@@ -1770,21 +1991,56 @@ class DocumentRenderIndex:
             or (stripped[0] == "[" and stripped[-1] == "]")
         ):
             try:
-                parsed = json.loads(stripped)
+                parsed = json.loads(stripped, strict=False)
             except ValueError:
                 parsed = None
             if isinstance(parsed, (dict, list)):
                 scrubbed_obj = self.scrub_value(parsed)
                 if scrubbed_obj != parsed:
                     indent = 2 if "\n  " in stripped[:80] else None
-                    return json.dumps(scrubbed_obj, ensure_ascii=False, indent=indent)
+                    rendered = json.dumps(scrubbed_obj, ensure_ascii=False, indent=indent)
+                    if cacheable and len(self._text_cache) < 32_768:
+                        self._text_cache[text] = rendered
+                    return rendered
+                if cacheable and len(self._text_cache) < 32_768:
+                    self._text_cache[text] = text
                 return text
 
-        out = self._scan_text_pass(text, shingle_table=self._alnum_shingles, mode="alnum")
+        if self._token_vocab:
+            vocab = self._token_vocab
+            vocab_hits = 0
+            for m in _ESCAPE_OR_WORD_RE.finditer(text):
+                raw_w = m.group(1)
+                if not raw_w or len(raw_w) > 80:
+                    continue
+                tok_u = _normalize_unicode_token(raw_w)
+                if tok_u and tok_u in vocab:
+                    vocab_hits += 1
+                    if vocab_hits >= 4:
+                        break
+                    continue
+                tok_a = _normalize_ascii_alpha_token(raw_w)
+                if tok_a and tok_a in vocab:
+                    vocab_hits += 1
+                    if vocab_hits >= 4:
+                        break
+            if vocab_hits < 4:
+                if cacheable and len(self._text_cache) < 32_768:
+                    self._text_cache[text] = text
+                return text
+
+        work_text = _DEHYPHEN_RE.sub(r"\1\2", text) if "-" in text else text
+        out = self._scan_text_pass(work_text, shingle_table=self._alnum_shingles, mode="alnum")
         out = self._scan_text_pass(out, shingle_table=self._alpha_shingles, mode="alpha")
         out = self._scan_text_pass(
             out, shingle_table=self._ascii_alpha_shingles, mode="ascii_alpha"
         )
+        if out == work_text:
+            out = text
+        if cacheable and len(self._text_cache) < 32_768:
+            self._text_cache[text] = out
+            if out != text:
+                self._text_cache[out] = out
         return out
 
     def scrub_value(self, value: Any) -> Any:
@@ -1839,6 +2095,45 @@ class DocumentRenderIndex:
             wid=wid,
             sha256=sha256,
         )
+
+    def omitted_for_blob_bytes(self, raw: bytes) -> OmittedDocumentRender | None:
+        """Identify a binary blob matching a known render, source document, or derived PDF."""
+        if not raw:
+            return None
+        sha = hashlib.sha256(raw).hexdigest()
+        if sha in self._by_sha:
+            return self._by_sha[sha]
+        if sha in self._doc_file_by_sha:
+            return self._doc_file_by_sha[sha]
+        if (
+            self.has_passage_index
+            and raw.startswith(b"%PDF-")
+            and len(raw) <= _MAX_TEXT_EXTRACT_BYTES
+        ):
+            try:
+                import io  # noqa: PLC0415
+
+                from pypdf import PdfReader  # noqa: PLC0415
+
+                reader = PdfReader(io.BytesIO(raw))
+                units = [
+                    ("p.", idx, page.extract_text() or "")
+                    for idx, page in enumerate(reader.pages, start=1)
+                ]
+                matched = self._matching_existing_document(units)
+                if matched:
+                    info = OmittedDocumentRender(
+                        document=matched,
+                        page="source document",
+                        placeholder=build_document_file_placeholder(matched),
+                        reason="document_content_omitted",
+                        is_image=False,
+                    )
+                    self._doc_file_by_sha[sha] = info
+                    return info
+            except Exception:
+                pass
+        return None
 
 
 def _scrub_descriptor_dict(data: Mapping[str, Any], info: OmittedDocumentRender) -> dict[str, Any]:
@@ -1990,8 +2285,9 @@ def _scrub_data_images_in_obj(value: Any, placeholder: str) -> Any:
 def scrub_transcript_document_renders(
     transcript: dict[str, Any], index: DocumentRenderIndex
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Return a deep-copied transcript with document renders and copied passages omitted."""
-    cleaned = deepcopy(transcript)
+    """Return a copied transcript with document renders and copied passages omitted."""
+    cleaned = dict(transcript)
+    cleaned["children"] = [dict(child) for child in (transcript.get("children") or ())]
     extra_omissions: list[dict[str, Any]] = []
 
     for row in [cleaned, *(cleaned.get("children") or [])]:
@@ -2043,6 +2339,33 @@ def scrub_transcript_document_renders(
                 p = index.scrub_value(p)
                 new_parts.append(p)
             msg["parts"] = new_parts
+            if isinstance(msg.get("metadata"), Mapping):
+                msg_meta = dict(msg["metadata"])
+                if isinstance(msg_meta.get("tools_called"), list):
+                    new_tc_list: list[Any] = []
+                    for tc in msg_meta["tools_called"]:
+                        if isinstance(tc, Mapping):
+                            tc_copy = dict(tc)
+                            tc_cid = str(tc_copy.get("call_id") or tc_copy.get("id") or "")
+                            tc_info = index.omitted_for_call(tc_cid) if tc_cid else None
+                            if tc_info is not None:
+                                index.record_omitted_image(tc_info, key=f"call:{tc_cid or id(tc)}")
+                                if isinstance(tc_copy.get("result"), Mapping):
+                                    tc_copy["result"] = _scrub_descriptor_dict(
+                                        _scrub_tool_output_value(tc_copy["result"], tc_info),
+                                        tc_info,
+                                    )
+                                if isinstance(tc_copy.get("output"), Mapping):
+                                    tc_copy["output"] = _scrub_tool_output_value(
+                                        tc_copy["output"], tc_info
+                                    )
+                            new_tc_list.append(tc_copy)
+                        else:
+                            new_tc_list.append(tc)
+                    msg_meta["tools_called"] = new_tc_list
+                msg["metadata"] = index.scrub_value(msg_meta)
+            if "content" in msg:
+                msg["content"] = index.scrub_value(msg["content"])
             new_messages.append(msg)
         row["messages"] = new_messages
 
@@ -2091,6 +2414,12 @@ def scrub_transcript_document_renders(
             row["interactions"] = index.scrub_value(row["interactions"])
         if "science_log" in row:
             row["science_log"] = index.scrub_value(row["science_log"])
+        if "surfaces" in row:
+            row["surfaces"] = index.scrub_value(row["surfaces"])
+        if "degradations" in row:
+            row["degradations"] = index.scrub_value(row["degradations"])
+        if "summary" in row:
+            row["summary"] = index.scrub_value(row["summary"])
 
     if "science_log" in cleaned:
         cleaned["science_log"] = index.scrub_value(cleaned["science_log"])
@@ -2192,7 +2521,9 @@ def scrub_snapshot_document_renders(
                 )
         for resp in responses.values():
             payload = resp.get("json") if isinstance(resp, Mapping) else None
-            items = payload.get("artifacts") if isinstance(payload, Mapping) else None
+            if not isinstance(payload, Mapping):
+                continue
+            items = payload.get("artifacts")
             if isinstance(items, list):
                 for entry in items:
                     if isinstance(entry, Mapping) and entry.get("id"):
@@ -2204,6 +2535,15 @@ def scrub_snapshot_document_renders(
                                 str(entry.get("sha256") or ""),
                             ),
                         )
+            if payload.get("artifact_id"):
+                artifact_lookup.setdefault(
+                    str(payload["artifact_id"]),
+                    (
+                        str(payload.get("path") or payload.get("name") or ""),
+                        str(payload.get("workspace_id") or ""),
+                        str(payload.get("sha256") or ""),
+                    ),
+                )
 
         resource_docs: dict[tuple[str, str], str] = {}
         for key, resp in responses.items():
@@ -2234,7 +2574,18 @@ def scrub_snapshot_document_renders(
             parsed = urlsplit(key.removeprefix("GET ").strip())
             parts = [unquote(seg) for seg in parsed.path.split("/") if seg]
             info: OmittedDocumentRender | None = None
-            if len(parts) == 4 and parts[:2] == ["v1", "workspaces"] and parts[3] == "files":
+            entry_val = responses.get(key)
+            raw_blob: bytes | None = None
+            if isinstance(entry_val, Mapping) and isinstance(entry_val.get("bytes"), str):
+                try:
+                    raw_blob = base64.b64decode(entry_val["bytes"])
+                except ValueError:
+                    raw_blob = None
+            if (
+                len(parts) in {4, 5}
+                and parts[:2] == ["v1", "workspaces"]
+                and (parts[3] == "files" or parts[3:5] == ["files", "read"])
+            ):
                 wid = parts[2]
                 rel = (parse_qs(parsed.query).get("path") or [""])[0]
                 if rel:
@@ -2257,6 +2608,8 @@ def scrub_snapshot_document_renders(
                         page="preview",
                         placeholder=build_placeholder(doc_title, "preview"),
                     )
+            if info is None and raw_blob is not None:
+                info = index.omitted_for_blob_bytes(raw_blob)
             if info is not None:
                 if info.is_image:
                     index.record_omitted_image(info, key=f"snapshot:{key}")
@@ -2270,7 +2623,6 @@ def scrub_snapshot_document_renders(
                 }
                 continue
 
-            entry_val = responses.get(key)
             if isinstance(entry_val, dict):
                 if "json" in entry_val:
                     entry_val["json"] = index.scrub_value(entry_val["json"])

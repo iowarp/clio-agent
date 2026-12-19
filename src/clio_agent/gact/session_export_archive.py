@@ -825,7 +825,7 @@ def preview_session_document_omissions(
                 continue
 
     registry = get_registry(app)
-    ids = _effects(app, transcript)[0] if mode != "transcript" else _artifact_ids(transcript)
+    ids = _effects(app, transcript)[0] if mode != "transcript" else set()
     for aid in sorted(ids):
         found = registry.get_by_artifact_id(aid)
         if found is None:

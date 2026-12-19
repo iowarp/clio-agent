@@ -25,8 +25,8 @@ const quantumExports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-expo
 // The Helene dashboard and its conversation, at the clio-exports commit that holds both.
 const hdf5Exports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-exports/2491664fae6e48cc8d040228a56dfdd0f0dda0e1/';
 
-// Reproducibility companion sessions exported with document images omitted.
-const paperExports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-exports/fca99fdc7a136dc53088a92f32e275e10ced1f46/';
+// Reproducibility companion sessions exported with attached document content omitted.
+const paperExports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-exports/88e171f4bfbe54e91ba3091d2396231e7c777f5b/';
 
 /** Every published conversation, served at /conversations/<collection>/<slug>/. */
 export const conversationCollections: readonly ConversationCollection[] = [
@@ -85,14 +85,14 @@ export const conversationCollections: readonly ConversationCollection[] = [
     ],
   },
   {
-    // Reproducibility companions built from two papers, exported with document images omitted.
+    // Reproducibility companions built from two papers, exported with attached document content omitted.
     id: 'papers',
     release: `${paperExports}papers/`,
     conversations: [
-      { slug: 'optics-interface', file: 'Optics-Express-1600G-conversation.html', bytes: 44650780,
-        sha256: 'bd3a9a4a685730a3ad5fa6c99b950f2deb910d38c35b606c23bfa0326782774c' },
-      { slug: 'gray-scott', file: 'Gray-Scott-patterns-conversation.html', bytes: 54862361,
-        sha256: 'cbb2f9ce1de6331864a7d752f731d64aec31ab1ad19066d295a7e45e87111d7f' },
+      { slug: 'optics-interface', file: 'Optics-Express-1600G-conversation.html', bytes: 26478103,
+        sha256: '5584eea032b1bd32d93a1c8d8ad36f17c459fc2ecc7377ebb254539964cd96b7' },
+      { slug: 'gray-scott', file: 'Gray-Scott-patterns-conversation.html', bytes: 42500706,
+        sha256: '104a3067fa304263bb87cc30d1913ff9c94beaa19c7bc0b1df237458cb88ce13' },
     ],
   },
 ];
