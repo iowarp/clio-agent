@@ -180,10 +180,11 @@ def _bundled_git(environment: dict[str, str]) -> None:
     )
 
 
-#: The variables naming CLIO's own interpreter and uv in every shell and kernel.
+#: The variables naming CLIO's own interpreter, uv, and host theme file in every shell and kernel.
 CLIO_TOOL_VARIABLES = (
     "CLIO_PYTHON",
     "CLIO_UV",
+    "CLIO_THEME_FILE",
     "UV_CACHE_DIR",
     "UV_PYTHON_INSTALL_DIR",
     "UV_PYTHON_INSTALL_BIN",
@@ -206,10 +207,14 @@ def _clio_tools(
     ``PATH`` or registry: the shell's fence does not grant either.
     """
     from clio_agent.gact.infrastructure.native_service_platform import clio_tool  # noqa: PLC0415
+    from clio_agent.runtime.theme_tokens import ensure_theme_file  # noqa: PLC0415
     from clio_agent.runtime.tool_isolation import apply_tool_isolation  # noqa: PLC0415
 
     python = environment.get("CLIO_EXECUTION_PYTHON") or sys.executable
-    tools: dict[str, str] = {"CLIO_PYTHON": python}
+    tools: dict[str, str] = {
+        "CLIO_PYTHON": python,
+        "CLIO_THEME_FILE": str(ensure_theme_file()),
+    }
     uv = clio_tool("uv", python)
     if uv:
         tools["CLIO_UV"] = uv

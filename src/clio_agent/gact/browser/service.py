@@ -199,6 +199,33 @@ class BrowserService:
         #: Awaited when an agent call on a page starts (True) and ends (False), on the loop;
         #: the live view shows the agent's action annotations only meanwhile.
         self.agent_hooks: list[Callable[[PageRecord, bool], Awaitable[None]]] = []
+        from clio_agent.runtime.theme_tokens import subscribe_theme_changes  # noqa: PLC0415
+
+        subscribe_theme_changes(self._on_host_theme_changed)
+
+    def _on_host_theme_changed(self, snapshot: dict[str, Any]) -> None:
+        """Keep open browser pages on the host's active light/dark color scheme."""
+        loop = self._loop
+        if loop is None or not self.pages or self._thread is None or not self._thread.is_alive():
+            return
+        scheme = "light" if snapshot.get("color_scheme") == "light" else "dark"
+        asyncio.run_coroutine_threadsafe(self._apply_color_scheme(scheme), loop)
+
+    async def _apply_color_scheme(self, scheme: str) -> None:
+        for record in list(self.pages.values()):
+            if record.closed:
+                continue
+            try:
+                await record.page.emulate_media(color_scheme=scheme)
+            except Exception as exc:  # noqa: BLE001
+                trace.event(
+                    "BROWSER",
+                    "emulate_media_failed page=%s scheme=%s error=%s: %s",
+                    record.id,
+                    scheme,
+                    type(exc).__name__,
+                    exc,
+                )
 
     # ---- the loop ----------------------------------------------------------------------
     def _ensure_loop(self) -> asyncio.AbstractEventLoop:
@@ -325,12 +352,14 @@ class BrowserService:
         )
         user_data.mkdir(parents=True, exist_ok=True)
         from clio_agent.gact.browser.egress import proxy_for  # noqa: PLC0415
+        from clio_agent.runtime.theme_tokens import current_color_scheme  # noqa: PLC0415
 
         proxy, channel = proxy_for(self.app, session_id)
         options: dict[str, Any] = {
             **({"executable_path": str(executable)} if executable else {"channel": product}),
             "headless": True,
             "accept_downloads": True,
+            "color_scheme": current_color_scheme(),
             "viewport": {"width": 1280, "height": 800},
             "env": _chromium_env(),
             # The certificates the person trusted, pinned to their keys (browser addendum B).
@@ -415,10 +444,13 @@ class BrowserService:
     async def _bind(self, record: PageRecord, page: Any) -> None:
         """Give ``record`` its browser page: listeners, the host gate, no default timeouts."""
         from clio_agent.gact.browser import host_gate  # noqa: PLC0415
+        from clio_agent.runtime.theme_tokens import current_color_scheme  # noqa: PLC0415
 
         record.page = page
         page.set_default_timeout(0)
         page.set_default_navigation_timeout(0)
+        with contextlib.suppress(Exception):
+            await page.emulate_media(color_scheme=current_color_scheme())
         page.on("download", lambda download: self._on_download(record, download))
         page.on("response", lambda response: self._on_response(record, response))
         page.on("close", lambda closed: self._forget(record) if closed is record.page else None)
