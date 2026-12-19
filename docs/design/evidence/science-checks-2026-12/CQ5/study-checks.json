@@ -1,0 +1,236 @@
+{
+  "study": "e_448b3b73fdf7",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_37857fe3465a",
+      "e_b821f5237ace",
+      "e_9821f2de629b",
+      "e_ad559a4c7d12"
+    ],
+    "statement": [
+      "Initial check with no outcome",
+      "Refined check replacing C1 before any outcome",
+      "Initial target check that will get an outcome",
+      "Revised target check after outcome"
+    ],
+    "role": [
+      "evidence",
+      "evidence",
+      "objective",
+      "objective"
+    ],
+    "kind": [
+      "",
+      "",
+      "",
+      ""
+    ],
+    "method": [
+      "run_python",
+      "run_python",
+      "run_python",
+      "run_python"
+    ],
+    "basis": [
+      "initial draft",
+      "refined before running",
+      "initial target",
+      "revised target approved by person"
+    ],
+    "status": [
+      "superseded",
+      "open",
+      "superseded",
+      "open"
+    ],
+    "state": [
+      "unresolved",
+      "pass",
+      "fail",
+      "pass"
+    ],
+    "runs": [
+      0.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "passes": [
+      0.0,
+      1.0,
+      0.0,
+      1.0
+    ],
+    "failures": [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    "inconclusive": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "declared_after_run": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "changed_after_outcome": [
+      false,
+      false,
+      false,
+      true
+    ],
+    "approved_in_plan": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "serves": [
+      "e_448b3b73fdf7",
+      "e_448b3b73fdf7",
+      "e_448b3b73fdf7",
+      "e_448b3b73fdf7"
+    ],
+    "ideas": [
+      "",
+      "e_5661c5bbd2cd",
+      "e_5661c5bbd2cd",
+      "e_5661c5bbd2cd"
+    ],
+    "branch": [
+      "sess_52915f0a9d01",
+      "sess_52915f0a9d01",
+      "sess_52915f0a9d01",
+      "sess_52915f0a9d01"
+    ],
+    "branch_title": [
+      "CQ5 supersede checks with and without outcome",
+      "CQ5 supersede checks with and without outcome",
+      "CQ5 supersede checks with and without outcome",
+      "CQ5 supersede checks with and without outcome"
+    ],
+    "newest_outcome": [
+      "",
+      "e_094145767c47",
+      "e_2f0759c8e5d9",
+      "e_4529aefc0960"
+    ],
+    "resolved_at": [
+      "",
+      "2026-12-19T09:54:43.115067+00:00",
+      "2026-12-19T09:54:29.592425+00:00",
+      "2026-12-19T09:54:43.096320+00:00"
+    ]
+  },
+  "totalRows": 4,
+  "matchedRows": 4,
+  "returnedRows": 4,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "cached": false
+}
