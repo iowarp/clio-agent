@@ -66,6 +66,7 @@ export const sidebar = [
 					{ label: 'Relay', slug: 'docs/relay' },
 					{ label: 'Install relay', slug: 'docs/relay/install' },
 					{ label: 'The Compute page', slug: 'docs/compute' },
+					{ label: 'Sign-ins and other machines', slug: 'docs/credentials' },
 					{ label: 'Run a study', slug: 'docs/relay/running-a-study' },
 					{ label: 'JARVIS on a cluster', slug: 'docs/relay/jarvis' },
 					{ label: 'Site facts', slug: 'docs/relay/site-facts' },

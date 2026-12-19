@@ -106,9 +106,14 @@ and the rest of the page keeps working.
 The relay keeps your endpoints in the plugin's own data folder. To change them from a
 terminal, see [Use CLIO's endpoints from a terminal](docs/relay/install.md#use-clios-endpoints-from-a-terminal).
 
-Sign-ins go to your system's keyring. Where no keyring works, such as inside CLIO's
-sandbox on Linux, the relay keeps them in a file only you can read. Ask the agent to
-describe the relay to see which one it uses.
+Sign-ins for reaching an endpoint go to your system's keyring. Where no keyring works,
+such as inside CLIO's sandbox on Linux, the relay keeps them in a file only you can
+read. Ask the agent to describe the relay to see which one it uses.
+
+To let jobs or a remote CLIO on a saved endpoint use your model keys or data-source
+accounts (such as Anthropic, ALCF, GitHub, or Globus), open **Settings → Security**,
+**Providers**, or **Data sources** and choose **Share with a machine…**. See
+[Sign-ins and other machines](docs/credentials.md).
 
 > **Caution: The page is for you**
 >
