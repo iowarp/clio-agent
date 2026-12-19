@@ -5,6 +5,9 @@ description: Sign in once, choose a source for a workspace, and decide which fil
 
 import FilesGuideNav from '../../../../components/FilesGuideNav.astro';
 import GuideScreenshot from '../../../../components/GuideScreenshot.astro';
+import Capture from '../../../../components/overview/Capture';
+import { captureImage } from '../../../../lib/captures';
+import dataSourcesCapture from '../../../../assets/captures/vault/data-sources.png';
 
 <FilesGuideNav active="connect" />
 
@@ -40,7 +43,14 @@ After connecting, inspect the source's files. Connecting alone does not download
 
 ## What is shared?
 
-**Saved sources belong to a workspace.** **Connected accounts are reusable across workspaces for the same user on that CLIO.** A separate CLIO machine may need its own sign-in.
+**Saved sources belong to a workspace.** **Connected accounts are stored in CLIO's vault and reusable across workspaces for the same user on this computer.**
+
+When your work runs on another machine configured on [the Compute page](/docs/compute/) — whether a single remote session or many agents across cluster nodes — open **Settings → Data sources** and choose **Share with a machine…** under **On other machines** to send a time-limited copy of chosen accounts (such as Google Drive, Globus, GitHub, or National Data Platform) to that machine. Rotating accounts such as GitHub renew through this computer while the share is active, and **Take back** removes remote access when you finish. See [Sign-ins and other machines](/docs/credentials/).
+
+<Capture client:visible image={await captureImage(dataSourcesCapture)}
+  alt="Settings, Data sources showing Google Drive, Globus, GitHub, and National Data Platform as Ready above On other machines"
+  caption="Settings → Data sources shows connected accounts and the machines currently holding shared copies."
+/>
 
 Signing out is under the provider. Removing one saved source does not sign out the account. See [Manage sources](/docs/files/manage/).
 

@@ -27,7 +27,7 @@ Set `CLIO_USER_DIR` to use a different folder on any system. CLIO also keeps a r
 ```text
 clio-agent/
   config.yaml Your settings
-  provider_api_keys.json API keys saved in the app
+  vault_index.json Metadata for sign-ins saved in your system credential store
   mcp.yaml Tool servers for all workspaces
   hooks.json Hooks for all workspaces
 ```
@@ -117,7 +117,7 @@ By default the file tools can use the workspace folder, the folder CLIO was star
 |---|---|
 | `mcp.yaml` | Tool servers. See [Tools and MCP servers](docs/mcp-servers.md). |
 | `hooks.json` | Hooks. See [Hooks](docs/hooks.md). |
-| `provider_api_keys.json` | API keys you saved in the app. Readable only by you. |
+| `vault_index.json` | Metadata for sign-ins and API keys saved in the app; the secrets themselves live in your system credential store (and any earlier `provider_api_keys.json` is imported automatically). See [Sign-ins and other machines](docs/credentials.md). |
 
 ## Next steps
 

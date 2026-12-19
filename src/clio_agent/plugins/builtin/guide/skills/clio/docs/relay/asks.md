@@ -107,20 +107,22 @@ Relay keeps sign-ins and secrets in your system's keyring, under the name
 in `credentials.json` in its config folder, readable only by you. `describe` says
 which one an endpoint uses. `CLIO_RELAY_KEYRING` picks one: `keyring` or `file`.
 
-### Sign-ins from the host
+### Sign-ins shared from CLIO
 
-A host can keep a sign-in current for relay with a grant file: a file holding a
-token, which the host rewrites before it expires. Relay reads it again whenever it
-changes and uses it before its own sign-in.
+In CLIO's development build, model keys and account sign-ins (including Globus, GitHub,
+Google Drive, National Data Platform, and cloud model providers) live in CLIO's own
+credential vault on your computer. When you choose **Share with a machine…** in
+**Settings → Security**, **Providers**, or **Data sources**, CLIO sends a scoped,
+time-limited copy through relay's `vault` channel into a private vault folder on that
+endpoint (`0700` directory and `0600` files, never passed on command lines or in job
+environment variables).
 
-```sh
-clio-relay serve --grant-file globus=/path/to/globus-token.json
-```
-
-`CLIO_RELAY_GRANT_FILE_GLOBUS` does the same. In CLIO, the relay plugin is given
-CLIO's own Globus sign-in this way, so signing in to Globus in CLIO also signs
-relay in. `asks sign-out` forgets only relay's own
-sign-in; a grant file stays the host's.
+Only your computer holds the refresh token: it renews expiring or rotating tokens in
+advance and pushes each renewed secret over relay to the endpoint, and deletes the
+remote copy when access expires or you choose **Take back**. Outside CLIO, another MCP
+host can still supply its own endpoint identity file to `clio-relay serve --grant-file`.
+`asks sign-out` forgets only relay's own endpoint login; shared vault copies are managed
+from CLIO's Security settings. See [Sign-ins and other machines](docs/credentials.md).
 
 > **Note: SSH prompts**
 >

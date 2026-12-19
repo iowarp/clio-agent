@@ -23,7 +23,7 @@ These plugins ship inside CLIO, in the `clio-builtin` marketplace, and are alway
 | `core` | Carried by every agent and never removable. Requires `fleet` and `streaming`. The `react` and `workflow` flows; the operating guidelines, rendering and task-lifecycle prompt fragments; the `planning` skill; the `clio-workspace` interactive catalog; and the conversation tools listed below. |
 | `memory` | Long-term memory of the person, their projects and how they work, and recall of past conversations. Carried by the base `Agent`, and removable. |
 | `guide` | CLIO's own documentation for the installed version, with its screenshots: the `clio` skill and the `clio-guide` subagent (fleet role `guide`). Carried by the base `Agent`, and removable. See [Ask CLIO how to use CLIO](docs/ask-clio.md). |
-| `builder` | Requires `guide`. `/optimize` and the `capture` skill (also `/capture`), which turn conversations into the person's plugins in the `private-local` marketplace; `make_plugin`, `plugin_files`, `session_record`, `optimize_scope` and `optimize_report_shown`; the `capture-reviewer` and `optimize-scanner` subagents and the `optimize-scan` flow. Carried by the base `Agent`, and removable. See [Turn your work into a plugin](docs/capture.md). |
+| `builder` | Requires `guide`. `/optimize` and the `capture` skill (also `/capture`), which turn conversations into the person's plugins in the `private-local` marketplace; `make_plugin`, `session_record`, `optimize_scope` and `optimize_report_shown`; the `capture-reviewer` and `optimize-scanner` subagents and the `optimize-scan` flow. Carried by the base `Agent`, and removable. See [Turn your work into a plugin](docs/capture.md). |
 | `fleet` | The models work can run on and what each account has left. The `update-models` skill. |
 | `orchestration` | Requires `delegation`. The `run_flow` and `run_workflow` tools that start flows and workflows as background work, and the `council` and `arena` flows. |
 | `streaming` | Required by `core`, so every agent has it. Streams: named tables whose newest rows a script writes many times a second and a dashboard shows live. The `open_stream`, `read_stream` and `stop_stream` tools, the `stream` [script binding](docs/sdk/plugins.md#script-bindings), the `live-status` skill and its prompt fragment. See [Watch something live](docs/live-sources.md). |
@@ -140,7 +140,7 @@ Each tool belongs to one plugin. Require that plugin to give your plugin or suba
 | `fleet` | `list_models`, `usage`, `refresh_provider_models` |
 | `streaming` | `open_stream`, `read_stream`, `stop_stream` |
 | `orchestration` | `run_flow`, `run_workflow` |
-| `builder` | `make_plugin`, `plugin_files`, `session_record`, `optimize_scope`, `optimize_report_shown` |
+| `builder` | `make_plugin`, `session_record`, `optimize_scope`, `optimize_report_shown` |
 | `workspace` | `fs_read_file`, `fs_list_directory`, `fs_search_text`, `fs_write_file`, `fs_edit_file`, `view_image` |
 | `shell` | `shell_bash`, `prepare_execution_runtime` |
 | `web` | `web_search`, `web_fetch` |
