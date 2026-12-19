@@ -1,0 +1,1500 @@
+{
+  "session_id": "sess_37c60ea2b91d",
+  "provider_id": "copilot",
+  "model_id": "gpt-6.2-sol",
+  "pages": {
+    "pages": [
+      {
+        "id": "p2",
+        "session_id": "sess_37c60ea2b91d",
+        "label": "Oscillator decay",
+        "presentation": "app",
+        "url": "http://127.0.0.1:52454/",
+        "host": "127.0.0.1",
+        "title": "Oscillator decay",
+        "favicon": "data:image/x-icon;base64,AAABAAMAEBAAAAEAIABoBAAANgAAACAgAAABACAAKBEAAJ4EAAAwMAAAAQAgAGgmAADGFQAAKAAAABAAAAAgAAAAAQAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABkcB8pY3MdjmN0HsZjdB7YZHQezWNzHa9ichx/YXAfMgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFVVAANkcx2FZHQd+2V1IP9qeSf/Y3Md/2NzHf9jcx3vY3Md/GNzHf9jcx22aHEcGwAAAAAAAAAAAAAAAP//AAFjdB6iY3Md/2NzHf9vfi//ipZV/6Ksef+wuIz/tb2U/6myg/90gjX/Y3Md/2NzHeJoeCAgAAAAAAAAAABjcx5vY3Md/2NzHf9/jEb/6+3i////////////////////////////+vv4/6+3i/9kdB7/ZHQdyoCAQARjcRwSY3Me8XKAMv9zgTT/7e/l////////////////////////////////////////////s7uR/2NzHf9idh9bZHUda2NzHf9/jEb/sbmP//r7+P/M0rb/3uLQ/+ns4P/M0rb/7/Ho/9ndyf/N0rf///////n59v9peSb/Y3Qdt2R0Ha5jcx3/Z3cj/+7w5//w8en/YXMc/5mkbf+8w5//YXMc/83TuP+JllX/YnQd////////////g49L/2R0HulkdB7NY3Md/3yJQf//////8PHp/2FzHP+ZpG3/vMOf/2FzHP/N07j/iZZV/2J0Hf///////////4WRTv9kcx32Y3MdzGV0H/+NmVr///////Dx6f9hcxz/gY9K/5mkbP9hcxz/pK59/3aGOv9jdR////////7+/v9vfi7/Y3Qd5WNzHa95hjz/hpJP///////w8en/YXMc/3KCNf9idB3/anso/4COSf9hcxz/iJZU///////c38z/Y3Md/2NzHsZjcx52bHsp/4WST//x8+v//f39/+7w5//09vD/6Ovf//Dx6f/6+/j/4OPS//r7+P//////l6Fo/2NzHf9idB6RZG8hF2NzHvGOmVv/nadx//7//v//////////////////////////////////////1dnD/2R0Hv9jcx3+Y3gfMQAAAABldB5EaHgk842YWv+0u5H/19vG////////////////////////////5eja/3B/MP9jcx3/Y3QdlQAAAAAAAAAAAAAAAWN0HoZldSD/v8aj/+Tn2f/////////////////5+fb/vcSg/299Lv9jcx3/ZHMeq2aZMwUAAAAAAAAAAAAAAAAAAAAAZHMemWNzHf9rein/iZVV/5OeZP+Hk1H/aXkm/2d2Iv9ldR/wZHQecICAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAP//AAFldB5WY3QduWNzHe1jcx38Y3Qd6mNzHbpkdB5uaXgeEQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAKAAAACAAAABAAAAAAQAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABtbSQHZHMeRWNzHXxjcx2fY3QdsGNzHbFjdB2nY3MekGJyHXJmdB9LZHYbHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABkbyEXZHMdjGNzHe5jcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md32NyHZNkcx4zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABZXYdaGR0HvBjcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9kdB3eZHQd4WRzHfNjcx3/Y3Md/2NzHf9kcx24YXMeKgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZoAaCmR0Hqtjcx3/Y3Md/2NzHf9jcx3/anko/32KQ/9ldSD/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx34ZHUdawAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGJ2Jw1jdB3EY3Md/2NzHf9jcx3/Y3Md/3SBNf92hDn/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9mdiH/a3op/2x7K/9oeCX/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3QdjQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAgEAEZHMdumNzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/3B/MP+fqXX/wsim/9ndyP/q7OH/+Pn1//////////////////7+/v/d4c7/oap3/2h3JP9jcx3/Y3Md/2NzHf9jcx3/ZHQegAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGN0Hohjcx3/Y3Md/2NzHf9jcx3/Y3Md/2Z1If+0vJL/+vv4////////////////////////////////////////////////////////////7e/l/5ahZ/9jcx3/Y3Md/2NzHf9jcx3+ZHIfSgAAAAAAAAAAAAAAAAAAAABmdBw3Y3Md/WNzHf9jcx3/Y3Md/2NzHf9mdSH/ztO4/////////////////////////////////////////////////////////////////////////////////8PJqP9ndiL/Y3Md/2NzHf9jdB3jYIAgEAAAAAAAAAAAAAAAAWRzHcdjcx3/Y3Md/2R0H/93hTr/Y3Md/7i/mP///////////////////////////////////////////////////////////////////////////////////////////8zRtf9kdB7/Y3Md/2NzHf9idB5/AAAAAAAAAABkcx5FY3Md/2NzHf9jcx3/nKZw/2p5J/+Gk1D//v79/////////////////////////////////////////////////////////////////////////////////////////////////52ncv9jcx3/Y3Md/2NzHuhVgCoGAAAAAGN0Hqxjcx3/Y3Md/2l4Jf+fqXT/Y3Md/9zfzP//////////////////////////////////////////////////////////////////////////////////////////////////////5+nc/2NzHf9jcx3/Y3Md/2N0H0tddBcLZHMd9mNzHf9jcx3/h5NS/2x7K/+IlFP////////////s7uT/mqVu/5qlbv+apW7/4uXV//////+ps4T/mqVu/5qlbv/Ax6T//////83Tt/+apW7/mqVu/5umb///////////////////////fIlB/2NzHf9jcx3/ZHMekmRzHkVjcx3/Y3Md/2NzHf9wfzH/Y3Md/8bMrP///////////+Hk1P9hcxz/YXMc/2FzHP/R1r3//////3mIP/9hcxz/YXMc/5yncf//////sbqO/2FzHP9hcxz/YnQe//////////////////////+bpW7/Y3Md/2NzHf9kdB7EY3MedmNzHf9jcx3/Y3Md/2NzHf9mdiL/9vfy////////////4eTU/2FzHP9hcxz/YXMc/9HWvf//////eYg//2FzHP9hcxz/nKdx//////+xuo7/YXMc/2FzHP9idB7//////////////////////6qzhP9jcx3/Y3Md/2R0HeNjcx2VY3Md/2NzHf9jcx3/Y3Md/4aSUP/////////////////h5NT/YXMc/2FzHP9hcxz/0da9//////95iD//YXMc/2FzHP+cp3H//////7G6jv9hcxz/YXMc/2J0Hv//////////////////////rLSH/2NzHf9jcx3/Y3Md72R0HqNjcx3/Y3Md/2NzHf9jcx3/o616/////////////////+Hk1P9hcxz/YXMc/2FzHP/R1r3//////3mIP/9hcxz/YXMc/5yncf//////sbqO/2FzHP9hcxz/YnQe//////////////////////+hq3f/Y3Md/2NzHf9jdB3qZHQdoWNzHf9jcx3/Y3Md/2NzHf+1vJT/////////////////4eTU/2FzHP9hcxz/YXMc/8zStv//////dIM3/2FzHP9hcxz/lqJp//////+rtYf/YXMc/2FzHP9idB7//////////////////////4qWVv9jcx3/Y3Md/2N0HthjcxyQY3Md/2NzHf9peCX/Y3Md/7rBm//////////////////h5NT/YXMc/2FzHP9hcxz/dYQ4/4+bXv9hcxz/YXMc/2FzHP9ldyL/laFo/2t8Kv9hcxz/YXMc/2d4JP/////////////////8/Pr/a3oo/2NzHf9jcx3/Y3Mdv2J0HXJjcx3/Y3Md/3KAM/9jcx3/sbmN/////////////////+Hk1P9hcxz/YXMc/2FzHP9idB7/YXMc/2FzHP9hcxz/YXMc/2d4Jf9hcxz/YXMc/2FzHP9hcxz/hJJO/////////////////9XZwv9jcx3/Y3Md/2NzHf9jcx2gY3QfS2NzHf9jcx3/qrKD/2t6KP+Yomr/////////////////4eTU/2FzHP9hcxz/YXMc/6Svfv9kdiH/YXMc/2FzHP+DkU3/0te+/2Z3I/9hcxz/YXMc/2Z4I//V2sP/////////////////nKZv/2NzHf9jcx3/Y3Md/2JzHXpheSQVZHMd/WNzHf+EkE3/kZxg/3B/MP/8/fv////////////5+fb/3uLQ/97i0P/e4tD/9vfx/+fp3P+9xaH/yM6v//n69///////6+7j/8DHpP/ByKb/7O7j/////////////////+7w5/9ndyP/Y3Md/2NzHf9jcx3/YnUdRgAAAABkdB7EY3Md/2R0Hv+xuY//Y3Md/8vQs///////////////////////////////////////////////////////////////////////////////////////////////////////o6x5/2NzHf9jcx3/Y3Md/2NzHfRmgBoKAAAAAGRzHVljcx3/Y3Md/5ymcP99ikL/eoc+//n69////////////////////////////////////////////////////////////////////////////////////////////+Dj0/9ldSD/Y3Md/2NzHf9jcx3/ZHQdngAAAAAAAAAAgIAAAmNzHcljcx3/ZXQf/7nAmv9ndiL/maRs//3+/f/////////////////////////////////////////////////////////////////////////////////5+fb/fotE/2NzHf9jcx3/Y3Md/2NzHvpidiEnAAAAAAAAAAAAAAAAZXIiJmNzHt5jcx3/dYM3/7i/mP9mdiL/kp1h//P07f///////////////////////////////////////////////////////////////////////v79/5eiaf9jcx3/Y3Md/2NzHf9jcx3/Y3QeiAAAAAAAAAAAAAAAAAAAAAAAAAAAYnYnDWNzHs5jcx3/anoo/6uzhf+ttYf/nadx/3aEOf/q7OH/////////////////////////////////////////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Hf9jcx3/Y3Md/2NzHf9kdB//hZFO/7zDnv/g49P/7O7j//Hz6//19vH/+fr2//z8+//+/v7////////////////////////////7/Pr/8fLq/9jbxv+Qm17/ZnUh/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2RzHdRmcRwtAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmgBoKZHQeo2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/ZHQf/4CNRv/O07n//P37///////////////////////////////////////////////////////////////////////////////////////9/fz/z9S6/4CMRv9ndyP/Y3Md/2NzHf9jcx3/Y3Md/2NzHf5kcx6oYHAgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFVVAANjdR1iY3Me8mNzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9ndiL/nqhz/+zt4/////////////////////////////////////////////////////////////////////////////////////////////////////////////Dy6v+vt4v/bnwt/2NzHf9jcx3/Y3Md/2NzHf9jdB33YnUfawAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAF5xHBtjdB7PY3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2R0H/+eqHL/8/Xu///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////6+/j/0te+/218LP9jcx3/Y3Md/2NzHf9jcx3/Y3Qd7mB3Ii0AAAAAAAAAAAAAAAAAAAAAAAAAAGNzHH5jcx3/Y3Md/2NzHf9jcx3/ZHQe/3B+L/9mdSD/Y3Md/4KPSv/s7uT//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////9ndyP9zgTT/Y3Md/2NzHf9jcx3/Y3Md/2R0Ha5mZjMFAAAAAAAAAAAAAAAAZnUdI2N0Hexjcx3/Y3Md/2NzHf9jcx3/i5dX/4yYWP9jcx3/bX0s/9reyv////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////z8+v+7wZz/aXkm/2NzHf9jcx3/Y3Md/2NzHedkciA4AAAAAAAAAAAAAAAAZHMekmNzHf9jcx3/Y3Md/2NzHf9zgjX/ucCZ/2d2Iv9jcx3/t76W//7+/v/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////19vD/g5BL/2NzHf9jcx3/Y3Md/2NzHfxkdB5/VVUAAwAAAABqexodY3Md3mNzHf9jcx3/Y3Md/2R0Hv+dp3L/hZJP/2NzHf+BjUj/7/Dn////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////xsyt/2NzHf9jcx3/Y3Md/2NzHf9kdB69YW0YFQAAAABjdBxaY3Me8mNzHf9jcx3/Y3Md/2t6KP+cpnH/b34u/2Z2Iv+zu5L//P37////////////+Pn1/+nr3//p69//6evf/+nr3//u8Ob//f38///////3+PT/6uzh/+nr3//p69//6evf/+zu4//8/Pv///////v8+v/p7OD/6evf/+nr3//p69//6ezg////////////////////////////9/jz/3B/MP9jcx3/Y3Md/2NzHf9jcx3tYXMeKlWAKgZjcx2OY3Md/mNzHf9jcx3/Y3Md/3B+L/+MmFn/ZHQf/3OCNf/h5NT/////////////////09jB/3SEOP90hDj/dIQ4/3SEOP+RnmL/8fPs///////O1Lr/e4pC/3SEOP90hDj/dIQ4/4aTUf/t7+X//////+jr3v91hTj/dIQ4/3SEOP90hDj/doU6/////////////////////////////////5iiaf9jcx3/Y3Md/2NzHf9jcx3+YnMfW2ZzGhRjcx66Y3Md/2NzHf9jcx3/Y3Md/2l5Jv92hDn/Y3Md/5KdYf/+/v7/////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP+CkEz/8PHp///////HzrD/aXoo/2FzHP9hcxz/YXMc/3WEOP/r7eL//////+Xo2f9idB3/YXMc/2FzHP9hcxz/Y3Uf/////////////////////////////////7nBmv9jcx3/Y3Md/2NzHf9jcx3/Y3Idk2BwICBjcx7fY3Md/2NzHf9jcx3/Y3Md/2R0Hv9ldSD/Y3Md/83Stv//////////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP+CkEz/8PHp///////HzrD/aXoo/2FzHP9hcxz/YXMc/3WEOP/r7eL//////+Xo2f9idB3/YXMc/2FzHP9hcxz/Y3Uf/////////////////////////////////9DUu/9jcx3/Y3Md/2NzHf9jcx3/ZHQeu2N0HSxjcx76Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/bHsq//n69///////////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP+CkEz/8PHp///////HzrD/aXoo/2FzHP9hcxz/YXMc/3WEOP/r7eL//////+Xo2f9idB3/YXMc/2FzHP9hcxz/Y3Uf/////////////////////////////////9zgzf9jcx3/Y3Md/2NzHf9jcx3/ZHMe12JzH0ljcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/k55j////////////////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP+CkEz/8PHp///////HzrD/aXoo/2FzHP9hcxz/YXMc/3WEOP/r7eL//////+Xo2f9idB3/YXMc/2FzHP9hcxz/Y3Uf/////////////////////////////////97hz/9jcx3/Y3Md/2NzHf9jcx3/YnMd5GR1Hl5jcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/uL+Y////////////////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP+CkEz/8PHp///////HzrD/aXoo/2FzHP9hcxz/YXMc/3WEOP/r7eL//////+Xo2f9idB3/YXMc/2FzHP9hcxz/Y3Uf/////////////////////////////////9baxP9jcx3/Y3Md/2NzHf9jcx3/ZHMd5GVzHWhjcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/1NnB////////////////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP+CkEz/8PHp///////HzrD/aXoo/2FzHP9hcxz/YXMc/3WEOP/r7eL//////+Xo2f9idB3/YXMc/2FzHP9hcxz/Y3Uf/////////////////////////////////8bMrP9jcx3/Y3Md/2NzHf9jcx3/Y3Md2WJ0HGVjcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9ldSH/5eja////////////////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP+Aj0r/7/Ho///////GzK3/aHkn/2FzHP9hcxz/YXMc/3SEOP/p6+D//////+Ll1f9hcx3/YXMc/2FzHP9hcxz/Y3Uf/////////////////////////////////6y0h/9jcx3/Y3Md/2NzHf9jcx3/ZHMexWRyHVdjcx3/Y3Md/2NzHf9ldB//ZHMe/2NzHf9rein/6Ord////////////////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP9tfS3/x82u/+Xo2v+hq3j/Y3Uf/2FzHP9hcxz/YXMc/2t7Kv++xaH/5unb/6u1h/9hcxz/YXMc/2FzHP9hcxz/ZHYg/////////////////////////////////4qVVf9jcx3/Y3Md/2NzHf9jcx3/ZHQcq2RwHEBjcx3/Y3Md/2NzHf9qeSf/ZXUg/2NzHf9seyn/6Ord////////////////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP9hcxz/bH0s/3ODNv9neCT/YXMc/2FzHP9hcxz/YXMc/2FzHf9rfCr/c4M2/2Z4JP9hcxz/YXMc/2FzHP9hcxz/bX4u////////////////////////////9vfy/2h3JP9jcx3/Y3Md/2NzHf9jcx3/Y3QdjWRwHyljdB33Y3Md/2NzHf9wfzH/aHck/2NzHf9mdiL/5efZ////////////////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP9hcx3/YXMc/2FzHP9hcxz/YXMc/2FzHP9hcxz/YXMc/2R2If9hcxz/YXMc/2FzHP9hcxz/YXMc/2FzHP9hcxz/jZpc////////////////////////////x82v/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Mdamh4ICBjcx7fY3Md/2NzHf9vfi7/oKp2/2R0Hv9jcx3/09i/////////////////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP9ygjT/bn8v/2FzHP9hcxz/YXMc/2FzHP9hcxz/Zngk/6iygf9meCP/YXMc/2FzHP9hcxz/YXMc/2FzHP9neCT/ys+y///////////////////////7/Pr/kJxf/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3IeQ2h0IxZkdB3CY3Md/2NzHf9kdB//09e+/3eFO/9jcx3/srqP////////////////////////////zdO4/2FzHP9hcxz/YXMc/2FzHP+CkEz/xMur/2l7KP9hcxz/YXMc/2FzHP9kdiD/tb2T//X28f+hrHj/ZHUg/2FzHP9hcxz/YXMc/2R2IP+irXr/9/jz///////////////////////f4tH/c4E0/2NzHf9jcx3/Y3Md/2NzHf9jcx3xYHMgKGaAGgpicx2eY3Md/2NzHf9jcx3/p7CA/6Ksef9jcx3/hJFN//7+/f//////////////////////7vDn/8nPsv/Jz7L/yc+y/8nPsv/V2cL/+vr3/+rs4f+psoP/jptd/5mkbP/P1Ln//Pz6///////8/Pr/zdO4/5umcP+Om13/nahz/87Uuf/8/Pr///////////////////////39/P+xuY7/ZXUg/2NzHf9jcx3/Y3Md/2NzHf9kdB7PXnEcGwD/AAFlcx5vY3Md+WNzHf9jcx3/dYM3/87TuP9odyT/ZXUg/9/i0P///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////+zu5P9/jEb/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jdB2lYnYnDQAAAABjcRw2Y3Md5mNzHf9jcx3/Y3Md/7e/l/+Hk1H/Y3Md/5ahZ//9/fz//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////7O7kf9ldB//Y3Md/2NzHf9jcx3/Y3Md/2NzHfljcx1xAP8AAQAAAABVVQADY3MesWNzHf9jcx3/Y3Md/4GOSP+wuI3/Z3cj/29+L//T17///v7+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////5eja/2l5Jf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2N0HeNhdR8yAAAAAAAAAAAAAAAAYnEdNGNzHfFjcx3/Y3Md/2p5J/+wuI3/hZJP/2R0Hv+NmFr/7/Ho///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////x8ur/jZla/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2R0HqBmZjMFAAAAAAAAAAAAAAAAAP8AAWNzHXxjcx3/Y3Md/2NzHf9/jEX/z9W7/218LP9ldSD/laBm//v8+f////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////z8+v+zupD/Z3cj/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Id82BwICAAAAAAAAAAAAAAAAAAAAAAAAAAAGFtGBVjdB6yY3Md+2NzHf9jcx3/laBm/8nPsf9ygDL/Y3Me/4+aXf/o697//v79/////////////////////////////////////////////////////////////////////////////////////////////////////////////v7+/9HWvf9tfCz/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx35ZHIecAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABkdB8hY3IeiGNzHfljcx3/Y3Md/5SfZP+nsID/fotD/2R0H/+Kllb/usGb/7nAmv/l6Nr//v79///////////////////////////////////////////////////////////////////////////////////////9/v3/ztK4/3OCNf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHf1kdB2uY3EcEgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbW0kB2N1HoFjcx3+Y3Md/2R0Hv9zgTT/xsyt/9ncyP/l6Nr/ipZW/2Z2If+apW3/9fbx//////////////////////////////////////////////////////////////////////////////////39/f/IzbD/c4E0/2NzHf9jcx3/Y3Md/2NzHf9jcx3/Y3Md/2NzHd1kdBwuAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAbW0kB2NzHXFjcx3mY3Md/2NzHf9jcx3/eYc+//T17///////9vfz/5CbX/+psoL/+Pn0//////////////////////////////////////////////////////////////////////////7/9PXv/7zDnv9reyn/Y3Md/2NzHf9jcx3/Y3Md/2NzHf9jcx3/ZHMe5mVyHzoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGF5GBVjcx2dY3Md+WNzHf9jcx3/Y3Md/5SfZP/T2MD/+/z5//3+/f/8/Pr///////////////////////////////////////////////////////////////////////n59v/M0bb/kZxg/2R0H/9ldSD/ZnYi/2NzHf9jcx3/Y3Md/2NzHf5jcx3RZHQfQgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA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",
+        "loading": false,
+        "agent_acting": false,
+        "last_action": "screenshot",
+        "navigation_blocked": null,
+        "sandbox_off": false,
+        "sandbox_reason": "",
+        "closed": false
+      }
+    ]
+  },
+  "browser_parts": [
+    {
+      "type": "tool_call",
+      "tool": "browser_open",
+      "args": {
+        "url": "http://127.0.0.1:39147/?access_token=P5xNu5I_u9qlrNcidvCIix1VZ9PYJtoL",
+        "label": "Oscillator decay",
+        "show": false,
+        "presentation": "app"
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "http://127.0.0.1:39147/?access_token=[redacted]",
+            "label": "http://127.0.0.1:39147/?access_token=[redacted]",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_open",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "Opened p2 as an app",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "http://127.0.0.1:39147/?access_token=[redacted]",
+            "label": "http://127.0.0.1:39147/?access_token=[redacted]",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "presentation",
+            "type": "text",
+            "media_type": "",
+            "text": "Opened as an app (address hidden)",
+            "label": "",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "page",
+            "type": "link",
+            "media_type": "",
+            "text": "",
+            "label": "Oscillator decay",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "target": "url",
+            "uri": "http://127.0.0.1:52454/",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_snapshot",
+      "args": {
+        "page": "p2",
+        "target": null,
+        "boxes": false
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "p2",
+            "label": "p2",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_snapshot",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "4 lines",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "127.0.0.1",
+            "label": "127.0.0.1",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "snapshot",
+            "type": "code",
+            "media_type": "",
+            "text": "- generic [active] [ref=e1]:\n  - generic:\n    - region \"Notifications (F8)\":\n      - list",
+            "label": "Page structure",
+            "language": "yaml",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_snapshot",
+      "args": {
+        "page": "p2",
+        "target": null,
+        "boxes": false
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "p2",
+            "label": "p2",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_snapshot",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "11 lines",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "127.0.0.1",
+            "label": "127.0.0.1",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "snapshot",
+            "type": "code",
+            "media_type": "",
+            "text": "- generic [active] [ref=e1]:\n  - generic [ref=e6]:\n    - button \"Jump to running cell\" [ref=e8] [cursor=pointer]\n    - generic [ref=e17]:\n      - generic [ref=e22]:\n        - heading \"Oscillator decay\" [level=1] [ref=e23]\n        - generic [ref=e24]: Explore how quickly the measured amplitude falls at each recorded damping setting.\n      - button [ref=e26] [cursor=pointer]\n  - generic:\n    - region \"Notifications (F8)\":\n      - list",
+            "label": "Page structure",
+            "language": "yaml",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_snapshot",
+      "args": {
+        "page": "p2",
+        "target": null,
+        "boxes": false
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "p2",
+            "label": "p2",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_snapshot",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "57 lines",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "127.0.0.1",
+            "label": "127.0.0.1",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_act",
+      "args": {
+        "page": "p2",
+        "action": "select",
+        "target": {
+          "steps": [
+            {
+              "by": "role",
+              "role": "combobox",
+              "exact": false,
+              "name": "Damping"
+            }
+          ]
+        },
+        "value": {
+          "label": "0.05"
+        },
+        "x": null,
+        "y": null,
+        "options": null
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "select combobox \"Damping\"",
+            "label": "select combobox \"Damping\"",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_act",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "Done",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "select combobox \"Damping\" on 127.0.0.1",
+            "label": "select combobox \"Damping\" on 127.0.0.1",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "acted",
+            "type": "text",
+            "media_type": "",
+            "text": "Completed select combobox \"Damping\" on 127.0.0.1",
+            "label": "",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_wait",
+      "args": {
+        "page": "p2",
+        "until": "target",
+        "value": null,
+        "target": {
+          "steps": [
+            {
+              "by": "role",
+              "role": "heading",
+              "exact": true,
+              "name": "0.2806 s\u207b\u00b9"
+            }
+          ]
+        },
+        "timeout_s": null
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "target heading \"0.2806 s\u207b\u00b9\"",
+            "label": "target heading \"0.2806 s\u207b\u00b9\"",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_wait",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "Reached",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "target heading \"0.2806 s\u207b\u00b9\" on 127.0.0.1",
+            "label": "target heading \"0.2806 s\u207b\u00b9\" on 127.0.0.1",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "waited",
+            "type": "text",
+            "media_type": "",
+            "text": "Reached target",
+            "label": "",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_act",
+      "args": {
+        "page": "p2",
+        "action": "select",
+        "target": {
+          "steps": [
+            {
+              "by": "role",
+              "role": "combobox",
+              "exact": false,
+              "name": "Damping"
+            }
+          ]
+        },
+        "value": {
+          "label": "0.1"
+        },
+        "x": null,
+        "y": null,
+        "options": null
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "select combobox \"Damping\"",
+            "label": "select combobox \"Damping\"",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_act",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "Done",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "select combobox \"Damping\" on 127.0.0.1",
+            "label": "select combobox \"Damping\" on 127.0.0.1",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "acted",
+            "type": "text",
+            "media_type": "",
+            "text": "Completed select combobox \"Damping\" on 127.0.0.1",
+            "label": "",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_wait",
+      "args": {
+        "page": "p2",
+        "until": "target",
+        "value": null,
+        "target": {
+          "steps": [
+            {
+              "by": "role",
+              "role": "heading",
+              "exact": true,
+              "name": "0.5521 s\u207b\u00b9"
+            }
+          ]
+        },
+        "timeout_s": null
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "target heading \"0.5521 s\u207b\u00b9\"",
+            "label": "target heading \"0.5521 s\u207b\u00b9\"",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_wait",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "Reached",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "target heading \"0.5521 s\u207b\u00b9\" on 127.0.0.1",
+            "label": "target heading \"0.5521 s\u207b\u00b9\" on 127.0.0.1",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "waited",
+            "type": "text",
+            "media_type": "",
+            "text": "Reached target",
+            "label": "",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_act",
+      "args": {
+        "page": "p2",
+        "action": "click",
+        "target": {
+          "steps": [
+            {
+              "by": "role",
+              "role": "tab",
+              "exact": false,
+              "name": "Residuals"
+            }
+          ]
+        },
+        "value": null,
+        "x": null,
+        "y": null,
+        "options": null
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "click tab \"Residuals\"",
+            "label": "click tab \"Residuals\"",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_act",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "Done",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "click tab \"Residuals\" on 127.0.0.1",
+            "label": "click tab \"Residuals\" on 127.0.0.1",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "acted",
+            "type": "text",
+            "media_type": "",
+            "text": "Completed click tab \"Residuals\" on 127.0.0.1",
+            "label": "",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_wait",
+      "args": {
+        "page": "p2",
+        "until": "target",
+        "value": null,
+        "target": {
+          "steps": [
+            {
+              "by": "role",
+              "role": "tabpanel",
+              "exact": false,
+              "name": "Residuals"
+            }
+          ]
+        },
+        "timeout_s": null
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "target tabpanel \"Residuals\"",
+            "label": "target tabpanel \"Residuals\"",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_wait",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "Reached",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "target tabpanel \"Residuals\" on 127.0.0.1",
+            "label": "target tabpanel \"Residuals\" on 127.0.0.1",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "waited",
+            "type": "text",
+            "media_type": "",
+            "text": "Reached target",
+            "label": "",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_act",
+      "args": {
+        "page": "p2",
+        "action": "click",
+        "target": {
+          "steps": [
+            {
+              "by": "role",
+              "role": "tab",
+              "exact": false,
+              "name": "Amplitude and fit"
+            }
+          ]
+        },
+        "value": null,
+        "x": null,
+        "y": null,
+        "options": null
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "click tab \"Amplitude and fit\"",
+            "label": "click tab \"Amplitude and fit\"",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_act",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "Done",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "click tab \"Amplitude and fit\" on 127.0.0.1",
+            "label": "click tab \"Amplitude and fit\" on 127.0.0.1",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "acted",
+            "type": "text",
+            "media_type": "",
+            "text": "Completed click tab \"Amplitude and fit\" on 127.0.0.1",
+            "label": "",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_screenshot",
+      "args": {
+        "page": "p2",
+        "target": null,
+        "full_page": true,
+        "width": 1440
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "p2 at 1440 px wide",
+            "label": "p2 at 1440 px wide",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_screenshot",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "PNG, 50 KB at 1440 px wide",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "127.0.0.1 at 1440 px wide",
+            "label": "127.0.0.1 at 1440 px wide",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "screenshot",
+            "type": "link",
+            "media_type": "image/png",
+            "text": "",
+            "label": "Screenshot of Oscillator decay at 1440 px wide (50 KB PNG)",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "target": "artifact",
+            "uri": "artifact_e6e476f1cf3d46d3ac6f42c742926577",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_screenshot",
+      "args": {
+        "page": "p2",
+        "target": null,
+        "full_page": true,
+        "width": 390
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "p2 at 390 px wide",
+            "label": "p2 at 390 px wide",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_screenshot",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "PNG, 35 KB at 390 px wide",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "127.0.0.1 at 390 px wide",
+            "label": "127.0.0.1 at 390 px wide",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "screenshot",
+            "type": "link",
+            "media_type": "image/png",
+            "text": "",
+            "label": "Screenshot of Oscillator decay at 390 px wide (35 KB PNG)",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "target": "artifact",
+            "uri": "artifact_4084426947a34a5cbc0b404c0c2b9cbe",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_snapshot",
+      "args": {
+        "page": "p2",
+        "target": null,
+        "boxes": false
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "p2",
+            "label": "p2",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_snapshot",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "57 lines",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "127.0.0.1",
+            "label": "127.0.0.1",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_screenshot",
+      "args": {
+        "page": "p2",
+        "target": null,
+        "full_page": true,
+        "width": 1440
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "p2 at 1440 px wide",
+            "label": "p2 at 1440 px wide",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_screenshot",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "PNG, 57 KB at 1440 px wide",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "127.0.0.1 at 1440 px wide",
+            "label": "127.0.0.1 at 1440 px wide",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "screenshot",
+            "type": "link",
+            "media_type": "image/png",
+            "text": "",
+            "label": "Screenshot of Oscillator decay at 1440 px wide (57 KB PNG)",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "target": "artifact",
+            "uri": "artifact_97e8059d37d24878abf005a590ed01f0",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_call",
+      "tool": "browser_screenshot",
+      "args": {
+        "page": "p2",
+        "target": null,
+        "full_page": true,
+        "width": 390
+      },
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "p2 at 390 px wide",
+            "label": "p2 at 390 px wide",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    },
+    {
+      "type": "tool_result",
+      "tool": "browser_screenshot",
+      "args": null,
+      "subject": null,
+      "summary": "",
+      "presentation": {
+        "subject": "subject",
+        "summary": "PNG, 36 KB at 390 px wide",
+        "blocks": [
+          {
+            "id": "subject",
+            "type": "text",
+            "media_type": "",
+            "text": "127.0.0.1 at 390 px wide",
+            "label": "127.0.0.1 at 390 px wide",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "uri": "",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          },
+          {
+            "id": "screenshot",
+            "type": "link",
+            "media_type": "image/png",
+            "text": "",
+            "label": "Screenshot of Oscillator decay at 390 px wide (36 KB PNG)",
+            "language": "",
+            "workspace_id": "",
+            "path": "",
+            "sha256": "",
+            "pages": [],
+            "target": "artifact",
+            "uri": "artifact_bc41c6db6dd64717807526f4ebb0f21f",
+            "command": "",
+            "timed_out": false,
+            "status": "",
+            "detail": "",
+            "items": [],
+            "action_label": ""
+          }
+        ]
+      }
+    }
+  ]
+}
