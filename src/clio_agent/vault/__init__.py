@@ -12,9 +12,10 @@ from .catalog import (
     build_swarm_info,
     default_catalog,
     format_utc_iso,
+    refresh_invalidates_old_secret,
     site_upkeep,
 )
-from .delegate import Carrier, Keeper, Ledger, LocalDirCarrier
+from .delegate import Carrier, Keeper, Ledger, LocalDirCarrier, credential_secret_digest
 from .migrate import (
     STORAGE_BINDINGS_FILE,
     VAULT_MIGRATION_RECEIPT,
@@ -114,6 +115,7 @@ __all__ = [
     "VaultStore",
     "all_ambient_env_names",
     "build_swarm_info",
+    "credential_secret_digest",
     "default_catalog",
     "default_home_vault_dir",
     "default_site_vault_dir",
@@ -126,6 +128,7 @@ __all__ = [
     "migrate_to_vault",
     "probe_credential",
     "read_external_credential",
+    "refresh_invalidates_old_secret",
     "register_minter",
     "register_renewer",
     "reset_vault",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import sys
@@ -205,17 +206,44 @@ def _cmd_probe(args: argparse.Namespace) -> int:
     return 1 if any_failed else 0
 
 
+def _try_attach_relay_carrier(vault: Vault) -> None:
+    if vault.identity.role != "home" or vault.carrier is not None:
+        return
+    try:
+        mod = importlib.import_module("clio_agent.gact.relay_carrier")
+        relay_carrier_cls = getattr(mod, "RelayCarrier", None)
+        if callable(relay_carrier_cls):
+            vault.set_carrier(relay_carrier_cls())
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
     vault = _open_cli_vault(args)
     if args.check_kind == "refresh":
         try:
-            cred = vault.get(args.provider, min_life=timedelta(days=36500))
-            payload = {
+            if vault.identity.role == "home":
+                _try_attach_relay_carrier(vault)
+                cred = vault.renew(args.provider)
+            else:
+                cred = vault.get(args.provider, min_life=timedelta(days=36500))
+            payload: dict[str, Any] = {
                 "provider": cred.provider,
                 "id": cred.id,
                 "status": "ok",
                 "expires_at": cred.expires_at.isoformat() if cred.expires_at else None,
             }
+            if vault.identity.role == "home":
+                payload["delegations"] = [
+                    {
+                        "id": d.id,
+                        "site_id": d.site_id,
+                        "state": d.state,
+                        "last_error": d.last_error,
+                    }
+                    for d in vault.ledger.list(include_ended=False)
+                    if any(p.credential_id == cred.id for p in d.providers)
+                ]
             _print_json(payload)
             return 0
         except VaultError as exc:
@@ -281,7 +309,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.add_argument("--json", action="store_true", help="Emit JSON output.")
     p_list.set_defaults(func=_cmd_list)
 
-    p_cat = sub.add_parser("catalog", help="Show built-in provider catalog and swarm rules.")
+    p_cat = sub.add_parser("catalog", help="Show built-in provider catalog and sharing rules.")
     p_cat.add_argument("--json", action="store_true", help="Emit JSON output.")
     p_cat.set_defaults(func=_cmd_catalog)
 

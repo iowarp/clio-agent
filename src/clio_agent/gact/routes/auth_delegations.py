@@ -8,6 +8,7 @@ keeper ticking over :class:`clio_agent.vault.Vault` and
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import secrets
 import threading
@@ -43,6 +44,7 @@ from clio_agent.vault import (
     SecretStoreBlockedError,
     SecretVaultLockedError,
     Vault,
+    format_utc_iso,
     get_vault,
 )
 
@@ -134,6 +136,17 @@ def _pending_registry(app: Any) -> tuple[threading.Lock, dict[str, _PendingDeleg
     return lock, store
 
 
+def _home_vault(app: Any) -> Vault:
+    vault = get_vault()
+    if (
+        vault.identity.role == "home"
+        and not os.environ.get("CLIO_VAULT_DIR", "").strip()
+        and vault.carrier is None
+    ):
+        vault.set_carrier(get_relay_carrier(app))
+    return vault
+
+
 def _format_utc_iso_now() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
@@ -179,7 +192,7 @@ async def request_or_auto_delegate(
     ``POST /v1/auth/delegations/approve`` or
     ``POST /v1/auth/delegations/{pending_id}/decline``.
     """
-    vault = get_vault()
+    vault = _home_vault(app)
     sync_vault_settings(vault)
     carrier = get_relay_carrier(app)
     plan = await asyncio.to_thread(
@@ -445,7 +458,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
     async def list_auth_credentials() -> dict[str, Any]:
         """List stored/external credentials with swarm + location metadata and provider catalog."""
         try:
-            vault = get_vault()
+            vault = _home_vault(app)
             settings = sync_vault_settings(vault)
             posture = vault.posture()
             creds = await asyncio.to_thread(vault.list, include_external=True)
@@ -511,7 +524,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
             mode = "on" if body.enabled else "off"
 
         try:
-            vault = get_vault()
+            vault = _home_vault(app)
             settings = sync_vault_settings(vault)
             spec = vault.catalog.require(provider)
             if spec.swarm == "never":
@@ -531,7 +544,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
                         "reason": "Organization policy disables sharing credentials with remote sites.",
                     },
                 )
-            # Check if the active credential's kind forbids swarm (e.g. GitHub App rotation).
+            # Check if the active credential's kind forbids swarm (e.g. external CLI).
             active_creds = [
                 c
                 for c in vault.list(provider=spec.id, include_external=True)
@@ -545,7 +558,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
                         detail={
                             "reason_code": active_ks.swarm_off_reason_code or "custom",
                             "reason": active_ks.swarm_off_reason
-                            or f"{spec.title} ({active_ks.kind}) cannot be used in a swarm.",
+                            or f"{spec.title} ({active_ks.kind}) cannot be used on other machines.",
                         },
                     )
             await asyncio.to_thread(persist_provider_swarm_setting, spec.id, mode, vault=vault)
@@ -575,6 +588,57 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
         """Alias for ``PUT /v1/auth/providers/{provider}/swarm``."""
         return await _set_provider_swarm_impl(provider, body)
 
+    async def _renew_provider_impl(provider: str) -> dict[str, Any]:
+        try:
+            vault = _home_vault(app)
+            sync_vault_settings(vault)
+            carrier = get_relay_carrier(app)
+            if vault.identity.role == "home" and not os.environ.get("CLIO_VAULT_DIR", "").strip():
+                vault.set_carrier(carrier)
+            refreshed = await asyncio.to_thread(vault.renew, provider, carrier=carrier)
+            affected = [
+                d
+                for d in vault.ledger.list(include_ended=False)
+                if any(p.credential_id == refreshed.id for p in d.providers)
+            ]
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            _raise_vault_http_error(exc)
+
+        if refreshed.provider in {"github", "copilot"}:
+            try:
+                from clio_agent.runtime import github_cli_account  # noqa: PLC0415
+
+                if (
+                    github_cli_account.account_config_dir() / github_cli_account.HOSTS_FILE
+                ).is_file():
+                    github_cli_account.sync_from_vault()
+            except Exception:  # noqa: BLE001
+                pass
+
+        _emit_delegation_event(
+            app,
+            {"action": "credential_renewed", "provider": refreshed.provider},
+        )
+        return {
+            "ok": True,
+            "provider": refreshed.provider,
+            "credential_id": refreshed.id,
+            "expires_at": format_utc_iso(refreshed.expires_at),
+            "delegations": [d.model_dump(mode="json") for d in affected],
+        }
+
+    @app.post("/v1/auth/providers/{provider}/renew")
+    async def post_provider_renew(provider: str) -> dict[str, Any]:
+        """Force immediate renewal for ``provider`` and push updates to active delegations."""
+        return await _renew_provider_impl(provider)
+
+    @app.post("/v1/auth/credentials/{provider}/renew")
+    async def post_credential_renew(provider: str) -> dict[str, Any]:
+        """Alias for ``POST /v1/auth/providers/{provider}/renew``."""
+        return await _renew_provider_impl(provider)
+
     @app.get("/v1/auth/delegations")
     async def list_delegations(
         site: str | None = Query(default=None),
@@ -582,7 +646,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
         include_recalled: bool = Query(default=False),
     ) -> dict[str, Any]:
         try:
-            vault = get_vault()
+            vault = _home_vault(app)
             sync_vault_settings(vault)
             items = vault.delegations()
         except Exception as exc:  # noqa: BLE001
@@ -629,7 +693,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
                 )
 
         try:
-            vault = get_vault()
+            vault = _home_vault(app)
             sync_vault_settings(vault)
             carrier = get_relay_carrier(app)
 
@@ -777,7 +841,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
         probe: bool = Query(default=False),
     ) -> dict[str, Any]:
         try:
-            vault = get_vault()
+            vault = _home_vault(app)
             delegations = vault.delegations()
         except Exception as exc:  # noqa: BLE001
             _raise_vault_http_error(exc)
@@ -843,7 +907,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
                 if until_recalled or seconds is None
                 else datetime.now(UTC) + timedelta(seconds=seconds)
             )
-            vault = get_vault()
+            vault = _home_vault(app)
             sync_vault_settings(vault)
             carrier = get_relay_carrier(app)
             plan = await asyncio.to_thread(
@@ -872,7 +936,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
                 if until_recalled or seconds is None
                 else datetime.now(UTC) + timedelta(seconds=seconds)
             )
-            vault = get_vault()
+            vault = _home_vault(app)
             sync_vault_settings(vault)
             carrier = get_relay_carrier(app)
             plan = await asyncio.to_thread(
@@ -939,7 +1003,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
 
     async def _recall_impl(delegation_id: str) -> dict[str, Any]:
         try:
-            vault = get_vault()
+            vault = _home_vault(app)
             if vault.ledger.get(delegation_id) is None:
                 raise HTTPException(
                     status_code=404,
@@ -985,7 +1049,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
         try:
             keeper = getattr(app.state, "vault_keeper", None)
             if keeper is None:
-                keeper = Keeper(get_vault(), carrier=get_relay_carrier(app))
+                keeper = Keeper(_home_vault(app), carrier=get_relay_carrier(app))
             report = await asyncio.to_thread(keeper.run_once)
         except Exception as exc:  # noqa: BLE001
             _raise_vault_http_error(exc)

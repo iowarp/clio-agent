@@ -317,6 +317,123 @@ def test_keeper_claim_contention_source_renewal_and_expired_names_home(tmp_path:
     assert "Laptop Home" in str(exc_info.value)
 
 
+def test_rotating_secret_renewal_pushes_and_surfaces_unreachable_site(tmp_path: Path) -> None:
+    home_dir = tmp_path / "home_vault"
+    online_dir = tmp_path / "online_site"
+    offline_dir = tmp_path / "offline_site"
+
+    refresh_calls = 0
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal refresh_calls
+        refresh_calls += 1
+        return httpx.Response(
+            200,
+            json={
+                "access_token": f"ghu_rotated_token_{refresh_calls}",
+                "refresh_token": f"ghr_rotated_refresh_{refresh_calls}",
+                "expires_in": 28800,
+                "refresh_token_expires_in": 15897600,
+            },
+        )
+
+    transport = httpx.MockTransport(_mock_handler)
+    home = Vault.open(
+        home_dir,
+        role="home",
+        label="Laptop Home",
+        env={"CLIO_SECRET_STORE": "file"},
+        renew_transport=transport,
+    )
+    online_site = Vault.open(
+        online_dir,
+        role="site",
+        label="Ares Cluster",
+        env={"CLIO_SECRET_STORE": "file"},
+    )
+    offline_site = Vault.open(
+        offline_dir,
+        role="site",
+        label="Cloud Host",
+        env={"CLIO_SECRET_STORE": "file"},
+    )
+    now = datetime.now(UTC)
+    home.put(
+        Credential(
+            id="github/default",
+            provider="github",
+            kind="github_app",
+            account="default",
+            secret=Bearer(token="ghu_initial_token"),
+            renewal=Renewal(
+                refresh_token="ghr_initial_refresh",
+                token_endpoint="https://github.com/login/oauth/access_token",
+                client_id="Iv1.testclient",
+                single_use=True,
+                refresh_ends_old_secret=True,
+                renewer="github_app_oauth",
+            ),
+            upkeep=Upkeep.SOURCE,
+            expires_at=now + timedelta(hours=6),
+            origin=SignedInOrigin(),
+            updated_at=now,
+        )
+    )
+
+    both_carrier = LocalDirCarrier(
+        {"ares": online_dir, "cloud": offline_dir},
+        site_labels={"ares": "Ares Cluster", "cloud": "Cloud Host"},
+    )
+    home.set_carrier(both_carrier)
+    plan = home.plan(
+        ["github"],
+        ["ares", "cloud"],
+        lease_until=now + timedelta(hours=4),
+        carrier=both_carrier,
+    )
+    assert not plan.excluded
+    created = home.delegate(plan, both_carrier)
+    assert len(created) == 2
+    initial_ares = online_site.get("github")
+    assert isinstance(initial_ares.secret, Bearer)
+    assert initial_ares.secret.token == "ghu_initial_token"
+
+    # Simulate Cloud Host becoming unreachable when home forces a rotating renewal.
+    partial_carrier = LocalDirCarrier(
+        {"ares": online_dir},
+        site_labels={"ares": "Ares Cluster", "cloud": "Cloud Host"},
+    )
+    home.set_carrier(partial_carrier)
+    refreshed = home.renew("github")
+    assert isinstance(refreshed.secret, Bearer)
+    assert refreshed.secret.token == "ghu_rotated_token_1"
+
+    # Reachable cluster receives the rotated secret immediately even though TTL was 6h.
+    ares_cred = online_site.get("github")
+    assert isinstance(ares_cred.secret, Bearer)
+    assert ares_cred.secret.token == "ghu_rotated_token_1"
+
+    by_site = {d.site_id: d for d in home.delegations()}
+    assert by_site["ares"].state == "working"
+    assert by_site["cloud"].state == "needs_home"
+    assert by_site["cloud"].needs_home_by is None
+    assert by_site["cloud"].last_error_code == "renewal_push_unreachable"
+    assert "Cloud Host" in by_site["cloud"].last_error
+
+    # Once Cloud Host is reachable again, Keeper catches up from delivered_digests and heals it.
+    home.set_carrier(both_carrier)
+    keeper = Keeper(home, both_carrier, interval_s=60.0)
+    summary = keeper.run_once()
+    assert summary["refreshed_delegations"] == 1
+    cloud_cred = offline_site.get("github")
+    assert isinstance(cloud_cred.secret, Bearer)
+    assert cloud_cred.secret.token == "ghu_rotated_token_1"
+    assert {d.site_id: d.state for d in home.delegations()} == {
+        "ares": "working",
+        "cloud": "working",
+    }
+
+
 def test_legacy_migration_writes_vault_and_removes_plaintext(tmp_path: Path) -> None:
     config_dir = tmp_path / "config"
     secret_dir = config_dir / "storage-auth"
