@@ -877,6 +877,7 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
     """Run an ephemeral report-writer side turn and return the updated report status."""
 
     from clio_agent.gact.conversation_copy import copy_conversation  # noqa: PLC0415
+    from clio_agent.gact.off_loop import join_off_loop, run_off_loop  # noqa: PLC0415
     from clio_agent.gact.routes.session_delete import delete_conversation  # noqa: PLC0415
 
     parent = app.state.sessions.get(session_id)
@@ -887,7 +888,7 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
         raise ValueError(f"session {session_id} has no workspace directory")
 
     log = science_log(app)
-    study = log.study_of(session_id)
+    study = await run_off_loop(log.study_of, session_id)
     if not study:
         raise ValueError(f"session {session_id} is not in a study")
 
@@ -898,7 +899,7 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
         _WRITING_KEYS.add(key)
         side_id = ""
         try:
-            entries_before = len(log.study_entries(study))
+            entries_before = len(await run_off_loop(log.study_entries, study))
             deps = app.state.gact_deps
 
             async def _copy(src: str, dst: str) -> int:
@@ -920,7 +921,7 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
             _SIDE_TURN_RESULTS.pop(side_id, None)
 
             prompt = build_report_prompt(study)
-            deps.start_background_user_turn(side_id, side, prompt)
+            await join_off_loop(deps.start_background_user_turn, side_id, side, prompt)
             await app.state.turn_runner.run_pending(side_id)
 
             saved = _SIDE_TURN_RESULTS.pop(side_id, None)
@@ -946,9 +947,9 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                     side_id,
                     study,
                 )
-                saved = save_study_report(app, session_id, study, fallback_text)
+                saved = await run_off_loop(save_study_report, app, session_id, study, fallback_text)
 
-            entries_after = len(log.study_entries(study))
+            entries_after = len(await run_off_loop(log.study_entries, study))
             if entries_after != entries_before:
                 trace.event(
                     "SCIENCE-REPORT",
@@ -976,7 +977,7 @@ async def generate_study_report(app: "FastAPI", session_id: str) -> dict[str, An
                     )
 
         # Refresh report status now that ``writing`` is False, and notify SSE subscribers.
-        final_status = report_status(app, session_id, study)
+        final_status = await run_off_loop(report_status, app, session_id, study)
         bus = getattr(app.state, "bus", None)
         if bus is not None:
             from clio_agent.gact.events import Event  # noqa: PLC0415

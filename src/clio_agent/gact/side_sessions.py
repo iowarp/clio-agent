@@ -281,6 +281,8 @@ async def open_report_side_session(
 ) -> "Session":
     """Retire any prior study-report side session and open a fresh one with parent context."""
 
+    from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
+
     for previous in await asyncio.to_thread(report_side_sessions_of, app, parent.id, study=study):
         trace.event(
             "SIDE-SESSION",
@@ -290,7 +292,8 @@ async def open_report_side_session(
             study,
         )
         await retire(previous.id)
-    side = app.state.sessions.create(
+    side = await run_off_loop(
+        app.state.sessions.create,
         workspace_id=parent.workspace_id,
         title=f"Study report: {parent.title[:60]}",
         parent_session_id=parent.id,
@@ -308,7 +311,7 @@ async def open_report_side_session(
         approval_profile=REPORT_WRITER_SIDE_PROFILE,
     )
     count = await copy_context(parent.id, side.id)
-    app.state.sessions.update(side.id, message_count=count)
+    await run_off_loop(app.state.sessions.update, side.id, message_count=count)
     trace.event(
         "SIDE-SESSION",
         "report_side_session_opened parent=%s side=%s study=%s messages=%d",
