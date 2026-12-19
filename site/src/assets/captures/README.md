@@ -422,6 +422,7 @@ before and after rotation).
 | --- | --- | --- |
 | `vault/security-active-share.png` | 1440 x 900 | Settings, Security: Windows Credential Manager active store, Ares Working with Anthropic and GitHub expanded, and Migrate saved credentials. |
 | `vault/security-active-share-phone.png` | 390 x 844 | The same Settings, Security view on a phone. |
+| `vault/security-file-fallback.png` | 1440 x 900 | Settings, Security when no OS keyring is available: Active store flagged Stored in an owner-only file, the Sign-ins are saved in an unencrypted file warning, and Use an encrypted vault. |
 | `vault/providers.png` | 1440 x 900 | Settings, Providers: vault storage badges, On other machines behavior labels, and per-provider sharing switches. |
 | `vault/data-sources.png` | 1440 x 900 | Settings, Data sources: signed-in accounts above On other machines. |
 | `vault/share-dialog.png` | 1440 x 900 | Share sign-ins with a machine dialog: Ares selected, Anthropic and GitHub checked, neutral Renews through this computer, and Share sign-ins. |
