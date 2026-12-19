@@ -725,11 +725,11 @@ def save_study_report(
     compiled = compile_study_report(app, study, draft_markdown, version=next_version)
     abs_path.write_text(compiled, encoding="utf-8", newline="\n")
 
-    from clio_agent.gact.artifacts.identity import ingest_artifact_identity  # noqa: PLC0415
     from clio_agent.gact.artifacts.minting import mint_artifact  # noqa: PLC0415
     from clio_agent.gact.artifacts.records import ArtifactKind, Mechanism  # noqa: PLC0415
+    from clio_agent.gact.artifacts.storage import ingest_artifact_identity  # noqa: PLC0415
 
-    ingested = ingest_artifact_identity(abs_path)
+    ingested = ingest_artifact_identity(app, abs_path, workspace_root=root)
     mint_artifact(
         app,
         parent_session_id,
@@ -743,7 +743,10 @@ def save_study_report(
             "session_id": parent_session_id,
             "study": study,
         },
+        custody=ingested.custody,
         path=str(abs_path),
+        ingested=ingested,
+        not_ingested_size=ingested.not_ingested_size,
     )
 
     status = report_status(app, parent_session_id, study)

@@ -40,13 +40,13 @@ def main() -> int:
     args = parser.parse_args()
     data = json.loads(args.study.read_text(encoding="utf-8"))
 
-    from clio_agent.gact.artifacts.identity import ingest_artifact_identity
     from fastapi.testclient import TestClient
 
     from clio_agent.gact import context
     from clio_agent.gact.app import build_app
     from clio_agent.gact.artifacts.minting import mint_artifact
     from clio_agent.gact.artifacts.records import ArtifactKind, ArtifactVersion, Mechanism
+    from clio_agent.gact.artifacts.storage import ingest_artifact_identity
     from clio_agent.gact.artifacts.transform_types import EdgeEvidence, EdgeRole, ProvEdge
     from clio_agent.gact.artifacts.transforms import record_transform
     from clio_agent.gact.science_log import tools
@@ -90,7 +90,7 @@ def main() -> int:
                     "END-ISO-10303-21;\n"
                 )
                 wing_path.write_text(step_body, encoding="utf-8", newline="\n")
-                ingested = ingest_artifact_identity(wing_path)
+                ingested = ingest_artifact_identity(app, wing_path, workspace_root=ws_root)
                 minted = mint_artifact(
                     app,
                     sid,
@@ -100,7 +100,10 @@ def main() -> int:
                     kind=ArtifactKind.DATASET,
                     mechanism=Mechanism.TOOL_SCHEMA,
                     producer={"designation": "seed_study", "session_id": sid, "revision": rev},
+                    custody=ingested.custody,
                     path=str(wing_path),
+                    ingested=ingested,
+                    not_ingested_size=ingested.not_ingested_size,
                 )
                 if minted is not None:
                     wing_versions[rev] = minted
