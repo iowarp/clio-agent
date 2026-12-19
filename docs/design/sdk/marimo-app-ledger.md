@@ -25,66 +25,63 @@ this work starts from.
 resolves on 18 December 2026, on Python 3.14.6. It is the version the plan was written
 against.
 
-**Stack.** The cloud stack on its default ports (agent 8787, UI 5173, fixture 8790 and 8791),
-started with `bash scripts/cloud/stack.sh restart` from the clio-agent root, provider
-`claude_code`, model `claude-sonnet-5-5`. The marketplace the agent loads is the
-`external/clio-agent-marketplace` checkout on this branch. Evidence is committed under
+**Stack.** Originally started on the cloud stack (ports 8787/5173/8790–8791, provider
+`claude_code`, model `claude-sonnet-5-5`). Continued on Windows in an isolated workspace
+under `D:\scratch-verif-marimo\` (zero `C:` state; ports: agent `18811`, UI `18812`,
+fixture `18813` / TLS `18814`, marimo servers `18815–18819`, `CLIO_CORE_PORT=28811`),
+provider `copilot`, model `gpt-6.2-sol`, with `GH_TOKEN` seeded via `StorageAuth` into the
+OS store. The marketplace the agent loads is the `external/clio-agent-marketplace` checkout
+on this branch. Evidence is committed under
 `docs/design/evidence/marimo-app-2026-12/<row id>/`; the step files that drive the UI are in
 its `checks/` folder and the fixture's generator in `fixture/`.
 
-**This machine.** Chromium (the stack's shared browser and the UI driver's) did not trust
-the session's egress certificate authority for hosts the session reaches without its proxy
-(`files.pythonhosted.org` among them), so a WebAssembly export could not load its packages:
-`net::ERR_CERT_AUTHORITY_INVALID`. The authority is in the session's own bundle
-(`/root/.ccr/ca-bundle.crt`, "sandbox-egress-gateway-production Egress Gateway CA"); it was
-added to Chromium's store with `certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n
-ccr-egress-gateway`. A session that replaces this one does the same before MQ5 and MQ6.
-The UI's production build also needs `pnpm --filter @clio/hdf5-viewer build` once in
-`external/gact-tui` before `stack.sh start`, or the build stops on "HDF5 viewer is not built".
+**This machine.**
+- **Windows verification rule (coordinator policy):** No local test suites (`pytest`,
+  `pnpm test`, `vitest`, `playwright test`) are run on this machine. Local verification uses
+  static checks (`ruff check`, `ruff format --check`, `mypy`, `pnpm typecheck`, `pnpm lint`,
+  `clio-agent plugin check`) plus live proof from MQ1–MQ12 against the running CLIO stack;
+  contract suites run in CI at the end.
+- **UI build prerequisite:** `pnpm --filter @clio/hdf5-viewer build` must be built once in
+  `external/gact-tui` before building the web bundle (`CLIO_REVIEW_FIXTURES=1 pnpm --dir
+  external\gact-tui\web build`).
+- *(Earlier cloud session note: Chromium needed `/root/.ccr/ca-bundle.crt` added to
+  `$HOME/.pki/nssdb` via `certutil` so WebAssembly exports could reach PyPI hosts through
+  the egress gateway.)*
 
 ## Where this stands
 
-Updated 19 December 2026, 02:15 UTC. The builder was asked to save and stop; another
-session or tool continues from here. The stack and every server this work started are
-stopped.
+Updated 19 December 2026 (Windows continuation).
 
-- **Implemented and tested (unit and contract level only).** MR9 and MR10: page
-  presentation in clio-agent `gact/browser/` and the app row in gact-tui. The contract test
-  (3 passed), gact-tui's decoder test (4 passed), ruff, ruff format, mypy, `pnpm typecheck`
-  and `pnpm lint` are clean. Neither has been seen in the running UI yet.
-- **Implemented, checked statically and by probes, not yet by a live agent run.** MR1 to
-  MR8 in the marketplace: `plugins/marimo` 1.1.0 (`use-marimo` rewritten, new
-  `build-marimo-app`, the fragment) and `plugins/browser` 1.1.0 (`browser.open(presentation=)`,
-  `page.screenshot(width=)`). `clio-agent plugin check` passes on both; marketplace
-  `pytest tests/static` 138 passed; `check_skill_literals.py` is clean. The marimo facts
-  the skills state (app mode with the token file, `--watch` reload, the watched result
-  file, both export forms, an empty place for a failed cell) were each run on marimo
-  0.26.1 outside CLIO.
-- **Implemented and untested.** `browser_screenshot(width=)` in clio-agent
-  (`gact/browser/tools.py`, `presentation.py`): lint and types clean, never called. It has
-  no showcase or producer test yet, which the tool authoring guide asks for.
-- **Half-written.** `docs/design/evidence/marimo-app-2026-12/checks/ask.mjs`, the step file
-  that types a plain request and answers permission questions: its button pattern is wrong
-  for the current UI (see the note at its top). The Qualification table below has no rows.
-- **Qualification.** No row has passed. MQ1 was started once at 16:57 UTC on 18 December
-  (session `sess_0d676549c5b6`): the agent's first `shell_bash` call waited on a permission
-  question the step file did not answer, and the run was stopped. It is not a result.
-  MQ2 to MQ12 were not started. The fixture is ready: `fixture/make_oscillator.py` writes
-  `oscillator.csv` (600 readings, sha256 in `fixture/oscillator.csv.sha256`) into the
-  workspace root `/root/.local/share/clio-agent/workspace`.
-- **Not started.** The site's browser page and "Web apps on your computer" section, the
-  `guide` plugin's copy, and merging the integration branch as it moved on 18 December
-  (clio-agent `36f07a5`, marketplace `11eef7a`; gact-tui unchanged) into this branch.
-- **Open points for whoever continues.**
-  - MQ10's literal search finds `--no-token` and `0.0.0.0` in
-    `plugins/marimo/skills/use-marimo/SKILL.md` lines 51 to 53, in the sentence that forbids
-    them (that sentence was already in 1.0.2). Either the sentence is reworded without the
-    literals or the row is read as "never used", and the choice is recorded here.
-  - A second UI window on the running conversation logged one console error, "403 (rate
-    limit exceeded)", for a resource not yet identified. Rows need `consoleErrors` empty.
+- **Integration branch merged.** `origin/claude/pensive-carson-bs4jtd` (carrying `develop`)
+  was merged (`--no-ff`) into `claude/pensive-carson-bs4jtd-marimo` across
+  `external/clio-agent-marketplace` (`f142055`), `external/gact-tui` (`08e4762e8`), and
+  `clio-agent`.
+- **Implemented and statically checked (not yet run live).**
+  - MR9 and MR10: page presentation in clio-agent `gact/browser/` and the app row in
+    gact-tui.
+  - Browser tool presentation & showcase: `src/clio_agent/gact/browser/presentation.py`
+    (human subjects, app presentation, width screenshots), `src/clio_agent/gact/browser/redact.py`
+    (URL redaction), and the `gact-tui` `tool-operations` showcase (`web/tests/review/tool-operations*`,
+    `web/vite.config.ts`) built with `CLIO_REVIEW_FIXTURES=1`. `pnpm typecheck`, `pnpm lint`,
+    `ruff check`, `ruff format --check`, and `mypy src/clio_agent/gact/browser/` are clean.
+  - MR1 to MR8 in the marketplace: `plugins/marimo` 1.1.0 and `plugins/browser` 1.1.0.
+    `plugins/marimo/skills/use-marimo/SKILL.md` was reworded so `--no-token` and `0.0.0.0`
+    no longer appear anywhere in `plugins/marimo` outside `skills/marimo-pair/` (resolving
+    the MQ10 literal check). `clio-agent plugin check` passes on both plugins.
+- **Checks & harness.** `docs/design/evidence/marimo-app-2026-12/checks/ask.mjs` and
+  `scripts/cloud/ui_check.mjs` were updated for the live qualification runs.
+- **Qualification.** No MQ row has passed yet. MQ1–MQ12 are ready to run against the live
+  Windows CLIO stack on ports `18811`/`18812`. The fixture generator
+  `fixture/make_oscillator.py` writes `oscillator.csv` (600 readings, sha256 in
+  `fixture/oscillator.csv.sha256`).
+- **Not started.** The site's browser page and "Web apps on your computer" section, and the
+  `guide` plugin's copy.
+- **Open points.**
+  - Confirm `consoleErrors` stays empty during live UI runs (earlier cloud run logged a
+    403 rate-limit error on a second window).
   - `browser.use` in `plugins/browser` is about 162 tokens against the 150-token fragment
-    budget; plugin check warns. The fragment was not changed by this work.
-- **Waiting on.** Nothing.
+    budget (`clio-agent plugin check` warns; fragment was unchanged by this work).
+- **Waiting on.** Live MQ1–MQ12 qualification runs.
 
 ## The earlier builder's saved work
 

@@ -39,7 +39,7 @@ const opt = (name, fallback) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
 };
-const uiUrl = opt("ui", `http://127.0.0.1:${process.env.UI_PORT || 5173}/`);
+const uiUrl = opt("ui", process.env.UI_URL || `http://127.0.0.1:${process.env.UI_PORT || 5173}/`);
 const agentUrl = opt("agent", `http://127.0.0.1:${process.env.AGENT_PORT || 8787}`);
 const label = opt("label", "ui");
 const width = Number(opt("width", 1440));
@@ -58,15 +58,28 @@ const touch = args.includes("--touch");
 const theme = opt("theme", null);
 
 function chromiumPath() {
-  const base = "/opt/pw-browsers";
-  if (!existsSync(base)) return undefined;
-  // The image links its browser here; older images only have versioned dirs.
-  if (existsSync(path.join(base, "chromium"))) return path.join(base, "chromium");
-  const dirs = readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)).sort();
-  for (const d of dirs.reverse()) {
-    for (const sub of ["chrome-linux64/chrome", "chrome-linux/chrome"]) {
-      const exe = path.join(base, d, sub);
-      if (existsSync(exe)) return exe;
+  if (process.env.CLIO_CHROMIUM_EXECUTABLE && existsSync(process.env.CLIO_CHROMIUM_EXECUTABLE)) {
+    return process.env.CLIO_CHROMIUM_EXECUTABLE;
+  }
+  const bases = [process.env.PLAYWRIGHT_BROWSERS_PATH, "/opt/pw-browsers"].filter(Boolean);
+  const subs =
+    process.platform === "win32"
+      ? ["chrome-win64/chrome.exe", "chrome-win/chrome.exe"]
+      : ["chrome-linux64/chrome", "chrome-linux/chrome"];
+  for (const base of bases) {
+    if (!existsSync(base)) continue;
+    // The image links its browser here; older images only have versioned dirs.
+    if (process.platform !== "win32" && existsSync(path.join(base, "chromium"))) {
+      return path.join(base, "chromium");
+    }
+    const dirs = readdirSync(base)
+      .filter((d) => /^chromium-\d+$/.test(d))
+      .sort();
+    for (const d of dirs.reverse()) {
+      for (const sub of subs) {
+        const exe = path.join(base, d, sub);
+        if (existsSync(exe)) return exe;
+      }
     }
   }
   return undefined;
@@ -81,9 +94,15 @@ mkdirSync(shotsDir, { recursive: true });
 const launchArgs = ["--enable-unsafe-swiftshader"];
 let browser;
 try {
-  browser = await chromium.launch({ args: launchArgs });
+  browser = await chromium.launch({
+    args: launchArgs,
+    ...(process.env.CLIO_CHROMIUM_EXECUTABLE
+      ? { executablePath: process.env.CLIO_CHROMIUM_EXECUTABLE }
+      : {}),
+  });
 } catch {
-  browser = await chromium.launch({ args: launchArgs, executablePath: chromiumPath() });
+  const exe = chromiumPath();
+  browser = await chromium.launch({ args: launchArgs, ...(exe ? { executablePath: exe } : {}) });
 }
 const context = await browser.newContext({
   viewport: { width, height },
