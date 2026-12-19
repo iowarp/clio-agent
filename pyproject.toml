@@ -77,7 +77,7 @@ dependencies = [
     "pydocket==0.31.0",  # fastmcp-tasks 4.2.3+ requires >=0.29.1; native execution owner
     # Develop can pin clio-schemas from git through tool.uv.sources; a release
     # pins the published PyPI version instead (release-clio).
-    "clio-schemas==0.9.11",
+    "clio-schemas==0.9.13",
     "keyring>=25.7.0",
     "cryptography>=51.0.1",
     "pydantic>=2.12,<2.15",
@@ -202,7 +202,7 @@ argonne = [
     # Globus Auth bridge for the ALCF inference gateway (Sophia/Polaris vLLM).
     # Optional: only needed when CLIO_LM_PROVIDER=argonne. See
     # src/clio_agent/providers/argonne_auth.py.
-    "globus-sdk>=3.0.0",
+    "globus-sdk>=4.6.0",
 ]
 
 desktop = [
@@ -398,6 +398,6 @@ disable_error_code = ["import-untyped"]
 exclude = ['src/clio_agent/plugins/builtin/[^/]+/ai\.iowarp\.clio/']
 
 [tool.uv.sources]
-clio-schemas = { git = "https://github.com/iowarp/clio-schemas.git", rev = "3ef57d04389bd54148be4e9e8c4068e5ceba4b65" }
+clio-schemas = { git = "https://github.com/iowarp/clio-schemas.git", rev = "164c69ae424f65a46f77d08f82858e3091b19acf" }
 
 

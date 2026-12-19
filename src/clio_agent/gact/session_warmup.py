@@ -122,7 +122,7 @@ def _warm(app: Any, sid: str, trigger: str) -> None:
 
     started = time.monotonic()
     try:
-        with _gact_app_context(app), _tool_session_context(sid):
+        with _gact_app_context(app), _tool_session_context(sid, residency=True):
             # Opening a conversation does not restart a server that failed: that is
             # what reconnect (or the conversation's next turn) is for. Only
             # ``page_prestart`` connects already-listed servers up front (and holds

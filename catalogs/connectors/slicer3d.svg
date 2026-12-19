@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+<!-- CLIO connector icon: three stacked slices of a volume. Drawn for CLIO (our own work, not a third-party mark); as-built ledger "Logo". -->
+<rect width="24" height="24" rx="5.5" fill="#2F5D8A"/>
+<g fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6 19 8l-7 3.4L5 8z" fill="#fff" fill-opacity=".28"/><path d="M5 12l7 3.4 7-3.4"/><path d="M5 16l7 3.4 7-3.4"/></g>
+</svg>

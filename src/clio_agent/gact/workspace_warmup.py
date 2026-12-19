@@ -112,10 +112,14 @@ def _warm_and_release(
     agent = getattr(app.state, "agent", None)
     started = time.monotonic()
     try:
+        from clio_agent.tools.reaper import residency_lease  # noqa: PLC0415
+
         lease = getattr(agent, "lease_workspace_fleet", None)
         with (
             _gact_app_context(app),
-            cast(AbstractContextManager[None], lease(root)) if callable(lease) else nullcontext(),
+            cast(AbstractContextManager[None], residency_lease(agent, root, wait=True))
+            if callable(lease)
+            else nullcontext(),
             tool_workspace_context(root),
             tool_server_set_context(server_set),
         ):

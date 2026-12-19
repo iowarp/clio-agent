@@ -48,7 +48,7 @@ def reconnect_session_server(app: Any, sid: str, namespace: str) -> dict[str, An
     resolve = getattr(agent, "_active_tool_executor", None)
     if not callable(resolve):
         raise HTTPException(status_code=503, detail="The agent is not ready yet")
-    with _gact_app_context(app), _tool_session_context(sid):
+    with _gact_app_context(app), _tool_session_context(sid, residency=True):
         executor = resolve()
         specs = getattr(executor, "_clio_namespace_specs", None) or {}
         spec = specs.get(namespace)

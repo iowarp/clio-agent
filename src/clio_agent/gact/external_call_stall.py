@@ -58,6 +58,7 @@ async def await_reply(
     loop = asyncio.get_running_loop()
     base = mcp_no_progress_s()
     mark, window = heard[0], base
+    started = heard[0]
     while True:
         done, _ = await asyncio.wait((rpc,), timeout=max(0.0, mark + window - loop.time()))
         if done:
@@ -82,6 +83,12 @@ async def await_reply(
                 f"{tool} still unanswered"
             )
         logger.warning("mcp_call_stalled server=%s tool=%s silent_s=%.0f", server, tool, silent)
+        try:  # the agents waiting on this session learn what it is waiting behind
+            from clio_agent.gact.child_wait_notice import report_stalled_call  # noqa: PLC0415
+
+            await report_stalled_call(server, tool, silent, call=str(round(started, 3)))
+        except (OSError, RuntimeError, ValueError):  # best-effort, like the row's notice
+            logger.warning("reason=mcp_call_stall_parent_untold tool=%s", tool, exc_info=True)
         if progress_handler is not None:
             message = (
                 f"No reply from {server} {tool} for {_seconds(silent)}; still waiting. {STOP_HINT}"

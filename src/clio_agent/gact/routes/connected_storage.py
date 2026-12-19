@@ -23,7 +23,7 @@ from clio_agent.gact.routes.storage_inputs import (
 )
 from clio_agent.gact.routes.storage_sftp import register_storage_sftp_routes
 from clio_agent.gact.storage.auth import application
-from clio_agent.gact.storage.boundary import source_policy_change
+from clio_agent.gact.storage.boundary import ActiveTurnsBlockingError, source_policy_change
 from clio_agent.gact.storage.desktop_upload import UploadedSource, publish_uploaded_source
 from clio_agent.gact.storage.drafts import SourceDrafts
 from clio_agent.gact.storage.github_oauth import account_url
@@ -54,6 +54,7 @@ from clio_agent.gact.storage.task_controls import (
     submit_source_action,
     validate_task_owner,
 )
+from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 T = TypeVar("T")
 
@@ -154,6 +155,18 @@ def register_connected_storage_routes(app: FastAPI) -> None:
             return await asyncio.to_thread(action)
         except (SecretVaultLockedError, SecretStoreBlockedError):
             raise
+        except ActiveTurnsBlockingError as exc:
+            raise HTTPException(
+                409,
+                ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="active_turns_blocking",
+                        message=str(exc),
+                        details={"blocking_turns": exc.blocking_turns},
+                        recoverable=True,
+                    )
+                ).model_dump(exclude_none=True),
+            ) from exc
         except KeyError as exc:
             raise HTTPException(404, "Storage reference not found") from exc
         except PermissionError as exc:
@@ -163,7 +176,7 @@ def register_connected_storage_routes(app: FastAPI) -> None:
 
     async def change_access(action: Callable[[], T]) -> T:
         def update() -> T:
-            with source_policy_change(getattr(app.state, "agent", None)):
+            with source_policy_change(getattr(app.state, "agent", None), app=app):
                 return action()
 
         async with source_changes:

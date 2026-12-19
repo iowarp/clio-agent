@@ -17,6 +17,7 @@ from clio_agent.arc.task_types import (
     MailItem,
     RecipientInput,
 )
+from clio_agent.gact.child_wait_notice import is_waiting_notice
 from clio_agent.gact.native_work import now
 from clio_agent.gact.restart_interruptions import note_resumed_turn
 from clio_agent.gact.task_access import TaskAccess, TaskCaller
@@ -228,7 +229,8 @@ class SessionMail:
         """Inspect authorized, eligible coordination/input without consuming any mail.
 
         Selected-task completion notices do not interrupt an all-wait. Actual
-        messages and question answers can require the waiting model's attention;
+        messages and question answers can require the waiting model's attention, and so
+        does a child that has started waiting on the person (``child_wait_notice``);
         their existing recipient-input commitment remains the delivery owner.
         """
         with self.history.serialized():
@@ -236,7 +238,10 @@ class SessionMail:
             return tuple(
                 item.id
                 for item in self.history.pending_mail(caller.session_id)
-                if item.kind in {"peer", "human", "composer", "question_answer"}
+                if (
+                    item.kind in {"peer", "human", "composer", "question_answer"}
+                    or is_waiting_notice(item.kind, item.episode)
+                )
                 and item.delivery == "eligible"
                 and self.eligible(caller.session_id, item)
                 and self._authorized(item, access)

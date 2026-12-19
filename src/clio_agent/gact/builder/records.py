@@ -19,6 +19,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from clio_agent.gact.builder.ratings import session_ratings
 from clio_agent.gact.builder.scope import check_named
 
 RECORDS_DIR = "session-records"
@@ -75,6 +76,7 @@ def _summary(record: dict[str, Any], path: Path, size: int) -> dict[str, Any]:
         "tool_calls": sum(counts.values()),
         "top_tools": [{"tool": name, "calls": n} for name, n in counts.most_common(8) if name],
         "children": len(record.get("children") or []),
+        "ratings": Counter(row["rating"] or "comment" for row in record.get("ratings") or []),
         "issues": [row.get("reason") for row in (record.get("recording") or {}).get("issues", [])],
     }
 
@@ -98,6 +100,9 @@ def write_records(app: Any, session_id: str, sessions: list[str]) -> dict[str, A
     rows = []
     for sid in targets:
         record = build_transcript(app, sid)
+        record["ratings"], unread = session_ratings(app, sid)
+        if unread:
+            record.setdefault("recording", {}).setdefault("issues", []).append({"reason": unread})
         path = folder / f"{sid}.json"
         text = json.dumps(record, ensure_ascii=False)
         path.write_text(text, encoding="utf-8")

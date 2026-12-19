@@ -68,17 +68,17 @@ branch, building `plugins/paper-twin` `1.0.0`, and reading Paper A's licence (`P
 
 | Repository | Branch | Started from | Current head |
 | --- | --- | --- | --- |
-| clio-agent | `claude/pensive-carson-bs4jtd-paper-twin` | `36e8db76a`, merged `origin/claude/pensive-carson-bs4jtd` (`ab244c942` → `5a30fb88b`) | updated on commit |
-| clio-agent-marketplace | `claude/pensive-carson-bs4jtd-paper-twin` | `f4ddb9c`, merged `origin/claude/pensive-carson-bs4jtd` (`185ad7b6` → `0364a6d9`) | `62e728d7` |
-| gact-tui | `claude/pensive-carson-bs4jtd-paper-twin` | `5ee0b518b`, fast-forwarded to `origin/claude/pensive-carson-bs4jtd` (`73b3967bf`) | `73b3967bf` |
-| clio-schemas | none | pinned by clio-agent at `3ef57d04`. Not changed by this plan | `3ef57d04` |
+| clio-agent | `claude/pensive-carson-bs4jtd-paper-twin` | `36e8db76a`, merged `origin/claude/pensive-carson-bs4jtd` (`ab244c942` → `5a30fb88b`, then `develop`-merged `e062b258`) | updated on commit |
+| clio-agent-marketplace | `claude/pensive-carson-bs4jtd-paper-twin` | `f4ddb9c`, merged `origin/claude/pensive-carson-bs4jtd` (`185ad7b6` → `0364a6d9`, then `develop`-merged `92b7d54a`) | `65d082eb` |
+| gact-tui | `claude/pensive-carson-bs4jtd-paper-twin` | `5ee0b518b`, fast-forwarded to `origin/claude/pensive-carson-bs4jtd` (`73b3967bf` → `0cc1e7f74`) | `0cc1e7f74` |
+| clio-schemas | none | pinned by clio-agent at `3ef57d04` (or `pyproject.toml` pin on `e062b258`). Not changed by this plan | unchanged |
 
 **Base.**
 
 | Carries | Integration branch commit merged here | Date |
 | --- | --- | --- |
-| The checks work (CK1 to CK8, CK14, SL14) | `ab244c942` (`clio-agent`), `185ad7b6` (`clio-agent-marketplace`), `73b3967bf` (`gact-tui`) | 2026-12 |
-| The marimo work (MR1 to MR10) | `ab244c942` (`clio-agent`), `185ad7b6` (`clio-agent-marketplace`), `73b3967bf` (`gact-tui`) | 2026-12 |
+| The checks work (CK1 to CK8, CK14, SL14) + moved `develop` | `e062b258` (`clio-agent`), `92b7d54a` (`clio-agent-marketplace`), `0cc1e7f74` (`gact-tui`) | 2026-12 |
+| The marimo work (MR1 to MR10) + moved `develop` | `e062b258` (`clio-agent`), `92b7d54a` (`clio-agent-marketplace`), `0cc1e7f74` (`gact-tui`) | 2026-12 |
 | The Lean plugin (optional, the mathematics pass) | not yet merged | |
 
 **Stack.** Isolated Windows stack under `D:\scratch-verif-paper-twin\`:
