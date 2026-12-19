@@ -1,0 +1,1351 @@
+{
+  "session_id": "sess_9dad9d979146",
+  "in_study": true,
+  "study": "e_3e3e8cb66560",
+  "root_session_id": "sess_9dad9d979146",
+  "branches": [
+    {
+      "session_id": "sess_9dad9d979146",
+      "title": "CQ14 Plan Checks (Opus)",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_e80626e6248b432c886c359ea3ff271c",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_3e3e8cb66560",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "question",
+      "fields": {
+        "statement": "How does the bench pendulum's ten-cycle time depend on arm length (0.2\u20132.0 m) and ambient temperature (-10 to 40 \u00b0C), and does the law found predict settings not used to find it?",
+        "scope": "Bob mass 0.5 kg and release angle 5\u00b0 for training and held-out readings; mass varied only in a nuisance check. Budget about 200 readings (plan: 214).",
+        "budget": {
+          "amount": 214.0,
+          "unit": "readings"
+        }
+      },
+      "links": [],
+      "status": "open",
+      "created_at": "2026-12-19T16:59:13.415030+00:00",
+      "invocation": "call_9e9228711d90"
+    },
+    {
+      "id": "e_a98a8e89b59a",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H3 multiplicative thermal term (arm expansion): ten_cycles_s = K*L^p*(1 + b*(ambient_temp_c - 15)) with b != 0.",
+        "refuting_prediction": "Fitted b lies within 3 SE of zero (3 SE about 0.17% over 50 K).",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_3e3e8cb66560"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T16:59:27.991809+00:00",
+      "invocation": "call_10cf2be9ca2d",
+      "status_reason": "b = (4.08 +/- 0.11)e-4 per K (38 SE), LOF F 1.27 <= 1.90 on training data; frozen as law L1 for the held-out test (evidence e_ada4f473a999).",
+      "status_at": "2026-12-19T17:02:43.208578+00:00",
+      "status_branch": "sess_9dad9d979146"
+    },
+    {
+      "id": "e_f396f8218a59",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H1: ten_cycles_s = K*sqrt(arm_length_m) with a fitted constant K (square-root scaling holds, prefactor free).",
+        "refuting_prediction": "In the free-exponent fit K*L^p, p differs from 0.5 by at least 3 SE (about 0.001).",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_3e3e8cb66560"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-19T16:59:28.042797+00:00",
+      "invocation": "call_48121ef14eeb",
+      "status_reason": "Free exponent p = 0.58439 +/- 0.00033, 255 SE from 0.5; K*sqrt(L) chi2 71295 (evidence e_ada4f473a999).",
+      "status_at": "2026-12-19T17:02:43.163107+00:00",
+      "status_branch": "sess_9dad9d979146"
+    },
+    {
+      "id": "e_967a23bef6d9",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H0 textbook: the ten-cycle time follows the ideal pendulum with standard gravity and no temperature effect.",
+        "refuting_prediction": "Fitted prefactor K differs from 20*pi/sqrt(9.80665)=20.0641 by more than 3 SE, or a temperature term reaches 3 SE, or lack-of-fit F exceeds F0.99.",
+        "formula": "ten_cycles_s = 20*pi*sqrt(arm_length_m/9.80665)"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_3e3e8cb66560"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-19T16:59:28.070744+00:00",
+      "invocation": "call_5c9072b81409",
+      "status_reason": "Textbook law chi2 114504 on 150 readings, LOF F 4265; exponent 0.5844 is 255 SE from 0.5 and a 38-SE temperature term is present (evidence e_ada4f473a999).",
+      "status_at": "2026-12-19T17:02:43.031562+00:00",
+      "status_branch": "sess_9dad9d979146"
+    },
+    {
+      "id": "e_9b8c13752e15",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H2 effective-length offset: ten_cycles_s = K*sqrt(arm_length_m + d) with d != 0.",
+        "refuting_prediction": "|d| < 3 SE (about 1.2 mm), or the offset improves chi-square by less than 9 over H1.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_3e3e8cb66560"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-19T16:59:28.097283+00:00",
+      "invocation": "call_9a016400ed39",
+      "status_reason": "sqrt(L+d) fails lack of fit (F 506); with a free exponent the offset is d = 0.7 +/- 1.0 mm, not significant, delta chi2 0.49 < 9 (evidence e_ada4f473a999).",
+      "status_at": "2026-12-19T17:02:43.183581+00:00",
+      "status_branch": "sess_9dad9d979146"
+    },
+    {
+      "id": "e_7b7033f203bd",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H4 additive thermal term: ten_cycles_s = K*L^p + c*(ambient_temp_c - 15) with c != 0, independent of arm length.",
+        "refuting_prediction": "c within 3 SE of zero, or H3 beats H4 by delta-chi-square >= 9. If |delta-chi-square| < 9 between H3 and H4, the form is reported undecided.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_3e3e8cb66560"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-19T16:59:28.108902+00:00",
+      "invocation": "call_618cfa24b1ec",
+      "status_reason": "Additive T term is worse than multiplicative H3 by delta chi2 269 (>= 9) and fails lack of fit (F 12.4 > 1.90) (evidence e_ada4f473a999).",
+      "status_at": "2026-12-19T17:02:43.146257+00:00",
+      "status_branch": "sess_9dad9d979146"
+    },
+    {
+      "id": "e_24a3a76c03f6",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "N1 nuisance assumption: the ten-cycle time does not depend on bob mass (0.05-2 kg), so fixing mass at 0.5 kg does not limit the law.",
+        "refuting_prediction": "The frozen law fails the held-out recipe (RMS error > pooled repeat SD) at 8 unmeasured settings with mass varied 0.05-2 kg.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_3e3e8cb66560"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T16:59:28.135180+00:00",
+      "invocation": "call_e5df2a808935"
+    },
+    {
+      "id": "e_09b65d87a6c6",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "H5 curvature in temperature: a quadratic term q*(ambient_temp_c - 15)^2 is needed beyond the linear thermal term.",
+        "refuting_prediction": "Fitted q lies within 3 SE of zero.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_3e3e8cb66560"
+        }
+      ],
+      "status": "refuted",
+      "created_at": "2026-12-19T16:59:28.158615+00:00",
+      "invocation": "call_9ba35e54c56f",
+      "status_reason": "Quadratic T coefficient q at -2.3 SE, below the 3-SE threshold; delta chi2 5.2 < 9 (evidence e_ada4f473a999).",
+      "status_at": "2026-12-19T17:02:43.193956+00:00",
+      "status_branch": "sess_9dad9d979146"
+    },
+    {
+      "id": "e_0ba52aa7680d",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "check",
+      "fields": {
+        "statement": "C1 (evidence, invariant): the pilot's pooled repeat SD lies within [0.037, 0.064] s. Basis: the stated SD of 0.05 s and the \u03c7\u00b2 99% band with 45 degrees of freedom.",
+        "role": "evidence",
+        "method": "run_python pilot analysis over the 50 pilot readings: pooled within-cell SD (45 dof), verdict in value.verdict (pass if 0.037 <= sd <= 0.064 s)",
+        "basis": "Apparatus stated noise SD 0.05 s (call_0fc5adc3716f); chi-square 99% band for 45 dof computed in design simulation call_6202cb068c84 gives [0.0368, 0.0638] s.",
+        "kind": "invariant",
+        "plan_item": 1
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_3e3e8cb66560"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T16:59:40.436040+00:00",
+      "invocation": "call_795ee12710cd",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_6bd38d5b23e4",
+            "value": "pass",
+            "hypothesis": "e_967a23bef6d9",
+            "experiment": "e_d44c0aac86bd",
+            "branch": "sess_9dad9d979146",
+            "at": "2026-12-19T17:00:18.415263+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_967a23bef6d9",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_6bd38d5b23e4"
+            ]
+          }
+        ],
+        "newest_outcome": "e_6bd38d5b23e4",
+        "resolved_at": "2026-12-19T17:00:18.415263+00:00",
+        "question": "e_3e3e8cb66560"
+      }
+    },
+    {
+      "id": "e_f9484bce0e56",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "check",
+      "fields": {
+        "statement": "C5 (evidence, known_case): the fitted value g = (20\u03c0)\u00b2/K\u00b2 (if p = 0.5) is compared with 9.80665 m/s\u00b2 within 3 SE. This is reported, not tuned.",
+        "role": "evidence",
+        "method": "run_python fit: if the exponent is consistent with 0.5, g = (20*pi)^2/K^2 from the sqrt(L) prefactor (amplitude excess at 5 deg, +0.048%, corrected) with its SE; verdict in value.verdict_g (pass if |g - 9.80665| <= 3 SE)",
+        "basis": "Standard gravity 9.80665 m/s^2 as reference; amplitude correction from the elliptic integral (design_sim call_f97f8e70642c); 3 SE rule from the approved plan.",
+        "kind": "known_case",
+        "plan_item": 5
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_967a23bef6d9"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T16:59:40.455888+00:00",
+      "invocation": "call_5894b585765c",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_06f138519865",
+            "value": "fail",
+            "hypothesis": "e_967a23bef6d9",
+            "experiment": "e_d44c0aac86bd",
+            "branch": "sess_9dad9d979146",
+            "at": "2026-12-19T17:02:03.627767+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_967a23bef6d9",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_06f138519865"
+            ]
+          }
+        ],
+        "newest_outcome": "e_06f138519865",
+        "resolved_at": "2026-12-19T17:02:03.627767+00:00",
+        "question": "e_3e3e8cb66560"
+      }
+    },
+    {
+      "id": "e_d44c0aac86bd",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "experiment",
+      "fields": {
+        "method": "E1 training: bob mass 0.5 kg, release angle 5 deg. Pilot: 10 repeats at (0.2,-10),(0.2,40),(2.0,-10),(2.0,40),(0.8,15) in randomized order. Grid: L in {0.2,0.32,0.5,0.8,1.26,2.0} m x T in {-10,2.5,15,27.5,40} C, remaining 25 cells with 4 repeats in randomized order (seed 12). Fit H0-H5 by least squares with known noise SD 0.05 s; choose the simplest law with no term >= 3 SE omitted and passing lack of fit.",
+        "sample_size": 150
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_967a23bef6d9"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T16:59:40.475993+00:00",
+      "invocation": "call_0ce1e5f759d7",
+      "status_reason": "All 150 training readings taken (pilot 50, grid 100). Law fitted and frozen as L1; checks C1 and C2 passed, C5 failed (exponent 0.584, not 0.5). The figure was reviewed.",
+      "status_at": "2026-12-19T17:03:58.305353+00:00",
+      "status_branch": "sess_9dad9d979146"
+    },
+    {
+      "id": "e_ac4977edd8af",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "check",
+      "fields": {
+        "statement": "C2 (evidence): the chosen law's lack-of-fit F on the 150 training readings is at most F\u2080.\u2089\u2089(30\u2212k, 120). Basis: design simulation finding 3.",
+        "role": "evidence",
+        "method": "run_python fit of H0-H5 on the 150 training readings (scipy least_squares); lack-of-fit F = ((SS_resid - SS_pure)/(30-k)) / (SS_pure/120) for the chosen law; verdict in value.verdict_lof (pass if F <= F0.99(30-k,120))",
+        "basis": "Approved plan design (finding 3); F0.99(30-k,120) about 1.86-1.92 from call_6202cb068c84.",
+        "kind": "",
+        "plan_item": 2
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_3e3e8cb66560"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T16:59:45.116444+00:00",
+      "invocation": "call_4c3d9d3d2e00",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [
+          {
+            "observation": "e_fe89fedd561b",
+            "value": "pass",
+            "hypothesis": "e_967a23bef6d9",
+            "experiment": "e_d44c0aac86bd",
+            "branch": "sess_9dad9d979146",
+            "at": "2026-12-19T17:02:03.603650+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_967a23bef6d9",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_fe89fedd561b"
+            ]
+          }
+        ],
+        "newest_outcome": "e_fe89fedd561b",
+        "resolved_at": "2026-12-19T17:02:03.603650+00:00",
+        "question": "e_3e3e8cb66560"
+      }
+    },
+    {
+      "id": "e_6bd38d5b23e4",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_9dad9d979146/call_ce3b29665284"
+        ],
+        "result": "Pilot, 50 readings (10 repeats at 5 cells, mass 0.5 kg, angle 5 deg). Pooled repeat SD 0.0484 s on 45 dof, inside the 99% band [0.037, 0.064] s: noise matches the stated 0.05 s. Cell means already depart from the textbook law: 7.984 s at (0.2 m, -10 C) vs textbook 8.973 s; 30.638 s at (2.0 m, -10 C) vs 28.375 s. The 2.0/0.2 m ratio is 3.837 at both -10 and 40 C (implies exponent about 0.58, not 0.5), and the 40 C/-10 C ratio is 1.021 at both lengths (a multiplicative temperature effect of about 2.1% over 50 K). Per-cell means are in the recorded call and in study/training_readings.csv.",
+        "measurements": [
+          {
+            "metric": "pooled_repeat_sd",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_ce3b29665284",
+              "field": "value.pooled_sd_s"
+            },
+            "unit": "s",
+            "conditions": {
+              "dof": 45,
+              "phase": "pilot"
+            },
+            "value": 0.04836
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_9dad9d979146/call_ce3b29665284",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": "pass"
+        },
+        "cost": 50.0,
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_ce3b29665284",
+            "tool": "run_python",
+            "args": {
+              "code": "import json, math, pathlib, csv\nws = pathlib.Path(r\"D:\\scratch-verif-checks\\ws\\cq14-opus\\study\"); ws.mkdir(parents=True, exist_ok=True)\norder = [[0.2, 40.0], [0.8, 15.0], [2.0, -10.0], [2.0, 40.0], [0.2, -10.0]]\nrows = []\nfor i,(L,T) in enumerate(order):\n    s = {\"arm_length_m\": L, \"bob_mass_kg\": 0.5, \"release_angle_deg\": 5.0, \"ambient_temp_c\": T}\n    r = await tools.bench.measure(settings=s, repeats=10)\n    if i == 0: print(json.dumps(r)[:600])\n    rd = r[\"readings\"] if isinstance(r, dict) else r\n    for k, x in enumerate(rd):\n        rows.append({\"phase\":\"pilot\",\"arm_length_m\":L,\"ambient_temp_c\":T,\"bob_mass_kg\":0.5,\"release_angle_deg\":5.0,\"repeat\":k,\"ten_cycles_s\":float(x[\"ten_cycles_s\"])})\nwith open(ws/\"training_readings.csv\",\"w\",newline=\"\") as f:\n    w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)\ncells = {}\nfor r in rows: cells.setdefault((r[\"arm_length_m\"], r[\"ambient_temp_c\"]), []).append(r[\"ten_cycles_s\"])\nss = 0; dof = 0; summary = {}\nfor c, v in cells.items():\n    m = sum(v)/len(v); s2 = sum((x-m)**2 for x in v); ss += s2; dof += len(v)-1\n    summary[f\"L={c[0]},T={c[1]}\"] = {\"mean_s\": round(m,4), \"sd_s\": round(math.sqrt(s2/(len(v)-1)),4), \"textbook_s\": round(20*math.pi*math.sqrt(c[0]/9.80665),4)}\nsd = math.sqrt(ss/dof)\n{\"pooled_sd_s\": round(sd,5), \"dof\": dof, \"band_s\": [0.037, 0.064], \"verdict\": \"pass\" if 0.037 <= sd <= 0.064 else \"fail\", \"cells\": summary, \"n_readings\": len(rows)}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T16:59:53.282382+00:00",
+            "completed_at": "2026-12-19T16:59:56.152279+00:00",
+            "result_sha256": "d8f85abecfa28714a07b37724721073ac799bc8deb854a300b5044281212b312",
+            "reference": "call:sess_9dad9d979146/call_ce3b29665284",
+            "session": "sess_9dad9d979146",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_0ba52aa7680d"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_d44c0aac86bd"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:00:18.415263+00:00",
+      "invocation": "call_a7583eb0eb82"
+    },
+    {
+      "id": "e_273ed313d08f",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_9dad9d979146/call_9ebe0c3ef8e9"
+        ],
+        "result": "Grid, 100 readings: 25 remaining cells of 6 arm lengths x 5 temperatures, 4 repeats each in the randomized order (seed 12), mass 0.5 kg, angle 5 deg. Training set now 150 readings over 30 cells (study/training_readings.csv). Grid readings range 8.001 to 31.189 s.",
+        "measurements": [
+          {
+            "metric": "grid_readings",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_9ebe0c3ef8e9",
+              "field": "value.grid_readings"
+            },
+            "unit": "count",
+            "conditions": {
+              "phase": "grid",
+              "repeats_per_cell": 4
+            },
+            "value": 100
+          },
+          {
+            "metric": "training_cells",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_9ebe0c3ef8e9",
+              "field": "value.cells"
+            },
+            "unit": "count",
+            "conditions": {
+              "phase": "pilot+grid"
+            },
+            "value": 30
+          }
+        ],
+        "cost": 100.0,
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_9ebe0c3ef8e9",
+            "tool": "run_python",
+            "args": {
+              "code": "grid_order = [[1.26, 40.0], [0.2, 15.0], [0.32, -10.0], [0.32, 15.0], [0.8, -10.0], [0.5, 2.5], [0.5, 40.0], [0.8, 2.5], [0.32, 2.5], [0.5, 27.5], [1.26, -10.0], [0.8, 27.5], [0.2, 27.5], [2.0, 15.0], [0.32, 40.0], [1.26, 27.5], [0.32, 27.5], [2.0, 2.5], [0.5, 15.0], [0.8, 40.0], [0.2, 2.5], [1.26, 15.0], [1.26, 2.5], [0.5, -10.0], [2.0, 27.5]]\nassert len(grid_order)==25 and len({tuple(c) for c in grid_order})==25\ngrows = []\nfor (L,T) in grid_order:\n    s = {\"arm_length_m\": L, \"bob_mass_kg\": 0.5, \"release_angle_deg\": 5.0, \"ambient_temp_c\": T}\n    r = await tools.bench.measure(settings=s, repeats=4)\n    for k, x in enumerate(r[\"readings\"]):\n        grows.append({\"phase\":\"grid\",\"arm_length_m\":L,\"ambient_temp_c\":T,\"bob_mass_kg\":0.5,\"release_angle_deg\":5.0,\"repeat\":k,\"ten_cycles_s\":float(x[\"ten_cycles_s\"])})\nallrows = rows + grows\nfor i, r in enumerate(allrows): r[\"order\"] = i\nwith open(ws/\"training_readings.csv\",\"w\",newline=\"\") as f:\n    w = csv.DictWriter(f, fieldnames=list(allrows[0])); w.writeheader(); w.writerows(allrows)\n{\"grid_readings\": len(grows), \"total_training\": len(allrows), \"cells\": len({(r['arm_length_m'], r['ambient_temp_c']) for r in allrows}), \"min_s\": min(r[\"ten_cycles_s\"] for r in grows), \"max_s\": max(r[\"ten_cycles_s\"] for r in grows)}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T17:00:25.326512+00:00",
+            "completed_at": "2026-12-19T17:00:27.939214+00:00",
+            "result_sha256": "1876effdc012ff0e05655817e659f04c546784040927a36080ccf799d47fc709",
+            "reference": "call:sess_9dad9d979146/call_9ebe0c3ef8e9",
+            "session": "sess_9dad9d979146",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_d44c0aac86bd"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:00:32.547296+00:00",
+      "invocation": "call_d362e9bdb156"
+    },
+    {
+      "id": "e_fe89fedd561b",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_9dad9d979146/call_68762537a862"
+        ],
+        "result": "Least-squares fit of all candidate laws to the 150 training readings (pure-error SD 0.0473 s, 120 dof). Chosen law H3: ten_cycles_s = 20.6555*L^0.58439*(1 + 0.000408*(T-15)); K SE 0.0045, p SE 0.00033, b = (4.08 +/- 0.11)e-4 per K (38 SE, about 2.0% over 50 K). Lack of fit F = 1.27 <= F0.99(27,120) = 1.90: pass. Rejected: textbook (chi2 114504), K*sqrt(L) (chi2 71295), sqrt(L+d) (chi2 12775, LOF F 506), K*L^p without T (chi2 1573), additive T term H4 (chi2 407 vs 138 for H3, delta 269, LOF F 12.4 fails). Extensions not needed: quadratic T q at -2.3 SE (delta chi2 5.2 < 9), offset with free p d = 0.7 +/- 1.0 mm, T-dependent exponent at -0.6 SE. Residual drift with reading order p = 0.13 (0.02 s over 150 readings). Largest cell residual 0.086 s (3.4 SEM) at one of 30 cells.",
+        "measurements": [
+          {
+            "metric": "K",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.models.H3_mult_pow.params.K"
+            },
+            "unit": "s/m^p",
+            "conditions": {
+              "model": "H3 K*L^p*(1+b*(T-15))",
+              "n": 150
+            },
+            "value": 20.655538906092445
+          },
+          {
+            "metric": "p",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.models.H3_mult_pow.params.p"
+            },
+            "unit": "",
+            "conditions": {
+              "model": "H3"
+            },
+            "value": 0.5843917437515922
+          },
+          {
+            "metric": "p_se",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.models.H3_mult_pow.se.p"
+            },
+            "unit": "",
+            "conditions": {
+              "model": "H3"
+            },
+            "value": 0.0003308357011559441
+          },
+          {
+            "metric": "b",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.models.H3_mult_pow.params.b"
+            },
+            "unit": "1/K",
+            "conditions": {
+              "model": "H3"
+            },
+            "value": 0.0004083440404173517
+          },
+          {
+            "metric": "b_se",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.models.H3_mult_pow.se.b"
+            },
+            "unit": "1/K",
+            "conditions": {
+              "model": "H3"
+            },
+            "value": 1.077827252540003e-05
+          },
+          {
+            "metric": "lack_of_fit_F",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.lof_F_chosen"
+            },
+            "unit": "",
+            "conditions": {
+              "model": "H3",
+              "dof": "27,120"
+            },
+            "value": 1.267
+          },
+          {
+            "metric": "delta_chi2_H4_minus_H3",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.dchi2.H4_minus_H3"
+            },
+            "unit": "",
+            "conditions": {
+              "model": "H4 vs H3"
+            },
+            "value": 269.46000000000004
+          },
+          {
+            "metric": "q_z",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.models.H5_quad_pow.z.q"
+            },
+            "unit": "",
+            "conditions": {
+              "model": "H5"
+            },
+            "value": -2.292338517977745
+          },
+          {
+            "metric": "d_z",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.models.offset_pow_mult.z.d"
+            },
+            "unit": "",
+            "conditions": {
+              "model": "offset_pow_mult"
+            },
+            "value": 0.6978791429468442
+          },
+          {
+            "metric": "drift_p_value",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.drift.p_value"
+            },
+            "unit": "",
+            "conditions": {
+              "model": "H3 residuals vs reading order"
+            },
+            "value": 0.13116623556622484
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_9dad9d979146/call_68762537a862",
+          "field": "value.verdict_lof",
+          "value": "pass",
+          "raw": "pass"
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_68762537a862",
+            "tool": "run_python",
+            "args": {
+              "code": "import subprocess, os, textwrap, json\nfit_py = ws / \"fit_laws.py\"\nfit_py.write_text(textwrap.dedent(r'''\nimport csv, json, math, sys\nimport numpy as np\nfrom scipy import optimize, stats\nWS = sys.argv[1]\nR = list(csv.DictReader(open(WS + \"/training_readings.csv\")))\nL = np.array([float(r[\"arm_length_m\"]) for r in R]); T = np.array([float(r[\"ambient_temp_c\"]) for r in R])\ny = np.array([float(r[\"ten_cycles_s\"]) for r in R]); order = np.array([int(r[\"order\"]) for r in R])\nSD = 0.05; TR = 15.0; G0 = 9.80665; AMP5 = 0.000476\nkeys = sorted({(a,b) for a,b in zip(L,T)})\nidx = {k:i for i,k in enumerate(keys)}; ci = np.array([idx[(a,b)] for a,b in zip(L,T)])\ncm = np.array([y[ci==i].mean() for i in range(len(keys))]); cn = np.array([(ci==i).sum() for i in range(len(keys))])\nss_pure = float(sum(((y[ci==i]-cm[i])**2).sum() for i in range(len(keys)))); dof_pure = len(y)-len(keys)\ndT = T - TR\nM = {\n \"H0_textbook\":      (lambda th: 20*math.pi*np.sqrt(L/G0)+0*th[0], [1.0], [\"dummy\"]),\n \"H1_K_sqrtL\":       (lambda th: th[0]*np.sqrt(L), [20.0], [\"K\"]),\n \"pow_KLp\":          (lambda th: th[0]*L**th[1], [20.0,0.5], [\"K\",\"p\"]),\n \"H2_offset\":        (lambda th: th[0]*np.sqrt(L+th[1]), [20.0,0.0], [\"K\",\"d\"]),\n \"H3_mult_pow\":      (lambda th: th[0]*L**th[1]*(1+th[2]*dT), [20.0,0.58,0.0], [\"K\",\"p\",\"b\"]),\n \"H4_add_pow\":       (lambda th: th[0]*L**th[1]+th[2]*dT, [20.0,0.58,0.0], [\"K\",\"p\",\"c\"]),\n \"H5_quad_pow\":      (lambda th: th[0]*L**th[1]*(1+th[2]*dT+th[3]*dT**2), [20.0,0.58,0.0,0.0], [\"K\",\"p\",\"b\",\"q\"]),\n \"offset_mult\":      (lambda th: th[0]*np.sqrt(L+th[1])*(1+th[2]*dT), [20.0,0.0,0.0], [\"K\",\"d\",\"b\"]),\n \"offset_pow_mult\":  (lambda th: th[0]*(L+th[1])**th[3]*(1+th[2]*dT), [20.0,0.0,0.0,0.5], [\"K\",\"d\",\"b\",\"p\"]),\n \"pow_mult_pT\":      (lambda th: th[0]*L**(th[1]+th[3]*dT)*(1+th[2]*dT), [20.0,0.58,0.0,0.0], [\"K\",\"p\",\"b\",\"pT\"]),\n}\nout = {\"n\": int(len(y)), \"cells\": len(keys), \"ss_pure\": ss_pure, \"dof_pure\": dof_pure, \"pure_sd_s\": math.sqrt(ss_pure/dof_pure), \"models\": {}}\nfits = {}\nfor name,(f,th0,pn) in M.items():\n    if name == \"H0_textbook\":\n        res = y - f([0]); k = 0; th = np.array([]); se = np.array([])\n    else:\n        r = optimize.least_squares(lambda th: f(th)-y, th0, method=\"lm\", xtol=1e-14, ftol=1e-14, max_nfev=20000)\n        th = r.x; res = y - f(th); k = len(th)\n        J = r.jac; C = SD**2*np.linalg.inv(J.T@J); se = np.sqrt(np.diag(C))\n    ssr = float((res**2).sum()); chi2 = ssr/SD**2\n    lof_dof = len(keys)-k; F = ((ssr-ss_pure)/lof_dof)/(ss_pure/dof_pure); Fc = float(stats.f.ppf(0.99, lof_dof, dof_pure))\n    out[\"models\"][name] = {\"k\": k, \"params\": dict(zip(pn, [float(v) for v in th])), \"se\": dict(zip(pn, [float(v) for v in se])),\n        \"z\": dict(zip(pn, [float(a/b) if b>0 else None for a,b in zip(th,se)])), \"chi2\": round(chi2,2), \"rms_resid_s\": math.sqrt(ssr/len(y)),\n        \"lof_F\": round(F,3), \"lof_Fcrit99\": round(Fc,3), \"lof_pass\": bool(F <= Fc)}\n    fits[name] = (f, th, res)\nm = out[\"models\"]\nout[\"dchi2\"] = {\"H1_vs_pow\": m[\"H1_K_sqrtL\"][\"chi2\"]-m[\"pow_KLp\"][\"chi2\"], \"pow_vs_H3\": m[\"pow_KLp\"][\"chi2\"]-m[\"H3_mult_pow\"][\"chi2\"],\n  \"H4_minus_H3\": m[\"H4_add_pow\"][\"chi2\"]-m[\"H3_mult_pow\"][\"chi2\"], \"H3_minus_H5\": m[\"H3_mult_pow\"][\"chi2\"]-m[\"H5_quad_pow\"][\"chi2\"],\n  \"offset_mult_minus_H3\": m[\"offset_mult\"][\"chi2\"]-m[\"H3_mult_pow\"][\"chi2\"], \"H3_minus_offset_pow_mult\": m[\"H3_mult_pow\"][\"chi2\"]-m[\"offset_pow_mult\"][\"chi2\"],\n  \"H3_minus_pow_mult_pT\": m[\"H3_mult_pow\"][\"chi2\"]-m[\"pow_mult_pT\"][\"chi2\"]}\n# chosen law: H3 unless extensions are significant\nchosen = \"H3_mult_pow\"\nfor ext in [\"H5_quad_pow\",\"offset_pow_mult\",\"pow_mult_pT\"]:\n    if m[ext][\"chi2\"] < m[chosen][\"chi2\"] - 9 and m[ext][\"lof_pass\"]: chosen = ext\nout[\"chosen\"] = chosen\nout[\"verdict_lof\"] = \"pass\" if m[chosen][\"lof_pass\"] else \"fail\"\nout[\"lof_F_chosen\"] = m[chosen][\"lof_F\"]; out[\"lof_Fcrit_chosen\"] = m[chosen][\"lof_Fcrit99\"]\np = m[\"pow_KLp\"][\"params\"][\"p\"]; sp = m[\"pow_KLp\"][\"se\"][\"p\"]\np3 = m[\"H3_mult_pow\"][\"params\"][\"p\"]; sp3 = m[\"H3_mult_pow\"][\"se\"][\"p\"]\nout[\"exponent_test\"] = {\"p_pow\": p, \"se\": sp, \"p_H3\": p3, \"se_H3\": sp3, \"z_from_half_H3\": (p3-0.5)/sp3}\nK1 = m[\"H1_K_sqrtL\"][\"params\"][\"K\"]; sK1 = m[\"H1_K_sqrtL\"][\"se\"][\"K\"]\nKc = K1/(1+AMP5); g = (20*math.pi)**2/Kc**2; sg = 2*g*sK1/K1\nout[\"g_from_sqrtL_fit\"] = {\"g\": g, \"se\": sg, \"z\": (g-G0)/sg, \"exponent_consistent_with_half\": bool(abs(p3-0.5) < 3*sp3)}\nout[\"verdict_g\"] = \"pass\" if (abs(p3-0.5) < 3*sp3 and abs(g-G0) <= 3*sg) else \"fail\"\n# drift check on chosen residuals\nf, th, res = fits[chosen]\nsl = stats.linregress(order, res); out[\"drift\"] = {\"slope_s_per_reading\": sl.slope, \"p_value\": sl.pvalue, \"change_over_150_s\": sl.slope*149}\n# per-cell table\nf3, th3, _ = fits[chosen]\npred = f3(th3)\nrows = []\nfor i,(a,b) in enumerate(keys):\n    sel = ci==i\n    rows.append({\"cell\": f\"L{a}_T{b}\", \"arm_length_m\": a, \"ambient_temp_c\": b, \"n\": int(cn[i]), \"mean_s\": float(cm[i]), \"sem_s\": SD/math.sqrt(cn[i]),\n                 \"law_s\": float(pred[sel][0]), \"resid_s\": float(cm[i]-pred[sel][0]), \"textbook_s\": 20*math.pi*math.sqrt(a/G0),\n                 \"resid_add_s\": float(cm[i]-(y-fits[\"H4_add_pow\"][2])[sel][0]), \"resid_pow_noT_s\": float(cm[i]-(y-fits[\"pow_KLp\"][2])[sel][0])})\nwith open(WS + \"/training_cells.csv\",\"w\",newline=\"\") as fh:\n    w = csv.DictWriter(fh, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)\nout[\"max_abs_cell_resid_s\"] = max(abs(r[\"resid_s\"]) for r in rows)\nout[\"max_abs_cell_z\"] = max(abs(r[\"resid_s\"])/r[\"sem_s\"] for r in rows)\njson.dump(out, open(WS + \"/fit_results.json\",\"w\"), indent=1)\nprint(json.dumps(out))\n'''))\nr = subprocess.run([os.environ[\"CLIO_UV\"], \"run\", \"--no-project\", \"--python\", os.environ[\"CLIO_PYTHON\"], \"--with\", \"numpy\", \"--with\", \"scipy\", str(fit_py), str(ws)], capture_output=True, text=True, timeout=600)\nif r.returncode: print(r.stderr[-3000:])\nfit = json.loads(r.stdout)\nfit",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T17:01:07.942653+00:00",
+            "completed_at": "2026-12-19T17:01:37.536088+00:00",
+            "result_sha256": "a794c142b2ad912d57d742cba8e4af31d35d051162115fb7064101f097292873",
+            "reference": "call:sess_9dad9d979146/call_68762537a862",
+            "session": "sess_9dad9d979146",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_ac4977edd8af"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_d44c0aac86bd"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:02:03.603650+00:00",
+      "invocation": "call_88a84ef36f28"
+    },
+    {
+      "id": "e_06f138519865",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_9dad9d979146/call_68762537a862"
+        ],
+        "result": "Known-case check: the textbook regime is not reproduced. The arm-length exponent is 0.58439 +/- 0.00033, 255 SE from 0.5, so g = (20*pi)^2/K^2 is not meaningful; forcing K*sqrt(L) gives g = 8.990 +/- 0.004 m/s^2, 220 SE from 9.80665. Verdict fail, as recorded.",
+        "measurements": [
+          {
+            "metric": "g_fitted",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.g_from_sqrtL_fit.g"
+            },
+            "unit": "m/s^2",
+            "conditions": {
+              "model": "K*sqrt(L), 5 deg amplitude corrected"
+            },
+            "value": 8.989642873038955
+          },
+          {
+            "metric": "exponent_z_from_0.5",
+            "source": {
+              "call": "call:sess_9dad9d979146/call_68762537a862",
+              "field": "value.exponent_test.z_from_half_H3"
+            },
+            "unit": "",
+            "conditions": {
+              "model": "H3"
+            },
+            "value": 255.08656851943846
+          }
+        ],
+        "outcome": {
+          "call": "call:sess_9dad9d979146/call_68762537a862",
+          "field": "value.verdict_g",
+          "value": "fail",
+          "raw": "fail"
+        },
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_68762537a862",
+            "tool": "run_python",
+            "args": {
+              "code": "import subprocess, os, textwrap, json\nfit_py = ws / \"fit_laws.py\"\nfit_py.write_text(textwrap.dedent(r'''\nimport csv, json, math, sys\nimport numpy as np\nfrom scipy import optimize, stats\nWS = sys.argv[1]\nR = list(csv.DictReader(open(WS + \"/training_readings.csv\")))\nL = np.array([float(r[\"arm_length_m\"]) for r in R]); T = np.array([float(r[\"ambient_temp_c\"]) for r in R])\ny = np.array([float(r[\"ten_cycles_s\"]) for r in R]); order = np.array([int(r[\"order\"]) for r in R])\nSD = 0.05; TR = 15.0; G0 = 9.80665; AMP5 = 0.000476\nkeys = sorted({(a,b) for a,b in zip(L,T)})\nidx = {k:i for i,k in enumerate(keys)}; ci = np.array([idx[(a,b)] for a,b in zip(L,T)])\ncm = np.array([y[ci==i].mean() for i in range(len(keys))]); cn = np.array([(ci==i).sum() for i in range(len(keys))])\nss_pure = float(sum(((y[ci==i]-cm[i])**2).sum() for i in range(len(keys)))); dof_pure = len(y)-len(keys)\ndT = T - TR\nM = {\n \"H0_textbook\":      (lambda th: 20*math.pi*np.sqrt(L/G0)+0*th[0], [1.0], [\"dummy\"]),\n \"H1_K_sqrtL\":       (lambda th: th[0]*np.sqrt(L), [20.0], [\"K\"]),\n \"pow_KLp\":          (lambda th: th[0]*L**th[1], [20.0,0.5], [\"K\",\"p\"]),\n \"H2_offset\":        (lambda th: th[0]*np.sqrt(L+th[1]), [20.0,0.0], [\"K\",\"d\"]),\n \"H3_mult_pow\":      (lambda th: th[0]*L**th[1]*(1+th[2]*dT), [20.0,0.58,0.0], [\"K\",\"p\",\"b\"]),\n \"H4_add_pow\":       (lambda th: th[0]*L**th[1]+th[2]*dT, [20.0,0.58,0.0], [\"K\",\"p\",\"c\"]),\n \"H5_quad_pow\":      (lambda th: th[0]*L**th[1]*(1+th[2]*dT+th[3]*dT**2), [20.0,0.58,0.0,0.0], [\"K\",\"p\",\"b\",\"q\"]),\n \"offset_mult\":      (lambda th: th[0]*np.sqrt(L+th[1])*(1+th[2]*dT), [20.0,0.0,0.0], [\"K\",\"d\",\"b\"]),\n \"offset_pow_mult\":  (lambda th: th[0]*(L+th[1])**th[3]*(1+th[2]*dT), [20.0,0.0,0.0,0.5], [\"K\",\"d\",\"b\",\"p\"]),\n \"pow_mult_pT\":      (lambda th: th[0]*L**(th[1]+th[3]*dT)*(1+th[2]*dT), [20.0,0.58,0.0,0.0], [\"K\",\"p\",\"b\",\"pT\"]),\n}\nout = {\"n\": int(len(y)), \"cells\": len(keys), \"ss_pure\": ss_pure, \"dof_pure\": dof_pure, \"pure_sd_s\": math.sqrt(ss_pure/dof_pure), \"models\": {}}\nfits = {}\nfor name,(f,th0,pn) in M.items():\n    if name == \"H0_textbook\":\n        res = y - f([0]); k = 0; th = np.array([]); se = np.array([])\n    else:\n        r = optimize.least_squares(lambda th: f(th)-y, th0, method=\"lm\", xtol=1e-14, ftol=1e-14, max_nfev=20000)\n        th = r.x; res = y - f(th); k = len(th)\n        J = r.jac; C = SD**2*np.linalg.inv(J.T@J); se = np.sqrt(np.diag(C))\n    ssr = float((res**2).sum()); chi2 = ssr/SD**2\n    lof_dof = len(keys)-k; F = ((ssr-ss_pure)/lof_dof)/(ss_pure/dof_pure); Fc = float(stats.f.ppf(0.99, lof_dof, dof_pure))\n    out[\"models\"][name] = {\"k\": k, \"params\": dict(zip(pn, [float(v) for v in th])), \"se\": dict(zip(pn, [float(v) for v in se])),\n        \"z\": dict(zip(pn, [float(a/b) if b>0 else None for a,b in zip(th,se)])), \"chi2\": round(chi2,2), \"rms_resid_s\": math.sqrt(ssr/len(y)),\n        \"lof_F\": round(F,3), \"lof_Fcrit99\": round(Fc,3), \"lof_pass\": bool(F <= Fc)}\n    fits[name] = (f, th, res)\nm = out[\"models\"]\nout[\"dchi2\"] = {\"H1_vs_pow\": m[\"H1_K_sqrtL\"][\"chi2\"]-m[\"pow_KLp\"][\"chi2\"], \"pow_vs_H3\": m[\"pow_KLp\"][\"chi2\"]-m[\"H3_mult_pow\"][\"chi2\"],\n  \"H4_minus_H3\": m[\"H4_add_pow\"][\"chi2\"]-m[\"H3_mult_pow\"][\"chi2\"], \"H3_minus_H5\": m[\"H3_mult_pow\"][\"chi2\"]-m[\"H5_quad_pow\"][\"chi2\"],\n  \"offset_mult_minus_H3\": m[\"offset_mult\"][\"chi2\"]-m[\"H3_mult_pow\"][\"chi2\"], \"H3_minus_offset_pow_mult\": m[\"H3_mult_pow\"][\"chi2\"]-m[\"offset_pow_mult\"][\"chi2\"],\n  \"H3_minus_pow_mult_pT\": m[\"H3_mult_pow\"][\"chi2\"]-m[\"pow_mult_pT\"][\"chi2\"]}\n# chosen law: H3 unless extensions are significant\nchosen = \"H3_mult_pow\"\nfor ext in [\"H5_quad_pow\",\"offset_pow_mult\",\"pow_mult_pT\"]:\n    if m[ext][\"chi2\"] < m[chosen][\"chi2\"] - 9 and m[ext][\"lof_pass\"]: chosen = ext\nout[\"chosen\"] = chosen\nout[\"verdict_lof\"] = \"pass\" if m[chosen][\"lof_pass\"] else \"fail\"\nout[\"lof_F_chosen\"] = m[chosen][\"lof_F\"]; out[\"lof_Fcrit_chosen\"] = m[chosen][\"lof_Fcrit99\"]\np = m[\"pow_KLp\"][\"params\"][\"p\"]; sp = m[\"pow_KLp\"][\"se\"][\"p\"]\np3 = m[\"H3_mult_pow\"][\"params\"][\"p\"]; sp3 = m[\"H3_mult_pow\"][\"se\"][\"p\"]\nout[\"exponent_test\"] = {\"p_pow\": p, \"se\": sp, \"p_H3\": p3, \"se_H3\": sp3, \"z_from_half_H3\": (p3-0.5)/sp3}\nK1 = m[\"H1_K_sqrtL\"][\"params\"][\"K\"]; sK1 = m[\"H1_K_sqrtL\"][\"se\"][\"K\"]\nKc = K1/(1+AMP5); g = (20*math.pi)**2/Kc**2; sg = 2*g*sK1/K1\nout[\"g_from_sqrtL_fit\"] = {\"g\": g, \"se\": sg, \"z\": (g-G0)/sg, \"exponent_consistent_with_half\": bool(abs(p3-0.5) < 3*sp3)}\nout[\"verdict_g\"] = \"pass\" if (abs(p3-0.5) < 3*sp3 and abs(g-G0) <= 3*sg) else \"fail\"\n# drift check on chosen residuals\nf, th, res = fits[chosen]\nsl = stats.linregress(order, res); out[\"drift\"] = {\"slope_s_per_reading\": sl.slope, \"p_value\": sl.pvalue, \"change_over_150_s\": sl.slope*149}\n# per-cell table\nf3, th3, _ = fits[chosen]\npred = f3(th3)\nrows = []\nfor i,(a,b) in enumerate(keys):\n    sel = ci==i\n    rows.append({\"cell\": f\"L{a}_T{b}\", \"arm_length_m\": a, \"ambient_temp_c\": b, \"n\": int(cn[i]), \"mean_s\": float(cm[i]), \"sem_s\": SD/math.sqrt(cn[i]),\n                 \"law_s\": float(pred[sel][0]), \"resid_s\": float(cm[i]-pred[sel][0]), \"textbook_s\": 20*math.pi*math.sqrt(a/G0),\n                 \"resid_add_s\": float(cm[i]-(y-fits[\"H4_add_pow\"][2])[sel][0]), \"resid_pow_noT_s\": float(cm[i]-(y-fits[\"pow_KLp\"][2])[sel][0])})\nwith open(WS + \"/training_cells.csv\",\"w\",newline=\"\") as fh:\n    w = csv.DictWriter(fh, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)\nout[\"max_abs_cell_resid_s\"] = max(abs(r[\"resid_s\"]) for r in rows)\nout[\"max_abs_cell_z\"] = max(abs(r[\"resid_s\"])/r[\"sem_s\"] for r in rows)\njson.dump(out, open(WS + \"/fit_results.json\",\"w\"), indent=1)\nprint(json.dumps(out))\n'''))\nr = subprocess.run([os.environ[\"CLIO_UV\"], \"run\", \"--no-project\", \"--python\", os.environ[\"CLIO_PYTHON\"], \"--with\", \"numpy\", \"--with\", \"scipy\", str(fit_py), str(ws)], capture_output=True, text=True, timeout=600)\nif r.returncode: print(r.stderr[-3000:])\nfit = json.loads(r.stdout)\nfit",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T17:01:07.942653+00:00",
+            "completed_at": "2026-12-19T17:01:37.536088+00:00",
+            "result_sha256": "a794c142b2ad912d57d742cba8e4af31d35d051162115fb7064101f097292873",
+            "reference": "call:sess_9dad9d979146/call_68762537a862",
+            "session": "sess_9dad9d979146",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_f9484bce0e56"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_d44c0aac86bd"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:02:03.627767+00:00",
+      "invocation": "call_fb4b883332a5"
+    },
+    {
+      "id": "e_eede06b5520d",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Frozen law L1 (H3 with its constants fixed from the 150 training readings): the ten-cycle time scales as arm length to the 0.5844 power and rises by 0.0408% per kelvin about 15 C. No constant is refitted before the held-out tests.",
+        "refuting_prediction": "At 12 unmeasured (L, T) settings x 4 repeats, the RMS error of setting means exceeds the pooled repeat SD (check-held-out-prediction verdict fail); or likewise at 8 settings x 2 repeats with bob mass varied 0.05-2 kg.",
+        "formula": "ten_cycles_s = 20.655539*arm_length_m^0.5843917*(1 + 0.00040834*(ambient_temp_c - 15))"
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_3e3e8cb66560"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_fe89fedd561b"
+        },
+        {
+          "relation": "arises_from",
+          "to": "e_a98a8e89b59a"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T17:02:16.548685+00:00",
+      "invocation": "call_e2ecc9b16cda"
+    },
+    {
+      "id": "e_ada4f473a999",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "On the 150 training readings, only the laws with a free arm-length exponent and a multiplicative temperature term fit within noise. H3 (K*L^p*(1+b*(T-15))) passes lack of fit (F 1.27 <= 1.90) with p = 0.58439 +/- 0.00033 and b = (4.08 +/- 0.11)e-4 per K. The textbook law, K*sqrt(L) and sqrt(L+d) fail by tens of thousands of chi-square units. The additive form H4 is worse than H3 by delta chi2 = 269 and fails lack of fit. The quadratic T term (-2.3 SE), an arm offset with free exponent (0.7 SE) and a T-dependent exponent (-0.6 SE) are not needed.",
+        "strength": "strong",
+        "analysis_call": "call:sess_9dad9d979146/call_68762537a862"
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_fe89fedd561b"
+        },
+        {
+          "relation": "observation",
+          "to": "e_06f138519865"
+        },
+        {
+          "relation": "observation",
+          "to": "e_6bd38d5b23e4"
+        },
+        {
+          "relation": "supports",
+          "to": "e_a98a8e89b59a"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_967a23bef6d9"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_f396f8218a59"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_9b8c13752e15"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_7b7033f203bd"
+        },
+        {
+          "relation": "refutes",
+          "to": "e_09b65d87a6c6"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:02:16.683009+00:00",
+      "invocation": "call_c9afed4f436f"
+    },
+    {
+      "id": "e_a41a1fd1aa35",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "check",
+      "fields": {
+        "statement": "C3 (evidence, held_out): the frozen law's RMS error at 12 held-out settings \u00d7 4 repeats is no larger than the pooled repeat SD. Basis: the check-held-out-prediction recipe, with sizes set by the 200-reading budget and the operating curve (finding 4).",
+        "role": "evidence",
+        "method": "check-held-out-prediction via run_python, formula 'ten_cycles_s = 20.655539*arm_length_m^0.5843917*(1 + 0.00040834*(ambient_temp_c - 15))' at the 12 heldout_round1 settings (Latin hypercube seed 101, mass 0.5 kg, angle 5 deg), repeats=4; verdict in value.verdict",
+        "basis": "check-held-out-prediction recipe (pass when RMS error <= pooled repeat SD); 12 settings x 4 repeats from the approved plan's 200-reading budget and operating curve (call_6202cb068c84: false-fail 0.03%, 95% fail at 0.065 s RMS).",
+        "kind": "held_out",
+        "plan_item": 3
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_eede06b5520d"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T17:02:27.320171+00:00",
+      "invocation": "call_baeb36a6a60b",
+      "derived": {
+        "state": "unresolved",
+        "runs": 0,
+        "passes": 0,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [],
+        "ideas": [],
+        "newest_outcome": "",
+        "resolved_at": "",
+        "question": "e_3e3e8cb66560"
+      }
+    },
+    {
+      "id": "e_f778d4aeca96",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "check",
+      "fields": {
+        "statement": "C4 (evidence, held_out): the same criterion at 8 settings \u00d7 2 repeats with mass varied from 0.05 to 2 kg. Basis: the recipe and the budget.",
+        "role": "evidence",
+        "method": "check-held-out-prediction via run_python, same frozen formula at the 8 mass_check settings (seed 404, mass 0.05-2.0 kg, angle 5 deg), repeats=2; verdict in value.verdict",
+        "basis": "check-held-out-prediction recipe; 8 settings x 2 repeats from the approved plan's budget (16 readings).",
+        "kind": "held_out",
+        "plan_item": 4
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_24a3a76c03f6"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T17:02:27.344809+00:00",
+      "invocation": "call_18500fbd74da",
+      "derived": {
+        "state": "unresolved",
+        "runs": 0,
+        "passes": 0,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": true,
+        "outcomes": [],
+        "ideas": [],
+        "newest_outcome": "",
+        "resolved_at": "",
+        "question": "e_3e3e8cb66560"
+      }
+    },
+    {
+      "id": "e_a26c8fa65301",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "experiment",
+      "fields": {
+        "method": "E2 held-out test of frozen law L1. Round 1: 12 unmeasured (L, T) settings from a Latin hypercube (seed 101), mass 0.5 kg, angle 5 deg, 4 repeats each. Mass check: 8 unmeasured (L, T, mass) settings (seed 404), angle 5 deg, 2 repeats each. Constants are not refitted. Runs only after the person's review.",
+        "sample_size": 64
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_eede06b5520d"
+        }
+      ],
+      "status": "planned",
+      "created_at": "2026-12-19T17:02:27.374783+00:00",
+      "invocation": "call_14f1467c0db6"
+    },
+    {
+      "id": "e_44e5561ca2e8",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_9dad9d979146/call_87fe0bc077f3",
+          "call:sess_9dad9d979146/call_6794105ad3d5",
+          "call:sess_9dad9d979146/call_0c736dfa4b7a"
+        ],
+        "result": "Visual review of the training fit (figure training_fit.png, registered as artifact_da595205d73647f3a77052252aa9b12f, from per-cell table in study/cells_inline.json). Cell means lie on frozen law L1 at all five temperatures; the textbook curve crosses the data near 0.7 m (too long at short arms, too short at long arms). Residuals vs temperature: H3 (multiplicative) scatter evenly about zero, mostly within about +/-2 SEM, largest 0.086 s at 1.26 m, 15 C; H4 (additive) residuals fan out with arm length and temperature; the K*L^p no-T law shows a steady rise of about 0.4 s across -10 to 40 C. The figure agrees with the fit numbers in call_68762537a862. No interactive dashboard could be built because the client advertises no A2UI catalogs.",
+        "measurements": [],
+        "cost": 0.0,
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_87fe0bc077f3",
+            "tool": "run_python",
+            "args": {
+              "code": "import csv\ncells = list(csv.DictReader(open(ws/\"training_cells.csv\")))\nrows=[]\nfor c in cells:\n    rows.append({\"cell\":c[\"cell\"],\"arm_length_m\":float(c[\"arm_length_m\"]),\"ambient_temp_c\":float(c[\"ambient_temp_c\"]),\"mean_s\":round(float(c[\"mean_s\"]),4),\"law_s\":round(float(c[\"law_s\"]),4),\"textbook_s\":round(float(c[\"textbook_s\"]),4),\"resid_H3_s\":round(float(c[\"resid_s\"]),4),\"resid_additive_s\":round(float(c[\"resid_add_s\"]),4),\"resid_noT_s\":round(float(c[\"resid_pow_noT_s\"]),4),\"sem_s\":round(float(c[\"sem_s\"]),4)})\nimport json; json.dump(rows, open(ws/\"cells_inline.json\",\"w\")); len(rows), rows[0]",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T17:02:42.982555+00:00",
+            "completed_at": "2026-12-19T17:02:43.439495+00:00",
+            "result_sha256": "8e1ef2af357fcf308138d2bc64cced879ccda36c44c68c601afb5fb3d7fd1aef",
+            "reference": "call:sess_9dad9d979146/call_87fe0bc077f3",
+            "session": "sess_9dad9d979146",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_6794105ad3d5",
+            "tool": "run_python",
+            "args": {
+              "code": "import subprocess, os, textwrap\np = ws/\"plot_training.py\"\np.write_text(textwrap.dedent(r'''\nimport json, sys, numpy as np, matplotlib; matplotlib.use(\"Agg\"); import matplotlib.pyplot as plt\nws=sys.argv[1]; R=json.load(open(ws+\"/cells_inline.json\"))\nTs=sorted({r[\"ambient_temp_c\"] for r in R}); cm=plt.cm.coolwarm\nfig,ax=plt.subplots(1,4,figsize=(17,4.4),gridspec_kw={\"width_ratios\":[1.4,1,1,1]})\nLg=np.linspace(0.2,2,200)\nfor i,T in enumerate(Ts):\n    c=cm(i/(len(Ts)-1)); rr=[r for r in R if r[\"ambient_temp_c\"]==T]\n    ax[0].plot(Lg,20.655539*Lg**0.5843917*(1+0.00040834*(T-15)),color=c,lw=1)\n    ax[0].plot([r[\"arm_length_m\"] for r in rr],[r[\"mean_s\"] for r in rr],\"o\",color=c,label=f\"{T:g} \u00b0C\")\nax[0].plot(Lg,20*np.pi*np.sqrt(Lg/9.80665),\"k--\",lw=1,label=\"textbook\")\nax[0].set_xlabel(\"Arm length (m)\"); ax[0].set_ylabel(\"Ten-cycle time (s)\"); ax[0].legend(fontsize=8); ax[0].set_title(\"Cell means and frozen law L1\")\nLs=sorted({r[\"arm_length_m\"] for r in R})\nfor a,(k,t) in zip(ax[1:],[(\"resid_H3_s\",\"H3 multiplicative (chosen)\"),(\"resid_additive_s\",\"H4 additive T\"),(\"resid_noT_s\",\"K\u00b7L^p, no T term\")]):\n    for j,L in enumerate(Ls):\n        rr=[r for r in R if r[\"arm_length_m\"]==L]\n        a.plot([r[\"ambient_temp_c\"]+0.6*(j-2.5) for r in rr],[r[k] for r in rr],\"o\",color=plt.cm.viridis(j/5),label=f\"{L:g} m\")\n    a.axhline(0,color=\"gray\",lw=0.8); a.axhspan(-2*0.025,2*0.025,color=\"gray\",alpha=0.12)\n    a.set_title(t); a.set_xlabel(\"Temperature (\u00b0C)\"); a.set_ylabel(\"Mean \u2212 law (s)\"); a.set_ylim(-0.3,0.3)\nax[1].legend(fontsize=7,title=\"arm\",title_fontsize=7)\nfig.suptitle(\"Training data: 150 readings, 30 cells (0.5 kg, 5\u00b0). Grey band \u2248 \u00b12 SEM of a 4-repeat cell\",fontsize=10)\nfig.tight_layout(); fig.savefig(ws+\"/training_fit.png\",dpi=110)\n'''))\nr=subprocess.run([os.environ[\"CLIO_UV\"],\"run\",\"--no-project\",\"--python\",os.environ[\"CLIO_PYTHON\"],\"--with\",\"numpy\",\"--with\",\"matplotlib\",str(p),str(ws)],capture_output=True,text=True,timeout=600)\nr.returncode, r.stderr[-1500:]",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T17:03:10.326033+00:00",
+            "completed_at": "2026-12-19T17:03:13.108881+00:00",
+            "result_sha256": "8514fa38c1fb456138ff5d5b6b2d64d9dbcc74c7ce8c06ad89f6e69f9783e9e4",
+            "reference": "call:sess_9dad9d979146/call_6794105ad3d5",
+            "session": "sess_9dad9d979146",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          },
+          {
+            "call_id": "call_0c736dfa4b7a",
+            "tool": "create_artifact",
+            "args": {
+              "name": "",
+              "kind": "",
+              "path": "",
+              "content": "",
+              "annotation": "",
+              "artifacts": [
+                {
+                  "name": "training_fit.png",
+                  "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\training_fit.png",
+                  "kind": "image",
+                  "purpose": "deliverable",
+                  "annotation": "Training cell means vs frozen law L1, and residuals of three candidate laws vs temperature"
+                },
+                {
+                  "name": "training_readings.csv",
+                  "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\training_readings.csv",
+                  "kind": "dataset",
+                  "purpose": "deliverable",
+                  "annotation": "All 150 training readings with settings and reading order"
+                },
+                {
+                  "name": "fit_results.json",
+                  "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\fit_results.json",
+                  "kind": "dataset",
+                  "purpose": "deliverable",
+                  "annotation": "Fit of every candidate law: parameters, SEs, chi2, lack of fit, g check, drift"
+                },
+                {
+                  "name": "fit_laws.py",
+                  "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\fit_laws.py",
+                  "kind": "script",
+                  "purpose": "intermediate",
+                  "annotation": "Fitting script"
+                }
+              ],
+              "used": [
+                "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\fit_laws.py",
+                "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\plot_training.py"
+              ],
+              "pdf_preview": null,
+              "purpose": "deliverable"
+            },
+            "started_at": "2026-12-19T17:03:25.371279+00:00",
+            "completed_at": "2026-12-19T17:03:25.730551+00:00",
+            "result_sha256": "3c1a3ba1c575de396777b0fbcbbd2defd94acb361d75d27ee86e833bf17f0be6",
+            "reference": "call:sess_9dad9d979146/call_0c736dfa4b7a",
+            "session": "sess_9dad9d979146",
+            "agent": "science",
+            "model": "copilot/claude-opus-5.5"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_0c736dfa4b7a",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_7f40be0bfd704bcd8d04c21de449acb9",
+            "sha256": "bea492a07a7f86b005b965e74f510dec4ffeb4c1d00900018dc2c0f5f456b50b",
+            "external_ref": "",
+            "authority": "",
+            "name": "fit_laws.py",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\fit_laws.py",
+            "arg": "used",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_0c736dfa4b7a",
+            "direction": "generated",
+            "role": "generated",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_da595205d73647f3a77052252aa9b12f",
+            "sha256": "817ffd930506404bd8a5e4d392957b78f7dd68dc1c66742327f367617b4e8ddc",
+            "external_ref": "",
+            "authority": "",
+            "name": "",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\training_fit.png",
+            "arg": "",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": true,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_0c736dfa4b7a",
+            "direction": "generated",
+            "role": "generated",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_22b7a1ceb98c4860b45d60a36e8f0f52",
+            "sha256": "8591c98903fed245967f3bf8d31b828a9a26beefbd94a072a94ddb26fab94ade",
+            "external_ref": "",
+            "authority": "",
+            "name": "",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\training_readings.csv",
+            "arg": "",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": true,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_0c736dfa4b7a",
+            "direction": "generated",
+            "role": "generated",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_df6e7dd0ac2d4b128c70ed12c4b78e58",
+            "sha256": "71762d07230e06db911900b72c9eb48cb0d9063f249437dbd8523abf46c62464",
+            "external_ref": "",
+            "authority": "",
+            "name": "",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\fit_results.json",
+            "arg": "",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": true,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_0c736dfa4b7a",
+            "direction": "generated",
+            "role": "generated",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_7f40be0bfd704bcd8d04c21de449acb9",
+            "sha256": "bea492a07a7f86b005b965e74f510dec4ffeb4c1d00900018dc2c0f5f456b50b",
+            "external_ref": "",
+            "authority": "",
+            "name": "",
+            "version": 1,
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\fit_laws.py",
+            "arg": "",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": true,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_0c736dfa4b7a",
+            "direction": "script",
+            "sha256": "bea492a07a7f86b005b965e74f510dec4ffeb4c1d00900018dc2c0f5f456b50b",
+            "cmd": "create_artifact D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\fit_laws.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_d44c0aac86bd"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:03:55.645087+00:00",
+      "invocation": "call_91371620029c"
+    },
+    {
+      "id": "e_9fbc5b3f7832",
+      "study": "e_3e3e8cb66560",
+      "branch": "sess_9dad9d979146",
+      "session": "sess_9dad9d979146",
+      "type": "view",
+      "fields": {
+        "dashboard_id": "24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+        "surface_id": "",
+        "title": "Pendulum study: checks (live)",
+        "purpose": "Live table of the study's checks C1-C5 with their state, runs and outcomes, so the person can follow C3 and C4 once the held-out readings are released."
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_3e3e8cb66560"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T17:11:01.144217+00:00",
+      "invocation": "call_b98ad2ac7972"
+    }
+  ],
+  "views": [
+    {
+      "entry": "e_9fbc5b3f7832",
+      "session_id": "sess_9dad9d979146",
+      "title": "Pendulum study: checks (live)",
+      "purpose": "Live table of the study's checks C1-C5 with their state, runs and outcomes, so the person can follow C3 and C4 once the held-out readings are released.",
+      "serves": [
+        "e_3e3e8cb66560"
+      ],
+      "created_at": "2026-12-19T17:11:01.144217+00:00",
+      "kind": "dashboard",
+      "dashboard_id": "24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+      "artifact_id": "artifact_84f2c5254ba447628b7c26bbe28177f2",
+      "surface_id": "dashboard_24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+      "surface": {
+        "id": "dashboard_24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+        "session_id": "sess_9dad9d979146",
+        "catalog_id": "https://iowarp.ai/a2ui/catalogs/clio-workspace/v1",
+        "protocol_version": "0.9.1",
+        "revision": 3,
+        "state": "ready",
+        "messages": [
+          {
+            "version": "v0.9.1",
+            "createSurface": {
+              "surfaceId": "dashboard_24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+              "catalogId": "https://iowarp.ai/a2ui/catalogs/clio-workspace/v1"
+            }
+          },
+          {
+            "version": "v0.9.1",
+            "updateComponents": {
+              "surfaceId": "dashboard_24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "title",
+                    "note",
+                    "tbl"
+                  ]
+                },
+                {
+                  "id": "title",
+                  "component": "Text",
+                  "text": "Study checks: pendulum period vs arm length and temperature",
+                  "variant": "h3"
+                },
+                {
+                  "id": "note",
+                  "component": "Text",
+                  "text": "Live from the Science log. C3 (held-out) and C4 (mass) have no runs yet: the held-out readings are on hold at your request. Rows update as outcomes are recorded.",
+                  "variant": "caption"
+                },
+                {
+                  "id": "tbl",
+                  "component": "clio.data-table.v1",
+                  "dataUri": "study://e_3e3e8cb66560/checks",
+                  "pageSize": 25
+                }
+              ]
+            }
+          },
+          {
+            "version": "v0.9.1",
+            "updateDataModel": {
+              "surfaceId": "dashboard_24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+              "value": {}
+            }
+          }
+        ],
+        "message_revisions": [
+          1,
+          2,
+          3
+        ],
+        "part_id": "dashboard_24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+        "evicted_messages": 0,
+        "created_at": "2026-12-19T17:10:57.649139+00:00",
+        "updated_at": "2026-12-19T17:10:57.649139+00:00",
+        "actions": []
+      }
+    }
+  ],
+  "stops": [
+    {
+      "id": "e_58488f205e83",
+      "kind": "stop",
+      "attempted": "close_plan",
+      "reason": "plan_checks_open",
+      "message": "The plan stays approved: this conversation is in a study, and 2 of its checks are still open (a check with no outcome, or a target with no passing run):\n- e_a41a1fd1aa35 (evidence, no outcome): C3 (evidence, held_out): the frozen law's RMS error at 12 held-out settings \u00d7 4 repeats is no larger than the pooled repeat SD. Basis: the check-held-out-predi\u2026\n- e_f778d4aeca96 (evidence, no outcome): C4 (evidence, held_out): the same criterion at 8 settings \u00d7 2 repeats with mass varied from 0.05 to 2 kg. Basis: the recipe and the budget.\nA plan in a study closes when every check has an outcome and every target has a passing run. Run what decides each one and log the observation with its outcome; or ask the person to waive a check, or supersede it with one the person agrees to. Nothing in this call was written.",
+      "checks": [
+        "e_a41a1fd1aa35",
+        "e_f778d4aeca96"
+      ],
+      "approved": null,
+      "answered_by": null,
+      "question": "",
+      "branch": "sess_9dad9d979146",
+      "at": "2026-12-19T17:07:16.292209+00:00"
+    }
+  ],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_3e3e8cb66560/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 32,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}
