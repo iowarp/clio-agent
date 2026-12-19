@@ -14,8 +14,42 @@ the handoff folder, which is not in any repository. Evidence a row rests on is u
 | clio-agent-marketplace | `claude/pensive-carson-bs4jtd-checks` | `11eef7a` (an earlier builder's one-line commit) on `f4ddb9c` |
 | clio-schemas | `claude/pensive-carson-bs4jtd-checks` | `28b932d` (the integration branch; nothing of this plan yet) |
 
-Integration branch: `claude/pensive-carson-bs4jtd` in every repository. Coordinator:
-session `session_01BHQAwsP6ido38KV6CcmvFu`.
+Integration branch: `claude/pensive-carson-bs4jtd` in every repository. Transferred from Claude Code (`session_01BHQAwsP6ido38KV6CcmvFu`) to Copilot coordinator session `5a32ca74-d260-460a-ba4a-f7494fb045ff`.
+
+**Execution rules on this Windows host (superseding cloud-session defaults in the handoff):**
+
+- **Static checks only locally; zero local test runs.** No `pytest`, `pnpm test`, or `e2e/` runs on this machine (contract and journey suites run in CI at the end). Allowed local checks: `ruff check`, `ruff format --check`, `mypy src/`, `pnpm typecheck`, `pnpm lint`, `clio-agent plugin check`, `export-docs-markdown.mjs --check`. Proof during build is live qualification rows against a running CLIO.
+- **Native Windows only; nothing on `C:`.** No WSL or Docker. Stack homes (`CLIO_AGENT_HOME`), runtime state (`CLIO_RUNTIME_STATE_DIR`), workspaces, `uv` and `pnpm` caches, and downloads live under `D:\scratch-verif-checks\` (cleaned up at completion; durable evidence lives under `docs/design/evidence/science-checks-2026-12/<row id>/`).
+- **Dedicated stack ports & RAM cap.** Agent `18801`, Web UI `18802`, fixture `18803`, fixture TLS `18804` (never touching `8787`, `5174`, `8100`, `5993`, `9413`, `18993`). At most one stack running at a time, started only for live rows and stopped by owned PID immediately afterward.
+- **CLIO's own model provider.** Provider `copilot`, seeded via `StorageAuth` with OS keyring store (never file-mode downgrade). SL13's weaker/stronger pair is Copilot's Claude Sonnet and Claude Opus; mechanism/UI rows run on Copilot's strongest model (`copilot/gpt-6.2-sol`). Every qualification row records both `provider_id` and `model_id` verified at the start of the take, with HTML export (`Export -> Download HTML`) plus screenshots at `1440×900` and `390×844`.
+
+## Critical audit & `develop` reconciliation plan
+
+**Audit of existing `claude/pensive-carson-bs4jtd-checks` commits:**
+
+- **Keep (`clio-schemas` `62108752`, `clio-agent` CK1–CK11, CK13–CK14, SL9/SL12/SL14):** Schema validation, derived check outcomes/facts (`science_log/checks.py`), conclusion gate, person-approval prompts (`approval.py`), cross-study `builds_on`, and plan checklist binding (`plan_checks.py`, `plan_checklist.py`, `session_plan.py`) match the contract and keep all routing/judgement out of deterministic core.
+- **Fix on `clio-agent`:**
+  1. `science_log/entries.py`: accept optional `"answer"` string on `conclusion` so a study's direct headline answer (e.g. `large-study/study.json`'s `"Yes, at 2.2 m span..."`) stands above its quantitative `claims` without duplicating `claims[0]`.
+  2. `science_log/tools.py`: list `"checks"` in `table_source_uri`'s docstring alongside `"measurements"`, `"entries"`, and `"records/<name>"`.
+  3. `scripts/cloud/seed_study.py`: register `wing.step` versions `v1`–`v7` across the wing iterations and attach `used` artifact lineage to the seeded `TransformRecord`s so `checks.py::_used_versions` derives the multi-version `wing.step` fact line from real lineage, and pass `study["answer"]` on the conclusion.
+  4. Build **SL10** (`gact/side_sessions.py` report-writer posture + `POST /v1/sessions/{sid}/science-log/report` with server-compiled checks table, frontmatter `entries_at_write`, waiver attribution, and `unvalidated`), **CQ20** (`session_export.py` + `session_export_document.py` study & checks section), and **CK16** (`scripts/scripted_model_server.py` call-arg expansion + `e2e/` journey + `docs/design/sdk/science-ledger.md` citation repairs).
+- **Fix on `external/gact-tui` (`d926a5fb`):**
+  1. Keep `science-study-view.ts`, `science-map*.tsx`, `science-findings.tsx`, `science-checks-grid.tsx`, `science-how-we-know.tsx`, and `science-log-tab.tsx` structure; fix duplicate `claims[0]` headline when `answer.fields.answer` is absent, replace arbitrary `text-[Npx]` classes with visual-language scale tokens where appropriate, replace `.join(', ')` on translated clauses with `joinClauses`, wrap all member/call expressions inside `t` macros with `ph({ ... })` per `docs/i18n.md`, extract catalogs, and author complete `es`, `ja`, and `el` translations passing `pnpm lint` (including `check_el_placeholder_articles.mjs`).
+  2. Wire **SL10** in `ScienceLogTab` (`Write report` / `Open report` / `Update report`), extend `markdown-content-reference.ts` + `markdown-content-link.tsx` + `PresentationNavigation` so `[entry:e_...]` citations in `studies/<study>/report.md` render as human-named chips (`StudyView.nameOf`, never raw `e_...`) that open the entry in the Science log tab, and render an out-of-date banner offering `Update report` when `study.entries.length > entries_at_write` in `WorkspaceTextView` / `FileReadView` (which wraps Markdown in `WorkspaceFileComments` / `WorkspaceDocumentView`).
+
+**Diagnosis & reconciliation of overlapping `develop` science-log work (`clio-agent` `c350b1c57` PR #2414, `marketplace` `6cb08a76` PR #160 — to merge when integration branch `claude/pensive-carson-bs4jtd` lands):**
+
+- **Cause of failing `static` CI check on `develop` (GitHub Actions run `50432821061`, job `155610233932`):** `uv run mypy src/` failed with 8 errors across 5 files:
+  1. `src/clio_agent/gact/artifacts/raster_overlay.py:72`: return type `ndarray` vs `MaskedArray` (`[return-value]`).
+  2. `src/clio_agent/gact/child_wait_notice.py:86` (4 errors): union `JsonValue` accessed with `.get` before `isinstance(..., Mapping)` narrowing (`[union-attr]`).
+  3. `src/clio_agent/auth/grant_sync.py:97`: missing annotation on `plugins` (`[var-annotated]`).
+  4. `src/clio_agent/gact/storage/boundary.py:144`: `getattr(..., 0)` passed `int` where `bool` expected (`[arg-type]`).
+  5. `src/clio_agent/grants/inference_bridge.py:178`: formatting `bytes` in f-string (`[str-bytes-safe]`).
+  We will verify and fix any of these still present as soon as `claude/pensive-carson-bs4jtd` is merged into our branch.
+- **Unified conclusion gate + plan binding + `stop_decision` / `unsettled`:**
+  - **Keep as write-time & plan-close gates:** `checks.py::gate_conclusion` (refuses writing a `conclusion` while active checks lack outcomes or active objectives lack a cited passing run, or when zero checks exist without `unvalidated`) and `plan_checks.py` (refuses `plan_update(status="done")` while bound/study checks are open).
+  - **Unify with `unsettled.py` and `finish_state.py::stop_decision`:** Keep `unsettled` + `undecided_after_conclusion` for entries whose lifecycle status must be settled when a question concludes (`question: open`, `hypothesis: open`, `experiment: planned|running`), while **removing `"conflict": {"open"}`** from `UNSETTLED` so an honest unresolved `Conflict` (which `run-a-study` and SL6/SL14 explicitly keep `open` at conclusion as a standing caveat!) never deadlocks `undecided_after_conclusion`, and keeping `check` (`open` = active standing check resolved through derived observation outcomes, never `set_status("done")`) out of `UNSETTLED`. Also report open study checks from `checks.open_checks` alongside `unsettled` when no conclusion is recorded yet.
+  - **Narrow `work_after_last_entry` at the cause:** `develop`'s `finish_state.py::_counts` treated every non-`is_read_only` call outside `LOG_TOOLS` as unlogged study work, holding the turn after UI/surface updates (`create_a2ui_surface`, `update_a2ui_*`, `publish_dashboard_report`), browser/view reopening, screenshots, plan/todo bookkeeping (`plan_*`, `write_todos`), or `ask_user` prompts, which coerced the model into logging trivia. We replace that broad filter at the cause: only empirical execution or data-producing calls recorded after the study's latest entry (calls with a `TransformRecord` that generated/mutated workspace data or ran shell/compute/instrument/subagent work, excluding A2UI/dashboard/browser/view/plan/todo/interaction/session housekeeping tools) count as `work_after_last_entry`.
 
 ## Where this stands
 
