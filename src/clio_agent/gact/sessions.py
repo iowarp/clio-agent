@@ -46,8 +46,9 @@ logger = logging.getLogger(__name__)
 # them apart from e.g. message ids at a glance.
 _SESSION_ID_PREFIX = "sess_"
 #: Server-owned approval profiles (never accepted from a public request): the SPOTTER
-#: watcher's containment profile and the read-only side session (gact/side_sessions.py).
-_SERVER_PROFILES = frozenset({"spotter-watcher", "read-only-side"})
+#: watcher's containment profile, the read-only side session, and the ephemeral
+#: study-report writer side session (gact/side_sessions.py).
+_SERVER_PROFILES = frozenset({"spotter-watcher", "read-only-side", "study-report-side"})
 _TIME_LOCK = threading.Lock()
 _LAST_TIME: datetime | None = None
 

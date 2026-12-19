@@ -86,6 +86,7 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/models/refresh",
     "/mcp",
     "/tasks",
+    "/science-log",
     "/browser",
 )
 

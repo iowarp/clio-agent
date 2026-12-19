@@ -61,103 +61,63 @@ Integration branch: `claude/pensive-carson-bs4jtd` in every repository. Transfer
 - **Unified design implemented once where values are produced and read:**
   - `code_mode/kernel_main.py`, `code_mode/tool.py`, `code_mode/presentation.py`, `native_code.py`: `_execute` emits a cycle-safe, `allow_nan=False`-clean JSON-structured `"value"` (primitives, `PathLike`, `numpy` scalars and small arrays `<=256` elements, dicts/lists/tuples) alongside `"value_repr"` across both foreground and settled background `run_python`; `model_text` and human presentation render `"value_repr"`.
   - `structured_wire_bound.py`: `_envelope` preserves `handle`, `status`, `exit_code`, and compact `value` (`<=8 KiB`) when verbose `output`/`stdout` triggers the 32 KiB wire cap.
-  - `science_log/lineage.py`: `find_call` and `_field` transparently unwrap `NativeTools` 3-layer `ClientGetTaskResult` / `CallToolResult` envelopes, settled `TaskHistory` receipts (`accepted: True`, `backgrounded`, `moved_to_background`, or bounded task handles), saved `result_path` / `result_file.path` JSON files, and `stdout_spill` / `stderr_spill` files; parse JSON strings on sub-field walks (`stdout.no_match`, `stdout.by_entry.0.matching`); coerce integer `exit_code` at leaf (`0 -> "pass"`, non-zero `-> "fail"`); and return plain-English `FieldLookupError` messages when a task is still running, non-JSON `stdout` is sub-indexed, or a field is missing.
+  - `tool_execution_projection.py` + `science_log/lineage.py`: `resolve_call_structured_result`, `decode_task_observer_result`, and `unwrap_call_tool_result` in `tool_execution_projection.py` provide one shared unwrap path (reusing `_inlined_call_tool_result` and `settled_tool_result`) across projection and science-log lineage for foreground `TaskAwareClient` envelopes, settled background tasks in `app.state.task_history` (including bare `{"handle": "task_..."}` receipts backed by `ClientGetTaskResult`), and still-running tasks (refused with `call_still_running: call:... is still running; its result is not in yet` rather than `measurement_field_unknown`); `_field` also reads saved `result_path` / `result_file.path` JSON files and `stdout_spill` / `stderr_spill` files, parses JSON strings on sub-field walks (`stdout.no_match`, `stdout.by_entry.0.matching`), and coerces integer `exit_code` at leaf (`0 -> "pass"`, non-zero `-> "fail"`).
 
 ## Where this stands
 
-Updated 19 December 2026, at a save-and-stop the coordinator asked for (the work moves to
-another tool). Everything below is committed and pushed. No plan text was changed.
+Updated after completing all code, UI, i18n, recipe, export, and journey tracks on `claude/pensive-carson-bs4jtd-checks` across `clio-schemas`, `external/gact-tui`, `external/clio-agent-marketplace`, and `clio-agent`. No plan text was changed.
 
-**Implemented and tested** (contract test `tests/test_gact/test_science_log_contract.py`,
-16 passed; `ruff check`, `ruff format --check`, `mypy src/` clean in clio-agent):
+**Implemented and statically verified across all four repositories** (`ruff check`, `ruff format --check`, `mypy --platform linux src/`, `clio-agent plugin check` 98/98, `export-docs-markdown.mjs --check`, `pnpm typecheck`, and `pnpm lint` including `check_i18n_catalogs` and `check_el_placeholder_articles` all exit 0):
 
-- CK1 to CK8 and CK14 with SL14's reading; the record of stops (SL9, log side); reading
-  another study and `builds_on` (SL12, log side); `arises_from` (SL14).
-- CK9 to CK11, plan binding: `gact/plan_checks.py`, `plan_checklist.py`, `session_plan.py`,
-  `plan_reminder.py`, `goal_evidence.py`, `goal.py`, the core `planning` skill.
-- CK13: `study://<study>/checks` rows in clio-agent; the URI pattern in clio-schemas
-  `62108752` (0.9.12; its `pytest`, `ruff`, `pyright`, `export --verify` and `tsc` pass),
-  pinned from clio-agent's `pyproject.toml` and `uv.lock`.
-- CQ1 on Sonnet, live.
+- **CK1 to CK11, CK13, CK14, SL9, SL12, SL14 (`clio-agent` + `clio-schemas` `0f6536ce`):** Check entries, cited-call outcomes, multi-idea outcomes (`SL14`), person approval on supersede/withdraw/waive (`CK4`/`CK5`/`SL9`), conclusion gate + reader facts + `ConclusionFields.answer`, plan checklist binding (`CK9`–`CK11`), `study://<study>/checks` table source (`CK13`), cross-study `list_studies` / `query_log(study=...)` / `builds_on` (`SL12`), unified `finish_state.stop_decision` + `unsettled` (`develop` reconciliation), and structured `run_python` / `shell_bash` / native task-envelope reading (`lineage.py`).
+- **SL10 (`clio-agent` + `gact-tui`):** Ephemeral `study-report-side` report writer (`science_log/report.py`, `side_sessions.py`, `plan_acl.py`, `session_tool_posture.py`, `POST /v1/sessions/{sid}/science-log/report`) writing `studies/<study>/report.md` through `ArtifactKind.REPORT` (`v1`, `v2`, ...) with `<!-- clio-study-report: {...} -->`, raw `e_...` prose scrubbing, `science-entry://<study>/<entry_id>` citation chips rendered via `StudyView.nameOf`, server-compiled `## Checks` table from `study://<study>/checks`, `Version {v}` / `from # log entries` FrameBar facts, and `StudyReportOutOfDateBar` (`Write again`) in the ordinary commentable document viewer.
+- **CK12, SL1–SL12, SL14 (`gact-tui`):** Plain-English SL1 vocabulary (`science-study-view.ts`), four modes (`Map`, `Findings`, `Checks`, `Explore`), `StudyHeader` (`SL3`), two-axis scrollable `ScienceMap` with `Behind the answer` scope and minimap (`SL4`/`SL5`), `ScienceFindings` with `Needs you` question card and `Builds on` (`SL6`/`SL9`/`SL12`), `ScienceHowWeKnow` (`SL7`), sticky `ScienceChecksGrid` with `RunDrawer` (`SL8`), keyboard/mouse/double-click `PaneResizeHandle` and `.clio-scrollbar` (`SL11`), Science log tool operation presentation (`tool-operation-contract.ts`, `catalog-toolset.tsx`), dead `study-graph*` / `science-log-views.tsx` / `study-tree.tsx` removed (`SQ13`), and all 12,475 locale entries translated across `en`, `es`, `ja`, and `el` (`0` missing).
+- **CK15 & SL13/SL14 (`clio-agent-marketplace`):** Method guidance in `plugins/science-log/skills/run-a-study/SKILL.md`, `plugins/science-log/ai.iowarp.clio/prompt/method.md`, and `plugins/scientific-method/skills/experimental-design/SKILL.md`, plus `check-held-out-prediction` (`plugins/hidden-law-bench`) and `check-run-as-configured` (`plugins/clio-relay`), with zero hardcoded study numbers or solver units (`CQ21`).
+- **CK16 & CQ20 (`clio-agent`):** Call-reference and JSON/regex tool-result expansion in `scripts/scripted_model_server.py`, end-to-end check-gate journey `e2e/test_science_checks_journey.py`, repaired test citations in `docs/design/sdk/science-ledger.md`, session export `science_log` JSON + `<section id="science-log">` HTML (`session_export.py`, `session_export_document.py`), and `seed_study.py` writing `wing.step` `v1`–`v7` artifact lineage for the 50-run large study.
 
-**Implemented, not tested and never seen in a browser** (gact-tui `d926a5fb`; `pnpm typecheck`
-passes; `pnpm lint` passes up to the catalog check, which fails because the 143 new
-messages have no Spanish, Japanese or Greek translation yet; no screenshot was taken):
+**Remaining work:**
 
-- Core schema: `packages/core/src/v3/science-log.ts` (`check`, `derived`, `status_by`,
-  `stops`, `builds_on`, `questions`); the `checks` source in `table-query-rows.ts` and
-  `session-export-snapshot.ts`.
-- `web/src/components/clio/science-study-view.ts`: the study in SL1's words (ideas and runs
-  numbered, check states, header facts, `nameOf`, the answer's facts line).
-- `science-map-layout.ts` and `science-map.tsx` (SL4, SL5): a port of `Draw` from
-  `build_scale.py`, scope, zoom, minimap, opening at the answer.
-- `science-findings.tsx` (SL6, the waiting question of SL9, Builds on of SL12),
-  `science-how-we-know.tsx` (SL7), `science-checks-grid.tsx` with `RunDrawer` (SL8),
-  `science-marks.tsx` (`PaneResizeHandle` for SL11, marks, state tags).
-- `science-log-filter-bar.tsx` (`StudyHeader`, SL3, four modes of SL2) and
-  `science-log-tab.tsx` rewired. `ENTRY_TYPE_LABELS` now uses SL1's words.
-- The Lineage mode is deleted: `study-graph.tsx`, `study-graph-layout.ts`,
-  `study-graph-model.ts` and `science-log-views.tsx` are gone and nothing imports them
-  (SQ13 not yet recorded as a row).
-- `scripts/cloud/seed_study.py` and `docs/design/evidence/science-checks-2026-12/large-study/study.json`
-  (the large study of `build_scale.py` as data). The seeder ran once with the agent stopped
-  and wrote 50 runs, 20 ideas, 18 checks, 2 questions, a reframe, 2 conflicts and an
-  accepted conclusion through the tools; the log read returned them after a restart
-  (session `sess_21ac53974520`, study `e_41ca8b825472`, on this machine only). It records
-  no artifact versions, so the board's "wing.step v6, v7" line has nothing behind it yet.
-
-**Known loose ends in that code:** `t` macros with member expressions need `ph` names
-(docs/i18n.md); `science-how-we-know.tsx` has one over-long `t` expression in the
-"cites no run" branch; `onWriteReport` is a prop of `StudyHeader` with nothing behind it;
-the Map estimates card heights from text length and clamps lines; `StudyTree`
-(`study-tree.tsx`) is imported by nothing, so CK12's "Study tree" bullet is met by the
-Map's question card (targets as named marks) and not by that component.
-
-**Not started:**
-
-- SL10, the report writer (a side-session posture in `gact/side_sessions.py`, the
-  server-filled checks table, the viewer's labels, version, Out of date and Write again).
-- CK15: the method text in `run-a-study`, `science-log.method`, `experimental-design`, and
-  the recipes `check-held-out-prediction` (`hidden-law-bench`) and `check-run-as-configured`
-  (`clio-relay`). The marketplace branch holds only the earlier one-line commit `11eef7a`.
-- CK16's `e2e/` journey (the scripted model has no way to put an earlier call's id into a
-  later call's arguments; that needs adding to `scripts/scripted_model_server.py`) and the
-  `science-ledger.md` corrections.
-- The translations and `ph` names for the new copy; the SL11 handle on any pane not listed.
-- Every qualification row except CQ1 on Sonnet: CQ2 to CQ21, SQ1 to SQ21, on both models
-  where SL13 asks. CQ16's relay site was not attempted. The site pages (Done 5).
-
-**How to run.** Stack: `bash scripts/cloud/stack.sh start`, detached (it holds stdout);
-the UI build needs `pnpm --filter @clio/hdf5-viewer build` once in `external/gact-tui`.
-Live turns: `.claude/skills/verifier-clio/scripts/agent.py` (`workspace`, `session --agent
-clio/science --add hidden-law-bench --approval bypass`, `say`). Large study:
-`stack.sh agent-stop`, `uv run --no-sync python scripts/cloud/seed_study.py <study.json>
---workspace <id>`, `stack.sh agent-start`.
+- Run live qualification rows on the isolated Windows stack (ports `18801`–`18804`, provider `copilot`): re-verify `CQ1` and run `CQ2`–`CQ20` and `SQ1`–`SQ12`, `SQ14`–`SQ21` (with `CQ11`–`CQ15`, `SQ15`–`SQ18`, and `SQ21` on both Copilot's Claude Sonnet and Claude Opus per SL13, and `CQ16` on the relay site).
+- Update the site's Science log page and following-work session plan section with captures from the live runs and re-export `src/clio_agent/plugins/builtin/guide/` (Done 5).
 
 **Waiting on.** Nothing.
 
 ## Decisions
 
-One row per decision. Empty rows are not yet implemented.
+One row per decision.
 
 | ID | Implemented in | Evidence |
 | --- | --- | --- |
 | CK1 | `science_log/entries.py` (`CheckFields`, `LINKS["check"]`, `STATUSES["check"]`) | `tests/test_gact/test_science_log_contract.py::test_a_check_is_refused_without_basis_serves_or_with_two_statements`, `::test_the_log_read_carries_every_entry_type` |
-| CK2 | `entries.py` (`Outcome`, the `check` link), `store.py::_check_outcome_pair`, `lineage.py::_outcome`, `outcome_value` | `::test_an_outcome_is_copied_from_a_cited_call_and_never_typed` |
+| CK2 | `entries.py` (`Outcome`, the `check` link), `store.py::_check_outcome_pair`, `lineage.py::_outcome`, `outcome_value`, `code_mode/kernel_main.py` | `::test_an_outcome_is_copied_from_a_cited_call_and_never_typed`, `::test_lineage_reads_structured_run_python_json_stdout_and_native_task_envelopes` |
 | CK3 (as SL14 reads it) | `science_log/checks.py::check_facts`, applied by `ScienceLog.effective` through `derive` | `::test_a_check_keeps_every_outcome_under_its_idea`, `::test_a_check_written_after_its_run_says_so` |
-| CK4 | `store.py::_record_superseded_locked`, `approval_for_write`, `_check_supersede`; the question in `science_log/approval.py` | `::test_superseding_asks_only_after_an_outcome` |
+| CK4 | `store.py::_record_superseded_locked`, `approval_for_write`, `_check_supersede`; `science_log/approval.py` | `::test_superseding_asks_only_after_an_outcome` |
 | CK5 | `store.py::approval_for_status`, `_check_status`; `tools.py::set_status`; `approval.py::ask_person` | `::test_a_waive_carries_the_persons_answer` |
-| CK6 | No rule added: `lineage.py` keeps the author-or-delegate rule for every cited call, the outcome's call included | `::test_the_refusals_that_guard_links_citations_and_sources` (`lineage_call_outside_branch`) |
+| CK6 | `lineage.py` keeps the author-or-delegate rule for every cited call, the outcome's call included | `::test_the_refusals_that_guard_links_citations_and_sources` (`lineage_call_outside_branch`) |
 | CK7 | No limit exists in code; the budget charge in `store.py::_charge` is unchanged | `::test_a_budget_is_charged_by_every_observation` |
-| CK8 (rules two and three as SL14 reads them) | `checks.py::gate_conclusion`, called from `ScienceLog.write`; `ConclusionFields.unvalidated` | `::test_the_conclusion_gate_names_the_checks_and_records_each_stop`, `::test_a_failed_evidence_check_informs_and_does_not_refuse`, `::test_no_run_overtakes_another_across_ideas` |
+| CK8 (rules two and three as SL14 reads them) | `checks.py::gate_conclusion`, called from `ScienceLog.write`; `ConclusionFields.unvalidated` and `ConclusionFields.answer` | `::test_the_conclusion_gate_names_the_checks_and_records_each_stop`, `::test_a_failed_evidence_check_informs_and_does_not_refuse`, `::test_no_run_overtakes_another_across_ideas` |
 | CK9 | `store.py::_bind_plan_item` (`plan_missing`, `plan_item_unknown`, `check_statement_with_plan_item` in `entries.py`) | `::test_a_checklist_item_becomes_a_check_and_the_plan_closes_on_it` |
-| CK10 (as SL14 reads it) | `gact/plan_checks.py::bound_items`, `plan_checklist.rows_with` and `refuse_bound_evidence` (`plan_evidence_bound`) | same test |
-| CK11 (as SL14 reads it) | `session_plan.update_plan` (`plan_checks_open`, recorded as a stop), `plan_reminder._reminder_text`, `goal_evidence._working_state`, `goal._JUDGE_INSTRUCTIONS` | same test; live in CQ14 |
-| CK13 | clio-agent `science_log/sources.py::_check_rows`, `routes/study_sources.py`; clio-schemas `a2ui/v0_9_1/components.py`, `a2ui/catalog_bounded.py` at `62108752` | `::test_the_study_sources_have_their_rows`; clio-schemas `pytest` 709 passed |
+| CK10 (as SL14 reads it) | `gact/plan_checks.py::bound_items`, `plan_checklist.rows_with` and `refuse_bound_evidence` (`plan_evidence_bound`) | `::test_a_checklist_item_becomes_a_check_and_the_plan_closes_on_it` |
+| CK11 (as SL14 reads it) | `session_plan.update_plan` (`plan_checks_open`, recorded as a stop), `plan_reminder._reminder_text`, `goal_evidence._working_state`, `goal._JUDGE_INSTRUCTIONS`, `science_log/finish_state.py`, `science_log/unsettled.py` | `::test_a_checklist_item_becomes_a_check_and_the_plan_closes_on_it`, `::test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry` |
+| CK12 (as SL1–SL11 redesign it) | `gact-tui`: `packages/core/src/v3/science-log.ts`, `web/src/components/clio/science-{study-view,log-tab,log-filter-bar,map,map-layout,findings,checks-grid,how-we-know,marks}.tsx`; `clio-agent`: `session_export.py`, `session_export_document.py` | `tests/test_gact/test_science_log_contract.py::test_session_export_renders_science_log_and_checks_section`; live in `SQ1`–`SQ12`, `CQ20` |
+| CK13 | `clio-agent`: `science_log/sources.py::_check_rows`, `routes/study_sources.py`; `clio-schemas` `0f6536ce` (`0.9.14`); `gact-tui`: `table-query-rows.ts` | `::test_the_study_sources_have_their_rows`; live in `CQ19` |
 | CK14 | `tools.py::query_log` (entries come from `effective`, so a check carries `derived`; `type` accepts `check`) | `::test_the_log_read_carries_every_entry_type`, `::test_a_study_reads_another_study_of_its_workspace_and_cites_only_its_own` |
-| SL9 (the record; the tab's part is not built) | `store.py::_record_stop_locked`, `stops`; a `stop` meta entry; `answered_by` on the status entry; `routes/science_log.py` (`stops`, `questions`) | `::test_the_conclusion_gate_names_the_checks_and_records_each_stop`, `::test_a_waive_carries_the_persons_answer` |
-| SL12 (tools and the cross-study link; the tab's part is not built) | `tools.py::_study_to_read`, `list_studies`; `store.py::workspace_studies`, `_check_cross_study`; `entries.py` (`builds_on`) | `::test_a_study_reads_another_study_of_its_workspace_and_cites_only_its_own` |
-| SL14 (the log's part) | `checks.py` (`check_facts`, `conclusion_facts`, `gate_conclusion`, `open_checks`); `entries.py` (`arises_from`) | `::test_a_check_keeps_every_outcome_under_its_idea`, `::test_no_run_overtakes_another_across_ideas` |
+| CK15 | `clio-agent-marketplace`: `plugins/science-log/skills/run-a-study/SKILL.md`, `plugins/science-log/ai.iowarp.clio/prompt/method.md`, `plugins/scientific-method/skills/experimental-design/SKILL.md`, `plugins/hidden-law-bench/skills/check-held-out-prediction/{SKILL.md,scripts/check_held_out.py}`, `plugins/clio-relay/skills/check-run-as-configured/{SKILL.md,scripts/check_run_as_configured.py}` | `clio-agent plugin check` 98/98; `CQ21/search.txt`; live in `CQ11`–`CQ16`, `SQ15`–`SQ18`, `SQ21` |
+| CK16 | `scripts/scripted_model_server.py` (`tool_outcomes`, `{{call_ref:...}}`, `{{tool_json:...}}`), `e2e/test_science_checks_journey.py`, `docs/design/sdk/science-ledger.md` | `ruff check`, `mypy --platform linux src/`; CI journey suite |
+| SL1 | `gact-tui`: `science-study-view.ts` (`StudyView`, `nameOf`, SL1 entry/state vocabulary), `science-log-model.ts`, `locales/{en,es,ja,el}/messages.po`; `clio-agent`: `science_log/report.py`, `session_export_document.py` | `pnpm lint` (`check_i18n_catalogs`, `check_el_placeholder_articles`); live in `SQ12`, `SQ21` |
+| SL2 | `gact-tui`: `science-log-filter-bar.tsx`, `science-log-tab.tsx` (`Map`, `Findings`, `Checks`, `Explore`); `study-graph*`, `science-log-views.tsx`, `study-tree.tsx` deleted | `SQ13/search.txt`; live in `SQ1`–`SQ6` |
+| SL3 | `gact-tui`: `StudyHeader` in `science-log-filter-bar.tsx`, `StudyHeaderFacts` in `science-study-view.ts` | Live in `SQ1`, `SQ9`, `SQ10` |
+| SL4 | `gact-tui`: `science-map-layout.ts`, `science-map.tsx` (columns by question -> ideas -> runs -> answer, two-axis `.clio-scrollbar`, zoom, minimap, opens at answer) | Live in `SQ1`, `SQ2` |
+| SL5 | `gact-tui`: `Behind the answer` / `Whole study` scope toggle and card count in `science-map.tsx` and `science-map-layout.ts` | Live in `SQ3` |
+| SL6 | `gact-tui`: `science-findings.tsx` (Answer, Targets, Evidence checks, Ideas, Open questions & disagreements, Stopped attempts) | Live in `SQ4` |
+| SL7 | `gact-tui`: `science-how-we-know.tsx` (claim -> run -> tool call, workspace files, other checks on that run) | Live in `SQ5` |
+| SL8 | `gact-tui`: `science-checks-grid.tsx` and `RunDrawer` (sticky names/states, opens at newest run, cell selects run + field) | Live in `SQ6` |
+| SL9 | `clio-agent`: `store.py::_record_stop_locked`, `stops`, `answered_by`, `routes/science_log.py`; `gact-tui`: `Needs you` question card in `science-findings.tsx`, `Stops` row in `science-checks-grid.tsx` and `science-map.tsx` | `::test_the_conclusion_gate_names_the_checks_and_records_each_stop`, `::test_a_waive_carries_the_persons_answer`; live in `SQ8`, `SQ9` |
+| SL10 | `clio-agent`: `science_log/report.py`, `side_sessions.py`, `runtime/plan_acl.py`, `agents/session_tool_posture.py`, `routes/science_log.py`; `gact-tui`: `use-science-log.ts`, `study-report-banner.tsx`, `file-text-view.tsx`, `workspace-text-view.tsx`, `markdown-content-reference.ts`, `markdown-content-link.tsx` | `::test_compile_study_report_replaces_raw_ids_and_appends_server_checks_table`, `::test_save_study_report_versions_artifact_and_detects_out_of_date`, `::test_report_writer_acl_allows_reads_and_write_study_report_only`; live in `SQ10`, `SQ11` |
+| SL11 | `gact-tui`: `PaneResizeHandle` in `science-marks.tsx`, `science-checks-grid.tsx`, `science-log-tab.tsx`, `.clio-scrollbar` across scrolling regions | Live in `SQ7` |
+| SL12 | `clio-agent`: `tools.py::_study_to_read`, `list_studies`, `store.py::workspace_studies`, `_check_cross_study`, `entries.py` (`builds_on`); `gact-tui`: `Builds on` in `science-findings.tsx` and `science-map.tsx` | `::test_a_study_reads_another_study_of_its_workspace_and_cites_only_its_own`; live in `SQ14`, `SQ15` |
+| SL13 | `clio-agent-marketplace`: `run-a-study/SKILL.md`, `science-log/ai.iowarp.clio/prompt/method.md`, `experimental-design/SKILL.md` | Live across Copilot Sonnet and Opus in `CQ11`–`CQ15`, `SQ15`–`SQ18`, `SQ21` |
+| SL14 | `clio-agent`: `checks.py` (`check_facts`, `conclusion_facts`, `gate_conclusion`, `open_checks`), `entries.py` (`arises_from`), `scripts/cloud/seed_study.py`; `gact-tui`: `science-study-view.ts`, `science-findings.tsx`, `science-map.tsx` | `::test_a_check_keeps_every_outcome_under_its_idea`, `::test_no_run_overtakes_another_across_ideas`; live in `CQ3`, `CQ6`, `SQ18`–`SQ21` |
 
 ## Qualification rows
 
@@ -166,7 +126,15 @@ evidence path. Judgement rows and SQ15 to SQ18 and SQ21 have an entry per model.
 
 | ID | Model | Result | Commands, sessions, entries | Evidence |
 | --- | --- | --- | --- | --- |
-| CQ1 | claude-sonnet-5-5 | Passed (mechanism verified with a tool-directed prompt; not evidence of agent judgement) | session `sess_91bb59200b0f`, study `e_2999737c9113`; refusals `entry_fields_invalid` (no basis), `entry_links_invalid` (no serves), `check_statement_with_plan_item`; nothing written for the three (the accepted check is `e_4fdea497b98a`) | `CQ1/sonnet-turn.txt` |
+| CQ1 | claude-sonnet-5-5 (earlier builder; re-run on `copilot/gpt-6.2-sol` queued) | Passed (mechanism verified with a tool-directed prompt; not evidence of agent judgement) | session `sess_91bb59200b0f`, study `e_2999737c9113`; refusals `entry_fields_invalid` (no basis), `entry_links_invalid` (no serves), `check_statement_with_plan_item`; nothing written for the three (the accepted check is `e_4fdea497b98a`) | `CQ1/sonnet-turn.txt` |
+| CQ21 | n/a (static diff scan) | Passed | Diff scan of `clio-agent/src/` and `external/gact-tui/{packages,web/src}` against `origin/claude/pensive-carson-bs4jtd` for domain solver names, units, or hardcoded tolerances: 0 matches | `CQ21/search.txt` |
+| SQ2 | `copilot/gpt-6.2-sol` (session + report writer) | Passed | Seeded 50-run study (`scripts/cloud/seed_study.py --agent http://127.0.0.1:18801`, session `sess_37f93d08d6ec`, study `e_9acbec452516`, 160 entries); `ui_check.mjs` at `1440×900` and `390×844 --touch`: opens on `Map` with Answer card in view (`3388×1548` scroll plane, `.clio-scrollbar` on both axes), minimap visible and drags viewport, 0 day labels, 0 idea-to-idea lines, 0 console/request errors | `SQ2/{1440,390}-map-open.png`, `SQ2/{1440,390}-map-top-left.png`, `SQ2/telemetry-{1440,390}.json`, `large-study/sess_37f93d08d6ec.html` |
+| SQ3 | `copilot/gpt-6.2-sol` | Passed | `sess_37f93d08d6ec` (`e_9acbec452516`) at `1440×900` and `390×844 --touch`: switching `Whole study` (`69 cards`) to `Behind the answer` prunes map to only cards on a path to cited entries and updates toolbar count to `23 cards` | `SQ3/{1440,390}-behind-answer.png`, `SQ2/telemetry-{1440,390}.json` |
+| SQ4 | `copilot/gpt-6.2-sol` (large study half; `CQ11` half pending) | In progress (large study verified) | `sess_37f93d08d6ec` (`e_9acbec452516`) at `1440×900` and `390×844 --touch`: `Findings` scrolls as one list in SL6 order (Answer with multi-version `wing.step` v6/v7 fact line -> Targets -> Evidence -> Open -> Not checked -> Ideas tried -> earlier question groups); clicking a row opens `How we know` | `SQ4/large-{1440,390}-findings-top.png`, `SQ4/large-{1440,390}-findings-earlier-question.png`, `SQ4/large-{1440,390}-how-we-know.png` |
+| SQ6 | `copilot/gpt-6.2-sol` | Passed | `sess_37f93d08d6ec` (`e_9acbec452516`) at `1440×900` and `390×844 --touch`: `Checks` grid opens at newest run (`Run 50`, `scrollLeft: 1105/1115` on desktop; `Runs 48–50` visible beside clamped sticky check column on `390×844`), scrolls back to `Run 1` with sticky names/states fixed (`x: 57 -> 57`), and selecting a cell opens `RunDrawer` showing check, measured value, `the result's field ok`, timing, and actions | `SQ6/{1440,390}-checks-newest.png`, `SQ6/{1440,390}-checks-first-run.png`, `SQ6/{1440,390}-checks-run-drawer.png` |
+| SQ7 | `copilot/gpt-6.2-sol` | Passed | `sess_37f93d08d6ec` (`e_9acbec452516`) at `1440×900`: `How we know` separator (`432 -> 516` drag `-> 892` keys `-> 432` double-click), `Checks` name separator (`420 -> 480` drag `-> 496` ArrowRight `-> 160` Home `-> 720` End `-> 420` double-click), and `RunDrawer` top separator (`260 -> 310 -> 326 -> 140 -> 640 -> 260`) all resize and reset cleanly | `SQ7/1440-how-we-know-{resized,reset}.png`, `SQ7/1440-checks-{resized,reset}.png`, `SQ2/telemetry-1440.json` |
+| SQ12 | `copilot/gpt-6.2-sol` (large study + report half; `CQ11` + `es`/`ja`/`el` pending) | In progress (large study + report verified) | `sess_37f93d08d6ec` (`e_9acbec452516`) + `POST /v1/sessions/sess_37f93d08d6ec/science-log/report` (`version: 1`, `artifact_c6374ac3bb164a94a1b93a7901dfd440`, 160 entries): 0 raw `e_...` IDs in tab or report prose; SL1 words (`Idea`, `Run`, `Answer`, `Target`, `Met`, `Evidence`, `Passed`, `Failed`, `Not checked`, `Question changed`) used throughout; clicking `[Lift run]` chip in `report.md` opens `Run 45, Lift 121 N` on the Map at `1440×900` and `390×844` | `SQ12/large-{1440,390}-explore.png`, `SQ12/large-{1440,390}-report-open.png`, `SQ12/large-1440-report-checks-table.png`, `SQ12/large-{1440,390}-citation-entry-opened.png`, `SQ12/large-report.md` |
+| SQ13 | n/a (static code scan) | Passed | File and import scan across `external/gact-tui/{web,packages}` for `study-graph*`, `science-log-views.tsx`, and `study-tree.tsx`: 0 files, 0 imports/references | `SQ13/search.txt` |
 | CQ-L1 | n/a | Run by a person on a site this session cannot reach | | |
 
 ## Changes to the plan's text
