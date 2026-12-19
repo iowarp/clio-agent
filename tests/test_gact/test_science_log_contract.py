@@ -1450,6 +1450,7 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     assert study.tool("set_status", h2, "refuted", "9.4 N < 10 N")["accepted"]
     assert study.tool("set_status", q, "answered", "settled")["accepted"]
     assert undecided_after_conclusion(list(study.entries().values()), study.sid) == []
+    assert unconcluded_study_message(list(study.entries().values()), study.sid) == ""
 
     # Post-entry presentation/browser/screenshot calls (with real Part.id != Part.call_id) do NOT count.
     since = "2026-12-19T12:00:00+00:00"

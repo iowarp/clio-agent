@@ -105,6 +105,23 @@ STOP_WATERMARK_KEY = "science_log_stop_watermark"
 UNCONCLUDED_ORIGIN_KEY = "science_log_unconcluded_origin"
 
 
+def _link_targets(entry: Mapping[str, Any], relation: str) -> list[str]:
+    """Target entry ids for ``relation`` across canonical list-of-row or mapping ``links``."""
+    links = entry.get("links")
+    if isinstance(links, Mapping):
+        raw = links.get(relation)
+        if isinstance(raw, list | tuple | set):
+            return [str(v) for v in raw if v]
+        return [str(raw)] if raw else []
+    if isinstance(links, Iterable) and not isinstance(links, str | bytes):
+        return [
+            str(row["to"])
+            for row in links
+            if isinstance(row, Mapping) and row.get("relation") == relation and row.get("to")
+        ]
+    return []
+
+
 def undecided_after_conclusion(entries: list[dict[str, Any]], branch: str) -> list[dict[str, str]]:
     """The branch's (or merged study's) entries that a standing Conclusion left undecided.
 
@@ -127,7 +144,7 @@ def undecided_after_conclusion(entries: list[dict[str, Any]], branch: str) -> li
         and entry.get("status") in STANDING
         and (
             entry.get("branch") == branch
-            or questions_by_id.get(str((entry.get("links") or {}).get("question") or "")) == branch
+            or any(questions_by_id.get(q) == branch for q in _link_targets(entry, "question"))
         )
     ]
     if not concluded_entries:
@@ -135,10 +152,10 @@ def undecided_after_conclusion(entries: list[dict[str, Any]], branch: str) -> li
     latest = max(str(entry.get("created_at") or "") for entry in concluded_entries)
     earlier = [entry for entry in entries if str(entry.get("created_at") or "") <= latest]
     spans_branches = any(
-        bool((entry.get("links") or {}).get("merges"))
-        or (
-            questions_by_id.get(str((entry.get("links") or {}).get("question") or ""), branch)
-            != str(entry.get("branch") or "")
+        bool(_link_targets(entry, "merges"))
+        or any(
+            questions_by_id.get(q, branch) != str(entry.get("branch") or "")
+            for q in _link_targets(entry, "question")
         )
         for entry in concluded_entries
     )
@@ -429,7 +446,7 @@ def unconcluded_study_message(
         and entry.get("status") in STANDING
         and (
             entry.get("branch") == branch
-            or str((entry.get("links") or {}).get("question") or "") in branch_questions
+            or bool(set(_link_targets(entry, "question")) & branch_questions)
         )
         for entry in entries
     )
