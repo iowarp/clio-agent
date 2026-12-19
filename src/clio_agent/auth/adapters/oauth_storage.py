@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from clio_schemas.vault import (
@@ -38,7 +38,7 @@ from clio_agent.auth.types import (
     SignInMethod,
     StoredCredentialBundle,
 )
-from clio_agent.vault import Vault
+from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError, Vault
 
 
 class OAuthStorageAdapter(AuthProviderAdapter):
@@ -83,9 +83,18 @@ class OAuthStorageAdapter(AuthProviderAdapter):
     def load_credential(
         self, key: AuthSubjectKey, store: Vault, app: Any
     ) -> StoredCredentialBundle | None:
+        canon = store.catalog.canonical_id(self._provider_id)
+        cred: Credential | None = None
         try:
-            cred = store.get(self._provider_id)
-        except VaultError:
+            for info in store.list(provider=canon):
+                raw = store.store.get_entry_raw(info.id)
+                if not raw:
+                    continue
+                candidate = Credential.model_validate_json(raw)
+                if candidate.rejected_at is None:
+                    cred = candidate
+                    break
+        except (VaultError, SecretStoreBlockedError, SecretVaultLockedError, ValueError):
             cred = None
         if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token:
             refresh_token = cred.renewal.refresh_token if cred.renewal is not None else ""
@@ -252,20 +261,24 @@ class OAuthStorageAdapter(AuthProviderAdapter):
         return loaded
 
     def refresh_credential(self, ctx: RefreshContext) -> StoredCredentialBundle | None:
+        canon = ctx.store.catalog.canonical_id(self._provider_id)
         service = getattr(getattr(ctx.app, "state", None), "connected_storage", None)
-        if service is None:
-            return None
+        if service is not None:
+            try:
+                rows = service.auth.grant_tokens(
+                    service.principal,
+                    service.store.clio_id,
+                    self._provider_id,
+                    refresh_within=600.0,
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise AuthError(str(exc), status_code=401, error_code="credential_expired") from exc
+            if rows:
+                return self.load_credential(ctx.key, ctx.store, ctx.app)
         try:
-            rows = service.auth.grant_tokens(
-                service.principal,
-                service.store.clio_id,
-                self._provider_id,
-                refresh_within=600.0,
-            )
-        except Exception as exc:  # noqa: BLE001
+            ctx.store.get(canon, min_life=timedelta(seconds=600))
+        except VaultError as exc:
             raise AuthError(str(exc), status_code=401, error_code="credential_expired") from exc
-        if not rows:
-            return None
         return self.load_credential(ctx.key, ctx.store, ctx.app)
 
     def revoke_remote(self, ctx: RevokeContext) -> None:

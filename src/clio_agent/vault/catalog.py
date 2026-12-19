@@ -23,6 +23,7 @@ __all__ = [
     "build_swarm_info",
     "default_catalog",
     "format_utc_iso",
+    "refresh_invalidates_old_secret",
     "site_upkeep",
 ]
 
@@ -322,7 +323,8 @@ def _builtin_providers() -> tuple[ProviderSpec, ...]:
                     swarm_disallowed=True,
                     swarm_off_reason_code="custom",
                     swarm_off_reason=(
-                        "Sign in through CLIO first (setup-token) to use Claude Code in a swarm."
+                        "Sign in through CLIO first (setup-token) to use Claude Code on other "
+                        "machines."
                     ),
                 ),
             ),
@@ -444,12 +446,7 @@ def _builtin_providers() -> tuple[ProviderSpec, ...]:
                     sign_in="github_device",
                     renewer="github_app_oauth",
                     renew_margin=timedelta(minutes=15),
-                    swarm_disallowed=True,
-                    swarm_off_reason_code="github_app_rotation",
-                    swarm_off_reason=(
-                        "GitHub ends this sign-in everywhere each time it renews. "
-                        "Connect GitHub with the GitHub CLI to use it in a swarm."
-                    ),
+                    default_access_life=timedelta(hours=8),
                 ),
             ),
             swarm="on",
@@ -659,6 +656,20 @@ def default_catalog() -> Catalog:
     return _DEFAULT_CATALOG
 
 
+def refresh_invalidates_old_secret(
+    kind_spec: KindSpec | None,
+    credential: Credential | None = None,
+) -> bool:
+    """Return True when refreshing invalidates the previous access secret everywhere."""
+    if kind_spec is not None and kind_spec.refresh_ends_old_secret == "yes":
+        return True
+    return bool(
+        credential is not None
+        and credential.renewal is not None
+        and credential.renewal.refresh_ends_old_secret
+    )
+
+
 def site_upkeep(
     provider_spec: ProviderSpec,
     kind_spec: KindSpec,
@@ -683,7 +694,8 @@ def site_upkeep(
 
     # single_use or unverified (treated conservatively as single_use):
     if (
-        lease_duration is not None
+        kind_spec.refresh_ends_old_secret != "yes"
+        and lease_duration is not None
         and kind_spec.default_access_life is not None
         and lease_duration <= kind_spec.default_access_life
     ):
@@ -706,7 +718,7 @@ def build_swarm_info(
             enabled=False,
             can_toggle=False,
             reason_code="policy_disabled",
-            reason="Your organization's storage policy disables sharing credentials with remote sites.",
+            reason="Your organization's storage policy disables sharing credentials with other machines.",
         )
 
     if provider_spec.swarm == "never":
@@ -718,7 +730,7 @@ def build_swarm_info(
             can_toggle=False,
             reason_code=provider_spec.swarm_off_reason_code or "local_only",
             reason=provider_spec.swarm_off_reason
-            or "This credential stays on this computer and cannot be copied to remote sites.",
+            or "This credential stays on this computer and cannot be copied to other machines.",
         )
 
     if kind_spec.swarm_disallowed:
@@ -730,13 +742,16 @@ def build_swarm_info(
             can_toggle=False,
             reason_code=kind_spec.swarm_off_reason_code or "github_app_rotation",
             reason=kind_spec.swarm_off_reason
-            or "This sign-in kind cannot be shared with remote sites.",
+            or "This sign-in kind cannot be shared with other machines.",
         )
 
     enabled = settings.provider_swarm_enabled(provider_spec)
     if not enabled:
         reason_code: SwarmOffReasonCode = provider_spec.swarm_off_reason_code or "user_disabled"
-        reason = provider_spec.swarm_off_reason or "Swarm sharing is turned off for this provider."
+        reason = (
+            provider_spec.swarm_off_reason
+            or "Sharing with other machines is turned off for this provider."
+        )
         return CredentialSwarmInfo(
             provider_id=provider_spec.id,
             provider_title=provider_spec.title,
@@ -816,6 +831,7 @@ def build_swarm_info(
         state="needs_home",
         enabled=True,
         can_toggle=True,
+        until=format_utc_iso(credential.expires_at if credential is not None else None),
         duration_seconds=dur,
     )
 

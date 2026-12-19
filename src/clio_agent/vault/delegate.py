@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import hashlib
 import json
 import logging
 import os
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 from clio_schemas.vault import (
     VAULT_DELEGATION_SCHEMA,
     Bundle,
+    Credential,
     CredentialInfo,
     DelegatedOrigin,
     Delegation,
@@ -27,7 +29,7 @@ from clio_schemas.vault import (
     VaultError,
 )
 
-from .catalog import format_utc_iso
+from .catalog import format_utc_iso, refresh_invalidates_old_secret
 from .mint import get_minter
 from .paths_internal import atomic_write_text
 from .store.windows_acl import ensure_private_dir
@@ -42,7 +44,15 @@ __all__ = [
     "Keeper",
     "Ledger",
     "LocalDirCarrier",
+    "credential_secret_digest",
 ]
+
+
+def credential_secret_digest(credential: Credential) -> str:
+    """Return a non-secret SHA-256 prefix identifying the current secret material."""
+    dumped = credential.secret.model_dump(mode="json")
+    material = json.dumps(dumped, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(material).hexdigest()[:24]
 
 
 class Carrier(Protocol):
@@ -140,11 +150,42 @@ class Ledger:
         safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in delegation_id)
         return self._dir / f"{safe}.json"
 
-    def save(self, delegation: Delegation) -> None:
-        payload = {
+    def delivered_digests(self, delegation_id: str) -> dict[str, str]:
+        path = self._path(delegation_id)
+        if not path.is_file():
+            return {}
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        digests = raw.get("delivered_digests")
+        if not isinstance(digests, dict):
+            return {}
+        return {
+            str(k): str(v)
+            for k, v in digests.items()
+            if isinstance(k, str) and isinstance(v, str) and k and v
+        }
+
+    def save(
+        self,
+        delegation: Delegation,
+        *,
+        delivered_digests: dict[str, str] | None = None,
+    ) -> None:
+        existing_digests = (
+            self.delivered_digests(delegation.id) if delivered_digests is None else None
+        )
+        payload: dict[str, Any] = {
             "schema": VAULT_DELEGATION_SCHEMA,
             "delegation": delegation.model_dump(mode="json"),
         }
+        if delivered_digests is not None:
+            payload["delivered_digests"] = dict(sorted(delivered_digests.items()))
+        elif existing_digests:
+            payload["delivered_digests"] = dict(sorted(existing_digests.items()))
         atomic_write_text(self._path(delegation.id), json.dumps(payload, indent=2, sort_keys=True))
 
     def get(self, delegation_id: str) -> Delegation | None:
@@ -212,6 +253,8 @@ class Keeper:
     ) -> None:
         self._vault = vault
         self._carrier = carrier
+        if vault.carrier is None:
+            vault.set_carrier(carrier)
         self._interval_s = (
             float(interval_s) if interval_s is not None else float(vault.settings.keeper_interval_s)
         )
@@ -320,65 +363,143 @@ class Keeper:
                     summary["ended_expired"] += 1
                     continue
 
-                # Action 3 & 4: Renew source-upkeep credentials nearing expiry and push updates.
-                refresh_entries = []
+                # Action 3 & 4: Renew source-upkeep credentials nearing expiry or rotated and push updates.
+                digests = self._vault.ledger.delivered_digests(item.id)
+                digests_changed = False
+                entries_to_push: list[tuple[int, Credential, bool, str, str, datetime | None]] = []
                 updated_providers = list(item.providers)
-                new_state: DelegationState = "working"
-                attention_provider: str | None = None
-                last_error_code = ""
-                last_error = ""
+                hard_attention_state: DelegationState | None = None
+                hard_attention_provider: str | None = None
+                hard_error_code = ""
+                hard_error = ""
                 nearest_deadline: datetime | None = None
+
+                def _record_hard_attention(
+                    state: DelegationState,
+                    provider_id: str,
+                    code: str,
+                    message: str,
+                ) -> None:
+                    nonlocal hard_attention_state, hard_attention_provider
+                    nonlocal hard_error_code, hard_error
+                    if hard_attention_provider is None:
+                        hard_attention_state = state
+                        hard_attention_provider = provider_id
+                        hard_error_code = code
+                        hard_error = message
 
                 for idx, prov in enumerate(item.providers):
                     if prov.upkeep != Upkeep.SOURCE:
                         continue
-                    exp_dt = _parse_iso(prov.expires_at)
+                    home_cred = self._vault._get_entry(prov.credential_id)
                     spec = self._vault.catalog.require(prov.provider)
+                    ks = spec.kind_spec(home_cred.kind if home_cred is not None else None)
                     margin = max(
                         timedelta(seconds=self._interval_s * 2),
-                        spec.kind_spec().renew_margin,
+                        (
+                            timedelta(seconds=home_cred.renewal.renew_margin_s)
+                            if home_cred is not None and home_cred.renewal is not None
+                            else ks.renew_margin
+                        ),
                     )
-                    needs_push = exp_dt is None or (exp_dt - now) <= margin
-                    if not needs_push:
+                    invalidates_old = refresh_invalidates_old_secret(ks, home_cred)
+                    prov_exp = _parse_iso(prov.expires_at)
+                    home_exp = home_cred.expires_at if home_cred is not None else None
+                    if prov_exp is not None and home_exp is not None:
+                        exp_dt: datetime | None = min(prov_exp, home_exp)
+                    else:
+                        exp_dt = prov_exp if prov_exp is not None else home_exp
+
+                    digest_mismatch = False
+                    if invalidates_old and home_cred is not None:
+                        home_digest = credential_secret_digest(home_cred)
+                        recorded_digest = digests.get(prov.credential_id)
+                        if recorded_digest is None:
+                            if item.state == "working" and prov.expires_at == format_utc_iso(
+                                home_cred.expires_at
+                            ):
+                                digests[prov.credential_id] = home_digest
+                                digests_changed = True
+                            else:
+                                digest_mismatch = True
+                        elif recorded_digest != home_digest:
+                            digest_mismatch = True
+
+                    within_margin = exp_dt is not None and (exp_dt - now) <= margin
+                    needs_action = (
+                        within_margin
+                        or digest_mismatch
+                        or (item.state == "needs_home" and item.attention_provider == prov.provider)
+                    )
+                    if not needs_action:
                         if exp_dt is not None and (
                             nearest_deadline is None or exp_dt < nearest_deadline
                         ):
                             nearest_deadline = exp_dt
                         continue
-                    try:
-                        fresh = self._vault.get(
-                            prov.provider,
-                            account=prov.account,
-                            min_life=margin,
-                        )
-                    except SignInRequired as exc:
-                        new_state = "needs_provider_signin"
-                        attention_provider = prov.provider
-                        last_error_code = exc.code
-                        last_error = str(exc)
-                        break
-                    except VaultError as exc:
-                        new_state = "needs_home"
-                        attention_provider = prov.provider
-                        last_error_code = exc.code
-                        last_error = str(exc)
-                        break
 
+                    try:
+                        if home_cred is None:
+                            fresh = self._vault.get(
+                                prov.provider,
+                                account=prov.account,
+                                min_life=margin,
+                            )
+                        else:
+                            home_needs_renew = home_cred.rejected_at is not None or (
+                                home_cred.expires_at is not None
+                                and (home_cred.expires_at - now) <= margin
+                            )
+                            if home_needs_renew:
+                                fresh = self._vault._renew_entry_with_claim(
+                                    home_cred,
+                                    min_life=timedelta(0),
+                                    renew_margin=margin,
+                                    propagate=False,
+                                )
+                            else:
+                                fresh = home_cred
+                    except SignInRequired as exc:
+                        _record_hard_attention(
+                            "needs_provider_signin", prov.provider, exc.code, str(exc)
+                        )
+                        continue
+                    except VaultError as exc:
+                        _record_hard_attention("needs_home", prov.provider, exc.code, str(exc))
+                        continue
+
+                    fresh_ks = spec.kind_spec(fresh.kind)
+                    fresh_invalidates_old = refresh_invalidates_old_secret(fresh_ks, fresh)
                     # Never copy a single-use refresh token to a site.
-                    site_copy = fresh.model_copy(
+                    site_cred = fresh.model_copy(
                         update={
                             "renewal": None,
                             "upkeep": Upkeep.SOURCE,
+                            "origin": DelegatedOrigin(
+                                vault_id=self._vault.identity.id,
+                                vault_label=self._vault.identity.label,
+                            ),
+                            "rejected_at": None,
                         }
                     )
-                    refresh_entries.append((idx, site_copy))
+                    fallback_exp = prov_exp if prov_exp is not None else fresh.expires_at
+                    entries_to_push.append(
+                        (
+                            idx,
+                            site_cred,
+                            fresh_invalidates_old,
+                            spec.id,
+                            spec.title,
+                            fallback_exp,
+                        )
+                    )
                     if fresh.expires_at is not None and (
                         nearest_deadline is None or fresh.expires_at < nearest_deadline
                     ):
                         nearest_deadline = fresh.expires_at
 
                 # Action 5 & 6: Verify renew_until deadlines and heal rejected itself-upkeep site entries.
-                if new_state == "working" and any(
+                if hard_attention_provider is None and any(
                     p.upkeep == Upkeep.ITSELF for p in item.providers
                 ):
                     remote_by_id: dict[str, CredentialInfo] = {}
@@ -396,14 +517,14 @@ class Keeper:
                             if info.id == prov.credential_id and info.renew_until:
                                 ru = _parse_iso(info.renew_until)
                                 if ru is not None and ru <= now:
-                                    new_state = "needs_provider_signin"
-                                    attention_provider = prov.provider
-                                    last_error_code = "sign_in_required"
-                                    last_error = (
-                                        f"Sign-in renewal window ended for {prov.provider}."
+                                    _record_hard_attention(
+                                        "needs_provider_signin",
+                                        prov.provider,
+                                        "sign_in_required",
+                                        f"Sign-in renewal window ended for {prov.provider}.",
                                     )
                                     break
-                        if new_state != "working":
+                        if hard_attention_provider is not None:
                             break
 
                         remote_entry = remote_by_id.get(prov.credential_id)
@@ -416,27 +537,27 @@ class Keeper:
                                     min_life=spec.kind_spec().renew_margin,
                                 )
                             except SignInRequired as exc:
-                                new_state = "needs_provider_signin"
-                                attention_provider = prov.provider
-                                last_error_code = exc.code
-                                last_error = str(exc)
+                                _record_hard_attention(
+                                    "needs_provider_signin", prov.provider, exc.code, str(exc)
+                                )
                                 break
                             except VaultError as exc:
-                                new_state = "needs_home"
-                                attention_provider = prov.provider
-                                last_error_code = exc.code
-                                last_error = str(exc)
+                                _record_hard_attention(
+                                    "needs_home", prov.provider, exc.code, str(exc)
+                                )
                                 break
 
                             ks = spec.kind_spec(fresh_parent.kind)
                             if ks.minter:
                                 if ks.minter == "chatgpt_sessions":
-                                    new_state = "needs_provider_signin"
-                                    attention_provider = prov.provider
-                                    last_error_code = "sign_in_required"
-                                    last_error = (
-                                        f"Site session for {spec.title} was invalidated and needs "
-                                        "a replacement session."
+                                    _record_hard_attention(
+                                        "needs_provider_signin",
+                                        prov.provider,
+                                        "sign_in_required",
+                                        (
+                                            f"Site session for {spec.title} was invalidated and "
+                                            "needs a replacement session."
+                                        ),
                                     )
                                     break
                                 try:
@@ -447,12 +568,20 @@ class Keeper:
                                         expires_at=lease_dt,
                                         host_id=f"{self._vault.host_id}-{item.site_id}",
                                     )
-                                    refresh_entries.append((idx, replacement))
+                                    entries_to_push.append(
+                                        (
+                                            idx,
+                                            replacement,
+                                            False,
+                                            spec.id,
+                                            spec.title,
+                                            replacement.expires_at,
+                                        )
+                                    )
                                 except VaultError as exc:
-                                    new_state = "needs_home"
-                                    attention_provider = prov.provider
-                                    last_error_code = exc.code
-                                    last_error = str(exc)
+                                    _record_hard_attention(
+                                        "needs_home", prov.provider, exc.code, str(exc)
+                                    )
                                     break
                             elif ks.refresh == "reusable":
                                 replacement = fresh_parent.model_copy(
@@ -465,20 +594,39 @@ class Keeper:
                                         "rejected_at": None,
                                     }
                                 )
-                                refresh_entries.append((idx, replacement))
+                                entries_to_push.append(
+                                    (
+                                        idx,
+                                        replacement,
+                                        False,
+                                        spec.id,
+                                        spec.title,
+                                        replacement.expires_at,
+                                    )
+                                )
 
-                if refresh_entries and new_state == "working":
+                new_state: DelegationState = (
+                    hard_attention_state if hard_attention_state is not None else "working"
+                )
+                needs_home_by: str | None = (
+                    format_utc_iso(nearest_deadline) if new_state == "working" else None
+                )
+                attention_provider: str | None = hard_attention_provider
+                last_error_code = hard_error_code
+                last_error = hard_error
+
+                if entries_to_push:
                     bundle = Bundle(
                         delegation_id=item.id,
                         from_vault=self._vault.identity,
                         lease_until=lease_dt,
                         until_recalled=item.until_recalled,
-                        entries=[entry for _, entry in refresh_entries],
+                        entries=[entry for _, entry, _, _, _, _ in entries_to_push],
                     )
                     try:
                         report = self._carrier.send(item.site_id, bundle)
                         by_id = {e.id: e for e in report.entries}
-                        for idx, entry in refresh_entries:
+                        for idx, entry, _, _, _, _ in entries_to_push:
                             rep = by_id.get(entry.id)
                             updated_providers[idx] = updated_providers[idx].model_copy(
                                 update={
@@ -490,35 +638,71 @@ class Keeper:
                                     "probe": rep.probe if rep else "ok",
                                 }
                             )
+                            digests[entry.id] = credential_secret_digest(entry)
+                            digests_changed = True
                         summary["refreshed_delegations"] += 1
+                        if hard_attention_provider is None:
+                            new_state = "working"
+                            needs_home_by = format_utc_iso(nearest_deadline)
+                            attention_provider = None
+                            last_error_code = ""
+                            last_error = ""
                     except Exception as exc:
-                        raw_code = str(
-                            getattr(exc, "reason", None) or getattr(exc, "code", None) or ""
-                        ).strip()
-                        last_error_code = raw_code or "unreachable"
-                        new_state = (
-                            "needs_site_signin"
-                            if last_error_code == "needs_sign_in"
-                            else "needs_home"
+                        rotating = next(
+                            (
+                                (prov_id, prov_title)
+                                for _, _, inv, prov_id, prov_title, _ in entries_to_push
+                                if inv
+                            ),
+                            None,
                         )
-                        attention_provider = refresh_entries[0][1].provider
-                        last_error = (
-                            f"Could not deliver refreshed credential to {item.site_label}: {exc}"
-                        )
+                        if rotating is not None:
+                            rotating_provider_id, rotating_title = rotating
+                            new_state = "needs_home"
+                            needs_home_by = None
+                            attention_provider = rotating_provider_id
+                            last_error_code = "renewal_push_unreachable"
+                            last_error = (
+                                f"Could not reach {item.site_label} to send the renewed "
+                                f"{rotating_title} sign-in."
+                            )
+                        else:
+                            raw_code = str(
+                                getattr(exc, "reason", None) or getattr(exc, "code", None) or ""
+                            ).strip()
+                            last_error_code = raw_code or "unreachable"
+                            new_state = (
+                                "needs_site_signin"
+                                if last_error_code == "needs_sign_in"
+                                else "needs_home"
+                            )
+                            earliest_exp: datetime | None = None
+                            for _, _, _, _, _, exp_candidate in entries_to_push:
+                                if exp_candidate is not None and (
+                                    earliest_exp is None or exp_candidate < earliest_exp
+                                ):
+                                    earliest_exp = exp_candidate
+                            needs_home_by = format_utc_iso(earliest_exp or nearest_deadline)
+                            attention_provider = entries_to_push[0][3]
+                            last_error = (
+                                f"Could not reach {item.site_label} to send refreshed sign-ins."
+                            )
 
-                updated = item.model_copy(
+                candidate = item.model_copy(
                     update={
                         "providers": updated_providers,
                         "state": new_state,
-                        "needs_home_by": format_utc_iso(nearest_deadline),
+                        "needs_home_by": needs_home_by,
                         "attention_provider": attention_provider,
                         "last_error_code": last_error_code,
                         "last_error": last_error,
-                        "updated_at": format_utc_iso(now) or item.updated_at,
                     }
                 )
-                if updated != item:
-                    self._vault.ledger.save(updated)
+                if candidate != item or digests_changed:
+                    updated = candidate.model_copy(
+                        update={"updated_at": format_utc_iso(now) or item.updated_at}
+                    )
+                    self._vault.ledger.save(updated, delivered_digests=digests)
                 if new_state != "working":
                     summary["needs_attention"] += 1
 
