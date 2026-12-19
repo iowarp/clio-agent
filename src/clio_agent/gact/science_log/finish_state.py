@@ -1,12 +1,17 @@
 """Whether a conversation's study is in a state its agent may end a turn on.
 
-Three states are read from what the log, the task history and the transcript hold, never
+Four states are read from what the log, the task history and the transcript hold, never
 from the agent's prose:
 
 * **Concluded, with entries undecided.** The branch has a standing Conclusion while a
   question, a hypothesis or an experiment written before it still carries its first
   status. A reader of the Science log sees a finished study whose question is open. One
   ``set_status`` per entry settles it, so the turn is held until none is left.
+* **Empirical science turn with no study opened.** A root ``science`` conversation on a
+  science agent (or one that inspected ``list_studies`` / ``query_log``) made empirical
+  calls in fewer than ``finish_check``'s 10-call window and ended with no study open in
+  the log. Held once so short bench/analysis turns get the same factual reminder as longer
+  turns; work that measures nothing ends cleanly on the next step.
 * **Open study after empirical runs, with checks or conclusion unfinished.** Empirical
   calls ran in the conversation, no active plan already owns the turn-end reminder, and
   the branch's question still has no standing Conclusion (including any standing checks
@@ -155,25 +160,75 @@ def work_message(calls: Counter[str], since: str) -> str:
     )
 
 
-def _counts(name: str, arguments: Any) -> bool:
+def _tool_read_only_lookup(app: Any) -> Callable[[str, Any], bool]:
+    """Build a per-check read-only classifier spanning native, catalog, and workspace MCP tools."""
+    from clio_agent.gact.permission_context import _external_mcp_permission_context  # noqa: PLC0415
+    from clio_agent.gact.routes.catalog_runtime_tools import runtime_tool_value  # noqa: PLC0415
+    from clio_agent.gact.runtime.app_state import per_app_dict  # noqa: PLC0415
     from clio_agent.gact.runtime.grant_resolver import is_read_only  # noqa: PLC0415
+    from clio_agent.gact.tool_settings_page import (  # noqa: PLC0415
+        _mcp_definitions,
+        _native_tool_facts,
+    )
+    from clio_agent.tools.catalog import normalize_mcp_annotations  # noqa: PLC0415
 
+    native_facts = _native_tool_facts()
+    app_facts = per_app_dict("tool_facts", app=app) if app is not None else {}
+    mcp_annotations: dict[str, dict[str, Any] | None] = {}
+    if app is not None:
+        for key, definition in _mcp_definitions(app).items():
+            resolved_name = str(runtime_tool_value(definition, "name") or key)
+            norm = normalize_mcp_annotations(definition)
+            mcp_annotations.setdefault(str(key), norm)
+            if resolved_name:
+                mcp_annotations.setdefault(resolved_name, norm)
+
+    def _check(name: str, arguments: Any) -> bool:
+        fact = app_facts.get(name) or native_facts.get(name)
+        if isinstance(fact, Mapping) and bool(fact.get("read_only")):
+            return True
+        ext_ctx = (
+            _external_mcp_permission_context(mcp_annotations[name])
+            if name in mcp_annotations and mcp_annotations[name] is not None
+            else None
+        )
+        return is_read_only(
+            "tool",
+            name,
+            arguments if isinstance(arguments, Mapping) else None,
+            ext_ctx,
+        )
+
+    return _check
+
+
+def _counts(
+    name: str,
+    arguments: Any,
+    *,
+    read_only_fn: Callable[[str, Any], bool] | None = None,
+) -> bool:
     if name in NON_EMPIRICAL_TOOLS:
         return False
+    if read_only_fn is not None:
+        return not read_only_fn(name, arguments)
+    from clio_agent.gact.runtime.grant_resolver import is_read_only  # noqa: PLC0415
+
     return not is_read_only(
         "tool", name, arguments if isinstance(arguments, Mapping) else None, None
     )
 
 
-def empirical_calls_since(messages: Iterable[Any], since: str) -> Counter[str]:
+def empirical_calls_since(messages: Iterable[Any], since: str, *, app: Any = None) -> Counter[str]:
     """Empirical tool calls started after ``since`` that run or mutate study work.
 
-    Excludes failed calls, read-only calls, :data:`NON_EMPIRICAL_TOOLS` (views, dashboards,
-    browser/screenshots, plans/todos, ``ask_user``, task waits), and ``run_python`` /
-    ``run_code`` scripts whose nested ``parent_call_id`` calls are non-empty and consist
-    solely of read-only or non-empirical calls (for example opening a view or taking a
-    browser screenshot).
+    Excludes failed calls, read-only calls (built-in catalog, native ``READ_ONLY_ATTR``,
+    and workspace MCP ``readOnlyHint`` annotations), :data:`NON_EMPIRICAL_TOOLS` (views,
+    dashboards, browser/screenshots, plans/todos, ``ask_user``, task waits), and
+    ``run_python`` / ``run_code`` scripts whose nested ``parent_call_id`` calls are
+    non-empty and consist solely of read-only or non-empirical calls.
     """
+    read_only_fn = _tool_read_only_lookup(app)
     message_list = list(messages)
     failed_ids: set[str] = set()
     children_by_parent: dict[str, list[tuple[str, Any, str]]] = {}
@@ -214,12 +269,13 @@ def empirical_calls_since(messages: Iterable[Any], since: str) -> Counter[str]:
     for name, inp, cid in top_calls:
         if cid and cid in failed_ids:
             continue
-        if not _counts(name, inp):
+        if not _counts(name, inp, read_only_fn=read_only_fn):
             continue
         if name in CODE_TOOLS and cid and cid in children_by_parent:
             children = children_by_parent[cid]
             if children and all(
-                (child_id and child_id in failed_ids) or not _counts(child_name, child_inp)
+                (child_id and child_id in failed_ids)
+                or not _counts(child_name, child_inp, read_only_fn=read_only_fn)
                 for child_name, child_inp, child_id in children
             ):
                 continue
@@ -334,6 +390,89 @@ def unconcluded_study_message(
     return "\n".join(parts)
 
 
+def _latest_user_at(messages: Iterable[Any]) -> str:
+    user_times = [
+        str(_part(message, "created_at") or "")
+        for message in messages
+        if _part(message, "role") == "user"
+    ]
+    return max(user_times) if user_times else ""
+
+
+def _is_dedicated_science_turn(
+    app: Any, session_id: str, session_messages: list[Any], since: str
+) -> bool:
+    sessions = getattr(app.state, "sessions", None)
+    session = (
+        sessions.get(session_id) if sessions is not None and hasattr(sessions, "get") else None
+    )
+    if session is not None:
+        if str(getattr(session, "parent_session_id", "") or ""):
+            return False
+        if str(getattr(session, "conversation_mode", "science") or "science") != "science":
+            return False
+    agent = getattr(session, "agent", None) if session is not None else None
+    agent_id = str(agent.get("id") or "") if isinstance(agent, Mapping) else ""
+    meta = getattr(session, "metadata", None) if session is not None else None
+    agent_ref = str(meta.get("agent_ref") or "") if isinstance(meta, Mapping) else ""
+    general_refs = {"", "main", "standard", "clio/standard"}
+    if agent_id not in general_refs or agent_ref not in general_refs:
+        return True
+    return bool(
+        calls_since(
+            session_messages,
+            since,
+            lambda name, _inp: name in {"list_studies", "query_log"},
+        )
+    )
+
+
+def study_not_opened_message(calls: Counter[str]) -> str:
+    """What the agent reads when empirical calls ran in a science turn with no open study."""
+    named = ", ".join(
+        f"{name} ×{count}" if count > 1 else name for name, count in calls.most_common(NAMED_TOOLS)
+    )
+    total = sum(calls.values())
+    return (
+        f"None of this turn's empirical calls ({total}: {named}) wrote to the science log, "
+        "and no study is open in this conversation. If the work answers a question of the "
+        "person's by running or measuring something, its record is the Science log as well "
+        "as your answer: load `run-a-study`, open the study, record the question, hypotheses, "
+        "experiments, checks, observations (citing the calls in `from_calls`, with `outcome` "
+        "where checks apply), and conclusion, and settle statuses with `set_status`. Work "
+        "that measures nothing needs no study; end the turn."
+    )
+
+
+def _opened_in_current_redrive(
+    app: Any,
+    session_id: str,
+    session_messages: list[Any],
+    effective: list[dict[str, Any]],
+    study: str,
+) -> bool:
+    """True when ``study_not_opened`` just re-drove once and this re-drive created ``study``."""
+    from clio_agent.gact.hooks.stop_loop import read_stop_loop_state  # noqa: PLC0415
+
+    sessions = getattr(app.state, "sessions", None)
+    session = (
+        sessions.get(session_id) if sessions is not None and hasattr(sessions, "get") else None
+    )
+    if read_stop_loop_state(session).get("count", 0) != 1:
+        return False
+    curr_asst_started = max(
+        (
+            str(_part(m, "created_at") or "")
+            for m in session_messages
+            if _part(m, "role") == "assistant"
+        ),
+        default="",
+    )
+    root = next((entry for entry in effective if entry.get("id") == study), None)
+    root_created = str((root or {}).get("created_at") or "")
+    return bool(curr_asst_started and root_created and root_created >= curr_asst_started)
+
+
 def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, str] | None:
     """A ``deny`` with its reason while the study is not in a state to end on; else None.
 
@@ -343,32 +482,47 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
     from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
 
     app = context.active_app()
-    if app is None or not session_id:
+    if app is None or not session_id or _pauses_turn(app, session_id):
         return None
+    messages = getattr(app.state, "messages", {})
+    session_messages = list(messages.get(session_id, [])) if hasattr(messages, "get") else []
     log = science_log(app)
     study = log.study_of(session_id)
-    if study is None or _pauses_turn(app, session_id):
-        return None
+    if study is None:
+        if held_before or _has_open_plan(app, session_id):
+            return None
+        turn_since = _latest_user_at(session_messages)
+        if not _is_dedicated_science_turn(app, session_id, session_messages, turn_since):
+            return None
+        turn_calls = empirical_calls_since(session_messages, turn_since, app=app)
+        if not turn_calls:
+            return None
+        return {
+            "decision": "deny",
+            "reason": study_not_opened_message(turn_calls),
+            "state": "study_not_opened",
+        }
     effective = log.effective(study)
     rows = undecided_after_conclusion(effective, session_id)
     if rows:
         return {"decision": "deny", "reason": said(rows), "state": "undecided_after_conclusion"}
-    if held_before:
+    just_opened = held_before and _opened_in_current_redrive(
+        app, session_id, session_messages, effective, study
+    )
+    if held_before and not just_opened:
         return None
     own = [entry for entry in log.session_entries(session_id) if entry.get("type") != "stop"]
     if not own:
         return None
     since = max(str(entry.get("created_at") or "") for entry in own)
-    messages = getattr(app.state, "messages", {})
-    session_messages = messages.get(session_id, []) if hasattr(messages, "get") else []
-    calls = empirical_calls_since(session_messages, since)
-    if not _has_open_plan(app, session_id) and empirical_calls_since(session_messages, ""):
+    calls = empirical_calls_since(session_messages, since, app=app)
+    if not _has_open_plan(app, session_id) and empirical_calls_since(session_messages, "", app=app):
         unconcluded = unconcluded_study_message(
             effective, session_id, calls_after=calls, since=since
         )
         if unconcluded:
             return {"decision": "deny", "reason": unconcluded, "state": "study_unconcluded"}
-    if not calls:
+    if held_before or not calls:
         return None
     return {
         "decision": "deny",
@@ -382,6 +536,7 @@ __all__ = [
     "calls_since",
     "empirical_calls_since",
     "stop_decision",
+    "study_not_opened_message",
     "unconcluded_study_message",
     "undecided_after_conclusion",
     "work_message",
