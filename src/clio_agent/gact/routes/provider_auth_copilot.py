@@ -90,14 +90,23 @@ def install_copilot_token_source(service: Any) -> None:
                 rem = max(rem, auth.RUNTIME_MIN_TOKEN_LIFETIME_S + 60)
             return cred.secret.token.strip(), max(1, rem)
 
-        # Prefer CLIO's linked GitHub vault account; when not linked yet, reuse the
-        # machine's gh CLI sign-in that Desktop setup detected.
+        # Prefer an explicit vaulted Copilot credential first, then CLIO's linked
+        # GitHub vault account, and finally the machine's gh CLI sign-in.
         if vault.posture().locked and (
             vault.list(provider=_GITHUB) or vault.list(provider="copilot")
         ):
             raise SecretVaultLockedError(
                 "The encrypted credential vault is locked. Unlock it in Security settings to use GitHub Copilot."
             )
+        active_copilot = [
+            e
+            for e in vault.list(provider="copilot", include_external=False)
+            if e.rejected_at is None
+        ]
+        if active_copilot:
+            cred = auth.get_vault_copilot_credential()
+            if cred is not None and isinstance(cred.secret, Bearer) and cred.secret.token.strip():
+                return cred.secret.token.strip(), 86400
         if not service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB):
             cli_tok = auth.gh_cli_token()
             if cli_tok:
@@ -133,15 +142,20 @@ def copilot_vault_connected(app: Any) -> bool:
             return copilot_auth.get_vault_copilot_credential() is not None
         except VaultError:
             return False
+    posture = vault.posture()
+    if posture.locked or posture.active_backend == "policy_blocked":
+        return False
+    if any(
+        entry.rejected_at is None
+        for entry in vault.list(provider="copilot", include_external=False)
+    ):
+        return True
     service = getattr(app.state, "connected_storage", None)
     if service is not None:
         return bool(
             service.auth.account_connected(service.principal, service.store.clio_id, _GITHUB)
         )
-    posture = vault.posture()
-    if posture.locked or posture.active_backend == "policy_blocked":
-        return False
-    entries = [*vault.list(provider=_GITHUB), *vault.list(provider="copilot")]
+    entries = vault.list(provider=_GITHUB)
     return any(entry.rejected_at is None for entry in entries)
 
 

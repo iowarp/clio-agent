@@ -407,6 +407,21 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                 storage_svc = getattr(app.state, "connected_storage", None)
                 vault = storage_svc.auth.vault() if storage_svc is not None else get_vault()
                 env_allowed = bool(vault.settings.policy.allow_env_credential_seeding)
+                active_copilot = [
+                    e
+                    for e in vault.list(provider="copilot", include_external=False)
+                    if e.rejected_at is None
+                ]
+                if active_copilot:
+                    if active_copilot[-1].location is not None:
+                        return active_copilot[-1].location.model_dump(mode="json")
+                    return _vault_loc(
+                        vault,
+                        active_copilot[-1].id,
+                        provider_id="copilot",
+                        kind=active_copilot[-1].kind,
+                        signed_in=True,
+                    ).model_dump(mode="json")
                 if copilot_vault_connected(app):
                     if storage_svc is not None:
                         loc = storage_svc.auth.account_location("github")

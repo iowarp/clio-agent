@@ -315,6 +315,16 @@ def _builtin_providers() -> tuple[ProviderSpec, ...]:
                     external="env:CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_AUTH_TOKEN",
                     env_names=("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_AUTH_TOKEN"),
                 ),
+                KindSpec(
+                    kind="external_cli",
+                    refresh="none",
+                    sign_in="none",
+                    swarm_disallowed=True,
+                    swarm_off_reason_code="external_signin",
+                    swarm_off_reason=(
+                        "Sign in through CLIO first (setup-token) to use Claude Code in a swarm."
+                    ),
+                ),
             ),
             swarm="off",
             swarm_off_reason_code="claude_terms",

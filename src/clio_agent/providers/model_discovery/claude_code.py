@@ -81,8 +81,8 @@ def credential_location(*, signed_in: bool = True) -> CredentialLocationInfo:
 
     vault = get_vault()
     posture = vault.posture()
-    swarm = vault.credential_swarm_info("claude_code", kind="setup_token", signed_in=signed_in)
     if os.environ.get("CLIO_VAULT_DIR", "").strip() or vault.list(provider="claude_code"):
+        swarm = vault.credential_swarm_info("claude_code", kind="setup_token", signed_in=signed_in)
         return CredentialLocationInfo(
             backend=posture.active_backend,
             store_label=posture.store_label,
@@ -91,6 +91,7 @@ def credential_location(*, signed_in: bool = True) -> CredentialLocationInfo:
             policy_locked=posture.policy_locked,
             swarm=swarm,
         )
+    swarm = vault.credential_swarm_info("claude_code", kind="external_cli", signed_in=signed_in)
     return CredentialLocationInfo(
         backend="external_cli",
         store_label=CLAUDE_CODE_CLI_STORE_LABEL,
