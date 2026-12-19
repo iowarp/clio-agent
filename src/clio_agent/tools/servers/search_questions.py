@@ -20,7 +20,6 @@ from fastmcp import Context
 from mcp.server.request_state import RequestStateSecurity
 
 from clio_agent.search import broker
-from clio_agent.search.reasons import note
 from clio_agent.search.web import SearchFailure
 from clio_agent.tools.result_errors import ToolFailure, mcp_tool_result
 
@@ -114,10 +113,6 @@ async def answered_run(ctx: Context, body: Callable[[], Awaitable[dict[str, Any]
         return mcp_tool_result(await body())
     except broker.AskPerson as ask:
         return input_required(ask.decision)
-    except broker.WaitingForPerson as waiting:
-        failure = note("search_waiting_for_person", detail=str(waiting))
-        # Waiting on the person is the search's pending state, not a failed call.
-        return {"ok": False, "error": failure.as_dict(), "notes": []}
     except SearchFailure as failure:
         return mcp_tool_result(failure.as_result())
     except ValueError as exc:
