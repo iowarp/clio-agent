@@ -1010,7 +1010,7 @@ def test_shell_bash_json_stdout_spilled_stdout_and_plain_text_errors(
 def test_background_task_citation_via_wait_tasks_and_settled_launch_receipt(
     study: Study, tmp_path: Path
 ) -> None:
-    from clio_agent.arc.task_types import TaskOwner, TaskSnapshot
+    from clio_agent.arc.task_types import BackendReference, TaskOwner, TaskSnapshot
 
     ids = _frame(study)
     check = _check(study, ids["question"])["id"]
@@ -1165,10 +1165,144 @@ def test_background_task_citation_via_wait_tasks_and_settled_launch_receipt(
         {"experiment": ids["experiment"], "check": check},
     )
     assert obs_pending["accepted"] is False
-    assert obs_pending["reason"] == "measurement_field_unknown"
-    assert "has not finished yet" in obs_pending["error"]
+    assert obs_pending["reason"] == "call_still_running"
+    assert "is still running; its result is not in yet" in obs_pending["error"]
 
-    # 3. Real 3-layer NativeTools task envelope (foreground shell_bash, wait_tasks, TaskHistory).
+    # 3. Real TaskAwareClient envelopes (foreground shell_bash, bare {"handle": ...}
+    # backgrounded task settled in TaskHistory via ClientGetTaskResult, and still-running
+    # bare {"handle": ...} receipt).
+    fg_min_shell = study.call(
+        "shell_bash",
+        {
+            "handle": "task_fg_min_1",
+            "pending": False,
+            "result": {
+                "result": {
+                    "structuredContent": {
+                        "cwd": "/work",
+                        "exit_code": 0,
+                        "stdout": json.dumps({"ok": True, "count": 9}),
+                    }
+                }
+            },
+        },
+    )
+    obs_fg_min = study.entry(
+        "observation",
+        {
+            "from_calls": [fg_min_shell],
+            "measurements": [
+                {
+                    "metric": "min_count",
+                    "source": {"call": fg_min_shell, "field": "stdout.count"},
+                }
+            ],
+            "outcome": {"call": fg_min_shell, "field": "exit_code"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_fg_min["accepted"], obs_fg_min
+    assert study.entries()[obs_fg_min["id"]]["fields"]["outcome"]["value"] == "pass"
+    assert study.entries()[obs_fg_min["id"]]["fields"]["measurements"][0]["value"] == 9
+
+    bg_shell_handle = "task_bg_shell_settled_1"
+    bg_shell_call = study.call("shell_bash", {"handle": bg_shell_handle})
+    bg_shell_ref = history.write_content(
+        study.sid,
+        {
+            "taskId": "mcp_bg_shell_1",
+            "status": "completed",
+            "createdAt": now_iso,
+            "lastUpdatedAt": now_iso,
+            "ttl": 60000,
+            "result": {
+                "content": [{"type": "text", "text": "exit 0"}],
+                "structuredContent": {
+                    "cwd": "/work",
+                    "exit_code": 0,
+                    "stdout": json.dumps({"verified": True}),
+                },
+                "isError": False,
+            },
+        },
+    )
+    history.record_snapshot(
+        TaskSnapshot(
+            handle=bg_shell_handle,
+            kind="Shell",
+            owner=TaskOwner(human_id="local", session_id=study.sid, assignment_id="assign_bg_3"),
+            label="bg shell settled",
+            invocation_id=bg_shell_call,
+            tool="bash",
+            created_at=now_iso,
+            updated_at=now_iso,
+            backend=BackendReference(
+                owner="native",
+                server="clio-shell",
+                task_id="mcp_bg_shell_1",
+            ),
+            status="completed",
+            settlement="confirmed",
+            terminal_at=now_iso,
+            result=bg_shell_ref,
+        ),
+        observation_id="obs_bg_shell_settled_1",
+    )
+    obs_bg_shell = study.entry(
+        "observation",
+        {
+            "from_calls": [bg_shell_call],
+            "measurements": [
+                {
+                    "metric": "bg_verified",
+                    "source": {"call": bg_shell_call, "field": "stdout.verified"},
+                }
+            ],
+            "outcome": {"call": bg_shell_call, "field": "exit_code"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_bg_shell["accepted"], obs_bg_shell
+    assert study.entries()[obs_bg_shell["id"]]["fields"]["outcome"]["value"] == "pass"
+    assert study.entries()[obs_bg_shell["id"]]["fields"]["measurements"][0]["value"] is True
+
+    bg_running_handle = "task_bg_shell_running_1"
+    bg_running_call = study.call("shell_bash", {"handle": bg_running_handle})
+    history.record_snapshot(
+        TaskSnapshot(
+            handle=bg_running_handle,
+            kind="Shell",
+            owner=TaskOwner(human_id="local", session_id=study.sid, assignment_id="assign_bg_4"),
+            label="bg shell running",
+            invocation_id=bg_running_call,
+            tool="bash",
+            created_at=now_iso,
+            updated_at=now_iso,
+            backend=BackendReference(
+                owner="native",
+                server="clio-shell",
+                task_id="mcp_bg_shell_2",
+            ),
+            status="running",
+            activity="executing",
+        ),
+        observation_id="obs_bg_shell_running_1",
+    )
+    obs_bg_running = study.entry(
+        "observation",
+        {
+            "from_calls": [bg_running_call],
+            "outcome": {"call": bg_running_call, "field": "exit_code"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_bg_running["accepted"] is False
+    assert obs_bg_running["reason"] == "call_still_running"
+    assert (
+        f"call:{study.sid}/{bg_running_call} is still running; its result is not in yet"
+        in obs_bg_running["error"]
+    )
+
     def _native_envelope(
         handle_id: str, structured_payload: dict[str, object]
     ) -> dict[str, object]:

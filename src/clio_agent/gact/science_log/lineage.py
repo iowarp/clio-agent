@@ -32,6 +32,11 @@ from pathlib import Path
 from typing import Any
 
 from clio_agent.gact.science_log.entries import EntryRejected
+from clio_agent.gact.tool_execution_projection import (
+    resolve_call_structured_result,
+    unwrap_call_tool_result,
+)
+from clio_agent.tools.task_envelope import settled_tool_result
 
 CALL_PREFIX = "call:"
 _MAX_FILE_BYTES = 32 * 1024 * 1024
@@ -73,100 +78,6 @@ def _parts(app: Any, session_id: str) -> list[Any]:
     return parts
 
 
-def _unwrap_settled_payload(payload: Any) -> Any:
-    """Peel MCP ``ClientGetTaskResult`` / ``CallToolResult`` layers to ``structuredContent``."""
-
-    current = payload
-    for _ in range(4):
-        if not isinstance(current, Mapping):
-            break
-        if isinstance(current.get("structuredContent"), Mapping) and (
-            "content" in current or "isError" in current
-        ):
-            current = current["structuredContent"]
-            continue
-        if ("task_id" in current or "taskId" in current) and isinstance(
-            current.get("result"), Mapping
-        ):
-            current = current["result"]
-            continue
-        break
-    return current
-
-
-def _resolve_background_call(
-    app: Any, session_id: str, structured: Any, completed_at: str, text: str
-) -> tuple[Any, str, str]:
-    """Resolve native task envelopes and background task receipts via ``task_history``."""
-
-    if isinstance(structured, Mapping):
-        handle = str(structured.get("handle") or "")
-        is_receipt = bool(handle) and (
-            structured.get("accepted") is True
-            or structured.get("status") in {"backgrounded", "moved_to_background"}
-        )
-        is_bounded_task = bool(handle) and structured.get("clio_structured_content_bounded") is True
-        if is_receipt or is_bounded_task:
-            history = getattr(getattr(app, "state", None), "task_history", None)
-            if history is not None:
-                canonical = history.resolve_handle(handle) or handle
-                snapshot = history.task_snapshot(canonical)
-                if snapshot is not None and snapshot.owner.session_id == session_id:
-                    if snapshot.terminal_at is not None and snapshot.result is not None:
-                        settled = _unwrap_settled_payload(history.read_content(snapshot.result))
-                        if isinstance(settled, Mapping):
-                            base = (
-                                {
-                                    k: v
-                                    for k, v in structured.items()
-                                    if k
-                                    not in {
-                                        "clio_structured_content_bounded",
-                                        "reason",
-                                        "original_bytes",
-                                        "limit_bytes",
-                                        "whole_value_in",
-                                        "keys",
-                                    }
-                                }
-                                if is_bounded_task
-                                else dict(structured)
-                            )
-                            merged: dict[str, Any] = {
-                                **base,
-                                **dict(settled),
-                                "handle": snapshot.handle,
-                            }
-                            encoded = json.dumps(merged, ensure_ascii=False, sort_keys=True)
-                            return merged, str(snapshot.terminal_at or completed_at), encoded
-                    elif snapshot.terminal_at is None:
-                        pending: dict[str, Any] = {
-                            **dict(structured),
-                            "_pending_task_handle": snapshot.handle,
-                        }
-                        encoded = json.dumps(
-                            dict(structured), sort_keys=True, separators=(",", ":"), default=str
-                        )
-                        return pending, completed_at, encoded
-        if (
-            handle.startswith("task_")
-            and structured.get("pending") is False
-            and isinstance(structured.get("result"), Mapping)
-        ):
-            inner = _unwrap_settled_payload(structured["result"])
-            if isinstance(inner, Mapping) and inner is not structured["result"]:
-                merged_fg: dict[str, Any] = {
-                    **dict(structured),
-                    **dict(inner),
-                    "handle": handle,
-                }
-                encoded = json.dumps(merged_fg, ensure_ascii=False, sort_keys=True)
-                return merged_fg, completed_at, encoded
-    if structured is not None:
-        text = json.dumps(structured, sort_keys=True, separators=(",", ":"), default=str)
-    return structured, completed_at, text
-
-
 def find_call(app: Any, session_id: str, call_id: str) -> dict[str, Any] | None:
     """What ``session_id``'s transcript records of ``call_id``, or ``None``."""
 
@@ -193,15 +104,23 @@ def find_call(app: Any, session_id: str, call_id: str) -> dict[str, Any] | None:
             # The structured result is the same in the live turn and the stored
             # transcript (its text preview is not), so it is what is read and hashed.
             structured = getattr(part, "structured_content", None)
-            structured, completed_at, text = _resolve_background_call(
-                app, session_id, structured, completed_at, text
+            structured, completed_at, running_handle = resolve_call_structured_result(
+                app, session_id, call_id, str(call["tool"]), structured, completed_at
             )
+            if structured is not None and running_handle is None:
+                text = json.dumps(structured, sort_keys=True, separators=(",", ":"), default=str)
             call.update(
                 completed_at=completed_at,
                 structured=structured,
                 result_text=text,
                 result_sha256=hashlib.sha256(text.encode()).hexdigest(),
+                running_handle=running_handle,
             )
+    if call is not None and "result_sha256" not in call:
+        _, _, running_handle = resolve_call_structured_result(
+            app, session_id, call_id, str(call["tool"]), None, ""
+        )
+        call["running_handle"] = running_handle or call_id
     return call
 
 
@@ -281,10 +200,18 @@ def _missing_field_error(
 def _peel_mapping_envelope(current: Mapping[str, Any]) -> Any:
     """Step once inside a settled CLIO/MCP task envelope when looking for an inner field."""
 
-    if isinstance(current.get("structuredContent"), Mapping) and (
-        "content" in current or "isError" in current
+    reply = settled_tool_result({"structuredContent": current})
+    if reply is not None:
+        observed = unwrap_call_tool_result(reply)
+        if observed is not None and isinstance(observed.get("structuredContent"), Mapping):
+            return observed["structuredContent"]
+    observed = unwrap_call_tool_result(current)
+    if (
+        observed is not None
+        and ("content" in current or "isError" in current)
+        and isinstance(observed.get("structuredContent"), Mapping)
     ):
-        return current["structuredContent"]
+        return observed["structuredContent"]
     if ("task_id" in current or "taskId" in current) and isinstance(current.get("result"), Mapping):
         return current["result"]
     if str(current.get("handle") or "").startswith("task_") and current.get("pending") is False:
@@ -316,12 +243,6 @@ def _field(value: Any, path: str, *, call_ref: str = "") -> Any:
     for idx, key in enumerate(keys):
         has_more = idx + 1 < len(keys)
         if isinstance(current, Mapping):
-            if key not in current and current.get("_pending_task_handle"):
-                raise FieldLookupError(
-                    f"{call_ref or 'cited call'} is background task "
-                    f"{current['_pending_task_handle']}, which has not finished yet, "
-                    f"so {path!r} cannot be read"
-                )
             if key == "result":
                 saved_path: str | None = None
                 if "result" not in current and isinstance(current.get("result_path"), str):
@@ -519,12 +440,18 @@ def observation_sources(app: Any, author: str, fields: dict[str, Any]) -> dict[s
                     else "not a recorded call"
                 ),
             )
+        ref = call_reference(named, call_id)
+        if found.get("running_handle") or "result_sha256" not in found:
+            raise EntryRejected(
+                "call_still_running",
+                f"{ref} is still running; its result is not in yet",
+            )
         owner = app.state.sessions.get(named)
         record = _transform(app, call_id)
         recorded = getattr(getattr(record, "environment", None), "model_id", "") or ""
         calls[call_id] = {
             **found,
-            "reference": call_reference(named, call_id),
+            "reference": ref,
             "session": named,
             "agent": str((getattr(owner, "agent", None) or {}).get("id") or agent),
             # The model that ran the call, as recorded with it; else the session's pin.
@@ -557,7 +484,11 @@ def observation_sources(app: Any, author: str, fields: dict[str, Any]) -> dict[s
                 ) from exc
         measurements.append(row)
     lineage = [
-        {key: value for key, value in call.items() if key not in {"result_text", "structured"}}
+        {
+            key: value
+            for key, value in call.items()
+            if key not in {"result_text", "structured", "running_handle"}
+        }
         for call in calls.values()
     ]
     artifacts = [
