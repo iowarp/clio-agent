@@ -495,9 +495,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 
             vault = get_vault()
             settings = sync_vault_settings(vault)
+            carrier = get_relay_carrier(app)
+            vault.set_carrier(carrier)
             vault_keeper = Keeper(
                 vault,
-                carrier=get_relay_carrier(app),
+                carrier=carrier,
                 interval_s=settings.keeper_interval_s,
             )
             await vault_keeper.start()

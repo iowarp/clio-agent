@@ -60,6 +60,7 @@ from clio_agent.vault import (
     Vault,
     get_vault,
     migrate_to_vault,
+    refresh_invalidates_old_secret,
     revoke_credential,
 )
 from clio_agent.vault.paths_internal import atomic_write_text
@@ -1464,6 +1465,20 @@ class StorageAuth:
                 if not tokens.get("refresh_token"):
                     tokens["refresh_token"] = refresh
                 self._write_entries(entries)
+                vault = self.vault()
+                if vault.identity.role == "home":
+                    for info in vault.list(provider=record.source.provider):
+                        try:
+                            refreshed_cred = vault.get(record.source.provider, account=info.account)
+                        except (VaultError, SecretStoreBlockedError, SecretVaultLockedError):
+                            continue
+                        spec = vault.catalog.get(refreshed_cred.provider)
+                        ks = spec.kind_spec(refreshed_cred.kind) if spec is not None else None
+                        if refresh_invalidates_old_secret(ks, refreshed_cred):
+                            vault.propagate_renewed_credential(
+                                refreshed_cred,
+                                mark_unreachable_on_error=(vault._carrier is not None),
+                            )
             return str(tokens["access_token"])
 
     def account_token(

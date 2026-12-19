@@ -52,6 +52,7 @@ from clio_schemas.vault import (
     SiteTargetStatus,
     SwarmOff,
     Upkeep,
+    VaultError,
     VaultIdentity,
 )
 
@@ -63,9 +64,10 @@ from .catalog import (
     build_swarm_info,
     default_catalog,
     format_utc_iso,
+    refresh_invalidates_old_secret,
     site_upkeep,
 )
-from .delegate import Carrier, Ledger
+from .delegate import Carrier, Ledger, credential_secret_digest
 from .migrate import VAULT_MIGRATION_RECEIPT, migrate_to_vault
 from .mint import get_minter
 from .paths_internal import (
@@ -173,6 +175,7 @@ class Vault:
         probe_transport: httpx.BaseTransport | None = None,
         renew_transport: httpx.BaseTransport | None = None,
         gh_runner: GhRunner | None = None,
+        carrier: Carrier | None = None,
     ) -> None:
         self.directory = directory
         self.identity = identity
@@ -186,6 +189,7 @@ class Vault:
         self._probe_transport = probe_transport
         self._renew_transport = renew_transport
         self._gh_runner = gh_runner
+        self._carrier: Carrier | None = carrier
         self._ledger: Ledger | None = None
         if identity.role == "home":
             try:
@@ -198,6 +202,13 @@ class Vault:
         self._lock = threading.RLock()
         if identity.role == "home":
             self._load_approved_sites_into_settings()
+
+    @property
+    def carrier(self) -> Carrier | None:
+        return self._carrier
+
+    def set_carrier(self, carrier: Carrier | None) -> None:
+        self._carrier = carrier
 
     @property
     def ledger(self) -> Ledger:
@@ -382,6 +393,7 @@ class Vault:
         probe_transport: httpx.BaseTransport | None = None,
         renew_transport: httpx.BaseTransport | None = None,
         gh_runner: GhRunner | None = None,
+        carrier: Carrier | None = None,
     ) -> Vault:
         """Open (or initialize) a vault directory in ``home`` or ``site`` role."""
         raw_dir = Path(directory).expanduser()
@@ -459,6 +471,7 @@ class Vault:
             probe_transport=probe_transport,
             renew_transport=renew_transport,
             gh_runner=gh_runner,
+            carrier=carrier,
         )
 
     # ------------------------------------------------------------------ #
@@ -779,6 +792,7 @@ class Vault:
         *,
         min_life: timedelta,
         renew_margin: timedelta,
+        propagate: bool = True,
     ) -> Credential:
         from clio_schemas.vault import RenewalFailed
 
@@ -938,9 +952,229 @@ class Vault:
             self.put(refreshed)
             with self._lock:
                 self._readonly_mem_entries.pop(refreshed.id, None)
-            return refreshed
         finally:
             self._release_refresh_claim(acquired_path)
+
+        if propagate and self.identity.role == "home":
+            refreshed_spec = self.catalog.get(refreshed.provider)
+            ks = refreshed_spec.kind_spec(refreshed.kind) if refreshed_spec is not None else None
+            if refresh_invalidates_old_secret(ks, refreshed):
+                self.propagate_renewed_credential(refreshed)
+        return refreshed
+
+    def propagate_renewed_credential(
+        self,
+        refreshed: Credential,
+        *,
+        carrier: Carrier | None = None,
+        mark_unreachable_on_error: bool = True,
+    ) -> builtins.list[Delegation]:
+        """Push ``refreshed`` immediately to every active source-upkeep site delegation holding it."""
+        if self.identity.role != "home":
+            return []
+
+        active_carrier = carrier or self._carrier
+        now = datetime.now(UTC)
+        now_iso = format_utc_iso(now) or ""
+        new_digest = credential_secret_digest(refreshed)
+        spec = self.catalog.require(refreshed.provider)
+        updated_records: builtins.list[Delegation] = []
+
+        for item in self.ledger.list(include_ended=False):
+            if item.state in {"ended", "taking_back"}:
+                continue
+            lease_dt = _parse_iso(item.lease_until)
+            if not item.until_recalled and lease_dt is not None and lease_dt <= now:
+                continue
+            matching_indices = [
+                idx
+                for idx, prov in enumerate(item.providers)
+                if prov.credential_id == refreshed.id and prov.upkeep == Upkeep.SOURCE
+            ]
+            if not matching_indices:
+                continue
+
+            digests = self.ledger.delivered_digests(item.id)
+            site_cred = refreshed.model_copy(
+                update={
+                    "renewal": None,
+                    "upkeep": Upkeep.SOURCE,
+                    "origin": DelegatedOrigin(
+                        vault_id=self.identity.id,
+                        vault_label=self.identity.label,
+                    ),
+                    "rejected_at": None,
+                }
+            )
+            bundle = Bundle(
+                delegation_id=item.id,
+                from_vault=self.identity,
+                lease_until=lease_dt,
+                until_recalled=item.until_recalled,
+                entries=[site_cred],
+            )
+
+            if active_carrier is None:
+                if mark_unreachable_on_error:
+                    failed = item.model_copy(
+                        update={
+                            "state": "needs_home",
+                            "needs_home_by": None,
+                            "attention_provider": spec.id,
+                            "last_error_code": "renewal_push_unreachable",
+                            "last_error": (
+                                f"Could not reach {item.site_label} to send the renewed "
+                                f"{spec.title} sign-in."
+                            ),
+                            "updated_at": now_iso or item.updated_at,
+                        }
+                    )
+                    self.ledger.save(failed)
+                    updated_records.append(failed)
+                continue
+
+            try:
+                report = active_carrier.send(item.site_id, bundle)
+            except Exception:
+                if mark_unreachable_on_error:
+                    failed = item.model_copy(
+                        update={
+                            "state": "needs_home",
+                            "needs_home_by": None,
+                            "attention_provider": spec.id,
+                            "last_error_code": "renewal_push_unreachable",
+                            "last_error": (
+                                f"Could not reach {item.site_label} to send the renewed "
+                                f"{spec.title} sign-in."
+                            ),
+                            "updated_at": now_iso or item.updated_at,
+                        }
+                    )
+                    self.ledger.save(failed)
+                    updated_records.append(failed)
+                continue
+
+            by_id = {e.id: e for e in report.entries}
+            rep = by_id.get(site_cred.id)
+            updated_providers = list(item.providers)
+            for idx in matching_indices:
+                updated_providers[idx] = updated_providers[idx].model_copy(
+                    update={
+                        "expires_at": (
+                            rep.expires_at
+                            if rep is not None and rep.expires_at
+                            else format_utc_iso(site_cred.expires_at)
+                        ),
+                        "probe": rep.probe if rep is not None else "ok",
+                    }
+                )
+            digests[refreshed.id] = new_digest
+            source_deadlines = [
+                dt
+                for p in updated_providers
+                if p.upkeep == Upkeep.SOURCE and (dt := _parse_iso(p.expires_at)) is not None
+            ]
+            next_deadline = format_utc_iso(min(source_deadlines)) if source_deadlines else None
+            updates: dict[str, Any] = {
+                "providers": updated_providers,
+                "updated_at": now_iso or item.updated_at,
+            }
+            if item.attention_provider in {None, spec.id}:
+                updates.update(
+                    {
+                        "state": "working",
+                        "needs_home_by": next_deadline,
+                        "attention_provider": None,
+                        "last_error_code": "",
+                        "last_error": "",
+                    }
+                )
+            updated_item = item.model_copy(update=updates)
+            self.ledger.save(updated_item, delivered_digests=digests)
+            updated_records.append(updated_item)
+
+        return updated_records
+
+    def renew(
+        self,
+        provider: str,
+        *,
+        account: str | None = None,
+        carrier: Carrier | None = None,
+    ) -> Credential:
+        """Force immediate renewal of ``provider`` on a home vault and push updated site copies."""
+        canonical = self.catalog.canonical_id(provider)
+        spec = self.catalog.require(canonical)
+        if self.identity.role != "home":
+            raise VaultError(
+                canonical,
+                "Manual credential renewal is only supported on the home vault.",
+                code="renewal_failed",
+                account=account or "",
+                manage_url=spec.manage_url,
+            )
+
+        matches: builtins.list[Credential] = [
+            cred
+            for cred in self._load_all_credentials()
+            if self.catalog.canonical_id(cred.provider) == canonical
+            and (account is None or cred.account == account)
+        ]
+        if not matches:
+            raise CredentialMissing(
+                canonical,
+                f"No active credential found for {spec.title}.",
+                account=account or "",
+                manage_url=spec.manage_url,
+            )
+
+        distinct_accounts = sorted({c.account for c in matches})
+        if account is None and len(distinct_accounts) > 1:
+            default_acct = self.settings.default_account_for(canonical)
+            if default_acct and default_acct in distinct_accounts:
+                matches = [c for c in matches if c.account == default_acct]
+            else:
+                raise AmbiguousAccount(
+                    canonical,
+                    f"Multiple accounts are signed in for {spec.title}; specify an account.",
+                    accounts=tuple(distinct_accounts),
+                )
+
+        def _renew_sort_key(c: Credential) -> tuple[int, int, int, float]:
+            has_renewal = 0 if c.renewal is not None else 1
+            rejected_flag = 1 if c.rejected_at is not None else 0
+            upkeep_rank = _UPKEEP_RANK.get(c.upkeep, 9)
+            exp_ts = c.expires_at.timestamp() if c.expires_at is not None else float("inf")
+            return (has_renewal, rejected_flag, upkeep_rank, -exp_ts)
+
+        matches.sort(key=_renew_sort_key)
+        chosen = matches[0]
+        ks = spec.kind_spec(chosen.kind)
+        if not ks.renewer or chosen.renewal is None:
+            raise VaultError(
+                canonical,
+                f"{spec.title} ({chosen.kind}) cannot be renewed automatically.",
+                code="renewal_failed",
+                account=chosen.account,
+                manage_url=spec.manage_url,
+            )
+
+        refreshed = self._renew_entry_with_claim(
+            chosen,
+            min_life=timedelta(0),
+            renew_margin=ks.renew_margin,
+            propagate=False,
+        )
+        effective_ks = spec.kind_spec(refreshed.kind)
+        if refresh_invalidates_old_secret(effective_ks, refreshed):
+            self.propagate_renewed_credential(refreshed, carrier=carrier)
+        elif (carrier or self._carrier) is not None:
+            self.propagate_renewed_credential(
+                refreshed,
+                carrier=carrier,
+                mark_unreachable_on_error=False,
+            )
+        return refreshed
 
     # ------------------------------------------------------------------ #
     # Public credential read / write / list / redaction API
@@ -1587,6 +1821,9 @@ class Vault:
                 "Organization policy disables sharing credentials with remote sites.",
             )
 
+        if self._carrier is None:
+            self._carrier = carrier
+
         now = datetime.now(UTC)
         lease_dt = _parse_iso(plan.lease_until)
         results: builtins.list[Delegation] = []
@@ -1730,7 +1967,8 @@ class Vault:
                 created_at=now_iso,
                 updated_at=now_iso,
             )
-            self.ledger.save(record)
+            initial_digests = {entry.id: credential_secret_digest(entry) for entry in site_entries}
+            self.ledger.save(record, delivered_digests=initial_digests)
             results.append(record)
 
         return results
@@ -1880,8 +2118,15 @@ class Vault:
             )
 
             existing = self._get_entry(incoming.id)
+            spec = self.catalog.get(incoming.provider)
+            ks = spec.kind_spec(incoming.kind) if spec is not None else None
             keep_existing = False
-            if existing is not None and existing.rejected_at is None:
+            if (
+                existing is not None
+                and existing.rejected_at is None
+                and not refresh_invalidates_old_secret(ks, incoming)
+                and not refresh_invalidates_old_secret(ks, existing)
+            ):
                 if existing.expires_at is None and incoming.expires_at is not None:
                     keep_existing = True
                 elif (
