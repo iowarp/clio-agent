@@ -141,7 +141,7 @@ def source_policy_change(agent: Any, *, app: Any = None) -> Iterator[None]:
             )
             if (
                 turn_leased
-                or getattr(agent, "_fleet_resolves_in_flight", 0)
+                or bool(getattr(agent, "_fleet_resolves_in_flight", 0))
                 or any(executor.busy for executor in executors.values())
             ):
                 raise ValueError("Wait for active CLIO turns to finish before changing data access")

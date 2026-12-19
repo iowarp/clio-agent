@@ -26,7 +26,7 @@ harness itself created (a pending question) to the agent that depends on it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from uuid import uuid4
 
 from clio_agent.arc.task_types import QuestionDefinition, TaskSnapshot
@@ -83,7 +83,8 @@ def asking_task(
     answer as the call's result).
     """
     handle = question.owner.parent_handle
-    key = str((definition.metadata.get("elicitation") or {}).get("input_key") or "")
+    elicitation = definition.metadata.get("elicitation")
+    key = str(elicitation.get("input_key") or "") if isinstance(elicitation, Mapping) else ""
     if not handle or not key or key.startswith("inline:"):
         return None
     task = history.task_snapshot(handle)

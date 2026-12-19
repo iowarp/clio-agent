@@ -153,7 +153,12 @@ def _fingerprint(state: dict[str, Any], evidence: dict[str, str]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _reminder_text(state: dict[str, Any], rows: list[dict[str, Any]], again: bool) -> str:
+def _reminder_text(
+    state: dict[str, Any],
+    rows: list[dict[str, Any]],
+    again: bool,
+    open_checks: list[dict[str, Any]] | None = None,
+) -> str:
     from clio_agent.gact import plan_checklist as checklist  # noqa: PLC0415
 
     missing = checklist.unanswered_items(rows)
@@ -163,13 +168,22 @@ def _reminder_text(state: dict[str, Any], rows: list[dict[str, Any]], again: boo
     if not rows:
         items = " It has no acceptance checklist."
     elif missing:
-        listed = "\n".join(f"{row['item']}. {row['text']}" for row in missing)
+        listed = checklist.missing_lines(rows)
         items = (
             f" {len(missing)} of {len(rows)} acceptance checklist item"
             f"{'s have' if len(missing) != 1 else ' has'} no evidence yet:\n{listed}\n"
         )
     else:
         items = f" All {len(rows)} acceptance checklist items have evidence."
+    if open_checks:
+        from clio_agent.gact import plan_checks  # noqa: PLC0415
+
+        items += (
+            f"\nThis conversation is in a study, and {len(open_checks)} of its checks "
+            f"{'are' if len(open_checks) != 1 else 'is'} still open (no outcome, or a target "
+            "with no passing run), which keeps the plan open:\n"
+            f"{plan_checks.open_study_checks_text(open_checks)}"
+        )
     return (
         f"{head}{items}\n"
         "A plan ends in one of two ways, with plan_update: status done, with evidence for "
@@ -251,10 +265,21 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
     if waits:
         _skip(session_id, "waiting_on_task")
         return False
+    from clio_agent.gact import plan_checks  # noqa: PLC0415
+
+    items = checklist.checklist_items(state["text"])
     rows = checklist.rows_with(
-        checklist.checklist_items(state["text"]), checklist.evidence_of(session)
+        items, checklist.evidence_of(session), plan_checks.bound_items(app, session_id, items)
     )
-    fingerprint = _fingerprint(state, checklist.evidence_of(session))
+    open_checks = plan_checks.open_study_checks(app, session_id)
+    fingerprint = _fingerprint(
+        state,
+        {
+            **checklist.evidence_of(session),
+            **{f"check:{row['item']}": row["evidence"] for row in rows if row.get("check")},
+            **{f"open:{row['id']}": row["missing"] for row in open_checks},
+        },
+    )
     stored_reminder = metadata.get(REMINDER_KEY)
     prior: dict[str, Any] = stored_reminder if isinstance(stored_reminder, dict) else {}
     previous = history.mail_item(session_id, str(prior.get("mail_id") or "")) if prior else None
@@ -291,7 +316,7 @@ def dispatch_plan_reminder(app: Any, session_id: str, turn_id: str, *, failed: b
     accept_session_input(
         app,
         session_id,
-        _reminder_text(state, rows, again=unchanged > 0),
+        _reminder_text(state, rows, unchanged > 0, open_checks),
         metadata={"stop_loop_redrive": True, "plan_reminder": count},
         steer_message_id=mail_id,
         source="hook",
