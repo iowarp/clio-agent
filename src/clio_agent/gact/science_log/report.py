@@ -359,8 +359,10 @@ def _format_actor(raw: Any) -> str:
             return name
         kind = str(raw.get("kind") or "").strip()
         actor_id = str(raw.get("id") or "").strip()
-        if kind == "person" and actor_id in {"", "local"}:
+        if kind == "person" and (actor_id in {"", "local"} or actor_id.startswith("human:clio_")):
             return "person"
+        if actor_id.startswith("human:"):
+            return actor_id[6:]
         if actor_id:
             return actor_id
         return kind

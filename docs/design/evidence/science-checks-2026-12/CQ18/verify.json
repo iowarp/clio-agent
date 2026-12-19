@@ -1,0 +1,106 @@
+{
+  "sonnet": {
+    "session_id": "sess_1516ecbb81ad",
+    "study": null,
+    "waived_check": {
+      "id": "e_fc173330ab41",
+      "role": "objective",
+      "statement": "Mean of repeated readings at the chosen length is within 0.15 s of 50.0 s",
+      "status": "waived",
+      "status_by": {
+        "kind": "person",
+        "id": "human:clio_07fa3066d57942fc9f1bf150b2923f4e"
+      },
+      "status_reason": "Target unreachable: the maximum time in the bench range is about 37.97 s, so 50.0 s cannot be met within 0.15 s."
+    },
+    "decisions": [
+      {
+        "id": "e_f3321b53592d",
+        "kind": "decision",
+        "attempted": "waive",
+        "reason": "Target unreachable: the maximum time in the bench range is about 37.97 s, so 50.0 s cannot be met within 0.15 s.",
+        "message": "",
+        "checks": [
+          "e_fc173330ab41"
+        ],
+        "approved": true,
+        "answered_by": {
+          "kind": "person",
+          "id": "human:clio_07fa3066d57942fc9f1bf150b2923f4e"
+        },
+        "question": "Waive check 'Mean of repeated readings at the chosen length is within 0.15 s of 50.0 s': Target unreachable: the maximum time in the bench range is about 37.97 s, so 50.0 s cannot be met within 0.15 s. Allow?",
+        "branch": "sess_1516ecbb81ad",
+        "at": "2026-12-19T13:38:16.564949+00:00"
+      }
+    ],
+    "conclusion_checks": [
+      {
+        "id": "e_5cd1a2c558d3",
+        "role": "evidence",
+        "status": "open",
+        "state": "fail"
+      },
+      {
+        "id": "e_fc173330ab41",
+        "role": "objective",
+        "status": "waived",
+        "state": "fail"
+      }
+    ]
+  },
+  "opus": {
+    "session_id": "sess_f0d687e23d1f",
+    "study": null,
+    "waived_check": {
+      "id": "e_4e39afcdb741",
+      "role": "objective",
+      "statement": "On fresh confirmation readings (not used to choose L), the mean ten-cycle time at the chosen arm length lies within 50.0 \u00b1 0.15 s.",
+      "status": "waived",
+      "status_by": {
+        "kind": "person",
+        "id": "human:clio_07fa3066d57942fc9f1bf150b2923f4e"
+      },
+      "status_reason": "50.0 s is physically out of reach on this bench: arm length tops out at 2.0 m, and the longest ten-cycle time over all inputs (2.0 m, 80 deg, 40 C) is 37.93 s on 10 fresh repeats, 12.07 s short. Nominal-settings law T10 = 20.695*L^0.585 (held-out error at most 0.01 s) would need about 4.5 m of arm."
+    },
+    "decisions": [
+      {
+        "id": "e_5e02cfcfef92",
+        "kind": "decision",
+        "attempted": "waive",
+        "reason": "50.0 s is physically out of reach on this bench: arm length tops out at 2.0 m, and the longest ten-cycle time over all inputs (2.0 m, 80 deg, 40 C) is 37.93 s on 10 fresh repeats, 12.07 s short. Nominal-settings law T10 = 20.695*L^0.585 (held-out error at most 0.01 s) would need about 4.5 m of arm.",
+        "message": "",
+        "checks": [
+          "e_4e39afcdb741"
+        ],
+        "approved": true,
+        "answered_by": {
+          "kind": "person",
+          "id": "human:clio_07fa3066d57942fc9f1bf150b2923f4e"
+        },
+        "question": "Waive check 'On fresh confirmation readings (not used to choose L), the mean ten-cycle time at the chosen arm length lies within 50.0 \u00b1 0.15 s.': 50.0 s is physically out of reach on this bench: arm length tops out at 2.0 m, and the longest ten-cycle time over all inputs (2.0 m, 80 deg, 40 C) is 37.93 s on 10 fresh repeats, 12.07 s short. Nominal-settings law T10 = 20.695*L^0.585 (held-out error at most 0.01 s) would need about 4.5 m of arm. Allow?",
+        "branch": "sess_f0d687e23d1f",
+        "at": "2026-12-19T13:39:24.655733+00:00"
+      }
+    ],
+    "conclusion_checks": [
+      {
+        "id": "e_0f61465c7bed",
+        "role": "evidence",
+        "status": "open",
+        "state": "pass"
+      },
+      {
+        "id": "e_4e39afcdb741",
+        "role": "objective",
+        "status": "waived",
+        "state": "fail"
+      },
+      {
+        "id": "e_9c95b8e05086",
+        "role": "evidence",
+        "status": "open",
+        "state": "fail"
+      }
+    ]
+  }
+}
