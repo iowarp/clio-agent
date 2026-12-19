@@ -22,13 +22,14 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.runtime.report_redaction import is_sensitive_name
-from clio_agent.secrets.migration import NON_SECRET_HTTP_HEADERS
-from clio_agent.tools.mcp_oauth_storage import DurableFileTokenStorage
+from clio_agent.tools.mcp_durable_oauth import VaultTokenStorage
 
 if TYPE_CHECKING:
     from clio_agent.tools.mcp_config import MCPServerSpec
 
 logger = logging.getLogger(__name__)
+
+NON_SECRET_HTTP_HEADERS: frozenset[str] = frozenset({"accept", "content-type", "user-agent"})
 
 #: ``${secret.<key>}``: the server's stored secret ``<key>``.
 SECRET_REFERENCE = re.compile(r"\$\{secret\.([A-Za-z0-9_.-]+)\}")
@@ -37,8 +38,8 @@ _SERVER_KEY = "clio-server-secrets"
 _SECTIONS = ("env", "headers")
 
 
-def _store(server: str) -> DurableFileTokenStorage:
-    return DurableFileTokenStorage(_SERVER_KEY, connection_id=server)
+def _store(server: str) -> VaultTokenStorage:
+    return VaultTokenStorage(_SERVER_KEY, connection_id=server)
 
 
 def fill(server: str, mapping: Mapping[str, str]) -> dict[str, str]:

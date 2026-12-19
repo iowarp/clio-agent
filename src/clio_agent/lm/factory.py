@@ -295,10 +295,12 @@ def _copilot_lm(config: LMProviderConfig) -> Any:
 
 
 def _codex_direct_lm(config: LMProviderConfig) -> Any:
-    """Codex direct: a ``dspy.LM`` on the Codex direct engine pair (lm15 wire, kept WS).
+    """Codex direct: a ``dspy.LM`` on the Codex HTTP SSE engine pair.
 
     The reasoning effort rides the request config (``reasoning_effort``); the
     per-conversation ``prompt_cache_key`` is declared so the loop sends it.
+    ``max_tokens`` is intentionally omitted because ChatGPT plan usage rejects
+    ``max_output_tokens``.
     """
     import dspy  # noqa: PLC0415
 
@@ -307,7 +309,6 @@ def _codex_direct_lm(config: LMProviderConfig) -> Any:
     from clio_agent.providers.codex.direct_engine import (  # noqa: PLC0415
         AsyncCodexDirectEngine,
         CodexDirectEngine,
-        default_wire,
     )
 
     if not config.model.strip():
@@ -319,15 +320,10 @@ def _codex_direct_lm(config: LMProviderConfig) -> Any:
     if effort is not None:
         # lm15 spells Codex's "none" as "off" (sent back as effort "none").
         generation["reasoning_effort"] = "off" if effort == "none" else effort
-    if config.max_tokens:
-        generation["max_tokens"] = config.max_tokens
-    http = config.codex_transport == "sse"  # the operator's explicit no-WebSocket choice
-    # Each HTTP engine builds its matched synchronous/asynchronous provider pair.
-    wire = None if http else default_wire()
     lm = dspy.LM(
         f"{_CODEX_LITELLM_PREFIX}/{bare}",
-        engine=CodexDirectEngine(bare, wire=wire, http=http),
-        async_engine=AsyncCodexDirectEngine(bare, wire=wire, http=http),
+        engine=CodexDirectEngine(bare),
+        async_engine=AsyncCodexDirectEngine(bare),
         cache=False,
         num_retries=lm_retries(),
         model_type="chat",
@@ -343,6 +339,7 @@ def _codex_bare_model(config: LMProviderConfig) -> str:
     """The Codex model id without any transport prefix a persisted value may carry."""
     return (
         config.model.removeprefix(f"{_CODEX_LITELLM_PREFIX}/")
+        .removeprefix("codex_direct/")
         .removeprefix("codex/")
         .removeprefix("cg-")
     )
@@ -380,15 +377,6 @@ def _connection_kwargs(config: LMProviderConfig) -> dict[str, str]:
     normalized to it. (LiteLLM's Anthropic route appends ``/v1/messages``
     itself; it is not used for this provider.)
     """
-    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
-        get_active_remote_grant_session,
-    )
-
-    pid = (getattr(config, "provider_id", "") or config.provider or "").strip().lower()
-    remote = get_active_remote_grant_session()
-    if remote is not None and remote.covers_provider(pid) and remote.is_gateway_proxy(pid):
-        gw_base = remote.gateway_endpoint_for(pid, include_client_suffix=True)
-        return {"api_base": gw_base}
     if not config.api_base:
         return {}
     api_base = config.api_base

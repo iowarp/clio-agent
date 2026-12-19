@@ -226,14 +226,22 @@ def _resolve(path: Path | str) -> Path:
 
 
 def secret_roots() -> tuple[Path, ...]:
-    """Where stored secrets live: CLIO's ``storage-auth`` and the sign-ins it relies on."""
+    """Where stored secrets live: CLIO's vault, ``storage-auth``, and sign-ins it relies on."""
     from clio_agent import paths  # noqa: PLC0415 - avoid import cycle at module load
 
     roots: list[Path] = []
     try:
-        roots.append(paths.user_config_dir() / "storage-auth")
+        roots.append(paths.secret_store_dir())
+        roots.append(paths.vault_dir())
     except (paths.HomeDirectoryUnavailable, ValueError):
         pass
+    try:
+        roots.append(paths.site_vault_dir())
+    except (RuntimeError, ValueError):
+        pass
+    env_vault = os.environ.get("CLIO_VAULT_DIR", "").strip()
+    if env_vault:
+        roots.append(Path(env_vault).expanduser())
     roots.append(
         Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obsidian-headless"
         if sys.platform == "linux"

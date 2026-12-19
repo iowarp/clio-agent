@@ -227,40 +227,31 @@ def environment_secrets(env: Mapping[str, str] | None = None) -> set[str]:
 
 
 def stored_secrets(config_dir: Path) -> set[str]:
-    """Secrets saved in CLIO's ``SecretStore``, legacy JSON stores, Obsidian, and ``config.yaml``."""
+    """Secrets saved in CLIO's token vault, legacy JSON stores, Obsidian, and ``config.yaml``."""
 
     found: set[str] = set()
 
-    # 1. Active SecretStore (OS keyring, encrypted vault, or owner-only file) — including
+    # 1. Active token Vault (OS keyring, encrypted vault, or owner-only file) — including
     # every OAuth bundle, S3/SFTP key, provider key, MCP secret, and Hub/OTel token.
     try:
         from clio_agent import paths  # noqa: PLC0415
-        from clio_agent.secrets import (  # noqa: PLC0415
-            ENCRYPTED_VAULT_FILENAME,
-            INDEX_FILENAME,
-            SecretStore,
-            get_secret_store,
-        )
-        from clio_agent.secrets.backends import OWNER_FILE_FILENAME  # noqa: PLC0415
+        from clio_agent.vault import Vault, get_vault  # noqa: PLC0415
 
-        secret_dir = config_dir / "storage-auth"
         try:
             active_config_dir = paths.user_config_dir().resolve()
         except Exception:  # noqa: BLE001
             active_config_dir = None
 
         if active_config_dir is not None and config_dir.resolve() == active_config_dir:
-            found.update(get_secret_store().known_secret_values())
-        elif secret_dir.is_dir() and any(
-            (secret_dir / fname).is_file()
-            for fname in (
-                INDEX_FILENAME,
-                ENCRYPTED_VAULT_FILENAME,
-                OWNER_FILE_FILENAME,
-                "home_scope.json",
-            )
-        ):
-            found.update(SecretStore(secret_dir=secret_dir).known_secret_values())
+            found.update(get_vault().secret_strings())
+        else:
+            for candidate_dir in (config_dir / "vault", config_dir / "storage-auth"):
+                if candidate_dir.is_dir() and (
+                    (candidate_dir / "vault.json").is_file()
+                    or (candidate_dir / "entries").is_dir()
+                    or (candidate_dir / "vault.v2.enc").is_file()
+                ):
+                    found.update(Vault.open(candidate_dir, role="home").secret_strings())
     except Exception:  # noqa: BLE001 - redaction must never fail on store errors
         pass
 

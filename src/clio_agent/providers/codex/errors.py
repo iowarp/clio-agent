@@ -15,6 +15,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from clio_schemas.vault import SignInRequired
+
 from clio_agent.providers.codex.constants import (
     RETRY_BASE_DELAY_MS,
     RETRY_MAX_DELAY_MS,
@@ -26,6 +28,34 @@ from clio_agent.providers.terminal_signal import (
     is_terminal_provider_error,
     recover_message,
 )
+
+#: OAuth token-endpoint error codes that require the user to sign in again.
+SIGN_IN_REQUIRED_OAUTH_CODES = frozenset(
+    {
+        "invalid_grant",
+        "refresh_token_reused",
+        "refresh_token_invalidated",
+        "refresh_token_expired",
+    }
+)
+
+
+def oauth_error_to_sign_in_required(
+    code: str,
+    message: str = "",
+    *,
+    account: str = "",
+) -> SignInRequired | None:
+    """Return a ``SignInRequired`` error when ``code`` names a terminal OAuth failure."""
+    normalized = code.strip().lower()
+    if normalized not in SIGN_IN_REQUIRED_OAUTH_CODES:
+        return None
+    detail = message.strip() or f"Codex sign-in expired ({normalized}). Sign in again."
+    return SignInRequired(
+        "codex",
+        detail,
+        account=account,
+    )
 
 
 class CodexError(RuntimeError):
@@ -315,11 +345,14 @@ def codex_plan_limit_message(value: object) -> str | None:
 __all__ = [
     "is_usage_limit_body",
     "is_usage_limit_error",
+    "oauth_error_to_sign_in_required",
     "usage_limit_resets_at",
     "CODEX_VARIANT_REMOVED_MESSAGE",
     "CODEX_AUTHENTICATION_ERROR_MESSAGE",
     "CODEX_PLAN_LIMIT_MESSAGE_MARKER",
     "CODEX_PLAN_LIMIT_SIGNAL",
+    "SIGN_IN_REQUIRED_OAUTH_CODES",
+    "SignInRequired",
     "CodexAuthError",
     "CodexCredentialMissingError",
     "CodexError",

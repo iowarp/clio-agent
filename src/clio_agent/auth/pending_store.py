@@ -1,8 +1,7 @@
-"""Unified persistent pending sign-in flow store backed by ``SecretStore``.
+"""Unified persistent pending sign-in flow store backed by :class:`~clio_agent.vault.Vault`.
 
-Replaces all per-provider in-memory pending flow dicts (``argonne_auth._pending_authentications``,
-``McpSignIns`` flow state, ``storage/pending_store.py``) with one durable store keyed at
-``auth-pending/<flow_id>`` (``provider=""``, ``export_class="never"``).
+Replaces all per-provider in-memory pending flow dicts with one durable store keyed at
+``auth-pending/<flow_id>``.
 
 Reads legacy ``storage-pending/<flow_id>`` entries transparently until they expire or
 complete, so in-flight sign-ins survive restarts and upgrades.
@@ -16,7 +15,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from clio_agent.secrets import SecretStore, get_secret_store
+from clio_agent.vault import Vault, get_vault
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +26,7 @@ DEFAULT_FLOW_TTL_S = 600.0
 
 @dataclass(slots=True)
 class StoredPendingFlow:
-    """Durable pending flow record persisted in SecretStore."""
+    """Durable pending flow record persisted in the Vault."""
 
     flow_id: str
     subject_id: str
@@ -68,13 +67,13 @@ class StoredPendingFlow:
 
 
 class PendingFlowStore:
-    """Durable secret-backed pending flow table (zero plaintext files, restart-safe)."""
+    """Durable vault-backed pending flow table (zero plaintext files, restart-safe)."""
 
-    def __init__(self, store: SecretStore | None = None) -> None:
+    def __init__(self, store: Vault | None = None) -> None:
         self._store = store
 
-    def _secret_store(self) -> SecretStore:
-        return self._store if self._store is not None else get_secret_store()
+    def _vault(self) -> Vault:
+        return self._store if self._store is not None else get_vault()
 
     @staticmethod
     def _key(flow_id: str) -> str:
@@ -85,29 +84,22 @@ class PendingFlowStore:
         return f"{LEGACY_STORAGE_PENDING_PREFIX}{flow_id}"
 
     def save(self, record: StoredPendingFlow) -> None:
-        store = self._secret_store()
+        vault = self._vault()
         payload = json.dumps(record.to_json_dict(), separators=(",", ":"), sort_keys=True)
-        store.set_secret(
-            self._key(record.flow_id),
-            payload,
-            metadata={
-                "provider": "",
-                "export_class": "never",
-                "expires_at": record.expires_at,
-                "label": f"Pending sign-in ({record.subject_id})",
-                "extra": {"subject_id": record.subject_id, "method": record.method},
-            },
-        )
+        vault.set_secret(self._key(record.flow_id), payload)
 
     def get(self, flow_id: str) -> StoredPendingFlow | None:
         if not flow_id:
             return None
-        store = self._secret_store()
-        raw = store.get_secret(self._key(flow_id))
-        from_legacy = False
-        if raw is None:
-            raw = store.get_secret(self._legacy_key(flow_id))
-            from_legacy = raw is not None
+        vault = self._vault()
+        try:
+            raw = vault.secret(self._key(flow_id))
+            from_legacy = False
+            if raw is None:
+                raw = vault.secret(self._legacy_key(flow_id))
+                from_legacy = raw is not None
+        except Exception:  # noqa: BLE001
+            return None
         if raw is None:
             return None
         try:
@@ -145,38 +137,58 @@ class PendingFlowStore:
     def delete(self, flow_id: str) -> None:
         if not flow_id:
             return
-        store = self._secret_store()
+        vault = self._vault()
         for key in (self._key(flow_id), self._legacy_key(flow_id)):
             try:
-                store.delete_secret(key)
+                vault.delete_secret(key)
             except Exception:  # noqa: BLE001
                 logger.debug("pending_flow_delete_ignored key=%s", key)
 
     def delete_for_subject(self, subject_id: str) -> int:
-        store = self._secret_store()
+        vault = self._vault()
         removed = 0
-        for scope_key, meta in store.list_metadata(prefix=PENDING_PREFIX).items():
-            extra = meta.extra if isinstance(meta.extra, dict) else {}
-            if extra.get("subject_id") == subject_id:
-                try:
-                    store.delete_secret(scope_key)
+        try:
+            names = vault.list_secret_names()
+        except Exception:  # noqa: BLE001
+            return 0
+        for name in names:
+            if not name.startswith(PENDING_PREFIX):
+                continue
+            try:
+                raw = vault.secret(name)
+                if not raw:
+                    continue
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict) and parsed.get("subject_id") == subject_id:
+                    vault.delete_secret(name)
                     removed += 1
-                except Exception:  # noqa: BLE001
-                    pass
+            except Exception:  # noqa: BLE001
+                pass
         return removed
 
     def sweep_expired(self, now: float | None = None) -> int:
-        """Delete expired pending flow entries using non-secret metadata index."""
+        """Delete expired pending flow entries."""
         cutoff = now if now is not None else time.time()
-        store = self._secret_store()
+        vault = self._vault()
         removed = 0
-        for prefix in (PENDING_PREFIX, LEGACY_STORAGE_PENDING_PREFIX):
-            for scope_key, meta in store.list_metadata(prefix=prefix).items():
-                exp = meta.expires_at
+        try:
+            names = vault.list_secret_names()
+        except Exception:  # noqa: BLE001
+            return 0
+        for name in names:
+            if not (
+                name.startswith(PENDING_PREFIX) or name.startswith(LEGACY_STORAGE_PENDING_PREFIX)
+            ):
+                continue
+            try:
+                raw = vault.secret(name)
+                if not raw:
+                    continue
+                parsed = json.loads(raw)
+                exp = parsed.get("expires_at") if isinstance(parsed, dict) else None
                 if exp is not None and float(exp) <= cutoff:
-                    try:
-                        store.delete_secret(scope_key)
-                        removed += 1
-                    except Exception:  # noqa: BLE001
-                        pass
+                    vault.delete_secret(name)
+                    removed += 1
+            except Exception:  # noqa: BLE001
+                pass
         return removed

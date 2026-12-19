@@ -169,12 +169,6 @@ class PolicyFactory:
             lock_reasons["secrets.allow_remote_grant_forwarding"] = (
                 f"{base_reason}: remote credential grant forwarding is disabled."
             )
-        default_locations = ["in_process_local", "laptop_relay", "org_hub"]
-        if list(ss.allowed_issuer_locations) != default_locations:
-            locked["secrets.allowed_issuer_locations"] = list(ss.allowed_issuer_locations)
-            lock_reasons["secrets.allowed_issuer_locations"] = (
-                f"{base_reason}: allowed Grant Issuer locations are restricted."
-            )
         if ss.max_remote_grant_ttl_s is not None:
             locked["secrets.max_remote_grant_ttl_s"] = int(ss.max_remote_grant_ttl_s)
             lock_reasons["secrets.max_remote_grant_ttl_s"] = (

@@ -22,7 +22,7 @@ from clio_agent.auth.types import (
     ProbeReady,
     StoredCredentialBundle,
 )
-from clio_agent.secrets import SecretStore
+from clio_agent.vault import Vault
 
 
 class McpAuthAdapter(AuthProviderAdapter):
@@ -34,7 +34,7 @@ class McpAuthAdapter(AuthProviderAdapter):
             provider_id="*",
             display_name="MCP Server",
             methods=("redirect_oauth", "api_key"),
-            secret_key_prefix="mcp-oauth/",
+            secret_key_prefix="mcp/",
             export_class="never",
             requires_data_access_guard=False,
             supports_sign_out=True,
@@ -54,15 +54,32 @@ class McpAuthAdapter(AuthProviderAdapter):
 
     def _secret_key(self, key: AuthSubjectKey) -> str:
         if key.provider_id == "secret":
-            return f"mcp-secret/{key.account_key}"
-        return f"mcp-oauth/{key.account_key}"
+            return f"mcp_secret/{key.account_key}"
+        return f"mcp/{key.account_key}"
 
     def load_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any
+        self, key: AuthSubjectKey, store: Vault, app: Any
     ) -> StoredCredentialBundle | None:
         del app
         sk = self._secret_key(key)
-        if store.get_metadata(sk) is not None or store.get_secret(sk) is not None:
+        if key.provider_id == "secret":
+            val = store.secret(sk)
+            if val is not None:
+                return StoredCredentialBundle(
+                    secret_key=sk,
+                    payload={"server": key.account_key},
+                    access_token=val,
+                    account_label=key.account_key,
+                )
+            for name in store.list_secret_names():
+                if name.startswith(f"{sk}/"):
+                    return StoredCredentialBundle(
+                        secret_key=name,
+                        payload={"server": key.account_key},
+                        account_label=key.account_key,
+                    )
+            return None
+        if store.store.get_entry_raw(sk) is not None or store.secret(sk) is not None:
             return StoredCredentialBundle(
                 secret_key=sk,
                 payload={"server": key.account_key},
@@ -71,27 +88,27 @@ class McpAuthAdapter(AuthProviderAdapter):
         return None
 
     def save_credential(
-        self, key: AuthSubjectKey, store: SecretStore, app: Any, bundle: StoredCredentialBundle
+        self, key: AuthSubjectKey, store: Vault, app: Any, bundle: StoredCredentialBundle
     ) -> None:
         del app
         if key.provider_id == "secret" and bundle.access_token:
-            store.set_secret(
-                self._secret_key(key),
-                bundle.access_token,
-                metadata={
-                    "provider": "mcp",
-                    "account_id": key.account_key,
-                    "export_class": "never",
-                    "label": f"MCP ({key.account_key})",
-                },
-            )
+            store.set_secret(self._secret_key(key), bundle.access_token)
 
-    def delete_credential(self, key: AuthSubjectKey, store: SecretStore, app: Any) -> None:
+    def delete_credential(self, key: AuthSubjectKey, store: Vault, app: Any) -> None:
         del app
-        store.delete_secret(self._secret_key(key))
-        # Also remove durable MCP OAuth token storage entries if present.
-        for meta_key in list(store.list_metadata(f"mcp-oauth/{key.account_key}").keys()):
-            store.delete_secret(meta_key)
+        sk = self._secret_key(key)
+        if key.provider_id == "secret":
+            store.delete_secret(sk)
+            for name in list(store.list_secret_names()):
+                if name.startswith(f"{sk}/"):
+                    store.delete_secret(name)
+        else:
+            store.sign_out(sk)
+            for name in list(store.list_secret_names()):
+                if name.startswith(f"mcp_meta/{key.account_key}") or name.startswith(
+                    f"mcp_secret/{key.account_key}/"
+                ):
+                    store.delete_secret(name)
 
     def begin_flow(self, ctx: FlowBeginContext) -> BegunFlow:
         if ctx.key.provider_id == "secret" or ctx.method == "api_key":

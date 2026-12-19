@@ -2,7 +2,7 @@
 
 Default CLIO homes use ``service = "ai.iowarp.clio"``. Relocated or test homes
 receive ``service = "ai.iowarp.clio.home-<12hex>"`` derived from the canonical
-resolved config directory path, matching ``clio_agent.secrets.scoping``.
+resolved config directory path.
 """
 
 from __future__ import annotations

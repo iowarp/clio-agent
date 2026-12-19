@@ -89,7 +89,7 @@ def _is_legacy_codex_payload(data: dict[str, Any]) -> bool:
         return True
     for field_name in ("token_endpoint", "issuer", "api_base", "base_url", "backend_url"):
         val = str(data.get(field_name) or "").lower()
-        if "chatgpt.com/backend-api" in val:
+        if "chatgpt.com" in val:
             return True
     # Legacy Codex CLI tokens without ChatGPT plan issued_client_id / resource.invoke scope
     if not data.get("issued_client_id") and "resource.invoke" not in str(data.get("scope") or ""):
