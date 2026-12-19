@@ -1,0 +1,85 @@
+# Lean in CLIO: ledger
+
+This ledger holds the decisions, environment facts, and acceptance evidence for
+`plans/lean-plugin-plan.md` (with `briefs/lean-plugin.md` and `ORCHESTRATOR.md` in the
+handoff folder). Evidence for live qualification rows lives under
+`docs/design/evidence/lean-2026-12/<row id>/`.
+
+Decisions use the prefix `LN` (with `-D` suffixes for build-time design choices).
+Qualification rows use `LQ`. Status vocabulary: `passed (live)`, `static`, `done`, `open`,
+`blocked` (with reason).
+
+## Header
+
+| Repository | Branch | Started from | Merged integration |
+| --- | --- | --- | --- |
+| `clio-agent` | `claude/pensive-carson-bs4jtd-lean` | `6f36dfc3f` (cut-off builder's unreviewed `catalogs/connectors/lean.yaml` + logos on `f16dfbb7e`) | `ab244c942` (`claude/pensive-carson-bs4jtd`, carrying `science-checks` `CK1`–`CK8`/`SL14`) -> `cf41f9044` |
+| `external/clio-agent-marketplace` | `claude/pensive-carson-bs4jtd-lean` | `5f3ff5d` (cut-off builder's unreviewed `lean_verdict.py` on `f4ddb9c`) | `185ad7b` (`claude/pensive-carson-bs4jtd`) -> `7c9d666` |
+| `external/gact-tui` | `claude/pensive-carson-bs4jtd` (unchanged) | `73b3967bf` | `73b3967bf` |
+
+### Toolchain, server, model, and local-checks contract
+
+| Item | Value | Notes |
+| --- | --- | --- |
+| `lean-lsp-mcp` | `0.33.0` (MIT, PyPI `oOo0oOo/lean-lsp-mcp`) | Started via `uvx lean-lsp-mcp==0.33.0` over `stdio`; never bundled or imported by CLIO |
+| Mathlib (`leanprover-community/mathlib4`) | `b9bef846a079e51f9962c51c2e0974e1acb1bf3f` (`master` at start; exact locked commit recorded in `LQ2`) | Fetched via `lake exe cache get` (prebuilt `.olean` cache, never compiled locally) |
+| Lean toolchain | `leanprover/lean4:v4.38.0-rc1` (Mathlib `master` `lean-toolchain`; exact `elan` and `LQ4` secondary toolchain recorded in `LQ2`/`LQ4`) | Managed per project via `elan` (`--default-toolchain none`) |
+| CLIO model & provider | `copilot` / `gpt-6.2-sol` | Coordinator rule overriding the plan's `claude_code`: every live take checks `model.provider_id == "copilot"` and `model.model_id == "gpt-6.2-sol"` at start and records both |
+| Host & disk confinement | Windows 11 (`win32`), scratch root `D:\scratch-verif-lean\` | Pre-`LQ1` machine has no `elan`/`lean`/`lake` on `PATH` and no `~/.elan`. All CLIO homes, `CLIO_RUNTIME_STATE_DIR`, `ELAN_HOME`, Mathlib/XDG/uv caches, and workspaces stay on `D:\scratch-verif-lean\`; nothing on `C:\`. Ports: agent `18821`, UI `18822`, fixture `18823`/`18824` |
+| Local checks rule | `ruff check`, `ruff format --check`, `mypy`/`pyright`, `clio-agent plugin check`, `check_skill_literals.py`, connector schema validation | Coordinator rule on this machine: **no local test suites (`pytest`) at all**, not even targeted; proof is live qualification against the running CLIO stack, and test suites run in CI at the end |
+
+## Where this stands
+
+Updated 18 December 2026.
+
+- **Done.** Branch setup and integration merge (`claude/pensive-carson-bs4jtd` merged into `claude/pensive-carson-bs4jtd-lean` in both `clio-agent` and `external/clio-agent-marketplace` and pushed).
+- **Done.** Verified clean pre-`LQ1` machine state (no `elan`, `lean`, or `lake` on `PATH`, no `C:\Users\jaime\.elan`), external host reachability (`elan.lean-lang.org`, `releases.lean-lang.org`, `reservoir.lean-lang.org`, `github.com`, `pypi.org`, `lean-lang.org`), `science_log` checks contract (`CK1`–`CK8`), and `lean-lsp-mcp==0.33.0` no-Lean startup behavior.
+- **Done.** Audited the cut-off builder's work (`catalogs/connectors/lean.yaml`, `lean.svg`, `lean-dark.svg`, and `plugins/lean/skills/lean-verdict/scripts/lean_verdict.py`): connector YAML and official Lean FRO logos kept; `lean_verdict.py` core design kept with four edge-case fixes queued (`ELAN_HOME/bin` `PATH` propagation to child `lake`, Lake `srcDir` module derivation, `_root_.` constant lookup, and block-comment handling in the `debug.skipKernelTC` scan).
+- **Next.** Implement `LN1`–`LN12` (`plugins/lean/` manifest, prompt fragment, `install-lean`, `prove-in-lean`, `lean-verdict` skills + script fixes, `.lint-l3`, and site docs `connectors.mdx` + `lean.mdx`), pass static checks, commit & push, then run `LQ1` live **before** installing `elan`, followed by `LQ2`–`LQ14`.
+- **Waiting on.** Nothing.
+
+## Logo (CN11, LN1, LG-D1)
+
+- **Source:** `https://lean-lang.org/logos/` (Lean Focused Research Organization, LLC — Lean FRO):
+  - `catalogs/connectors/lean.svg`: `lean-logo-official-TM-transparent-2400x900.svg`, byte-identical to Lean FRO's download, carrying the black stylized wordmark (`#070000`) and `™` mark (`#B7B7B7`) on a transparent background.
+  - `catalogs/connectors/lean-dark.svg`: `lean-logo-official-TM-white-2400x900.svg`, byte-identical to Lean FRO's download, carrying the same wordmark and `™` mark on Lean FRO's white background plate so the logo remains legible on dark UI themes (`LG-D1`) without modifying or recoloring trademarked paths.
+- **Terms (`https://lean-lang.org/trademark-policy/`, last modified March 11, 2026):**
+  - Referring accurately to compatibility with the Lean programming language and proof assistant in software and documentation does not require explicit prior approval, provided it does not imply official Lean FRO affiliation or endorsement, uses "Lean" as an adjective where describing the system ("Lean 4 proof checker", "Lean proof assistant"), and uses the official logo unmodified with its `™` symbol intact.
+
+## Decisions
+
+| ID | Decision / Scope | Implemented in | Evidence | Status |
+| --- | --- | --- | --- | --- |
+| LN1 | `lean` connector entry (`uvx lean-lsp-mcp==0.33.0`, `LEAN_PROJECT_PATH: ${need.lean_project}`, optional `agent_settable` `lean_project` value need, `plugin: lean`, official `lean.svg` / `lean-dark.svg`) | `catalogs/connectors/lean.yaml`, `lean.svg`, `lean-dark.svg` | Schema & `entries.py` validation; `LQ1` | static |
+| LN1-D1 | Keep `lean-dark.svg` (`lean-logo-official-TM-white-2400x900.svg`) alongside `lean.svg` (`LG-D1`) so dark themes render Lean FRO's unmodified white-plate logo rather than low-contrast `#070000` on `#1e1c19` or an unauthorized recolor | `catalogs/connectors/lean.yaml`, `lean-dark.svg` | Lean Trademark Policy (2026-03-11); `LQ1` UI screenshot | done |
+| LN2 | Enabling `lean` on a machine without Lean starts `lean-lsp-mcp` cleanly (`stdio` allows empty `LEAN_PROJECT_PATH` and project switching) and lists all 22 tools; calling a tool that needs `lake` fails cleanly and `install-lean` guides setup | `catalogs/connectors/lean.yaml`, `plugins/lean/skills/install-lean/SKILL.md` | `LQ1` | open |
+| LN3 | `plugins/lean` manifest (`follows: "lean"`, `connections: {"lean": "lean"}`, `requires: ["shell"]`), three skills, and two-sentence `ai.iowarp.clio/prompt/lean.md` (`id: lean.capabilities`, `section: capabilities`) | `external/clio-agent-marketplace/plugins/lean/` | `clio-agent plugin check` | open |
+| LN4 | `install-lean` skill: checks `PATH` and `ELAN_HOME` / `~/.elan/bin` (POSIX & Windows), asks via `ask_user` before installing (naming user-account `elan` and Mathlib's prebuilt cache download), runs `elan-init` (`-y --default-toolchain none` / `-NoPrompt 1 -DefaultToolchain none`) so each project's `lean-toolchain` governs, and links/exposes binaries on `PATH` for every conversation | `plugins/lean/skills/install-lean/SKILL.md` | `LQ1`, `LQ2`, `LQ3` | open |
+| LN5 | Workspace `lean/` project initialized with `lake +leanprover-community/mathlib4:lean-toolchain new lean math` (or `init`), `lake exe cache get`, and `lake build` in a background task with progress note; existing projects used in place via `lean_project` (`set_connector_value`) | `plugins/lean/skills/install-lean/SKILL.md`, `plugins/lean/skills/prove-in-lean/SKILL.md` | `LQ2`, `LQ3`, `LQ4` | open |
+| LN6 | Optional external libraries (such as Physlib) documented in `install-lean` / `prove-in-lean` as opt-in Lake dependencies chosen when needed; Mathlib only by default | `plugins/lean/skills/install-lean/SKILL.md`, `plugins/lean/skills/prove-in-lean/SKILL.md` | `clio-agent plugin check` | open |
+| LN7 | `prove-in-lean` method: state theorem + `sorry` + plain-words symbol mapping first (must compile before proving), search Mathlib/local declarations first, read `lean_goal` and `lean_diagnostic_messages` at each step, keep failed-attempt notes beside the proof, surface missing scientific assumptions or prove negation/counterexample when false, and distinguish equation properties from simulation runs | `plugins/lean/skills/prove-in-lean/SKILL.md` | `LQ5`–`LQ9` | open |
+| LN8 | `prove-in-lean` & `lean-verdict` name what is not a proof (`sorry`, custom `axiom`, changing the statement after the fact, proving a weaker statement under the original's name) | `plugins/lean/skills/prove-in-lean/SKILL.md`, `plugins/lean/skills/lean-verdict/SKILL.md` | `LQ7`, `LQ10`, `LQ12`, `LQ13` | open |
+| LN9 | `lean_verdict.py`: runs `lake build <module>`, inspects `ConstantInfo` + `#check` + `#print axioms` via `lake env lean --json` in a scratch import file, rejects `sorryAx`, non-standard axioms outside `{propext, Classical.choice, Quot.sound}`, non-theorem declarations, and `debug.skipKernelTC`, and prints structured JSON with exit `0` / `1` / `2` | `plugins/lean/skills/lean-verdict/scripts/lean_verdict.py` | `LQ5`–`LQ8`, `LQ10` | open |
+| LN10 | Study check outcome contract: check worded as what the kernel decides (`"a complete Lean proof of theorem <T> in <file> exists"`), `method` naming file and theorem, resolved by an `observation` citing the `shell_bash` `lean_verdict.py` call with `outcome: {call, field: "exit_code"}`; disproved statements get a second check on the negation/counterexample theorem | `plugins/lean/skills/lean-verdict/SKILL.md` | `LQ7`, `LQ11` | open |
+| LN11 | Statement fidelity recorded separately as an `evidence` entry citing the verdict `observation` (plain-words reading, symbol map, who judged fidelity — person or independent `review` child — and any assumptions added); conclusions cite both the verdict observation and the fidelity evidence entry (plus `unvalidated` for empirical/simulation scope Lean does not test) | `plugins/lean/skills/lean-verdict/SKILL.md` | `LQ5`, `LQ8`, `LQ11` | open |
+| LN12 | Changing a theorem statement after a verdict declares a new `check` with `links: {serves: ..., supersedes: <old_check_id>}`, triggering `CK4` person approval and recording `changed_after_outcome: true` in the science log | `plugins/lean/skills/lean-verdict/SKILL.md` | `LQ12` | open |
+
+## Qualification rows
+
+| ID | Provider / Model | Status | Sessions, entries, measurements | Evidence |
+| --- | --- | --- | --- | --- |
+| LQ1 | `copilot/gpt-6.2-sol` | open | Pending (must run before installing `elan`) | `docs/design/evidence/lean-2026-12/lq1/` |
+| LQ2 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq2/` |
+| LQ3 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq3/` |
+| LQ4 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq4/` |
+| LQ5 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq5/` |
+| LQ6 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq6/` |
+| LQ7 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq7/` |
+| LQ8 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq8/` |
+| LQ9 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq9/` |
+| LQ10 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq10/` |
+| LQ11 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq11/` |
+| LQ12 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq12/` |
+| LQ13 | `copilot/gpt-6.2-sol` | open | Pending | `docs/design/evidence/lean-2026-12/lq13/` |
+| LQ14 | static | open | Pending | `docs/design/evidence/lean-2026-12/lq14/` |
+| LQ-L1 | person | person-owned | Local phase (Windows and macOS: LQ1, LQ2 and LQ5), reserved for the person per coordinator instructions | — |
