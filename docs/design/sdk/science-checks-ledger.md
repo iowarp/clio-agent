@@ -1,0 +1,77 @@
+# Checks on the science log: ledger
+
+The ledger of `plans/science-checks-plan.md` (the contract) as changed by the brief
+`briefs/science-checks.md` (decisions SL1 to SL14, rows SQ1 to SQ21). Both documents are in
+the handoff folder, which is not in any repository. Evidence a row rests on is under
+`docs/design/evidence/science-checks-2026-12/<row id>/`.
+
+## Header
+
+| Repository | Branch | Started from |
+| --- | --- | --- |
+| clio-agent | `claude/pensive-carson-bs4jtd-checks` | `2a18fc34` (an earlier builder's unreviewed commit) on the integration branch `36e8db76` (develop `554c7f55` plus submodule pins) |
+| gact-tui | `claude/pensive-carson-bs4jtd-checks` | `5ee0b518` (the integration branch; nothing of this plan yet) |
+| clio-agent-marketplace | `claude/pensive-carson-bs4jtd-checks` | `11eef7a` (an earlier builder's one-line commit) on `f4ddb9c` |
+| clio-schemas | `claude/pensive-carson-bs4jtd-checks` | `28b932d` (the integration branch; nothing of this plan yet) |
+
+Integration branch: `claude/pensive-carson-bs4jtd` in every repository. Coordinator:
+session `session_01BHQAwsP6ido38KV6CcmvFu`.
+
+## Where this stands
+
+Updated 18 December 2026.
+
+- **Done.** Setup: clio-agent and gact-tui checked out on the branch; the handoff folder
+  unpacked to `/home/user/handoff/clio-verification-handoff/` with untouched copies in
+  `plans.orig/` and `briefs.orig/`; the brief and the plan read in full.
+- **Done.** The earlier builder's commit `2a18fc34` was read against the plan and SL14 and
+  kept: it implements CK1 to CK8 and CK14 with SL14's reading, the record of stops (SL9),
+  reading another study (SL12) and the checks source rows (CK13, clio-agent side). Its
+  contract test had one wrong assertion (the error envelope's key), now fixed. 14 tests
+  pass; `ruff check`, `ruff format --check` and `mypy src/` are clean.
+- **Next.** Plan binding (CK9 to CK11), the study source, the tab, stops and decisions, the report
+  writer, reading another study, the method text and recipes, the journey, the site pages
+  and every qualification row.
+- **Waiting on.** Nothing. All four repositories are attached with push access.
+
+## Decisions
+
+One row per decision. Empty rows are not yet implemented.
+
+| ID | Implemented in | Evidence |
+| --- | --- | --- |
+| CK1 | `science_log/entries.py` (`CheckFields`, `LINKS["check"]`, `STATUSES["check"]`) | `tests/test_gact/test_science_log_contract.py::test_a_check_is_refused_without_basis_serves_or_with_two_statements`, `::test_the_log_read_carries_every_entry_type` |
+| CK2 | `entries.py` (`Outcome`, the `check` link), `store.py::_check_outcome_pair`, `lineage.py::_outcome`, `outcome_value` | `::test_an_outcome_is_copied_from_a_cited_call_and_never_typed` |
+| CK3 (as SL14 reads it) | `science_log/checks.py::check_facts`, applied by `ScienceLog.effective` through `derive` | `::test_a_check_keeps_every_outcome_under_its_idea`, `::test_a_check_written_after_its_run_says_so` |
+| CK4 | `store.py::_record_superseded_locked`, `approval_for_write`, `_check_supersede`; the question in `science_log/approval.py` | `::test_superseding_asks_only_after_an_outcome` |
+| CK5 | `store.py::approval_for_status`, `_check_status`; `tools.py::set_status`; `approval.py::ask_person` | `::test_a_waive_carries_the_persons_answer` |
+| CK6 | No rule added: `lineage.py` keeps the author-or-delegate rule for every cited call, the outcome's call included | `::test_the_refusals_that_guard_links_citations_and_sources` (`lineage_call_outside_branch`) |
+| CK7 | No limit exists in code; the budget charge in `store.py::_charge` is unchanged | `::test_a_budget_is_charged_by_every_observation` |
+| CK8 (rules two and three as SL14 reads them) | `checks.py::gate_conclusion`, called from `ScienceLog.write`; `ConclusionFields.unvalidated` | `::test_the_conclusion_gate_names_the_checks_and_records_each_stop`, `::test_a_failed_evidence_check_informs_and_does_not_refuse`, `::test_no_run_overtakes_another_across_ideas` |
+| CK14 | `tools.py::query_log` (entries come from `effective`, so a check carries `derived`; `type` accepts `check`) | `::test_the_log_read_carries_every_entry_type`, `::test_a_study_reads_another_study_of_its_workspace_and_cites_only_its_own` |
+| SL9 (the record; the tab's part is not built) | `store.py::_record_stop_locked`, `stops`; a `stop` meta entry; `answered_by` on the status entry; `routes/science_log.py` (`stops`, `questions`) | `::test_the_conclusion_gate_names_the_checks_and_records_each_stop`, `::test_a_waive_carries_the_persons_answer` |
+| SL12 (tools and the cross-study link; the tab's part is not built) | `tools.py::_study_to_read`, `list_studies`; `store.py::workspace_studies`, `_check_cross_study`; `entries.py` (`builds_on`) | `::test_a_study_reads_another_study_of_its_workspace_and_cites_only_its_own` |
+| SL14 (the log's part) | `checks.py` (`check_facts`, `conclusion_facts`, `gate_conclusion`, `open_checks`); `entries.py` (`arises_from`) | `::test_a_check_keeps_every_outcome_under_its_idea`, `::test_no_run_overtakes_another_across_ideas` |
+
+## Qualification rows
+
+One row per qualification row, with commands, session ids, entry ids, the model, and the
+evidence path. Judgement rows and SQ15 to SQ18 and SQ21 have an entry per model.
+
+| ID | Model | Result | Commands, sessions, entries | Evidence |
+| --- | --- | --- | --- | --- |
+| CQ-L1 | n/a | Run by a person on a site this session cannot reach | | |
+
+## Changes to the plan's text
+
+None yet.
+
+## Notes on choices the plan leaves open
+
+- Withdrawing a check that already has an outcome asks the person, as superseding one does
+  (CK4's reason: a criterion is not set aside after its result without someone seeing it).
+  Withdrawing a check with no outcome asks nothing.
+- A person's "no" to a waive or a changed criterion is a `stop` entry with the reason
+  `not_approved` and who answered; a "yes" is on the status entry it allowed (SL9).
+- A conclusion in a study with no check at all needs an `unvalidated` line
+  (`validation_missing`), which is CK8's third rule read literally.
