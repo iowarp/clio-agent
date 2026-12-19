@@ -138,7 +138,8 @@ def completed_presentation(
     from clio_agent.tools.tool_presentation import present_mcp_result
 
     try:
-        presentation = result.get("presentation") if isinstance(result, Mapping) else None
+        inline_presentation = result.get("presentation") if isinstance(result, Mapping) else None
+        presentation = inline_presentation if isinstance(inline_presentation, Mapping) else None
         if presentation is not None:
             result = {key: value for key, value in result.items() if key != "presentation"}
         if presentation is None:

@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from clio_agent.gact.browser import files, page_presentation
-from clio_agent.gact.browser.presence import resolve
+from clio_agent.gact.browser.presence import QUIET_S, resolve
 from clio_agent.gact.browser.service import PageRecord, service
 from clio_agent.gact.browser.settings import BrowserError
 from clio_agent.gact.browser.targets import describe, locator_for
@@ -337,7 +337,17 @@ def _act_work(
         elif action == "press":
             await locator.press(str(value))
         elif action == "select":
-            await locator.select_option(value)
+            if isinstance(value, Mapping):
+                unknown_select = sorted(set(value) - {"value", "label", "index"})
+                if unknown_select or not value:
+                    raise BrowserError(
+                        "browser_argument_invalid",
+                        "select mapping takes value, label, or index",
+                    )
+                select_kwargs = {k: value[k] for k in ("value", "label", "index") if k in value}
+                await locator.select_option(**select_kwargs, timeout=QUIET_S * 1000)
+            else:
+                await locator.select_option(value, timeout=QUIET_S * 1000)
         elif action == "check":
             await locator.check(**options)
         elif action == "uncheck":
