@@ -409,18 +409,36 @@ revisions and the step file that took it.
 
 ## Browser app presentation and marimo apps (2026-12-19)
 
-Untouched dark-mode browser captures (1440 × 900 at one device pixel per CSS pixel) from the
-clean Windows qualification runs of the `oscillator.csv` marimo app (`clio-agent` `768670082`,
-`gact-tui` `b6af4fe4c`, `clio-agent-marketplace` `893b4946`, marimo `0.26.1`, provider
-`copilot`, model `gpt-6.2-sol`). The full record is in `docs/design/sdk/marimo-app-ledger.md`
-and `docs/design/evidence/marimo-app-2026-12/`.
+Untouched browser captures (`1440 × 900` desktop in dark and light mode, plus `390 × 844`
+touch phone) from the live Windows qualification runs of browser app presentation, the
+`oscillator.csv` marimo workflow (`sess_f7c6b21b3f75`), the Three.js HTML app-presentation
+check (`sess_655d9fa4871b`), and the `6,083`-row NASA Exoplanet Archive exploration app
+(`sess_648425d73c4b`) on `copilot` / `gpt-6.2-sol` with marimo `0.26.1` and CLIO's host
+theme bridge (`clio-agent` `86306a0d8`, `gact-tui` `79c3a7bd8`, `clio-agent-marketplace`
+`fde53c0`). The full record is in `docs/design/sdk/marimo-app-ledger.md` and
+`docs/design/evidence/marimo-app-2026-12/`.
 
 | File | Viewport | Source | What it shows |
 | --- | --- | --- | --- |
-| `browser/browser-app-show-address.png` | 1440 × 900 | `sess_09c80dec75d6` (`MQ9/01-app-menu-show-address.png`) | **Oscillator decay** open in app presentation with the **…** menu showing **Show the address** beside the pairing offset-fit reply. |
-| `browser/marimo-app-mode.png` | 1440 × 900 | `sess_f7e2dbbad4c0` (`MQ1/04-damping-0.10-sidebar-closed-desktop.png`) | **Oscillator decay** running in marimo app mode (code hidden, address row hidden, sidebar collapsed) showing the fitted curve at damping `0.10`. |
-| `browser/marimo-bootstrap-watch.png` | 1440 × 900 | `sess_f7e2dbbad4c0` (`MQ4/02-bootstrap-result-desktop-1440x900.png`) | Live **Bootstrap uncertainty** histogram (`8,800` refits at damping `0.05`) updated from the watched result file without a reload. |
-| `browser/marimo-wasm-export.png` | 1440 × 900 | `sess_f7e2dbbad4c0` (`MQ5/05-folder-export-http-bootstrap-histogram-1440x900.png`) | Exported WebAssembly folder app served over HTTP in a standalone browser, rendering the curve, sidebar, and stored bootstrap histogram from `public/`. |
+| `browser/browser-app-show-address.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ9/01-app-menu-show-address.png`) | **Oscillator decay** open in app presentation with the **…** menu showing **Show the address**. |
+| `browser/browser-app-region-comment.png` | 1440 × 900 | `sess_655d9fa4871b` (`MQ7/02-threejs-region-comment-1440x900.png`) | `three_scene.html` WebGL 3D phase torus opened from **Files** in app presentation with region mark `S1` and the comment box open. |
+| `browser/browser-app-link-switches-to-address.png` | 1440 × 900 | `sess_655d9fa4871b` (`MQ8/02-browser-presentation-address-shown-1440x900.png`) | Following an external link from app presentation switches the Browser tab to the full browser row showing `http://127.0.0.1:18813/`. |
+| `browser/marimo-offer-card.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ1/00-offer-marimo-plugin-card.png`) | **Add Marimo to this conversation?** compact offer card triggered from a plain app request. |
+| `browser/marimo-exoplanet-overview.png` | 1440 × 900 | `sess_648425d73c4b` (`MQ13/01-overview-dark-1440x900.png`) | **Exoplanet Explorer** in app mode and CLIO dark theme: summary cards (`6,083` planets, `4,518` host systems, `1,047` multi-planet systems), view tabs, and inline filters. |
+| `browser/marimo-exoplanet-relationships.png` | 1440 × 900 | `sess_648425d73c4b` (`MQ13/02-relationships-scatter-dark-1440x900.png`) | **Relationships** view: axis/scale/color controls, NASA Exoplanet Archive calculated mass–radius callout, and `6,059`-planet scatter plot. |
+| `browser/marimo-exoplanet-compare.png` | 1440 × 900 | `sess_648425d73c4b` (`MQ13/03-compare-cohorts-dark-1440x900.png`) | **Compare** view: **Transit** vs **Radial Velocity** subsets with side-by-side boxplots and summary table. |
+| `browser/marimo-exoplanet-systems-dark.png` | 1440 × 900 | `sess_648425d73c4b` (`MQ13/04-systems-trappist1-dark-1440x900.png`) | **Systems** view in CLIO dark mode inspecting **TRAPPIST-1 b** with stacked planet and host-star property tables. |
+| `browser/marimo-exoplanet-systems-light.png` | 1440 × 900 | `sess_648425d73c4b` (`MQ13/05-systems-trappist1-light-1440x900.png`) | The same **Systems** view updated live in place after switching CLIO from dark to light mode. |
+| `browser/marimo-exoplanet-phone-overview.png` | 390 × 844 | `sess_648425d73c4b` (`MQ13/07-phone-overview-dark-390x844.png`) | **Exoplanet Explorer** at touch-phone width (`390 × 844`) with wrapped summary cards and navigation tabs. |
+| `browser/marimo-exoplanet-phone-scatter.png` | 390 × 844 | `sess_648425d73c4b` (`MQ13/08-phone-relationships-scatter-390x844.png`) | **Exoplanet Explorer** phone scatter controls (`Max distance (pc)` clear of cell menus), provenance callout, and scatter plot. |
+| `browser/marimo-app-mode.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ1/01-app-desktop-1440x900.png`) | **Oscillator decay** in marimo app mode (`Damping 0.02`, `0.1251 s⁻¹`) with inline controls and fitted curve visible together in CLIO's dark theme. |
+| `browser/marimo-control-live-update.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ1/02-damping-0.10-updated-desktop-1440x900.png`) | **Oscillator decay** updated live at `Damping 0.10` (`0.6199 s⁻¹`). |
+| `browser/marimo-edit-pairing.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ2/01-marimo-edit-second-page-desktop.png`) | **Oscillator decay — code** (`marimo edit`) open with editable Python cells alongside the live **Oscillator decay** app tab. |
+| `browser/marimo-pairing-watch-update.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ3/02-after-mq3-app-no-reload-1440x900.png`) | **Oscillator decay** updated automatically via `--watch` (`Fit model: With offset`, `0.0270` offset) after a pairing edit, with no reload. |
+| `browser/marimo-bootstrap-progress.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ4/01-in-flight-bootstrap-progress-1440x900.png`) | In-flight background bootstrap (`31,771 / 106,750 refits (30%), 66 s elapsed`) while the app stays responsive. |
+| `browser/marimo-bootstrap-watch.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ4/02-settled-bootstrap-1440x900.png`) | Completed `106,750`-refit bootstrap interval (`0.1226–0.1275 s⁻¹`) and histogram updated in place from `mo.watch.file` with no reload. |
+| `browser/marimo-wasm-export.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ5/04-folder-export-http-bootstrap-histogram-1440x900.png`) | Exported WebAssembly folder app served over HTTP in a standalone browser, reading `public/oscillator.csv` and `public/bootstrap-results.json`. |
+| `browser/marimo-single-file-export-disk.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ6/02-single-file-opened-from-disk-address-1440x900.png`) | Single-file export `oscillator-decay.html` opened directly from `file://` with the disk path visible in the address bar. |
 
 ## Lean proof verification and studies (2026-12-19)
 

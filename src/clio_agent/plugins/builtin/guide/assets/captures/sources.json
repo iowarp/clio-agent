@@ -59,9 +59,17 @@
     "source": "site/src/assets/tutorials/hybrid-qml/boundary-answer.png",
     "hash": "5bcd3cd33837bc33"
   },
+  "browser-app-link-switches-to-address": {
+    "source": "site/src/assets/captures/browser/browser-app-link-switches-to-address.png",
+    "hash": "605a665efdd3fdac"
+  },
+  "browser-app-region-comment": {
+    "source": "site/src/assets/captures/browser/browser-app-region-comment.png",
+    "hash": "d52d2ffce1fb6acf"
+  },
   "browser-app-show-address": {
     "source": "site/src/assets/captures/browser/browser-app-show-address.png",
-    "hash": "7490f322dd164053"
+    "hash": "36691d153ebcb0f8"
   },
   "cad-plugin": {
     "source": "site/src/assets/tutorials/wing-airflow/cad-plugin.png",
@@ -805,15 +813,67 @@
   },
   "marimo-app-mode": {
     "source": "site/src/assets/captures/browser/marimo-app-mode.png",
-    "hash": "f0649c0b9b51d6e4"
+    "hash": "108e84a0efbd6ea3"
+  },
+  "marimo-bootstrap-progress": {
+    "source": "site/src/assets/captures/browser/marimo-bootstrap-progress.png",
+    "hash": "2d7759557712149c"
   },
   "marimo-bootstrap-watch": {
     "source": "site/src/assets/captures/browser/marimo-bootstrap-watch.png",
-    "hash": "5e7597d22a5658a9"
+    "hash": "29b68114813ae420"
+  },
+  "marimo-control-live-update": {
+    "source": "site/src/assets/captures/browser/marimo-control-live-update.png",
+    "hash": "7bbe4c69615420b0"
+  },
+  "marimo-edit-pairing": {
+    "source": "site/src/assets/captures/browser/marimo-edit-pairing.png",
+    "hash": "4e09eb2f61a47a41"
+  },
+  "marimo-exoplanet-compare": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-compare.png",
+    "hash": "b5cdf84d2bf4cd7e"
+  },
+  "marimo-exoplanet-overview": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-overview.png",
+    "hash": "0cc6d73163f99267"
+  },
+  "marimo-exoplanet-phone-overview": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-phone-overview.png",
+    "hash": "16d63095c82d8557"
+  },
+  "marimo-exoplanet-phone-scatter": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-phone-scatter.png",
+    "hash": "e3e98ede7ea7c96f"
+  },
+  "marimo-exoplanet-relationships": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-relationships.png",
+    "hash": "a9c59b4e4523a2ea"
+  },
+  "marimo-exoplanet-systems-dark": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-systems-dark.png",
+    "hash": "8327b5439d4bf872"
+  },
+  "marimo-exoplanet-systems-light": {
+    "source": "site/src/assets/captures/browser/marimo-exoplanet-systems-light.png",
+    "hash": "2019a236f50e1eee"
+  },
+  "marimo-offer-card": {
+    "source": "site/src/assets/captures/browser/marimo-offer-card.png",
+    "hash": "39f0be3f6d7ea2e5"
+  },
+  "marimo-pairing-watch-update": {
+    "source": "site/src/assets/captures/browser/marimo-pairing-watch-update.png",
+    "hash": "dae41baf02d1b548"
+  },
+  "marimo-single-file-export-disk": {
+    "source": "site/src/assets/captures/browser/marimo-single-file-export-disk.png",
+    "hash": "f8331ed148370377"
   },
   "marimo-wasm-export": {
     "source": "site/src/assets/captures/browser/marimo-wasm-export.png",
-    "hash": "d173424f231f2db5"
+    "hash": "9dd83e0b78dcc48c"
   },
   "marketplaces": {
     "source": "site/src/assets/captures/connectors/marketplaces.png",

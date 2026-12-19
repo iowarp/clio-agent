@@ -55,16 +55,19 @@ Updated 19 December 2026 (clean live rerun of `MQ1`–`MQ6`, `MQ9`, `MQ10`, `MQ1
 evidence audit, persistent live stack, and site + `guide` plugin captures).
 
 - **Submodule & branch commits tested on `claude/pensive-carson-bs4jtd-marimo`.**
-  - `external/clio-agent-marketplace`: frozen at `a665f21` (`build-marimo-app` panel-width
-    inline-controls guidance + exploration capabilities guide + `clio_marimo_theme.py` helper in
-    `use-marimo`, on top of merged `origin/claude/pensive-carson-bs4jtd`).
-  - `external/gact-tui`: `79c3a7bd8` (`HostThemePublisher` posting live CLIO CSS theme tokens to
-    `/v1/host/theme` on startup and theme switch + `browser_screenshot(width=)` showcase in
-    `tool-operations`, on top of merged `origin/claude/pensive-carson-bs4jtd`).
-  - `clio-agent`: `113348767` + evidence/docs commits (`runtime/theme_tokens.py`,
+  - `external/clio-agent-marketplace`: `e7cd8cf` (`fde53c0` `build-marimo-app` narrow-panel
+    `mo.hstack(..., widths="equal")` guidance + `a665f21` inline-controls & exploration guide +
+    `clio_marimo_theme.py` helper in `use-marimo`, merged `--no-ff` with
+    `origin/claude/pensive-carson-bs4jtd` `b035b61`).
+  - `external/gact-tui`: `d43deaa40` (`79c3a7bd8` `HostThemePublisher` posting live CLIO CSS
+    theme tokens to `/v1/host/theme` on startup and theme switch + `browser_screenshot(width=)`
+    showcase in `tool-operations`, merged `--no-ff` with
+    `origin/claude/pensive-carson-bs4jtd` `7dc5149fc`).
+  - `clio-agent`: `d8af31453` + site/`guide` commit (`113348767` `runtime/theme_tokens.py`,
     `gact/routes/host_theme.py` `/v1/host/theme`, `BrowserService` live
     `emulate_media(color_scheme=...)`, `CLIO_THEME_FILE` injection into tool envs, `run_python`
-    fenced loopback resolution, and `768670082` Windows home-state overlay).
+    fenced loopback resolution, and `768670082` Windows home-state overlay, merged `--no-ff`
+    with `origin/claude/pensive-carson-bs4jtd` `c58e7ffff`).
 - **Plugin-neutral CLIO theme bridge (`MQ1`, `MQ2`, `MQ5`, `MQ6`, `MQ13`).**
   - `gact-tui` publishes resolved CLIO CSS design tokens (`mode`, `bg`, `surface`, `text`,
     `accent`, `--font-sans`, `--font-serif`, `--font-mono`, radii, borders) via
@@ -94,14 +97,28 @@ evidence audit, persistent live stack, and site + `guide` plugin captures).
     `public/bootstrap-results.json`); `MQ6` verifies its own `oscillator-decay.html` (`89,159`
     bytes) opened from `file:///D:/scratch-verif-marimo/ws-oscillator/oscillator-decay.html`
     with the `file://` address visible (`MQ6/02`, `MQ6/03`).
-  - **Rich scientific exploration (`MQ13`):** From a plain user prompt naming zero widgets or
-    tools on `exoplanets.csv` (`6,083` NASA Exoplanet Archive planets across `4,518` host
-    systems, `21` columns), `gpt-6.2-sol` built **Exoplanet Explorer** with `mo.stat` cards,
-    `Relationships` (multi-select filters + log/linear axis pickers + colored scatter),
-    `Compare` (independent Subset A vs Subset B cohorts, boxplot, and 6-property quartile
-    summary table), `Systems` (searchable world/system inspector with 7-planet `TRAPPIST-1`
-    orbital-period chart and neighbor table), and `mo.accordion` notes, self-refining tab labels
-    after inspecting its own `width=390` screenshot.
+  - **Rich scientific exploration (`MQ13` + review follow-up):** From a plain user prompt naming
+    zero widgets or tools on `exoplanets.csv` (`6,083` NASA Exoplanet Archive planets across
+    `4,518` host systems, `21` columns), `gpt-6.2-sol` built **Exoplanet Explorer** with
+    `mo.stat` cards, `Relationships` (multi-select filters + log/linear axis pickers + colored
+    scatter), `Compare` (independent Subset A vs Subset B cohorts, boxplot, and quartile summary
+    table), `Systems` (searchable world/system inspector with 7-planet `TRAPPIST-1` lookup), and
+    `mo.accordion` notes. On coordinator review, asking `"what is the yellow line?"` verbatim
+    identified the broken-power-law `Transit` locus as NASA Exoplanet Archive calculated
+    mass–radius values (`pscp_about.html`) where one property was unmeasured (`exoplanets.csv`
+    carries no per-value calculation flag); a plain user follow-up had `gpt-6.2-sol` add an
+    `mo.callout` provenance note above the Mass–Radius plot, stack `Planet properties` and
+    `Host properties` vertically in `Systems` (`p9`, `p10`), and place `Max distance (pc)` on
+    its own row clear of marimo's `"…"` cell menu at `390×844` (`build-marimo-app` simultaneously
+    gained `fde53c0` explaining why `mo.hstack(..., widths="equal", wrap=True)` prevents CSS
+    `flex-wrap` on wide tables).
+  - **Site & `guide` plugin captures:** `site/src/content/docs/docs/browser.mdx`,
+    `site/src/assets/captures/browser/` (`19` captures), `site/src/assets/captures/README.md`,
+    and `src/clio_agent/plugins/builtin/guide/` (`node site/scripts/export-docs-markdown.mjs`)
+    now show every browser app-presentation and marimo capability with `MQ13` as the
+    centrepiece; `astro check`, `astro build` (with `starlight-links-validator`), and local
+    rendering on `127.0.0.1:18820` (`1440×900` and `390×844`, `21` images, `0` console/HTTP
+    errors, `0` horizontal overflow) all passed.
   - **SHA-256 uniqueness:** All `85` files under `docs/design/evidence/marimo-app-2026-12/` have
     `85` distinct SHA-256 digests (`0` duplicate blobs), and every screenshot was visually
     inspected.
@@ -123,6 +140,12 @@ evidence audit, persistent live stack, and site + `guide` plugin captures).
 - **Open points.**
   - `browser.use` in `plugins/browser` is about 162 tokens against the 150-token fragment
     budget (`clio-agent plugin check` warns; fragment predates and was unchanged by this work).
+  - `View image` (`view_image`) rows reading browser screenshots in `active_scratch_dir()` show
+    a `⚠️` provenance badge because `src/clio_agent/gact/artifacts/external_inputs.py:21-60`
+    omits `"view_image"` (and `"view_pdf"`), causing `detect_used_edges`
+    (`transform_edges.py:293-305`) to emit `external_input_contract_unknown`, which
+    `provenance_presentation.py:98-115` maps to `"status": "degraded"` (pre-existing artifact
+    provenance gap outside browser/marimo scope, diagnosed for coordinator review).
 
 ## The earlier builder's saved work
 
@@ -232,4 +255,4 @@ name no tool, widget, or implementation step.
 | MQ10 | List listening sockets while MQ1 to MQ6 and MQ13 run, and search the plugin | `copilot` / `gpt-6.2-sol`, `113348767`, `a665f21` | `0` non-loopback marimo or splice listeners across all snapshots (`listeners-mq1.json`, `listeners-mq2-run-and-edit.json`, `listeners-mq4.json`, `listeners-mq5-mq6.json`, `listeners-mq13.json`); `0` `--no-token` or `0.0.0.0` tool calls; `0` occurrences in `plugins/marimo` outside vendored `skills/marimo-pair/`. `MQ10/summary.json` | passed (live) |
 | MQ11 | Search clio-agent and gact-tui for "marimo" | static audit on `claude/pensive-carson-bs4jtd-marimo` | `0` `"marimo"` occurrences in `clio-agent` Python (`src/`) and `external/gact-tui` TypeScript/CSS (`web/src/`), including the new host theme token bridge; `0` dataset/column literals in marimo skills. `MQ11/marimo-search.json`, `MQ11/literal-audit.json` | static |
 | MQ12 | MQ1 at 390 by 844 | `copilot` / `gpt-6.2-sol`, `ws_40fdb1fcc4a0`, `sess_f7c6b21b3f75` (`390×844`, `hasTouch: true`, `isMobile: true`) | Inline controls, fitted curve, and decay rate fit cleanly on `390×844` without horizontal overflow; changing Damping `0.02 -> 0.10` on touch updates `0.1251 -> 0.6199 s⁻¹` live (`0` phone console/HTTP errors), plus simultaneous second-window `View only` check with `0` 403 rate-limit errors. `MQ12/00-second-window-view-only-no-403.png`..`03-phone-app-damping-0.10-updated-390x844.png`, `MQ12/phone-metrics.json` | passed (live) |
-| MQ13 | Plain scientific exploration request on `exoplanets.csv` (`6,083` rows × `21` columns): "Build me an app for exoplanets.csv so I can explore how planet mass, radius, orbital period, insolation, and equilibrium temperature relate across discovery methods, host-star types, and distance, compare subsets of planets, and inspect individual worlds and multi-planet systems." | `copilot` / `gpt-6.2-sol`, `ws_7505c30d6f58`, `sess_648425d73c4b` (`113348767`, `79c3a7bd8`, `a665f21`, marimo `0.26.1`) | Agent ran `clio_marimo_theme.py`, authored **Exoplanet Explorer** (`mo.stat` summary cards, `Relationships` multi-filter log/linear scatter, `Compare` Subset A vs B boxplot + quartile summary table, `Systems` world/system lookup with 7-planet `TRAPPIST-1` orbital-period chart, and `mo.accordion` methodology notes), inspected `width=1440` and `width=390` screenshots, refined phone tab labels, and opened `p6` in `[data-presentation="app"]`. Verified across Dark & live Light CLIO themes at `1440×900` and touch `390×844` (`0` console errors). `MQ13/01-overview-dark-1440x900.png`..`08-phone-relationships-scatter-390x844.png`, `MQ13/exoplanet_explorer.py`, `MQ13/verification.json` | passed (live) |
+| MQ13 | Plain scientific exploration request on `exoplanets.csv` (`6,083` rows × `21` columns): "Build me an app for exoplanets.csv so I can explore how planet mass, radius, orbital period, insolation, and equilibrium temperature relate across discovery methods, host-star types, and distance, compare subsets of planets, and inspect individual worlds and multi-planet systems." | `copilot` / `gpt-6.2-sol`, `ws_7505c30d6f58`, `sess_648425d73c4b` (`113348767`, `79c3a7bd8`, `fde53c0`, marimo `0.26.1`) | Agent ran `clio_marimo_theme.py`, authored **Exoplanet Explorer** (`mo.stat` summary cards, `Relationships` multi-filter log/linear scatter + NASA Archive calculated mass–radius `mo.callout`, `Compare` Transit vs Radial Velocity boxplot + summary table, `Systems` stacked `Planet properties` + `Host properties` tables for `TRAPPIST-1 b`, and `mo.accordion` notes), answered `"what is the yellow line?"` accurately, refined narrow-panel/phone layout (`p9` live app, `p10` standalone export), and verified across Dark & live Light CLIO themes at `1440×900` and touch `390×844` (`0` console errors). `MQ13/01-overview-dark-1440x900.png`..`08-phone-relationships-scatter-390x844.png`, `MQ13/exoplanet_explorer.py`, `MQ13/verification.json` | passed (live) |

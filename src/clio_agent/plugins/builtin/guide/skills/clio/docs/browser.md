@@ -52,6 +52,12 @@ address of a page that is no longer what was opened for you.
 ![The Oscillator decay app open in the Browser tab in app presentation, showing only its title, Reload, Comments and the open overflow menu with Show the address at the bottom](plugin-asset://guide/captures/browser-app-show-address.webp)
 *A page opened in app presentation shows its title instead of the address row. Choose Show the address in the … menu to switch to the full browser row.*
 
+![A local Three.js HTML 3D phase torus opened from Files in app presentation, with region mark S1 drawn over the outer lobe and the comment box open](plugin-asset://guide/captures/browser-app-region-comment.webp)
+*An HTML file opened from Files appears in app presentation, and region marks and comments work directly on the rendered scene.*
+
+![The Browser tab after following an external link from the Three.js HTML page: the full browser row and destination address http://127.0.0.1:18813/ are shown automatically while the region comment remains in the draft](plugin-asset://guide/captures/browser-app-link-switches-to-address.webp)
+*Following a link to another site switches the tab from app presentation back to the full browser row so the destination address is visible.*
+
 ## Which sites the agent may load
 
 The first time the agent loads a site in a conversation, CLIO asks you, with the site's
@@ -177,7 +183,48 @@ session, so you see each change as it happens. marimo runs on CLIO's own Python,
 works without Python installed on your computer and changes none of your environments.
 
 The `marimo` plugin is not part of any agent by default. Add it to a conversation from
-the Agent panel, as described in [Agents and plugins](docs/agents-and-plugins.md).
+the Agent panel, as described in [Agents and plugins](docs/agents-and-plugins.md), or ask
+for an interactive app and let the agent offer it in the conversation.
+
+![A conversation showing the compact offer card Add Marimo to this conversation? with View plugin, Not now and Add buttons after a plain request to build an interactive app](plugin-asset://guide/captures/marimo-offer-card.webp)
+*When a request calls for an interactive notebook app, the agent offers the marimo plugin in the conversation.*
+
+CLIO shares its current colors, fonts, and light or dark mode with plugins through a
+host theme token file. A marimo app or editor starts in your current CLIO theme rather
+than marimo's defaults, and follows a later switch between dark and light mode live
+without restarting the server.
+
+### Exploring a dataset
+
+Given a plain question over a multi-variable dataset — such as the `6,083`-planet NASA
+Exoplanet Archive catalog (`exoplanets.csv`) — the agent designs an exploration app
+around what you asked to investigate: summary cards, tabbed views, inline filters,
+multi-subset comparisons, and per-system tables, sized to fit the Browser tab on both
+desktop and phone.
+
+![The Exoplanet Explorer marimo app open in app presentation in CLIO dark mode, showing summary cards for 6,083 planets across 4,518 host systems, Relationships, Compare and Systems tabs, and inline filter controls beside the conversation](plugin-asset://guide/captures/marimo-exoplanet-overview.webp)
+*Exoplanet Explorer built from a plain exploration request: summary cards, view tabs, and inline filters open in CLIO's dark theme.*
+
+![The Relationships tab of Exoplanet Explorer showing X, Y, color and log-scale selectors, a provenance note explaining NASA Exoplanet Archive calculated mass-radius values, and a 6,059-planet log-log scatter plot colored by discovery method](plugin-asset://guide/captures/marimo-exoplanet-relationships.webp)
+*The Relationships view pairs interactive axis and scale controls with a provenance callout where archive values come from a model relation rather than direct measurement.*
+
+![The Compare tab of Exoplanet Explorer contrasting Transit and Radial Velocity planet subsets with side-by-side distribution boxplots and a summary statistics table](plugin-asset://guide/captures/marimo-exoplanet-compare.webp)
+*The Compare view lets you filter two subsets independently and inspect their distributions and summary statistics side by side.*
+
+![The Systems tab of Exoplanet Explorer in CLIO dark mode showing TRAPPIST-1 b with stacked Planet properties and Host properties tables](plugin-asset://guide/captures/marimo-exoplanet-systems-dark.webp)
+*Inspecting TRAPPIST-1 b and its host star in the Systems view in dark mode.*
+
+![The same Systems tab of Exoplanet Explorer after switching CLIO to light mode, showing the app updated live in CLIO's warm light palette and typography without restarting](plugin-asset://guide/captures/marimo-exoplanet-systems-light.webp)
+*Switching CLIO from dark to light mode updates the running marimo app live in place.*
+
+On a phone (`390 × 844`), summary cards wrap cleanly and controls stack above the plot
+without overlapping cell menus.
+
+![Exoplanet Explorer at 390 by 844 phone width in dark mode, showing the Browser tab with wrapped summary cards and the Relationships, Compare and Systems tabs](plugin-asset://guide/captures/marimo-exoplanet-phone-overview.webp)
+*Exoplanet Explorer at phone width: summary cards and navigation tabs wrap without horizontal scrolling.*
+
+![Exoplanet Explorer scrolled to the scatter controls at 390 by 844 phone width, showing the Max distance input clear of the cell menu, the provenance note, and the scatter plot](plugin-asset://guide/captures/marimo-exoplanet-phone-scatter.webp)
+*Further down on a phone: filter inputs stay clear of cell menus above the provenance note and scatter plot.*
 
 ### Pairing and app mode
 
@@ -185,26 +232,39 @@ The `marimo` plugin opens one `.py` notebook in two ways:
 
 - **Pairing (`marimo edit`)**, where you and the agent see the cells and code and share
   the live Python kernel.
-- **App mode (`marimo run`)**, where code is hidden, controls sit in the sidebar, and the
-  page opens in app presentation.
+- **App mode (`marimo run`)**, where code is hidden, controls sit inline above the view
+  so you see the result while choosing at side-panel width, and the page opens in app
+  presentation.
 
 Both can be open at the same time on separate servers. When the agent updates a cell
 through the pairing kernel, the notebook saves and the app updates on its own (`--watch`)
 without a reload. Every server binds `127.0.0.1` and requires an access token.
 
-![The Oscillator decay marimo notebook open in app mode in the Browser tab, with code hidden, the sidebar collapsed, and the fitted decay curve shown beside the conversation](plugin-asset://guide/captures/marimo-app-mode.webp)
-*A marimo notebook opened in app mode: code and the address row stay out of the way while the controls remain in the sidebar.*
+![The Oscillator decay marimo notebook open in app mode in the Browser tab, with code hidden, inline Damping control set to 0.02, decay rate 0.1251 per second, and the fitted curve visible below](plugin-asset://guide/captures/marimo-app-mode.webp)
+*A marimo notebook opened in app mode: code and the address row stay out of the way while inline controls and the fitted curve stay visible together.*
+
+![The Oscillator decay marimo app after choosing damping 0.10, showing the fitted decay rate updated live to 0.6199 per second and the steeper curve below the control](plugin-asset://guide/captures/marimo-control-live-update.webp)
+*Choosing another damping value refits the curve and updates the decay rate live.*
+
+![The Oscillator decay — code marimo edit tab open beside the live Oscillator decay app tab in the Browser workbench, showing editable Python cells in CLIO's dark theme](plugin-asset://guide/captures/marimo-edit-pairing.webp)
+*Opening the code behind the app adds a marimo edit tab with editable cells beside the live app tab.*
+
+![The Oscillator decay app tab updated automatically without a reload after a pairing edit added a Fit model selector and fitted offset 0.0270 alongside decay rate 0.1251 per second](plugin-asset://guide/captures/marimo-pairing-watch-update.webp)
+*After the agent edits the model in the pairing kernel, marimo saves the notebook and updates the open app in place without a reload.*
 
 ### Slow cells and live results
 
 A computation that takes minutes or hours runs as a background task (or a relay run) and
 writes its result to a file in the workspace instead of computing when the app opens. The
-notebook watches that file (`mo.watch.file`), shows the previous stored result with when
-it finished while a new run is in progress, and updates in place with no reload when the
-file is replaced.
+notebook watches that file (`mo.watch.file`), keeps controls responsive while showing
+live progress (and any previous stored result with when it finished), and updates in
+place with no reload when the file is replaced.
 
-![The Bootstrap uncertainty section of the Oscillator decay app open in the Browser tab, showing the 95% bootstrap interval, finished timestamp and histogram updated from a watched file beside the conversation](plugin-asset://guide/captures/marimo-bootstrap-watch.webp)
-*Results from a background bootstrap run appear in the open app without a reload, alongside when the stored result finished.*
+![The Bootstrap decay rate section of Oscillator decay during a background run, showing Run bootstrap, Progress refresh, and 31,771 of 106,750 refits (30%) at 66 seconds elapsed while the rest of the app stays interactive](plugin-asset://guide/captures/marimo-bootstrap-progress.webp)
+*While a multi-minute bootstrap runs in the background, the app stays responsive and reports live refit progress.*
+
+![The Bootstrap decay rate section of Oscillator decay after the background run finishes, showing the 95% bootstrap interval 0.1226 to 0.1275 per second and the 106,750-refit histogram updated from the watched file without a reload](plugin-asset://guide/captures/marimo-bootstrap-watch.webp)
+*When the background bootstrap finishes, the watched result file updates the interval and histogram in the open app without a reload.*
 
 ### Exporting for outside CLIO
 
@@ -214,12 +274,15 @@ A notebook can be exported to WebAssembly (`marimo export html-wasm`) in two for
   beside the notebook travel with the folder so the exported app can read them over HTTP.
   A folder export must be served over HTTP and does not open directly from disk; before
   handing it over, the agent serves it locally and checks it in the browser.
-- **One HTML file to send** (`--single-file`), which opens directly in a browser that has
-  internet access (to load Pyodide and marimo's frontend) and does not carry a `public/`
-  folder on its own.
+- **One HTML file to send** (`--single-file`), which embeds the notebook and small data
+  so it opens directly from disk in a browser with internet access (to load Pyodide and
+  marimo's frontend) and does not carry a separate `public/` folder.
 
-![The exported Oscillator decay WebAssembly folder app running in a standalone browser over HTTP, showing the sidebar, fitted decay curve and bootstrap histogram loaded from public/](plugin-asset://guide/captures/marimo-wasm-export.webp)
+![The exported Oscillator decay WebAssembly folder app served over HTTP in a standalone browser, showing the inline controls, fitted decay curve and stored 106,750-refit bootstrap histogram read from public/](plugin-asset://guide/captures/marimo-wasm-export.webp)
 *A folder export served over HTTP in a standalone browser, reading its data and stored bootstrap results from public/.*
+
+![The single-file export oscillator-decay.html opened directly from disk in the Browser tab with file:///D:/scratch-verif-marimo/... visible in the address bar and interactive Damping and Fit model controls working below](plugin-asset://guide/captures/marimo-single-file-export-disk.webp)
+*A single-file export opened directly from a file:// path on disk, ready to send as one HTML attachment.*
 
 ## Next steps
 
