@@ -667,8 +667,21 @@ class StorageAuth:
         self._changed()
         return account_id
 
-    def _location_for(self, scope: str) -> CredentialLocationInfo:
-        posture = self.vault().posture()
+    def _location_for(
+        self,
+        scope: str,
+        *,
+        provider: str | None = None,
+        kind: str | None = None,
+        signed_in: bool = False,
+    ) -> CredentialLocationInfo:
+        vault = self.vault()
+        posture = vault.posture()
+        swarm = (
+            vault.credential_swarm_info(provider, kind=kind, signed_in=signed_in)
+            if provider
+            else None
+        )
         return CredentialLocationInfo(
             backend=posture.active_backend,
             store_label=posture.store_label,
@@ -676,18 +689,32 @@ class StorageAuth:
             locked=posture.locked,
             policy_locked=posture.policy_locked,
             detail=posture.host_reason if posture.active_backend == "policy_blocked" else "",
+            swarm=swarm,
         )
 
-    def _location_for_or_env(self, scope: str, *, env_var: str) -> CredentialLocationInfo:
+    def _location_for_or_env(
+        self,
+        scope: str,
+        *,
+        env_var: str,
+        provider: str | None = None,
+        kind: str | None = None,
+    ) -> CredentialLocationInfo:
         vault = self.vault()
         posture = vault.posture()
         if env_var and vault.settings.policy.allow_env_credential_seeding:
+            swarm = (
+                vault.credential_swarm_info(provider, kind=kind, signed_in=True)
+                if provider
+                else None
+            )
             return CredentialLocationInfo(
                 backend="environment",
                 store_label=f"Environment ({env_var})",
                 scope=env_var,
                 locked=False,
                 policy_locked=posture.policy_locked,
+                swarm=swarm,
             )
         detail = (
             f"Environment credential {env_var} is disabled by policy"
@@ -701,20 +728,28 @@ class StorageAuth:
             locked=posture.locked,
             policy_locked=posture.policy_locked,
             detail=detail,
+            swarm=None,
         )
 
     def credential_location(self, record: SourceRecord) -> CredentialLocationInfo | None:
         """Return non-secret provenance describing where ``record``'s credential lives."""
         provider = record.source.provider
         if provider == "sftp":
+            scope = f"{_SFTP_PREFIX}{record.source.id}"
             with self._lock:
                 if record.source.id in self._sftp_credentials:
                     return CredentialLocationInfo(
                         backend="memory",
                         store_label="Memory only (not persisted)",
-                        scope=f"{_SFTP_PREFIX}{record.source.id}",
+                        scope=scope,
+                        swarm=self.vault().credential_swarm_info("sftp", signed_in=True),
                     )
-            return self._location_for(f"{_SFTP_PREFIX}{record.source.id}")
+            has_persisted = False
+            try:
+                has_persisted = self.vault().secret(scope) is not None
+            except Exception:  # noqa: BLE001
+                has_persisted = False
+            return self._location_for(scope, provider="sftp", signed_in=has_persisted)
         if provider == "s3":
             from clio_agent.gact.storage import s3_keys  # noqa: PLC0415
 
@@ -743,8 +778,10 @@ class StorageAuth:
         if provider == "github":
             raw_env_var = self._github_env_var()
             if raw_env_var:
-                return self._location_for_or_env(scope_key, env_var=raw_env_var)
-        return self._location_for(scope_key)
+                return self._location_for_or_env(
+                    scope_key, env_var=raw_env_var, provider="github", kind="gh_cli"
+                )
+        return self._location_for(scope_key, provider=canon, signed_in=bool(active))
 
     def account_credential_status(
         self, principal: str, clio_id: str, provider: str, host_id: str = "local"
@@ -763,13 +800,15 @@ class StorageAuth:
         if self.account_connected(principal, clio_id, provider, host_id):
             if active and active[-1].location is not None:
                 return True, active[-1].location
-            return True, self._location_for(scope_key)
+            return True, self._location_for(scope_key, provider=canon, signed_in=True)
         if provider == "github":
             raw_env_var = self._github_env_var()
             if raw_env_var:
-                loc = self._location_for_or_env(scope_key, env_var=raw_env_var)
+                loc = self._location_for_or_env(
+                    scope_key, env_var=raw_env_var, provider="github", kind="gh_cli"
+                )
                 return loc.backend == "environment", loc
-        return False, self._location_for(scope_key)
+        return False, self._location_for(scope_key, provider=canon, signed_in=False)
 
     def reset_source(self, source_id: str) -> None:
         """Clear only source consent and account selection when its setup changes."""

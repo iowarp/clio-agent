@@ -49,7 +49,7 @@ class ClioAgent(Service):
             },
             {
                 "name": "vault_dir",
-                "msg": "Path to the site token vault directory (defaults to ~/.clio-relay/vault)",
+                "msg": "Path to the site token vault directory (defaults to ~/.config/clio/vault)",
                 "type": str,
                 "default": "",
             },

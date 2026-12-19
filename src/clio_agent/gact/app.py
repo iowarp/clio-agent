@@ -490,9 +490,16 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not os.environ.get("CLIO_VAULT_DIR", "").strip():
         try:
             from clio_agent.gact.relay_carrier import get_relay_carrier  # noqa: PLC0415
+            from clio_agent.gact.vault_settings import sync_vault_settings  # noqa: PLC0415
             from clio_agent.vault import Keeper, get_vault  # noqa: PLC0415
 
-            vault_keeper = Keeper(get_vault(), carrier=get_relay_carrier(app))
+            vault = get_vault()
+            settings = sync_vault_settings(vault)
+            vault_keeper = Keeper(
+                vault,
+                carrier=get_relay_carrier(app),
+                interval_s=settings.keeper_interval_s,
+            )
             await vault_keeper.start()
             app.state.vault_keeper = vault_keeper
         except Exception as exc:  # noqa: BLE001

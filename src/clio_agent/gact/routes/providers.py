@@ -302,15 +302,30 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         overlay_default = model_discovery.overlay_default_model(preset.id, preset.provider)
         return overlay_default or preset.suggested_model
 
-    def _provider_credential_location(preset: "LMProviderPreset") -> dict[str, Any] | None:
+    def _provider_credential_location(
+        preset: "LMProviderPreset", *, is_authed: bool = True
+    ) -> dict[str, Any] | None:
         import os  # noqa: PLC0415
 
         from clio_schemas.secret_storage import CredentialLocationInfo  # noqa: PLC0415
 
         from clio_agent.vault import get_vault  # noqa: PLC0415
 
-        def _vault_loc(vault: Any, scope: str, *, detail: str = "") -> CredentialLocationInfo:
+        def _vault_loc(
+            vault: Any,
+            scope: str,
+            *,
+            provider_id: str | None = None,
+            kind: str | None = None,
+            signed_in: bool = True,
+            detail: str = "",
+        ) -> CredentialLocationInfo:
             posture = vault.posture()
+            swarm = (
+                vault.credential_swarm_info(provider_id, kind=kind, signed_in=signed_in)
+                if provider_id
+                else None
+            )
             return CredentialLocationInfo(
                 backend=posture.active_backend,
                 store_label=posture.store_label,
@@ -319,16 +334,29 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                 policy_locked=posture.policy_locked,
                 detail=detail
                 or (posture.host_reason if posture.active_backend == "policy_blocked" else ""),
+                swarm=swarm,
             )
 
-        def _env_loc(vault: Any, env_var: str) -> CredentialLocationInfo:
+        def _env_loc(
+            vault: Any,
+            env_var: str,
+            *,
+            provider_id: str | None = None,
+            kind: str | None = None,
+        ) -> CredentialLocationInfo:
             posture = vault.posture()
+            swarm = (
+                vault.credential_swarm_info(provider_id, kind=kind, signed_in=True)
+                if provider_id
+                else None
+            )
             return CredentialLocationInfo(
                 backend="environment",
                 store_label="Environment variable",
                 scope=env_var,
                 locked=False,
                 policy_locked=posture.policy_locked,
+                swarm=swarm,
             )
 
         try:
@@ -336,21 +364,40 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                 vault = get_vault()
                 entries = vault.list(provider="codex")
                 if entries:
-                    return _vault_loc(vault, entries[-1].id).model_dump(mode="json")
+                    return _vault_loc(
+                        vault, entries[-1].id, provider_id="codex", signed_in=True
+                    ).model_dump(mode="json")
                 if vault.posture().locked:
-                    return _vault_loc(vault, "codex/default").model_dump(mode="json")
+                    return _vault_loc(
+                        vault, "codex/default", provider_id="codex", signed_in=is_authed
+                    ).model_dump(mode="json")
                 return None
             if preset.id == "claude_code":
                 from clio_agent.providers.model_discovery import (  # noqa: PLC0415
                     claude_code as claude_code_discovery,
                 )
 
-                return claude_code_discovery.credential_location().model_dump(mode="json")
+                return claude_code_discovery.credential_location(signed_in=is_authed).model_dump(
+                    mode="json"
+                )
             if preset.provider == "argonne":
                 from clio_agent.providers import argonne_auth  # noqa: PLC0415
 
-                loc = argonne_auth.credential_location()
+                loc = argonne_auth.credential_location(signed_in=is_authed)
                 return loc.model_dump(mode="json") if loc is not None else None
+            if preset.id in {"bedrock", "vertex_ai"}:
+                if not is_authed:
+                    return None
+                vault = get_vault()
+                posture = vault.posture()
+                return CredentialLocationInfo(
+                    backend="external_cli",
+                    store_label="Host cloud sign-in",
+                    scope=preset.id,
+                    locked=False,
+                    policy_locked=posture.policy_locked,
+                    swarm=vault.credential_swarm_info(preset.id, kind="host_cloud", signed_in=True),
+                ).model_dump(mode="json")
             if preset.id == "copilot":
                 from clio_agent.gact.routes.provider_auth_copilot import (  # noqa: PLC0415
                     copilot_vault_connected,
@@ -366,11 +413,19 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                     else:
                         active = [e for e in vault.list(provider="github") if e.rejected_at is None]
                         scope = active[-1].id if active else "github/default"
-                        loc = _vault_loc(vault, scope)
+                        loc = _vault_loc(
+                            vault,
+                            scope,
+                            provider_id="github",
+                            kind=active[-1].kind if active else "github_app",
+                            signed_in=True,
+                        )
                     return loc.model_dump(mode="json")
                 raw_env_var = copilot_auth.gh_env_token_var(respect_policy=False)
                 if raw_env_var and env_allowed:
-                    return _env_loc(vault, raw_env_var).model_dump(mode="json")
+                    return _env_loc(
+                        vault, raw_env_var, provider_id="copilot", kind="gh_cli"
+                    ).model_dump(mode="json")
                 if copilot_auth.gh_cli_token():
                     detail = (
                         f"Environment variable {raw_env_var} ignored: "
@@ -381,6 +436,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                     return copilot_auth.gh_cli_location(
                         policy_locked=vault.posture().policy_locked,
                         detail=detail,
+                        signed_in=True,
                     ).model_dump(mode="json")
                 detail = (
                     f"Environment variable {raw_env_var} ignored: "
@@ -388,7 +444,13 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                     if raw_env_var and not env_allowed
                     else ""
                 )
-                return _vault_loc(vault, "github/default", detail=detail).model_dump(mode="json")
+                return _vault_loc(
+                    vault,
+                    "github/default",
+                    provider_id="copilot",
+                    signed_in=False,
+                    detail=detail,
+                ).model_dump(mode="json")
             if preset.requires_api_key:
                 from clio_agent.providers.model_discovery.overlay import (  # noqa: PLC0415
                     stored_vault_api_key,
@@ -396,7 +458,9 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
 
                 vault = get_vault()
                 if stored_vault_api_key(preset.id):
-                    return _vault_loc(vault, f"{preset.id}/default").model_dump(mode="json")
+                    return _vault_loc(
+                        vault, f"{preset.id}/default", provider_id=preset.id, signed_in=True
+                    ).model_dump(mode="json")
                 env_allowed = bool(vault.settings.policy.allow_env_credential_seeding)
                 env_var = preset_api_key_env(preset)
                 raw_env_set = bool(
@@ -411,7 +475,9 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                     )
                 )
                 if active_env and env_allowed:
-                    return _env_loc(vault, active_env).model_dump(mode="json")
+                    return _env_loc(vault, active_env, provider_id=preset.id).model_dump(
+                        mode="json"
+                    )
                 if vault.posture().locked or (raw_env_set and not env_allowed):
                     detail = (
                         f"Environment variable {active_env} ignored: "
@@ -419,9 +485,13 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                         if active_env and not env_allowed
                         else ""
                     )
-                    return _vault_loc(vault, f"{preset.id}/default", detail=detail).model_dump(
-                        mode="json"
-                    )
+                    return _vault_loc(
+                        vault,
+                        f"{preset.id}/default",
+                        provider_id=preset.id,
+                        signed_in=is_authed,
+                        detail=detail,
+                    ).model_dump(mode="json")
                 return None
         except Exception:  # noqa: BLE001
             return None
@@ -429,7 +499,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
 
     def _provider_to_wire(preset: "LMProviderPreset") -> dict[str, Any]:
         auth_methods, is_authed = _provider_auth_state(preset)
-        cred_loc = _provider_credential_location(preset)
+        cred_loc = _provider_credential_location(preset, is_authed=is_authed)
         return {
             "id": preset.id,
             "name": preset.label,

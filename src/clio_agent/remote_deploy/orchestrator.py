@@ -109,84 +109,13 @@ class RemoteClioDeployment:
         }
 
 
-def _structured_from_tool_result(raw: Any) -> dict[str, Any]:
-    """Extract structured JSON content from a FastMCP ``ToolResult`` or dict."""
-    if isinstance(raw, Mapping):
-        sc = raw.get("structuredContent") or raw.get("structured_content")
-        if isinstance(sc, Mapping):
-            inner = sc.get("result")
-            return dict(inner) if isinstance(inner, Mapping) else dict(sc)
-        return dict(raw)
-    sc = getattr(raw, "structured_content", None)
-    if isinstance(sc, Mapping):
-        inner = sc.get("result")
-        return dict(inner) if isinstance(inner, Mapping) else dict(sc)
-    content = getattr(raw, "content", None)
-    if isinstance(content, list):
-        for item in content:
-            text = getattr(item, "text", None)
-            if isinstance(text, str) and text.strip().startswith("{"):
-                try:
-                    parsed = json.loads(text)
-                    if isinstance(parsed, dict):
-                        return parsed
-                except ValueError:
-                    pass
-    return {}
-
-
-def _text_from_tool_result(raw: Any) -> str:
-    if isinstance(raw, Mapping):
-        return str(raw.get("text") or raw.get("message") or raw)
-    content = getattr(raw, "content", None)
-    if isinstance(content, list):
-        parts = [
-            str(getattr(item, "text", ""))
-            for item in content
-            if isinstance(getattr(item, "text", None), str)
-        ]
-        if parts:
-            return "\n".join(parts)
-    return str(raw)
-
-
-def _is_tool_error(raw: Any) -> bool:
-    if isinstance(raw, Mapping):
-        return bool(raw.get("isError") or raw.get("is_error") or raw.get("refusal"))
-    return bool(getattr(raw, "is_error", False) or getattr(raw, "isError", False))
-
-
 class _RelayMcpCaller:
-    """Calls ``clio-relay`` MCP tools through the active CLIO plugin page context."""
+    """Calls ``clio-relay`` MCP tools through :class:`clio_agent.gact.relay_carrier.RelayMcpCaller`."""
 
     def __init__(self, app: Any) -> None:
-        self._app = app
-        self._page_row: dict[str, Any] | None = None
+        from clio_agent.gact.relay_carrier import RelayMcpCaller  # noqa: PLC0415
 
-    async def _find_page_row(self) -> dict[str, Any]:
-        if self._page_row is not None:
-            return self._page_row
-        from clio_agent.gact.off_loop import run_off_loop  # noqa: PLC0415
-        from clio_agent.gact.plugin_pages import declared_pages  # noqa: PLC0415
-        from clio_agent.gact.relay_quit import relay_status  # noqa: PLC0415
-
-        status = await run_off_loop(relay_status, self._app)
-        if not status.get("available"):
-            reason = "not_installed" if not status.get("installed") else "no_endpoints"
-            raise RemoteDeployError(
-                "relay_plugin_unavailable",
-                f"The 'clio-relay' plugin is unavailable ({reason}).",
-                detail={"status": status},
-            )
-        pages = await run_off_loop(declared_pages, self._app)
-        row = next((page for page in pages if page.get("plugin") == RELAY_PLUGIN_ID), None)
-        if row is None or not row.get("server"):
-            raise RemoteDeployError(
-                "relay_plugin_unavailable",
-                "The 'clio-relay' plugin has no MCP server page configured.",
-            )
-        self._page_row = dict(row)
-        return self._page_row
+        self._caller = RelayMcpCaller(app)
 
     async def call(
         self,
@@ -195,52 +124,16 @@ class _RelayMcpCaller:
         *,
         quiet: bool = True,
     ) -> dict[str, Any]:
-        row = await self._find_page_row()
-        namespace = str(row["server"])
-        from clio_agent.gact import context as gact_context  # noqa: PLC0415
-        from clio_agent.gact.mcp_apps import _run_bound  # noqa: PLC0415
-        from clio_agent.gact.plugin_pages import plugin_pages  # noqa: PLC0415
-        from clio_agent.gact.plugin_tabs import _prepare_server  # noqa: PLC0415
-        from clio_agent.gact.runtime.tool_permission_layers import (  # noqa: PLC0415
-            person_answered,
-        )
-        from clio_agent.tools.tool_observation import quiet_harness_call  # noqa: PLC0415
+        from clio_agent.gact.relay_carrier import CarrierError  # noqa: PLC0415
 
-        active_sid = gact_context.active_session_id()
-        if not quiet and active_sid:
-            bound_sid = active_sid
-        else:
-            bound_sid = await plugin_pages(self._app).context(
-                str(row["plugin"]),
-                str(row["page"]),
-                create=True,
-            )
-
-        def _invoke(executor: Any) -> Any:
-            _prepare_server(executor, namespace)
-            full = f"{namespace}_{tool_name}"
-            if quiet:
-                with person_answered(full), quiet_harness_call():
-                    return executor.call_tool_result(full, arguments)
-            with person_answered(full):
-                return executor.call_tool_result(full, arguments)
-
-        raw = await _run_bound(self._app, bound_sid, _invoke)
-        structured = _structured_from_tool_result(raw)
-        if _is_tool_error(raw):
-            reason = str(
-                structured.get("reason")
-                or structured.get("error")
-                or structured.get("code")
-                or "relay_tool_failed"
-            )
-            msg = str(structured.get("message") or _text_from_tool_result(raw))
+        try:
+            return await self._caller.call(tool_name, arguments, quiet=quiet)
+        except CarrierError as exc:
             raise RemoteDeployError(
-                reason,
-                f"clio-relay {tool_name} failed: {msg}",
-                detail={"tool": tool_name, "response": structured},
-            )
-        return structured
+                exc.reason,
+                str(exc),
+                detail=exc.detail,
+            ) from exc
 
 
 def _collect_port_candidates(ports: Any, out: list[str]) -> None:
@@ -878,49 +771,44 @@ class RemoteDeployManager:
                 status = await asyncio.to_thread(carrier.where, norm_site)
                 vault_dir = status.vault_dir
             else:
+                from clio_agent.gact.routes.auth_delegations import (  # noqa: PLC0415
+                    request_or_auto_delegate,
+                )
+
                 lease_s = max(int(ttl_s), int(walltime_s), 60)
                 lease_until = datetime.now(UTC) + timedelta(seconds=lease_s)
-                plan = await asyncio.to_thread(
-                    vault.plan,
-                    norm_providers,
-                    [norm_site],
-                    lease_until,
-                    carrier=carrier,
+                launch_result = await request_or_auto_delegate(
+                    app,
+                    providers=norm_providers,
+                    sites=[norm_site],
+                    lease_until=lease_until,
+                    run_label=f"Remote deploy on {norm_site}",
                 )
-                if plan.sites and not plan.sites[0].supported:
-                    site_status = plan.sites[0]
+                if launch_result.status == "pending":
+                    pending = launch_result.pending
                     raise RemoteDeployError(
-                        site_status.problem_code or "site_unsupported",
-                        site_status.problem
-                        or f"Site '{norm_site}' cannot accept a token-vault delegation.",
-                        detail={"site": norm_site},
-                    )
-                if not plan.items:
-                    reasons = (
-                        "; ".join(
-                            f"{ex.provider}: {ex.reason or ex.reason_code}" for ex in plan.excluded
-                        )
-                        or "No requested providers can be delegated."
-                    )
-                    raise RemoteDeployError(
-                        "no_delegable_providers",
-                        reasons,
+                        "consent_required",
+                        f"Sharing credentials with '{norm_site}' requires your approval before launch.",
                         detail={
                             "site": norm_site,
-                            "excluded": [ex.model_dump(mode="json") for ex in plan.excluded],
+                            "request_id": pending.request_id if pending is not None else "",
+                            "pending": pending.model_dump(mode="json")
+                            if pending is not None
+                            else None,
                         },
                     )
-                delegations = await asyncio.to_thread(vault.delegate, plan, carrier)
-                if not delegations:
+                if not launch_result.delegations:
                     raise RemoteDeployError(
                         "delegation_failed",
                         f"Vault delegation to '{norm_site}' produced no active delegation.",
                         detail={"site": norm_site},
                     )
-                delegation = delegations[0]
+                delegation = launch_result.delegations[0]
                 resolved_delegation_id = delegation.id
                 upkeep_map = {p.provider: str(p.upkeep) for p in delegation.providers}
-                vault_dir = plan.sites[0].vault_dir if plan.sites else ""
+                vault_dir = (
+                    launch_result.plan.sites[0].vault_dir if launch_result.plan.sites else ""
+                )
                 created_here = True
         except RemoteDeployError:
             raise
@@ -955,9 +843,9 @@ class RemoteDeployManager:
 
             remote_home = str(facts.get("remote_home") or "").strip()
             resolved_vault_dir = vault_dir.strip() or (
-                posixpath.join(remote_home, ".clio-relay", "vault")
+                posixpath.join(remote_home, ".config", "clio", "vault")
                 if remote_home
-                else "~/.clio-relay/vault"
+                else "~/.config/clio/vault"
             )
 
             # Step 3: Stage per-deployment GACT bearer token to a 0600 file (never argv).

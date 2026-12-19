@@ -530,6 +530,7 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_VAULT_DIR` | bootstrap | `src/clio_agent/auth/adapters/api_key_model.py`, `src/clio_agent/auth/adapters/claude_code.py`, `src/clio_agent/auth/adapters/copilot.py`, `src/clio_agent/gact/app.py`, `src/clio_agent/lm/admitted_dspy.py`, `src/clio_agent/paths.py`, `src/clio_agent/providers/argonne_auth.py`, `src/clio_agent/providers/claude_code_engine.py`, `src/clio_agent/providers/claude_code_options.py`, `src/clio_agent/providers/copilot/auth.py`, `src/clio_agent/providers/credentials.py`, `src/clio_agent/providers/model_discovery/claude_code.py`, `src/clio_agent/remote_deploy/jarvis_repo/clio_remote/clio_remote/clio_agent/supervisor.py`, `src/clio_agent/runtime/github_cli_account.py`, `src/clio_agent/runtime/read_rules.py`, `src/clio_agent/vault/__main__.py`, `src/clio_agent/vault/paths_internal.py`, `src/clio_agent/vault/vault.py` |
 | `CLIO_VAULT_PASSPHRASE` | secret | `src/clio_agent/vault/store/encrypted_file.py` |
 | `CLIO_VAULT_PASSPHRASE_FD` | secret | `src/clio_agent/vault/store/encrypted_file.py` |
+| `CLIO_VAULT_STORE` | bootstrap | `src/clio_agent/vault/store/__init__.py` |
 | `CLIO_VLLM_ATTN_CONNECTOR` | unmigrated | `src/clio_agent/gact/infrastructure/native_vllm.py` |
 
 ## Owned elsewhere

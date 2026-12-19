@@ -220,7 +220,7 @@ def get_token_status() -> dict[str, Any]:
     }
 
 
-def credential_location() -> CredentialLocationInfo:
+def credential_location(*, signed_in: bool = True) -> CredentialLocationInfo:
     """Return non-secret provenance describing where ALCF credentials come from."""
     vault = get_vault()
     posture = vault.posture()
@@ -232,6 +232,7 @@ def credential_location() -> CredentialLocationInfo:
             scope=env_var,
             locked=False,
             policy_locked=posture.policy_locked,
+            swarm=vault.credential_swarm_info("argonne", kind="env_token", signed_in=signed_in),
         )
     return CredentialLocationInfo(
         backend=posture.active_backend,
@@ -239,6 +240,7 @@ def credential_location() -> CredentialLocationInfo:
         scope="argonne/default",
         locked=posture.locked,
         policy_locked=posture.policy_locked,
+        swarm=vault.credential_swarm_info("argonne", kind="globus_oauth", signed_in=signed_in),
     )
 
 

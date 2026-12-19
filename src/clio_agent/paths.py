@@ -187,8 +187,16 @@ def vault_dir() -> Path:
 
 
 def site_vault_dir() -> Path:
-    """Return the default site token vault directory (``~/.clio-relay/vault``)."""
-    return Path.home() / ".clio-relay" / "vault"
+    """Return the local site token vault directory (``<user_config_dir>/site-vault``)."""
+    target = user_config_dir() / "site-vault"
+    if os.name == "nt" and target.is_dir():
+        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
+
+        try:
+            restrict_to_current_user(target)
+        except OSError as exc:
+            logger.warning("reason=site_vault_dir_acl_failed path=%s error=%s", target, exc)
+    return target
 
 
 def active_vault_dir() -> Path:

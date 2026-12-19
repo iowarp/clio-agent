@@ -9,14 +9,20 @@ from __future__ import annotations
 
 import asyncio
 import re
+import secrets
+import threading
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, NoReturn
+from typing import Any, Literal, NoReturn
 
 from clio_schemas.vault import (
+    AskMode,
     ConsentRequired,
     CredentialExpired,
     CredentialMissing,
+    Delegation,
     DelegationPlan,
+    PendingDelegationPrompt,
     SignInRequired,
     SwarmOff,
     Upkeep,
@@ -27,6 +33,11 @@ from pydantic import BaseModel, Field
 
 from clio_agent.gact.events import GLOBAL_EVENT_STREAM, Event
 from clio_agent.gact.relay_carrier import get_relay_carrier, list_configured_relay_sites
+from clio_agent.gact.vault_settings import (
+    persist_provider_swarm_setting,
+    persist_vault_ask_mode,
+    sync_vault_settings,
+)
 from clio_agent.vault import (
     Keeper,
     SecretStoreBlockedError,
@@ -60,6 +71,205 @@ class _DelegationRequest(BaseModel):
     duration: str | None = Field(default=None)
     until_recalled: bool = Field(default=False)
     upkeep_overrides: dict[str, str] | None = Field(default=None)
+    remember_for_site: bool = Field(default=False)
+
+
+class _ApproveDelegationRequest(BaseModel):
+    """Payload accepted by ``POST /v1/auth/delegations/approve``."""
+
+    request_id: str | None = Field(default=None)
+    pending_id: str | None = Field(default=None)
+    site: str | None = Field(default=None)
+    providers: list[str] | None = Field(default=None)
+    duration_seconds: int | None = Field(default=None, ge=60)
+    duration: str | None = Field(default=None)
+    until_recalled: bool | None = Field(default=None)
+    upkeep_overrides: dict[str, str] | None = Field(default=None)
+    remember_for_site: bool = Field(default=False)
+    ask_mode: AskMode | None = Field(default=None)
+    ask_scope: Literal["site", "global"] = Field(default="site")
+
+
+class _ProviderSwarmRequest(BaseModel):
+    """Payload accepted by ``PUT /v1/auth/providers/{provider}/swarm``."""
+
+    enabled: bool | None = Field(default=None)
+    swarm: Literal["on", "off", "auto"] | None = Field(default=None)
+
+
+@dataclass
+class _PendingDelegationEntry:
+    """In-memory pending launch-approval record held on ``app.state``."""
+
+    prompt: PendingDelegationPrompt
+    providers: list[str]
+    sites: list[str]
+    lease_until: datetime | None
+    until_recalled: bool
+    upkeep_overrides: dict[str, str] | None = None
+    event: asyncio.Event | None = None
+    decision: Literal["pending", "approved", "declined"] = "pending"
+    delegations: list[Delegation] = field(default_factory=list)
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class DelegationLaunchResult:
+    """Outcome of :func:`request_or_auto_delegate`."""
+
+    status: Literal["delegated", "pending"]
+    plan: DelegationPlan
+    delegations: list[Delegation] = field(default_factory=list)
+    pending: PendingDelegationPrompt | None = None
+
+
+def _pending_registry(app: Any) -> tuple[threading.Lock, dict[str, _PendingDelegationEntry]]:
+    lock = getattr(app.state, "_pending_delegations_lock", None)
+    store = getattr(app.state, "_pending_delegations", None)
+    if lock is None or store is None:
+        lock = threading.Lock()
+        store = {}
+        app.state._pending_delegations_lock = lock
+        app.state._pending_delegations = store
+    return lock, store
+
+
+def _format_utc_iso_now() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _emit_pending_event(
+    app: Any,
+    event_type: str,
+    payload: dict[str, Any],
+    *,
+    session_id: str | None = None,
+) -> None:
+    bus = getattr(app.state, "bus", None)
+    if bus is None:
+        return
+    try:
+        bus.publish(Event(type=event_type, session_id=GLOBAL_EVENT_STREAM, payload=payload))
+        if session_id and session_id != GLOBAL_EVENT_STREAM:
+            bus.publish(Event(type=event_type, session_id=session_id, payload=payload))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def request_or_auto_delegate(
+    app: Any,
+    *,
+    providers: list[str],
+    sites: list[str],
+    lease_until: datetime | None,
+    until_recalled: bool = False,
+    upkeep_overrides: dict[str, str] | None = None,
+    session_id: str | None = None,
+    run_label: str | None = None,
+    wait_timeout_s: float = 0.0,
+) -> DelegationLaunchResult:
+    """Plan delegation and either auto-delegate or queue a pending approval prompt.
+
+    Honours ``vault.ask`` (``every_launch`` | ``once_per_site`` | ``never``) and
+    ``<vault_dir>/approved_sites.json``. When ``plan.requires_approval`` is
+    ``False`` (``never``, or ``once_per_site`` with all ``(site, provider)``
+    pairs already approved), delegates immediately; otherwise records a
+    :class:`PendingDelegationPrompt` retrievable via
+    ``GET /v1/auth/delegations/pending`` and resolvable via
+    ``POST /v1/auth/delegations/approve`` or
+    ``POST /v1/auth/delegations/{pending_id}/decline``.
+    """
+    vault = get_vault()
+    sync_vault_settings(vault)
+    carrier = get_relay_carrier(app)
+    plan = await asyncio.to_thread(
+        vault.plan,
+        providers,
+        sites,
+        lease_until,
+        until_recalled=until_recalled,
+        carrier=carrier,
+    )
+    plan = apply_upkeep_overrides(vault, plan, upkeep_overrides)
+
+    if plan.sites and all(not s.supported for s in plan.sites):
+        first = plan.sites[0]
+        raise VaultError(
+            first.problem_code or "site_unsupported",
+            first.problem or f"Site '{first.site_id}' cannot accept a token-vault delegation.",
+        )
+    if not plan.items:
+        reasons = (
+            "; ".join(f"{ex.provider}: {ex.reason or ex.reason_code}" for ex in plan.excluded)
+            or "No requested providers can be delegated."
+        )
+        raise SwarmOff("vault", reasons)
+
+    if not plan.requires_approval:
+        delegations = await asyncio.to_thread(vault.delegate, plan, carrier)
+        _wake_keeper(app)
+        _emit_delegation_event(
+            app,
+            {
+                "action": "created",
+                "sites": list(sites),
+                "delegation_ids": [d.id for d in delegations],
+                "auto_approved": True,
+            },
+        )
+        return DelegationLaunchResult(
+            status="delegated",
+            plan=plan,
+            delegations=delegations,
+        )
+
+    request_id = f"pend-{secrets.token_hex(6)}"
+    prompt = PendingDelegationPrompt(
+        request_id=request_id,
+        created_at=_format_utc_iso_now(),
+        plan=plan,
+        session_id=session_id,
+        run_label=run_label or "",
+    )
+    waiter = asyncio.Event() if wait_timeout_s > 0 else None
+    entry = _PendingDelegationEntry(
+        prompt=prompt,
+        providers=list(providers),
+        sites=list(sites),
+        lease_until=lease_until,
+        until_recalled=until_recalled,
+        upkeep_overrides=dict(upkeep_overrides) if upkeep_overrides else None,
+        event=waiter,
+    )
+    lock, store = _pending_registry(app)
+    with lock:
+        store[request_id] = entry
+
+    _emit_pending_event(
+        app,
+        "auth.delegation.pending",
+        {"pending": prompt.model_dump(mode="json")},
+        session_id=session_id,
+    )
+
+    if waiter is not None and wait_timeout_s > 0:
+        try:
+            await asyncio.wait_for(waiter.wait(), timeout=wait_timeout_s)
+        except TimeoutError:
+            return DelegationLaunchResult(status="pending", plan=plan, pending=prompt)
+        if entry.decision == "approved":
+            return DelegationLaunchResult(
+                status="delegated",
+                plan=entry.prompt.plan,
+                delegations=list(entry.delegations),
+                pending=prompt,
+            )
+        raise ConsentRequired(
+            "vault",
+            entry.error or "Credential sharing was declined.",
+        )
+
+    return DelegationLaunchResult(status="pending", plan=plan, pending=prompt)
 
 
 def parse_duration_seconds(
@@ -229,7 +439,141 @@ def _raise_vault_http_error(exc: Exception) -> NoReturn:
 
 
 def register_auth_delegations_routes(app: FastAPI) -> None:
-    """Register ``/v1/auth/delegations`` routes on ``app``."""
+    """Register ``/v1/auth/delegations``, ``/v1/auth/credentials``, and provider swarm routes."""
+
+    @app.get("/v1/auth/credentials")
+    async def list_auth_credentials() -> dict[str, Any]:
+        """List stored/external credentials with swarm + location metadata and provider catalog."""
+        try:
+            vault = get_vault()
+            settings = sync_vault_settings(vault)
+            posture = vault.posture()
+            creds = await asyncio.to_thread(vault.list, include_external=True)
+            signed_in_ids = {
+                vault.catalog.canonical_id(c.provider) for c in creds if c.rejected_at is None
+            }
+            catalog_rows: list[dict[str, Any]] = []
+            for spec in vault.catalog.all_providers():
+                signed_in = spec.id in signed_in_ids
+                effective_swarm = vault.credential_swarm_info(spec.id, signed_in=True)
+                catalog_rows.append(
+                    {
+                        "id": spec.id,
+                        "title": spec.title,
+                        "category": spec.category,
+                        "signed_in": signed_in,
+                        "default_swarm": spec.swarm,
+                        "swarm": (
+                            effective_swarm.model_dump(mode="json")
+                            if signed_in and effective_swarm is not None
+                            else None
+                        ),
+                        "catalog_swarm": (
+                            effective_swarm.model_dump(mode="json")
+                            if effective_swarm is not None
+                            else None
+                        ),
+                    }
+                )
+        except Exception as exc:  # noqa: BLE001
+            _raise_vault_http_error(exc)
+
+        return {
+            "credentials": [c.model_dump(mode="json") for c in creds],
+            "providers": catalog_rows,
+            "posture": posture.model_dump(mode="json"),
+            "ask_mode": settings.ask_mode,
+            "site_ask_modes": dict(settings.site_ask_modes),
+            "approved_sites": {
+                sid: sorted(provs) for sid, provs in sorted(vault.approved_sites().items())
+            },
+            "policy": {
+                "allow_remote_grant_forwarding": bool(
+                    settings.policy.allow_remote_grant_forwarding
+                ),
+                "max_remote_grant_ttl_s": settings.policy.max_remote_grant_ttl_s,
+                "policy_locked": bool(settings.policy_locked),
+            },
+        }
+
+    async def _set_provider_swarm_impl(
+        provider: str, body: _ProviderSwarmRequest
+    ) -> dict[str, Any]:
+        if body.swarm is None and body.enabled is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Specify either 'enabled' (bool) or 'swarm' ('on' | 'off' | 'auto').",
+            )
+        mode: Literal["on", "off", "auto"]
+        if body.swarm is not None:
+            mode = body.swarm
+        else:
+            mode = "on" if body.enabled else "off"
+
+        try:
+            vault = get_vault()
+            settings = sync_vault_settings(vault)
+            spec = vault.catalog.require(provider)
+            if spec.swarm == "never":
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "reason_code": spec.swarm_off_reason_code or "local_only",
+                        "reason": spec.swarm_off_reason
+                        or f"{spec.title} cannot be copied to remote machines.",
+                    },
+                )
+            if mode == "on" and not settings.policy.allow_remote_grant_forwarding:
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "reason_code": "policy_disabled",
+                        "reason": "Organization policy disables sharing credentials with remote sites.",
+                    },
+                )
+            # Check if the active credential's kind forbids swarm (e.g. GitHub App rotation).
+            active_creds = [
+                c
+                for c in vault.list(provider=spec.id, include_external=True)
+                if c.rejected_at is None
+            ]
+            if mode == "on" and active_creds:
+                active_ks = spec.kind_spec(active_creds[0].kind)
+                if active_ks is not None and active_ks.swarm_disallowed:
+                    raise HTTPException(
+                        status_code=403,
+                        detail={
+                            "reason_code": active_ks.swarm_off_reason_code or "custom",
+                            "reason": active_ks.swarm_off_reason
+                            or f"{spec.title} ({active_ks.kind}) cannot be used in a swarm.",
+                        },
+                    )
+            await asyncio.to_thread(persist_provider_swarm_setting, spec.id, mode, vault=vault)
+            swarm_info = vault.credential_swarm_info(spec.id, signed_in=True)
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            _raise_vault_http_error(exc)
+
+        _emit_delegation_event(
+            app,
+            {"action": "swarm_updated", "provider": spec.id, "mode": mode},
+        )
+        return {
+            "provider": spec.id,
+            "mode": mode,
+            "swarm": swarm_info.model_dump(mode="json") if swarm_info is not None else None,
+        }
+
+    @app.put("/v1/auth/providers/{provider}/swarm")
+    async def put_provider_swarm(provider: str, body: _ProviderSwarmRequest) -> dict[str, Any]:
+        """Toggle whether ``provider``'s credential may be copied to swarm sites."""
+        return await _set_provider_swarm_impl(provider, body)
+
+    @app.post("/v1/auth/credentials/{provider}/swarm")
+    async def post_credential_swarm(provider: str, body: _ProviderSwarmRequest) -> dict[str, Any]:
+        """Alias for ``PUT /v1/auth/providers/{provider}/swarm``."""
+        return await _set_provider_swarm_impl(provider, body)
 
     @app.get("/v1/auth/delegations")
     async def list_delegations(
@@ -239,6 +583,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
     ) -> dict[str, Any]:
         try:
             vault = get_vault()
+            sync_vault_settings(vault)
             items = vault.delegations()
         except Exception as exc:  # noqa: BLE001
             _raise_vault_http_error(exc)
@@ -255,6 +600,177 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
             "delegations": [d.model_dump(mode="json") for d in items],
             "sites": list_configured_relay_sites(app),
         }
+
+    @app.get("/v1/auth/delegations/pending")
+    async def list_pending_delegations() -> dict[str, Any]:
+        """Return launch delegation prompts currently awaiting the user's approval."""
+        lock, store = _pending_registry(app)
+        with lock:
+            entries = [e for e in store.values() if e.decision == "pending"]
+        return {
+            "pending": [entry.prompt.model_dump(mode="json") for entry in entries],
+        }
+
+    @app.post("/v1/auth/delegations/approve")
+    async def approve_pending_delegation(
+        body: _ApproveDelegationRequest,
+    ) -> dict[str, Any]:
+        """Approve a pending launch delegation (or direct plan), persist preferences, and delegate."""
+        req_id = (body.request_id or body.pending_id or "").strip()
+        entry: _PendingDelegationEntry | None = None
+        lock, store = _pending_registry(app)
+        if req_id:
+            with lock:
+                entry = store.get(req_id)
+            if entry is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Pending delegation '{req_id}' was not found or already resolved.",
+                )
+
+        try:
+            vault = get_vault()
+            sync_vault_settings(vault)
+            carrier = get_relay_carrier(app)
+
+            if entry is not None:
+                sites = list(entry.sites)
+                providers = list(entry.providers)
+                until_recalled = (
+                    body.until_recalled if body.until_recalled is not None else entry.until_recalled
+                )
+                if body.duration is not None or body.duration_seconds is not None:
+                    seconds, until_recalled = parse_duration_seconds(
+                        body.duration,
+                        body.duration_seconds or 14400,
+                        until_recalled=until_recalled,
+                    )
+                    lease_until = (
+                        None
+                        if until_recalled or seconds is None
+                        else datetime.now(UTC) + timedelta(seconds=seconds)
+                    )
+                else:
+                    lease_until = None if until_recalled else entry.lease_until
+                overrides = (
+                    body.upkeep_overrides
+                    if body.upkeep_overrides is not None
+                    else entry.upkeep_overrides
+                )
+            else:
+                if not body.site or not body.providers:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Provide 'request_id' or both 'site' and 'providers'.",
+                    )
+                sites = [body.site]
+                providers = list(body.providers)
+                seconds, until_recalled = parse_duration_seconds(
+                    body.duration,
+                    body.duration_seconds or 14400,
+                    until_recalled=bool(body.until_recalled),
+                )
+                lease_until = (
+                    None
+                    if until_recalled or seconds is None
+                    else datetime.now(UTC) + timedelta(seconds=seconds)
+                )
+                overrides = body.upkeep_overrides
+
+            plan = await asyncio.to_thread(
+                vault.plan,
+                providers,
+                sites,
+                lease_until,
+                until_recalled=until_recalled,
+                carrier=carrier,
+            )
+            plan = apply_upkeep_overrides(vault, plan, overrides)
+            if plan.sites and all(not s.supported for s in plan.sites):
+                problem = (
+                    plan.sites[0].problem or f"Site '{sites[0]}' is not available for delegation."
+                )
+                raise HTTPException(status_code=503, detail=problem)
+            if not plan.items:
+                reasons = (
+                    "; ".join(
+                        f"{ex.provider}: {ex.reason or ex.reason_code}" for ex in plan.excluded
+                    )
+                    or "No requested providers are available to share."
+                )
+                raise HTTPException(status_code=409, detail=reasons)
+
+            created = await asyncio.to_thread(vault.delegate, plan, carrier)
+
+            approved_providers = [item.provider for item in plan.items]
+            for sid in sites:
+                effective_ask = body.ask_mode or vault.settings.ask_mode_for_site(sid)
+                if body.remember_for_site or effective_ask == "once_per_site":
+                    await asyncio.to_thread(vault.record_site_approval, sid, approved_providers)
+
+            if body.ask_mode is not None:
+                target_site = sites[0] if body.ask_scope == "site" and sites else None
+                await asyncio.to_thread(
+                    persist_vault_ask_mode,
+                    body.ask_mode,
+                    site_id=target_site,
+                    vault=vault,
+                )
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            _raise_vault_http_error(exc)
+
+        if entry is not None:
+            with lock:
+                entry.decision = "approved"
+                entry.delegations = list(created)
+                store.pop(req_id, None)
+            if entry.event is not None:
+                entry.event.set()
+
+        _wake_keeper(app)
+        _emit_delegation_event(
+            app,
+            {
+                "action": "approved",
+                "request_id": req_id or None,
+                "sites": sites,
+                "delegation_ids": [d.id for d in created],
+            },
+        )
+        return {
+            "request_id": req_id or None,
+            "approved": True,
+            "delegations": [d.model_dump(mode="json") for d in created],
+            "plan": _format_plan_response(plan),
+        }
+
+    @app.post("/v1/auth/delegations/{pending_id}/decline")
+    async def decline_pending_delegation(pending_id: str) -> dict[str, Any]:
+        """Decline a pending launch delegation prompt."""
+        lock, store = _pending_registry(app)
+        with lock:
+            entry = store.pop(pending_id, None)
+        if entry is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Pending delegation '{pending_id}' was not found or already resolved.",
+            )
+        entry.decision = "declined"
+        entry.error = "Credential sharing was declined by the user."
+        if entry.event is not None:
+            entry.event.set()
+
+        _emit_delegation_event(
+            app,
+            {
+                "action": "declined",
+                "request_id": pending_id,
+                "sites": list(entry.sites),
+            },
+        )
+        return {"request_id": pending_id, "declined": True}
 
     @app.get("/v1/auth/delegations/sites")
     async def list_delegation_sites(
@@ -328,6 +844,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
                 else datetime.now(UTC) + timedelta(seconds=seconds)
             )
             vault = get_vault()
+            sync_vault_settings(vault)
             carrier = get_relay_carrier(app)
             plan = await asyncio.to_thread(
                 vault.plan,
@@ -356,6 +873,7 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
                 else datetime.now(UTC) + timedelta(seconds=seconds)
             )
             vault = get_vault()
+            sync_vault_settings(vault)
             carrier = get_relay_carrier(app)
             plan = await asyncio.to_thread(
                 vault.plan,
@@ -380,6 +898,15 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
                 )
                 raise HTTPException(status_code=409, detail=reasons)
             created = await asyncio.to_thread(vault.delegate, plan, carrier)
+            if (
+                body.remember_for_site
+                or vault.settings.ask_mode_for_site(body.site) == "once_per_site"
+            ):
+                await asyncio.to_thread(
+                    vault.record_site_approval,
+                    body.site,
+                    [item.provider for item in plan.items],
+                )
         except HTTPException:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -477,8 +1004,10 @@ def register_auth_delegations_routes(app: FastAPI) -> None:
 
 
 __all__ = [
+    "DelegationLaunchResult",
     "ITSELF_UPKEEP_WARNING",
     "apply_upkeep_overrides",
     "parse_duration_seconds",
     "register_auth_delegations_routes",
+    "request_or_auto_delegate",
 ]

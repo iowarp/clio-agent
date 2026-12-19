@@ -135,12 +135,15 @@ class ObsidianAccount:
         """Return non-secret provenance for Obsidian CLI's owner-only token file."""
         from clio_agent.vault import get_vault  # noqa: PLC0415
 
+        vault = get_vault()
+        signed_in = self.token_path.is_file()
         return CredentialLocationInfo(
             backend="external_cli",
             store_label="Obsidian Headless CLI",
             scope="storage-obsidian/auth_token",
             locked=False,
-            policy_locked=get_vault().posture().policy_locked,
+            policy_locked=vault.posture().policy_locked,
+            swarm=vault.credential_swarm_info("obsidian", signed_in=signed_in),
         )
 
     def logout(self) -> dict[str, Any]:

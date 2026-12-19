@@ -73,7 +73,7 @@ AUTH_CHECK_UNRESPONSIVE = "claude_code_auth_check_unresponsive"
 CLAUDE_CODE_CLI_STORE_LABEL = "Claude Code CLI"
 
 
-def credential_location() -> CredentialLocationInfo:
+def credential_location(*, signed_in: bool = True) -> CredentialLocationInfo:
     """Return non-secret provenance for Claude Code's credential."""
     from clio_schemas.secret_storage import CredentialLocationInfo  # noqa: PLC0415
 
@@ -81,6 +81,7 @@ def credential_location() -> CredentialLocationInfo:
 
     vault = get_vault()
     posture = vault.posture()
+    swarm = vault.credential_swarm_info("claude_code", kind="setup_token", signed_in=signed_in)
     if os.environ.get("CLIO_VAULT_DIR", "").strip() or vault.list(provider="claude_code"):
         return CredentialLocationInfo(
             backend=posture.active_backend,
@@ -88,6 +89,7 @@ def credential_location() -> CredentialLocationInfo:
             scope="claude_code",
             locked=posture.locked,
             policy_locked=posture.policy_locked,
+            swarm=swarm,
         )
     return CredentialLocationInfo(
         backend="external_cli",
@@ -95,6 +97,7 @@ def credential_location() -> CredentialLocationInfo:
         scope="claude auth",
         locked=False,
         policy_locked=posture.policy_locked,
+        swarm=swarm,
     )
 
 

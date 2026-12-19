@@ -32,10 +32,10 @@ def _open_cli_vault(args: argparse.Namespace) -> Vault:
         role = "site" if os.environ.get("CLIO_VAULT_DIR", "").strip() else "home"
 
     if raw_dir:
-        return Vault.open(Path(raw_dir), role=role)
-    if os.environ.get("CLIO_VAULT_DIR", "").strip():
-        return Vault.open(default_site_vault_dir(), role=role)
-    return Vault.open(default_home_vault_dir(), role=role)
+        return Vault.open(Path(raw_dir), role=role, env=os.environ)
+    if role == "site" or os.environ.get("CLIO_VAULT_DIR", "").strip():
+        return Vault.open(default_site_vault_dir(), role=role, env=os.environ)
+    return Vault.open(default_home_vault_dir(), role=role, env=os.environ)
 
 
 def _print_json(data: Any) -> None:

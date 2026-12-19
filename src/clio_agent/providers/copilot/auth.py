@@ -69,10 +69,13 @@ def _env_credentials_allowed() -> bool:
     return bool(get_vault().settings.policy.allow_env_credential_seeding)
 
 
-def gh_cli_location(*, policy_locked: bool = False, detail: str = "") -> CredentialLocationInfo:
+def gh_cli_location(
+    *, policy_locked: bool = False, detail: str = "", signed_in: bool = True
+) -> CredentialLocationInfo:
     """Return non-secret provenance for a credential supplied by ``gh auth token``."""
     from clio_schemas.secret_storage import CredentialLocationInfo  # noqa: PLC0415
 
+    swarm = get_vault().credential_swarm_info("copilot", kind="gh_cli", signed_in=signed_in)
     return CredentialLocationInfo(
         backend="external_cli",
         store_label=GITHUB_CLI_STORE_LABEL,
@@ -80,6 +83,7 @@ def gh_cli_location(*, policy_locked: bool = False, detail: str = "") -> Credent
         locked=False,
         policy_locked=policy_locked,
         detail=detail,
+        swarm=swarm,
     )
 
 

@@ -145,6 +145,11 @@ def location(auth: StorageAuth, source_id: str) -> CredentialLocationInfo:
         if info.id == target_id and info.location is not None:
             return info.location
     posture = vault.posture()
+    has_secret = False
+    try:
+        has_secret = vault.secret(_scope_key(source_id)) is not None
+    except Exception:  # noqa: BLE001
+        has_secret = False
     return CredentialLocationInfo(
         backend=posture.active_backend,
         store_label=posture.store_label,
@@ -152,4 +157,5 @@ def location(auth: StorageAuth, source_id: str) -> CredentialLocationInfo:
         locked=posture.locked,
         policy_locked=posture.policy_locked,
         detail=posture.host_reason if posture.active_backend == "policy_blocked" else "",
+        swarm=vault.credential_swarm_info("s3", kind="key_pair", signed_in=has_secret),
     )

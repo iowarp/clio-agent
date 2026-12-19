@@ -7,7 +7,7 @@ import logging
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 
 from clio_schemas.secret_storage import (
     SecretBackendKind,
@@ -209,7 +209,17 @@ def resolve_vault_store(
         return EncryptedFileStore(directory, env=source_env, host_reason=host_reason)
 
     if role == "site":
-        if vault_store == "os" or mode == "os_required":
+        raw_site_env = source_env.get("CLIO_VAULT_STORE", "").strip().lower()
+        effective_site_store: Literal["auto", "os", "files"] = vault_store
+        if raw_site_env in {"auto", "files", "os"}:
+            effective_site_store = cast(Literal["auto", "os", "files"], raw_site_env)
+        elif raw_site_env:
+            logger.warning(
+                "vault_site_store_unknown_override value=%r fallback=%s",
+                raw_site_env,
+                vault_store,
+            )
+        if effective_site_store == "os" or mode == "os_required":
             probe = _probe()
             if probe.available and probe.backend is not None:
                 return OSKeyringStore(

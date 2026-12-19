@@ -237,6 +237,7 @@ def secret_roots() -> tuple[Path, ...]:
         pass
     try:
         roots.append(paths.site_vault_dir())
+        roots.append(Path.home() / ".config" / "clio" / "vault")
     except (RuntimeError, ValueError):
         pass
     env_vault = os.environ.get("CLIO_VAULT_DIR", "").strip()

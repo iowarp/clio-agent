@@ -492,9 +492,16 @@ class Keeper:
                             )
                         summary["refreshed_delegations"] += 1
                     except Exception as exc:
-                        new_state = "needs_home"
+                        raw_code = str(
+                            getattr(exc, "reason", None) or getattr(exc, "code", None) or ""
+                        ).strip()
+                        last_error_code = raw_code or "unreachable"
+                        new_state = (
+                            "needs_site_signin"
+                            if last_error_code == "needs_sign_in"
+                            else "needs_home"
+                        )
                         attention_provider = refresh_entries[0][1].provider
-                        last_error_code = "unreachable"
                         last_error = (
                             f"Could not deliver refreshed credential to {item.site_label}: {exc}"
                         )

@@ -2,7 +2,7 @@
 
 Security invariants:
 - Points ``CLIO_VAULT_DIR`` at the site token vault (default
-  ``~/.clio-relay/vault``) — no bootstrap token, no issuer stream, and no SSH
+  ``~/.config/clio/vault``) — no bootstrap token, no issuer stream, and no SSH
   socket forwarding.
 - Keeps every ephemeral runtime directory (``CLIO_AGENT_HOME``,
   ``CLIO_RUNTIME_STATE_DIR``, ``XDG_CONFIG_HOME``, ``CODEX_HOME``,
@@ -308,7 +308,7 @@ def main() -> int:
         vault_dir = (
             args.vault_dir.strip()
             or os.environ.get("CLIO_VAULT_DIR", "").strip()
-            or str(Path.home() / ".clio-relay" / "vault")
+            or str(Path.home() / ".config" / "clio" / "vault")
         )
         bearer_token = _read_bearer_token(args.bearer_token_file, args.authorization_file)
         port = _pick_free_port(args.port)

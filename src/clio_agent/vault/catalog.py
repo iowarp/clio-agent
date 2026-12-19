@@ -104,7 +104,7 @@ class VaultSettings:
 
     policy: SecretStoragePolicy = field(default_factory=SecretStoragePolicy)
     policy_locked: bool = False
-    ask_mode: AskMode = "every_launch"
+    ask_mode: AskMode = "once_per_site"
     site_ask_modes: dict[str, AskMode] = field(default_factory=dict)
     approved_site_providers: dict[str, set[str]] = field(default_factory=dict)
     provider_overrides: dict[str, ProviderOverride] = field(default_factory=dict)
@@ -366,6 +366,7 @@ def _builtin_providers() -> tuple[ProviderSpec, ...]:
             id="vertex",
             title="Google Vertex AI",
             category="model",
+            aliases=("vertex_ai",),
             kinds=(KindSpec(kind="host_cloud", refresh="none", sign_in="external"),),
             swarm="never",
             swarm_off_reason_code="host_cloud_signin",

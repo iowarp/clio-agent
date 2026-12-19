@@ -610,6 +610,7 @@ def register_mcp_configuration_routes(app: FastAPI) -> None:
                 locked=posture.locked,
                 policy_locked=posture.policy_locked,
                 detail=posture.host_reason if posture.active_backend == "policy_blocked" else "",
+                swarm=vault.credential_swarm_info("mcp", signed_in=True),
             ).model_dump(mode="json")
 
         def _mcp_cred_loc(

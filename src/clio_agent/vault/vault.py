@@ -12,7 +12,7 @@ import platform
 import secrets
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -20,6 +20,7 @@ from typing import Any, Literal
 import httpx
 from clio_schemas.secret_storage import (
     CredentialLocationInfo,
+    CredentialSwarmInfo,
     RevocationOutcome,
     SecretStorePosture,
 )
@@ -83,6 +84,7 @@ from .signin.paste import PasteSignInFlow
 from .store import (
     EncryptedFileStore,
     PolicyBlockedStore,
+    SecretStoreBlockedError,
     SecretVaultLockedError,
     VaultStore,
     delete_store_preference,
@@ -96,10 +98,14 @@ from .store.windows_acl import ensure_private_dir
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "APPROVED_SITES_FILENAME",
     "Vault",
     "get_vault",
     "reset_vault",
 ]
+
+APPROVED_SITES_FILENAME = "approved_sites.json"
+APPROVED_SITES_SCHEMA = "clio.vault.approved_sites/v1"
 
 _UPKEEP_RANK: dict[Upkeep, int] = {
     Upkeep.NOTHING: 0,
@@ -190,12 +196,160 @@ class Vault:
         self._readonly_mem_entries: dict[str, Credential] = {}
         self._secret_cache: set[str] | None = None
         self._lock = threading.RLock()
+        if identity.role == "home":
+            self._load_approved_sites_into_settings()
 
     @property
     def ledger(self) -> Ledger:
         if self._ledger is None:
             self._ledger = Ledger(self.directory)
         return self._ledger
+
+    def _approved_sites_path(self) -> Path:
+        return self.directory / APPROVED_SITES_FILENAME
+
+    def _load_approved_sites_from_disk(self) -> dict[str, set[str]]:
+        path = self._approved_sites_path()
+        if not path.is_file():
+            return {}
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        sites_raw = raw.get("sites")
+        if not isinstance(sites_raw, dict):
+            return {}
+        loaded: dict[str, set[str]] = {}
+        for site_id, providers in sites_raw.items():
+            sid = str(site_id or "").strip()
+            if not sid or not isinstance(providers, list):
+                continue
+            cleaned = {
+                self.catalog.canonical_id(str(p))
+                for p in providers
+                if isinstance(p, str) and p.strip()
+            }
+            if cleaned:
+                loaded[sid] = cleaned
+        return loaded
+
+    def _load_approved_sites_into_settings(self) -> None:
+        disk = self._load_approved_sites_from_disk()
+        for site_id, providers in disk.items():
+            existing = self.settings.approved_site_providers.setdefault(site_id, set())
+            existing.update(providers)
+
+    def _save_approved_sites(self) -> None:
+        payload = {
+            "schema": APPROVED_SITES_SCHEMA,
+            "sites": {
+                site_id: sorted(providers)
+                for site_id, providers in sorted(self.settings.approved_site_providers.items())
+                if providers
+            },
+        }
+        try:
+            atomic_write_text(
+                self._approved_sites_path(),
+                json.dumps(payload, indent=2, sort_keys=True) + "\n",
+            )
+        except OSError as exc:
+            if not _is_readonly_fs_error(exc):
+                raise
+
+    def approved_sites(self) -> dict[str, set[str]]:
+        """Return a snapshot of approved ``(site_id -> {provider_id, ...})`` pairs."""
+        with self._lock:
+            return {
+                site_id: set(providers)
+                for site_id, providers in self.settings.approved_site_providers.items()
+                if providers
+            }
+
+    def record_site_approval(self, site_id: str, providers: Sequence[str]) -> None:
+        """Persist non-secret user approval for sharing ``providers`` with ``site_id``."""
+        sid = site_id.strip()
+        if not sid:
+            return
+        canonical = {self.catalog.canonical_id(p) for p in providers if p and p.strip()}
+        if not canonical:
+            return
+        with self._lock:
+            bucket = self.settings.approved_site_providers.setdefault(sid, set())
+            bucket.update(canonical)
+            self._save_approved_sites()
+
+    def revoke_site_approval(
+        self,
+        site_id: str,
+        providers: Sequence[str] | None = None,
+    ) -> None:
+        """Remove persisted site approval for ``providers`` (or all providers on ``site_id``)."""
+        sid = site_id.strip()
+        if not sid:
+            return
+        with self._lock:
+            if providers is None:
+                self.settings.approved_site_providers.pop(sid, None)
+            else:
+                bucket = self.settings.approved_site_providers.get(sid)
+                if bucket is not None:
+                    for prov in providers:
+                        if prov and prov.strip():
+                            bucket.discard(self.catalog.canonical_id(prov))
+                    if not bucket:
+                        self.settings.approved_site_providers.pop(sid, None)
+            self._save_approved_sites()
+
+    def update_settings(self, settings: VaultSettings) -> None:
+        """Replace active :class:`VaultSettings` while preserving persisted site approvals."""
+        with self._lock:
+            merged_approvals = self._load_approved_sites_from_disk()
+            for sid, provs in self.settings.approved_site_providers.items():
+                merged_approvals.setdefault(sid, set()).update(provs)
+            for sid, provs in settings.approved_site_providers.items():
+                merged_approvals.setdefault(sid, set()).update(provs)
+            settings.approved_site_providers = merged_approvals
+            self.settings = settings
+
+    def credential_swarm_info(
+        self,
+        provider: str,
+        *,
+        kind: str | None = None,
+        account: str | None = None,
+        signed_in: bool = True,
+    ) -> CredentialSwarmInfo | None:
+        """Compute canonical :class:`CredentialSwarmInfo` for one signed-in provider."""
+        if not signed_in:
+            return None
+        spec = self.catalog.require(provider)
+        cred: Credential | None = None
+        if not self.store.is_locked:
+            try:
+                candidates = [
+                    c
+                    for c in self._load_all_credentials()
+                    if self.catalog.canonical_id(c.provider) == spec.id
+                    and (account is None or c.account == account)
+                    and (kind is None or c.kind == kind)
+                ]
+                if candidates:
+                    candidates.sort(key=lambda c: 0 if c.rejected_at is None else 1)
+                    cred = candidates[0]
+            except (SecretVaultLockedError, SecretStoreBlockedError, OSError):
+                cred = None
+        if cred is None and not self.store.is_locked:
+            try:
+                ext = self._find_external_credential(spec, account=account)
+                if ext is not None and (kind is None or ext.kind == kind):
+                    cred = ext
+            except (SecretVaultLockedError, SecretStoreBlockedError, OSError):
+                cred = None
+        ks = spec.kind_spec(kind or (cred.kind if cred is not None else None))
+        return build_swarm_info(spec, ks, cred, self.settings)
 
     def _write_vault_meta(self) -> None:
         meta_path = self.directory / "vault.json"
@@ -1596,10 +1750,15 @@ class Vault:
         site_reached = False
         entries_released = 0
         error_detail = ""
+        error_code = ""
         try:
             entries_released = carrier.remove(record.site_id, delegation_id)
             site_reached = True
         except Exception as exc:
+            error_code = (
+                str(getattr(exc, "reason", None) or getattr(exc, "code", None) or "").strip()
+                or "unreachable"
+            )
             error_detail = f"Could not reach site {record.site_label}: {exc}"
 
         minted_deleted: builtins.list[str] = []
@@ -1663,7 +1822,7 @@ class Vault:
                 update={
                     "state": "taking_back",
                     "updated_at": now_iso,
-                    "last_error_code": "unreachable",
+                    "last_error_code": error_code or "unreachable",
                     "last_error": error_detail,
                 }
             )
