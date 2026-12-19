@@ -22,10 +22,10 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.runtime.report_redaction import is_sensitive_name
-from clio_agent.tools.mcp_durable_oauth import VaultTokenStorage
 
 if TYPE_CHECKING:
     from clio_agent.tools.mcp_config import MCPServerSpec
+    from clio_agent.tools.mcp_durable_oauth import VaultTokenStorage
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +39,8 @@ _SECTIONS = ("env", "headers")
 
 
 def _store(server: str) -> VaultTokenStorage:
+    from clio_agent.tools.mcp_durable_oauth import VaultTokenStorage  # noqa: PLC0415
+
     return VaultTokenStorage(_SERVER_KEY, connection_id=server)
 
 
