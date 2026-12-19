@@ -71,12 +71,21 @@ def _probe_target(credential: Credential) -> tuple[str, str, dict[str, str]] | N
     if provider == "argonne":
         url = credential.metadata.get(
             "probe_url",
-            "https://inference-api.alcf.anl.gov/resource_server/sophia/vllm/v1/models",
+            "https://inference-api.alcf.anl.gov/resource_server/sophia/models",
         )
         return ("GET", url, {"Authorization": f"Bearer {token}"})
 
     if provider == "globus":
-        url = credential.metadata.get("probe_url", "https://auth.globus.org/v2/oauth2/userinfo")
+        custom = credential.metadata.get("probe_url", "").strip()
+        if custom:
+            return ("GET", custom, {"Authorization": f"Bearer {token}"})
+        res_and_scopes = " ".join([credential.resource or "", *credential.scopes]).lower()
+        if "transfer.api.globus.org" in res_and_scopes:
+            url = "https://transfer.api.globus.org/v0.10/task_list?limit=1"
+        elif "funcx" in res_and_scopes or "facd7ccc-c5f4-42aa-916b-a0e270e2c2a9" in res_and_scopes:
+            url = "https://compute.api.globus.org/v2/endpoints"
+        else:
+            url = "https://auth.globus.org/v2/oauth2/userinfo"
         return ("GET", url, {"Authorization": f"Bearer {token}"})
 
     if provider == "ndp":
@@ -88,7 +97,7 @@ def _probe_target(credential: Credential) -> tuple[str, str, dict[str, str]] | N
     if provider in {"gdrive", "google_drive"}:
         return (
             "GET",
-            "https://www.googleapis.com/oauth2/v3/userinfo",
+            "https://www.googleapis.com/drive/v3/about?fields=user",
             {"Authorization": f"Bearer {token}"},
         )
 
