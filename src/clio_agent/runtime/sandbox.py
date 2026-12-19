@@ -442,6 +442,8 @@ def _child_cache_env(
             key for key in redirected if key not in {"LOCALAPPDATA", "APPDATA", "TEMP", "TMP"}
         )
     overlay: dict[str, str] = dict.fromkeys(redirected, target)
+    overlay["XDG_DATA_HOME"] = str(cache_dir / "xdg" / "data")
+    overlay["XDG_STATE_HOME"] = str(cache_dir / "xdg" / "state")
     overlay["FASTMCP_CHECK_FOR_UPDATES"] = "off"
     # A deep cache dir leaves no room for a unix socket under TEMP/TMP (ssh ControlMaster,
     # munge, multiprocessing); a short /tmp alias leads to the same folder.
@@ -456,11 +458,12 @@ def _child_cache_env(
     return overlay
 
 
-#: The variables Codex's MXC container replaces with its per-launch ``AC`` profile, which the
-#: fence does not grant and which is discarded on the next launch. ``APPDATA`` is not among
-#: them: MXC keeps the real roaming folder (uv's tools, Pythons and credentials, npm, pip and
-#: gh settings), which a confined child reads but does not write, as ``~/.config`` elsewhere.
-MXC_CONTAINER_ENV_KEYS: tuple[str, ...] = ("LOCALAPPDATA", "TEMP", "TMP")
+#: The variables Codex's MXC container replaces with its per-launch ``AC`` profile (or leaves
+#: on the read-only host user profile for ``USERPROFILE`` dotdir state/lockfiles), which the
+#: fence does not grant. ``APPDATA``, ``HOMEDRIVE`` and ``HOMEPATH`` are not among them: MXC
+#: keeps the real roaming folder and OS profile path (uv/npm/pip/gh settings, git global config
+#: and OpenSSH keys), which a confined child reads without writing.
+MXC_CONTAINER_ENV_KEYS: tuple[str, ...] = ("LOCALAPPDATA", "TEMP", "TMP", "USERPROFILE")
 _CONTAINER_ENV_SHIM = Path(__file__).with_name("fence_container_env.py")
 
 
@@ -477,7 +480,7 @@ def _mxc_container_env(
     state: SandboxResult,
     chosen: Optional[Mapping[str, str]] = None,
 ) -> dict[str, str]:
-    """``LOCALAPPDATA``/``TEMP``/``TMP`` and the person's PowerShell policy
+    """``LOCALAPPDATA``/``TEMP``/``TMP``/``USERPROFILE`` and the person's PowerShell policy
     (:mod:`fence_powershell`) for inside the MXC container, else empty.
 
     They point at the child's cache folder (``paths.workspace_cache_dir`` of its first root):
@@ -504,18 +507,25 @@ def _mxc_container_env(
         )
         return {}
     temp = cache_dir / "Temp"
-    try:
-        temp.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        logger.warning(
-            "sandbox container env skipped reason=child_cache_dir_create_failed "
-            "dir=%s error=%s: %s",
-            temp,
-            type(exc).__name__,
-            exc,
-        )
-        return {}
-    environment = {"LOCALAPPDATA": str(cache_dir), "TEMP": str(temp), "TMP": str(temp)}
+    home = cache_dir / "home"
+    for folder in (temp, home):
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            logger.warning(
+                "sandbox container env skipped reason=child_cache_dir_create_failed "
+                "dir=%s error=%s: %s",
+                folder,
+                type(exc).__name__,
+                exc,
+            )
+            return {}
+    environment = {
+        "LOCALAPPDATA": str(cache_dir),
+        "TEMP": str(temp),
+        "TMP": str(temp),
+        "USERPROFILE": str(home),
+    }
     environment.update(
         {key: value for key, value in (chosen or {}).items() if key in MXC_CONTAINER_ENV_KEYS}
     )
