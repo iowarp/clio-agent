@@ -1,17 +1,24 @@
 """Whether a conversation's study is in a state its agent may end a turn on.
 
-Two states are read from what the log and the transcript hold, never from the agent's
-prose:
+Three states are read from what the log, the task history and the transcript hold, never
+from the agent's prose:
 
 * **Concluded, with entries undecided.** The branch has a standing Conclusion while a
   question, a hypothesis or an experiment written before it still carries its first
-  status. A reader of
-  the Science log sees a finished study whose question is open. One ``set_status`` per
-  entry settles it, so the turn is held until none is left.
+  status. A reader of the Science log sees a finished study whose question is open. One
+  ``set_status`` per entry settles it, so the turn is held until none is left.
+* **Open study after empirical runs, with checks or conclusion unfinished.** Empirical
+  calls ran in the conversation, no active plan already owns the turn-end reminder, and
+  the branch's question still has no standing Conclusion (including any standing checks
+  reported by :func:`clio_agent.gact.science_log.checks.open_checks`). Held once so the
+  agent records check outcomes and the conclusion — or asks/ends when genuinely waiting
+  on the person.
 * **Work since the last entry.** After the branch's latest entry the conversation made
-  calls that run or change something, and none of them is in the log. Whether they
-  belong in the study is the agent's judgement, so the turn is held once: the agent
-  records them, or ends the turn again and the turn ends.
+  empirical calls that run or change something, and none of them is in the log. Held
+  once so the agent records them or ends the turn.
+
+Turns in plan mode, stopped by the person, or waiting on an open question, pending
+approval or running background task are never held.
 
 :func:`stop_decision` is what the science-log plugin's ``stop`` hook returns. The hold
 itself is the bounded Stop re-drive (:mod:`clio_agent.gact.hooks.stop_loop`).
@@ -220,6 +227,113 @@ def empirical_calls_since(messages: Iterable[Any], since: str) -> Counter[str]:
     return found
 
 
+def _pauses_turn(app: Any, session_id: str) -> bool:
+    """True when the turn ended in plan mode, on a user stop, or waiting on a person/task."""
+    from clio_agent.gact.session_input import stopped_by_person  # noqa: PLC0415
+
+    sessions = getattr(app.state, "sessions", None)
+    session = (
+        sessions.get(session_id) if sessions is not None and hasattr(sessions, "get") else None
+    )
+    if session is not None and str(getattr(session, "mode", "") or "") == "plan":
+        return True
+    permissions = getattr(app.state, "permissions", None)
+    if isinstance(permissions, Mapping) and any(
+        isinstance(row, Mapping)
+        and str(row.get("session_id") or "") == session_id
+        and row.get("status") == "pending"
+        for row in list(permissions.values())
+    ):
+        return True
+    history = getattr(app.state, "task_history", None)
+    if history is None:
+        return False
+    if hasattr(history, "latest_assignment") and stopped_by_person(
+        history.latest_assignment(session_id)
+    ):
+        return True
+    if hasattr(history, "tree_handles") and hasattr(history, "task_snapshot"):
+        for handle in history.tree_handles(session_id, active_only=True):
+            snap = history.task_snapshot(handle)
+            if snap is not None and snap.terminal_at is None and snap.kind != "Session":
+                return True
+    return False
+
+
+def _has_open_plan(app: Any, session_id: str) -> bool:
+    """True when an active or approved plan already owns the turn-end study-check reminder."""
+    from clio_agent.gact.session_plan import plan_state  # noqa: PLC0415
+
+    sessions = getattr(app.state, "sessions", None)
+    session = (
+        sessions.get(session_id) if sessions is not None and hasattr(sessions, "get") else None
+    )
+    if session is None:
+        return False
+    return str(plan_state(session).get("status") or "") in {"approved", "active"}
+
+
+def unconcluded_study_message(
+    entries: list[dict[str, Any]],
+    branch: str,
+    *,
+    calls_after: Counter[str] | None = None,
+    since: str = "",
+) -> str:
+    """What the agent reads when empirical runs happened on an unconcluded open study."""
+    from clio_agent.gact.science_log.checks import (  # noqa: PLC0415
+        open_checks,
+        open_checks_text,
+    )
+
+    has_conclusion = any(
+        entry.get("type") == "conclusion"
+        and entry.get("branch") == branch
+        and entry.get("status") in STANDING
+        for entry in entries
+    )
+    if has_conclusion:
+        return ""
+    open_questions = [
+        str(entry["id"])
+        for entry in entries
+        if entry.get("type") == "question"
+        and entry.get("branch") == branch
+        and entry.get("status") == "open"
+    ]
+    checks = open_checks(entries)
+    if not open_questions and not checks:
+        return ""
+    parts: list[str] = []
+    if calls_after and since:
+        named = ", ".join(
+            f"{name} ×{count}" if count > 1 else name
+            for name, count in calls_after.most_common(NAMED_TOOLS)
+        )
+        parts.append(
+            f"Since the study's last entry at {since[11:19]} UTC, "
+            f"{sum(calls_after.values())} empirical call"
+            f"{'s' if sum(calls_after.values()) != 1 else ''} ran ({named})."
+        )
+    q_label = f" ({', '.join(open_questions)})" if open_questions else ""
+    if checks:
+        parts.append(
+            f"This study's question{q_label} has no recorded conclusion yet, and "
+            f"{len(checks)} standing check{'s are' if len(checks) != 1 else ' is'} still open:\n"
+            f"{open_checks_text(checks)}"
+        )
+    else:
+        parts.append(f"This study's question{q_label} is still open with no recorded conclusion.")
+    parts.append(
+        "If the study has reached an answer, record each check's outcome on an observation "
+        "(links={experiment, check}, fields={from_calls, outcome={call, field}, result}), "
+        "write the conclusion, and settle the question, hypotheses and experiments with "
+        "set_status. Where no run can meet an objective check, ask the person with ask_user "
+        "or set_status(status='waived'); if already waiting on the person, end the turn."
+    )
+    return "\n".join(parts)
+
+
 def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, str] | None:
     """A ``deny`` with its reason while the study is not in a state to end on; else None.
 
@@ -233,9 +347,10 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
         return None
     log = science_log(app)
     study = log.study_of(session_id)
-    if study is None:
+    if study is None or _pauses_turn(app, session_id):
         return None
-    rows = undecided_after_conclusion(log.effective(study), session_id)
+    effective = log.effective(study)
+    rows = undecided_after_conclusion(effective, session_id)
     if rows:
         return {"decision": "deny", "reason": said(rows), "state": "undecided_after_conclusion"}
     if held_before:
@@ -245,9 +360,14 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
         return None
     since = max(str(entry.get("created_at") or "") for entry in own)
     messages = getattr(app.state, "messages", {})
-    calls = empirical_calls_since(
-        messages.get(session_id, []) if hasattr(messages, "get") else [], since
-    )
+    session_messages = messages.get(session_id, []) if hasattr(messages, "get") else []
+    calls = empirical_calls_since(session_messages, since)
+    if not _has_open_plan(app, session_id) and empirical_calls_since(session_messages, ""):
+        unconcluded = unconcluded_study_message(
+            effective, session_id, calls_after=calls, since=since
+        )
+        if unconcluded:
+            return {"decision": "deny", "reason": unconcluded, "state": "study_unconcluded"}
     if not calls:
         return None
     return {
@@ -262,6 +382,7 @@ __all__ = [
     "calls_since",
     "empirical_calls_since",
     "stop_decision",
+    "unconcluded_study_message",
     "undecided_after_conclusion",
     "work_message",
 ]

@@ -1385,6 +1385,7 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     and dashboards never trigger work_after_last_entry while real runs still do."""
     from clio_agent.gact.science_log.finish_state import (
         empirical_calls_since,
+        unconcluded_study_message,
         undecided_after_conclusion,
     )
 
@@ -1401,6 +1402,9 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
     )["id"]
     exp = study.entry("experiment", {"method": "Measure drag"}, {"hypothesis": h})["id"]
     chk = _check(study, q, role="objective")["id"]
+    unconcluded_before = unconcluded_study_message(list(study.entries().values()), study.sid)
+    assert chk in unconcluded_before
+    assert "no outcome" in unconcluded_before
     run = study.call("run_python", {"status": "completed", "value": {"ok": True, "drag": 9.4}})
     obs = study.entry(
         "observation",
