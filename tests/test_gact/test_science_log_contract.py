@@ -1515,7 +1515,68 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
             metadata={"started_at": "2026-12-19T12:02:00+00:00"},
         )
     )
-    assert dict(empirical_calls_since(post_messages, since)) == {"run_python": 1}
+    assert dict(empirical_calls_since(post_messages, since, app=study.app)) == {"run_python": 1}
+
+    # Read-only native tools (READ_ONLY_ATTR) and workspace MCP tools with readOnlyHint=True
+    # do NOT count as empirical mutating calls, whereas workspace MCP tools without
+    # readOnlyHint DO count.
+    from clio_agent.gact.runtime.app_state import per_app_dict
+
+    per_app_dict("tool_definitions", app=study.app)["bench_apparatus"] = {
+        "name": "bench_apparatus",
+        "annotations": {"readOnlyHint": True},
+    }
+    per_app_dict("tool_definitions", app=study.app)["bench_measure"] = {
+        "name": "bench_measure",
+        "annotations": {},
+    }
+    ro_messages = [
+        Message(
+            id="msg_ro_1",
+            session_id=study.sid,
+            role="assistant",
+            created_at="2026-12-19T12:05:00+00:00",
+            updated_at="2026-12-19T12:05:05+00:00",
+            parts=[
+                Part(
+                    id="prt_ro_1",
+                    type="tool_call",
+                    call_id="c_search",
+                    tool_name="search_tools",
+                    input={"query": "bench"},
+                    metadata={"started_at": "2026-12-19T12:05:01+00:00"},
+                ),
+                Part(
+                    id="prt_ro_2",
+                    type="tool_call",
+                    call_id="c_mem",
+                    tool_name="memory_read",
+                    input={"scope": "workspace"},
+                    metadata={"started_at": "2026-12-19T12:05:02+00:00"},
+                ),
+                Part(
+                    id="prt_ro_3",
+                    type="tool_call",
+                    call_id="c_app",
+                    tool_name="bench_apparatus",
+                    input={},
+                    metadata={"started_at": "2026-12-19T12:05:03+00:00"},
+                ),
+            ],
+        )
+    ]
+    assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {}
+    ro_messages[0].parts.append(
+        Part(
+            id="prt_ro_4",
+            type="tool_call",
+            call_id="c_meas",
+            tool_name="bench_measure",
+            input={"arm_length_m": 1.0},
+            metadata={"started_at": "2026-12-19T12:05:04+00:00"},
+        )
+    )
+    assert dict(empirical_calls_since(ro_messages, since, app=study.app)) == {"bench_measure": 1}
 
 
 def test_study_report_compiles_checks_normalizes_citations_and_versions(
