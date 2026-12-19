@@ -26,8 +26,64 @@ from typing import Any
 from clio_agent.gact.science_log.unsettled import said, unsettled
 
 LOG_TOOLS = frozenset(
-    {"log_entry", "link", "set_status", "query_log", "list_studies", "export_measurements"}
+    {
+        "log_entry",
+        "link",
+        "set_status",
+        "query_log",
+        "list_studies",
+        "export_measurements",
+        "write_study_report",
+    }
 )
+#: Tools that display/inspect views, manage browser pages or A2UI surfaces, maintain plans
+#: or todos, ask the person, or inspect/await already-launched tasks without running new
+#: empirical study work. Excluded from ``work_after_last_entry`` so reopening a view,
+#: taking a screenshot, or updating a dashboard/plan never coerces trivia into the log.
+NON_EMPIRICAL_TOOLS = LOG_TOOLS | frozenset(
+    {
+        "browser_open",
+        "browser_pages",
+        "browser_close",
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_read",
+        "browser_act",
+        "browser_wait",
+        "browser_screenshot",
+        "browser_evaluate",
+        "view_image",
+        "create_a2ui_surface",
+        "update_a2ui_components",
+        "update_a2ui_data_model",
+        "delete_a2ui_surface",
+        "publish_dashboard_report",
+        "designate_artifact",
+        "plan_create",
+        "plan_update",
+        "plan_exit",
+        "write_todos",
+        "ask_user",
+        "load_skill",
+        "list_tasks",
+        "observe_tasks",
+        "wait_tasks",
+        "get_task_result",
+        "read_task_output",
+        "cancel_tasks",
+        "observe_agent_tasks",
+        "wait_agent_tasks",
+        "send_agent_message",
+        "pause_agent",
+        "resume_agent",
+        "restart_agent",
+        "web_fetch",
+        "web_search",
+        "literature_search",
+        "literature_lookup",
+    }
+)
+CODE_TOOLS = frozenset({"run_python", "run_code"})
 STANDING = frozenset({"recorded"})
 NAMED_TOOLS = 8
 
@@ -95,11 +151,73 @@ def work_message(calls: Counter[str], since: str) -> str:
 def _counts(name: str, arguments: Any) -> bool:
     from clio_agent.gact.runtime.grant_resolver import is_read_only  # noqa: PLC0415
 
-    if name in LOG_TOOLS:
+    if name in NON_EMPIRICAL_TOOLS:
         return False
     return not is_read_only(
         "tool", name, arguments if isinstance(arguments, Mapping) else None, None
     )
+
+
+def empirical_calls_since(messages: Iterable[Any], since: str) -> Counter[str]:
+    """Empirical tool calls started after ``since`` that run or mutate study work.
+
+    Excludes failed calls, read-only calls, :data:`NON_EMPIRICAL_TOOLS` (views, dashboards,
+    browser/screenshots, plans/todos, ``ask_user``, task waits), and ``run_python`` /
+    ``run_code`` scripts whose nested ``parent_call_id`` calls are non-empty and consist
+    solely of read-only or non-empirical calls (for example opening a view or taking a
+    browser screenshot).
+    """
+    message_list = list(messages)
+    failed_ids: set[str] = set()
+    children_by_parent: dict[str, list[tuple[str, Any, str]]] = {}
+    top_calls: list[tuple[str, Any, str]] = []
+
+    for message in message_list:
+        fallback = str(_part(message, "created_at") or "")
+        for part in _part(message, "parts") or ():
+            ptype = _part(part, "type")
+            if ptype == "tool_result":
+                cid = str(
+                    _part(part, "call_id") or _part(part, "tool_call_id") or _part(part, "id") or ""
+                )
+                structured = _part(part, "structured_content")
+                status = (
+                    str(structured.get("status") or "") if isinstance(structured, Mapping) else ""
+                )
+                if bool(_part(part, "is_error")) or status in {"failed", "error", "cancelled"}:
+                    if cid:
+                        failed_ids.add(cid)
+            elif ptype == "tool_call":
+                meta = _part(part, "metadata") or {}
+                started = str(
+                    (meta.get("started_at") if isinstance(meta, Mapping) else "") or fallback
+                )
+                name = str(_part(part, "tool_name") or "")
+                cid = str(_part(part, "call_id") or _part(part, "id") or "")
+                parent_id = str(
+                    (meta.get("parent_call_id") if isinstance(meta, Mapping) else "") or ""
+                )
+                inp = _part(part, "input")
+                if parent_id:
+                    children_by_parent.setdefault(parent_id, []).append((name, inp, cid))
+                elif name and started > since:
+                    top_calls.append((name, inp, cid))
+
+    found: Counter[str] = Counter()
+    for name, inp, cid in top_calls:
+        if cid and cid in failed_ids:
+            continue
+        if not _counts(name, inp):
+            continue
+        if name in CODE_TOOLS and cid and cid in children_by_parent:
+            children = children_by_parent[cid]
+            if children and all(
+                (child_id and child_id in failed_ids) or not _counts(child_name, child_inp)
+                for child_name, child_inp, child_id in children
+            ):
+                continue
+        found[name] += 1
+    return found
 
 
 def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, str] | None:
@@ -127,8 +245,8 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
         return None
     since = max(str(entry.get("created_at") or "") for entry in own)
     messages = getattr(app.state, "messages", {})
-    calls = calls_since(
-        messages.get(session_id, []) if hasattr(messages, "get") else [], since, _counts
+    calls = empirical_calls_since(
+        messages.get(session_id, []) if hasattr(messages, "get") else [], since
     )
     if not calls:
         return None
@@ -140,7 +258,9 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
 
 
 __all__ = [
+    "NON_EMPIRICAL_TOOLS",
     "calls_since",
+    "empirical_calls_since",
     "stop_decision",
     "undecided_after_conclusion",
     "work_message",

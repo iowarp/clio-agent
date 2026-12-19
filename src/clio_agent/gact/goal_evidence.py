@@ -315,4 +315,12 @@ def _working_state(app: Any, sid: str) -> str:
     todos = recorded_todos(session)
     if todos:
         parts.append(f"--- todos ---\n{_render_checklist(todos)}")
+    from clio_agent.gact import plan_checks  # noqa: PLC0415
+
+    open_checks = plan_checks.open_study_checks(app, sid)
+    if open_checks:
+        parts.append(
+            "--- study checks still open (no outcome, or a target with no passing run) ---\n"
+            + plan_checks.open_study_checks_text(open_checks)
+        )
     return "\n\n".join(parts)

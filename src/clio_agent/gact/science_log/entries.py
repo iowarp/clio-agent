@@ -163,12 +163,23 @@ class Claim(_Fields):
 
 
 class ConclusionFields(_Fields):
+    #: Optional short lead answer sentence distinct from individual ``claims`` bullets.
+    answer: str = ""
     claims: list[Claim] = Field(min_length=1)
     confidence: Literal["low", "medium", "high"]
     caveats: list[str] = Field(default_factory=list)
     relation: Literal["answers", "refutes_premise", "replaces"]
     #: What the study could not check, one line each, with the reason.
     unvalidated: list[str] = Field(default_factory=list)
+
+    @field_validator("answer", mode="before")
+    @classmethod
+    def _answer(cls, value: Any) -> Any:
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
     @field_validator("unvalidated")
     @classmethod

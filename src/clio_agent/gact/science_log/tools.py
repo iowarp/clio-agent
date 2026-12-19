@@ -211,7 +211,14 @@ def _many(value: Any) -> set[str]:
 
 
 def query_log(filter: dict[str, Any] | None = None) -> dict[str, Any]:  # noqa: A002
-    """Read a study's entries, filtered; Observations' measurements also as rows."""
+    """Read a study's entries, filtered; Observations' measurements also as rows.
+
+    Filter ``type`` accepts entry types (``"question"``, ``"hypothesis"``, ``"experiment"``,
+    ``"observation"``, ``"evidence"``, ``"reframe"``, ``"conclusion"``, ``"conflict"``,
+    ``"view"``, ``"check"``). Table sources on a study expose ``study://<study>/measurements``,
+    ``study://<study>/entries``, ``study://<study>/checks``, and ``study://<study>/records/<view>``
+    (covering questions, hypotheses, experiments, observations, conclusions, conflicts, and checks).
+    """
 
     from clio_agent.gact.science_log.measurements import rows  # noqa: PLC0415
     from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
@@ -320,12 +327,13 @@ def build_log_entry_tool() -> Any:
             "run of each objective, and either an evidence check has an outcome or "
             "unvalidated says what could not be checked here and why. A hypothesis may "
             "record where it came from (arises_from: the results that prompted it or the "
-            "ideas it combines); a question may record the conclusion or question of an "
-            "earlier study it starts from (builds_on). A view attaches a "
+            "ideas it combines); a question may record an earlier question of this study "
+            "that it changes (reframes) or the conclusion or question of an earlier study "
+            "it starts from (builds_on). A view attaches a "
             "dashboard this conversation published (dashboard_id: the report id "
             "publish_dashboard_report returned; build it with the create-dashboard skill) to "
             "the study; its charts and tables can read study://<study>/measurements, "
-            "/entries or /records/<name>, which stay current as entries arrive. Returns the "
+            "/entries, /checks or /records/<name>, which stay current as entries arrive. Returns the "
             "entry id; a conclusion also returns the entries of its branch still shown as "
             "undecided (not_closed); a refusal names its reason."
         ),
@@ -400,14 +408,18 @@ def build_query_log_tool() -> Any:
         title="Query study log",
         desc=(
             "Read the study's entries, every branch's, with sources and current status. "
-            "filter may hold type, branch, status, ids, links_to (with relation), text and "
-            "limit. Observations' measurements also come back as rows. A check comes back "
-            "with what the log derives for it (derived: its state, its runs, its outcomes "
-            "grouped by idea, and whether it was written after a run or changed after a "
-            "result), a conclusion with the checks in its scope, and stops lists the writes "
-            "the log refused and the person's decisions. filter.study reads another study "
-            "of this workspace by its id (list_studies gives the ids): what an earlier "
-            "study found can inform this one, and stays that study's record."
+            "filter may hold type (question, hypothesis, experiment, observation, evidence, "
+            "reframe, conclusion, conflict, view, check — across questions, hypotheses, "
+            "experiments, observations, conclusions, conflicts, and checks), branch, status, "
+            "ids, links_to (with relation), text and limit. Observations' measurements also "
+            "come back as rows. A check comes back with what the log derives for it (derived: "
+            "its state, its runs, its outcomes grouped by idea, and whether it was written "
+            "after a run or changed after a result), a conclusion with the checks in its "
+            "scope, and stops lists the writes the log refused and the person's decisions. "
+            "Table views can also read study://<study>/checks alongside /measurements, "
+            "/entries, and /records/<name>. filter.study reads another study of this "
+            "workspace by its id (list_studies gives the ids): what an earlier study found "
+            "can inform this one, and stays that study's record."
         ),
         args={"filter": {"anyOf": [{"type": "object"}, {"type": "null"}], "default": None}},
         read_only=True,

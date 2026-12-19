@@ -98,9 +98,18 @@ class ScienceLog:
             if found:
                 return found
         session = self.app.state.sessions.get(session_id)
-        origin = ((getattr(session, "metadata", None) or {}).get("fork_origin") or {}).get(
-            "session_id"
-        )
+        meta = getattr(session, "metadata", None) or {}
+        side = meta.get("side_session")
+        if isinstance(side, dict):
+            side_study = str(side.get("study") or "").strip()
+            if side_study:
+                return side_study
+            parent_sid = str(side.get("parent_session_id") or "").strip()
+            if parent_sid:
+                found = self.study_of(parent_sid, _seen=_seen | {session_id})
+                if found:
+                    return found
+        origin = (meta.get("fork_origin") or {}).get("session_id")
         return self.study_of(str(origin), _seen=_seen | {session_id}) if origin else None
 
     def study_sessions(self, study: str) -> list[str]:
@@ -790,11 +799,31 @@ class ScienceLog:
             if row["relation"] not in CROSS_STUDY_RELATIONS:
                 continue
             target = self.find_entry(row["to"], workspace_of=session_id)
-            if target is None or target["study"] == study:
+            if target is None:
                 raise EntryRejected(
                     "link_target_unknown",
                     f"{row['to']!r} is not an entry of another study in this workspace: "
                     "builds_on names the conclusion or the question a new study starts from",
+                )
+            if target["study"] == study:
+                question_id = (
+                    target["id"]
+                    if target["type"] == "question"
+                    else next(
+                        (
+                            link["to"]
+                            for link in target.get("links") or ()
+                            if link.get("relation") == "question"
+                        ),
+                        study,
+                    )
+                )
+                raise EntryRejected(
+                    "link_target_unknown",
+                    f"{row['to']!r} is in this same study ({study!r}), whereas builds_on "
+                    "links to an earlier study in this workspace; when a new question "
+                    "changes or follows up an earlier question in the same study, link "
+                    f"that question ({question_id!r}) with reframes",
                 )
             types = LINKS[entry_type][row["relation"]][0]
             if target["type"] not in types:

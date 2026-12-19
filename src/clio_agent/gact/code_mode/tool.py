@@ -295,7 +295,13 @@ def execute_script(
     )
     if live is not None:
         live["dispatcher"] = dispatcher  # a background task's status reads its call count
-    outcome: dict[str, Any] = {"status": "failed", "output": "", "value": None, "error": ""}
+    outcome: dict[str, Any] = {
+        "status": "failed",
+        "output": "",
+        "value": None,
+        "value_repr": None,
+        "error": "",
+    }
     threads: int | None = None  # the threads earlier scripts left, as the kernel counts them
     processes: int | None = None
     session = _script_session(prepared)
@@ -372,6 +378,7 @@ def execute_script(
                         status="completed" if message.get("ok") else "failed",
                         output=str(message.get("output") or ""),
                         value=message.get("value"),
+                        value_repr=message.get("value_repr"),
                         error=str(message.get("error") or ""),
                     )
                     break
@@ -573,8 +580,10 @@ def model_text(outcome: Mapping[str, Any]) -> str:
         parts.append(str(boundary["message"]))  # why the sandbox refused, and the next step
     if outcome.get("network_refused"):
         parts.append(str(outcome["network_refused"]))  # the egress CLIO refused, and why
-    if outcome.get("value") is not None:
-        parts.append(f"Value: {outcome['value']}")
+    if outcome.get("value_repr") is not None:
+        parts.append(f"Value: {outcome['value_repr']}")
+    elif outcome.get("value") is not None:
+        parts.append(f"Value: {repr(outcome['value'])}")
     calls, failed = int(outcome.get("calls") or 0), int(outcome.get("failed_calls") or 0)
     status = {"completed": "Script finished", "failed": "Script failed"}.get(
         str(outcome.get("status")), "Script stopped"

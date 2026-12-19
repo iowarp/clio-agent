@@ -1,0 +1,9 @@
+# SQ13: Search gact-tui for the Lineage mode and its three files (study-graph.ts, study-graph.tsx, science-log-views.tsx, plus study-tree.tsx)
+
+## Command 1: File existence under external/gact-tui/web and external/gact-tui/packages
+$ Get-ChildItem -Recurse -File external/gact-tui/web, external/gact-tui/packages | Where-Object Name -match 'study-graph|science-log-views|study-tree'
+(0 files)
+
+## Command 2: Import / identifier search across external/gact-tui/web and external/gact-tui/packages
+$ git -C external/gact-tui grep -n -E 'study-graph|science-log-views|study-tree|StudyGraph|StudyTree' -- web/ packages/
+(0 matches)

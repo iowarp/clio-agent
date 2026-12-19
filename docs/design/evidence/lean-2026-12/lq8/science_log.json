@@ -1,0 +1,378 @@
+{
+  "session_id": "sess_c7938c1e9453",
+  "in_study": true,
+  "study": "e_37bfc10662ae",
+  "root_session_id": "sess_c7938c1e9453",
+  "branches": [
+    {
+      "session_id": "sess_c7938c1e9453",
+      "title": "LQ8 Elastic Collision KE",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_fc988898a5684d04beda4dcda87035f9",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_37bfc10662ae",
+      "study": "e_37bfc10662ae",
+      "branch": "sess_c7938c1e9453",
+      "session": "sess_c7938c1e9453",
+      "type": "question",
+      "fields": {
+        "statement": "Does conservation of momentum together with reversal of relative velocity imply conservation of total kinetic energy for two point masses in one dimension?",
+        "scope": "Exact real arithmetic for fixed masses and signed velocities."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T14:30:35.998144+00:00",
+      "invocation": "call_9cd13d94c2e8",
+      "status_reason": "The verified factorization proves the requested implication.",
+      "status_at": "2026-12-19T14:33:21.982048+00:00",
+      "status_branch": "sess_c7938c1e9453"
+    },
+    {
+      "id": "e_30d2d6c0e4b4",
+      "study": "e_37bfc10662ae",
+      "branch": "sess_c7938c1e9453",
+      "session": "sess_c7938c1e9453",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Conserved momentum and reversed relative velocity imply unchanged total kinetic energy.",
+        "refuting_prediction": "Fixed positive masses and real velocities satisfying both hypotheses but having different total kinetic energies.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_37bfc10662ae"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T14:31:31.600132+00:00",
+      "invocation": "call_f57468249b91",
+      "status_reason": "Lean proved the implication and independent review confirmed statement fidelity.",
+      "status_at": "2026-12-19T14:33:21.949321+00:00",
+      "status_branch": "sess_c7938c1e9453"
+    },
+    {
+      "id": "e_0005f6db4181",
+      "study": "e_37bfc10662ae",
+      "branch": "sess_c7938c1e9453",
+      "session": "sess_c7938c1e9453",
+      "type": "experiment",
+      "fields": {
+        "method": "Formalize the two hypotheses over real numbers and use a difference-of-squares factorization in Lean; independently verify the theorem."
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_30d2d6c0e4b4"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T14:31:57.907933+00:00",
+      "invocation": "call_1dcc84f60ec8",
+      "status_reason": "Independent kernel verdict passed and statement review was completed.",
+      "status_at": "2026-12-19T14:33:21.897780+00:00",
+      "status_branch": "sess_c7938c1e9453"
+    },
+    {
+      "id": "e_ce8534e122e0",
+      "study": "e_37bfc10662ae",
+      "branch": "sess_c7938c1e9453",
+      "session": "sess_c7938c1e9453",
+      "type": "check",
+      "fields": {
+        "statement": "The Lean kernel verifies elastic_collision_kinetic_energy without unproved assumptions beyond momentum and relative velocity reversal.",
+        "role": "objective",
+        "method": "lean_verdict.py ElasticCollision.lean elastic_collision_kinetic_energy; exit_code",
+        "basis": "The requested implication from momentum and the elastic condition.",
+        "kind": "lean_proof"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_30d2d6c0e4b4"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T14:31:57.980914+00:00",
+      "invocation": "call_aa8971de5083",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_80f6930fc439",
+            "value": "pass",
+            "hypothesis": "e_30d2d6c0e4b4",
+            "experiment": "e_0005f6db4181",
+            "branch": "sess_c7938c1e9453",
+            "at": "2026-12-19T14:33:10.949362+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_30d2d6c0e4b4",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_80f6930fc439"
+            ]
+          }
+        ],
+        "newest_outcome": "e_80f6930fc439",
+        "resolved_at": "2026-12-19T14:33:10.949362+00:00",
+        "question": "e_37bfc10662ae"
+      }
+    },
+    {
+      "id": "e_80f6930fc439",
+      "study": "e_37bfc10662ae",
+      "branch": "sess_c7938c1e9453",
+      "session": "sess_c7938c1e9453",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_c7938c1e9453/call_2f2fbe343c22"
+        ],
+        "result": "Lean verified elastic_collision_kinetic_energy with only standard axioms, no sorry, and kernel checks enabled.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_c7938c1e9453/call_2f2fbe343c22",
+          "field": "exit_code",
+          "value": "pass",
+          "raw": 0
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_2f2fbe343c22",
+            "tool": "shell_bash",
+            "args": {
+              "command": "& $env:CLIO_UV run --no-project 'D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py' Proofs/ElasticCollision.lean elastic_collision_kinetic_energy",
+              "cwd": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+              "timeout_s": 45
+            },
+            "started_at": "2026-12-19T14:32:40.240422+00:00",
+            "completed_at": "2026-12-19T14:33:05.402654+00:00",
+            "result_sha256": "099d982c9d17788858f45d2542a4048012237122b8908778c4c82c7d875ef8cc",
+            "reference": "call:sess_c7938c1e9453/call_2f2fbe343c22",
+            "session": "sess_c7938c1e9453",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_2f2fbe343c22",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_30bc381cce6b4405b5cd9444c89cc5fa",
+            "sha256": "d655ac117dcbcc0b69e954bd1374b30b54970751c88f44555cd28397961c33f3",
+            "external_ref": "",
+            "authority": "",
+            "name": "lean_verdict.py (D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts)",
+            "version": 1,
+            "path": "D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_2f2fbe343c22",
+            "direction": "used",
+            "role": "used",
+            "evidence": "schema-arg",
+            "artifact_id": "",
+            "sha256": "a27268f2b19f9daf008fb3bc919a52cffb8ac59b08dfa20161e7f2fca138d0b2",
+            "external_ref": "external:D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\ElasticCollision.lean",
+            "authority": "",
+            "name": "",
+            "version": null,
+            "path": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\ElasticCollision.lean",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_2f2fbe343c22",
+            "direction": "script",
+            "sha256": "d655ac117dcbcc0b69e954bd1374b30b54970751c88f44555cd28397961c33f3",
+            "cmd": "shell_bash D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_0005f6db4181"
+        },
+        {
+          "relation": "check",
+          "to": "e_ce8534e122e0"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:33:10.949362+00:00",
+      "invocation": "call_5df61f789031"
+    },
+    {
+      "id": "e_ffd6792a7174",
+      "study": "e_37bfc10662ae",
+      "branch": "sess_c7938c1e9453",
+      "session": "sess_c7938c1e9453",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Independent review confirmed that m\u2081,m\u2082 are fixed masses, u\u2081,u\u2082 and v\u2081,v\u2082 are signed real velocities before and after, and the two hypotheses express conserved momentum and reversed relative velocity. The conclusion equates the total kinetic energies. No hypotheses were added; the algebra works even without requiring positive masses.",
+        "strength": "strong",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_80f6930fc439"
+        },
+        {
+          "relation": "supports",
+          "to": "e_30d2d6c0e4b4"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:33:15.580797+00:00",
+      "invocation": "call_249571fd35e5"
+    },
+    {
+      "id": "e_bb4a42549da5",
+      "study": "e_37bfc10662ae",
+      "branch": "sess_c7938c1e9453",
+      "session": "sess_c7938c1e9453",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Yes. Reversal of relative velocity makes the sums of the before and after velocities equal for the two masses. Factoring the kinetic energy difference gives that common sum times half the momentum difference, which vanishes.",
+        "claims": [
+          {
+            "text": "Conserved momentum and relative velocity reversal imply conservation of total kinetic energy for two fixed masses in one dimension.",
+            "cites": [
+              "e_80f6930fc439",
+              "e_ffd6792a7174"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [],
+        "relation": "answers",
+        "unvalidated": [
+          "Lean proves the algebraic implication over exact real numbers; it does not test whether the two hypotheses hold in any particular physical collision."
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_37bfc10662ae"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T14:33:18.965610+00:00",
+      "invocation": "call_6b5af0393f46",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_ce8534e122e0",
+            "role": "objective",
+            "status": "open",
+            "state": "pass"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_ce8534e122e0",
+            "status": "open",
+            "cited": [
+              "e_80f6930fc439"
+            ],
+            "hypothesis": "e_30d2d6c0e4b4",
+            "verdict": "supported",
+            "verdict_reason": "Lean proved the implication and independent review confirmed statement fidelity.",
+            "others": [],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [
+          {
+            "artifact": "lean_verdict.py (D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts)",
+            "versions": [
+              {
+                "version": 1,
+                "sha256": "d655ac117dcbcc0b69e954bd1374b30b54970751c88f44555cd28397961c33f3",
+                "observations": [
+                  "e_80f6930fc439"
+                ]
+              }
+            ]
+          },
+          {
+            "artifact": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\ElasticCollision.lean",
+            "versions": [
+              {
+                "version": null,
+                "sha256": "a27268f2b19f9daf008fb3bc919a52cffb8ac59b08dfa20161e7f2fca138d0b2",
+                "observations": [
+                  "e_80f6930fc439"
+                ]
+              }
+            ]
+          }
+        ],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_37bfc10662ae/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 11,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

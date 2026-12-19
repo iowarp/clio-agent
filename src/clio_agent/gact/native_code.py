@@ -416,6 +416,11 @@ def register_native_code(root: NativeRoot, work: NativeWork) -> None:
             return {
                 "status": outcome["status"],
                 "label": label,
+                "output": bounded_model_tool_result(str(outcome.get("output") or "")),
+                "value": outcome.get("value"),
+                "value_repr": outcome.get("value_repr"),
+                "error": str(outcome.get("error") or ""),
+                "duration_ms": outcome.get("duration_ms", 0),
                 "calls": outcome.get("calls", 0),
                 "failed_calls": outcome.get("failed_calls", 0),
                 "notifies_coalesced": int(live.get("coalesced") or 0),

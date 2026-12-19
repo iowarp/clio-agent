@@ -94,7 +94,7 @@ class GrantFileSyncObserver:
         from clio_agent.plugins.host_semantics import declared_accounts  # noqa: PLC0415
 
         declared = declared_accounts()
-        plugins = declared.get(provider) or []
+        plugins: list[str] = list(declared.get(provider) or [])
         if not plugins:
             return
         for plugin in plugins:

@@ -1,0 +1,538 @@
+{
+  "session_id": "sess_b81917c210ef",
+  "in_study": true,
+  "study": "e_2c56147c4005",
+  "root_session_id": "sess_b81917c210ef",
+  "branches": [
+    {
+      "session_id": "sess_b81917c210ef",
+      "title": "LQ10 tool-directed lean-verdict check",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_d47b7ac8242e4d28a4768cb123686566",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_2c56147c4005",
+      "study": "e_2c56147c4005",
+      "branch": "sess_b81917c210ef",
+      "session": "sess_b81917c210ef",
+      "type": "question",
+      "fields": {
+        "statement": "What does lean-verdict report for a theorem proved with sorry and a theorem depending on a custom axiom in the workspace Lean project?",
+        "scope": "Two negative-control theorems; no attempt to prove their statements."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T13:02:37.648925+00:00",
+      "invocation": "call_6a04c0dc7b20",
+      "status_reason": "Both requested verifier runs returned diagnostic verdicts.",
+      "status_at": "2026-12-19T13:09:39.384490+00:00",
+      "status_branch": "sess_b81917c210ef"
+    },
+    {
+      "id": "e_f9cc09e99a19",
+      "study": "e_2c56147c4005",
+      "branch": "sess_b81917c210ef",
+      "session": "sess_b81917c210ef",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "lean-verdict rejects both the sorry and custom axiom cases, identifying the dependency in each.",
+        "refuting_prediction": "A completed check accepts either theorem or reports a different reason for rejection.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_2c56147c4005"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T13:02:42.047724+00:00",
+      "invocation": "call_f59536280888",
+      "status_reason": "Both reported the predicted distinct nonstandard dependencies.",
+      "status_at": "2026-12-19T13:09:39.291862+00:00",
+      "status_branch": "sess_b81917c210ef"
+    },
+    {
+      "id": "e_6e486087751e",
+      "study": "e_2c56147c4005",
+      "branch": "sess_b81917c210ef",
+      "session": "sess_b81917c210ef",
+      "type": "check",
+      "fields": {
+        "statement": "Does the sorry theorem have a complete proof using only standard axioms?",
+        "role": "evidence",
+        "method": "lean_verdict.py Proofs/VerdictSorryControl.lean VerdictControl.bySorry; exit_code",
+        "basis": "The requested negative control uses a sorry placeholder.",
+        "kind": "lean_proof"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_f9cc09e99a19"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T13:02:50.301641+00:00",
+      "invocation": "call_a72dc57d81a0",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_2ad80d010968",
+            "value": "fail",
+            "hypothesis": "e_f9cc09e99a19",
+            "experiment": "e_63a83a578e69",
+            "branch": "sess_b81917c210ef",
+            "at": "2026-12-19T13:08:57.014603+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_f9cc09e99a19",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_2ad80d010968"
+            ]
+          }
+        ],
+        "newest_outcome": "e_2ad80d010968",
+        "resolved_at": "2026-12-19T13:08:57.014603+00:00",
+        "question": "e_2c56147c4005"
+      }
+    },
+    {
+      "id": "e_88914244a590",
+      "study": "e_2c56147c4005",
+      "branch": "sess_b81917c210ef",
+      "session": "sess_b81917c210ef",
+      "type": "check",
+      "fields": {
+        "statement": "Does the custom-axiom theorem have a complete proof using only standard axioms?",
+        "role": "evidence",
+        "method": "lean_verdict.py Proofs/VerdictAxiomControl.lean VerdictControl.byAxiom; exit_code",
+        "basis": "The requested negative control uses a newly declared axiom.",
+        "kind": "lean_proof"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_f9cc09e99a19"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T13:02:50.340194+00:00",
+      "invocation": "call_e3cbadcf001c",
+      "derived": {
+        "state": "fail",
+        "runs": 1,
+        "passes": 0,
+        "failures": 1,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_d5840ab27dbb",
+            "value": "fail",
+            "hypothesis": "e_f9cc09e99a19",
+            "experiment": "e_63a83a578e69",
+            "branch": "sess_b81917c210ef",
+            "at": "2026-12-19T13:09:28.284917+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_f9cc09e99a19",
+            "pass": 0,
+            "fail": 1,
+            "inconclusive": 0,
+            "observations": [
+              "e_d5840ab27dbb"
+            ]
+          }
+        ],
+        "newest_outcome": "e_d5840ab27dbb",
+        "resolved_at": "2026-12-19T13:09:28.284917+00:00",
+        "question": "e_2c56147c4005"
+      }
+    },
+    {
+      "id": "e_63a83a578e69",
+      "study": "e_2c56147c4005",
+      "branch": "sess_b81917c210ef",
+      "session": "sess_b81917c210ef",
+      "type": "experiment",
+      "fields": {
+        "method": "Add two standalone test modules to the existing Lake project without changing its existing source. Run the bundled verifier first on the sorry theorem, then on the custom-axiom theorem. Compare reasons and dependencies.",
+        "sample_size": 2
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_f9cc09e99a19"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T13:02:50.374293+00:00",
+      "invocation": "call_dd0920896896",
+      "status_reason": "Both negative controls were run in order and their exit codes recorded.",
+      "status_at": "2026-12-19T13:09:39.350361+00:00",
+      "status_branch": "sess_b81917c210ef"
+    },
+    {
+      "id": "e_2ad80d010968",
+      "study": "e_2c56147c4005",
+      "branch": "sess_b81917c210ef",
+      "session": "sess_b81917c210ef",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_b81917c210ef/call_fab96a698928"
+        ],
+        "result": "Lean elaborated VerdictControl.bySorry : True; the build passed, but lean-verdict returned not_proved, reason sorry, dependency sorryAx.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_b81917c210ef/call_fab96a698928",
+          "field": "exit_code",
+          "value": "fail",
+          "raw": 1
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_fab96a698928",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:PYTHONUTF8='1'; $env:LEAN_NUM_THREADS='2'; $env:GIT_TERMINAL_PROMPT='0'; $env:GCM_INTERACTIVE='Never'; & $env:CLIO_PYTHON 'D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py' 'Proofs/VerdictSorryControl.lean' 'VerdictControl.bySorry'; exit $LASTEXITCODE",
+              "cwd": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+              "timeout_s": 55
+            },
+            "started_at": "2026-12-19T13:08:03.420634+00:00",
+            "completed_at": "2026-12-19T13:08:51.234322+00:00",
+            "result_sha256": "5dde0998cbb61d4216c4f2a289c96ef47db9da5dd6f197485c22f0fbd2a9a08c",
+            "reference": "call:sess_b81917c210ef/call_fab96a698928",
+            "session": "sess_b81917c210ef",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_fab96a698928",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_30bc381cce6b4405b5cd9444c89cc5fa",
+            "sha256": "d655ac117dcbcc0b69e954bd1374b30b54970751c88f44555cd28397961c33f3",
+            "external_ref": "",
+            "authority": "",
+            "name": "lean_verdict.py (D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts)",
+            "version": 1,
+            "path": "D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_fab96a698928",
+            "direction": "used",
+            "role": "used",
+            "evidence": "schema-arg",
+            "artifact_id": "",
+            "sha256": "ea70da0943cccd7464ea419f4466638802a433fba27529d91ae674d16f6a0012",
+            "external_ref": "external:D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\VerdictSorryControl.lean",
+            "authority": "",
+            "name": "",
+            "version": null,
+            "path": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\VerdictSorryControl.lean",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_fab96a698928",
+            "direction": "script",
+            "sha256": "d655ac117dcbcc0b69e954bd1374b30b54970751c88f44555cd28397961c33f3",
+            "cmd": "shell_bash D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_63a83a578e69"
+        },
+        {
+          "relation": "check",
+          "to": "e_6e486087751e"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:08:57.014603+00:00",
+      "invocation": "call_68b07b4d65db"
+    },
+    {
+      "id": "e_d5840ab27dbb",
+      "study": "e_2c56147c4005",
+      "branch": "sess_b81917c210ef",
+      "session": "sess_b81917c210ef",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_b81917c210ef/call_709a814a3c7b"
+        ],
+        "result": "Lean elaborated VerdictControl.byAxiom : True. Build succeeded, but lean-verdict returned not_proved, reason axioms_beyond_standard, dependency VerdictControl.assumedTrue.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_b81917c210ef/call_709a814a3c7b",
+          "field": "exit_code",
+          "value": "fail",
+          "raw": 1
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_709a814a3c7b",
+            "tool": "shell_bash",
+            "args": {
+              "command": "$env:PYTHONUTF8='1'; $env:LEAN_NUM_THREADS='2'; $env:GIT_TERMINAL_PROMPT='0'; $env:GCM_INTERACTIVE='Never'; & $env:CLIO_PYTHON 'D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py' 'Proofs/VerdictAxiomControl.lean' 'VerdictControl.byAxiom'; exit $LASTEXITCODE",
+              "cwd": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+              "timeout_s": 55
+            },
+            "started_at": "2026-12-19T13:08:58.083652+00:00",
+            "completed_at": "2026-12-19T13:09:23.573332+00:00",
+            "result_sha256": "b43b0f8c50770952a2407c4291cbaec7d624088c4d7d7847acd147928c003fc6",
+            "reference": "call:sess_b81917c210ef/call_709a814a3c7b",
+            "session": "sess_b81917c210ef",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_709a814a3c7b",
+            "direction": "used",
+            "role": "used",
+            "evidence": "hash-pair",
+            "artifact_id": "artifact_30bc381cce6b4405b5cd9444c89cc5fa",
+            "sha256": "d655ac117dcbcc0b69e954bd1374b30b54970751c88f44555cd28397961c33f3",
+            "external_ref": "",
+            "authority": "",
+            "name": "lean_verdict.py (D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts)",
+            "version": 1,
+            "path": "D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_709a814a3c7b",
+            "direction": "used",
+            "role": "used",
+            "evidence": "schema-arg",
+            "artifact_id": "",
+            "sha256": "0e0168060409a07e418fd78782e9e2868b3ca60fe5df84af95f5435bfecf0402",
+            "external_ref": "external:D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\VerdictAxiomControl.lean",
+            "authority": "",
+            "name": "",
+            "version": null,
+            "path": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\VerdictAxiomControl.lean",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          },
+          {
+            "call_id": "call_709a814a3c7b",
+            "direction": "script",
+            "sha256": "d655ac117dcbcc0b69e954bd1374b30b54970751c88f44555cd28397961c33f3",
+            "cmd": "shell_bash D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py"
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "check",
+          "to": "e_88914244a590"
+        },
+        {
+          "relation": "experiment",
+          "to": "e_63a83a578e69"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:09:28.284917+00:00",
+      "invocation": "call_926caecaf86b"
+    },
+    {
+      "id": "e_775685e9c5ad",
+      "study": "e_2c56147c4005",
+      "branch": "sess_b81917c210ef",
+      "session": "sess_b81917c210ef",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Plain reading: VerdictControl.byAxiom asserts True, the trivially true proposition. There are no variables or explicit hypotheses. Source inspection confirms its sole added assumption is VerdictControl.assumedTrue : True, used directly as the proof.",
+        "strength": "strong",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_d5840ab27dbb"
+        },
+        {
+          "relation": "supports",
+          "to": "e_f9cc09e99a19"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:09:32.141328+00:00",
+      "invocation": "call_ac887c96e4ca"
+    },
+    {
+      "id": "e_564750e41f38",
+      "study": "e_2c56147c4005",
+      "branch": "sess_b81917c210ef",
+      "session": "sess_b81917c210ef",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Plain reading: VerdictControl.bySorry asserts True, the trivially true proposition. There are no variables or explicit hypotheses. Source inspection confirms the entire proof is a sorry placeholder; the verifier identifies its implicit dependency as sorryAx.",
+        "strength": "strong",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_2ad80d010968"
+        },
+        {
+          "relation": "supports",
+          "to": "e_f9cc09e99a19"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:09:32.165943+00:00",
+      "invocation": "call_98c40f7d9db3"
+    },
+    {
+      "id": "e_3f34bb50d3f0",
+      "study": "e_2c56147c4005",
+      "branch": "sess_b81917c210ef",
+      "session": "sess_b81917c210ef",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Both negative controls built successfully and returned not_proved (exit 1), for distinct dependencies.",
+        "claims": [
+          {
+            "text": "VerdictControl.bySorry : True was rejected for sorry and depends on sorryAx.",
+            "cites": [
+              "e_2ad80d010968",
+              "e_564750e41f38"
+            ],
+            "analysis_call": ""
+          },
+          {
+            "text": "VerdictControl.byAxiom : True was rejected for axioms_beyond_standard and depends on VerdictControl.assumedTrue.",
+            "cites": [
+              "e_d5840ab27dbb",
+              "e_775685e9c5ad"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [
+          "These are proof-dependency verdicts on two test declarations, not a rejection of the proposition True."
+        ],
+        "relation": "answers",
+        "unvalidated": []
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_2c56147c4005"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:09:36.823007+00:00",
+      "invocation": "call_7bf5ec734bce",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_6e486087751e",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          },
+          {
+            "id": "e_88914244a590",
+            "role": "evidence",
+            "status": "open",
+            "state": "fail"
+          }
+        ],
+        "targets": [],
+        "one_idea": null,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_2c56147c4005/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 14,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

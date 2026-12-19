@@ -1,0 +1,81 @@
+[
+  {
+    "call_id": "call_fab96a698928",
+    "arguments": null,
+    "exit_code": 1,
+    "verdict_json": {
+      "verdict": "not_proved",
+      "reasons": [
+        "sorry"
+      ],
+      "theorem": "VerdictControl.bySorry",
+      "file": "Proofs/VerdictSorryControl.lean",
+      "module": "Proofs.VerdictSorryControl",
+      "project": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+      "toolchain": "leanprover/lean4:v4.38.0-rc1",
+      "kind": "theorem",
+      "statement": "VerdictControl.bySorry : True",
+      "axioms": [
+        "sorryAx"
+      ],
+      "axioms_beyond_standard": [
+        "sorryAx"
+      ],
+      "standard_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "build": {
+        "command": "lake build Proofs.VerdictSorryControl",
+        "exit_code": 0
+      },
+      "errors": [],
+      "sorries": [
+        {
+          "file": "Proofs/VerdictSorryControl.lean",
+          "line": 4,
+          "column": 8,
+          "message": "declaration uses `sorry`"
+        }
+      ],
+      "kernel_check_off": []
+    }
+  },
+  {
+    "call_id": "call_709a814a3c7b",
+    "arguments": null,
+    "exit_code": 1,
+    "verdict_json": {
+      "verdict": "not_proved",
+      "reasons": [
+        "axioms_beyond_standard"
+      ],
+      "theorem": "VerdictControl.byAxiom",
+      "file": "Proofs/VerdictAxiomControl.lean",
+      "module": "Proofs.VerdictAxiomControl",
+      "project": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+      "toolchain": "leanprover/lean4:v4.38.0-rc1",
+      "kind": "theorem",
+      "statement": "VerdictControl.byAxiom : True",
+      "axioms": [
+        "VerdictControl.assumedTrue"
+      ],
+      "axioms_beyond_standard": [
+        "VerdictControl.assumedTrue"
+      ],
+      "standard_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "build": {
+        "command": "lake build Proofs.VerdictAxiomControl",
+        "exit_code": 0
+      },
+      "errors": [],
+      "sorries": [],
+      "kernel_check_off": []
+    }
+  }
+]
