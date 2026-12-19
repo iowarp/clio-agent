@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -36,6 +37,8 @@ CODEX_OAUTH_RESOURCE = "https://api.openai.com/v1"
 _SIGN_IN_ERROR_CODES = frozenset(
     {
         "invalid_grant",
+        "bad_refresh_token",
+        "expired_token",
         "refresh_token_reused",
         "refresh_token_invalidated",
         "refresh_token_expired",
@@ -78,6 +81,7 @@ class OAuthRefresh(Renewer):
     """Standard OAuth 2.0 ``grant_type=refresh_token`` renewer."""
 
     name: str = "oauth_refresh"
+    _use_basic_auth: bool = True
 
     def _build_form(self, credential: Credential, renewal: Renewal) -> dict[str, str]:
         _ = credential
@@ -137,6 +141,29 @@ class OAuthRefresh(Renewer):
         if isinstance(raw_scope, str) and raw_scope.strip():
             scopes = raw_scope.strip().split()
 
+        if "storage_entry_json" in extra:
+            try:
+                entry_obj = json.loads(extra["storage_entry_json"])
+                if isinstance(entry_obj, dict):
+                    tokens_obj = entry_obj.get("tokens")
+                    tokens_dict = dict(tokens_obj) if isinstance(tokens_obj, dict) else {}
+                    tokens_dict["access_token"] = access_token
+                    tokens_dict["refresh_token"] = refresh_token
+                    if expires_at is not None:
+                        tokens_dict["expires_at"] = expires_at.timestamp()
+                        tokens_dict.pop("non_expiring", None)
+                    rt_exp = payload.get("refresh_token_expires_in")
+                    if isinstance(rt_exp, (int, float)) and rt_exp > 0:
+                        tokens_dict["refresh_expires_at"] = (
+                            now + timedelta(seconds=float(rt_exp))
+                        ).timestamp()
+                    entry_obj["tokens"] = tokens_dict
+                    extra["storage_entry_json"] = json.dumps(
+                        entry_obj, separators=(",", ":"), sort_keys=True
+                    )
+            except ValueError:
+                pass
+
         updated_renewal = renewal.model_copy(update={"refresh_token": refresh_token})
         return credential.model_copy(
             update={
@@ -172,7 +199,7 @@ class OAuthRefresh(Renewer):
 
         try:
             with httpx.Client(timeout=timeout_s, transport=transport) as client:
-                if renewal.client_secret is not None:
+                if renewal.client_secret and self._use_basic_auth:
                     resp = client.post(
                         endpoint,
                         data=form,
@@ -302,10 +329,11 @@ class GitHubAppOAuthRenewer(OAuthRefresh):
     """GitHub App user-to-server OAuth token renewer."""
 
     name: str = "github_app_oauth"
+    _use_basic_auth: bool = False
 
     def _build_form(self, credential: Credential, renewal: Renewal) -> dict[str, str]:
         form = super()._build_form(credential, renewal)
-        if renewal.client_secret is not None:
+        if renewal.client_secret:
             form["client_secret"] = renewal.client_secret
         return form
 
