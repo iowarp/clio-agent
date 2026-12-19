@@ -221,7 +221,10 @@ def build_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
         children.append({**_session_transcript(app, item.session_id), "relationship": asdict(item)})
     if truncated:
         root["recording"]["issues"].append({"reason": "descendant_depth_limit"})
-    return {
+    from clio_agent.gact.routes.science_log import science_log_view  # noqa: PLC0415
+
+    science_log = science_log_view(app, sid)
+    payload: dict[str, Any] = {
         "version": "1",
         "export_schema": "clio.session-export.v2",
         "mode": "transcript",
@@ -229,3 +232,6 @@ def build_transcript(app: FastAPI, sid: str) -> dict[str, Any]:
         **root,
         "children": children,
     }
+    if science_log.get("in_study"):
+        payload["science_log"] = science_log
+    return payload

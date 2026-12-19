@@ -33,6 +33,7 @@ STUDY_URI = re.compile(
 _SET_ASIDE = frozenset({"refuted", "superseded", "withdrawn"})
 #: Field names that summarize an entry, in the order they are tried.
 _SUMMARY_FIELDS = (
+    "answer",
     "statement",
     "claim",
     "method",

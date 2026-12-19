@@ -131,6 +131,8 @@ _JUDGE_INSTRUCTIONS = (
     "When the transcript opens with a session plan that is approved or active and has an "
     "acceptance checklist, the goal is met only when the transcript shows the evidence for "
     "each checklist item; name every item still without it. "
+    "A goal over a study is not met while a check of the study has no outcome or a target "
+    "has no passing run; the transcript's opening lists such checks when there are any. "
     "Explain progress and give a concrete next step; if the approach is stalled, suggest a "
     "different approach. Select needs_input only when progress requires a human decision or "
     "missing information that the agent cannot obtain itself. Task waits use wait_for, not needs_input."

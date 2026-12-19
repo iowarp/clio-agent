@@ -1,0 +1,1150 @@
+{
+ "title": "UAV wing, 12 kg payload",
+ "budget": {
+  "amount": 80,
+  "unit": "runs"
+ },
+ "questions": [
+  {
+   "key": "Q1",
+   "statement": "Can a wing carry 12 kg at 18 m/s with a 15% stall margin, stay under 240 MPa at 3.8 g and weigh under 1.8 kg?"
+  },
+  {
+   "key": "Q2",
+   "statement": "Can a wing carry 12 kg at 18 m/s with a 15% stall margin, stay under 240 MPa at 3.8 g and weigh under 2.1 kg?"
+  }
+ ],
+ "reframe": {
+  "old": "Q1",
+  "new": "Q2",
+  "rationale": "No build met 240 MPa under 1.8 kg",
+  "evidence_ideas": [
+   6,
+   7,
+   8
+  ]
+ },
+ "checks": [
+  {
+   "key": "L",
+   "name": "Cruise lift",
+   "statement": "Cruise lift at least 118 N",
+   "role": "objective",
+   "question": "Q2",
+   "kind": "Cruise lift",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the person's request"
+  },
+  {
+   "key": "S",
+   "name": "Stall margin",
+   "statement": "Stall margin at least 15%",
+   "role": "objective",
+   "question": "Q2",
+   "kind": "Stall margin",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the person's request"
+  },
+  {
+   "key": "P",
+   "name": "Peak stress",
+   "statement": "Peak stress at most 240 MPa at 3.8 g",
+   "role": "objective",
+   "question": "Q2",
+   "kind": "Peak stress",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the person's request"
+  },
+  {
+   "key": "M",
+   "name": "Mass",
+   "statement": "Mass at most 2.1 kg",
+   "role": "objective",
+   "question": "Q2",
+   "kind": "Mass",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the person's request"
+  },
+  {
+   "key": "F",
+   "name": "Flutter speed",
+   "statement": "Flutter above 1.2 times dive speed",
+   "role": "objective",
+   "question": "Q2",
+   "kind": "Flutter speed",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the person's request"
+  },
+  {
+   "key": "g",
+   "name": "Finer grid",
+   "statement": "Lift holds on a finer grid",
+   "role": "evidence",
+   "question": "Q2",
+   "kind": "convergence",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the study's design, fixed before the run"
+  },
+  {
+   "key": "n",
+   "name": "Known case",
+   "statement": "Reproduces NACA 0012 within 5%",
+   "role": "evidence",
+   "question": "Q2",
+   "kind": "known case",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the study's design, fixed before the run"
+  },
+  {
+   "key": "p",
+   "name": "Panel method",
+   "statement": "Panel method agrees within 10%",
+   "role": "evidence",
+   "question": "Q2",
+   "kind": "independent route",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the study's design, fixed before the run"
+  },
+  {
+   "key": "h",
+   "name": "Held-out case",
+   "statement": "Predicts the held-out 10° case",
+   "role": "evidence",
+   "question": "Q2",
+   "kind": "held-out condition",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the study's design, fixed before the run"
+  },
+  {
+   "key": "m",
+   "name": "Finer mesh",
+   "statement": "Stress holds on a finer mesh",
+   "role": "evidence",
+   "question": "Q2",
+   "kind": "convergence",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the study's design, fixed before the run"
+  },
+  {
+   "key": "s",
+   "name": "Second solver",
+   "statement": "Second solver agrees within 5%",
+   "role": "evidence",
+   "question": "Q2",
+   "kind": "independent route",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the study's design, fixed before the run"
+  },
+  {
+   "key": "c",
+   "name": "Mass sum",
+   "statement": "Parts sum to the CAD mass",
+   "role": "evidence",
+   "question": "Q2",
+   "kind": "invariant",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the study's design, fixed before the run"
+  },
+  {
+   "key": "f",
+   "name": "Second method",
+   "statement": "Second flutter method agrees within 5%",
+   "role": "evidence",
+   "question": "Q2",
+   "kind": "independent route",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the study's design, fixed before the run"
+  },
+  {
+   "key": "l1",
+   "name": "Cruise lift",
+   "statement": "Cruise lift at least 118 N",
+   "role": "objective",
+   "question": "Q1",
+   "kind": "Cruise lift",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the person's request"
+  },
+  {
+   "key": "s1",
+   "name": "Stall margin",
+   "statement": "Stall margin at least 15%",
+   "role": "objective",
+   "question": "Q1",
+   "kind": "Stall margin",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the person's request"
+  },
+  {
+   "key": "p1",
+   "name": "Peak stress",
+   "statement": "Peak stress at most 240 MPa at 3.8 g",
+   "role": "objective",
+   "question": "Q1",
+   "kind": "Peak stress",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the person's request"
+  },
+  {
+   "key": "m1",
+   "name": "Mass",
+   "statement": "Mass at most 1.8 kg",
+   "role": "objective",
+   "question": "Q1",
+   "kind": "Mass",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the person's request"
+  },
+  {
+   "key": "f1",
+   "name": "Flutter speed",
+   "statement": "Flutter above 1.2 times dive speed",
+   "role": "objective",
+   "question": "Q1",
+   "kind": "Flutter speed",
+   "method": "the run's check script; the verdict is the field ok of its result",
+   "basis": "the person's request"
+  }
+ ],
+ "ideas": [
+  {
+   "n": 1,
+   "question": "Q1",
+   "claim": "3% camber meets cruise lift",
+   "status": "refuted",
+   "reason": "Lift stayed 16 N short",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "Xcompact3d at cruise",
+     "runs": [
+      {
+       "text": "3% camber, 101 N",
+       "check": "l1",
+       "outcome": "fail"
+      },
+      {
+       "text": "Finer grid, 102 N",
+       "check": "l1",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 2,
+   "question": "Q1",
+   "claim": "4% camber meets cruise lift",
+   "status": "refuted",
+   "reason": "Lift was 9 N short",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "Xcompact3d at cruise",
+     "runs": [
+      {
+       "text": "4% camber, 109 N",
+       "check": "l1",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 3,
+   "question": "Q1",
+   "claim": "A straight planform keeps the stall margin",
+   "status": "supported",
+   "reason": "The margin held at 16%",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "Xcompact3d sweep to stall",
+     "runs": [
+      {
+       "text": "Straight wing, margin 16%",
+       "check": "s1",
+       "outcome": "pass"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 4,
+   "question": "Q1",
+   "claim": "A single tube spar stays under 240 MPa",
+   "status": "refuted",
+   "reason": "Both tubes were over the limit",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "FEA at 3.8 g",
+     "runs": [
+      {
+       "text": "30 mm tube, 312 MPa",
+       "check": "p1",
+       "outcome": "fail"
+      },
+      {
+       "text": "36 mm tube, 274 MPa",
+       "check": "p1",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 5,
+   "question": "Q1",
+   "claim": "A glass skin carries the bending load",
+   "status": "refuted",
+   "reason": "The skin alone was over the limit",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "FEA at 3.8 g",
+     "runs": [
+      {
+       "text": "Glass skin, 295 MPa",
+       "check": "p1",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 6,
+   "question": "Q1",
+   "claim": "Carbon caps come in under 1.8 kg",
+   "status": "refuted",
+   "reason": "Both layups were over 1.8 kg",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "CAD mass report",
+     "runs": [
+      {
+       "text": "3 plies, 2.02 kg",
+       "check": "m1",
+       "outcome": "fail"
+      },
+      {
+       "text": "2 plies, 1.91 kg",
+       "check": "m1",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 7,
+   "question": "Q1",
+   "claim": "A foam core with no ribs comes in under 1.8 kg",
+   "status": "refuted",
+   "reason": "Over on mass and on stress",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "CAD mass report and FEA",
+     "runs": [
+      {
+       "text": "No ribs, 1.86 kg",
+       "check": "m1",
+       "outcome": "fail"
+      },
+      {
+       "text": "No ribs, 251 MPa",
+       "check": "p1",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 8,
+   "question": "Q1",
+   "claim": "Thinner skins come in under 1.8 kg",
+   "status": "refuted",
+   "reason": "Under neither limit at 0.3 mm",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "CAD mass report and FEA",
+     "runs": [
+      {
+       "text": "0.4 mm skin, 1.88 kg",
+       "check": "m1",
+       "outcome": "fail"
+      },
+      {
+       "text": "0.3 mm skin, 1.83 kg",
+       "check": "m1",
+       "outcome": "fail"
+      },
+      {
+       "text": "0.3 mm skin, 262 MPa",
+       "check": "p1",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 9,
+   "question": "Q2",
+   "claim": "5% camber meets cruise lift",
+   "status": "supported",
+   "reason": "5% camber reached 121 N",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "Xcompact3d at cruise",
+     "runs": [
+      {
+       "text": "4.5% camber, 112 N",
+       "check": "L",
+       "outcome": "fail"
+      },
+      {
+       "text": "5% camber, 121 N",
+       "check": "L",
+       "outcome": "pass"
+      },
+      {
+       "text": "Finer grid, moves 1.4%",
+       "check": "g",
+       "outcome": "pass"
+      },
+      {
+       "text": "NACA 0012, within 4%",
+       "check": "n",
+       "outcome": "pass"
+      }
+     ]
+    },
+    {
+     "method": "Panel method",
+     "runs": [
+      {
+       "text": "Panel method, 11% apart",
+       "check": "p",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 10,
+   "question": "Q2",
+   "claim": "A reflexed trailing edge keeps the stall margin",
+   "status": "refuted",
+   "reason": "The margin stayed under 15%",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "Xcompact3d sweep to stall",
+     "runs": [
+      {
+       "text": "2° reflex, margin 9%",
+       "check": "S",
+       "outcome": "fail"
+      },
+      {
+       "text": "4° reflex, margin 11%",
+       "check": "S",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 11,
+   "question": "Q2",
+   "claim": "A slot at 70% chord keeps the stall margin",
+   "status": "supported",
+   "reason": "The slot at 70% gave 17%",
+   "origin": {
+    "run": 16
+   },
+   "experiments": [
+    {
+     "method": "Xcompact3d sweep to stall",
+     "runs": [
+      {
+       "text": "Slot at 60%, margin 13%",
+       "check": "S",
+       "outcome": "fail"
+      },
+      {
+       "text": "Slot at 70%, margin 17%",
+       "check": "S",
+       "outcome": "pass"
+      },
+      {
+       "text": "10° case, within 3%",
+       "check": "h",
+       "outcome": "pass"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 12,
+   "question": "Q2",
+   "claim": "Taper ratio 0.6 cuts root bending",
+   "status": "supported",
+   "reason": "Both tapers stayed under the limit",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "FEA at 3.8 g",
+     "runs": [
+      {
+       "text": "Taper 0.7, 236 MPa",
+       "check": "P",
+       "outcome": "pass"
+      },
+      {
+       "text": "Taper 0.6, 228 MPa",
+       "check": "P",
+       "outcome": "pass"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 13,
+   "question": "Q2",
+   "claim": "Winglets recover the lift lost to taper",
+   "status": "refuted",
+   "reason": "Neither winglet reached 118 N",
+   "origin": {
+    "run": 18
+   },
+   "experiments": [
+    {
+     "method": "Xcompact3d at cruise",
+     "runs": [
+      {
+       "text": "Small winglet, 109 N",
+       "check": "L",
+       "outcome": "fail"
+      },
+      {
+       "text": "Large winglet, 113 N",
+       "check": "L",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 14,
+   "question": "Q2",
+   "claim": "A 2.2 m span recovers the lift lost to taper",
+   "status": "supported",
+   "reason": "The 2.2 m span reached 121 N",
+   "origin": {
+    "run": 18
+   },
+   "experiments": [
+    {
+     "method": "Xcompact3d at cruise",
+     "runs": [
+      {
+       "text": "2.1 m span, 115 N",
+       "check": "L",
+       "outcome": "fail"
+      },
+      {
+       "text": "2.2 m span, 121 N",
+       "check": "L",
+       "outcome": "pass"
+      },
+      {
+       "text": "2.2 m span, margin 16%",
+       "check": "S",
+       "outcome": "pass"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 15,
+   "question": "Q2",
+   "claim": "Carbon caps on a foam core stay under 240 MPa",
+   "status": "supported",
+   "reason": "3 plies stayed under the limit",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "FEA at 3.8 g",
+     "runs": [
+      {
+       "text": "2 plies, 268 MPa",
+       "check": "P",
+       "outcome": "fail"
+      },
+      {
+       "text": "3 plies, 231 MPa",
+       "check": "P",
+       "outcome": "pass"
+      },
+      {
+       "text": "Finer mesh, moves 1.8%",
+       "check": "m",
+       "outcome": "pass"
+      }
+     ]
+    },
+    {
+     "method": "Second solver",
+     "runs": [
+      {
+       "text": "Second solver, within 3%",
+       "check": "s",
+       "outcome": "pass"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 16,
+   "question": "Q2",
+   "claim": "Two spars come in under 2.1 kg",
+   "status": "refuted",
+   "reason": "Both builds were over 2.1 kg",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "CAD mass report",
+     "runs": [
+      {
+       "text": "Two tube spars, 2.38 kg",
+       "check": "M",
+       "outcome": "fail"
+      },
+      {
+       "text": "Two thin spars, 2.21 kg",
+       "check": "M",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 17,
+   "question": "Q2",
+   "claim": "Tapered caps come in under 2.1 kg",
+   "status": "supported",
+   "reason": "The stepped taper came to 2.04 kg",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "CAD mass report",
+     "runs": [
+      {
+       "text": "Linear taper, 2.16 kg",
+       "check": "M",
+       "outcome": "fail"
+      },
+      {
+       "text": "Stepped taper, 2.04 kg",
+       "check": "M",
+       "outcome": "pass"
+      },
+      {
+       "text": "Parts sum to CAD mass",
+       "check": "c",
+       "outcome": "pass"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 18,
+   "question": "Q2",
+   "claim": "The wing needs no tip mass balance",
+   "status": "refuted",
+   "reason": "Flutter stayed under 1.2 times",
+   "origin": null,
+   "experiments": [
+    {
+     "method": "Flutter solver",
+     "runs": [
+      {
+       "text": "No balance, 1.04 times",
+       "check": "F",
+       "outcome": "fail"
+      },
+      {
+       "text": "Stiffer tip, 1.11 times",
+       "check": "F",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 19,
+   "question": "Q2",
+   "claim": "A 40 g tip balance clears 1.2 times dive speed",
+   "status": "supported",
+   "reason": "The balance moved flutter to 1.26 times",
+   "origin": {
+    "run": 24
+   },
+   "experiments": [
+    {
+     "method": "Flutter solver",
+     "runs": [
+      {
+       "text": "40 g balance, 1.26 times",
+       "check": "F",
+       "outcome": "pass"
+      }
+     ]
+    },
+    {
+     "method": "Second flutter method",
+     "runs": [
+      {
+       "text": "Second method, 9% apart",
+       "check": "f",
+       "outcome": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "n": 20,
+   "question": "Q2",
+   "claim": "The combined wing meets all five targets",
+   "status": "supported",
+   "reason": "All five targets passed after one mass fix",
+   "origin": {
+    "ideas": [
+     9,
+     11,
+     14,
+     15,
+     17,
+     19
+    ]
+   },
+   "experiments": [
+    {
+     "method": "Full wing runs",
+     "runs": [
+      {
+       "text": "Lift 121 N",
+       "check": "L",
+       "outcome": "pass"
+      },
+      {
+       "text": "Stall margin 17%",
+       "check": "S",
+       "outcome": "pass"
+      },
+      {
+       "text": "Peak stress 231 MPa",
+       "check": "P",
+       "outcome": "pass"
+      },
+      {
+       "text": "Mass 2.14 kg",
+       "check": "M",
+       "outcome": "fail"
+      },
+      {
+       "text": "Mass 2.07 kg",
+       "check": "M",
+       "outcome": "pass"
+      },
+      {
+       "text": "Flutter at 1.26 times",
+       "check": "F",
+       "outcome": "pass"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "run_order": [
+  [
+   1,
+   0,
+   0
+  ],
+  [
+   1,
+   0,
+   1
+  ],
+  [
+   2,
+   0,
+   0
+  ],
+  [
+   3,
+   0,
+   0
+  ],
+  [
+   4,
+   0,
+   0
+  ],
+  [
+   4,
+   0,
+   1
+  ],
+  [
+   5,
+   0,
+   0
+  ],
+  [
+   6,
+   0,
+   0
+  ],
+  [
+   6,
+   0,
+   1
+  ],
+  [
+   7,
+   0,
+   0
+  ],
+  [
+   7,
+   0,
+   1
+  ],
+  [
+   8,
+   0,
+   0
+  ],
+  [
+   8,
+   0,
+   1
+  ],
+  [
+   8,
+   0,
+   2
+  ],
+  [
+   9,
+   0,
+   0
+  ],
+  [
+   10,
+   0,
+   0
+  ],
+  [
+   11,
+   0,
+   0
+  ],
+  [
+   12,
+   0,
+   0
+  ],
+  [
+   13,
+   0,
+   0
+  ],
+  [
+   14,
+   0,
+   0
+  ],
+  [
+   15,
+   0,
+   0
+  ],
+  [
+   16,
+   0,
+   0
+  ],
+  [
+   17,
+   0,
+   0
+  ],
+  [
+   18,
+   0,
+   0
+  ],
+  [
+   19,
+   0,
+   0
+  ],
+  [
+   9,
+   0,
+   1
+  ],
+  [
+   10,
+   0,
+   1
+  ],
+  [
+   11,
+   0,
+   1
+  ],
+  [
+   12,
+   0,
+   1
+  ],
+  [
+   13,
+   0,
+   1
+  ],
+  [
+   14,
+   0,
+   1
+  ],
+  [
+   15,
+   0,
+   1
+  ],
+  [
+   16,
+   0,
+   1
+  ],
+  [
+   17,
+   0,
+   1
+  ],
+  [
+   18,
+   0,
+   1
+  ],
+  [
+   19,
+   1,
+   0
+  ],
+  [
+   9,
+   0,
+   2
+  ],
+  [
+   11,
+   0,
+   2
+  ],
+  [
+   14,
+   0,
+   2
+  ],
+  [
+   15,
+   0,
+   2
+  ],
+  [
+   17,
+   0,
+   2
+  ],
+  [
+   9,
+   0,
+   3
+  ],
+  [
+   15,
+   1,
+   0
+  ],
+  [
+   9,
+   1,
+   0
+  ],
+  [
+   20,
+   0,
+   0
+  ],
+  [
+   20,
+   0,
+   1
+  ],
+  [
+   20,
+   0,
+   2
+  ],
+  [
+   20,
+   0,
+   3
+  ],
+  [
+   20,
+   0,
+   4
+  ],
+  [
+   20,
+   0,
+   5
+  ]
+ ],
+ "conflicts": [
+  {
+   "between": [
+    [
+     9,
+     0
+    ],
+    [
+     9,
+     1
+    ]
+   ],
+   "description": "Solver and panel method are 11% apart"
+  },
+  {
+   "between": [
+    [
+     19,
+     0
+    ],
+    [
+     19,
+     1
+    ]
+   ],
+   "description": "Two flutter methods are 9% apart"
+  }
+ ],
+ "answer": "Yes, at 2.2 m span and 2.07 kg, with a 40 g tip balance.",
+ "claims": [
+  {
+   "text": "Cruise lift is 121 N at 18 m/s",
+   "cites": [
+    [
+     20,
+     0
+    ],
+    [
+     9,
+     0
+    ],
+    [
+     14,
+     0
+    ]
+   ]
+  },
+  {
+   "text": "Stall margin is 17%",
+   "cites": [
+    [
+     20,
+     0
+    ],
+    [
+     11,
+     0
+    ]
+   ]
+  },
+  {
+   "text": "Peak stress is 231 MPa at 3.8 g",
+   "cites": [
+    [
+     20,
+     0
+    ],
+    [
+     15,
+     0
+    ]
+   ]
+  },
+  {
+   "text": "Mass is 2.07 kg",
+   "cites": [
+    [
+     20,
+     0
+    ],
+    [
+     17,
+     0
+    ]
+   ]
+  },
+  {
+   "text": "Flutter starts at 1.26 times dive speed",
+   "cites": [
+    [
+     20,
+     0
+    ],
+    [
+     19,
+     0
+    ]
+   ]
+  }
+ ],
+ "unvalidated": [
+  "Gust loads: no gust model in this setup",
+  "Build tolerance: only the nominal shape ran",
+  "Fatigue: static loads only"
+ ]
+}

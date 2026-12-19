@@ -67,9 +67,12 @@ def _envelope(value: Any, size: int, limit: int) -> dict[str, Any]:
     if keys:
         envelope["keys"] = keys
     if isinstance(value, Mapping):
-        for name in ("shape", "dtype", "path", "file"):
+        for name in ("shape", "dtype", "path", "file", "handle", "status", "exit_code"):
             if isinstance(value.get(name), (str, int, float, list)):
                 envelope[name] = value[name]
+        if "value" in value and value["value"] is not None:
+            if _size(value["value"]) <= min(max(limit // 2, 1), 8_192):
+                envelope["value"] = value["value"]
     return envelope
 
 
