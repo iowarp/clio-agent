@@ -1,0 +1,572 @@
+{
+  "session_id": "sess_d258a633ebb2",
+  "provider": "copilot",
+  "model": "gpt-6.2-sol",
+  "background_simulation_task": "task_ba0958992e4240ab9a2f2c0776a6ac32",
+  "marimo_server_task": "task_67218f35f0764ddc919944469686434c",
+  "watch_mechanism": "mo.watch.file(base/'view.json') fed by refresh_view.py as results/point*.json arrive",
+  "watcher_snapshots": [
+    {
+      "snap": 1,
+      "elapsedSec": 9,
+      "attachedUrl": "http://127.0.0.1:52848/",
+      "reloadOrNavCount": 0,
+      "resultsFileCount": 14,
+      "resultsFiles": [
+        {
+          "file": "analytic.json",
+          "size": 25739,
+          "mtimeMs": 1797677675276
+        },
+        {
+          "file": "chaos.json",
+          "size": 107996,
+          "mtimeMs": 1797677735345
+        },
+        {
+          "file": "extra_audit.json",
+          "size": 261,
+          "mtimeMs": 1797677950550
+        },
+        {
+          "file": "front.json",
+          "size": 13311,
+          "mtimeMs": 1797677699749
+        },
+        {
+          "file": "pilot.json",
+          "size": 120,
+          "mtimeMs": 1797677674507
+        },
+        {
+          "file": "point000.json",
+          "size": 131595,
+          "mtimeMs": 1797677804746
+        },
+        {
+          "file": "point001.json",
+          "size": 82380,
+          "mtimeMs": 1797677828052
+        },
+        {
+          "file": "point002.json",
+          "size": 129808,
+          "mtimeMs": 1797677801296
+        },
+        {
+          "file": "point003.json",
+          "size": 129750,
+          "mtimeMs": 1797677890376
+        },
+        {
+          "file": "point004.json",
+          "size": 129666,
+          "mtimeMs": 1797677890463
+        },
+        {
+          "file": "point005.json",
+          "size": 129899,
+          "mtimeMs": 1797677915065
+        },
+        {
+          "file": "point006.json",
+          "size": 129798,
+          "mtimeMs": 1797677974757
+        },
+        {
+          "file": "point007.json",
+          "size": 129692,
+          "mtimeMs": 1797677972460
+        },
+        {
+          "file": "point008.json",
+          "size": 129753,
+          "mtimeMs": 1797678017791
+        }
+      ],
+      "screenshot": "pq9-snap-01-files-14.png",
+      "bodySnippet": "Access Token / Password\nLogin"
+    },
+    {
+      "snap": 2,
+      "elapsedSec": 116,
+      "attachedUrl": "http://127.0.0.1:52848/",
+      "reloadOrNavCount": 0,
+      "resultsFileCount": 15,
+      "resultsFiles": [
+        {
+          "file": "analytic.json",
+          "size": 25739,
+          "mtimeMs": 1797677675276
+        },
+        {
+          "file": "chaos.json",
+          "size": 107996,
+          "mtimeMs": 1797677735345
+        },
+        {
+          "file": "extra_audit.json",
+          "size": 261,
+          "mtimeMs": 1797677950550
+        },
+        {
+          "file": "front.json",
+          "size": 13311,
+          "mtimeMs": 1797677699749
+        },
+        {
+          "file": "pilot.json",
+          "size": 120,
+          "mtimeMs": 1797677674507
+        },
+        {
+          "file": "point000.json",
+          "size": 131595,
+          "mtimeMs": 1797677804746
+        },
+        {
+          "file": "point001.json",
+          "size": 82380,
+          "mtimeMs": 1797677828052
+        },
+        {
+          "file": "point002.json",
+          "size": 129808,
+          "mtimeMs": 1797677801296
+        },
+        {
+          "file": "point003.json",
+          "size": 129750,
+          "mtimeMs": 1797677890376
+        },
+        {
+          "file": "point004.json",
+          "size": 129666,
+          "mtimeMs": 1797677890463
+        },
+        {
+          "file": "point005.json",
+          "size": 129899,
+          "mtimeMs": 1797677915065
+        },
+        {
+          "file": "point006.json",
+          "size": 129798,
+          "mtimeMs": 1797677974757
+        },
+        {
+          "file": "point007.json",
+          "size": 129692,
+          "mtimeMs": 1797677972460
+        },
+        {
+          "file": "point008.json",
+          "size": 129753,
+          "mtimeMs": 1797678017791
+        },
+        {
+          "file": "point010.json",
+          "size": 130484,
+          "mtimeMs": 1797678133457
+        }
+      ],
+      "screenshot": "pq9-snap-02-files-15.png",
+      "bodySnippet": "Access Token / Password\nLogin"
+    },
+    {
+      "snap": 3,
+      "elapsedSec": 123,
+      "attachedUrl": "http://127.0.0.1:52848/",
+      "reloadOrNavCount": 0,
+      "resultsFileCount": 16,
+      "resultsFiles": [
+        {
+          "file": "analytic.json",
+          "size": 25739,
+          "mtimeMs": 1797677675276
+        },
+        {
+          "file": "chaos.json",
+          "size": 107996,
+          "mtimeMs": 1797677735345
+        },
+        {
+          "file": "extra_audit.json",
+          "size": 261,
+          "mtimeMs": 1797677950550
+        },
+        {
+          "file": "front.json",
+          "size": 13311,
+          "mtimeMs": 1797677699749
+        },
+        {
+          "file": "pilot.json",
+          "size": 120,
+          "mtimeMs": 1797677674507
+        },
+        {
+          "file": "point000.json",
+          "size": 131595,
+          "mtimeMs": 1797677804746
+        },
+        {
+          "file": "point001.json",
+          "size": 82380,
+          "mtimeMs": 1797677828052
+        },
+        {
+          "file": "point002.json",
+          "size": 129808,
+          "mtimeMs": 1797677801296
+        },
+        {
+          "file": "point003.json",
+          "size": 129750,
+          "mtimeMs": 1797677890376
+        },
+        {
+          "file": "point004.json",
+          "size": 129666,
+          "mtimeMs": 1797677890463
+        },
+        {
+          "file": "point005.json",
+          "size": 129899,
+          "mtimeMs": 1797677915065
+        },
+        {
+          "file": "point006.json",
+          "size": 129798,
+          "mtimeMs": 1797677974757
+        },
+        {
+          "file": "point007.json",
+          "size": 129692,
+          "mtimeMs": 1797677972460
+        },
+        {
+          "file": "point008.json",
+          "size": 129753,
+          "mtimeMs": 1797678017791
+        },
+        {
+          "file": "point009.json",
+          "size": 129724,
+          "mtimeMs": 1797678140968
+        },
+        {
+          "file": "point010.json",
+          "size": 130484,
+          "mtimeMs": 1797678133457
+        }
+      ],
+      "screenshot": "pq9-snap-03-files-16.png",
+      "bodySnippet": "Access Token / Password\nLogin"
+    },
+    {
+      "snap": 4,
+      "elapsedSec": 153,
+      "attachedUrl": "http://127.0.0.1:52848/",
+      "reloadOrNavCount": 0,
+      "resultsFileCount": 17,
+      "resultsFiles": [
+        {
+          "file": "analytic.json",
+          "size": 25739,
+          "mtimeMs": 1797677675276
+        },
+        {
+          "file": "chaos.json",
+          "size": 107996,
+          "mtimeMs": 1797677735345
+        },
+        {
+          "file": "extra_audit.json",
+          "size": 261,
+          "mtimeMs": 1797677950550
+        },
+        {
+          "file": "front.json",
+          "size": 13311,
+          "mtimeMs": 1797677699749
+        },
+        {
+          "file": "pilot.json",
+          "size": 120,
+          "mtimeMs": 1797677674507
+        },
+        {
+          "file": "point000.json",
+          "size": 131595,
+          "mtimeMs": 1797677804746
+        },
+        {
+          "file": "point001.json",
+          "size": 82380,
+          "mtimeMs": 1797677828052
+        },
+        {
+          "file": "point002.json",
+          "size": 129808,
+          "mtimeMs": 1797677801296
+        },
+        {
+          "file": "point003.json",
+          "size": 129750,
+          "mtimeMs": 1797677890376
+        },
+        {
+          "file": "point004.json",
+          "size": 129666,
+          "mtimeMs": 1797677890463
+        },
+        {
+          "file": "point005.json",
+          "size": 129899,
+          "mtimeMs": 1797677915065
+        },
+        {
+          "file": "point006.json",
+          "size": 129798,
+          "mtimeMs": 1797677974757
+        },
+        {
+          "file": "point007.json",
+          "size": 129692,
+          "mtimeMs": 1797677972460
+        },
+        {
+          "file": "point008.json",
+          "size": 129753,
+          "mtimeMs": 1797678017791
+        },
+        {
+          "file": "point009.json",
+          "size": 129724,
+          "mtimeMs": 1797678140968
+        },
+        {
+          "file": "point010.json",
+          "size": 130484,
+          "mtimeMs": 1797678133457
+        },
+        {
+          "file": "point011.json",
+          "size": 129810,
+          "mtimeMs": 1797678169306
+        }
+      ],
+      "screenshot": "pq9-snap-04-files-17.png",
+      "bodySnippet": "Access Token / Password\nLogin"
+    },
+    {
+      "snap": 5,
+      "elapsedSec": 200,
+      "attachedUrl": "http://127.0.0.1:52848/",
+      "reloadOrNavCount": 0,
+      "resultsFileCount": 18,
+      "resultsFiles": [
+        {
+          "file": "analytic.json",
+          "size": 25739,
+          "mtimeMs": 1797677675276
+        },
+        {
+          "file": "chaos.json",
+          "size": 107996,
+          "mtimeMs": 1797677735345
+        },
+        {
+          "file": "extra_audit.json",
+          "size": 261,
+          "mtimeMs": 1797677950550
+        },
+        {
+          "file": "front.json",
+          "size": 13311,
+          "mtimeMs": 1797677699749
+        },
+        {
+          "file": "pilot.json",
+          "size": 120,
+          "mtimeMs": 1797677674507
+        },
+        {
+          "file": "point000.json",
+          "size": 131595,
+          "mtimeMs": 1797677804746
+        },
+        {
+          "file": "point001.json",
+          "size": 82380,
+          "mtimeMs": 1797677828052
+        },
+        {
+          "file": "point002.json",
+          "size": 129808,
+          "mtimeMs": 1797677801296
+        },
+        {
+          "file": "point003.json",
+          "size": 129750,
+          "mtimeMs": 1797677890376
+        },
+        {
+          "file": "point004.json",
+          "size": 129666,
+          "mtimeMs": 1797677890463
+        },
+        {
+          "file": "point005.json",
+          "size": 129899,
+          "mtimeMs": 1797677915065
+        },
+        {
+          "file": "point006.json",
+          "size": 129798,
+          "mtimeMs": 1797677974757
+        },
+        {
+          "file": "point007.json",
+          "size": 129692,
+          "mtimeMs": 1797677972460
+        },
+        {
+          "file": "point008.json",
+          "size": 129753,
+          "mtimeMs": 1797678017791
+        },
+        {
+          "file": "point009.json",
+          "size": 129724,
+          "mtimeMs": 1797678140968
+        },
+        {
+          "file": "point010.json",
+          "size": 130484,
+          "mtimeMs": 1797678133457
+        },
+        {
+          "file": "point011.json",
+          "size": 129810,
+          "mtimeMs": 1797678169306
+        },
+        {
+          "file": "point012.json",
+          "size": 129772,
+          "mtimeMs": 1797678217825
+        }
+      ],
+      "screenshot": "pq9-snap-05-files-18.png",
+      "bodySnippet": "Access Token / Password\nLogin"
+    },
+    {
+      "snap": 6,
+      "elapsedSec": 207,
+      "attachedUrl": "http://127.0.0.1:52848/",
+      "reloadOrNavCount": 0,
+      "resultsFileCount": 19,
+      "resultsFiles": [
+        {
+          "file": "analytic.json",
+          "size": 25739,
+          "mtimeMs": 1797677675276
+        },
+        {
+          "file": "chaos.json",
+          "size": 107996,
+          "mtimeMs": 1797677735345
+        },
+        {
+          "file": "extra_audit.json",
+          "size": 261,
+          "mtimeMs": 1797677950550
+        },
+        {
+          "file": "front.json",
+          "size": 13311,
+          "mtimeMs": 1797677699749
+        },
+        {
+          "file": "pilot.json",
+          "size": 120,
+          "mtimeMs": 1797677674507
+        },
+        {
+          "file": "point000.json",
+          "size": 131595,
+          "mtimeMs": 1797677804746
+        },
+        {
+          "file": "point001.json",
+          "size": 82380,
+          "mtimeMs": 1797677828052
+        },
+        {
+          "file": "point002.json",
+          "size": 129808,
+          "mtimeMs": 1797677801296
+        },
+        {
+          "file": "point003.json",
+          "size": 129750,
+          "mtimeMs": 1797677890376
+        },
+        {
+          "file": "point004.json",
+          "size": 129666,
+          "mtimeMs": 1797677890463
+        },
+        {
+          "file": "point005.json",
+          "size": 129899,
+          "mtimeMs": 1797677915065
+        },
+        {
+          "file": "point006.json",
+          "size": 129798,
+          "mtimeMs": 1797677974757
+        },
+        {
+          "file": "point007.json",
+          "size": 129692,
+          "mtimeMs": 1797677972460
+        },
+        {
+          "file": "point008.json",
+          "size": 129753,
+          "mtimeMs": 1797678017791
+        },
+        {
+          "file": "point009.json",
+          "size": 129724,
+          "mtimeMs": 1797678140968
+        },
+        {
+          "file": "point010.json",
+          "size": 130484,
+          "mtimeMs": 1797678133457
+        },
+        {
+          "file": "point011.json",
+          "size": 129810,
+          "mtimeMs": 1797678169306
+        },
+        {
+          "file": "point012.json",
+          "size": 129772,
+          "mtimeMs": 1797678217825
+        },
+        {
+          "file": "point013.json",
+          "size": 129789,
+          "mtimeMs": 1797678224584
+        }
+      ],
+      "screenshot": "pq9-snap-06-files-19.png",
+      "bodySnippet": "Access Token / Password\nLogin"
+    }
+  ],
+  "results_files_count": 20
+}

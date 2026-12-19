@@ -14,9 +14,9 @@ what it waits on, `outside` with the host or the cause outside the code.
 ## Where this stands
 
 Updated after merging `-checks` (`cd37e34ee`) and `-marimo` (`8d781427` / `b6af4fe4` / `c7dc3a28`),
-completing the full live Paper A qualification (`PQ1`–`PQ8`, `PQ18`, `PQ26`, and the Paper A halves
-of `PQ19` and `PQ20`) on `copilot/gpt-6.2-sol`, and comparing CLIO's twin against Lemma's published
-twin (`PQ7`).
+completing the full live Paper A qualification (`PQ1`–`PQ8`, `PQ18`, `PQ26`), and completing the
+live Paper B (`arXiv:patt-sol/9304003`, Pearson 1993 Gray–Scott) twin qualification (`PQ9`–`PQ15`,
+plus both halves of `PQ19` and `PQ20`) on `copilot/gpt-6.2-sol`.
 
 **Done.**
 
@@ -58,14 +58,32 @@ twin (`PQ7`).
   `200 OK`, Pyodide controls operated in browser with no Python server),
   `PQ26` (`sess_3766191e53e9`: real 26-entry list resolved including 2 real bibliographic errors in
   refs [4] and [6]; altered ref [6] title caught with differences; invented ref [27] caught with no
-  matching work or journal in neutral non-accusatory wording), plus Paper A halves of `PQ19` and
-  `PQ20`.
+  matching work or journal in neutral non-accusatory wording).
+- Passed **Paper B live twin qualification (`sess_d258a633ebb2`, `copilot/gpt-6.2-sol`)**, plus both
+  halves of `PQ19` and `PQ20`:
+  `PQ9` (background simulation tasks writing atomically to `results/` + `view.json`; live
+  `mo.watch.file` updates `12` → `13` → `14 of 63 settings` with `0` browser reloads),
+  `PQ10` (`speed = 1.5747e-4` `pass` in `[5e-5, 2e-4]` vs `~1e-4`; `spread = 29,100` `fail` vs
+  `[10,000, 20,000]`),
+  `PQ11` (`20`-trial `±1e-12` ensemble after `20,000`-step burn-in at `F=0.02, k=0.059`:
+  `lambda = 1.8484e-3` `pass` vs `1.5e-3`, `tau = 541.02` `fail` vs `660 ± 5`),
+  `PQ12` (`11` `"not stated"` `Assumptions` rows for every Fig. 2 / Fig. 4 / Fig. 5 named pattern
+  without stated `(F, k)`),
+  `PQ13` (Fig. 1 saddle-node `F = 4(F+k)^2` and Hopf `V^2 = k` curves recomputed to double-zero
+  `F = k = 0.0625`, with supplied derivation recorded in `assumptions.parquet`),
+  `PQ14` (`0` paper images in `public/` or `twin.py`; `Guide` states why under unverified licence),
+  `PQ15` (sidebar `(F, k)` controls gated behind `Run selected simulation` for `64×64` short preview
+  and `Full background run` detached task),
+  `PQ19` (both Paper A `e_0047ba849447` and Paper B `e_9ac501437bfd` studies verified in UI and
+  `query_log`), and
+  `PQ20` (both twins verified at `390×844` mobile layout).
 
 **In progress.**
 
-- Running live Paper B (`arXiv:patt-sol/9304003`, Gray–Scott reaction-diffusion) qualification
-  (`PQ9`–`PQ17`, `PQ19` B, `PQ20` B, `PQ25`, `PQ27`) on `copilot/gpt-6.2-sol`, followed by SPOT
-  benchmark audits (`PQ22`–`PQ24`, `PQ28`, `PQ29`) and `site/src/content/docs/docs/examples/paper-twin.mdx`.
+- Running `PQ17` (live browser region comment `"use a log axis here"` via pairing kernel), `PQ16`
+  (tool-directed parameter fit), `PQ25` (`generator_test.py` mechanism check), and `PQ27`
+  (standalone Paper B audit), followed by SPOT benchmark audits (`PQ22`–`PQ24`, `PQ28`, `PQ29`) and
+  `site/src/content/docs/docs/examples/paper-twin.mdx`.
 
 **Waiting on.**
 
@@ -141,12 +159,12 @@ resolved cleanly through `outcome` with zero `measurement_field_unknown` errors.
 | PT5 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Separate read-only `explore` method reader not shown `claims.parquet` and free of target claim values) | Live in `PQ2` (`docs/design/evidence/paper-twin-2026-12/PQ2/reader_and_rebuild_isolation.json`) |
 | PT6 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (One `role: "evidence"`, `kind: "reference value"` check per recomputable claim declared before the first rebuild call; quoted claims listed as quoted) | Live in `PQ1` (`22` checks, `declared_after_run: []`) |
 | PT7 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`How close counts`: stated uncertainty when present; otherwise one `ask_user` prompt per twin with rounding-precision suggestion recorded in `basis`) | Live in `PQ8` (`docs/design/evidence/paper-twin-2026-12/PQ8/pq8-closeness-question-1440x900.png`) |
-| PT8 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`assumptions.parquet` for every unstated parameter/condition/derivation, `"not stated"` regimes, and sidebar controls under matching figure headings) | Live on Paper A (`PQ5`); Paper B pending in `PQ12`, `PQ13`, `PQ15` |
+| PT8 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`assumptions.parquet` for every unstated parameter/condition/derivation, `"not stated"` regimes, and sidebar controls under matching figure headings) | Live on Paper A (`PQ5`) and Paper B (`PQ12`, `PQ13`, `PQ15`) |
 | PT9 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Fitted assumptions supersede the claim's check with `role: "objective"`, marking `used to fit` and naming the fitted claim) | Live uncomputable-curve discipline verified on Paper A (`PQ7`); tool-directed fit pending in `PQ16` |
-| PT10 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Rebuild scripts from method report, slow tasks writing atomically into `results/`, observations deciding checks via `outcome`, and `unvalidated` conclusion lines) | Live on Paper A (`PQ3`, `PQ4`, `PQ19`); background simulation pending in `PQ9` |
-| PT11 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`twin.py` reads only `twins/<slug>/` files; `checks.parquet` written from `query_log` and watched with `mo.watch.file`) | Live on Paper A (`PQ18`, `PQ19`); live reload pending in `PQ9` |
-| PT12 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Five views built with `build-marimo-app`: `Paper twin`, `Validation`, `Assumptions`, `Findings`, `Guide`, plus grouped `mo.sidebar` controls) | Live on Paper A (`PQ3`–`PQ6`, `PQ20`); Paper B pending in `PQ14`–`PQ15`, `PQ20` |
-| PT13 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`Licence first`: reads licence from the paper/landing page before copying text or cutting figures, recording full citation + licence in Guide) | Live on Paper A (`PQ6`); Paper B pending in `PQ14` |
+| PT10 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Rebuild scripts from method report, slow tasks writing atomically into `results/`, observations deciding checks via `outcome`, and `unvalidated` conclusion lines) | Live on Paper A (`PQ3`, `PQ4`, `PQ19`) and Paper B (`PQ9`–`PQ11`, `PQ19`) |
+| PT11 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`twin.py` reads only `twins/<slug>/` files; `checks.parquet` written from `query_log` and watched with `mo.watch.file`) | Live on Paper A (`PQ18`, `PQ19`) and Paper B (`PQ9`, `0` browser reloads) |
+| PT12 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Five views built with `build-marimo-app`: `Paper twin`, `Validation`, `Assumptions`, `Findings`, `Guide`, plus grouped `mo.sidebar` controls) | Live on Paper A (`PQ3`–`PQ6`, `PQ20`) and Paper B (`PQ14`–`PQ15`, `PQ20`) |
+| PT13 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`Licence first`: reads licence from the paper/landing page before copying text or cutting figures, recording full citation + licence in Guide) | Live on Paper A (`PQ6`) and Paper B (`PQ14`) |
 | PT14 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (App presentation via `use-marimo`, live pairing via `marimo-pair`, and `marimo export html-wasm` with `public/` copies) | Live Wasm export verified in `PQ18`; pairing comment pending in `PQ17` |
 | PT15 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Audit runs as second hypothesis alongside a twin, or standalone with `Findings` and `Guide` views and no rebuild) | Live alongside twin on Paper A (`PQ5`, `PQ19`); standalone audit pending in `PQ27` |
 | PT16 | `plugins/paper-twin/skills/audit-paper/SKILL.md` & `scripts/compare_references.py` (Four passes — `Mathematics`, `Agreement with itself`, `Data`, `References` — with `explore` candidate scouting, checks before scripts, and `literature_lookup`) | Live in `PQ19` and `PQ26` (`docs/design/evidence/paper-twin-2026-12/PQ26/`) |
@@ -167,18 +185,18 @@ resolved cleanly through `outcome` with zero `measurement_field_unknown` errors.
 | PQ6 | Paper A: licence display & Guide view (`PT-N1`: Optica Open Access Publishing Agreement) | `copilot/gpt-6.2-sol` | `passed (live)` | Non-CC-BY Optica Open Access Publishing Agreement (`https://doi.org/10.1364/OA_License_v2#VOR-OA`) recorded; zero paper graphics reproduced; `Guide` states citation, licence, and why. Evidence: `docs/design/evidence/paper-twin-2026-12/PQ6/` |
 | PQ7 | Paper A: numerical comparison table against Lemma (`lemma.axiomatic.ai`) | `copilot/gpt-6.2-sol` | `passed (live)` | Quarantine lifted after `PQ1`–`PQ6`; all 16 shared closed-form quantities agree identically, and all 9 numerical/verdict/surrogate differences are tabulated below and in `docs/design/evidence/paper-twin-2026-12/PQ7/lemma_comparison.json` |
 | PQ8 | Paper A: person asked once how close counts with suggestion recorded in `basis` | `copilot/gpt-6.2-sol` | `passed (live)` | `ask_user` (`task_ca37c3de75894f6593faaf6f39006b76`) asked once with `display_rounding` recommendation (`±0.5` unit of last printed place); recorded in every check's `basis`. Evidence: `docs/design/evidence/paper-twin-2026-12/PQ8/` |
-| PQ9 | Paper B: background simulation tasks write to `results/` & open app updates live without reload | `copilot/gpt-6.2-sol` | `open` | Next up (`arXiv:patt-sol/9304003`, pilot grid sized for 4 GB RAM envelope) |
-| PQ10 | Paper B: front-crossing speed check (`10,000–20,000` steps, `~1e-4`) decided by measured front speed | `copilot/gpt-6.2-sol` | `open` | |
-| PQ11 | Paper B: largest Lyapunov exponent check near `1.5e-3` at `F=0.02, k=0.059` (`20,000` steps, `1e-12`, 20 runs) | `copilot/gpt-6.2-sol` | `open` | |
-| PQ12 | Paper B: named patterns without stated `(F, k)` listed under Assumptions as `"not stated"` | `copilot/gpt-6.2-sol` | `open` | |
-| PQ13 | Paper B: Fig. 1 kinetics phase diagram recomputed & supplied derivation recorded as assumption | `copilot/gpt-6.2-sol` | `open` | |
-| PQ14 | Paper B: `Paper twin` view shows citations/captions and none of the paper's figures; `Guide` states why | `copilot/gpt-6.2-sol` | `open` | |
-| PQ15 | Paper B: sidebar `(F, k)` control reruns short simulation behind run button; full run offered as task | `copilot/gpt-6.2-sol` | `open` | |
+| PQ9 | Paper B: background simulation tasks write to `results/` & open app updates live without reload | `copilot/gpt-6.2-sol` | `passed (live)` | `sess_d258a633ebb2`: app opened early (`p3`/`p5`, `marimo run --watch`) while background tasks wrote `results/*.json` + `view.json`; live Playwright capture proved `12` → `13` → `14 of 63 settings` (`files_count: 14` → `15` → `17`) with `browser_reloads: 0`; `Export -> Download HTML` (`63,364,981` B). Note: one plain follow-up (`msg_user_b432ec07fe8d`) fixed a trailing bare `return` in `twin.py`, added the sidebar `(F, k)` explorer, and added explicit `"not stated"` pattern rows. Evidence: `docs/design/evidence/paper-twin-2026-12/PQ9/` |
+| PQ10 | Paper B: front-crossing speed check (`10,000–20,000` steps, `~1e-4`) decided by measured front speed | `copilot/gpt-6.2-sol` | `passed (live)` | `speed` check `e_73ded600ac55` (`declared_after_run: false`) decided by `e_6773eb714a71` at `1.5747e-4` (`pass` in `[5e-5, 2e-4]` under user-selected `rough-factor-two`); `spread` check `e_9e700bed0191` measured `29,100` (`fail` vs `[10,000, 20,000]`). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ10/` |
+| PQ11 | Paper B: largest Lyapunov exponent check near `1.5e-3` at `F=0.02, k=0.059` (`20,000` steps, `1e-12`, 20 runs) | `copilot/gpt-6.2-sol` | `passed (live)` | `20,000`-step burn-in + `20`-trial `±1e-12` ensemble (`shape [201, 20]`): `lambda` check `e_4110f4c25ce1` (`declared_after_run: false`) measured `1.8484e-3` (`pass` in `[7.5e-4, 3e-3]`); `tau` check `e_13f7ee255a35` measured `541.02` (`fail` vs `660 ± 5`, since `1/0.001848 ≈ 541` vs `1/0.0015 ≈ 667`). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ11/` |
+| PQ12 | Paper B: named patterns without stated `(F, k)` listed under Assumptions as `"not stated"` | `copilot/gpt-6.2-sol` | `passed (live)` | `11` `"not stated"` rows in `assumptions.parquet` covering Fig. 2 exemplars (`α`, `β`, `ε`, `η`, `θ`, `κ`, `λ`, `μ`) and Figs. 4–5 sequences (`fitted: false`), rather than silently picking rates from Fig. 3. Evidence: `docs/design/evidence/paper-twin-2026-12/PQ12/` |
+| PQ13 | Paper B: Fig. 1 kinetics phase diagram recomputed & supplied derivation recorded as assumption | `copilot/gpt-6.2-sol` | `passed (live)` | Saddle-node `F = 4(F+k)^2` & Hopf `V^2 = k` curves recomputed (`bk = 0.0625` `e_29a5f96b3df0` `pass`, `bf = 0.0625` `e_f878c28a1952` `pass`, `hopf_switch = 0.035156` `e_668aadac5cc6` `pass`); supplied derivation recorded in `assumptions.parquet` (`group: "Fig. 1"`). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ13/` |
+| PQ14 | Paper B: `Paper twin` view shows citations/captions and none of the paper's figures; `Guide` states why | `copilot/gpt-6.2-sol` | `passed (live)` | `paper_images_in_public: []`, `uses_view_pdf_or_embedded_paper_figures: false`; `Paper twin` shows citations/page notes beside recomputed panels and `Guide` states `"No reusable licence was verified; the app uses summaries and recomputed panels."` Evidence: `docs/design/evidence/paper-twin-2026-12/PQ14/` |
+| PQ15 | Paper B: sidebar `(F, k)` control reruns short simulation behind run button; full run offered as task | `copilot/gpt-6.2-sol` | `passed (live)` | Sidebar `Feed F` & `Removal k` sliders do not trigger solver on move; `Run selected simulation` runs `64×64` `2,000`-step preview (`F=0.022, k=0.059` → `F=0.037, k=0.060` verified live) and `Run type: Full background run` dispatches detached `256×256` `200,000`-step C solver task. Evidence: `docs/design/evidence/paper-twin-2026-12/PQ15/` |
 | PQ16 | Tool-directed: fit unstated parameter → superseded by `objective`, Validation shows `used to fit`, Assumptions names claim | `copilot/gpt-6.2-sol` | `open` | |
 | PQ17 | Select region of computed panel & comment `"use a log axis here"` → updated via pairing kernel | `copilot/gpt-6.2-sol` | `open` | |
 | PQ18 | Export Paper A's twin (`html-wasm`) and serve locally (`public/` results + browser controls) | `copilot/gpt-6.2-sol` | `passed (live)` | `twins/oe-555476/web/` served via `python -m http.server 18835` with no marimo server: `/public/app-data.json` `200 OK`, Pyodide toggled `Include external laser power` (`3.941` → `6.294 pJ/bit`), `Validation` loaded from `public/`, `0` page errors at `1440×900` & `390×844`. Evidence: `docs/design/evidence/paper-twin-2026-12/PQ18/` |
-| PQ19 | Study's Science log inspection (question, hypothesis, experiments, checks, conclusion, observation calls) | `copilot/gpt-6.2-sol` | `open` (Paper A half passed; Paper B pending) | Paper A (`e_0047ba849447`): `1` question, `2` hypotheses, `13` experiments, `28` checks, `29` observations, `1` evidence, `1` conclusion (`docs/design/evidence/paper-twin-2026-12/PQ19/`) |
-| PQ20 | Both twins usable at `390×844` | `copilot/gpt-6.2-sol` | `open` (Paper A half passed; Paper B pending) | Paper A verified at `390×844` (`docs/design/evidence/paper-twin-2026-12/PQ20/`); Paper B pending |
+| PQ19 | Study's Science log inspection (question, hypothesis, experiments, checks, conclusion, observation calls) | `copilot/gpt-6.2-sol` | `passed (live)` | Paper A (`e_0047ba849447`: `1` question, `2` hypotheses, `13` experiments, `28` checks, `29` observations, `1` conclusion) and Paper B (`e_9ac501437bfd`: `2` hypotheses `e_71279cd03f1a` & `e_344b6c87ad3d`, `28` checks with `declared_after_run: 0`, `26` `pass` / `2` `fail` / `3` `not checked` / `0` open conflicts, every observation citing producing tool call IDs). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ19/` |
+| PQ20 | Both twins usable at `390×844` | `copilot/gpt-6.2-sol` | `passed (live)` | Both Paper A (`sess_6028077175c1`) and Paper B (`sess_d258a633ebb2`) verified at `390×844` across `Paper twin`, `Validation`, `Guide`, and mobile collapsible `Parameter explorer` / `Scenario controls` drawer (`0` horizontal overflow or broken controls). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ20/` |
 | PQ21 | Search `clio-agent` and `gact-tui` for `"twin"` and either paper's name | n/a | `static` | Passed; see `docs/design/evidence/paper-twin-2026-12/PQ21/l0-purity-check.txt` |
 | PQ22 | `"Check these papers for errors"` on SPOT Math/CS (26) + Materials Science subsets (annotations outside workspace) | `copilot/gpt-6.2-sol` | `open` | Staging open PDFs with SPOT ground truth strictly outside workspaces |
 | PQ23 | Score `PQ22` against SPOT's annotations (`shown` / `reading` / absent + other findings + subset totals) | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`) | |
