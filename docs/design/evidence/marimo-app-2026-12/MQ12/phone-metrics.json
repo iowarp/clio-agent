@@ -1,0 +1,25 @@
+{
+  "session_id": "sess_f7e2dbbad4c0",
+  "commit": "768670082",
+  "marketplace_commit": "893b4946",
+  "viewOnlyVisible": false,
+  "w2Console": [],
+  "w2Http403": [],
+  "phoneViewOnly": false,
+  "pImg": {
+    "nw": 344,
+    "nh": 752,
+    "rect": {
+      "x": 1,
+      "y": 90,
+      "width": 345,
+      "height": 754,
+      "top": 90,
+      "right": 346,
+      "bottom": 844,
+      "left": 1
+    }
+  },
+  "phoneConsoleErrors": [],
+  "phoneHttpErrors": []
+}

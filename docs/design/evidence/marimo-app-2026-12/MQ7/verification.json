@@ -1,0 +1,25 @@
+{
+  "row": "MQ7",
+  "decision": "MR10",
+  "provider_id": "copilot",
+  "model_id": "gpt-6.2-sol",
+  "workspace_id": "ws_d72024afc4a7",
+  "session_id": "sess_655d9fa4871b",
+  "file": "three_scene.html (inlined three@0.182.0 WebGL TorusKnotGeometry)",
+  "initial_presentation": "app",
+  "frame_buttons_in_app_presentation": [
+    "Reload",
+    "Comments",
+    "More actions"
+  ],
+  "address_input_rendered": false,
+  "region_comment_attached": {
+    "id": "S1",
+    "note": "Inspect outer lobe specular highlight on the 3D phase torus",
+    "attached_to_composer": true
+  },
+  "consoleErrors": [],
+  "failedRequests": [],
+  "phoneConsoleErrors": [],
+  "phoneFailedRequests": []
+}

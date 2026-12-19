@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from clio_agent.gact.browser import files, page_presentation
-from clio_agent.gact.browser.presence import resolve
+from clio_agent.gact.browser.presence import QUIET_S, resolve
 from clio_agent.gact.browser.service import PageRecord, service
 from clio_agent.gact.browser.settings import BrowserError
 from clio_agent.gact.browser.targets import describe, locator_for
@@ -113,6 +113,22 @@ _MIN_SHOT_WIDTH, _MAX_SHOT_WIDTH = 240, 3840
 _RELAYOUT_MS = 400
 
 
+def _resolve_loopback_url(app: Any, session_id: str, url: str | None) -> str | None:
+    if not url:
+        return url
+    from clio_agent.gact.browser.egress import _workspace  # noqa: PLC0415
+    from clio_agent.runtime.fence_loopback_resolve import (  # noqa: PLC0415
+        resolve_url,
+        shell_identity,
+    )
+    from clio_agent.tools.execution import get_active_tool_workspace_root  # noqa: PLC0415
+
+    _workspace_id, root = _workspace(app, session_id)
+    ws_path = root or get_active_tool_workspace_root() or ""
+    identity = shell_identity(ws_path) if ws_path else ""
+    return resolve_url(url, identity)
+
+
 # ---- the tools ---------------------------------------------------------------------------
 def browser_open(
     url: str | None = None,
@@ -129,6 +145,7 @@ def browser_open(
     opens as ``browser`` and a local file as ``app``.
     """
     app, session_id = _session()
+    url = _resolve_loopback_url(app, session_id, url)
     chosen = page_presentation.choose(presentation, url)
     session = app.state.sessions.get(session_id) if app is not None else None
     name = label or str(getattr(session, "title", "") or "")
@@ -195,6 +212,8 @@ def browser_navigate(
     wait_until = _choice(wait_until, _LOAD_STATES, "wait_until")
     if action == "goto" and not url:
         raise BrowserError("browser_argument_invalid", "goto needs a url")
+    if action == "goto":
+        url = _resolve_loopback_url(app, record.session_id, url)
 
     async def go(r: PageRecord) -> int | None:
         if action == "goto":
@@ -318,7 +337,17 @@ def _act_work(
         elif action == "press":
             await locator.press(str(value))
         elif action == "select":
-            await locator.select_option(value)
+            if isinstance(value, Mapping):
+                unknown_select = sorted(set(value) - {"value", "label", "index"})
+                if unknown_select or not value:
+                    raise BrowserError(
+                        "browser_argument_invalid",
+                        "select mapping takes value, label, or index",
+                    )
+                select_kwargs = {k: value[k] for k in ("value", "label", "index") if k in value}
+                await locator.select_option(**select_kwargs, timeout=QUIET_S * 1000)
+            else:
+                await locator.select_option(value, timeout=QUIET_S * 1000)
         elif action == "check":
             await locator.check(**options)
         elif action == "uncheck":
