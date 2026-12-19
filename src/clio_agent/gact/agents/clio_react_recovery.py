@@ -8,6 +8,7 @@ in the transcript, separated from the new attempt by a service notice.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,6 +18,8 @@ from dspy.lm15 import FunctionTool, Request, Response, ToolCallPart
 from dspy.utils.exceptions import LMStreamAssemblyError, LMTimeoutError, LMTransportError
 
 from clio_agent.gact.reasoning_extract import ANSWER, Piece, _get, chunk_delta
+
+logger = logging.getLogger(__name__)
 
 
 def transport_failure(exc: BaseException) -> LMTransportError | LMTimeoutError | None:
@@ -196,10 +199,16 @@ def resample_truncated_reasoning(
 def _truncation_notice(attempt: int, maximum: int) -> None:
     from clio_agent.gact.model_notices import post_model_notice  # noqa: PLC0415
 
-    post_model_notice(
-        "model_truncation_retry",
-        f"The model used its whole output limit on reasoning, with no answer or tool call. "
-        f"Asking again ({attempt}/{maximum}).",
-        retry_attempt=attempt,
-        retry_limit=maximum,
-    )
+    try:
+        post_model_notice(
+            "model_truncation_retry",
+            f"The model used its whole output limit on reasoning, with no answer or tool "
+            f"call. Asking again ({attempt}/{maximum}).",
+            retry_attempt=attempt,
+            retry_limit=maximum,
+        )
+    except (RuntimeError, TimeoutError):
+        # after_live_chunks: the emitter loop is gone, or still busy with the
+        # discarded reply's reasoning deltas past its wait. The notice is for the
+        # person only; losing it must not fail the turn the retry is saving.
+        logger.warning("reason=model_truncation_retry_notice_failed", exc_info=True)

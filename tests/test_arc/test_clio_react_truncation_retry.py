@@ -73,3 +73,16 @@ def test_no_retry_when_the_operator_disables_retries(arc, monkeypatch):
 def test_truncation_with_text_or_a_call_still_fails_at_once(arc, cut_off):
     with pytest.raises(LMOutputTruncatedError):
         _run(arc, [cut_off, SUBMIT])
+
+
+def test_a_notice_that_cannot_be_shown_does_not_fail_the_retry(arc, monkeypatch):
+    # The emitter loop can still be busy with the discarded reply's reasoning
+    # deltas, so after_live_chunks times out; the retry must go on regardless.
+    def busy(*_args: Any, **_kwargs: Any) -> bool:
+        raise TimeoutError
+
+    monkeypatch.setattr("clio_agent.gact.model_notices.post_model_notice", busy)
+    pred, engine = _run(arc, [ALL_REASONING, SUBMIT])
+
+    assert (pred.answer, pred.termination_reason) == ("FINAL", "submit")
+    assert len(engine.requests) == 2
