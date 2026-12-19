@@ -99,6 +99,10 @@ class OAuthRefresh(Renewer):
     def _token_endpoint(self, renewal: Renewal) -> str:
         return renewal.token_endpoint
 
+    def _is_sign_in_error(self, err_code: str, renewal: Renewal) -> bool:
+        _ = renewal
+        return err_code in _SIGN_IN_ERROR_CODES
+
     def _parse_token_payload(
         self,
         credential: Credential,
@@ -235,7 +239,7 @@ class OAuthRefresh(Renewer):
                     account=credential.account,
                     resource=credential.resource,
                 )
-            if err_code in _SIGN_IN_ERROR_CODES:
+            if self._is_sign_in_error(err_code, renewal):
                 raise SignInRequired(
                     credential.provider,
                     err_desc
@@ -268,7 +272,7 @@ class OAuthRefresh(Renewer):
                     account=credential.account,
                     resource=credential.resource,
                 )
-            if err_code in _SIGN_IN_ERROR_CODES:
+            if self._is_sign_in_error(err_code, renewal):
                 raise SignInRequired(
                     credential.provider,
                     err_desc or f"Sign-in expired for {credential.provider} ({err_code}).",
@@ -330,6 +334,11 @@ class GitHubAppOAuthRenewer(OAuthRefresh):
 
     name: str = "github_app_oauth"
     _use_basic_auth: bool = False
+
+    def _is_sign_in_error(self, err_code: str, renewal: Renewal) -> bool:
+        if super()._is_sign_in_error(err_code, renewal):
+            return True
+        return err_code == "incorrect_client_credentials" and not renewal.client_secret
 
     def _build_form(self, credential: Credential, renewal: Renewal) -> dict[str, str]:
         form = super()._build_form(credential, renewal)
