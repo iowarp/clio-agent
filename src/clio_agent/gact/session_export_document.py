@@ -144,6 +144,10 @@ class DocumentRenderer:
         if isinstance(value, str):
             return self.text(value)
         if isinstance(value, dict):
+            if value.get("omitted_from_export") is True and isinstance(
+                value.get("placeholder"), str
+            ):
+                return f'<p class="notice">{escape(value["placeholder"])}</p>'
             if value.get("status") == "spilled" and isinstance(value.get("path"), str):
                 item = next(
                     (
@@ -510,6 +514,8 @@ def document_body(
                     content.append(
                         '<p class="meta">Saved interactive view. Open the enhanced review to see it.</p>'
                     )
+                elif kind == "notice" and isinstance(part.get("text"), str) and part.get("text"):
+                    content.append(f'<p class="notice">{escape(part["text"])}</p>')
                 else:
                     content.append(
                         f'<p class="meta">Recorded {escape(kind.replace("_", " "))}. The exact record is in Evidence.</p>'

@@ -4,6 +4,22 @@ description: State and prove mathematical claims in Lean 4 with Mathlib on your 
 ---
 
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import Capture from '../../../components/overview/Capture';
+import { captureImage } from '../../../lib/captures';
+import discoverCard from '../../../assets/captures/lean/lean-discover-card.png';
+import offerCard from '../../../assets/captures/lean/lean-offer-card.png';
+import installAsk from '../../../assets/captures/lean/lean-install-ask.png';
+import installAskPhone from '../../../assets/captures/lean/lean-install-ask-phone.png';
+import planCard from '../../../assets/captures/lean/lean-plan-card.png';
+import setupProgress from '../../../assets/captures/lean/lean-setup-progress.png';
+import verifiedVerdict from '../../../assets/captures/lean/lean-verified-verdict.png';
+import verifiedVerdictPhone from '../../../assets/captures/lean/lean-verified-verdict-phone.png';
+import failedVerdict from '../../../assets/captures/lean/lean-failed-verdict.png';
+import failedVerdictPhone from '../../../assets/captures/lean/lean-failed-verdict-phone.png';
+import studyLog from '../../../assets/captures/lean/lean-study-log.png';
+import exportMenu from '../../../assets/captures/lean/lean-export-menu.png';
+import exportedHtml from '../../../assets/captures/lean/lean-exported-html.png';
+import exportedHtmlPhone from '../../../assets/captures/lean/lean-exported-html-phone.png';
 
 <Aside type="note" title="Development build">
 The Lean connector and plugin are in the development build. See
@@ -24,9 +40,20 @@ objective check alongside a separate record of what the formal statement means.
    - **Lean project folder**: leave empty to use `<workspace>/lean/`. Set it to the path
      of an existing Lean project folder (the folder holding `lakefile` and
      `lean-toolchain`) to work inside that project instead.
+
+   <Capture client:visible image={await captureImage(discoverCard)}
+     alt="Settings, Extensions and connectors, Lean: the Lean plugin card showing 3 skills (install-lean, lean-verdict, prove-in-lean), 1 MCP server, the optional Lean project folder field marked The agent can set this, and Enable"
+     caption="Lean in Extensions and connectors, with its three skills, MCP server, and optional Lean project folder setting."
+   />
+
 2. Add the **Lean** plugin (`lean`) to a conversation from **Add plugin** in the
    **Agent** tab — or just ask CLIO to state or prove a theorem, and choose **Add** when
    the agent offers the connector and plugin.
+
+   <Capture client:visible image={await captureImage(offerCard)}
+     alt="A conversation on the Langmuir isotherm where CLIO states the algebraic proof and shows an Add Lean to this conversation card with Add, Not now, and Add for this turn"
+     caption="When a request asks to prove a theorem and Lean is not yet in the conversation, CLIO offers to add Lean for machine-checking."
+   />
 </Steps>
 
 When you point **Lean project folder** at an existing project, that project's own
@@ -48,10 +75,23 @@ folder, the `install-lean` skill handles setup:
    install it yourself, or leave it. The prompt states that `elan` is installed for your
    user account (no administrator rights required) and warns up front that Mathlib's
    prebuilt cache is a large download.
+
+   <Capture client:visible image={await captureImage(installAsk)}
+     alt="CLIO asking how to proceed when Lean and Mathlib are not found, explaining that elan installs for the user account with no administrator rights and noting the Mathlib cache download size, with options Install Lean now, Use an existing Lean setup, I'll install it myself, and Leave it for now"
+     caption="Before installing anything, CLIO asks how to proceed and states both the user-account scope and Mathlib's download size."
+   />
+
 2. **Per-project toolchains.** When you approve installation, CLIO runs `elan`'s
    installer with `--default-toolchain none`, so no global version overrides your
    projects and each project's `lean-toolchain` file selects its own Lean version. One
-   installation serves every conversation.
+   installation serves every conversation. Before running setup and proof steps in plan
+   mode, CLIO shows the plan and its objective kernel-check checklist for your approval.
+
+   <Capture client:visible image={await captureImage(planCard)}
+     alt="Plan card titled Kernel-check the Langmuir isotherm theorem showing Objective, a three-item Acceptance checklist requiring lean_verdict.py exit 0 with no sorry or nonstandard axioms, Execute Automatic, and Request changes"
+     caption="The plan card lists the setup and independent kernel checks before execution starts."
+   />
+
 3. **Workspace project and prebuilt Mathlib.** For a new workspace project in
    `<workspace>/lean/`, CLIO initializes a Mathlib project (`Proofs`) inside `lean/` with
    `lake +leanprover-community/mathlib4:lean-toolchain init Proofs math`, then runs
@@ -59,6 +99,11 @@ folder, the `install-lean` skill handles setup:
    and waiting for it to finish. Fetching the cache downloads Mathlib prebuilt rather than
    compiling it from source. Later conversations reuse the installed toolchain and built
    project without fetching again.
+
+   <Capture client:visible image={await captureImage(setupProgress)}
+     alt="A running Lean conversation showing Write file TwoMulLeSumSq.lean completed and a background shell task running toolchain and Mathlib setup while CLIO waits and reports elapsed time"
+     caption="While toolchain and Mathlib setup run in the background, CLIO shows live progress and waits for completion."
+   />
 4. **Optional libraries only when needed.** Only Mathlib is configured by default.
    Additional Lean libraries, such as Physlib, are added to a project's Lake dependencies
    only when a statement needs them and you agree.
@@ -84,6 +129,16 @@ The `prove-in-lean` skill guides the agent through a disciplined loop:
   point or with a counterexample — the agent reports that failure and, where it can,
   proves the negation or counterexample theorem. It does not silently weaken a statement
   or prove a weaker theorem under the original claim's name.
+
+<Capture client:visible image={await captureImage(verifiedVerdict)}
+  alt="A completed Langmuir isotherm proof in CLIO: the conversation states that Lean 4 kernel-checked both theorems with standard axioms and no sorry, beside Langmuir.lean open in the workbench showing langmuir_rate_balance_iff and langmuir_coverage_range"
+  caption="A kernel-checked verdict: the verified equivalence and admissible range on the left, with Langmuir.lean open in the workbench."
+/>
+
+<Capture client:visible image={await captureImage(failedVerdict)}
+  alt="A follow-up asking to drop the positivity hypothesis: CLIO explains why the original theorem is false at zero desorption (k_des = 0 gives coverage 1 while division by zero yields 0 in Lean) and opens the kernel-checked LangmuirWithoutPositivity.lean counterexample in the workbench"
+  caption="When a hypothesis is dropped and the original claim fails, CLIO exhibits and kernel-checks the zero-desorption counterexample instead of silently weakening the theorem."
+/>
 
 <Aside type="note" title="What stays on this computer">
 All elaboration, compilation, and kernel proof checks run locally on this computer. The
@@ -156,6 +211,56 @@ In a study using the [Science log](/docs/science-log/):
 
 Outside a study, the agent shows the same verdict result, plain-words reading, symbol
 map, and added hypotheses directly in the conversation.
+
+<Capture client:visible image={await captureImage(studyLog)}
+  alt="The Science log workbench open beside the Langmuir counterexample conversation, showing Concluded, 1 of 1 evidence checks passed, the study graph from question to supported verdict, and the unvalidated empirical note"
+  caption="The Science log records the kernel check, the supported conclusion, and what remains outside Lean's deductive scope."
+/>
+
+## Export a proof session
+
+Open the conversation menu (**…**) and choose **Export → Download HTML** to save a
+standalone archive of the proof session, including its transcript, Lean artifacts,
+Science log, and loaded skills.
+
+<Capture client:visible image={await captureImage(exportMenu)}
+  alt="The conversation menu open to Export, showing Transcript is always included, checkboxes for Artifacts and Workspace files, and Download HTML"
+  caption="Exporting a Lean proof conversation with its artifacts as a standalone HTML archive."
+/>
+
+<Capture client:visible image={await captureImage(exportedHtml)}
+  alt="A downloaded Langmuir isotherm HTML session archive opened offline on its Science log tab, showing Conversation and activity, Results, Science log, and Evidence and skills tabs above the concluded Langmuir rate-balance study (1 of 1 targets met) and its study map"
+  caption="The exported Langmuir study archive opened offline on its Science log tab, preserving the concluded study map, kernel verdict, and tabs for Conversation, Results, and Evidence."
+/>
+
+## On a phone
+
+Approval prompts, rendered equations, Lean verdicts, and exported session archives fit a
+phone screen without clipping.
+
+<Capture client:visible image={await captureImage(installAskPhone)}
+  alt="The pre-install Lean question at phone width, showing the user-account install note and the four choices"
+  caption="The first-time Lean setup question at phone width."
+  sizes="(min-width: 50rem) 24rem, 100vw"
+/>
+
+<Capture client:visible image={await captureImage(verifiedVerdictPhone)}
+  alt="The verified Langmuir isotherm verdict and Langmuir.lean attachment at phone width"
+  caption="A kernel-checked verdict and its Lean artifact at phone width."
+  sizes="(min-width: 50rem) 24rem, 100vw"
+/>
+
+<Capture client:visible image={await captureImage(failedVerdictPhone)}
+  alt="The zero-desorption counterexample explanation and nonvanishing conditions at phone width"
+  caption="A refuted statement and counterexample explanation at phone width."
+  sizes="(min-width: 50rem) 24rem, 100vw"
+/>
+
+<Capture client:visible image={await captureImage(exportedHtmlPhone)}
+  alt="The exported Langmuir isotherm HTML archive at phone width, showing the rate-balance derivation, verified coverage formula, and Langmuir.lean"
+  caption="The exported Langmuir HTML archive opened offline at phone width."
+  sizes="(min-width: 50rem) 24rem, 100vw"
+/>
 
 ## Next steps
 

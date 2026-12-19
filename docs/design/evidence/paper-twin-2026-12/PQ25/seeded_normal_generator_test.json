@@ -1,0 +1,35 @@
+{
+  "column": "scaled_normal",
+  "values": 292,
+  "digits": 8,
+  "tried": {
+    "generators": [
+      "numpy.legacy.normal",
+      "numpy.generator.normal"
+    ],
+    "seeds": 101,
+    "seed_values": "0..100",
+    "transforms": [
+      "affine"
+    ],
+    "orderings": [
+      "as-drawn"
+    ],
+    "offsets": [
+      0
+    ],
+    "combinations": 202
+  },
+  "matched": true,
+  "no_match": false,
+  "generator": "numpy.generator.normal",
+  "generator_note": "numpy.random.default_rng(s) then standard_normal or normal (PCG64)",
+  "seed": 42,
+  "transform": "affine",
+  "ordering": "as-drawn",
+  "offset": 0,
+  "scale": 2.5,
+  "shift": 7.0,
+  "expression": "numpy.round(7.0 + 2.5 * numpy.asarray(numpy.random.default_rng(42).standard_normal(292)), 8)",
+  "source": "seeded_normal.csv"
+}

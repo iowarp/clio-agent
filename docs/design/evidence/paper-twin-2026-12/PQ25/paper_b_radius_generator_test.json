@@ -1,0 +1,26 @@
+{
+  "column": "radius",
+  "values": 292,
+  "digits": 17,
+  "tried": {
+    "generators": [
+      "numpy.legacy.normal",
+      "numpy.generator.normal"
+    ],
+    "seeds": 101,
+    "seed_values": "0..100",
+    "transforms": [
+      "affine"
+    ],
+    "orderings": [
+      "as-drawn"
+    ],
+    "offsets": [
+      0
+    ],
+    "combinations": 202
+  },
+  "matched": false,
+  "no_match": true,
+  "source": "paper_b_front.json"
+}

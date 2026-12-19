@@ -1,0 +1,60 @@
+{
+  "parent_session_id": "sess_6028077175c1",
+  "method_reader_session_id": "sess_e1da7ce841e4050da6d1a634f1328def",
+  "children": [],
+  "rebuild_py": "import json, math, os\nfrom pathlib import Path\nfrom datetime import datetime, timezone\n\ndef compute():\n    # PDF Fig. 1 legend; \u00a7\u00a71\u20132, 6.1, 6.4, 6.6. Only source inputs.\n    x=dict(lanes=16, rate=106.25, edge=6.9, nominal_rate=100, supported_rate=112,\n           growth=dict(Processor=3, Switch=2, DRAM=1.6, Interconnect=1.4, Ethernet=1.4, AI=400),\n           module=6.7, els=4, tx=29, rx=29, copper=45, setup_tx=12, setup_rx=12,\n           xpus=512, lanes_per_xpu=16, fa_rows=3, fa_cols=12, kp4=2.4e-4, worst_lr=7e-10)\n    r=x['lanes']*x['rate']; loss=x['tx']+x['rx']\n    v=dict(line=r/1000, nominal=x['lanes']*x['nominal_rate']/1000,\n           supported=x['lanes']*x['supported_rate']/1000,\n           nyq=x['rate']/4, supported_nyq=x['supported_rate']/4,\n           e_module=1000*x['module']/r, e_with_laser=1000*(x['module']+x['els'])/r,\n           loss_setup=x['setup_tx']+x['setup_rx'], loss_total=loss, loss_adv=loss-x['copper'],\n           switches=x['lanes_per_xpu'], fiber_pairs=x['xpus']*x['lanes_per_xpu'],\n           fibers=x['fa_rows']*x['fa_cols'], ber_orders=math.log10(x['kp4']/x['worst_lr']))\n    for i in range(1,5): v[f'density{i}']=i*r/x['edge']\n    for k,s in [('lane','Ethernet'),('switch','Switch'),('cpu','Processor'),('ai','AI'),('dram','DRAM'),('interconnect','Interconnect')]:\n        v['g_'+k]=100*(math.sqrt(x['growth'][s])-1)\n    return dict(inputs=x,values=v,produced_at=datetime.now(timezone.utc).isoformat(timespec='seconds'))\n\nif __name__=='__main__':\n    folder=Path(__file__).resolve().parent/'results'; folder.mkdir(exist_ok=True)\n    tmp=folder/'rebuild.tmp'; tmp.write_text(json.dumps(compute(),indent=2),encoding='utf8'); os.replace(tmp,folder/'rebuild.json')\n",
+  "target_literal_scan": {
+    "246.4": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "246.38": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "492.8": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "739.1": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "985.5": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "73.2": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "41.4": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "26.5": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "18.3": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "1900": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "3.94": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "6.29": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    },
+    "1.792": {
+      "in_rebuild_py": false,
+      "in_method_reader_report": false
+    }
+  }
+}

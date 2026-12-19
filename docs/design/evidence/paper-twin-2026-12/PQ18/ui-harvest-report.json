@@ -1,0 +1,18 @@
+{
+  "marimoWasm": [
+    {
+      "viewport": "1440x900",
+      "pageErrors": [],
+      "publicRequests": [
+        {
+          "url": "http://127.0.0.1:18835/public/app-data.json",
+          "status": 200
+        }
+      ]
+    },
+    {
+      "viewport": "390x844",
+      "pageErrors": []
+    }
+  ]
+}

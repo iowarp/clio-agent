@@ -1,0 +1,38 @@
+PQ21 — clio-agent and gact-tui stay L0; paper-twin knowledge resides solely in plugins/paper-twin
+================================================================================================
+
+Commits checked:
+- clio-agent: branch claude/pensive-carson-bs4jtd-paper-twin (including `session_export_document_media.py`, `routes/session_export.py`, `session_export_archive.py`, `session_export_document.py`, and `site/src/lib/published-conversations.ts`)
+- external/gact-tui: 177a37593 (branch claude/pensive-carson-bs4jtd-paper-twin)
+- external/clio-agent-marketplace: bfbc8496 (branch claude/pensive-carson-bs4jtd-paper-twin; `plugins/paper-twin` 1.0.0 introduced in 62e728d7)
+
+1. Search across clio-agent Python/runtime source (`src/**/*.py`) and site TypeScript (`site/src/*.{ts,tsx}`) for paper-twin terms and test-paper author literals
+   - `src/**/*.py` pattern `paper[-_]twin|Valicourt|Pearson|555476|9304003|Gray-Scott`: 0 matches.
+   - `site/src/*.{ts,tsx}` pattern `\btwin\b|Valicourt|Pearson`: 0 matches.
+
+2. Search across clio-agent Python source (`src/**/*.py`) for `\btwin\b`
+   Result: 34 matches across 21 files — every occurrence is generic runtime/systems terminology
+   (`async twin`, `Sync twin`, `STRUCTURED twin`, `advisory twin` of the OS write fence,
+   `dual-emission twin`, `Shell twin`, `awaited twin`, `UI-facing twin`, `PDF twin` of `view_image_tool`).
+   Zero occurrences carry paper-twin domain semantics.
+
+3. Search across external/gact-tui (`*.ts`, `*.tsx`, `*.mjs`, `*.rs`) for paper-twin terms and test-paper literals
+   Pattern: `paper[-_]twin|Valicourt|Pearson|555476|9304003|Gray-Scott`
+   Result:
+   - `*.ts`, `*.tsx`, `*.rs`: 0 matches.
+   - `web/e2e/settings-fixture.mjs`: 1 match for `"unbiased RMSE and Pearson correlation"` (the statistical
+     correlation coefficient, unrelated to Pearson 1993).
+
+4. Search across external/gact-tui TypeScript (`*.ts`, `*.tsx`) for `\btwin\b`
+   Result: 6 matches across 5 files (`plugin_tab.* twin`, `refined twin`, `cascader` base/plain-multiple twin,
+   `ring-spinner` determinate twin). Zero occurrences carry paper-twin domain semantics.
+
+5. Plugin validation and L3 literal lint on `external/clio-agent-marketplace/plugins/paper-twin`
+   - `uv run --no-sync clio-agent plugin check external\clio-agent-marketplace\plugins\paper-twin`:
+     `ok   plugin   paper-twin@1.0.0 ... 1/1 passed` (0 warnings; fragment `paper-twin.twin` < 150 tokens).
+   - `check_skill_literals.py::scan_pack(Path("plugins/paper-twin"), strict=True)`:
+     `literal_findings: 0` (checked against `.lint-l3` and `lint-denylist.txt` covering `de Valicourt`,
+     `555476`, `Optics Express`, `9304003`, `Gray-Scott`, `Pearson`, `axiomatic`, `HEGaGpg8`,
+     `SPOT-MetaData`, `2505.11855`, `106.25`, `246.4`).
+   - `uv run --no-sync ruff check external\clio-agent-marketplace\plugins\paper-twin\skills\audit-paper\scripts`:
+     `All checks passed!`
