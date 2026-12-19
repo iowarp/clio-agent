@@ -9,6 +9,7 @@ edited with the reminder). It decides nothing: it is text the agent reads.
 
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
 from typing import Any
 
 from clio_agent import injections
@@ -24,22 +25,35 @@ __all__ = [
 FINISH_WORK_SOURCE = "finish_work"
 
 
-def _providers(app: Any, session_id: str) -> set[str]:
-    raw = injections.param(FINISH_WORK_SOURCE, "providers", "", str, app=app, session_id=session_id)
+def _csv_set(source: str, key: str, *, app: Any = None, session_id: str | None = None) -> set[str]:
+    raw = injections.param(source, key, "", str, app=app, session_id=session_id)
     return {item.strip() for item in raw.split(",") if item.strip()}
+
+
+def _target_matches(app: Any, session_id: str, source: str) -> bool:
+    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
+        session_model_id,
+        session_provider_id,
+    )
+
+    providers = _csv_set(source, "providers", app=app, session_id=session_id)
+    models = _csv_set(source, "models", app=app, session_id=session_id)
+    if providers and session_provider_id(app, session_id) in providers:
+        return True
+    model = session_model_id(app, session_id).lower()
+    if models and model and any(fnmatchcase(model, pat.lower()) for pat in models):
+        return True
+    return False
 
 
 def finish_work_reminder(app: Any, session_id: str) -> str:
     """The reminder's text for this turn, or ``""`` when it does not apply or is off."""
 
-    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
-        session_is_delegated,
-        session_provider_id,
-    )
+    from clio_agent.gact.agents.resolution import session_is_delegated  # noqa: PLC0415
 
     if session_is_delegated(app, session_id):
         return ""
-    if session_provider_id(app, session_id) not in _providers(app, session_id):
+    if not _target_matches(app, session_id, FINISH_WORK_SOURCE):
         return ""
     return injections.render(FINISH_WORK_SOURCE, {}, app=app, session_id=session_id) or ""
 
@@ -55,16 +69,11 @@ def _check_applies(loop: Any) -> bool:
     if cached is not None:
         return cached
     from clio_agent.gact import context as _ctx  # noqa: PLC0415
-    from clio_agent.gact.agents.resolution import (  # noqa: PLC0415
-        session_is_delegated,
-        session_provider_id,
-    )
+    from clio_agent.gact.agents.resolution import session_is_delegated  # noqa: PLC0415
 
     app, session_id = _ctx.active_app(), _ctx.active_session_id() or ""
-    raw = injections.param(FINISH_CHECK_SOURCE, "providers", "", str)
-    providers = {item.strip() for item in raw.split(",") if item.strip()}
     applies = bool(session_id) and not session_is_delegated(app, session_id)
-    applies = applies and session_provider_id(app, session_id) in providers
+    applies = applies and _target_matches(app, session_id, FINISH_CHECK_SOURCE)
     loop._clio_finish_check_applies = applies
     return applies
 

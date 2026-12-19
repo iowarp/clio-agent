@@ -188,12 +188,20 @@ def _missing_field_error(
     current: Mapping[str, Any], path: str, walked: list[str], call_ref: str
 ) -> FieldLookupError:
     available = (
-        ", ".join(sorted(k for k in map(str, current.keys()) if not k.startswith("_"))[:8])
+        ", ".join(sorted(k for k in map(str, current.keys()) if not k.startswith("_"))[:24])
         or "none"
     )
     where = ".".join(walked) or "root"
+    hint = ""
+    first_key = next(
+        (k for k in path.replace("[", ".").replace("]", "").replace("/", ".").split(".") if k), ""
+    )
+    if not walked and first_key:
+        val = current.get("value")
+        if isinstance(val, Mapping) and first_key in val:
+            hint = f"; nested field {'value.' + path!r} exists"
     return FieldLookupError(
-        f"{call_ref or 'cited call'} has no field {path!r} (at {where}, available keys: {available})"
+        f"{call_ref or 'cited call'} has no field {path!r} (at {where}, available keys: {available}{hint})"
     )
 
 
