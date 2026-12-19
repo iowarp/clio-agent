@@ -458,12 +458,12 @@ def _child_cache_env(
     return overlay
 
 
-#: The variables Codex's MXC container replaces with its per-launch ``AC`` profile (or leaves
-#: on the read-only host user profile for ``USERPROFILE`` dotdir state/lockfiles), which the
-#: fence does not grant. ``APPDATA``, ``HOMEDRIVE`` and ``HOMEPATH`` are not among them: MXC
-#: keeps the real roaming folder and OS profile path (uv/npm/pip/gh settings, git global config
-#: and OpenSSH keys), which a confined child reads without writing.
-MXC_CONTAINER_ENV_KEYS: tuple[str, ...] = ("LOCALAPPDATA", "TEMP", "TMP", "USERPROFILE")
+#: The variables Codex's MXC container replaces with its per-launch ``AC`` profile, which the
+#: fence does not grant and which is discarded on the next launch. ``APPDATA`` and
+#: ``USERPROFILE`` are not among them: MXC keeps the real roaming folder and user profile so
+#: confined children read existing home configs and sign-ins without writing.
+MXC_CONTAINER_ENV_KEYS: tuple[str, ...] = ("LOCALAPPDATA", "TEMP", "TMP")
+MXC_HOME_STATE_ENV = "CLIO_FENCE_HOME_STATE"
 _CONTAINER_ENV_SHIM = Path(__file__).with_name("fence_container_env.py")
 
 
@@ -480,13 +480,15 @@ def _mxc_container_env(
     state: SandboxResult,
     chosen: Optional[Mapping[str, str]] = None,
 ) -> dict[str, str]:
-    """``LOCALAPPDATA``/``TEMP``/``TMP``/``USERPROFILE`` and the person's PowerShell policy
-    (:mod:`fence_powershell`) for inside the MXC container, else empty.
+    """``LOCALAPPDATA``/``TEMP``/``TMP``, ``CLIO_FENCE_HOME_STATE``, and the person's PowerShell
+    policy (:mod:`fence_powershell`) for inside the MXC container, else empty.
 
     They point at the child's cache folder (``paths.workspace_cache_dir`` of its first root):
-    granted, under ``CLIO_AGENT_HOME`` and the same on every launch. ``chosen`` carries values
-    the caller picked in granted territory (the shell's session scratch ``TEMP``), which win.
-    Empty when the cache folder is not in the child's write territory (MXC's profile stays).
+    granted, under ``CLIO_AGENT_HOME`` and the same on every launch. ``USERPROFILE`` stays on
+    the real user profile while ``CLIO_FENCE_HOME_STATE`` backs dot-folder runtime state for
+    Python tools via :mod:`_fence_site`. ``chosen`` carries values the caller picked in granted
+    territory (the shell's session scratch ``TEMP``), which win. Empty when the cache folder is
+    not in the child's write territory (MXC's profile stays).
     """
 
     if not write_roots or not _is_mxc(state):
@@ -507,8 +509,8 @@ def _mxc_container_env(
         )
         return {}
     temp = cache_dir / "Temp"
-    home = cache_dir / "home"
-    for folder in (temp, home):
+    home_state = cache_dir / "home-state"
+    for folder in (temp, home_state):
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -524,7 +526,7 @@ def _mxc_container_env(
         "LOCALAPPDATA": str(cache_dir),
         "TEMP": str(temp),
         "TMP": str(temp),
-        "USERPROFILE": str(home),
+        MXC_HOME_STATE_ENV: str(home_state),
     }
     environment.update(
         {key: value for key, value in (chosen or {}).items() if key in MXC_CONTAINER_ENV_KEYS}
