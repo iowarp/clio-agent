@@ -1378,3 +1378,319 @@ def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
         )
     )
     assert dict(empirical_calls_since(post_messages, since)) == {"run_python": 1}
+
+
+def test_study_report_compiles_checks_normalizes_citations_and_versions(
+    study: Study,
+) -> None:
+    """SL10: compile_study_report fills ## Checks from study://<study>/checks, normalizes
+    science-entry:// citations (no raw e_... in visible prose), versions v1 -> v2, and
+    tracks out_of_date / newer_entries when later log entries land."""
+    from clio_agent.gact.routes.science_log import science_log_view
+    from clio_agent.gact.science_log.report import (
+        CHECKS_PLACEHOLDER,
+        parse_report_header,
+        report_status,
+        save_study_report,
+    )
+
+    q1 = study.entry("question", {"statement": "Can the wing lift 120 N?"})["id"]
+    old_target = _check(study, q1, role="objective", statement="Old mass target under 2.5 kg")["id"]
+    q2 = study.entry("question", {"statement": "Can the wing lift 120 N under 2.1 kg?"})["id"]
+    reframe = study.entry(
+        "reframe",
+        {"rationale": "Payload tightened the mass limit"},
+        {"old_question": q1, "new_question": q2},
+    )
+    assert reframe["accepted"], reframe
+
+    target_pass = _check(study, q2, role="objective", statement="Cruise lift at least 120 N")["id"]
+    target_waived = _check(study, q2, role="objective", statement="Wind-tunnel smoke test")["id"]
+    ev_conv = _check(
+        study,
+        q2,
+        role="evidence",
+        kind="convergence",
+        statement="Grid convergence within 1%",
+    )["id"]
+    ev_pending = _check(
+        study,
+        q2,
+        role="evidence",
+        kind="known_case",
+        statement="NACA 2412 benchmark match",
+    )["id"]
+
+    idea = study.entry(
+        "hypothesis",
+        {"claim": "Eppler 423 wing meets lift", "refuting_prediction": "Lift < 120 N"},
+        {"question": q2},
+    )["id"]
+    exp = study.entry("experiment", {"method": "VLM lift + grid study"}, {"hypothesis": idea})["id"]
+
+    c_pass = study.call("run_python", {"ok": True, "lift_n": 124.0})
+    obs_pass = study.entry(
+        "observation",
+        {
+            "from_calls": [c_pass],
+            "result": "124 N lift",
+            "outcome": {"call": c_pass, "field": "ok"},
+        },
+        {"experiment": exp, "check": target_pass},
+    )["id"]
+    c_fail = study.call("run_python", {"ok": False})
+    obs_fail = study.entry(
+        "observation",
+        {
+            "from_calls": [c_fail],
+            "result": "Coarse mesh diverged by 3.2%",
+            "outcome": {"call": c_fail, "field": "ok"},
+        },
+        {"experiment": exp, "check": ev_conv},
+    )["id"]
+    study.log.set_status(
+        study.sid, target_waived, "waived", "tunnel booked next month", "w_rep", decision=PERSON
+    )
+    concl = study.entry(
+        "conclusion",
+        {
+            "answer": "Eppler 423 clears 120 N lift; wind-tunnel test was waived.",
+            "claims": [{"text": "Lift reached 124 N.", "cites": [obs_pass]}],
+            "confidence": "medium",
+            "relation": "answers",
+            "unvalidated": ["Full-scale aeroelastic flutter test"],
+        },
+        {"question": q2},
+    )
+    assert concl["accepted"], concl
+
+    draft = (
+        "# Wing lift study\n\n"
+        f"See [{obs_pass}](science-entry:{obs_pass}) and bare {idea} for details.\n\n"
+        "## Checks\n\n"
+        "| Check | Result |\n| --- | --- |\n| Agent tried to fake this | Passed |\n\n"
+        f"{CHECKS_PLACEHOLDER}\n"
+    )
+    status_v1 = save_study_report(study.app, study.sid, q1, draft)
+    assert status_v1["exists"] is True
+    assert status_v1["version"] == 1
+    assert status_v1["artifact_id"]
+    assert status_v1["out_of_date"] is False
+    assert status_v1["newer_entries"] == 0
+
+    ws = study.app.state.workspaces.get(study.app.state.sessions.get(study.sid).workspace_id)
+    report_path = Path(ws.root_path) / status_v1["path"]
+    text_v1 = report_path.read_text(encoding="utf-8")
+    header = parse_report_header(text_v1)
+    assert header is not None
+    assert header["study"] == q1
+    assert header["version"] == 1
+    assert "Agent tried to fake this" not in text_v1
+    assert "*Filled in from the log. The agent did not write this table.*" in text_v1
+    assert "| Cruise lift at least 120 N | Target | 1 | Met |" in text_v1
+    assert "| Old mass target under 2.5 kg | Target, replaced | 0 | No run |" in text_v1
+    assert (
+        "| Wind-tunnel smoke test | Target | 0 | Waived (by person: tunnel booked next month) |"
+        in text_v1
+    )
+    assert (
+        "| Grid convergence within 1% | Evidence (Convergence) | 1 | "
+        "Failed — Coarse mesh diverged by 3.2% |" in text_v1
+    )
+    assert "| NACA 2412 benchmark match | Evidence (Known case) | 0 | No run |" in text_v1
+    assert "## Not checked" in text_v1
+    assert "- Full-scale aeroelastic flutter test" in text_v1
+    assert f"[Run 1](science-entry://{q1}/{obs_pass})" in text_v1
+    assert "bare Idea 1" in text_v1
+    # No raw entry id leaked outside URLs / header comment.
+    body_without_header = text_v1.split("\n\n", 1)[1]
+    assert f"[{obs_pass}]" not in body_without_header
+    assert f"bare {idea}" not in body_without_header
+    assert obs_fail != obs_pass
+
+    # Adding a newer entry marks the report out_of_date with newer_entries == 1.
+    view_fresh = science_log_view(study.app, study.sid)
+    assert view_fresh["report"]["out_of_date"] is False
+    assert view_fresh["report"]["version"] == 1
+
+    study.entry("experiment", {"method": "Follow-up sweep"}, {"hypothesis": idea})
+    stale = report_status(study.app, study.sid, q1)
+    assert stale["out_of_date"] is True
+    assert stale["newer_entries"] == 1
+
+    # Writing again advances the version to 2 and clears out_of_date.
+    status_v2 = save_study_report(study.app, study.sid, q1, draft)
+    assert status_v2["version"] == 2
+    assert status_v2["out_of_date"] is False
+    assert status_v2["newer_entries"] == 0
+    assert ev_pending != ev_conv
+    assert old_target != target_pass
+
+
+def test_report_writer_acl_and_session_tool_posture(study: Study) -> None:
+    """SL10: study_report_side allows read-only tools + write_study_report and denies all
+    other writes, shell/python execution, and science-log mutation tools."""
+    from clio_agent.gact.agents.session_tool_posture import restrict_tools_to_session_posture
+    from clio_agent.gact.agents.tool_instrumentation import native_tool
+    from clio_agent.gact.runtime.grant_resolver import resolve
+    from clio_agent.gact.runtime.plan_acl import REPORT_WRITER_POLICY_MODE
+    from clio_agent.gact.science_log.report import (
+        WRITE_STUDY_REPORT_TOOL_NAME,
+        build_write_study_report_tool,
+    )
+    from clio_agent.gact.science_log.tools import (
+        build_log_entry_tool,
+        build_query_log_tool,
+        build_set_status_tool,
+    )
+    from clio_agent.gact.side_sessions import (
+        REPORT_WRITER_SIDE_PROFILE,
+        SIDE_SESSION_METADATA_KEY,
+        is_report_writer_side_session,
+        policy_mode,
+    )
+
+    parent = study.app.state.sessions.get(study.sid)
+    assert parent is not None
+    side = study.app.state.sessions.create(
+        workspace_id=parent.workspace_id,
+        title="Study report: test",
+        parent_session_id=parent.id,
+        metadata={
+            SIDE_SESSION_METADATA_KEY: {
+                "parent_session_id": parent.id,
+                "read_only": False,
+                "posture": "study_report",
+                "study": "e_study",
+                "ephemeral": True,
+            }
+        },
+        approval_profile=REPORT_WRITER_SIDE_PROFILE,
+    )
+    assert is_report_writer_side_session(side) is True
+    assert policy_mode(side) == REPORT_WRITER_POLICY_MODE
+
+    # ACL resolution: write_study_report allowed; every other effectful tool denied.
+    allow_report = resolve(
+        "tool",
+        WRITE_STUDY_REPORT_TOOL_NAME,
+        policies=[],
+        mode=REPORT_WRITER_POLICY_MODE,
+    )
+    assert allow_report.action == "allow"
+    for blocked in ("fs_write", "run_python", "shell_bash", "log_entry", "set_status"):
+        decision = resolve("tool", blocked, policies=[], mode=REPORT_WRITER_POLICY_MODE)
+        assert decision.action == "deny", (
+            f"{blocked} should be denied in {REPORT_WRITER_POLICY_MODE}"
+        )
+
+    # Tool posture: report side session sees query_log + write_study_report, never log_entry/set_status/fs_write.
+    def _dummy_write() -> str:
+        return "nope"
+
+    fs_write_tool = native_tool(
+        _dummy_write,
+        presentation="fields:path",
+        name="fs_write",
+        domain="workspace",
+        desc="write file",
+    )
+    candidate_tools = [
+        build_query_log_tool(),
+        build_log_entry_tool(),
+        build_set_status_tool(),
+        build_write_study_report_tool(),
+        fs_write_tool,
+    ]
+    tokens = [context.set_app(study.app), context.set_session_id(side.id)]
+    try:
+        kept_side = restrict_tools_to_session_posture(candidate_tools)
+    finally:
+        for token in reversed(tokens):
+            context.reset(token)
+    side_names = {t.name for t in kept_side}
+    assert "query_log" in side_names
+    assert WRITE_STUDY_REPORT_TOOL_NAME in side_names
+    assert "log_entry" not in side_names
+    assert "set_status" not in side_names
+    assert "fs_write" not in side_names
+
+    # Ordinary parent session must NOT see write_study_report.
+    tokens = [context.set_app(study.app), context.set_session_id(parent.id)]
+    try:
+        kept_parent = restrict_tools_to_session_posture(candidate_tools)
+    finally:
+        for token in reversed(tokens):
+            context.reset(token)
+    assert WRITE_STUDY_REPORT_TOOL_NAME not in {t.name for t in kept_parent}
+
+
+def test_session_export_includes_science_log_section_in_sl1_words(study: Study) -> None:
+    """CQ20: build_transcript attaches science_log and document_body renders #science-log
+    with checks, waivers, and Not checked lines using SL1 plain words (no raw entry IDs)."""
+    from clio_agent.gact.session_export import build_transcript
+    from clio_agent.gact.session_export_document import document_body
+
+    q = study.entry("question", {"statement": "Does the rotor clear 1500 rpm?"})["id"]
+    target = _check(study, q, role="objective", statement="Rotor reaches 1500 rpm")["id"]
+    waived = _check(study, q, role="objective", statement="Thermal soak at 80 C")["id"]
+    ev_chk = _check(
+        study,
+        q,
+        role="evidence",
+        kind="invariant",
+        statement="Energy balance closes within 1%",
+    )["id"]
+    idea = study.entry(
+        "hypothesis",
+        {"claim": "Stiffened shaft clears 1500 rpm", "refuting_prediction": "Vibrates below 1500"},
+        {"question": q},
+    )["id"]
+    exp = study.entry("experiment", {"method": "Spin-up test"}, {"hypothesis": idea})["id"]
+    c1 = study.call("run_python", {"ok": True})
+    obs1 = study.entry(
+        "observation",
+        {"from_calls": [c1], "result": "Reached 1540 rpm", "outcome": {"call": c1, "field": "ok"}},
+        {"experiment": exp, "check": target},
+    )["id"]
+    c2 = study.call("run_python", {"ok": True})
+    study.entry(
+        "observation",
+        {"from_calls": [c2], "result": "Residual 0.3%", "outcome": {"call": c2, "field": "ok"}},
+        {"experiment": exp, "check": ev_chk},
+    )
+    study.log.set_status(study.sid, waived, "waived", "oven unavailable", "w_exp", decision=PERSON)
+    concl = study.entry(
+        "conclusion",
+        {
+            "answer": "Stiffened shaft clears 1500 rpm; thermal soak was waived.",
+            "claims": [{"text": "Spin-up reached 1540 rpm.", "cites": [obs1]}],
+            "confidence": "high",
+            "relation": "answers",
+            "unvalidated": ["High-temperature creep over 100 hours"],
+        },
+        {"question": q},
+    )
+    assert concl["accepted"], concl
+
+    transcript = build_transcript(study.app, study.sid)
+    assert transcript["science_log"]["in_study"] is True
+    assert transcript["science_log"]["study"] == q
+
+    manifest = {"mode": "transcript", "files": [], "artifacts": [], "tool_output_files": []}
+    html_out = document_body(transcript, manifest)
+    assert '<a href="#science-log">Science log</a>' in html_out
+    assert '<section id="science-log" class="export-section">' in html_out
+    assert "Does the rotor clear 1500 rpm?" in html_out
+    assert "Stiffened shaft clears 1500 rpm; thermal soak was waived." in html_out
+    assert "Rotor reaches 1500 rpm" in html_out
+    assert "Waived (by person: oven unavailable)" in html_out
+    assert "Evidence (Invariant)" in html_out
+    assert "Not checked" in html_out
+    assert "High-temperature creep over 100 hours" in html_out
+    assert "Idea 1" in html_out
+    assert "Run 1" in html_out
+    # Raw entry IDs must not appear in visible Science log section HTML.
+    science_section = html_out.split('<section id="science-log"', 1)[1].split("</section>", 1)[0]
+    for eid in (q, target, waived, ev_chk, idea, exp, obs1):
+        assert eid not in science_section

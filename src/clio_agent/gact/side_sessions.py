@@ -43,8 +43,14 @@ if TYPE_CHECKING:
 #: Server-owned approval profile of a read-only side session.
 READ_ONLY_SIDE_PROFILE = "read-only-side"
 
+#: Server-owned approval profile of an ephemeral study-report side session (SL10).
+REPORT_WRITER_SIDE_PROFILE = "study-report-side"
+
 #: Typed audit reason on a tool call the read-only posture denied.
 REASON_READ_ONLY_SIDE_SESSION = "read_only_side_session_denied"
+
+#: Typed audit reason on a tool call the study-report side posture denied.
+REASON_REPORT_WRITER_SIDE_SESSION = "study_report_side_session_denied"
 
 #: The metadata key describing an aside.
 SIDE_SESSION_METADATA_KEY = "side_session"
@@ -59,17 +65,29 @@ def is_read_only_side_session(session: Any) -> bool:
     return str(getattr(session, "approval_profile", "") or "") == READ_ONLY_SIDE_PROFILE
 
 
+def is_report_writer_side_session(session: Any) -> bool:
+    """True when ``session`` is an ephemeral study-report side session."""
+
+    return str(getattr(session, "approval_profile", "") or "") == REPORT_WRITER_SIDE_PROFILE
+
+
 def policy_mode(session: Any) -> str:
     """The mode the permission resolver evaluates ``session``'s tool calls under.
 
-    A read-only side session resolves under the read-only ACL whatever its
-    stored mode; every other session under its own ``mode``.
+    A read-only side session resolves under the read-only ACL, and a study-report
+    side session resolves under the study-report ACL, whatever their stored mode;
+    every other session resolves under its own ``mode``.
     """
 
-    from clio_agent.gact.runtime.plan_acl import READ_ONLY_POLICY_MODE  # noqa: PLC0415
+    from clio_agent.gact.runtime.plan_acl import (  # noqa: PLC0415
+        READ_ONLY_POLICY_MODE,
+        REPORT_WRITER_POLICY_MODE,
+    )
 
     if session is None:
         return ""
+    if is_report_writer_side_session(session):
+        return REPORT_WRITER_POLICY_MODE
     if is_read_only_side_session(session):
         return READ_ONLY_POLICY_MODE
     return str(getattr(session, "mode", "") or "")
@@ -78,8 +96,13 @@ def policy_mode(session: Any) -> str:
 def policy_deny_reason(mode: str) -> str:
     """The typed audit reason for a policy deny resolved under ``mode``."""
 
-    from clio_agent.gact.runtime.plan_acl import READ_ONLY_POLICY_MODE  # noqa: PLC0415
+    from clio_agent.gact.runtime.plan_acl import (  # noqa: PLC0415
+        READ_ONLY_POLICY_MODE,
+        REPORT_WRITER_POLICY_MODE,
+    )
 
+    if mode == REPORT_WRITER_POLICY_MODE:
+        return REASON_REPORT_WRITER_SIDE_SESSION
     return REASON_READ_ONLY_SIDE_SESSION if mode == READ_ONLY_POLICY_MODE else "policy_deny"
 
 
@@ -90,7 +113,10 @@ def policy_deny_source(mode: str, mode_lock_message: str, by_rule: bool) -> str:
     ``mode``; otherwise a permission rule (``by_rule``) or the tool's default did.
     """
 
-    if mode_lock_message and policy_deny_reason(mode) == REASON_READ_ONLY_SIDE_SESSION:
+    reason = policy_deny_reason(mode)
+    if mode_lock_message and reason == REASON_REPORT_WRITER_SIDE_SESSION:
+        return "the study-report writer can only read and write the report"
+    if mode_lock_message and reason == REASON_READ_ONLY_SIDE_SESSION:
         return "this conversation is read-only"
     if mode_lock_message:
         # ``architect`` is how the person's "Deep research" choice runs.
@@ -224,15 +250,91 @@ async def open_side_session(
     return app.state.sessions.get(side.id) or side
 
 
+def report_side_sessions_of(
+    app: "FastAPI", parent_session_id: str, *, study: str = ""
+) -> list["Session"]:
+    """Every live study-report side session of ``parent_session_id``."""
+
+    from clio_agent.gact.session_records import PageQuery  # noqa: PLC0415
+
+    query = PageQuery(archived=None, parent_session_id=parent_session_id)
+    out: list["Session"] = []
+    for session in app.state.sessions.select(query):
+        if session.parent_session_id != parent_session_id:
+            continue
+        if not is_report_writer_side_session(session):
+            continue
+        meta = (getattr(session, "metadata", None) or {}).get(SIDE_SESSION_METADATA_KEY) or {}
+        if study and str(meta.get("study") or "") != study:
+            continue
+        out.append(session)
+    return out
+
+
+async def open_report_side_session(
+    app: "FastAPI",
+    parent: "Session",
+    *,
+    study: str,
+    copy_context: Callable[[str, str], Awaitable[int]],
+    retire: Callable[[str], Awaitable[Any]],
+) -> "Session":
+    """Retire any prior study-report side session and open a fresh one with parent context."""
+
+    for previous in await asyncio.to_thread(report_side_sessions_of, app, parent.id, study=study):
+        trace.event(
+            "SIDE-SESSION",
+            "report_side_session_retired parent=%s side=%s study=%s reason=superseded",
+            parent.id,
+            previous.id,
+            study,
+        )
+        await retire(previous.id)
+    side = app.state.sessions.create(
+        workspace_id=parent.workspace_id,
+        title=f"Study report: {parent.title[:60]}",
+        parent_session_id=parent.id,
+        model=dict(parent.model or {}),
+        agent=dict(parent.agent or {}) or None,
+        metadata={
+            SIDE_SESSION_METADATA_KEY: {
+                "parent_session_id": parent.id,
+                "read_only": False,
+                "posture": "study_report",
+                "study": study,
+                "ephemeral": True,
+            }
+        },
+        approval_profile=REPORT_WRITER_SIDE_PROFILE,
+    )
+    count = await copy_context(parent.id, side.id)
+    app.state.sessions.update(side.id, message_count=count)
+    trace.event(
+        "SIDE-SESSION",
+        "report_side_session_opened parent=%s side=%s study=%s messages=%d",
+        parent.id,
+        side.id,
+        study,
+        count,
+    )
+    return app.state.sessions.get(side.id) or side
+
+
 __all__ = [
     "READ_ONLY_SIDE_PROFILE",
     "REASON_READ_ONLY_SIDE_SESSION",
+    "REASON_REPORT_WRITER_SIDE_SESSION",
     "REFUSAL_SIDE_SESSION_READ_ONLY",
+    "REPORT_WRITER_SIDE_PROFILE",
     "SIDE_SESSION_METADATA_KEY",
     "is_read_only_side_session",
+    "is_report_writer_side_session",
+    "open_report_side_session",
     "open_side_session",
     "policy_deny_reason",
+    "policy_deny_source",
     "policy_mode",
     "refuse_side_session_write",
+    "report_side_sessions_of",
     "side_sessions_of",
 ]

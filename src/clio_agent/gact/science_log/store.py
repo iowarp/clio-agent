@@ -98,9 +98,18 @@ class ScienceLog:
             if found:
                 return found
         session = self.app.state.sessions.get(session_id)
-        origin = ((getattr(session, "metadata", None) or {}).get("fork_origin") or {}).get(
-            "session_id"
-        )
+        meta = getattr(session, "metadata", None) or {}
+        side = meta.get("side_session")
+        if isinstance(side, dict):
+            side_study = str(side.get("study") or "").strip()
+            if side_study:
+                return side_study
+            parent_sid = str(side.get("parent_session_id") or "").strip()
+            if parent_sid:
+                found = self.study_of(parent_sid, _seen=_seen | {session_id})
+                if found:
+                    return found
+        origin = (meta.get("fork_origin") or {}).get("session_id")
         return self.study_of(str(origin), _seen=_seen | {session_id}) if origin else None
 
     def study_sessions(self, study: str) -> list[str]:

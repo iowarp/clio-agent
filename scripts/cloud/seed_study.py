@@ -40,19 +40,89 @@ def main() -> int:
     args = parser.parse_args()
     data = json.loads(args.study.read_text(encoding="utf-8"))
 
+    from clio_agent.gact.artifacts.identity import ingest_artifact_identity
     from fastapi.testclient import TestClient
 
     from clio_agent.gact import context
     from clio_agent.gact.app import build_app
+    from clio_agent.gact.artifacts.minting import mint_artifact
+    from clio_agent.gact.artifacts.records import ArtifactKind, ArtifactVersion, Mechanism
+    from clio_agent.gact.artifacts.transform_types import EdgeEvidence, EdgeRole, ProvEdge
+    from clio_agent.gact.artifacts.transforms import record_transform
     from clio_agent.gact.science_log import tools
     from clio_agent.gact.types import Message, Part
 
     app = build_app()
     with TestClient(app):
         workspace = args.workspace or next(iter(app.state.workspaces.list())).id
+        ws_record = app.state.workspaces.get(workspace)
+        ws_root = Path(ws_record.root_path).resolve() if ws_record and ws_record.root_path else None
         session = app.state.sessions.create(workspace_id=workspace, title=data["title"])
         sid = session.id
         calls = 0
+
+        # Seed real versioned ``wing.step`` v1..v7 artifacts in the workspace so SL3
+        # lineage (e.g. ``wing.step v6 -> v7``) resolves through ArtifactRegistry &
+        # TransformRecord ``used`` edges.
+        wing_versions: dict[int, ArtifactVersion] = {}
+        if ws_root is not None:
+            ws_root.mkdir(parents=True, exist_ok=True)
+            wing_path = ws_root / "wing.step"
+            revisions = (
+                (1, "Baseline NACA 2412 foam-core wing, b=2.40m, t/c=12%"),
+                (2, "Swept NACA 4412 carbon-spar wing, b=2.60m, taper=0.55"),
+                (3, "Elliptic Clark-Y wing with balsa ribs, b=2.70m"),
+                (4, "High-camber Eppler 423 wing, thickened D-box, b=2.75m"),
+                (5, "Wingletted Eppler 423 wing, twin-web spar, b=2.80m"),
+                (6, "Tapered Eppler 423 wing, 3-ply web (mass 2.14 kg), b=2.80m"),
+                (7, "Tapered Eppler 423 wing, tapered 2-ply web (mass 2.07 kg), b=2.80m"),
+            )
+            for rev, note in revisions:
+                step_body = (
+                    "ISO-10303-21;\n"
+                    "HEADER;\n"
+                    f"FILE_DESCRIPTION(('{note}'),'2;1');\n"
+                    f"FILE_NAME('wing.step','2026-12-01T00:0{rev}:00',('seed'),('clio'),'','','');\n"
+                    "ENDSEC;\n"
+                    "DATA;\n"
+                    f"#1=PRODUCT('WING_REV_{rev}','{note}','',(#2));\n"
+                    "ENDSEC;\n"
+                    "END-ISO-10303-21;\n"
+                )
+                wing_path.write_text(step_body, encoding="utf-8", newline="\n")
+                ingested = ingest_artifact_identity(wing_path)
+                minted = mint_artifact(
+                    app,
+                    sid,
+                    name="wing.step",
+                    workspace_id=workspace,
+                    evidence=ingested.evidence,
+                    kind=ArtifactKind.DATASET,
+                    mechanism=Mechanism.TOOL_SCHEMA,
+                    producer={"designation": "seed_study", "session_id": sid, "revision": rev},
+                    path=str(wing_path),
+                )
+                if minted is not None:
+                    wing_versions[rev] = minted
+
+        def wing_version_for(idea_n: int, run_idx: int) -> ArtifactVersion | None:
+            if not wing_versions:
+                return None
+            if idea_n <= 3:
+                rev = 1
+            elif idea_n <= 6:
+                rev = 2
+            elif idea_n <= 8:
+                rev = 3
+            elif idea_n <= 13:
+                rev = 4
+            elif idea_n <= 16:
+                rev = 5
+            elif idea_n < 20:
+                rev = 6
+            else:
+                rev = 7 if run_idx >= 4 else 6
+            return wing_versions.get(rev) or wing_versions.get(max(wing_versions))
 
         def tool(name: str, *call_args: Any) -> Any:
             tokens = [context.set_app(app), context.set_session_id(sid)]
@@ -69,13 +139,16 @@ def main() -> int:
         def entry(kind: str, fields: dict[str, Any], links: Any = None) -> str:
             return str(tool("log_entry", kind, fields, links)["id"])
 
-        def call(text: str, passed: bool) -> str:
+        def call(text: str, passed: bool, *, wing_version: ArtifactVersion | None = None) -> str:
             nonlocal calls
             calls += 1
             call_id = f"seed_call_{calls}"
             started = datetime.now(timezone.utc) + timedelta(milliseconds=calls)
             ended = started + timedelta(seconds=30 + 7 * (calls % 9))
             result = {"ok": passed, "case": text}
+            call_args: dict[str, Any] = {"case": text}
+            if wing_version is not None:
+                call_args["input"] = "wing.step"
             message = Message(
                 id="msg_" + call_id,
                 session_id=sid,
@@ -87,7 +160,7 @@ def main() -> int:
                         type="tool_call",
                         call_id=call_id,
                         tool_name="run_python",
-                        input={"case": text},
+                        input=call_args,
                         metadata={"started_at": started.isoformat()},
                     ),
                     Part(
@@ -104,6 +177,36 @@ def main() -> int:
             store = getattr(app.state, "message_store", None)
             if store is not None:
                 store.append(sid, message)
+            if wing_version is not None:
+                used = [
+                    ProvEdge(
+                        role=EdgeRole.USED,
+                        evidence=(
+                            EdgeEvidence.HASH_PAIR
+                            if wing_version.sha256
+                            else EdgeEvidence.SCHEMA_ARG
+                        ),
+                        artifact_id=wing_version.artifact_id,
+                        sha256=wing_version.sha256,
+                        name="wing.step",
+                        version=wing_version.version,
+                        path=wing_version.path,
+                        arg="input",
+                    )
+                ]
+                record_transform(
+                    app,
+                    sid,
+                    tool_name="run_python",
+                    args=call_args,
+                    call_id=call_id,
+                    ok=True,
+                    result=result,
+                    minted=[],
+                    workspace_id=workspace,
+                    started_at=started.timestamp(),
+                    used_edges=used,
+                )
             return call_id
 
         questions: dict[str, str] = {}
@@ -191,7 +294,11 @@ def main() -> int:
             if n not in ideas:
                 open_idea(n)
             run = by_n[n]["experiments"][e]["runs"][r]
-            call_id = call(run["text"], run["outcome"] == "pass")
+            call_id = call(
+                run["text"],
+                run["outcome"] == "pass",
+                wing_version=wing_version_for(n, r),
+            )
             fields: dict[str, Any] = {
                 "from_calls": [call_id],
                 "result": run["text"],
@@ -219,7 +326,7 @@ def main() -> int:
             targets = [
                 c for c in data["checks"] if c["question"] == last and c["role"] == "objective"
             ]
-            standing = []
+            standing: list[str] = []
             for check in targets:
                 passing = [
                     run_id
@@ -229,24 +336,28 @@ def main() -> int:
                 ]
                 if passing:
                     standing.append(passing[-1])
-            claims = [{"text": data["answer"], "cites": standing}] if standing else []
+            claims: list[dict[str, Any]] = []
+            cited_standing: set[str] = set()
             for claim in data["claims"]:
-                claims.append(
-                    {
-                        "text": claim["text"],
-                        "cites": [experiments[(n, e)] for n, e in claim["cites"]],
-                    }
-                )
-            entry(
-                "conclusion",
-                {
-                    "claims": claims,
-                    "confidence": "medium",
-                    "relation": "answers",
-                    "unvalidated": data.get("unvalidated") or [],
-                },
-                {"question": questions[last]},
-            )
+                cites = [experiments[(n, e)] for n, e in claim["cites"]]
+                for n, e in claim["cites"]:
+                    for (rn, re, _rr), run_id in runs.items():
+                        if rn == n and re == e and run_id in standing and run_id not in cites:
+                            cites.append(run_id)
+                            cited_standing.add(run_id)
+                claims.append({"text": claim["text"], "cites": cites})
+            remaining = [rid for rid in standing if rid not in cited_standing]
+            if remaining and claims:
+                claims[0]["cites"] = [*claims[0]["cites"], *remaining]
+            conclusion_fields: dict[str, Any] = {
+                "claims": claims,
+                "confidence": "medium",
+                "relation": "answers",
+                "unvalidated": data.get("unvalidated") or [],
+            }
+            if data.get("answer"):
+                conclusion_fields["answer"] = str(data["answer"]).strip()
+            entry("conclusion", conclusion_fields, {"question": questions[last]})
         study = next(iter(questions.values()))
         print(json.dumps({"session_id": sid, "workspace_id": workspace, "study": study}))
     return 0
