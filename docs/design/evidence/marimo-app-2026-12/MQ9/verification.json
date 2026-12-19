@@ -1,0 +1,45 @@
+{
+  "session_id": "sess_22118d978216",
+  "page_id": "p1",
+  "ui": {
+    "beforePres": "app",
+    "itemText": "Show the address",
+    "afterPres": "browser",
+    "addrValue": "http://127.0.0.1:55354/",
+    "buttons": [
+      "Back",
+      "Forward",
+      "Reload",
+      "Add to message",
+      "Comments",
+      "Downloads",
+      "Open in your browser",
+      "Open options",
+      "More actions"
+    ]
+  },
+  "consoleErrors": [],
+  "failedRequests": [],
+  "page_state_after": {
+    "id": "p1",
+    "label": "Oscillator decay",
+    "presentation": "browser",
+    "url": "http://127.0.0.1:55354/",
+    "host": "127.0.0.1",
+    "title": "Oscillator decay"
+  },
+  "token_verification": {
+    "token_file": "D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-token",
+    "token_length": 32,
+    "browser_open_seq53_token_matches_file": true,
+    "marimo_unauthenticated_get_root": {
+      "status": 303,
+      "location": "/auth/login?next=%2F"
+    },
+    "marimo_token_get_root": {
+      "status": 303,
+      "location": "/",
+      "sets_session_cookie": false
+    }
+  }
+}

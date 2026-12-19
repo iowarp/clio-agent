@@ -1,0 +1,12 @@
+{
+  "input_sha256": "6cde9603746930c414a1e192e7327ad302379d3d096755b338772808325e8f98",
+  "seed": 20261219,
+  "method": "Circular moving-block residual bootstrap",
+  "block_length": 10,
+  "started_at": "2026-12-19T08:40:03+00:00",
+  "state": "Complete",
+  "done": 61500,
+  "total": 61500,
+  "elapsed_s": 176.30204179999419,
+  "updated_at": "2026-12-19T08:43:45+00:00"
+}

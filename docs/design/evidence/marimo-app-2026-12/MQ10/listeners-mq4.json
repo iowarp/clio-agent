@@ -1,0 +1,109 @@
+{
+  "listeners": [
+    {
+      "pid": 11148,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 51080,
+      "cmdline": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dbaf8e88-29820 --permission-profile clio -C D:\\scratch-verif-marimo\\workspace-clean -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S "
+    },
+    {
+      "pid": 11148,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 51079,
+      "cmdline": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dbaf8e88-29820 --permission-profile clio -C D:\\scratch-verif-marimo\\workspace-clean -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S "
+    },
+    {
+      "pid": 22956,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 58111,
+      "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\S"
+    },
+    {
+      "pid": 36792,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 54382,
+      "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\S"
+    },
+    {
+      "pid": 37116,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 53518,
+      "cmdline": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dbaf8e88-29820 --permission-profile clio -C D:\\scratch-verif-marimo\\workspace-clean -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S "
+    },
+    {
+      "pid": 37116,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 53519,
+      "cmdline": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dbaf8e88-29820 --permission-profile clio -C D:\\scratch-verif-marimo\\workspace-clean -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S "
+    },
+    {
+      "pid": 38544,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 55977,
+      "cmdline": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dbaf8e88-29820 --permission-profile clio -C D:\\scratch-verif-marimo\\workspace-clean -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S "
+    },
+    {
+      "pid": 38544,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 55976,
+      "cmdline": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dbaf8e88-29820 --permission-profile clio -C D:\\scratch-verif-marimo\\workspace-clean -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S "
+    },
+    {
+      "pid": 38796,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 55989,
+      "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\S"
+    },
+    {
+      "pid": 43740,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 60945,
+      "cmdline": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dbaf8e88-29820 --permission-profile clio -C D:\\scratch-verif-marimo\\workspace-clean -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S "
+    },
+    {
+      "pid": 43740,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 60944,
+      "cmdline": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dbaf8e88-29820 --permission-profile clio -C D:\\scratch-verif-marimo\\workspace-clean -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S "
+    },
+    {
+      "pid": 49204,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 28148,
+      "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 28148 --token-password-file D:\\scrat"
+    },
+    {
+      "pid": 49880,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 28149,
+      "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpaX1G8H\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpaX1G8H\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 28149 --token-password-file D:\\scrat"
+    },
+    {
+      "pid": 50656,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 28147,
+      "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 28147 --token-password-file D:\\scratc"
+    },
+    {
+      "pid": 52048,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 59144,
+      "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\S"
+    }
+  ]
+}
