@@ -195,13 +195,13 @@ Science log, and loaded skills.
 ![The conversation menu open to Export, showing Transcript is always included, checkboxes for Artifacts and Workspace files, and Download HTML](plugin-asset://guide/captures/lean-export-menu.webp)
 *Exporting a Lean proof conversation with its artifacts as a standalone HTML archive.*
 
-![A downloaded CLIO Desktop Session Archive opened offline in a browser, showing Conversation and activity, Results, Science log, and Evidence and skills tabs above the Lean theorem and proof](plugin-asset://guide/captures/lean-exported-html.webp)
-*The exported HTML archive opens offline with the conversation, Lean code, Science log, and skill records intact.*
+![A downloaded Langmuir isotherm HTML session archive opened offline on its Science log tab, showing Conversation and activity, Results, Science log, and Evidence and skills tabs above the concluded Langmuir rate-balance study (1 of 1 targets met) and its study map](plugin-asset://guide/captures/lean-exported-html.webp)
+*The exported Langmuir study archive opened offline on its Science log tab, preserving the concluded study map, kernel verdict, and tabs for Conversation, Results, and Evidence.*
 
 ## On a phone
 
-Approval prompts, rendered equations, and Lean verdicts fit a phone screen without
-clipping.
+Approval prompts, rendered equations, Lean verdicts, and exported session archives fit a
+phone screen without clipping.
 
 ![The pre-install Lean question at phone width, showing the user-account install note and the four choices](plugin-asset://guide/captures/lean-install-ask-phone.webp)
 *The first-time Lean setup question at phone width.*
@@ -211,6 +211,9 @@ clipping.
 
 ![The zero-desorption counterexample explanation and nonvanishing conditions at phone width](plugin-asset://guide/captures/lean-failed-verdict-phone.webp)
 *A refuted statement and counterexample explanation at phone width.*
+
+![The exported Langmuir isotherm HTML archive at phone width, showing the rate-balance derivation, verified coverage formula, and Langmuir.lean](plugin-asset://guide/captures/lean-exported-html-phone.webp)
+*The exported Langmuir HTML archive opened offline at phone width.*
 
 ## Next steps
 

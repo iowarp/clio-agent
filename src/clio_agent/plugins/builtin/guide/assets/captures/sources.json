@@ -745,7 +745,11 @@
   },
   "lean-exported-html": {
     "source": "site/src/assets/captures/lean/lean-exported-html.png",
-    "hash": "2045f5adf95ae357"
+    "hash": "a0d27e78fd8c5008"
+  },
+  "lean-exported-html-phone": {
+    "source": "site/src/assets/captures/lean/lean-exported-html-phone.png",
+    "hash": "429188c7e4b811d3"
   },
   "lean-failed-verdict": {
     "source": "site/src/assets/captures/lean/lean-failed-verdict.png",

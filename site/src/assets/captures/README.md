@@ -447,5 +447,6 @@ archived HTML exports live in `docs/design/sdk/lean-ledger.md` and
 | `lean/lean-failed-verdict-phone.png` | 390 × 844 | `sess_e5a060758fb4` (touch phone) | The zero-desorption counterexample verdict at phone width. |
 | `lean/lean-study-log.png` | 1440 × 900 | `sess_e5a060758fb4` | **Science log** workbench (`Concluded`, `1 of 1 evidence checks passed`) beside the Langmuir study conclusion and unvalidated empirical scope. |
 | `lean/lean-export-menu.png` | 1440 × 900 | `sess_e5a060758fb4` | **Conversation menu → Export → Download HTML** with **Artifacts** and **Workspace files** options. |
-| `lean/lean-exported-html.png` | 1440 × 900 | `sess_9d2054adbe2a` (`lq2/sess_9d2054adbe2a.html`) | Standalone exported HTML session archive opened offline via `file://`, showing tabs and the Lean proof transcript. |
+| `lean/lean-exported-html.png` | 1440 × 900 | `sess_3c25f650bb87` (`lq5/sess_3c25f650bb87.html`) | Standalone exported Langmuir study HTML archive opened offline on its **Science log** tab (`Concluded`, `1 of 1` targets met, and study map). |
+| `lean/lean-exported-html-phone.png` | 390 × 844 | `sess_3c25f650bb87` (`lq5/sess_3c25f650bb87.html`, touch phone) | The exported Langmuir study HTML archive opened offline at phone width, showing the verified derivation and `Langmuir.lean`. |
 

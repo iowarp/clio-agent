@@ -19,6 +19,7 @@ import failedVerdictPhone from '../../../assets/captures/lean/lean-failed-verdic
 import studyLog from '../../../assets/captures/lean/lean-study-log.png';
 import exportMenu from '../../../assets/captures/lean/lean-export-menu.png';
 import exportedHtml from '../../../assets/captures/lean/lean-exported-html.png';
+import exportedHtmlPhone from '../../../assets/captures/lean/lean-exported-html-phone.png';
 
 <Aside type="note" title="Development build">
 The Lean connector and plugin are in the development build. See
@@ -228,14 +229,14 @@ Science log, and loaded skills.
 />
 
 <Capture client:visible image={await captureImage(exportedHtml)}
-  alt="A downloaded CLIO Desktop Session Archive opened offline in a browser, showing Conversation and activity, Results, Science log, and Evidence and skills tabs above the Lean theorem and proof"
-  caption="The exported HTML archive opens offline with the conversation, Lean code, Science log, and skill records intact."
+  alt="A downloaded Langmuir isotherm HTML session archive opened offline on its Science log tab, showing Conversation and activity, Results, Science log, and Evidence and skills tabs above the concluded Langmuir rate-balance study (1 of 1 targets met) and its study map"
+  caption="The exported Langmuir study archive opened offline on its Science log tab, preserving the concluded study map, kernel verdict, and tabs for Conversation, Results, and Evidence."
 />
 
 ## On a phone
 
-Approval prompts, rendered equations, and Lean verdicts fit a phone screen without
-clipping.
+Approval prompts, rendered equations, Lean verdicts, and exported session archives fit a
+phone screen without clipping.
 
 <Capture client:visible image={await captureImage(installAskPhone)}
   alt="The pre-install Lean question at phone width, showing the user-account install note and the four choices"
@@ -252,6 +253,12 @@ clipping.
 <Capture client:visible image={await captureImage(failedVerdictPhone)}
   alt="The zero-desorption counterexample explanation and nonvanishing conditions at phone width"
   caption="A refuted statement and counterexample explanation at phone width."
+  sizes="(min-width: 50rem) 24rem, 100vw"
+/>
+
+<Capture client:visible image={await captureImage(exportedHtmlPhone)}
+  alt="The exported Langmuir isotherm HTML archive at phone width, showing the rate-balance derivation, verified coverage formula, and Langmuir.lean"
+  caption="The exported Langmuir HTML archive opened offline at phone width."
   sizes="(min-width: 50rem) 24rem, 100vw"
 />
 
