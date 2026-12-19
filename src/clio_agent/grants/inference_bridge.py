@@ -174,8 +174,9 @@ class RemoteInferenceProxy:
         if srv is None:
             raise RuntimeError("RemoteInferenceProxy has not been started.")
         host, port = srv.server_address[:2]
+        host_str = host.decode("ascii") if isinstance(host, (bytes, bytearray)) else str(host)
         suffix = self._upstream.client_path_suffix if self._upstream else "/v1"
-        return f"http://{host}:{port}{suffix}"
+        return f"http://{host_str}:{port}{suffix}"
 
     def start(self) -> str:
         """Start the loopback server (or reuse ``RemoteGatewayHttpProxy`` for ``gateway_proxy``)."""

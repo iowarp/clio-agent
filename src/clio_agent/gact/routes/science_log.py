@@ -116,6 +116,7 @@ def _reconcile_running_experiments(
 def science_log_view(app: Any, sid: str) -> dict[str, Any]:
     """The Science log tab's data for session ``sid`` (off the loop)."""
 
+    from clio_agent.gact.science_log.report import report_status  # noqa: PLC0415
     from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
     from clio_agent.gact.science_log.views import study_views  # noqa: PLC0415
 
@@ -123,6 +124,7 @@ def science_log_view(app: Any, sid: str) -> dict[str, Any]:
     study = log.study_of(sid)
     if study is None:
         return {"session_id": sid, "in_study": False}
+    raw_entries = log.study_entries(study)
     entries = log.effective(study)
     sessions = log.study_sessions(study)
     root = next(
@@ -141,6 +143,7 @@ def science_log_view(app: Any, sid: str) -> dict[str, Any]:
         "stops": log.stops(study),
         "builds_on": _builds_on(log, reconciled),
         "questions": _waiting_questions(app, branch_ids),
+        "report": report_status(app, sid, study, raw_entries),
     }
 
 
@@ -222,17 +225,64 @@ def _waiting_questions(app: Any, branch_ids: list[str]) -> list[dict[str, Any]]:
 
 
 def register_science_log_routes(app: FastAPI) -> None:
-    """Register the read routes the Science log tab and its views use."""
+    """Register the read and report routes the Science log tab and its views use."""
 
     from clio_agent.gact.routes.study_sources import register_study_source_routes  # noqa: PLC0415
+    from clio_agent.gact.science_log.report import generate_study_report  # noqa: PLC0415
+    from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
+    from clio_agent.gact.types import ErrorEnvelope, ErrorInfo  # noqa: PLC0415
 
     register_study_source_routes(app)
+
+    def _error(status: int, code: str, message: str, sid: str) -> HTTPException:
+        return HTTPException(
+            status_code=status,
+            detail=ErrorEnvelope(
+                error=ErrorInfo(
+                    error=code,
+                    message=message,
+                    details={"session_id": sid},
+                    recoverable=status != 404,
+                )
+            ).model_dump(exclude_none=True),
+        )
 
     @app.get("/v1/sessions/{sid}/science-log")
     async def get_science_log(sid: str) -> dict[str, Any]:
         if app.state.sessions.get(sid) is None:
             raise HTTPException(status_code=404, detail=f"session not found: {sid}")
         return await run_off_loop(science_log_view, app, sid)
+
+    @app.post("/v1/sessions/{sid}/science-log/report")
+    async def post_science_log_report(sid: str) -> dict[str, Any]:
+        session = app.state.sessions.get(sid)
+        if session is None:
+            raise _error(404, "not_found", f"session not found: {sid}", sid)
+        workspace_id = str(getattr(session, "workspace_id", "") or "")
+        ws = app.state.workspaces.get(workspace_id) if workspace_id else None
+        if ws is None or not str(getattr(ws, "root_path", "") or "").strip():
+            raise _error(
+                409,
+                "workspace_required",
+                "A workspace directory is required to write a study report.",
+                sid,
+            )
+        study = await run_off_loop(lambda: science_log(app).study_of(sid))
+        if not study:
+            raise _error(
+                409,
+                "not_in_study",
+                "This session does not belong to a study.",
+                sid,
+            )
+        try:
+            return await generate_study_report(app, sid)
+        except LookupError as exc:
+            raise _error(404, "not_found", str(exc), sid) from exc
+        except ValueError as exc:
+            raise _error(409, "invalid_report_state", str(exc), sid) from exc
+        except RuntimeError as exc:
+            raise _error(502, "report_generation_failed", str(exc), sid) from exc
 
 
 __all__ = ["register_science_log_routes", "science_log_view"]

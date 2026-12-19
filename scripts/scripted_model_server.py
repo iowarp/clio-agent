@@ -30,6 +30,7 @@ A request matches the first rule whose ``when`` holds:
 
 * ``user``: case-insensitive substring of the latest person message;
 * ``step``: how many model replies this turn already has (0 = the turn's first call);
+* ``tool_count``: how many tool results the conversation messages carry so far;
 * ``after_tool``: the latest message is the result of this tool (``"*"``: any tool);
 * ``system``: case-insensitive substring of the system prompt;
 * ``history``: case-insensitive substring of everything the request carries before the
@@ -39,9 +40,19 @@ A request matches the first rule whose ``when`` holds:
 A reply's ``calls`` name a tool by its exact name or by the unique offered tool whose name
 ends with it (``read_file`` matches ``fs_read_file``). A rule whose calls name a tool the
 request does not offer does not match, so calls without tools (titles, summaries) fall
-through to later rules or the default. ``{{tool_result}}`` and ``{{user}}`` in ``text``
-expand to the latest tool result and person message. ``delay_s`` holds the reply, which
-keeps a turn in flight for interrupt and restart journeys.
+through to later rules or the default. Placeholders expand in both ``text`` and recursively
+inside each call's ``arguments``:
+
+* ``{{tool_result}}`` and ``{{user}}``: latest tool result text and latest person message;
+* ``{{call_ref}}`` / ``{{call_ref:<index>}}`` / ``{{call_ref:<tool>:<index>}}`` (and
+  aliases ``{{tool_call_id...}}``): the ``call:<session>/<call_id>`` reference tagged on an
+  earlier tool result (falling back to ``[call_id=...]`` or the message's ``tool_call_id``);
+* ``{{tool_json:<index>.<dot.path>}}`` / ``{{tool_json:<tool>:<index>.<dot.path>}}`` /
+  ``{{tool_json:<dot.path>}}``: a field parsed from an earlier tool result's JSON payload;
+* ``{{tool_regex:<index>:<pattern>}}`` / ``{{tool_regex:<tool>:<index>:<pattern>}}``: first
+  regex match (group 1 if present, else group 0) from an earlier tool result.
+
+``delay_s`` holds the reply, which keeps a turn in flight for interrupt and restart journeys.
 
 Control routes: ``GET /__scripted/journal`` lists every request (path, matched rule, the
 last message and the offered tool names); ``POST /__scripted/script`` replaces the script;
@@ -63,6 +74,10 @@ from typing import Any, cast
 
 DEFAULT_SCRIPT: dict[str, Any] = {"rules": [], "default": {"text": "Nothing is scripted for that."}}
 _TOOL_RESULT_LIMIT = 4000
+_CALL_REF_RE = re.compile(r"\[(call:[^\[\]\s]+)\]")
+_CALL_ID_TAG_RE = re.compile(r"\[call_id=([^\[\]\s]+)\]")
+_PLACEHOLDER_RE = re.compile(r"\{\{([^{}]+)\}\}")
+_MISSING = object()
 
 
 def _text_of(content: Any) -> str:
@@ -71,6 +86,35 @@ def _text_of(content: Any) -> str:
     if isinstance(content, list):
         return "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
     return "" if content is None else str(content)
+
+
+def _extract_call_ref(text: str, fallback: str) -> str:
+    """Extract CLIO's ``call:<session>/<call_id>`` reference from a tool result."""
+    match = _CALL_REF_RE.search(text)
+    if match:
+        return match.group(1)
+    tag = _CALL_ID_TAG_RE.search(text)
+    if tag:
+        return tag.group(1)
+    return fallback
+
+
+def _extract_json(text: str) -> Any:
+    """Decode the first JSON object or array embedded in a tool result."""
+    decoder = json.JSONDecoder()
+    idx = 0
+    while idx < len(text):
+        starts = [p for p in (text.find("{", idx), text.find("[", idx)) if p != -1]
+        if not starts:
+            return None
+        start = min(starts)
+        try:
+            value, _ = decoder.raw_decode(text, start)
+        except ValueError:
+            idx = start + 1
+        else:
+            return value
+    return None
 
 
 def _offered_tools(body: dict[str, Any]) -> list[str]:
@@ -105,19 +149,35 @@ class Conversation:
         self.history = "\n".join(_text_of(m.get("content")) for m in messages[: max(last_user, 0)])
         self.step = sum(1 for m in messages[last_user + 1 :] if m.get("role") == "assistant")
         self.last = messages[-1] if messages else {}
+        call_names: dict[str, str] = {}
+        self.tool_outcomes: list[dict[str, Any]] = []
+        for message in messages:
+            if message.get("role") == "assistant":
+                for call in message.get("tool_calls") or []:
+                    if not isinstance(call, dict):
+                        continue
+                    cid = str(call.get("id") or "")
+                    fname = str((call.get("function") or {}).get("name") or "")
+                    if cid and fname:
+                        call_names[cid] = fname
+            elif message.get("role") == "tool":
+                cid = str(message.get("tool_call_id") or "")
+                raw_text = _text_of(message.get("content"))
+                self.tool_outcomes.append(
+                    {
+                        "name": call_names.get(cid) or "?",
+                        "tool_call_id": cid,
+                        "call_ref": _extract_call_ref(raw_text, cid),
+                        "text": raw_text,
+                        "json": _extract_json(raw_text),
+                    }
+                )
         self.after_tool = ""
         self.tool_result = ""
-        if self.last.get("role") == "tool":
-            self.tool_result = _text_of(self.last.get("content"))[:_TOOL_RESULT_LIMIT]
-            call_id = self.last.get("tool_call_id")
-            for message in reversed(messages):
-                for call in message.get("tool_calls") or []:
-                    if call.get("id") == call_id:
-                        self.after_tool = str((call.get("function") or {}).get("name") or "")
-                        break
-                if self.after_tool:
-                    break
-            self.after_tool = self.after_tool or "?"
+        if self.last.get("role") == "tool" and self.tool_outcomes:
+            latest = self.tool_outcomes[-1]
+            self.tool_result = str(latest["text"])[:_TOOL_RESULT_LIMIT]
+            self.after_tool = str(latest["name"]) or "?"
 
     def matches(self, when: dict[str, Any]) -> bool:
         if "user" in when and str(when["user"]).lower() not in self.user.lower():
@@ -127,6 +187,8 @@ class Conversation:
         if "history" in when and str(when["history"]).lower() not in self.history.lower():
             return False
         if "step" in when and int(when["step"]) != self.step:
+            return False
+        if "tool_count" in when and int(when["tool_count"]) != len(self.tool_outcomes):
             return False
         if "after_tool" in when:
             wanted = when["after_tool"]
@@ -171,8 +233,128 @@ class Script:
             self.journal.append(entry)
 
 
+def _parse_int(text: str) -> int | None:
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _select_outcome(convo: Conversation, selector: str) -> dict[str, Any] | None:
+    """Pick an earlier tool result by index, ``<tool>`` or ``<tool>:<index>``."""
+    outcomes = convo.tool_outcomes
+    if not outcomes:
+        return None
+    selector = selector.strip()
+    if not selector:
+        return outcomes[-1]
+    idx = _parse_int(selector)
+    if idx is not None:
+        return outcomes[idx] if -len(outcomes) <= idx < len(outcomes) else None
+    if ":" in selector:
+        tool_name, idx_text = selector.rsplit(":", 1)
+        idx = _parse_int(idx_text.strip())
+        if idx is None:
+            return None
+        matched = [
+            row for row in outcomes if resolve_tool(tool_name.strip(), [row["name"]]) is not None
+        ]
+        return matched[idx] if -len(matched) <= idx < len(matched) else None
+    matched = [row for row in outcomes if resolve_tool(selector, [row["name"]]) is not None]
+    return matched[-1] if matched else None
+
+
+def _json_path(data: Any, path: str) -> Any:
+    current = data
+    for segment in path.split("."):
+        if isinstance(current, dict) and segment in current:
+            current = current[segment]
+        elif isinstance(current, list):
+            idx = _parse_int(segment)
+            if idx is None or not (-len(current) <= idx < len(current)):
+                return _MISSING
+            current = current[idx]
+        else:
+            return _MISSING
+    return current
+
+
+def _resolve_placeholder(expr: str, convo: Conversation) -> Any:
+    key = expr.strip()
+    if key == "tool_result":
+        return convo.tool_result
+    if key == "user":
+        return convo.user
+    if key in {"call_ref", "tool_call_id"}:
+        row = _select_outcome(convo, "")
+        return row["call_ref"] if row is not None else _MISSING
+    if key.startswith(("call_ref:", "tool_call_id:")):
+        _, selector = key.split(":", 1)
+        row = _select_outcome(convo, selector)
+        return row["call_ref"] if row is not None else _MISSING
+    if key == "wire_tool_call_id":
+        row = _select_outcome(convo, "")
+        return row["tool_call_id"] if row is not None else _MISSING
+    if key.startswith("wire_tool_call_id:"):
+        _, selector = key.split(":", 1)
+        row = _select_outcome(convo, selector)
+        return row["tool_call_id"] if row is not None else _MISSING
+    if key.startswith("tool_json:"):
+        spec = key.split(":", 1)[1].strip()
+        selector = ""
+        path = spec
+        if spec.startswith("."):
+            path = spec[1:]
+        elif "." in spec:
+            head, tail = spec.split(".", 1)
+            if _parse_int(head) is not None or (
+                ":" in head and _parse_int(head.rsplit(":", 1)[1].strip()) is not None
+            ):
+                selector, path = head, tail
+        row = _select_outcome(convo, selector)
+        if row is None or row["json"] is None or not path:
+            return _MISSING
+        return _json_path(row["json"], path)
+    if key.startswith("tool_regex:"):
+        rest = key.split(":", 1)[1]
+        parts = rest.split(":", 2)
+        if len(parts) == 2:
+            selector, pattern = parts
+        elif len(parts) == 3 and _parse_int(parts[1].strip()) is not None:
+            selector, pattern = f"{parts[0]}:{parts[1]}", parts[2]
+        else:
+            return _MISSING
+        row = _select_outcome(convo, selector)
+        if row is None:
+            return _MISSING
+        match = re.search(pattern, str(row["text"]))
+        if not match:
+            return _MISSING
+        return match.group(1) if match.lastindex else match.group(0)
+    return _MISSING
+
+
 def _expand(text: str, convo: Conversation) -> str:
-    return text.replace("{{tool_result}}", convo.tool_result).replace("{{user}}", convo.user)
+    def _replace(match: re.Match[str]) -> str:
+        resolved = _resolve_placeholder(match.group(1), convo)
+        return match.group(0) if resolved is _MISSING else str(resolved)
+
+    return _PLACEHOLDER_RE.sub(_replace, text)
+
+
+def _expand_value(value: Any, convo: Conversation) -> Any:
+    """Recursively expand placeholders in scripted tool-call arguments."""
+    if isinstance(value, dict):
+        return {k: _expand_value(v, convo) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_expand_value(item, convo) for item in value]
+    if isinstance(value, str):
+        full = _PLACEHOLDER_RE.fullmatch(value)
+        if full:
+            resolved = _resolve_placeholder(full.group(1), convo)
+            return value if resolved is _MISSING else resolved
+        return _expand(value, convo)
+    return value
 
 
 def _tokens(value: Any) -> int:
@@ -294,6 +476,9 @@ class Handler(BaseHTTPRequestHandler):
         text = _expand(str(reply.get("text") or ""), convo)
         if calls and not convo.offered:
             calls = []
+        calls = [
+            {"name": c["name"], "arguments": _expand_value(c["arguments"], convo)} for c in calls
+        ]
         self.srv.script.record(
             {
                 "at": time.time(),
