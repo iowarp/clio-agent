@@ -83,13 +83,17 @@ plus both halves of `PQ19` and `PQ20`) on `copilot/gpt-6.2-sol`.
   model time units: superseded `e_9e700bed0191` with objective check `e_1a193363124f` after
   Science-log HITL confirmation, updated `Validation` `"objective (used to fit)"` and `Assumptions`
   `fitted_to_claim`; mechanism verified with a tool-directed prompt; not evidence of agent
+  judgement), and
+  `PQ25` (`sess_7f3c47b9ef0e`: tool-directed `generator_test.py` run on a `292`-row `default_rng(42)`
+  normal sample scaled by `2.5` and shifted by `7.0` — exact match + seed `42` + expression
+  recovered — and on Paper B's `radius` column — `no_match: true` across `202` affine legacy +
+  `Generator` combinations; mechanism verified with a tool-directed prompt; not evidence of agent
   judgement).
 
 **In progress.**
 
-- Running `PQ25` (`generator_test.py` mechanism check) and `PQ27` (standalone Paper B audit),
-  followed by SPOT benchmark audits (`PQ22`–`PQ24`, `PQ28`, `PQ29`) and
-  `site/src/content/docs/docs/examples/paper-twin.mdx`.
+- Running `PQ27` (standalone Paper B audit), followed by SPOT benchmark audits (`PQ22`–`PQ24`,
+  `PQ28`, `PQ29`) and `site/src/content/docs/docs/examples/paper-twin.mdx`.
 
 **Waiting on.**
 
@@ -174,7 +178,7 @@ resolved cleanly through `outcome` with zero `measurement_field_unknown` errors.
 | PT14 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (App presentation via `use-marimo`, live pairing via `marimo-pair`, and `marimo export html-wasm` with `public/` copies) | Live Wasm export verified in `PQ18`; `PQ17` region comment updated the open app live via `--watch` (`0` reloads) after `load_skill("marimo-pair")`, using `fs_edit_file` per `use-marimo/SKILL.md:101-103`, with `marimo check` exiting `0` |
 | PT15 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Audit runs as second hypothesis alongside a twin, or standalone with `Findings` and `Guide` views and no rebuild) | Live alongside twin on Paper A (`PQ5`, `PQ19`); standalone audit pending in `PQ27` |
 | PT16 | `plugins/paper-twin/skills/audit-paper/SKILL.md` & `scripts/compare_references.py` (Four passes — `Mathematics`, `Agreement with itself`, `Data`, `References` — with `explore` candidate scouting, checks before scripts, and `literature_lookup`) | Live in `PQ19` and `PQ26` (`docs/design/evidence/paper-twin-2026-12/PQ26/`) |
-| PT17 | `plugins/paper-twin/skills/audit-paper/scripts/generator_test.py` (PEP 723 NumPy legacy/Generator and Python `random` column search with explicit `tried` summary and one-line match expression) | `ruff check` (`62e728d7`); live proof pending in `PQ25` |
+| PT17 | `plugins/paper-twin/skills/audit-paper/scripts/generator_test.py` (PEP 723 NumPy legacy/Generator and Python `random` column search with explicit `tried` summary and one-line match expression) | Live in `PQ25` (`docs/design/evidence/paper-twin-2026-12/PQ25/`, mechanism verified with a tool-directed prompt; not evidence of agent judgement) |
 | PT18 | `plugins/paper-twin/skills/audit-paper/SKILL.md` & `scripts/annotate_pdf.py` (`findings.parquet` classes `shown`/`reading`/`not tested` and `pypdf` highlight writer producing `paper/annotated.pdf`) | Live on Paper A (`twins/oe-555476/paper/annotated.pdf`, `5` `shown` + `1` `reading` + `14` `not tested`); SPOT pending in `PQ22`, `PQ28` |
 | PT19 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Neutral cause-free, person-free wording on every finding and Guide explanation) | Live on Paper A & `PQ26`; full sweep across `PQ22`–`PQ27` pending in `PQ29` |
 | PT20 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Set audit via `run_workflow` writing `audits/<name>/summary.parquet` + `create-dashboard`) | Static skill check (`62e728d7`); live proof pending in `PQ22`–`PQ24` |
@@ -207,7 +211,7 @@ resolved cleanly through `outcome` with zero `measurement_field_unknown` errors.
 | PQ22 | `"Check these papers for errors"` on SPOT Math/CS (26) + Materials Science subsets (annotations outside workspace) | `copilot/gpt-6.2-sol` | `open` | Staging open PDFs with SPOT ground truth strictly outside workspaces |
 | PQ23 | Score `PQ22` against SPOT's annotations (`shown` / `reading` / absent + other findings + subset totals) | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`) | |
 | PQ24 | Audit fixed later versions of SPOT subset papers → fixed error not reported | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`) | |
-| PQ25 | Tool-directed: `generator_test.py` on scaled/shifted NumPy normal column vs Paper B twin column | n/a (mechanism) | `waiting` (Paper B `results/` from `PQ9`) | |
+| PQ25 | Tool-directed: `generator_test.py` on scaled/shifted NumPy normal column vs Paper B twin column | `copilot/gpt-6.2-sol` | `passed (live)` | **Mechanism verified with a tool-directed prompt; not evidence of agent judgement.** `sess_7f3c47b9ef0e`: generated `seeded_normal.csv` (`292` draws, `default_rng(42).standard_normal()`, scale `2.5`, shift `7.0`, rounded to `8` decimals), declared checks `e_3c7f684f736a` & `e_5f5ebd06e860` before running `generator_test.py`, recovered `"matched": true`, `"generator": "numpy.generator.normal"`, `"seed": 42`, `"expression": "numpy.round(7.0 + 2.5 * numpy.asarray(numpy.random.default_rng(42).standard_normal(292)), 8)"` (`seeded_normal_generator_test.json`), and reported `"no_match": true` with `"tried"` (`2` generators × `101` seeds = `202` combinations) on Paper B's `radius` column (`paper_b_radius_generator_test.json`; `1440×900` & `390×844` + `Export -> Download HTML` `22,347,511` B). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ25/` |
 | PQ26 | Audit Paper A's reference list, plus copy with 1 altered title & 1 invented entry | `copilot/gpt-6.2-sol` | `passed (live)` | `sess_3766191e53e9`: resolved real 26-entry list (`17` clean, `2` real discrepancies in refs `[4]` `Yain` vs `Jain` and `[6]` TR vs CACM title, `7` web/keynote inconclusive); caught altered ref `[6]` title with exact differences and invented ref `[27]` (`Varma et al., J. Quantum Interconnect Syst.`) with no matching work or journal. Evidence: `docs/design/evidence/paper-twin-2026-12/PQ26/` |
 | PQ27 | `"Check this paper for errors"` on Paper B alone (no rebuild; `Findings` + `Guide` views) | `copilot/gpt-6.2-sol` | `open` | |
 | PQ28 | Open one SPOT paper's `Findings` view and `paper/annotated.pdf` (`/Highlight` annotations at findings) | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`) | |
