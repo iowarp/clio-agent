@@ -40,8 +40,10 @@ from clio_schemas.vault import (
 from clio_agent.providers.codex.wire_validation import validate_codex_payload
 from clio_agent.vault import (
     EncryptedFileStore,
+    EntryFileStore,
     Keeper,
     LocalDirCarrier,
+    SecretVaultConflictError,
     SecretVaultInvalidPassphraseError,
     SecretVaultLockedError,
     SecretVaultTamperedError,
@@ -172,8 +174,42 @@ def test_vault_put_get_list_sign_out_and_owner_permissions(tmp_path: Path) -> No
     with pytest.raises(CredentialMissing):
         vault.get("openai")
 
+    assert vault.can_set_up_encrypted_vault() is False
+    posture_payload = vault.posture_dict()
+    assert posture_payload["can_set_up_encrypted_vault"] is False
+    assert posture_payload["host_platform"] == sys.platform
+    with pytest.raises(SecretVaultConflictError):
+        vault.enable_encrypted_store("override-blocked-passphrase")
+
 
 def test_encrypted_vault_setup_lock_unlock_tamper_and_reset(tmp_path: Path) -> None:
+    fallback_dir = tmp_path / "fallback-home" / "config" / "vault"
+    fallback_vault = Vault.open(
+        fallback_dir,
+        role="home",
+        store_override=EntryFileStore(fallback_dir, host_reason="os_keyring_unavailable"),
+        env={},
+    )
+    fallback_vault.put(_api_key_cred("openai", "sk-plaintext-upgrade-123456"))
+    fallback_vault.set_secret("provider-key/extra", "named-plaintext-secret")
+    assert list((fallback_dir / "entries").glob("*.json"))
+    assert list((fallback_dir / "named").glob("*.json"))
+    assert fallback_vault.can_set_up_encrypted_vault() is True
+    fallback_posture = fallback_vault.posture_dict()
+    assert fallback_posture["can_set_up_encrypted_vault"] is True
+    assert fallback_posture["host_platform"] == sys.platform
+
+    upgraded_posture = fallback_vault.enable_encrypted_store("upgrade-passphrase-123")
+    assert upgraded_posture.active_backend == "encrypted_file"
+    assert fallback_vault.can_set_up_encrypted_vault() is False
+    assert fallback_vault.posture_dict()["can_set_up_encrypted_vault"] is False
+    assert not list((fallback_dir / "entries").glob("*.json"))
+    assert not list((fallback_dir / "named").glob("*.json"))
+    upgraded_cred = fallback_vault.get("openai")
+    assert isinstance(upgraded_cred.secret, ApiKey)
+    assert upgraded_cred.secret.key == "sk-plaintext-upgrade-123456"
+    assert fallback_vault.secret("provider-key/extra") == "named-plaintext-secret"
+
     vault_dir = tmp_path / "home" / "config" / "vault"
     enc_store = EncryptedFileStore(vault_dir, scrypt_n=1024)
     vault = Vault.open(

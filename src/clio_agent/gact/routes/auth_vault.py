@@ -88,7 +88,7 @@ def register_auth_vault_routes(app: FastAPI) -> None:
 
     @app.get("/v1/auth/posture")
     async def auth_posture() -> dict[str, Any]:
-        return get_vault().posture().model_dump(mode="json")
+        return get_vault().posture_dict()
 
     @app.get("/v1/auth/vault/entries")
     async def list_vault_entries(
@@ -108,13 +108,13 @@ def register_auth_vault_routes(app: FastAPI) -> None:
     async def setup_vault(body: _PassphraseVaultRequest) -> dict[str, Any]:
         vault = get_vault()
         try:
-            posture = vault.enable_encrypted_store(body.passphrase.get_secret_value())
+            vault.enable_encrypted_store(body.passphrase.get_secret_value())
         except (SecretVaultConflictError, SecretStoreBlockedError, RuntimeError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _refresh_telemetry()
-        return posture.model_dump(mode="json")
+        return vault.posture_dict()
 
     @app.post("/v1/auth/vault/unlock")
     async def unlock_vault(body: _PassphraseVaultRequest) -> dict[str, Any]:
@@ -128,7 +128,7 @@ def register_auth_vault_routes(app: FastAPI) -> None:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _refresh_telemetry()
-        return vault.posture().model_dump(mode="json")
+        return vault.posture_dict()
 
     @app.post("/v1/auth/vault/lock")
     async def lock_vault() -> dict[str, Any]:
@@ -136,7 +136,7 @@ def register_auth_vault_routes(app: FastAPI) -> None:
         await asyncio.to_thread(_recall_all_active_delegations, app)
         vault.lock()
         _refresh_telemetry()
-        return vault.posture().model_dump(mode="json")
+        return vault.posture_dict()
 
     @app.post("/v1/auth/vault/reset")
     async def reset_vault_route() -> dict[str, Any]:
@@ -151,7 +151,7 @@ def register_auth_vault_routes(app: FastAPI) -> None:
             vault.store.reset()
             delete_store_preference(vault.directory)
             reset_vault()
-            posture = get_vault().posture().model_dump(mode="json")
+            posture = get_vault().posture_dict()
         except (SecretVaultConflictError, SecretStoreBlockedError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         _clear_runtime_sessions_after_reset(app)
@@ -174,5 +174,5 @@ def register_auth_vault_routes(app: FastAPI) -> None:
             **data,
             "status": "nothing_to_migrate" if report.already_migrated else "migrated",
             "total_migrated": total,
-            "posture": vault.posture().model_dump(mode="json"),
+            "posture": vault.posture_dict(),
         }

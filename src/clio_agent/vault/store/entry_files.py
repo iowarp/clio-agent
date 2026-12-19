@@ -199,3 +199,15 @@ class EntryFileStore:
 
     def lock(self) -> None:
         return None
+
+    def purge_all(self) -> None:
+        """Delete all per-entry and named JSON files and remove empty directories."""
+        for directory in (self._entries_dir, self._named_dir):
+            if not directory.is_dir():
+                continue
+            for path in list(directory.glob("*.json")):
+                path.unlink(missing_ok=True)
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
