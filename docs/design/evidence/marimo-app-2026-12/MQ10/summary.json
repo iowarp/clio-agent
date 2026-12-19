@@ -2,7 +2,8 @@
   "commit": "768670082",
   "marketplace_commit": "893b4946",
   "snapshots": [
-    "listeners-mq1-mq2.json",
+    "listeners-mq1.json",
+    "listeners-mq2-run-and-edit.json",
     "listeners-mq3-clean.json",
     "listeners-mq4.json",
     "listeners-mq5-mq6.json"
@@ -105,5 +106,5 @@
       "text": "`--no-token` (and without `--headless`) so it auto-registers for discovery. The"
     }
   ],
-  "plugin_literal_note": "Outside vendored marimo-pair reference text, only use-marimo/SKILL.md:45 mentions --no-token and 0.0.0.0 in the sentence explicitly forbidding them (`Never pass --no-token or --host 0.0.0.0`)."
+  "plugin_literal_note": "Zero occurrences of --no-token or 0.0.0.0 exist in plugins/marimo outside the vendored skills/marimo-pair/ reference files, which use-marimo overrides."
 }
