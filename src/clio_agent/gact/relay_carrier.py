@@ -335,7 +335,8 @@ def list_configured_relay_sites(app: Any = None) -> list[dict[str, Any]]:
             if not site_id or not isinstance(cfg, dict):
                 continue
             label = str(cfg.get("label") or cfg.get("name") or site_id).strip() or site_id
-            sub_cfg = cfg.get("config") if isinstance(cfg.get("config"), dict) else {}
+            raw_sub = cfg.get("config")
+            sub_cfg = raw_sub if isinstance(raw_sub, dict) else {}
             host = str(
                 cfg.get("address")
                 or cfg.get("host")
@@ -356,7 +357,8 @@ def list_configured_relay_sites(app: Any = None) -> list[dict[str, Any]]:
             if not site_id:
                 continue
             label = str(cfg.get("label") or cfg.get("name") or site_id).strip() or site_id
-            sub_cfg = cfg.get("config") if isinstance(cfg.get("config"), dict) else {}
+            raw_sub = cfg.get("config")
+            sub_cfg = raw_sub if isinstance(raw_sub, dict) else {}
             host = str(
                 cfg.get("address")
                 or cfg.get("host")

@@ -21,7 +21,9 @@ from clio_schemas.secret_storage import SecretBackendKind
 from filelock import FileLock
 
 from clio_agent.vault.store.chunking import (
+    chunk_key,
     delete_chunked,
+    parse_chunked_manifest,
     read_chunked,
     write_chunked,
 )
@@ -280,11 +282,6 @@ class _KeyringRawAdapter:
                 raw_val = str(res.value)
                 manifest = None
                 try:
-                    from clio_agent.vault.store.chunking import (
-                        chunk_key,
-                        parse_chunked_manifest,
-                    )
-
                     manifest = parse_chunked_manifest(raw_val)
                 except Exception:  # noqa: BLE001
                     manifest = None
