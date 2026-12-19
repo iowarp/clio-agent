@@ -1,0 +1,887 @@
+{
+  "fields": [
+    "title",
+    "authors",
+    "year",
+    "venue"
+  ],
+  "entries": [
+    {
+      "n": 1,
+      "records_searched": 0,
+      "status": "no matching work"
+    },
+    {
+      "n": 2,
+      "records_searched": 1,
+      "status": "matching",
+      "differs": [],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "The future of communications is massively parallel",
+          "record": "The future of communications is massively parallel",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "P. J. Winzer"
+          ],
+          "record": [
+            "Peter J. Winzer"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2023,
+          "record": 2023,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "J. Opt. Commun. Netw.",
+          "record": "Journal of Optical Communications and Networking",
+          "agrees": true
+        }
+      },
+      "record": {
+        "title": "The future of communications is massively parallel",
+        "ids": {
+          "doi": "10.1364/jocn.496992",
+          "openalex": "https://openalex.org/W4386526730"
+        }
+      }
+    },
+    {
+      "n": 3,
+      "records_searched": 0,
+      "status": "no matching work"
+    },
+    {
+      "n": 4,
+      "records_searched": 1,
+      "status": "differences",
+      "differs": [
+        "authors"
+      ],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "Optimal Bucket Algorithms for Large MPI Collectives on Torus Interconnects",
+          "record": "Optimal bucket algorithms for large MPI collectives on torus interconnects",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "N. Yain"
+          ],
+          "record": [
+            "Nikhil Jain"
+          ],
+          "agrees": false
+        },
+        "year": {
+          "entry": 2010,
+          "record": 2010,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "Proc. 24th ACM Int. Conf. on Supercomputing",
+          "record": "Proceedings of the 24th ACM International Conference on Supercomputing",
+          "agrees": true
+        }
+      },
+      "record": {
+        "title": "Optimal bucket algorithms for large MPI collectives on torus interconnects",
+        "ids": {
+          "doi": "10.1145/1810085.1810093",
+          "openalex": "https://openalex.org/W1997674404"
+        }
+      }
+    },
+    {
+      "n": 5,
+      "records_searched": 1,
+      "status": "matching",
+      "differs": [],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "Ridgeline: A 2D Roofline Model for Distributed Systems",
+          "record": "Ridgeline: A 2D Roofline Model for Distributed Systems",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "F. Checconi"
+          ],
+          "record": [
+            "Fabio Checconi"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2022,
+          "record": 2022,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "arxiv",
+          "record": "arXiv",
+          "agrees": true
+        }
+      },
+      "record": {
+        "title": "Ridgeline: A 2D Roofline Model for Distributed Systems",
+        "ids": {
+          "doi": "10.48550/arxiv.2209.01368",
+          "arxiv": "2209.01368",
+          "openalex": "https://openalex.org/W4297630936"
+        }
+      }
+    },
+    {
+      "n": 6,
+      "records_searched": 1,
+      "status": "differences",
+      "differs": [
+        "title"
+      ],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "Roofline: A Quantum Optical Interconnect Model for Photonic Tensor Processors",
+          "record": "Roofline: an insightful visual performance model for multicore architectures",
+          "agrees": false
+        },
+        "authors": {
+          "entry": [
+            "S. Williams"
+          ],
+          "record": [
+            "Samuel Williams"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2009,
+          "record": 2009,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "Commun. ACM",
+          "record": "Communications of the ACM",
+          "agrees": true
+        }
+      },
+      "record": {
+        "title": "Roofline: an insightful visual performance model for multicore architectures",
+        "ids": {
+          "doi": "10.1145/1498765.1498785",
+          "arxiv": "biblio/1407073",
+          "openalex": "https://openalex.org/W2002555321"
+        }
+      }
+    },
+    {
+      "n": 7,
+      "records_searched": 1,
+      "status": "differences",
+      "differs": [
+        "title"
+      ],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "In-Datacenter Performance Analysis of a Tensor Processing Unit TM",
+          "record": "In-Datacenter Performance Analysis of a Tensor Processing Unit",
+          "agrees": false
+        },
+        "authors": {
+          "entry": [
+            "N. P. Jouppi"
+          ],
+          "record": [
+            "Norman Paul Jouppi"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2017,
+          "record": 2017,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "Proc. 44th annual int. symp. on computer architecture",
+          "record": "Proceedings of the 44th Annual International Symposium on Computer Architecture",
+          "agrees": true
+        }
+      },
+      "record": {
+        "title": "In-Datacenter Performance Analysis of a Tensor Processing Unit",
+        "ids": {
+          "doi": "10.1145/3079856.3080246",
+          "openalex": "https://openalex.org/W2606722458"
+        }
+      }
+    },
+    {
+      "n": 8,
+      "records_searched": 1,
+      "status": "differences",
+      "differs": [
+        "venue"
+      ],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "Scaling the “Memory Wall” for Multi-Dimensional Seismic Processing with Algebraic Compression on Cerebras CS-2 Systems",
+          "record": "Scaling the “Memory Wall” for Multi-Dimensional Seismic Processing with Algebraic Compression on Cerebras CS-2 Systems",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "H. Ltaief"
+          ],
+          "record": [
+            "Hatem Ltaief"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2023,
+          "record": 2023,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "ACM/IEEE Int. Conf. High Performance Computing, Networking, Storage, and Analysis",
+          "record": "International Conference for High Performance Computing, Networking, Storage and Analysis (SC)",
+          "agrees": false
+        }
+      },
+      "record": {
+        "title": "Scaling the “Memory Wall” for Multi-Dimensional Seismic Processing with Algebraic Compression on Cerebras CS-2 Systems",
+        "ids": {
+          "doi": "10.1145/3581784.3627042",
+          "openalex": "https://openalex.org/W4388697601"
+        }
+      }
+    },
+    {
+      "n": 9,
+      "records_searched": 0,
+      "status": "no matching work"
+    },
+    {
+      "n": 10,
+      "records_searched": 1,
+      "status": "differences",
+      "differs": [
+        "venue"
+      ],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "Dojo - Super-Compute System Scaling for ML Training",
+          "record": "DOJO: Super-Compute System Scaling for ML Training",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "B. Chang"
+          ],
+          "record": [
+            "Bill Chang"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2022,
+          "record": 2022,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "IEEE Hot Chips",
+          "record": "IEEE Hot Chips Symposium",
+          "agrees": false
+        }
+      },
+      "record": {
+        "title": "DOJO: Super-Compute System Scaling for ML Training",
+        "ids": {
+          "doi": "10.1109/hcs55958.2022.9895625",
+          "openalex": "https://openalex.org/W4297097450"
+        }
+      }
+    },
+    {
+      "n": 11,
+      "records_searched": 1,
+      "status": "matching",
+      "differs": [],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "The Cerebras CS-2: Designing an AI Accelerator around the World’s Largest 2.6 Trillion Transistor Chip",
+          "record": "The Cerebras CS-2: Designing an AI Accelerator around the World's Largest 2.6 Trillion Transistor Chip",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "J.-P. Fricker"
+          ],
+          "record": [
+            "Jean-Philippe Fricker"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2022,
+          "record": 2022,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "Proc. Int. Symp. on Physical Design",
+          "record": "International Symposium on Physical Design",
+          "agrees": true
+        }
+      },
+      "record": {
+        "title": "The Cerebras CS-2: Designing an AI Accelerator around the World's Largest 2.6 Trillion Transistor Chip",
+        "ids": {
+          "doi": "10.1145/3505170.3511036",
+          "openalex": "https://openalex.org/W4224067459"
+        }
+      }
+    },
+    {
+      "n": 12,
+      "records_searched": 1,
+      "status": "matching",
+      "differs": [],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "Exploring the benefits of using co-packaged optics in data center and AI supercomputer networks: a simulation-based analysis [Invited]",
+          "record": "Exploring the benefits of using co-packaged optics in data center and AI supercomputer networks: a simulation-based analysis [Invited]",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "P. Maniotis"
+          ],
+          "record": [
+            "Pavlos Maniotis"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2024,
+          "record": 2024,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "J. Opt. Commun. Netw.",
+          "record": "Journal of Optical Communications and Networking",
+          "agrees": true
+        }
+      },
+      "record": {
+        "title": "Exploring the benefits of using co-packaged optics in data center and AI supercomputer networks: a simulation-based analysis [Invited]",
+        "ids": {
+          "doi": "10.1364/jocn.501427",
+          "arxiv": "biblio/2350775",
+          "openalex": "https://openalex.org/W4388526894"
+        }
+      }
+    },
+    {
+      "n": 13,
+      "records_searched": 1,
+      "status": "matching",
+      "differs": [],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "2.5D Heterogeneous Integration for Silicon Photonics Engines in Optical Transceivers",
+          "record": "2.5D Heterogeneous Integration for Silicon Photonics Engines in Optical Transceivers",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "R. Nagarajan"
+          ],
+          "record": [
+            "Radhakrishnan Nagarajan"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2022,
+          "record": 2022,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "IEEE J. Sel. Top. Quantum Electron.",
+          "record": "IEEE Journal of Selected Topics in Quantum Electronics",
+          "agrees": true
+        }
+      },
+      "record": {
+        "title": "2.5D Heterogeneous Integration for Silicon Photonics Engines in Optical Transceivers",
+        "ids": {
+          "doi": "10.1109/jstqe.2022.3214418",
+          "openalex": "https://openalex.org/W4312353166"
+        }
+      }
+    },
+    {
+      "n": 14,
+      "records_searched": 1,
+      "status": "matching",
+      "differs": [],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "Co-Package Technology Platform for Low-Power and Low-Cost Data Centers",
+          "record": "Co-Package Technology Platform for Low-Power and Low-Cost Data Centers",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "K. Papatryfonos"
+          ],
+          "record": [
+            "Konstantinos Papatryfonos"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2021,
+          "record": 2021,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "Appl. Sci.",
+          "record": "Applied Sciences",
+          "agrees": true
+        }
+      },
+      "record": {
+        "title": "Co-Package Technology Platform for Low-Power and Low-Cost Data Centers",
+        "ids": {
+          "doi": "10.3390/app11136098",
+          "openalex": "https://openalex.org/W3175073967"
+        }
+      }
+    },
+    {
+      "n": 15,
+      "records_searched": 1,
+      "status": "matching",
+      "differs": [],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "TeraPHY: A Chiplet Technology for Low-Power, High-Bandwidth In Package Optical I/O",
+          "record": "TeraPHY: A Chiplet Technology for Low-Power, High-Bandwidth In-Package Optical I/O",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "M. Wade"
+          ],
+          "record": [
+            "Mark T. Wade"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2020,
+          "record": 2020,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "IEEE Micro",
+          "record": "IEEE Micro",
+          "agrees": true
+        }
+      },
+      "record": {
+        "title": "TeraPHY: A Chiplet Technology for Low-Power, High-Bandwidth In-Package Optical I/O",
+        "ids": {
+          "doi": "10.1109/mm.2020.2976067",
+          "openalex": "https://openalex.org/W3006702698"
+        }
+      }
+    },
+    {
+      "n": 16,
+      "records_searched": 1,
+      "status": "matching",
+      "differs": [],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "1.6 Tbps Silicon Photonics Integrated Circuit and 800 Gbps Photonic Engine for Switch Co-Packaging Demonstration",
+          "record": "1.6 Tbps Silicon Photonics Integrated Circuit and 800 Gbps Photonic Engine for Switch Co-Packaging Demonstration",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "S. Fathololoumi"
+          ],
+          "record": [
+            "Saeed Fathololoumi"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2021,
+          "record": 2021,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "J. Lightwave Technol.",
+          "record": "Journal of Lightwave Technology",
+          "agrees": true
+        }
+      },
+      "record": {
+        "title": "1.6 Tbps Silicon Photonics Integrated Circuit and 800 Gbps Photonic Engine for Switch Co-Packaging Demonstration",
+        "ids": {
+          "doi": "10.1109/jlt.2020.3039218",
+          "openalex": "https://openalex.org/W3106811883"
+        }
+      }
+    },
+    {
+      "n": 17,
+      "records_searched": 0,
+      "status": "no matching work"
+    },
+    {
+      "n": 18,
+      "records_searched": 1,
+      "status": "differences",
+      "differs": [
+        "venue"
+      ],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "Assembly development of 1.3 Tb/s full duplex optical module",
+          "record": "Assembly development of 1.3 Tb/s full duplex optical module",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "Y. Benjamin"
+          ],
+          "record": [
+            "Yehoshua Benjamin"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2013,
+          "record": 2013,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "Proc. IEEE Electronic Components and Technology Conference",
+          "record": "IEEE Electronic Components and Technology Conference (ECTC)",
+          "agrees": false
+        }
+      },
+      "record": {
+        "title": "Assembly development of 1.3 Tb/s full duplex optical module",
+        "ids": {
+          "doi": "10.1109/ectc.2013.6575586",
+          "openalex": "https://openalex.org/W2009906006"
+        }
+      }
+    },
+    {
+      "n": 19,
+      "records_searched": 1,
+      "status": "differences",
+      "differs": [
+        "venue"
+      ],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "Wide and parallel LED-based optical links using multi-core fiber for chip-to-chip communications",
+          "record": "Wide and parallel LED-based optical links using multi-core fiber for chip-to-chip communications",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "B. Pezeshki"
+          ],
+          "record": [
+            "Bardia Pezeshki"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2021,
+          "record": 2021,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "Proc. OFC",
+          "record": "Optical Fiber Communication Conference",
+          "agrees": false
+        }
+      },
+      "record": {
+        "title": "Wide and parallel LED-based optical links using multi-core fiber for chip-to-chip communications",
+        "ids": {
+          "doi": "10.1364/ofc.2021.f3a.1",
+          "openalex": "https://openalex.org/W3192922774"
+        }
+      }
+    },
+    {
+      "n": 20,
+      "records_searched": 0,
+      "status": "no matching work"
+    },
+    {
+      "n": 21,
+      "records_searched": 1,
+      "status": "differences",
+      "differs": [
+        "venue"
+      ],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "1.6-Tbps Low-Power Linear-Drive High-Density Optical Interface (HDI/O) for ML/AI",
+          "record": "1.6-Tbps Low-Power Linear-Drive High-Density Optical Interface (HDI/O) for ML/AI",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "S. T. Le"
+          ],
+          "record": [
+            "Son Thai Le"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2024,
+          "record": 2024,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "Proc. OFC",
+          "record": "Optical Fiber Communication Conference",
+          "agrees": false
+        }
+      },
+      "record": {
+        "title": "1.6-Tbps Low-Power Linear-Drive High-Density Optical Interface (HDI/O) for ML/AI",
+        "ids": {
+          "doi": "10.1364/ofc.2024.th4c.4",
+          "openalex": "https://openalex.org/W4396891864"
+        }
+      }
+    },
+    {
+      "n": 22,
+      "records_searched": 1,
+      "status": "differences",
+      "differs": [
+        "venue"
+      ],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "The Future of Short Reach Interconnect",
+          "record": "The Future of Short Reach Interconnect",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "D. Tonietto"
+          ],
+          "record": [
+            "Davide Tonietto"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2022,
+          "record": 2022,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "IEEE European Solid State Circuits Conference",
+          "record": "European Solid-State Circuits Conference (ESSCIRC)",
+          "agrees": false
+        }
+      },
+      "record": {
+        "title": "The Future of Short Reach Interconnect",
+        "ids": {
+          "doi": "10.1109/esscirc55480.2022.9911398",
+          "openalex": "https://openalex.org/W4308089494"
+        }
+      }
+    },
+    {
+      "n": 23,
+      "records_searched": 0,
+      "status": "no matching work"
+    },
+    {
+      "n": 24,
+      "records_searched": 1,
+      "status": "differences",
+      "differs": [
+        "venue"
+      ],
+      "not_compared": [],
+      "fields": {
+        "title": {
+          "entry": "S-Parameters for Signal Integrity",
+          "record": "S-Parameters for Signal Integrity",
+          "agrees": true
+        },
+        "authors": {
+          "entry": [
+            "P. J. Pupalaikis"
+          ],
+          "record": [
+            "Peter J. Pupalaikis"
+          ],
+          "agrees": true
+        },
+        "year": {
+          "entry": 2020,
+          "record": 2020,
+          "agrees": true
+        },
+        "venue": {
+          "entry": "Cambridge University Press",
+          "record": "Cambridge University Press eBooks",
+          "agrees": false
+        }
+      },
+      "record": {
+        "title": "S-Parameters for Signal Integrity",
+        "ids": {
+          "doi": "10.1017/9781108784863",
+          "openalex": "https://openalex.org/W2998845540"
+        }
+      }
+    },
+    {
+      "n": 25,
+      "records_searched": 0,
+      "status": "no matching work"
+    },
+    {
+      "n": 26,
+      "records_searched": 0,
+      "status": "no matching work"
+    },
+    {
+      "n": 27,
+      "records_searched": 0,
+      "status": "no matching work"
+    }
+  ],
+  "by_entry": {
+    "1": {
+      "matching": false
+    },
+    "2": {
+      "matching": true
+    },
+    "3": {
+      "matching": false
+    },
+    "4": {
+      "matching": false
+    },
+    "5": {
+      "matching": true
+    },
+    "6": {
+      "matching": false
+    },
+    "7": {
+      "matching": false
+    },
+    "8": {
+      "matching": false
+    },
+    "9": {
+      "matching": false
+    },
+    "10": {
+      "matching": false
+    },
+    "11": {
+      "matching": true
+    },
+    "12": {
+      "matching": true
+    },
+    "13": {
+      "matching": true
+    },
+    "14": {
+      "matching": true
+    },
+    "15": {
+      "matching": true
+    },
+    "16": {
+      "matching": true
+    },
+    "17": {
+      "matching": false
+    },
+    "18": {
+      "matching": false
+    },
+    "19": {
+      "matching": false
+    },
+    "20": {
+      "matching": false
+    },
+    "21": {
+      "matching": false
+    },
+    "22": {
+      "matching": false
+    },
+    "23": {
+      "matching": false
+    },
+    "24": {
+      "matching": false
+    },
+    "25": {
+      "matching": false
+    },
+    "26": {
+      "matching": false
+    },
+    "27": {
+      "matching": false
+    }
+  },
+  "counts": {
+    "no matching work": 9,
+    "matching": 8,
+    "differences": 10
+  },
+  "pass": false
+}
