@@ -160,74 +160,106 @@ def _turn_provider_id(state: Any) -> str:
     return ""
 
 
-def _grant_error_leaf(exc: BaseException, *, provider_id: str = "") -> Any | None:
-    """Return the first ``GrantError`` in ``exc``, or one for a revoked active remote grant."""
-    from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+def _vault_error_leaf(exc: BaseException) -> Any | None:
+    """Return the first token-vault credential/lock error in ``exc``'s exception tree."""
+    from clio_schemas.vault import VaultError  # noqa: PLC0415
+
+    from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError  # noqa: PLC0415
 
     for node in exception_tree(exc):
-        if isinstance(node, GrantError):
+        if isinstance(node, (VaultError, SecretVaultLockedError, SecretStoreBlockedError)):
             return node
-    if provider_id:
-        from clio_agent.gact.providers.config import _provider_runtime_kind  # noqa: PLC0415
-        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
-            get_active_remote_grant_session,
-        )
-
-        remote = get_active_remote_grant_session()
-        if remote is not None and remote.revoked:
-            kind = _provider_runtime_kind(provider_id) or provider_id
-            if remote.covers_provider(provider_id) or remote.covers_provider(kind):
-                return GrantError(
-                    "grant_revoked",
-                    f"Grant '{remote.grant.grant_id}' has been revoked.",
-                    detail={
-                        "grant_id": remote.grant.grant_id,
-                        "provider_id": provider_id,
-                        "target_site": remote.grant.target_site,
-                    },
-                )
     return None
 
 
-def _grant_error_message(leaf: Any, *, provider_id: str) -> tuple[str, str, str, str]:
-    """Resolve ``(message, provider_id, provider_label, target_site)`` for a ``GrantError``."""
-    detail = getattr(leaf, "detail", None)
-    detail_map = detail if isinstance(detail, dict) else {}
-    pid = str(detail_map.get("provider_id") or provider_id or "").strip()
+def _vault_error_message(leaf: Any, *, provider_id: str) -> tuple[str, str, str]:
+    """Resolve ``(message, provider_id, provider_label)`` preserving exact vault messages."""
+    from clio_schemas.vault import VaultError  # noqa: PLC0415
+
+    if isinstance(leaf, VaultError):
+        pid = str(leaf.provider or provider_id or "").strip()
+        label = provider_label(pid) if pid else "the requested provider"
+        return leaf.message, pid, label
+    pid = str(provider_id or "").strip()
     label = provider_label(pid) if pid else "the requested provider"
-    site = str(detail_map.get("target_site") or "").strip()
-    message = leaf.format_user_message(provider_label=label, target_site=site)
-    return message, pid, label, site
+    return str(leaf) or "The encrypted credential vault is locked.", pid, label
 
 
 def grant_error_info(
     exc: BaseException, *, provider_id: str, details: dict[str, Any]
 ) -> Any | None:
-    """The one shared ``ErrorInfo`` for any provider's ``GrantError`` (never a sign-out)."""
-    leaf = _grant_error_leaf(exc, provider_id=provider_id)
+    """Shared ``ErrorInfo`` for token-vault credential/lock errors (preserves home-vault messages)."""
+    leaf = _vault_error_leaf(exc)
     if leaf is None:
         return None
-    from clio_agent.gact.types import ErrorInfo  # noqa: PLC0415
+    from clio_schemas.vault import (  # noqa: PLC0415
+        ConsentRequired,
+        CredentialExpired,
+        CredentialMissing,
+        SignInRequired,
+        SwarmOff,
+        VaultError,
+    )
 
-    message, pid, label, site = _grant_error_message(leaf, provider_id=provider_id)
-    detail = getattr(leaf, "detail", None)
-    detail_map = detail if isinstance(detail, dict) else {}
+    from clio_agent.gact.types import ErrorInfo  # noqa: PLC0415
+    from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError  # noqa: PLC0415
+
+    message, pid, label = _vault_error_message(leaf, provider_id=provider_id)
+
+    if isinstance(leaf, SecretVaultLockedError):
+        return ErrorInfo(
+            error="provider_error",
+            message=message,
+            details={
+                **details,
+                "reason": "vault_locked",
+                "provider_id": pid,
+                "provider_label": label,
+                "recovery_actions": ["unlock_vault"],
+            },
+            recoverable=True,
+        )
+
+    if isinstance(leaf, SecretStoreBlockedError):
+        return ErrorInfo(
+            error="provider_error",
+            message=message,
+            details={
+                **details,
+                "reason": "secret_store_policy_blocked",
+                "provider_id": pid,
+                "provider_label": label,
+                "recovery_actions": [],
+            },
+            recoverable=False,
+        )
+
+    assert isinstance(leaf, VaultError)
+    payload = leaf.to_payload().model_dump(mode="json")
+    home_vaults = payload.get("home_vaults") or []
+    recovery_actions: list[str] = []
+    if isinstance(leaf, (SignInRequired, ConsentRequired)):
+        recovery_actions = ["provider_sign_in", "retry"]
+    elif isinstance(leaf, (CredentialMissing, CredentialExpired)) and not home_vaults:
+        recovery_actions = ["provider_sign_in", "retry"]
+
     return ErrorInfo(
         error="provider_error",
         message=message,
         details={
             **details,
             "reason": str(leaf.code),
-            "grant_id": str(detail_map.get("grant_id") or ""),
             "provider_id": pid,
             "provider_label": label,
-            "target_site": site,
-            "recovery_actions": [],
+            "vault_error": payload,
+            "home_vaults": home_vaults,
+            "recovery_actions": recovery_actions,
         },
-        recoverable=bool(getattr(leaf, "retryable", False)),
+        recoverable=not isinstance(leaf, SwarmOff),
     )
 
 
+vault_error_info = grant_error_info
 _grant_error_info = grant_error_info
 
 
@@ -404,9 +436,9 @@ def turn_failure_message(exc: BaseException, provider_id: str, otherwise: str) -
     Returns:
         The message the failed turn's error carries.
     """
-    grant_leaf = _grant_error_leaf(exc, provider_id=provider_id)
-    if grant_leaf is not None:
-        msg, _pid, _label, _site = _grant_error_message(grant_leaf, provider_id=provider_id)
+    vault_leaf = _vault_error_leaf(exc)
+    if vault_leaf is not None:
+        msg, _pid, _label = _vault_error_message(vault_leaf, provider_id=provider_id)
         return msg
     found = find_terminal_signal(exc, TERMINAL_PROVIDER_SIGNALS)
     if found is not None:

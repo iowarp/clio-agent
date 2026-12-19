@@ -286,8 +286,33 @@ def overlay_default_model(provider_id: str, provider_kind: str) -> str:
     return str(entry.get("cli_default") or entry.get("default_model") or "")
 
 
+def stored_vault_api_key(provider_id: str) -> str:
+    """Return a saved API key for ``provider_id`` from the Vault (never reads env)."""
+    from clio_schemas.vault import ApiKey, Bearer, VaultError  # noqa: PLC0415
+
+    from clio_agent.vault import get_vault  # noqa: PLC0415
+
+    vault = get_vault()
+    if vault.catalog.get(provider_id) is not None:
+        try:
+            cred = vault.get(provider_id, account="default")
+            if isinstance(cred.secret, ApiKey) and cred.secret.key.strip():
+                return cred.secret.key.strip()
+            if isinstance(cred.secret, Bearer) and cred.secret.token.strip():
+                return cred.secret.token.strip()
+        except VaultError:
+            pass
+    try:
+        stored = vault.secret(f"provider-key/{provider_id}")
+        if stored and stored.strip():
+            return stored.strip()
+    except VaultError:
+        pass
+    return ""
+
+
 def resolve_cloud_api_key(provider_id: str) -> str:
-    """Resolve a cloud provider's API key: its dedicated env var, else ``CLIO_LM_API_KEY``.
+    """Resolve a cloud provider's API key: saved Vault key, then dedicated env var / ``CLIO_LM_API_KEY``.
 
     Keyed by ``provider_id``, never by ``provider_kind``: nine catalog
     providers share the kind ``"openai"`` (llama.cpp, vLLM, OpenRouter, Azure
@@ -298,13 +323,13 @@ def resolve_cloud_api_key(provider_id: str) -> str:
     dedicated env var and falls through to the generic ``CLIO_LM_API_KEY``,
     same as a recognized provider with none declared.
     """
-    from clio_agent.providers.api_key_store import stored_api_key  # noqa: PLC0415
-    from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
+    from clio_agent.vault import get_vault  # noqa: PLC0415
 
-    saved = stored_api_key(provider_id)
+    saved = stored_vault_api_key(provider_id)
     if saved:
         return saved
-    if not env_credentials_allowed():
+    vault = get_vault()
+    if vault.identity.role == "site" or not vault.settings.policy.allow_env_credential_seeding:
         return ""
     provider = get_provider(provider_id)
     env_name = (provider.api_key_env or "") if provider is not None else ""

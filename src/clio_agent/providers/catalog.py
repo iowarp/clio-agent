@@ -319,8 +319,7 @@ PROVIDERS: tuple[Provider, ...] = (
         # for the full story -- this indirection is the permanent fix.
         litellm_prefix=_CODEX_LITELLM_PREFIX,
         # No HTTP base to configure -- an identity marker only. The actual
-        # transport endpoints (chatgpt.com/backend-api) live in
-        # providers.codex.constants, never here.
+        # transport endpoints live in providers.codex.constants, never here.
         api_base="codex://direct",
         # The backend's live model list (providers.codex.model_list) supplies
         # the default; never auto-select a compiled-in candidate.

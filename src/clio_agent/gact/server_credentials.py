@@ -92,7 +92,7 @@ def publish_server_credentials(
     if os.name != "nt":
         os.chmod(path.parent, 0o700)
     else:
-        from clio_agent.secrets.windows_acl import restrict_to_current_user  # noqa: PLC0415
+        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
 
         restrict_to_current_user(path.parent)
     payload = {
@@ -108,7 +108,7 @@ def publish_server_credentials(
     os.chmod(staging, 0o600)
     atomic_replace(staging, path)
     if os.name == "nt":
-        from clio_agent.secrets.windows_acl import restrict_to_current_user  # noqa: PLC0415
+        from clio_agent.vault.store.windows_acl import restrict_to_current_user  # noqa: PLC0415
 
         restrict_to_current_user(path)
     return path

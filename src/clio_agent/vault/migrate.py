@@ -447,37 +447,93 @@ def _collect_legacy_entries(
     legacy_files: list[Path] = []
     legacy_store_keys: list[str] = []
 
-    # 1. Legacy v1 index.json ({"version": 1, "keys": [...]})
-    index_path = vault.directory / "index.json"
+    legacy_store_dirs = [vault.directory]
+    storage_auth_dir = config_dir / "storage-auth"
+    if storage_auth_dir != vault.directory:
+        legacy_store_dirs.append(storage_auth_dir)
+
+    # 1. Legacy index.json ({"version": 1, "keys": [...]} OR {"schema": "clio.secret_index/v1", "entries": {...}})
     v1_keys: list[str] = []
-    if index_path.is_file():
+    seen_v1_keys: set[str] = set()
+    for sdir in legacy_store_dirs:
+        index_path = sdir / "index.json"
+        if not index_path.is_file():
+            continue
         try:
             raw_idx = json.loads(index_path.read_text(encoding="utf-8"))
-            if (
-                isinstance(raw_idx, dict)
-                and raw_idx.get("version") == 1
-                and isinstance(raw_idx.get("keys"), list)
-            ):
-                v1_keys = [str(k) for k in raw_idx["keys"] if isinstance(k, str)]
         except (OSError, ValueError):
-            pass
+            continue
+        if not isinstance(raw_idx, dict):
+            continue
+        if raw_idx.get("version") == 1 and isinstance(raw_idx.get("keys"), list):
+            for k in raw_idx["keys"]:
+                if isinstance(k, str) and k not in seen_v1_keys:
+                    seen_v1_keys.add(k)
+                    v1_keys.append(k)
+        raw_idx_entries = raw_idx.get("entries")
+        if isinstance(raw_idx_entries, dict):
+            for k, meta in raw_idx_entries.items():
+                if not isinstance(k, str):
+                    continue
+                if k not in seen_v1_keys:
+                    seen_v1_keys.add(k)
+                    v1_keys.append(k)
+                if k.startswith("storage-binding/") and isinstance(meta, dict):
+                    extra = meta.get("extra")
+                    binding_payload = dict(extra) if isinstance(extra, dict) else {}
+                    if meta.get("provider") and "provider" not in binding_payload:
+                        binding_payload["provider"] = meta["provider"]
+                    if meta.get("account_id") and "account_id" not in binding_payload:
+                        binding_payload["account_id"] = meta["account_id"]
+                    entries.setdefault(k, json.dumps(binding_payload))
 
-    # 2. Legacy vault.v2.json (OwnerOnlyFileBackend)
-    v2_json = vault.directory / "vault.v2.json"
-    if v2_json.is_file():
-        try:
-            raw_v2 = json.loads(v2_json.read_text(encoding="utf-8"))
-            if isinstance(raw_v2, dict):
-                raw_entries = (
-                    raw_v2.get("entries") if isinstance(raw_v2.get("entries"), dict) else raw_v2
-                )
-                if isinstance(raw_entries, dict):
-                    for k, v in raw_entries.items():
-                        if isinstance(k, str) and isinstance(v, str):
-                            entries[k] = v
-                    legacy_files.append(v2_json)
-        except (OSError, ValueError):
-            pass
+    # 2. Legacy vault.v2.json (OwnerOnlyFileBackend) and storage-auth/accounts.json
+    for sdir in legacy_store_dirs:
+        v2_json = sdir / "vault.v2.json"
+        if v2_json.is_file():
+            try:
+                raw_v2 = json.loads(v2_json.read_text(encoding="utf-8"))
+                if isinstance(raw_v2, dict):
+                    raw_entries = (
+                        raw_v2.get("entries") if isinstance(raw_v2.get("entries"), dict) else raw_v2
+                    )
+                    if isinstance(raw_entries, dict):
+                        for k, v in raw_entries.items():
+                            if isinstance(k, str) and isinstance(v, str):
+                                entries.setdefault(k, v)
+                        legacy_files.append(v2_json)
+            except (OSError, ValueError):
+                pass
+
+        accounts_json = sdir / "accounts.json"
+        if accounts_json.is_file():
+            try:
+                raw_acc = json.loads(accounts_json.read_text(encoding="utf-8"))
+                if isinstance(raw_acc, dict):
+                    acc_map = (
+                        raw_acc.get("entries")
+                        if isinstance(raw_acc.get("entries"), dict)
+                        else raw_acc
+                    )
+                    if isinstance(acc_map, dict):
+                        for key, item in acc_map.items():
+                            if not isinstance(key, str) or not isinstance(item, dict):
+                                continue
+                            if key.startswith("source_") or item.get("kind") == "binding":
+                                entries.setdefault(f"storage-binding/{key}", json.dumps(item))
+                            else:
+                                prov = str(item.get("provider") or "github").strip().lower()
+                                entries.setdefault(
+                                    f"storage-oauth/{prov}/{key}",
+                                    json.dumps(
+                                        item.get("tokens")
+                                        if isinstance(item.get("tokens"), dict)
+                                        else item
+                                    ),
+                                )
+                        legacy_files.append(accounts_json)
+            except (OSError, ValueError):
+                pass
 
     # 3. Legacy raw keys in OSKeyringStore or EncryptedFileStore
     store = vault.store
@@ -563,6 +619,7 @@ def migrate_to_vault(
     *,
     config_dir: Path | None = None,
     force: bool = False,
+    delete_legacy: bool = True,
 ) -> MigrationReport:
     """Perform one-time idempotent migration of legacy secrets into ``vault``."""
     receipt_path = vault.directory / VAULT_MIGRATION_RECEIPT
@@ -645,8 +702,8 @@ def migrate_to_vault(
                 json.dumps(existing_bindings, indent=2, sort_keys=True),
             )
 
-        # Clean up legacy keys/files ONLY when migration completed without errors.
-        if not report.errors:
+        # Clean up legacy keys/files ONLY when requested and migration completed without errors.
+        if delete_legacy and not report.errors:
             store = vault.store
             if isinstance(store, (OSKeyringStore, EncryptedFileStore)):
                 for key in legacy_store_keys:

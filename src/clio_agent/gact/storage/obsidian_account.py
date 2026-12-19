@@ -17,7 +17,7 @@ from clio_agent.runtime.obsidian_client_runtime import (
     ManagedObsidianClient,
     ObsidianClientError,
 )
-from clio_agent.secrets.windows_acl import restrict_to_current_user
+from clio_agent.vault.store.windows_acl import restrict_to_current_user
 
 
 class ObsidianAccount:
@@ -133,14 +133,14 @@ class ObsidianAccount:
 
     def credential_location(self) -> CredentialLocationInfo:
         """Return non-secret provenance for Obsidian CLI's owner-only token file."""
-        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+        from clio_agent.vault import get_vault  # noqa: PLC0415
 
         return CredentialLocationInfo(
             backend="external_cli",
             store_label="Obsidian Headless CLI",
             scope="storage-obsidian/auth_token",
             locked=False,
-            policy_locked=get_secret_store().posture().policy_locked,
+            policy_locked=get_vault().posture().policy_locked,
         )
 
     def logout(self) -> dict[str, Any]:

@@ -1295,6 +1295,18 @@ class Vault:
                 ext = self._find_external_credential(spec)
                 if ext is not None:
                     candidates = [ext]
+            if not candidates and canonical == "copilot":
+                candidates = [
+                    c.model_copy(
+                        update={
+                            "id": f"copilot/{c.account}",
+                            "provider": "copilot",
+                            "kind": "pat",
+                        }
+                    )
+                    for c in stored_creds
+                    if self.catalog.canonical_id(c.provider) == "github" and c.renewal is None
+                ]
 
             if not candidates:
                 swarm = build_swarm_info(spec, spec.kind_spec(), None, self.settings)

@@ -11,8 +11,8 @@ of, one submodule per concern (kept split to respect the #775 file-size ratchet)
   typed errors, the ``ProviderDiscoveryResult`` shape, and the context/output-limit
   enrichment persisted at refresh time (#1211 review D4).
 * :mod:`.codex` — the Codex Direct transport's LIVE account model list (the
-  backend's ``GET /backend-api/codex/models``, asked with CLIO's own Codex
-  credential, else the Codex CLI login; see :func:`discover_codex`).
+  backend's live Codex models endpoint, asked with CLIO's own Codex
+  credential; see :func:`discover_codex`).
 * :mod:`.claude_code_catalog` — the maintained GitHub catalog document
   (:data:`~clio_agent.providers.model_discovery.claude_code_catalog.CLAUDE_CODE_CATALOG_URL`):
   the single source of Claude Code model ids, per-model input-modality

@@ -186,10 +186,10 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
     def _codex_readiness(*, ignore_startup: bool = False) -> tuple[str, str, bool, str]:
         """Return status, message, verified flag, and live default for Codex."""
 
-        from clio_agent.providers.codex.credentials import direct_signed_in  # noqa: PLC0415
         from clio_agent.providers.codex.errors import (  # noqa: PLC0415
             CODEX_AUTHENTICATION_ERROR_MESSAGE,
         )
+        from clio_agent.providers.codex.oauth import direct_signed_in  # noqa: PLC0415
 
         if not direct_signed_in():
             return (
@@ -303,14 +303,43 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         return overlay_default or preset.suggested_model
 
     def _provider_credential_location(preset: "LMProviderPreset") -> dict[str, Any] | None:
+        import os  # noqa: PLC0415
+
+        from clio_schemas.secret_storage import CredentialLocationInfo  # noqa: PLC0415
+
+        from clio_agent.vault import get_vault  # noqa: PLC0415
+
+        def _vault_loc(vault: Any, scope: str, *, detail: str = "") -> CredentialLocationInfo:
+            posture = vault.posture()
+            return CredentialLocationInfo(
+                backend=posture.active_backend,
+                store_label=posture.store_label,
+                scope=scope,
+                locked=posture.locked,
+                policy_locked=posture.policy_locked,
+                detail=detail
+                or (posture.host_reason if posture.active_backend == "policy_blocked" else ""),
+            )
+
+        def _env_loc(vault: Any, env_var: str) -> CredentialLocationInfo:
+            posture = vault.posture()
+            return CredentialLocationInfo(
+                backend="environment",
+                store_label="Environment variable",
+                scope=env_var,
+                locked=False,
+                policy_locked=posture.policy_locked,
+            )
+
         try:
             if preset.id == "codex":
-                from clio_agent.providers.codex.credentials import (  # noqa: PLC0415
-                    CodexCredentialStore,
-                )
-
-                loc = CodexCredentialStore().location()
-                return loc.model_dump(mode="json") if loc is not None else None
+                vault = get_vault()
+                entries = vault.list(provider="codex")
+                if entries:
+                    return _vault_loc(vault, entries[-1].id).model_dump(mode="json")
+                if vault.posture().locked:
+                    return _vault_loc(vault, "codex/default").model_dump(mode="json")
+                return None
             if preset.id == "claude_code":
                 from clio_agent.providers.model_discovery import (  # noqa: PLC0415
                     claude_code as claude_code_discovery,
@@ -327,51 +356,73 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
                     copilot_vault_connected,
                 )
                 from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
-                from clio_agent.secrets import get_secret_store  # noqa: PLC0415
 
                 storage_svc = getattr(app.state, "connected_storage", None)
-                store = (
-                    storage_svc.auth.secret_store()
-                    if storage_svc is not None
-                    else get_secret_store()
-                )
+                vault = storage_svc.auth.vault() if storage_svc is not None else get_vault()
+                env_allowed = bool(vault.settings.policy.allow_env_credential_seeding)
                 if copilot_vault_connected(app):
                     if storage_svc is not None:
                         loc = storage_svc.auth.account_location("github")
                     else:
-                        active_keys = sorted(
-                            k
-                            for k, m in store.list_metadata("storage-oauth/github/").items()
-                            if not m.extra.get("invalid")
-                        )
-                        loc = store.location_for(active_keys[-1])
+                        active = [e for e in vault.list(provider="github") if e.rejected_at is None]
+                        scope = active[-1].id if active else "github/default"
+                        loc = _vault_loc(vault, scope)
                     return loc.model_dump(mode="json")
                 raw_env_var = copilot_auth.gh_env_token_var(respect_policy=False)
-                if raw_env_var and store.env_credentials_allowed():
-                    return store.environment_location(raw_env_var).model_dump(mode="json")
+                if raw_env_var and env_allowed:
+                    return _env_loc(vault, raw_env_var).model_dump(mode="json")
                 if copilot_auth.gh_cli_token():
                     detail = (
                         f"Environment variable {raw_env_var} ignored: "
                         "environment credentials are disabled by policy."
-                        if raw_env_var and not store.env_credentials_allowed()
+                        if raw_env_var and not env_allowed
                         else ""
                     )
                     return copilot_auth.gh_cli_location(
-                        policy_locked=store.posture().policy_locked,
+                        policy_locked=vault.posture().policy_locked,
                         detail=detail,
                     ).model_dump(mode="json")
-                loc = store.location_for_or_env(
-                    "storage-oauth/github/default",
-                    env_var=raw_env_var,
+                detail = (
+                    f"Environment variable {raw_env_var} ignored: "
+                    "environment credentials are disabled by policy."
+                    if raw_env_var and not env_allowed
+                    else ""
                 )
-                return loc.model_dump(mode="json")
+                return _vault_loc(vault, "github/default", detail=detail).model_dump(mode="json")
             if preset.requires_api_key:
-                from clio_agent.providers.api_key_store import (  # noqa: PLC0415
-                    ProviderApiKeyStore,
+                from clio_agent.providers.model_discovery.overlay import (  # noqa: PLC0415
+                    stored_vault_api_key,
                 )
 
-                loc = ProviderApiKeyStore().location(preset.id)
-                return loc.model_dump(mode="json") if loc is not None else None
+                vault = get_vault()
+                if stored_vault_api_key(preset.id):
+                    return _vault_loc(vault, f"{preset.id}/default").model_dump(mode="json")
+                env_allowed = bool(vault.settings.policy.allow_env_credential_seeding)
+                env_var = preset_api_key_env(preset)
+                raw_env_set = bool(
+                    (env_var and os.environ.get(env_var, "").strip())
+                    or os.environ.get("CLIO_LM_API_KEY", "").strip()
+                )
+                active_env = (
+                    env_var
+                    if env_var and os.environ.get(env_var, "").strip()
+                    else (
+                        "CLIO_LM_API_KEY" if os.environ.get("CLIO_LM_API_KEY", "").strip() else ""
+                    )
+                )
+                if active_env and env_allowed:
+                    return _env_loc(vault, active_env).model_dump(mode="json")
+                if vault.posture().locked or (raw_env_set and not env_allowed):
+                    detail = (
+                        f"Environment variable {active_env} ignored: "
+                        "environment credentials are disabled by policy."
+                        if active_env and not env_allowed
+                        else ""
+                    )
+                    return _vault_loc(vault, f"{preset.id}/default", detail=detail).model_dump(
+                        mode="json"
+                    )
+                return None
         except Exception:  # noqa: BLE001
             return None
         return None

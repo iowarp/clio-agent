@@ -2,8 +2,7 @@
 
 vLLM and llama.cpp are protected by default. On install (and reinstall, which
 rotates it) CLIO generates a key for the deployment, keeps it in the durable
-provider-key store (:class:`~clio_agent.providers.api_key_store.ProviderApiKeyStore`,
-under :func:`deployment_key_ref` -- no new store), starts the server with it
+Vault (under :func:`deployment_key_ref` -- no new store), starts the server with it
 (:mod:`~clio_agent.gact.infrastructure.secret_env`: environment, never an
 argument), and sends it on every request CLIO makes to that server: its own
 reads of what the server has in force, and -- through the saved server's
@@ -22,9 +21,11 @@ from __future__ import annotations
 
 import logging
 import secrets
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 import httpx
+from clio_schemas.vault import ApiKey, Credential, SignedInOrigin, Upkeep, VaultError
 
 from clio_agent.gact.infrastructure.model_instances import ROUTER_SERVICE, engine_of
 from clio_agent.gact.infrastructure.models import (
@@ -33,7 +34,7 @@ from clio_agent.gact.infrastructure.models import (
     ServiceRecord,
 )
 from clio_agent.gact.infrastructure.store import InfrastructureStore
-from clio_agent.providers.api_key_store import ProviderApiKeyStore
+from clio_agent.vault import get_vault
 
 logger = logging.getLogger(__name__)
 
@@ -120,25 +121,62 @@ def launch_key(
     return None
 
 
+def _secret_key(ref: str) -> str:
+    return f"provider-key/{ref}"
+
+
 def load_key(target_id: str, service_id: str) -> str:
     """A deployment's stored key (``""`` when it has none)."""
-
-    return ProviderApiKeyStore().load(deployment_key_ref(target_id, service_id))
+    ref = deployment_key_ref(target_id, service_id)
+    vault = get_vault()
+    try:
+        stored = vault.secret(_secret_key(ref))
+        if stored:
+            return stored.strip()
+        preset = preset_of(service_id)
+        if vault.catalog.get(preset) is not None:
+            cred = vault.get(preset, account=f"{target_id}:{service_id}")
+            if isinstance(cred.secret, ApiKey):
+                return cred.secret.key.strip()
+    except VaultError:
+        return ""
+    return ""
 
 
 def store_key(target_id: str, service_id: str, key: str) -> None:
-    """Keep a deployment's key in the durable secret store (``""`` removes it)."""
-
+    """Keep a deployment's key in the durable Vault (``""`` removes it)."""
     if key:
-        ProviderApiKeyStore().save(deployment_key_ref(target_id, service_id), key)
+        ref = deployment_key_ref(target_id, service_id)
+        cleaned = key.strip()
+        vault = get_vault()
+        vault.set_secret(_secret_key(ref), cleaned)
+        preset = preset_of(service_id)
+        if vault.catalog.get(preset) is not None:
+            account = f"{target_id}:{service_id}"
+            vault.put(
+                Credential(
+                    id=f"{preset}/{account}",
+                    provider=preset,
+                    kind="api_key",
+                    account=account,
+                    secret=ApiKey(key=cleaned),
+                    upkeep=Upkeep.NOTHING,
+                    origin=SignedInOrigin(),
+                    updated_at=datetime.now(UTC),
+                )
+            )
     else:
         forget_key(target_id, service_id)
 
 
 def forget_key(target_id: str, service_id: str) -> None:
     """Remove a deployment's key (uninstall, a failed install, a shareable reinstall)."""
-
-    ProviderApiKeyStore().clear(deployment_key_ref(target_id, service_id))
+    ref = deployment_key_ref(target_id, service_id)
+    vault = get_vault()
+    vault.delete_secret(_secret_key(ref))
+    preset = preset_of(service_id)
+    if vault.catalog.get(preset) is not None:
+        vault.sign_out(f"{preset}/{target_id}:{service_id}")
 
 
 def settle_failed_launch(
@@ -165,7 +203,7 @@ def settle_failed_launch(
 def request_headers(record: ServiceRecord) -> dict[str, str]:
     """The headers CLIO's own requests to a managed server carry (its key, when it has one)."""
 
-    key = ProviderApiKeyStore().load(deployment_key_ref(record.target_id, record.service_id))
+    key = load_key(record.target_id, record.service_id)
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 

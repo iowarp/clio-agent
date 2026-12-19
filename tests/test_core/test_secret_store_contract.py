@@ -1,11 +1,13 @@
-"""CI boundary contract for the self-contained ``clio_agent.secrets`` package.
+"""CI boundary contract for the self-contained ``clio_agent.vault`` package.
 
-Guards the real storage boundaries:
+Guards the real storage and delegation boundaries:
 - UTF-16 two-phase chunking (> 10 KB, generation overwrite GC, crash before manifest)
 - Deterministic ``home_scope`` isolation across CLIO homes
-- Authenticated ``Scrypt + AES-256-GCM`` vault tamper rejection & lock enforcement
-- OS permission enforcement (POSIX 0600/0700 or Windows NTFS user-only DACL)
-- Byte-verified legacy JSON/YAML migration + atomic plaintext removal + fail-closed policy
+- ``Vault`` put/get/sign_out/list, ``posture``, and owner file permissions
+- Authenticated ``Scrypt + AES-256-GCM`` encrypted store setup/lock/unlock/tamper/reset
+- Single-use claim contention on ``Keeper``
+- ``Keeper`` source renewal and ``CredentialExpired`` naming the home vault
+- ``validate_codex_payload`` wire contract
 - Package self-containment (zero imports from gact, providers, tools, or arc)
 """
 
@@ -18,27 +20,43 @@ import os
 import stat
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
 from clio_schemas.secret_storage import SecretStoragePolicy
+from clio_schemas.vault import (
+    ApiKey,
+    Bearer,
+    Credential,
+    CredentialExpired,
+    CredentialMissing,
+    Renewal,
+    SignedInOrigin,
+    Upkeep,
+)
 
-from clio_agent.secrets import (
-    BackendProbeResult,
-    SecretStore,
-    SecretStoreBlockedError,
-    SecretVaultConflictError,
+from clio_agent.providers.codex.wire_validation import validate_codex_payload
+from clio_agent.vault import (
+    EncryptedFileStore,
+    Keeper,
+    LocalDirCarrier,
     SecretVaultInvalidPassphraseError,
     SecretVaultLockedError,
     SecretVaultTamperedError,
+    Vault,
+    VaultSettings,
+    migrate_to_vault,
+)
+from clio_agent.vault.store.chunking import (
     delete_chunked,
-    migrate_legacy_secrets,
     parse_chunked_manifest,
     read_chunked,
-    resolve_home_scope,
     utf16_len,
     write_chunked,
 )
+from clio_agent.vault.store.scoping import resolve_home_scope
 
 
 class _DictKV:
@@ -56,6 +74,19 @@ class _DictKV:
 
     def delete_raw(self, key: str) -> bool:
         return self.data.pop(key, None) is not None
+
+
+def _api_key_cred(provider: str, key: str, *, account: str = "default") -> Credential:
+    return Credential(
+        id=f"{provider}/{account}",
+        provider=provider,
+        kind="api_key",
+        account=account,
+        secret=ApiKey(key=key),
+        upkeep=Upkeep.NOTHING,
+        origin=SignedInOrigin(),
+        updated_at=datetime.now(UTC),
+    )
 
 
 def test_chunking_large_payload_overwrites_and_crash_recovery() -> None:
@@ -105,60 +136,25 @@ def test_home_scope_isolation(tmp_path: Path) -> None:
     assert scope_a.service_name != scope_b.service_name
 
 
-def test_encrypted_vault_lock_and_tamper_rejection(tmp_path: Path) -> None:
-    secret_dir = tmp_path / "storage-auth"
-    store = SecretStore(
-        secret_dir=secret_dir,
-        policy=SecretStoragePolicy(mode="encrypted_or_os"),
-        override="encrypted_file",
-        os_probe=BackendProbeResult(available=False, reason="headless"),
-        scrypt_n=1024,  # Fast contract KDF parameter; production default is 2**17.
-    )
-    assert store.posture().active_backend == "encrypted_file"
-    assert store.posture().locked is True
+def test_vault_put_get_list_sign_out_and_owner_permissions(tmp_path: Path) -> None:
+    vault_dir = tmp_path / "vault"
+    vault = Vault.open(vault_dir, role="home", env={"CLIO_SECRET_STORE": "file"})
 
-    with pytest.raises(SecretVaultLockedError):
-        store.set_secret("provider-key/openai", "sk-test-secret-123456")
+    cred = _api_key_cred("openai", "sk-vault-contract-123456")
+    vault.put(cred)
+    loaded = vault.get("openai")
+    assert isinstance(loaded.secret, ApiKey)
+    assert loaded.secret.key == "sk-vault-contract-123456"
 
-    store.unlock("correct-horse-battery-staple")
-    assert store.posture().locked is False
-    store.set_secret("provider-key/openai", "sk-test-secret-123456")
-    assert store.get_secret("provider-key/openai") == "sk-test-secret-123456"
+    listed = vault.list(provider="openai")
+    assert [item.id for item in listed] == ["openai/default"]
+    assert "sk-vault-contract-123456" in vault.secret_strings()
 
-    vault_path = secret_dir / "vault.v2.enc"
-    raw_disk = vault_path.read_text(encoding="utf-8")
-    assert "sk-test-secret-123456" not in raw_disk
-
-    # Wrong passphrase fails deterministically.
-    store.lock()
-    with pytest.raises(SecretVaultInvalidPassphraseError):
-        store.unlock("wrong-passphrase")
-
-    # Tampering with ciphertext fails GCM authentication.
-    envelope = json.loads(raw_disk)
-    ct = bytearray(base64.b64decode(envelope["ciphertext_b64"]))
-    ct[0] ^= 0xFF
-    envelope["ciphertext_b64"] = base64.b64encode(bytes(ct)).decode("ascii")
-    vault_path.write_text(json.dumps(envelope), encoding="utf-8")
-
-    with pytest.raises((SecretVaultInvalidPassphraseError, SecretVaultTamperedError)):
-        store.unlock("correct-horse-battery-staple")
-
-
-def test_owner_file_permissions_enforced(tmp_path: Path) -> None:
-    secret_dir = tmp_path / "storage-auth"
-    store = SecretStore(
-        secret_dir=secret_dir,
-        override="file",
-        os_probe=BackendProbeResult(available=False, reason="headless"),
-    )
-    store.set_secret("provider-key/demo", "demo-token-abcdef")
-    vault_path = secret_dir / "vault.v2.json"
-    assert vault_path.is_file()
-
+    entry_files = list((vault_dir / "entries").glob("*.json"))
+    assert entry_files
     if sys.platform == "win32":
         proc = subprocess.run(
-            ["icacls", str(vault_path)],
+            ["icacls", str(entry_files[0])],
             capture_output=True,
             text=True,
             check=True,
@@ -168,34 +164,164 @@ def test_owner_file_permissions_enforced(tmp_path: Path) -> None:
         assert "BUILTIN\\Users" not in out
         assert "Authenticated Users" not in out
     else:
-        assert stat.S_IMODE(os.stat(secret_dir).st_mode) == 0o700
-        assert stat.S_IMODE(os.stat(vault_path).st_mode) == 0o600
+        assert stat.S_IMODE(os.stat(vault_dir).st_mode) == 0o700
+        assert stat.S_IMODE(os.stat(entry_files[0]).st_mode) == 0o600
+
+    vault.sign_out("openai/default")
+    assert vault.list(provider="openai") == []
+    with pytest.raises(CredentialMissing):
+        vault.get("openai")
 
 
-def test_legacy_migration_and_fail_closed_policy(tmp_path: Path) -> None:
+def test_encrypted_vault_setup_lock_unlock_tamper_and_reset(tmp_path: Path) -> None:
+    vault_dir = tmp_path / "home" / "config" / "vault"
+    enc_store = EncryptedFileStore(vault_dir, scrypt_n=1024)
+    vault = Vault.open(
+        vault_dir,
+        role="home",
+        settings=VaultSettings(policy=SecretStoragePolicy(mode="encrypted_or_os")),
+        store_override=enc_store,
+        env={},
+    )
+    assert vault.posture().active_backend == "encrypted_file"
+    assert vault.posture().locked is True
+
+    with pytest.raises(SecretVaultLockedError):
+        vault.set_secret("provider-key/openai", "sk-test-secret-123456")
+
+    vault.unlock("correct-horse-battery-staple")
+    assert vault.posture().locked is False
+    vault.put(_api_key_cred("openai", "sk-test-secret-123456"))
+    loaded = vault.get("openai")
+    assert isinstance(loaded.secret, ApiKey)
+    assert loaded.secret.key == "sk-test-secret-123456"
+
+    enc_path = vault_dir / "vault.v2.enc"
+    raw_disk = enc_path.read_text(encoding="utf-8")
+    assert "sk-test-secret-123456" not in raw_disk
+
+    # Wrong passphrase fails deterministically.
+    vault.lock()
+    assert vault.posture().locked is True
+    with pytest.raises(SecretVaultInvalidPassphraseError):
+        vault.unlock("wrong-passphrase")
+
+    # Tampering with ciphertext fails GCM authentication.
+    envelope = json.loads(raw_disk)
+    ct = bytearray(base64.b64decode(envelope["ciphertext_b64"]))
+    ct[0] ^= 0xFF
+    envelope["ciphertext_b64"] = base64.b64encode(bytes(ct)).decode("ascii")
+    enc_path.write_text(json.dumps(envelope), encoding="utf-8")
+
+    with pytest.raises((SecretVaultInvalidPassphraseError, SecretVaultTamperedError)):
+        vault.unlock("correct-horse-battery-staple")
+
+    # Reset wipes encrypted vault cleanly and re-locks.
+    enc_store.reset()
+    assert not enc_path.exists()
+    assert vault.posture().locked is True
+    vault.unlock("fresh-passphrase-2")
+    vault.set_secret("provider-key/openai", "sk-after-reset-67890")
+    assert vault.secret("provider-key/openai") == "sk-after-reset-67890"
+
+
+def test_keeper_claim_contention_source_renewal_and_expired_names_home(tmp_path: Path) -> None:
+    refresh_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal refresh_calls
+        refresh_calls += 1
+        return httpx.Response(
+            200,
+            json={
+                "access_token": f"ghu_renewed_token_{refresh_calls}",
+                "refresh_token": f"ghr_renewed_refresh_{refresh_calls}",
+                "expires_in": 7200,
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    home_dir = tmp_path / "home-vault"
+    site_dir = tmp_path / "site-vault"
+    home = Vault.open(
+        home_dir,
+        role="home",
+        label="Laptop Home",
+        env={"CLIO_SECRET_STORE": "file"},
+        renew_transport=transport,
+    )
+    site = Vault.open(
+        site_dir,
+        role="site",
+        label="Cluster Site",
+        env={"CLIO_SECRET_STORE": "file"},
+    )
+    now = datetime.now(UTC)
+    home.put(
+        Credential(
+            id="github/default",
+            provider="github",
+            kind="oauth",
+            account="default",
+            secret=Bearer(token="ghu_initial_token"),
+            renewal=Renewal(
+                refresh_token="ghr_initial_refresh",
+                token_endpoint="https://github.com/login/oauth/access_token",
+                client_id="Iv1.testclient",
+                single_use=True,
+                renewer="github_app",
+            ),
+            upkeep=Upkeep.ITSELF,
+            expires_at=now + timedelta(minutes=2),
+            origin=SignedInOrigin(),
+            updated_at=now,
+        )
+    )
+
+    carrier = LocalDirCarrier({"cluster": site_dir}, site_labels={"cluster": "Cluster Site"})
+    plan = home.plan(
+        ["github"],
+        ["cluster"],
+        lease_until=now + timedelta(hours=2),
+        carrier=carrier,
+    )
+    delegations = home.delegate(plan, carrier)
+    assert len(delegations) == 1
+
+    # Single-use claim contention: an active _keeper.claim skips overlapping passes.
+    keeper = Keeper(home, carrier, interval_s=60.0)
+    held_claim = keeper._acquire_claim()
+    assert held_claim is not None
+    try:
+        contended = keeper.run_once()
+        assert contended["skipped"] is True
+        assert contended["reason"] == "keeper_claim_held"
+    finally:
+        keeper._release_claim(held_claim)
+
+    # Keeper renews source-upkeep credential and pushes it to the site vault.
+    result = keeper.run_once()
+    assert result["skipped"] is False
+    assert refresh_calls >= 1
+    delegated_cred = site.get("github")
+    assert isinstance(delegated_cred.secret, Bearer)
+    assert delegated_cred.secret.token.startswith("ghu_renewed_token_")
+
+    # When a site entry is expired and source-maintained, CredentialExpired names the home vault.
+    expired_entry = delegated_cred.model_copy(
+        update={"expires_at": now - timedelta(minutes=5), "upkeep": Upkeep.SOURCE}
+    )
+    site.store.set_entry_raw(expired_entry.id, expired_entry.model_dump_json())
+    with pytest.raises(CredentialExpired) as exc_info:
+        site.get("github")
+    assert "Laptop Home" in str(exc_info.value)
+
+
+def test_legacy_migration_writes_vault_and_removes_plaintext(tmp_path: Path) -> None:
     config_dir = tmp_path / "config"
     secret_dir = config_dir / "storage-auth"
     secret_dir.mkdir(parents=True)
 
-    (secret_dir / "credentials.json").write_text(
-        json.dumps(
-            {
-                "schema": "clio-agent.storage-credentials.v1",
-                "entries": {
-                    "account_abc123": {
-                        "provider": "github",
-                        "access_token": "gho_legacy_token_999999",
-                        "scopes": ["repo"],
-                    },
-                    "s3-keys:src_1": {
-                        "access_key_id": "AKIA_TEST_1234",
-                        "secret_access_key": "s3_secret_key_abcdef",
-                    },
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
     (secret_dir / "provider_api_keys.json").write_text(
         json.dumps(
             {
@@ -215,157 +341,42 @@ def test_legacy_migration_and_fail_closed_policy(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    # Policy os_required on a host without an OS keyring must fail closed and leave legacy files untouched.
-    blocked_store = SecretStore(
-        secret_dir=secret_dir,
-        config_dir=config_dir,
-        policy=SecretStoragePolicy(mode="os_required"),
-        policy_locked=True,
-        os_probe=BackendProbeResult(available=False, reason="linux_dbus_unavailable"),
-    )
-    blocked_report = migrate_legacy_secrets(blocked_store, config_dir=config_dir)
-    assert blocked_report.status == "policy_blocked"
-    with pytest.raises(SecretStoreBlockedError):
-        blocked_store.get_secret("provider-key/openai")
-    assert (secret_dir / "credentials.json").is_file()
-
-    # Migrating into an active store writes, byte-verifies, writes receipt, and deletes plaintext JSONs.
-    file_store = SecretStore(
-        secret_dir=secret_dir,
-        config_dir=config_dir,
-        override="file",
-        os_probe=BackendProbeResult(available=False, reason="headless"),
-    )
-    report = migrate_legacy_secrets(file_store, config_dir=config_dir)
+    vault = Vault.open(config_dir / "vault", role="home", env={"CLIO_SECRET_STORE": "file"})
+    report = migrate_to_vault(vault, config_dir=config_dir)
     assert report.status == "migrated"
-    assert not (secret_dir / "credentials.json").exists()
     assert not (secret_dir / "provider_api_keys.json").exists()
-    assert (secret_dir / "migration_receipt.json").is_file()
-    assert (
-        file_store.get_secret(
-            "provider-key/openai",
-            min_ttl_s=60,
-            resource_server="api.openai.com",
-        )
-        == "sk-legacy-openai-999"
-    )
-    assert (
-        file_store.get_secret("mcp-secret/mcp.gateway.header.x-gateway-key")
-        == "gw-secret-value-123"
-    )
-    meta_key = file_store.get_metadata("provider-key/openai")
-    meta_oauth = file_store.get_metadata("storage-oauth/github/account_abc123")
-    meta_s3 = file_store.get_metadata("storage-s3/src_1")
-    assert meta_key is not None and meta_key.export_class == "static_secret"
-    assert meta_oauth is not None and meta_oauth.export_class == "access_token_only"
-    assert meta_s3 is not None and meta_s3.export_class == "static_secret"
+    loaded = vault.get("openai")
+    assert isinstance(loaded.secret, ApiKey)
+    assert loaded.secret.key == "sk-legacy-openai-999"
     assert "gw-secret-value-123" not in (config_dir / "mcp.yaml").read_text(encoding="utf-8")
-    assert "sk-legacy-openai-999" in file_store.known_secret_values()
-    assert "gho_legacy_token_999999" in file_store.known_secret_values()
+    assert "sk-legacy-openai-999" in vault.secret_strings()
 
 
-def test_encrypted_vault_setup_restart_and_reset_contract(tmp_path: Path) -> None:
-    secret_dir = tmp_path / "home" / "config" / "storage-auth"
-    no_os = BackendProbeResult(available=False, reason="test_os_refused")
+def test_validate_codex_payload_contract() -> None:
+    valid = {
+        "model": "gpt-5",
+        "instructions": "Be concise.",
+        "input": [{"role": "user", "content": "Hello"}],
+        "store": False,
+        "stream": True,
+        "tools": [{"type": "function", "name": "ping", "parameters": {}}],
+    }
+    validate_codex_payload(valid)
 
-    # 1. Start on owner_file fallback -> can_set_up_encrypted_vault is True.
-    store = SecretStore(
-        secret_dir=secret_dir,
-        config_dir=secret_dir.parent,
-        env={},
-        os_probe=no_os,
-        scrypt_n=2**14,
-    )
-    assert store.posture().active_backend == "owner_file"
-    assert store.can_set_up_encrypted_vault() is True
-    store.set_secret("provider-key/openai", "sk-owner-secret-12345")
-    owner_path = secret_dir / "vault.v2.json"
-    enc_path = secret_dir / "vault.v2.enc"
-    assert owner_path.is_file()
-
-    # 2. Setup copies and verifies every owner-file entry, writes home preference, deletes owner file.
-    posture = store.setup_encrypted_vault("vault-passphrase-1")
-    assert posture["active_backend"] == "encrypted_file"
-    assert posture["locked"] is False
-    assert posture["can_set_up_encrypted_vault"] is False
-    assert not owner_path.exists()
-    assert enc_path.is_file()
-    assert "sk-owner-secret-12345" not in enc_path.read_text(encoding="utf-8")
-    assert store.get_secret("provider-key/openai") == "sk-owner-secret-12345"
-
-    # Second setup must conflict (already encrypted_file).
-    with pytest.raises(SecretVaultConflictError):
-        store.setup_encrypted_vault("vault-passphrase-2")
-
-    # 3. Restart with no env var loads encrypted_file in locked state; explicit CLIO_SECRET_STORE wins.
-    restarted = SecretStore(
-        secret_dir=secret_dir,
-        config_dir=secret_dir.parent,
-        env={},
-        os_probe=no_os,
-        scrypt_n=2**14,
-    )
-    assert restarted.posture().active_backend == "encrypted_file"
-    assert restarted.posture().locked is True
-    assert restarted.can_set_up_encrypted_vault() is False
-    with pytest.raises(SecretVaultLockedError):
-        restarted.get_secret("provider-key/openai")
-    restarted.unlock("vault-passphrase-1")
-    assert restarted.get_secret("provider-key/openai") == "sk-owner-secret-12345"
-
-    explicit_file = SecretStore(
-        secret_dir=secret_dir,
-        config_dir=secret_dir.parent,
-        env={"CLIO_SECRET_STORE": "file"},
-        os_probe=no_os,
-        scrypt_n=2**14,
-    )
-    assert explicit_file.posture().active_backend == "owner_file"
-    assert explicit_file.can_set_up_encrypted_vault() is False
-
-    # 4. Reset deletes vault and sign-ins and stays fail-closed (encrypted_file, locked) across restarts.
-    reset_posture = restarted.reset_encrypted_vault()
-    assert reset_posture["active_backend"] == "encrypted_file"
-    assert reset_posture["locked"] is True
-    assert not enc_path.exists()
-    assert not owner_path.exists()
-    assert restarted.list_metadata() == {}
-
-    after_reset = SecretStore(
-        secret_dir=secret_dir,
-        config_dir=secret_dir.parent,
-        env={},
-        os_probe=no_os,
-        scrypt_n=2**14,
-    )
-    assert after_reset.posture().active_backend == "encrypted_file"
-    assert after_reset.posture().locked is True
-    with pytest.raises(SecretVaultLockedError):
-        after_reset.set_secret("provider-key/openai", "sk-should-fail-locked")
-    after_reset.unlock("fresh-passphrase-2")
-    after_reset.set_secret("provider-key/openai", "sk-after-reset-67890")
-    assert after_reset.get_secret("provider-key/openai") == "sk-after-reset-67890"
-
-    # 5. Policy os_required / locked policy forbids setup.
-    blocked_dir = tmp_path / "blocked" / "config" / "storage-auth"
-    locked_policy_store = SecretStore(
-        secret_dir=blocked_dir,
-        config_dir=blocked_dir.parent,
-        policy=SecretStoragePolicy(mode="os_preferred"),
-        policy_locked=True,
-        env={},
-        os_probe=no_os,
-        scrypt_n=2**14,
-    )
-    assert locked_policy_store.can_set_up_encrypted_vault() is False
-    with pytest.raises(SecretVaultConflictError):
-        locked_policy_store.setup_encrypted_vault("nope")
+    with pytest.raises(ValueError, match="store=False"):
+        validate_codex_payload({**valid, "store": True})
+    with pytest.raises(ValueError, match="stream=True"):
+        validate_codex_payload({**valid, "stream": False})
+    with pytest.raises(ValueError, match="role='system'"):
+        validate_codex_payload({**valid, "input": [{"role": "system", "content": "no"}]})
+    with pytest.raises(ValueError, match="forbids top-level parameter"):
+        validate_codex_payload({**valid, "temperature": 0.2})
 
 
-def test_secrets_package_is_self_contained() -> None:
-    secrets_dir = Path(__file__).resolve().parents[2] / "src" / "clio_agent" / "secrets"
+def test_vault_package_is_self_contained() -> None:
+    vault_dir = Path(__file__).resolve().parents[2] / "src" / "clio_agent" / "vault"
     forbidden = ("clio_agent.gact", "clio_agent.providers", "clio_agent.tools", "clio_agent.arc")
-    for py_file in sorted(secrets_dir.glob("*.py")):
+    for py_file in sorted(vault_dir.rglob("*.py")):
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

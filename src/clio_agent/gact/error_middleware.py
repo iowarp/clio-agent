@@ -272,8 +272,17 @@ def install_error_envelope(app: FastAPI) -> None:
 
 def install_typed_error_handlers(app: FastAPI) -> None:
     """Register HTTP and request-validation errors in the GACT envelope."""
+    from clio_schemas.vault import (
+        ConsentRequired,
+        CredentialExpired,
+        CredentialMissing,
+        SignInRequired,
+        SwarmOff,
+        VaultError,
+    )
+
     from clio_agent.gact.task_history import RecordingUnconfirmed
-    from clio_agent.secrets import SecretStoreBlockedError, SecretVaultLockedError
+    from clio_agent.vault import SecretStoreBlockedError, SecretVaultLockedError
 
     @app.exception_handler(SecretVaultLockedError)
     async def _vault_locked(_request: object, _exc: SecretVaultLockedError) -> JSONResponse:
@@ -300,6 +309,28 @@ def install_typed_error_handlers(app: FastAPI) -> None:
                     error="secret_store_policy_blocked",
                     message=str(exc) or "Sign-in storage is blocked by organization policy.",
                     recoverable=False,
+                )
+            ).model_dump(exclude_none=True),
+        )
+
+    @app.exception_handler(VaultError)
+    async def _vault_error(_request: object, exc: VaultError) -> JSONResponse:
+        if isinstance(exc, CredentialMissing):
+            status_code = 404
+        elif isinstance(exc, (CredentialExpired, SignInRequired)):
+            status_code = 401
+        elif isinstance(exc, (SwarmOff, ConsentRequired)):
+            status_code = 403
+        else:
+            status_code = 400
+        return JSONResponse(
+            status_code=status_code,
+            content=ErrorEnvelope(
+                error=ErrorInfo(
+                    error=str(exc.code),
+                    message=exc.message,
+                    details=exc.to_payload().model_dump(mode="json"),
+                    recoverable=not isinstance(exc, SwarmOff),
                 )
             ).model_dump(exclude_none=True),
         )
