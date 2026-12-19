@@ -106,24 +106,43 @@ UNCONCLUDED_ORIGIN_KEY = "science_log_unconcluded_origin"
 
 
 def undecided_after_conclusion(entries: list[dict[str, Any]], branch: str) -> list[dict[str, str]]:
-    """The branch's entries that a standing Conclusion left undecided.
+    """The branch's (or merged study's) entries that a standing Conclusion left undecided.
 
-    Only entries written before the branch's latest standing Conclusion count: an
+    Only entries written before the latest standing Conclusion count: an
     experiment started after it is new work, and one that waits on the person's review
-    is rightly still ``running`` when the turn ends.
+    is rightly still ``running`` when the turn ends. When a standing Conclusion merges
+    workflow branches (``links.merges`` or answers a root Question opened on another
+    branch), undecided entries across the merged branches are included so neither the
+    merge step nor the root conversation leaves sibling hypotheses/experiments open.
     """
-    concluded = [
-        str(entry.get("created_at") or "")
+    questions_by_id = {
+        str(entry["id"]): str(entry.get("branch") or "")
+        for entry in entries
+        if entry.get("type") == "question" and entry.get("id")
+    }
+    concluded_entries = [
+        entry
         for entry in entries
         if entry.get("type") == "conclusion"
-        and entry.get("branch") == branch
         and entry.get("status") in STANDING
+        and (
+            entry.get("branch") == branch
+            or questions_by_id.get(str((entry.get("links") or {}).get("question") or "")) == branch
+        )
     ]
-    if not concluded:
+    if not concluded_entries:
         return []
-    latest = max(concluded)
+    latest = max(str(entry.get("created_at") or "") for entry in concluded_entries)
     earlier = [entry for entry in entries if str(entry.get("created_at") or "") <= latest]
-    return unsettled(earlier, branch=branch)
+    spans_branches = any(
+        bool((entry.get("links") or {}).get("merges"))
+        or (
+            questions_by_id.get(str((entry.get("links") or {}).get("question") or ""), branch)
+            != str(entry.get("branch") or "")
+        )
+        for entry in concluded_entries
+    )
+    return unsettled(earlier, branch="" if spans_branches else branch)
 
 
 def _part(part: Any, key: str) -> Any:
@@ -400,10 +419,18 @@ def unconcluded_study_message(
         open_checks_text,
     )
 
+    branch_questions = {
+        str(entry["id"])
+        for entry in entries
+        if entry.get("type") == "question" and entry.get("branch") == branch and entry.get("id")
+    }
     has_conclusion = any(
         entry.get("type") == "conclusion"
-        and entry.get("branch") == branch
         and entry.get("status") in STANDING
+        and (
+            entry.get("branch") == branch
+            or str((entry.get("links") or {}).get("question") or "") in branch_questions
+        )
         for entry in entries
     )
     if has_conclusion:
@@ -619,8 +646,12 @@ def stop_decision(session_id: str, *, held_before: bool = False) -> dict[str, st
     since = max(str(entry.get("created_at") or "") for entry in own)
     effective_since = max(since, watermark)
     calls, latest_call_at = _empirical_calls_and_latest(session_messages, effective_since, app=app)
+    is_delegated = bool(
+        session is not None and str(getattr(session, "parent_session_id", "") or "")
+    )
     if (
-        not _has_open_plan(app, session_id)
+        not is_delegated
+        and not _has_open_plan(app, session_id)
         and (calls or prior_origin != human_origin)
         and empirical_calls_since(session_messages, "", app=app)
     ):
