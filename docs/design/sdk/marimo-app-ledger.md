@@ -50,23 +50,27 @@ its `checks/` folder and the fixture's generator in `fixture/`.
 
 ## Where this stands
 
-Updated 19 December 2026 (clean live rerun of `MQ1`–`MQ6`, `MQ9`, `MQ10`, `MQ12`, plus new
-`MQ13` multi-variable scientific exploration, plugin-neutral CLIO theme bridge, SHA-256
-evidence audit, persistent live stack, and site + `guide` plugin captures).
+Updated 19 December 2026 (clean single-turn `MQ13` rerun on frozen `e7cd8cf`, built-in
+file-reader provenance fix in `clio-agent`, clean live rerun of `MQ1`–`MQ6`, `MQ9`, `MQ10`,
+`MQ12`, plugin-neutral CLIO theme bridge, SHA-256 evidence audit, persistent live stack, and
+recaptured site + `guide` plugin docs with zero `"Development build"` notes).
 
 - **Submodule & branch commits tested on `claude/pensive-carson-bs4jtd-marimo`.**
   - `external/clio-agent-marketplace`: `e7cd8cf` (`fde53c0` `build-marimo-app` narrow-panel
     `mo.hstack(..., widths="equal")` guidance + `a665f21` inline-controls & exploration guide +
     `clio_marimo_theme.py` helper in `use-marimo`, merged `--no-ff` with
-    `origin/claude/pensive-carson-bs4jtd` `b035b61`).
+    `origin/claude/pensive-carson-bs4jtd` `b035b61`; frozen with zero skill edits during the
+    clean `MQ13` rerun).
   - `external/gact-tui`: `d43deaa40` (`79c3a7bd8` `HostThemePublisher` posting live CLIO CSS
     theme tokens to `/v1/host/theme` on startup and theme switch + `browser_screenshot(width=)`
     showcase in `tool-operations`, merged `--no-ff` with
     `origin/claude/pensive-carson-bs4jtd` `7dc5149fc`).
-  - `clio-agent`: `d8af31453` + site/`guide` commit (`113348767` `runtime/theme_tokens.py`,
+  - `clio-agent`: `1d59722d2` + provenance & clean `MQ13` site/`guide` commit
+    (`src/clio_agent/gact/artifacts/external_inputs.py`, `provenance/normalization.py`, and
+    `provenance/tiers.py` built-in file-reader contracts; `113348767` `runtime/theme_tokens.py`,
     `gact/routes/host_theme.py` `/v1/host/theme`, `BrowserService` live
     `emulate_media(color_scheme=...)`, `CLIO_THEME_FILE` injection into tool envs, `run_python`
-    fenced loopback resolution, and `768670082` Windows home-state overlay, merged `--no-ff`
+    fenced loopback resolution; and `768670082` Windows home-state overlay, merged `--no-ff`
     with `origin/claude/pensive-carson-bs4jtd` `c58e7ffff`).
 - **Plugin-neutral CLIO theme bridge (`MQ1`, `MQ2`, `MQ5`, `MQ6`, `MQ13`).**
   - `gact-tui` publishes resolved CLIO CSS design tokens (`mode`, `bg`, `surface`, `text`,
@@ -79,11 +83,11 @@ evidence audit, persistent live stack, and site + `guide` plugin captures).
     and `clio-marimo.css`, so marimo apps, `marimo edit`, and HTML-WASM exports open in CLIO's
     colors and typography on startup and follow live Dark <-> Light switches in place without
     restarting marimo (`MQ1/03-live-light-theme-switch-1440x900.png`,
-    `MQ13/05-systems-trappist1-light-1440x900.png`,
-    `MQ13/06-relationships-scatter-light-1440x900.png`). Zero `"marimo"` references exist in
+    `MQ13/06-systems-trappist1-light-1440x900.png`,
+    `MQ13/07-explore-scatter-light-1440x900.png`). Zero `"marimo"` references exist in
     `clio-agent` or `gact-tui` (`MQ11`).
-- **Evidence audit & fixes resolved from clean runs (`sess_f7c6b21b3f75`, `sess_648425d73c4b`).**
-  - **Layout at panel width (`MQ1`):** `build-marimo-app` now guides inline controls above/beside
+- **Evidence audit & fixes resolved from clean runs (`sess_f7c6b21b3f75`, `sess_7df399d96c4a`).**
+  - **Layout at panel width (`MQ1`):** `build-marimo-app` guides inline controls above/beside
     content rather than `mo.sidebar` overlays that cover ~500–700 px Browser panels; `MQ1` keeps
     controls and the fitted curve + decay rate visible simultaneously at `1440×900` (`532 px`
     panel) and `390×844` (`345 px` panel).
@@ -97,30 +101,44 @@ evidence audit, persistent live stack, and site + `guide` plugin captures).
     `public/bootstrap-results.json`); `MQ6` verifies its own `oscillator-decay.html` (`89,159`
     bytes) opened from `file:///D:/scratch-verif-marimo/ws-oscillator/oscillator-decay.html`
     with the `file://` address visible (`MQ6/02`, `MQ6/03`).
-  - **Rich scientific exploration (`MQ13` + review follow-up):** From a plain user prompt naming
-    zero widgets or tools on `exoplanets.csv` (`6,083` NASA Exoplanet Archive planets across
-    `4,518` host systems, `21` columns), `gpt-6.2-sol` built **Exoplanet Explorer** with
-    `mo.stat` cards, `Relationships` (multi-select filters + log/linear axis pickers + colored
-    scatter), `Compare` (independent Subset A vs Subset B cohorts, boxplot, and quartile summary
-    table), `Systems` (searchable world/system inspector with 7-planet `TRAPPIST-1` lookup), and
-    `mo.accordion` notes. On coordinator review, asking `"what is the yellow line?"` verbatim
-    identified the broken-power-law `Transit` locus as NASA Exoplanet Archive calculated
-    mass–radius values (`pscp_about.html`) where one property was unmeasured (`exoplanets.csv`
-    carries no per-value calculation flag); a plain user follow-up had `gpt-6.2-sol` add an
-    `mo.callout` provenance note above the Mass–Radius plot, stack `Planet properties` and
-    `Host properties` vertically in `Systems` (`p9`, `p10`), and place `Max distance (pc)` on
-    its own row clear of marimo's `"…"` cell menu at `390×844` (`build-marimo-app` simultaneously
-    gained `fde53c0` explaining why `mo.hstack(..., widths="equal", wrap=True)` prevents CSS
-    `flex-wrap` on wide tables).
-  - **Site & `guide` plugin captures:** `site/src/content/docs/docs/browser.mdx`,
-    `site/src/assets/captures/browser/` (`19` captures), `site/src/assets/captures/README.md`,
-    and `src/clio_agent/plugins/builtin/guide/` (`node site/scripts/export-docs-markdown.mjs`)
-    now show every browser app-presentation and marimo capability with `MQ13` as the
-    centrepiece; `astro check`, `astro build` (with `starlight-links-validator`), and local
-    rendering on `127.0.0.1:18820` (`1440×900` and `390×844`, `21` images, `0` console/HTTP
-    errors, `0` horizontal overflow) all passed.
-  - **SHA-256 uniqueness:** All `85` files under `docs/design/evidence/marimo-app-2026-12/` have
-    `85` distinct SHA-256 digests (`0` duplicate blobs), and every screenshot was visually
+  - **Clean single-turn scientific exploration (`MQ13` on frozen `e7cd8cf`):** Because commit
+    `fde53c0` updated `build-marimo-app/SKILL.md` with narrow-panel `mo.hstack` guidance, `MQ13`
+    was rerun from scratch on the frozen skill set (`e7cd8cf`, zero further skill edits) in a
+    fresh workspace (`ws_4db87c95bef2`, containing only `exoplanets.csv`) and fresh session
+    (`sess_7df399d96c4a`, `copilot` / `gpt-6.2-sol`, `memory.enabled = false`,
+    `memory.session_search = true`) using the exact plain prompt naming zero widgets or tools
+    and zero follow-up messages (`2` messages total). `gpt-6.2-sol` offered `marimo`, ran
+    `clio_marimo_theme.py`, and built **Exoplanet Explorer** (`exoplanet_explorer.py`, `16,692`
+    bytes) with `mo.stat` summary cards (`6,083` planets, `4,518` hosts, `10` discovery
+    methods), four tabs (`Explore` with linked Altair brush selection driving `Matching catalog
+    rows`, `Compare` with independent Cohort A vs Cohort B step-ECDF curves and quantiles,
+    `Planets` inspecting `TRAPPIST-1 e` and siblings, and `Systems` inspecting `TRAPPIST-1`'s
+    seven-planet orbital ordering and host directory), all fitting cleanly within panel width on
+    the first try with phone controls clear of marimo's `"…"` cell menus (`MQ13/01`–`10`) and
+    no unasked calculated-mass provenance banner overfitted into the skill (in the earlier
+    review session `sess_648425d73c4b`, asking `"what is the yellow line?"` as the person
+    verified that the agent accurately identifies NASA Exoplanet Archive calculated mass–radius
+    locus values when asked).
+  - **Built-in file-reader provenance contracts (`view_image`, `view_pdf`, `prepare_document`,
+    `latex_*`, `browser_act`):** Registered missing built-in file readers in
+    `src/clio_agent/gact/artifacts/external_inputs.py` (`_KNOWN_EXTERNAL_READERS` and
+    `_NON_CONSUMING_PATH_TOOLS`), added `file_paths` array extraction in
+    `src/clio_agent/gact/provenance/normalization.py`, and aligned read-only inspection tier
+    sets in `src/clio_agent/gact/provenance/tiers.py`. Verified live in `sess_7df399d96c4a`: all
+    `5` `view_image` calls extracted `provenance_inputs` (`evidence: "schema-arg"`), producing
+    `0` degraded tool results and green `✓` checkmarks in the UI
+    (`MQ13/08-used-tools-clean-view-image-1440x900.png`).
+  - **Site & `guide` plugin captures (present tense, zero `"Development build"` notes):**
+    `site/src/content/docs/docs/browser.mdx`, `site/src/assets/captures/browser/` (`18`
+    captures), `site/src/assets/captures/README.md`, and
+    `src/clio_agent/plugins/builtin/guide/` (`node site/scripts/export-docs-markdown.mjs`) show
+    every browser app-presentation and marimo capability from the clean runs (`sess_7df399d96c4a`
+    showing only the person's original question and CLIO's first app), with zero `"Development
+    build"` notes; `astro check`, `astro build` (with `starlight-links-validator`), and local
+    rendering on `127.0.0.1:18821` (`1440×900` and `390×844`, `22` images, `0` broken images or
+    page errors) all passed.
+  - **SHA-256 uniqueness:** All `87` files under `docs/design/evidence/marimo-app-2026-12/` have
+    `87` distinct SHA-256 digests (`0` duplicate blobs), and every screenshot was visually
     inspected.
 - **Windows sandbox root cause & `768670082` fix.**
   - Commit `768670082` (`fence_container_env.py`, `_fence_site/sitecustomize.py`, `sandbox.py`)
@@ -136,16 +154,10 @@ evidence audit, persistent live stack, and site + `guide` plugin captures).
   - `src/clio_agent/gact/agents/prompt_basis.py:258-267` and
     `src/clio_agent/gact/plugin_offer.py:480-499` inject both the added plugin's prompt
     fragments and `- {id}: {description}` for every newly added skill on `apply="note"`,
-    confirmed live in `sess_f7c6b21b3f75` and `sess_648425d73c4b`.
+    confirmed live in `sess_f7c6b21b3f75` and `sess_7df399d96c4a`.
 - **Open points.**
   - `browser.use` in `plugins/browser` is about 162 tokens against the 150-token fragment
     budget (`clio-agent plugin check` warns; fragment predates and was unchanged by this work).
-  - `View image` (`view_image`) rows reading browser screenshots in `active_scratch_dir()` show
-    a `⚠️` provenance badge because `src/clio_agent/gact/artifacts/external_inputs.py:21-60`
-    omits `"view_image"` (and `"view_pdf"`), causing `detect_used_edges`
-    (`transform_edges.py:293-305`) to emit `external_input_contract_unknown`, which
-    `provenance_presentation.py:98-115` maps to `"status": "degraded"` (pre-existing artifact
-    provenance gap outside browser/marimo scope, diagnosed for coordinator review).
 
 ## The earlier builder's saved work
 
@@ -223,12 +235,12 @@ string has been redirected away.
 
 | ID | Decision | Where it is implemented | Evidence | Status |
 | --- | --- | --- | --- | --- |
-| MR1 | Two ways to open one notebook | marketplace `plugins/marimo/skills/use-marimo/SKILL.md` (`a665f21`), "Two ways to open one notebook" + `scripts/clio_marimo_theme.py`; one server section with `MODE` as `edit` or `run` | `clio-agent plugin check external/clio-agent-marketplace/plugins/marimo`: `ok plugin marimo@1.1.0`. Live (`copilot` / `gpt-6.2-sol`, `113348767`, `sess_f7c6b21b3f75`, `sess_648425d73c4b`): MQ1, MQ2, MQ13 | passed (live) |
-| MR2 | The app server | the same skill, "Server, page and kernel": `marimo run ... --headless --host 127.0.0.1 -p PORT --token-password-file TOKEN_FILE --watch`, `--sandbox` for a script header; Windows loopback splice in `src/clio_agent/runtime/fence_loopback_resolve.py` (`15f6ea625`, `113348767`) | Live (`sess_f7c6b21b3f75`, `sess_648425d73c4b`): `marimo run` bound strictly to `127.0.0.1` (`MQ1/`, `MQ13/`, `MQ10/listeners-mq1.json`, `MQ10/listeners-mq13.json`, `MQ10/summary.json`) | passed (live) |
+| MR1 | Two ways to open one notebook | marketplace `plugins/marimo/skills/use-marimo/SKILL.md` (`e7cd8cf`), "Two ways to open one notebook" + `scripts/clio_marimo_theme.py`; one server section with `MODE` as `edit` or `run` | `clio-agent plugin check external/clio-agent-marketplace/plugins/marimo`: `ok plugin marimo@1.1.0`. Live (`copilot` / `gpt-6.2-sol`, `sess_f7c6b21b3f75`, `sess_7df399d96c4a`): MQ1, MQ2, MQ13 | passed (live) |
+| MR2 | The app server | the same skill, "Server, page and kernel": `marimo run ... --headless --host 127.0.0.1 -p PORT --token-password-file TOKEN_FILE --watch`, `--sandbox` for a script header; Windows loopback splice in `src/clio_agent/runtime/fence_loopback_resolve.py` (`15f6ea625`, `113348767`) | Live (`sess_f7c6b21b3f75`, `sess_7df399d96c4a`): `marimo run` bound strictly to `127.0.0.1` (`MQ1/`, `MQ13/`, `MQ10/listeners-mq1.json`, `MQ10/listeners-mq13.json`, `MQ10/summary.json`) | passed (live) |
 | MR3 | Both at once | the same skill, "Both at once"; Windows home-state overlay (`src/clio_agent/runtime/fence_container_env.py`, `_fence_site/sitecustomize.py`, `sandbox.py`, `read_rules.py::overlay_excluded_paths`) redirects non-excluded `~/.*` state writes to `CLIO_FENCE_HOME_STATE` while preserving real `USERPROFILE` reads | Live (`sess_f7c6b21b3f75`, `ws_40fdb1fcc4a0`): `marimo run --watch` (`p1`) and `marimo edit` (`p2`) open together; pairing edit via `cm.get_context()` auto-saves `oscillator_app.py` (`7325bc914a56 -> 3ee0908378aa`) and live-updates `p1` with `0` `fs_write_file`/`fs_edit_file`/`browser_reload` calls (`MQ2/`, `MQ3/verification.json`) | passed (live) |
-| MR4 | The page | the same skill, "The page": `browser.open(url, label=..., presentation="app")`; marketplace `plugins/browser/ai.iowarp.clio/kernel/browser.py::Browser.open`; clio-agent `gact/browser/presentation_observer.py` (`d8224548d`) | Live (`sess_f7c6b21b3f75`, `sess_648425d73c4b`): `browser_open` opens `Oscillator decay` and `Exoplanet Explorer` in `[data-presentation="app"]` with hidden address row (`MQ1/`, `MQ13/`, `MR4-width/`, `showcase/`) | passed (live) |
-| MR5 | The fragment | marketplace `plugins/marimo/ai.iowarp.clio/prompt/use.md` (`a665f21`), one added sentence | `clio-agent plugin check` passes with no fragment budget warning for `marimo.use`; agent spontaneously calls `offer_plugin("marimo")` on plain MQ1 and MQ13 requests and loads `use-marimo` + `build-marimo-app` mid-session via `plugin_change_note()` (`MQ1/00-offer-marimo-plugin-card.png`, `sess_f7c6b21b3f75`, `sess_648425d73c4b`) | passed (live) |
-| MR6 | The layout skill | marketplace `plugins/marimo/skills/build-marimo-app/SKILL.md` (`a665f21`), inline controls for panel width, exploration capabilities guide, and "Review it as the person sees it"; clio-agent `gact/browser/tools.py::browser_screenshot(width=)` (P3); gact-tui `tool-operations` showcase (`79c3a7bd8`) | Live (`sess_f7c6b21b3f75`, `sess_648425d73c4b`): inline controls keep controls and chart visible together at panel width; agent calls `browser_screenshot(width=1440)` and `browser_screenshot(width=390)` (`10` width calls across both sessions) and self-refines phone tab labels in MQ13 (`MQ1/`, `MQ12/`, `MQ13/`, `MR4-width/`, `showcase/`) | passed (live) |
+| MR4 | The page | the same skill, "The page": `browser.open(url, label=..., presentation="app")`; marketplace `plugins/browser/ai.iowarp.clio/kernel/browser.py::Browser.open`; clio-agent `gact/browser/presentation_observer.py` (`d8224548d`) | Live (`sess_f7c6b21b3f75`, `sess_7df399d96c4a`): `browser_open` opens `Oscillator decay` and `Exoplanet Explorer` in `[data-presentation="app"]` with hidden address row (`MQ1/`, `MQ13/`, `MR4-width/`, `showcase/`) | passed (live) |
+| MR5 | The fragment | marketplace `plugins/marimo/ai.iowarp.clio/prompt/use.md` (`e7cd8cf`), one added sentence | `clio-agent plugin check` passes with no fragment budget warning for `marimo.use`; agent spontaneously calls `offer_plugin("marimo")` on plain MQ1 and MQ13 requests and loads `use-marimo` + `build-marimo-app` mid-session via `plugin_change_note()` (`MQ1/00-offer-marimo-plugin-card.png`, `sess_f7c6b21b3f75`, `sess_7df399d96c4a`) | passed (live) |
+| MR6 | The layout skill | marketplace `plugins/marimo/skills/build-marimo-app/SKILL.md` (`e7cd8cf`), inline controls for panel width, narrow-panel `mo.hstack` guidance, exploration capabilities guide, and "Review it as the person sees it"; clio-agent `gact/browser/tools.py::browser_screenshot(width=)` (P3); gact-tui `tool-operations` showcase (`d43deaa40`) | Live (`sess_f7c6b21b3f75`, `sess_7df399d96c4a`): inline controls keep controls and chart visible together at panel width, all tables fit at panel width without overflow, and phone controls stay clear of marimo `"…"` cell menus on the first turn; agent calls `browser_screenshot(width=1440)` and `browser_screenshot(width=390)` and inspects them via `view_image` with `0` provenance warnings (`MQ1/`, `MQ12/`, `MQ13/`, `MR4-width/`, `showcase/`) | passed (live) |
 | MR7 | A slow computation is a task that writes a file | the same skill, "Slow cells: a task writes, the app reads", with the worked pair of cells (P2) | Live (`sess_f7c6b21b3f75`): `106,750`-refit (`211 s`) background bootstrap writes `bootstrap_runs/bootstrap-results.json` via atomic replacement; `mo.watch.file` displays live in-flight progress (`31,771 / 106,750 refits (30%), 66 s elapsed`) while keeping the app responsive and updates in place (`0.1226–0.1275 s⁻¹`) matching the reply (`MQ4/01`–`03`, `MQ4/bootstrap-status.json`) | passed (live) |
 | MR8 | A page for outside CLIO | the same skill, "Export: a page for outside CLIO" (P1) | Live (`sess_f7c6b21b3f75`): `oscillator-site/` folder export verified over `http://127.0.0.1:18817/` (`1440×900` and `390×844`, `public/oscillator.csv` + `public/bootstrap-results.json`, `0` errors) and `oscillator-decay.html` (`89,159` bytes) verified from `file://` with address visible (`0` errors) (`MQ5/`, `MQ6/`) | passed (live) |
 | MR9 | A page has a presentation | clio-agent `gact/browser/page_presentation.py`, `service.py` (`PageRecord.presentation`, `framenavigated`), `tools.py::browser_open`, `live.py` (`show-address` route); gact-tui `web/src/components/clio/browser-frame.tsx`, `browser-surface.tsx`, `packages/core/src/v3/browser-repository.ts` (`79c3a7bd8`, P4) | Contract tests + live MQ9 (`sess_f7c6b21b3f75`: **Show the address** switches `p1` `app -> browser` showing `http://127.0.0.1:53435/`, `0` errors) + live MQ8 (`sess_655d9fa4871b`: external link navigation from `file://` to `http://127.0.0.1:18813/` switches `app -> browser` automatically at desktop and phone) | passed (live) |
@@ -252,7 +264,7 @@ name no tool, widget, or implementation step.
 | MQ7 | Open a workspace HTML file that draws a three.js scene, from Files | `copilot` / `gpt-6.2-sol`, `ws_d72024afc4a7`, `sess_655d9fa4871b` | `three_scene.html` WebGL 3D phase torus opened from Files in `[data-presentation="app"]` (`Reload`, `Comments`, `More actions` only; no address bar); region comment `S1` attached cleanly (`0` desktop/phone errors). `MQ7/01-threejs-app-presentation-1440x900.png`..`04-threejs-region-mark-attached-1440x900.png`, `MQ7/verification.json` | passed (live) |
 | MQ8 | In MQ7's page, follow a link to an outside site | `copilot` / `gpt-6.2-sol`, `ws_d72024afc4a7`, `sess_655d9fa4871b` | Clicking the external link in `three_scene.html` navigated `p1` from `file://` to `http://127.0.0.1:18813/`, automatically switching presentation from `app` to `browser` and showing `http://127.0.0.1:18813/` at `1440×900` and `390×844` (`0` errors). `MQ8/02-browser-presentation-address-shown-1440x900.png`, `MQ8/03-browser-presentation-phone-390x844.png`, `MQ8/verification.json` | passed (live) |
 | MQ9 | In the app of MQ1, choose **Show the address** | `copilot` / `gpt-6.2-sol`, `ws_40fdb1fcc4a0`, `sess_f7c6b21b3f75`, page `p1` (`Oscillator decay`) | Choosing **…** -> **Show the address** switched `p1` `app -> browser` (`http://127.0.0.1:53435/`, `0` console/HTTP errors); token file verified against `browser_open` token and HTTP `303` cookie exchange (`P5`). `MQ9/01-app-menu-show-address.png`..`03-browser-presentation-phone-390x844.png`, `MQ9/verification.json` | passed (live) |
-| MQ10 | List listening sockets while MQ1 to MQ6 and MQ13 run, and search the plugin | `copilot` / `gpt-6.2-sol`, `113348767`, `a665f21` | `0` non-loopback marimo or splice listeners across all snapshots (`listeners-mq1.json`, `listeners-mq2-run-and-edit.json`, `listeners-mq4.json`, `listeners-mq5-mq6.json`, `listeners-mq13.json`); `0` `--no-token` or `0.0.0.0` tool calls; `0` occurrences in `plugins/marimo` outside vendored `skills/marimo-pair/`. `MQ10/summary.json` | passed (live) |
+| MQ10 | List listening sockets while MQ1 to MQ6 and MQ13 run, and search the plugin | `copilot` / `gpt-6.2-sol`, `113348767`, `e7cd8cf` | `0` non-loopback marimo or splice listeners across all snapshots (`listeners-mq1.json`, `listeners-mq2-run-and-edit.json`, `listeners-mq4.json`, `listeners-mq5-mq6.json`, `listeners-mq13.json` for `sess_7df399d96c4a`); `0` `--no-token` or `0.0.0.0` tool calls; `0` occurrences in `plugins/marimo` outside vendored `skills/marimo-pair/`. `MQ10/summary.json` | passed (live) |
 | MQ11 | Search clio-agent and gact-tui for "marimo" | static audit on `claude/pensive-carson-bs4jtd-marimo` | `0` `"marimo"` occurrences in `clio-agent` Python (`src/`) and `external/gact-tui` TypeScript/CSS (`web/src/`), including the new host theme token bridge; `0` dataset/column literals in marimo skills. `MQ11/marimo-search.json`, `MQ11/literal-audit.json` | static |
 | MQ12 | MQ1 at 390 by 844 | `copilot` / `gpt-6.2-sol`, `ws_40fdb1fcc4a0`, `sess_f7c6b21b3f75` (`390×844`, `hasTouch: true`, `isMobile: true`) | Inline controls, fitted curve, and decay rate fit cleanly on `390×844` without horizontal overflow; changing Damping `0.02 -> 0.10` on touch updates `0.1251 -> 0.6199 s⁻¹` live (`0` phone console/HTTP errors), plus simultaneous second-window `View only` check with `0` 403 rate-limit errors. `MQ12/00-second-window-view-only-no-403.png`..`03-phone-app-damping-0.10-updated-390x844.png`, `MQ12/phone-metrics.json` | passed (live) |
-| MQ13 | Plain scientific exploration request on `exoplanets.csv` (`6,083` rows × `21` columns): "Build me an app for exoplanets.csv so I can explore how planet mass, radius, orbital period, insolation, and equilibrium temperature relate across discovery methods, host-star types, and distance, compare subsets of planets, and inspect individual worlds and multi-planet systems." | `copilot` / `gpt-6.2-sol`, `ws_7505c30d6f58`, `sess_648425d73c4b` (`113348767`, `79c3a7bd8`, `fde53c0`, marimo `0.26.1`) | Agent ran `clio_marimo_theme.py`, authored **Exoplanet Explorer** (`mo.stat` summary cards, `Relationships` multi-filter log/linear scatter + NASA Archive calculated mass–radius `mo.callout`, `Compare` Transit vs Radial Velocity boxplot + summary table, `Systems` stacked `Planet properties` + `Host properties` tables for `TRAPPIST-1 b`, and `mo.accordion` notes), answered `"what is the yellow line?"` accurately, refined narrow-panel/phone layout (`p9` live app, `p10` standalone export), and verified across Dark & live Light CLIO themes at `1440×900` and touch `390×844` (`0` console errors). `MQ13/01-overview-dark-1440x900.png`..`08-phone-relationships-scatter-390x844.png`, `MQ13/exoplanet_explorer.py`, `MQ13/verification.json` | passed (live) |
+| MQ13 | Plain scientific exploration request on `exoplanets.csv` (`6,083` rows × `21` columns): "Build me an app for exoplanets.csv so I can explore how planet mass, radius, orbital period, insolation, and equilibrium temperature relate across discovery methods, host-star types, and distance, compare subsets of planets, and inspect individual worlds and multi-planet systems." | `copilot` / `gpt-6.2-sol`, `ws_4db87c95bef2`, `sess_7df399d96c4a` (frozen `e7cd8cf`, `d43deaa40`, `memory.enabled = false`, `memory.session_search = true`, marimo `0.26.1`, single turn with `0` follow-ups) | Agent offered `marimo`, ran `clio_marimo_theme.py`, and built **Exoplanet Explorer** (`p2`) with `mo.stat` summary cards (`6,083` planets, `4,518` hosts, `10` discovery methods), `Explore` (linked Altair brush scatter driving `Matching catalog rows`), `Compare` (Transit vs Radial Velocity step-ECDF curves + quantiles), `Planets` (`TRAPPIST-1 e` + sibling table), and `Systems` (`TRAPPIST-1` 7-planet period–radius plot + table + multi-planet host directory). All tables fit at panel width, phone controls stay clear of marimo `"…"` cell menus, all `5` `view_image` calls render clean `✓` checkmarks (`0` degraded tool results), and Dark <-> Light theme switching updates live (`0` console/HTTP errors). `MQ13/01-overview-dark-1440x900.png`..`10-phone-explore-controls-scatter-390x844.png`, `MQ13/exoplanet_explorer.py`, `MQ13/verification.json` | passed (live) |

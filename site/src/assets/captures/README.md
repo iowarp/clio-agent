@@ -412,11 +412,11 @@ revisions and the step file that took it.
 Untouched browser captures (`1440 × 900` desktop in dark and light mode, plus `390 × 844`
 touch phone) from the live Windows qualification runs of browser app presentation, the
 `oscillator.csv` marimo workflow (`sess_f7c6b21b3f75`), the Three.js HTML app-presentation
-check (`sess_655d9fa4871b`), and the `6,083`-row NASA Exoplanet Archive exploration app
-(`sess_648425d73c4b`) on `copilot` / `gpt-6.2-sol` with marimo `0.26.1` and CLIO's host
-theme bridge (`clio-agent` `86306a0d8`, `gact-tui` `79c3a7bd8`, `clio-agent-marketplace`
-`fde53c0`). The full record is in `docs/design/sdk/marimo-app-ledger.md` and
-`docs/design/evidence/marimo-app-2026-12/`.
+check (`sess_655d9fa4871b`), and the clean single-turn `6,083`-row NASA Exoplanet Archive
+exploration app (`sess_7df399d96c4a` on `ws_4db87c95bef2`) on `copilot` / `gpt-6.2-sol`
+with marimo `0.26.1` and CLIO's host theme bridge (`external/gact-tui` `d43deaa40`,
+`external/clio-agent-marketplace` `e7cd8cf`). The full record is in
+`docs/design/sdk/marimo-app-ledger.md` and `docs/design/evidence/marimo-app-2026-12/`.
 
 | File | Viewport | Source | What it shows |
 | --- | --- | --- | --- |
@@ -424,13 +424,13 @@ theme bridge (`clio-agent` `86306a0d8`, `gact-tui` `79c3a7bd8`, `clio-agent-mark
 | `browser/browser-app-region-comment.png` | 1440 × 900 | `sess_655d9fa4871b` (`MQ7/02-threejs-region-comment-1440x900.png`) | `three_scene.html` WebGL 3D phase torus opened from **Files** in app presentation with region mark `S1` and the comment box open. |
 | `browser/browser-app-link-switches-to-address.png` | 1440 × 900 | `sess_655d9fa4871b` (`MQ8/02-browser-presentation-address-shown-1440x900.png`) | Following an external link from app presentation switches the Browser tab to the full browser row showing `http://127.0.0.1:18813/`. |
 | `browser/marimo-offer-card.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ1/00-offer-marimo-plugin-card.png`) | **Add Marimo to this conversation?** compact offer card triggered from a plain app request. |
-| `browser/marimo-exoplanet-overview.png` | 1440 × 900 | `sess_648425d73c4b` (`MQ13/01-overview-dark-1440x900.png`) | **Exoplanet Explorer** in app mode and CLIO dark theme: summary cards (`6,083` planets, `4,518` host systems, `1,047` multi-planet systems), view tabs, and inline filters. |
-| `browser/marimo-exoplanet-relationships.png` | 1440 × 900 | `sess_648425d73c4b` (`MQ13/02-relationships-scatter-dark-1440x900.png`) | **Relationships** view: axis/scale/color controls, NASA Exoplanet Archive calculated mass–radius callout, and `6,059`-planet scatter plot. |
-| `browser/marimo-exoplanet-compare.png` | 1440 × 900 | `sess_648425d73c4b` (`MQ13/03-compare-cohorts-dark-1440x900.png`) | **Compare** view: **Transit** vs **Radial Velocity** subsets with side-by-side boxplots and summary table. |
-| `browser/marimo-exoplanet-systems-dark.png` | 1440 × 900 | `sess_648425d73c4b` (`MQ13/04-systems-trappist1-dark-1440x900.png`) | **Systems** view in CLIO dark mode inspecting **TRAPPIST-1 b** with stacked planet and host-star property tables. |
-| `browser/marimo-exoplanet-systems-light.png` | 1440 × 900 | `sess_648425d73c4b` (`MQ13/05-systems-trappist1-light-1440x900.png`) | The same **Systems** view updated live in place after switching CLIO from dark to light mode. |
-| `browser/marimo-exoplanet-phone-overview.png` | 390 × 844 | `sess_648425d73c4b` (`MQ13/07-phone-overview-dark-390x844.png`) | **Exoplanet Explorer** at touch-phone width (`390 × 844`) with wrapped summary cards and navigation tabs. |
-| `browser/marimo-exoplanet-phone-scatter.png` | 390 × 844 | `sess_648425d73c4b` (`MQ13/08-phone-relationships-scatter-390x844.png`) | **Exoplanet Explorer** phone scatter controls (`Max distance (pc)` clear of cell menus), provenance callout, and scatter plot. |
+| `browser/marimo-exoplanet-overview.png` | 1440 × 900 | `sess_7df399d96c4a` (`MQ13/01-overview-dark-1440x900.png`) | **Exoplanet Explorer** in app mode and CLIO dark theme beside the person's plain exploration prompt: summary cards (`6,083` planets, `4,518` hosts, `10` discovery methods), `Explore`, `Compare`, `Planets` and `Systems` tabs, and inline filters. |
+| `browser/marimo-exoplanet-relationships.png` | 1440 × 900 | `sess_7df399d96c4a` (`MQ13/02-explore-scatter-dark-1440x900.png`) | **Explore** view beside CLIO's reply (`Called 5 tools ✓`): filter and axis controls, brushable `6,059`-planet log-log scatter plot, and linked `Matching catalog rows` table. |
+| `browser/marimo-exoplanet-compare.png` | 1440 × 900 | `sess_7df399d96c4a` (`MQ13/03-compare-cohorts-dark-1440x900.png`) | **Compare** view: **Transit** vs **Radial Velocity** cohorts with empirical cumulative distribution curves and quantile statistics. |
+| `browser/marimo-exoplanet-systems-dark.png` | 1440 × 900 | `sess_7df399d96c4a` (`MQ13/05-systems-trappist1-dark-1440x900.png`) | **Systems** view in CLIO dark mode inspecting **TRAPPIST-1** (`7` planets) with orbital-period versus radius plot and stacked planet table. |
+| `browser/marimo-exoplanet-systems-light.png` | 1440 × 900 | `sess_7df399d96c4a` (`MQ13/06-systems-trappist1-light-1440x900.png`) | The same **Systems** view updated live in place after switching CLIO from dark to light mode. |
+| `browser/marimo-exoplanet-phone-overview.png` | 390 × 844 | `sess_7df399d96c4a` (`MQ13/09-phone-overview-dark-390x844.png`) | **Exoplanet Explorer** at touch-phone width (`390 × 844`) with wrapped summary cards and `Explore`, `Compare`, `Planets` and `Systems` tabs. |
+| `browser/marimo-exoplanet-phone-scatter.png` | 390 × 844 | `sess_7df399d96c4a` (`MQ13/10-phone-explore-controls-scatter-390x844.png`) | **Exoplanet Explorer** phone `Explore` controls stacked cleanly clear of marimo cell menus above the scatter plot. |
 | `browser/marimo-app-mode.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ1/01-app-desktop-1440x900.png`) | **Oscillator decay** in marimo app mode (`Damping 0.02`, `0.1251 s⁻¹`) with inline controls and fitted curve visible together in CLIO's dark theme. |
 | `browser/marimo-control-live-update.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ1/02-damping-0.10-updated-desktop-1440x900.png`) | **Oscillator decay** updated live at `Damping 0.10` (`0.6199 s⁻¹`). |
 | `browser/marimo-edit-pairing.png` | 1440 × 900 | `sess_f7c6b21b3f75` (`MQ2/01-marimo-edit-second-page-desktop.png`) | **Oscillator decay — code** (`marimo edit`) open with editable Python cells alongside the live **Oscillator decay** app tab. |

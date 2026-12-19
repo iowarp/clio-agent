@@ -198,33 +198,33 @@ without restarting the server.
 
 Given a plain question over a multi-variable dataset — such as the `6,083`-planet NASA
 Exoplanet Archive catalog (`exoplanets.csv`) — the agent designs an exploration app
-around what you asked to investigate: summary cards, tabbed views, inline filters,
-multi-subset comparisons, and per-system tables, sized to fit the Browser tab on both
-desktop and phone.
+around what you asked to investigate: summary cards, tabbed views, linked brush
+selection, two-cohort comparisons, and per-planet and per-system views, sized to fit
+the Browser tab on both desktop and phone.
 
-![The Exoplanet Explorer marimo app open in app presentation in CLIO dark mode, showing summary cards for 6,083 planets across 4,518 host systems, Relationships, Compare and Systems tabs, and inline filter controls beside the conversation](plugin-asset://guide/captures/marimo-exoplanet-overview.webp)
+![The Exoplanet Explorer marimo app open in app presentation in CLIO dark mode beside the person's plain exploration question, showing summary cards for 6,083 planets, 4,518 hosts and 10 discovery methods, Explore, Compare, Planets and Systems tabs, and inline filter controls](plugin-asset://guide/captures/marimo-exoplanet-overview.webp)
 *Exoplanet Explorer built from a plain exploration request: summary cards, view tabs, and inline filters open in CLIO's dark theme.*
 
-![The Relationships tab of Exoplanet Explorer showing X, Y, color and log-scale selectors, a provenance note explaining NASA Exoplanet Archive calculated mass-radius values, and a 6,059-planet log-log scatter plot colored by discovery method](plugin-asset://guide/captures/marimo-exoplanet-relationships.webp)
-*The Relationships view pairs interactive axis and scale controls with a provenance callout where archive values come from a model relation rather than direct measurement.*
+![The Explore tab of Exoplanet Explorer beside CLIO's reply, showing filter and axis controls, a brushable 6,059-planet log-log scatter plot colored by discovery method, and the linked Matching catalog rows table below](plugin-asset://guide/captures/marimo-exoplanet-relationships.webp)
+*The Explore view pairs axis, scale, and filter selectors with a brushable scatter plot that drives the matching catalog table below.*
 
-![The Compare tab of Exoplanet Explorer contrasting Transit and Radial Velocity planet subsets with side-by-side distribution boxplots and a summary statistics table](plugin-asset://guide/captures/marimo-exoplanet-compare.webp)
-*The Compare view lets you filter two subsets independently and inspect their distributions and summary statistics side by side.*
+![The Compare tab of Exoplanet Explorer contrasting Transit and Radial Velocity planet cohorts with empirical cumulative distribution curves and quantile statistics](plugin-asset://guide/captures/marimo-exoplanet-compare.webp)
+*The Compare view lets you define two cohorts independently and contrast their empirical cumulative distributions and quantiles.*
 
-![The Systems tab of Exoplanet Explorer in CLIO dark mode showing TRAPPIST-1 b with stacked Planet properties and Host properties tables](plugin-asset://guide/captures/marimo-exoplanet-systems-dark.webp)
-*Inspecting TRAPPIST-1 b and its host star in the Systems view in dark mode.*
+![The Systems tab of Exoplanet Explorer in CLIO dark mode inspecting the seven-planet TRAPPIST-1 system with an orbital-period versus radius plot and stacked planet table](plugin-asset://guide/captures/marimo-exoplanet-systems-dark.webp)
+*Inspecting the seven-planet TRAPPIST-1 system in the Systems view in dark mode.*
 
-![The same Systems tab of Exoplanet Explorer after switching CLIO to light mode, showing the app updated live in CLIO's warm light palette and typography without restarting](plugin-asset://guide/captures/marimo-exoplanet-systems-light.webp)
+![The same Systems tab of Exoplanet Explorer after switching CLIO to light mode, showing the TRAPPIST-1 chart and table updated live in CLIO's warm light palette and typography without restarting](plugin-asset://guide/captures/marimo-exoplanet-systems-light.webp)
 *Switching CLIO from dark to light mode updates the running marimo app live in place.*
 
 On a phone (`390 × 844`), summary cards wrap cleanly and controls stack above the plot
 without overlapping cell menus.
 
-![Exoplanet Explorer at 390 by 844 phone width in dark mode, showing the Browser tab with wrapped summary cards and the Relationships, Compare and Systems tabs](plugin-asset://guide/captures/marimo-exoplanet-phone-overview.webp)
+![Exoplanet Explorer at 390 by 844 phone width in dark mode, showing the Browser tab with wrapped summary cards and the Explore, Compare, Planets and Systems tabs](plugin-asset://guide/captures/marimo-exoplanet-phone-overview.webp)
 *Exoplanet Explorer at phone width: summary cards and navigation tabs wrap without horizontal scrolling.*
 
-![Exoplanet Explorer scrolled to the scatter controls at 390 by 844 phone width, showing the Max distance input clear of the cell menu, the provenance note, and the scatter plot](plugin-asset://guide/captures/marimo-exoplanet-phone-scatter.webp)
-*Further down on a phone: filter inputs stay clear of cell menus above the provenance note and scatter plot.*
+![Exoplanet Explorer scrolled to the Explore controls at 390 by 844 phone width, showing stacked filter and axis selectors clear of cell menus above the scatter plot](plugin-asset://guide/captures/marimo-exoplanet-phone-scatter.webp)
+*Further down on a phone: stacked filter and axis controls stay clear of cell menus above the scatter plot.*
 
 ### Pairing and app mode
 

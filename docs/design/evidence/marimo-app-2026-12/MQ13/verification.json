@@ -1,45 +1,48 @@
 {
-  "row": "MQ13",
-  "session_id": "sess_648425d73c4b",
-  "workspace_id": "ws_7505c30d6f58",
-  "provider": "copilot",
-  "model": "gpt-6.2-sol",
-  "prompt": "Build me an app for exoplanets.csv so I can explore how planet mass, radius, orbital period, insolation, and equilibrium temperature relate across discovery methods, host-star types, and distance, compare subsets of planets, and inspect individual worlds and multi-planet systems.",
-  "followup_question_verbatim": "what is the yellow line?",
-  "followup_answer_summary": "Identified overlapping Transit points shaped by NASA Exoplanet Archive calculated mass-radius values (pscp_about.html) where one property was missing, noting the CSV lacks per-value calculation flags.",
-  "widget_or_tool_names_in_prompt": [],
-  "dataset": {
-    "file": "exoplanets.csv",
-    "rows": 6083,
-    "columns": 21,
-    "host_systems": 4518,
-    "multi_planet_systems": 1047
-  },
-  "loaded_skills": [
-    "build-marimo-app",
-    "use-marimo",
-    "data-visualization",
-    "use-the-browser"
-  ],
-  "ran_clio_marimo_theme_helper": true,
-  "pages": [
-    {
-      "id": "p9",
-      "label": "Exoplanet Explorer",
-      "presentation": "app",
-      "url": "http://127.0.0.1:52824/"
-    },
-    {
-      "id": "p10",
-      "label": "Exoplanet Explorer — standalone",
-      "presentation": "app",
-      "url": "file:///D:/scratch-verif-marimo/ws-explore/exoplanet_explorer.html"
-    }
-  ],
-  "console_errors": {
-    "turn_run": 0,
-    "desktop_dark_1440x900": [],
-    "desktop_light_1440x900": [],
-    "phone_dark_390x844": []
-  }
+    "row":  "MQ13",
+    "session_id":  "sess_7df399d96c4a",
+    "workspace_id":  "ws_4db87c95bef2",
+    "provider":  "copilot",
+    "model":  "gpt-6.2-sol",
+    "frozen_marketplace_commit":  "e7cd8cff7a3c0944979e6c1646fa7096727ccce8",
+    "runtime_memory_settings":  {
+                                    "enabled":  false,
+                                    "session_search":  true
+                                },
+    "single_turn_no_followups":  true,
+    "message_count":  2,
+    "prompt":  "Build me an app for exoplanets.csv so I can explore how planet mass, radius, orbital period, insolation, and equilibrium temperature relate across discovery methods, host-star types, and distance, compare subsets of planets, and inspect individual worlds and multi-planet systems.",
+    "widget_or_tool_names_in_prompt":  [
+
+                                       ],
+    "dataset":  {
+                    "file":  "exoplanets.csv",
+                    "rows":  6083,
+                    "columns":  21,
+                    "host_systems":  4518,
+                    "multi_planet_systems":  1047
+                },
+    "loaded_skills":  [
+                          "build-marimo-app",
+                          "use-marimo",
+                          "use-the-browser",
+                          "data-visualization",
+                          "a2ui-catalog-clio-workspace"
+                      ],
+    "view_image_calls":  5,
+    "degraded_tool_results":  0,
+    "pages":  [
+                  {
+                      "id":  "p2",
+                      "label":  "Exoplanet Explorer",
+                      "presentation":  "app",
+                      "url":  "http://127.0.0.1:54668/",
+                      "upstream_loopback_port":  18479
+                  }
+              ],
+    "console_errors":  {
+                           "capture_desktop_and_phone":  [
+
+                                                         ]
+                       }
 }

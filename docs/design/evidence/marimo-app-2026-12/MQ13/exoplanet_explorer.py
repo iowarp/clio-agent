@@ -1,273 +1,235 @@
 # /// script
-# requires-python = ">=3.10"
-# dependencies = ["marimo>=0.21.1", "pandas>=2.2,<4", "altair>=5.5,<7"]
+# requires-python = ">=3.11"
+# dependencies = ["marimo>=0.21.1", "pandas>=2.2", "altair>=5.5,<7"]
 # ///
 import marimo
 
 __generated_with = "0.26.1"
-app = marimo.App(width="full", app_title="Exoplanet Explorer")
+app = marimo.App(width="medium", app_title="Exoplanet Explorer")
 
 
 @app.cell
 def _():
     from pathlib import Path
+    import re
     import altair as alt
     import marimo as mo
+    import numpy as np
     import pandas as pd
 
-    return Path, alt, mo, pd
+    _ = alt.data_transformers.disable_max_rows()
+    return Path, alt, mo, np, pd, re
 
 
 @app.cell
-def _(Path, mo, pd):
-    source = Path(__file__).resolve().with_name("exoplanets.csv")
-    mo.stop(not source.is_file(), mo.md("**Missing data:** Place `exoplanets.csv` next to the app file."))
-    fields = {
-        "Planet mass (Earth masses)": "pl_bmasse",
-        "Planet radius (Earth radii)": "pl_rade",
+def _(Path, np, pd, re):
+    metrics = {
+        "Mass (Earth masses)": "pl_bmasse",
+        "Radius (Earth radii)": "pl_rade",
         "Orbital period (days)": "pl_orbper",
         "Insolation (Earth fluxes)": "pl_insol",
         "Equilibrium temperature (K)": "pl_eqt",
         "Distance (pc)": "sy_dist",
     }
-    labels = {v: k for k, v in fields.items()}
-    data = pd.read_csv(source)
-    data["Star class"] = (data["st_spectype"].fillna("").str.strip().str.upper()
-        .map(lambda s: s[0] if s and s[0] in "OBAFGKM" else ("Other" if s else "Unknown")))
-    bands = ["<10 pc", "10–<50 pc", "50–<100 pc", "100–<500 pc", "500+ pc", "Unknown"]
-    data["Distance band"] = pd.cut(data["sy_dist"], [0, 10, 50, 100, 500, float("inf")],
-        labels=bands[:-1], right=False).astype("object").fillna("Unknown")
-    data["Catalog system size"] = data.groupby("hostname")["pl_name"].transform("size")
-    return bands, data, fields, labels
+    labels = {v: k for k, v in metrics.items()} | {
+        "pl_name": "Planet", "hostname": "Host", "discoverymethod": "Discovery method",
+        "star_class": "Reported host class", "distance_band": "Distance band",
+        "st_spectype": "Spectral type (as reported)", "st_teff": "Stellar effective temperature (K)",
+        "disc_year": "Discovery year", "disc_facility": "Discovery facility",
+        "sy_pnum": "Reported planets in system", "sy_snum": "Reported stars in system",
+        "st_rad": "Stellar radius (solar radii)", "st_mass": "Stellar mass (solar masses)",
+        "st_met": "Stellar metallicity [Fe/H] (dex)", "pl_orbsmax": "Semi-major axis (AU)",
+        "pl_orbeccen": "Orbital eccentricity", "pl_dens": "Density (g/cm³)",
+    }
+    catalog = pd.read_csv(Path(__file__).resolve().with_name("exoplanets.csv"))
+    for _col in set(labels) - {"pl_name", "hostname", "discoverymethod", "star_class", "distance_band", "st_spectype", "disc_facility"}:
+        catalog[_col] = pd.to_numeric(catalog[_col], errors="coerce").replace([np.inf, -np.inf], np.nan)
+
+    def host_class(raw):
+        if pd.isna(raw) or not str(raw).strip():
+            return "Unreported"
+        text = str(raw).strip().upper()
+        if text.startswith(("WD", "DA", "DB", "DC", "DO", "DQ", "DZ")):
+            return "White dwarf"
+        match = re.match(r"^(?:SD\s*)?([OBAFGKMLTY])(?=\d|\s|$)", text)
+        return match[1] if match else "Other"
+
+    catalog["star_class"] = catalog["st_spectype"].map(host_class)
+    bands = ["<25 pc", "25–<100 pc", "100–<500 pc", "500+ pc", "Unreported"]
+    catalog["distance_band"] = pd.cut(catalog["sy_dist"], [-np.inf, 25, 100, 500, np.inf], labels=bands[:-1], right=False).astype("object").fillna("Unreported")
+    methods = catalog["discoverymethod"].value_counts().index.tolist()
+    stars = [s for s in [*"OBAFGKMLTY", "White dwarf", "Other", "Unreported"] if s in set(catalog["star_class"])]
+    colors = ["#2563eb", "#b45309", "#0f766e", "#9333ea", "#db2777", "#6d5811", "#397c19", "#c2410c", "#0284a8", "#5a4996", "#a22e3b", "#586674", "#878fa0"]
+
+    def table_rows(frame, columns):
+        return frame[columns].rename(columns=labels)
+
+    def subset(frame, ms, ss, ds):
+        return frame.loc[
+            (frame["discoverymethod"].isin(ms) if ms else True)
+            & (frame["star_class"].isin(ss) if ss else True)
+            & (frame["distance_band"].isin(ds) if ds else True)
+            & frame["pl_name"].notna()
+        ]
+
+    return bands, catalog, colors, labels, methods, metrics, stars, subset, table_rows
 
 
 @app.cell
-def _(bands, data, mo):
-    methods = sorted(data["discoverymethod"].dropna().unique().tolist())
-    classes = [x for x in [*"OBAFGKM", "Other", "Unknown"] if x in set(data["Star class"])]
-
-    def controls(method=None):
-        return mo.ui.dictionary({
-            "methods": mo.ui.multiselect(methods, value=[method] if method else [], label="Discovery methods"),
-            "stars": mo.ui.multiselect(classes, label="Host spectral classes"),
-            "distance": mo.ui.multiselect(bands, label="Distance bands"),
-            "max_pc": mo.ui.text(label="Max distance (pc)", placeholder="No limit", debounce=True, full_width=False),
-            "multi": mo.ui.checkbox(label="Multi-planet systems only"),
-        })
-
-    def distance_limit(value):
-        try:
-            limit = float(value)
-        except (TypeError, ValueError):
-            return None
-        return limit if 0 < limit < float("inf") else None
-
-    def filtered(options):
-        out = data
-        for key, col in [("methods", "discoverymethod"), ("stars", "Star class"), ("distance", "Distance band")]:
-            if options[key]:
-                out = out[out[col].isin(options[key])]
-        limit = distance_limit(options["max_pc"])
-        if limit is not None:
-            out = out[out["sy_dist"].le(limit)]
-        if options["multi"]:
-            out = out[out["Catalog system size"].gt(1)]
-        return out
-
-    def control_row(widget):
-        return mo.vstack([
-            mo.hstack([widget[k] for k in ("methods", "stars", "distance", "multi")], justify="start", align="center", wrap=True, gap=1),
-            widget["max_pc"].style({"max-width": "245px", "padding-right": "12px"}),
-        ], gap=0.5)
-
-    return control_row, controls, filtered
-
-
-@app.cell
-def _(data, mo):
-    intro = mo.vstack([
-        mo.md("# Exoplanet Explorer\nExplore planet properties, compare catalog subsets, and look up individual worlds and their neighbors."),
-        mo.hstack([
-            mo.stat(value=f"{len(data):,}", label="Planets", caption="Rows in exoplanets.csv"),
-            mo.stat(value=f"{data['hostname'].nunique():,}", label="Host systems", caption="Distinct host names"),
-            mo.stat(value=f"{data.loc[data['Catalog system size'].gt(1), 'hostname'].nunique():,}", label="Multi-planet systems", caption="Two or more rows per host"),
-        ], justify="start", gap=2, wrap=True),
-    ])
-    return (intro,)
-
-
-@app.cell
-def _(controls, fields, mo):
-    explore_filter = controls()
-    x_axis = mo.ui.dropdown(fields, value="Planet radius (Earth radii)", label="X axis")
-    y_axis = mo.ui.dropdown(fields, value="Planet mass (Earth masses)", label="Y axis")
+def _(bands, catalog, methods, metrics, mo, stars):
+    x_axis = mo.ui.dropdown(metrics, value="Radius (Earth radii)", label="X axis")
+    y_axis = mo.ui.dropdown(metrics, value="Mass (Earth masses)", label="Y axis")
     x_log = mo.ui.checkbox(value=True, label="Log X")
     y_log = mo.ui.checkbox(value=True, label="Log Y")
-    color_by = mo.ui.dropdown(["Discovery method", "Star class", "Distance band", "None"], value="Discovery method", label="Color by")
-    return color_by, explore_filter, x_axis, x_log, y_axis, y_log
+    hue = mo.ui.dropdown({"Discovery method": "discoverymethod", "Host class": "star_class", "Distance band": "distance_band"}, value="Discovery method", label="Color by")
+    f_method = mo.ui.multiselect(methods, label="Discovery methods")
+    f_star = mo.ui.multiselect(stars, label="Host classes")
+    f_band = mo.ui.multiselect(bands, label="Distance bands")
+
+    def cohort_controls(name, default):
+        return mo.ui.dictionary({
+            "methods": mo.ui.multiselect(methods, value=[default], label=f"{name}: methods"),
+            "stars": mo.ui.multiselect(stars, label=f"{name}: host classes"),
+            "bands": mo.ui.multiselect(bands, label=f"{name}: distance bands"),
+        })
+
+    cohort_a = cohort_controls("A", "Transit")
+    cohort_b = cohort_controls("B", "Radial Velocity")
+    compare_metric = mo.ui.dropdown(metrics, value="Mass (Earth masses)", label="Distribution variable")
+    compare_log = mo.ui.checkbox(value=True, label="Log scale")
+    planet_picker = mo.ui.dropdown(sorted(catalog["pl_name"].unique()), value="TRAPPIST-1 e", searchable=True, label="Find a planet")
+    system_picker = mo.ui.dropdown(sorted(catalog["hostname"].unique()), value="TRAPPIST-1", searchable=True, label="Find a host system")
+    multi_only = mo.ui.checkbox(value=True, label="Only hosts with 2+ planets listed")
+    return cohort_a, cohort_b, compare_log, compare_metric, f_band, f_method, f_star, hue, multi_only, planet_picker, system_picker, x_axis, x_log, y_axis, y_log
 
 
 @app.cell
-def _(alt, bands, color_by, control_row, explore_filter, filtered, labels, mo, x_axis, x_log, y_axis, y_log):
-    _subset = filtered(explore_filter.value)
-    _x, _y = x_axis.value, y_axis.value
-    _needed = list(dict.fromkeys([_x, _y]))
-    _plot = _subset.dropna(subset=_needed)
-    _missing = len(_subset) - len(_plot)
-    if x_log.value:
-        _plot = _plot[_plot[_x] > 0]
-    if y_log.value:
-        _plot = _plot[_plot[_y] > 0]
-    _nonpositive = len(_subset) - _missing - len(_plot)
-    _axes = mo.hstack([x_axis, y_axis, x_log, y_log, color_by], justify="start", align="center", wrap=True, gap=1)
-    _info = mo.md(f"**{len(_plot):,} plotted / {len(_subset):,} matched.** {_missing:,} missing an axis value; {_nonpositive:,} nonpositive on a log axis.")
-    _colorcol = {"Discovery method": "discoverymethod", "Star class": "Star class", "Distance band": "Distance band"}.get(color_by.value)
-    if _plot.empty:
-        _chart = mo.callout(mo.md("No plottable planets. Broaden the filters or switch to a linear scale."), kind="warn")
+def _(alt, bands, catalog, colors, f_band, f_method, f_star, hue, labels, methods, mo, stars, subset, x_axis, x_log, y_axis, y_log):
+    filtered = subset(catalog, f_method.value, f_star.value, f_band.value)
+    _x, _y, _group = x_axis.value, y_axis.value, hue.value
+    _present = filtered.dropna(subset=[_x, _y])
+    plotted = _present.loc[((_present[_x] > 0) if x_log.value else True) & ((_present[_y] > 0) if y_log.value else True) & _present["pl_name"].notna()]
+    _controls = mo.vstack([mo.hstack([f_method, f_star, f_band], wrap=True), mo.hstack([x_axis, y_axis, hue], wrap=True), mo.hstack([x_log, y_log], justify="start", gap=1)])
+    _caption = mo.md(f"**{len(plotted):,} plotted / {len(filtered):,} matching planets.** Missing either axis: {len(filtered)-len(_present):,}; nonpositive on a log axis: {len(_present)-len(plotted):,}. Hover for details or drag a rectangle to narrow the table below.")
+    scatter = None
+    if len(plotted):
+        _domain = {"discoverymethod": methods, "star_class": stars, "distance_band": bands}[_group]
+        _cols = list(dict.fromkeys(["pl_name", "hostname", "discoverymethod", "star_class", "sy_dist", _x, _y, _group]))
+        _brush = alt.selection_interval(name="region", clear="dblclick")
+        _spec = alt.Chart(plotted[_cols]).mark_circle(size=29).encode(
+            x=alt.X(_x, title=labels[_x], scale=alt.Scale(type="log" if x_log.value else "linear", zero=False)),
+            y=alt.Y(_y, title=labels[_y], scale=alt.Scale(type="log" if y_log.value else "linear", zero=False)),
+            color=alt.Color(_group, title=labels[_group], scale=alt.Scale(domain=_domain, range=colors[:len(_domain)]), legend=None),
+            opacity=alt.condition(_brush, alt.value(0.62), alt.value(0.12)),
+            tooltip=[alt.Tooltip(c, title=labels[c], format=".4~g") if c.startswith("pl_") and c != "pl_name" or c == "sy_dist" else alt.Tooltip(c, title=labels[c]) for c in _cols],
+        ).add_params(_brush).properties(width="container", height=355)
+        scatter = mo.ui.altair_chart(_spec, chart_selection=["region"], legend_selection=False)
+        _legend = mo.md(" **|** ".join(f'<span style="color:{c}">●</span> {g}' for g, c in zip(_domain, colors) if g in set(plotted[_group])))
+        explore_top = mo.vstack([_controls, _caption, _legend, scatter])
     else:
-        _columns = list(dict.fromkeys(["pl_name", "hostname", "discoverymethod", "Star class", "Distance band", "sy_dist", _x, _y]))
-        _tooltips = [alt.Tooltip("pl_name:N", title="Planet"), alt.Tooltip("hostname:N", title="Host"),
-            alt.Tooltip("discoverymethod:N", title="Discovery"), alt.Tooltip("Star class:N")]
-        _tooltips += [alt.Tooltip(f"{k}:Q", title=labels[k], format=".4~g") for k in dict.fromkeys([_x, _y, "sy_dist"])]
-        _spec = alt.Chart(alt.InlineData(values=_plot[_columns].astype(object).where(_plot[_columns].notna(), None).to_dict("records"))).mark_circle(size=37, opacity=.54, clip=True).encode(
-            x=alt.X(f"{_x}:Q", title=labels[_x], scale=alt.Scale(type="log" if x_log.value else "linear", zero=False)),
-            y=alt.Y(f"{_y}:Q", title=labels[_y], scale=alt.Scale(type="log" if y_log.value else "linear", zero=False)),
-            tooltip=_tooltips,
-        )
-        if _colorcol:
-            _spec = _spec.encode(color=alt.Color(f"{_colorcol}:N", title=color_by.value,
-                sort=bands if _colorcol == "Distance band" else "ascending", scale=alt.Scale(scheme="tableau20"),
-                legend=alt.Legend(orient="bottom", columns=2, symbolLimit=12, labelLimit=145)))
-        else:
-            _spec = _spec.mark_circle(size=37, opacity=.54, color="#3972c7", clip=True)
-        _chart = mo.ui.altair_chart(_spec.properties(width="container", height=355).configure_axis(gridOpacity=0.16), chart_selection=False, legend_selection=False)
-    _provenance = []
-    if {_x, _y} == {"pl_rade", "pl_bmasse"}:
-        _provenance.append(mo.callout(mo.md(
-            "**What makes the sharp mass–radius band?** It comes from values calculated by the "
-            "[NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/docs/pscp_about.html) "
-            "using a mass–radius formula when one of the two values was missing, not from independent "
-            "measurements of both properties. The CSV does not flag which individual values were calculated."
-        ), kind="info"))
-    explore_view = mo.vstack([mo.md("## Relationships\nChoose two properties, then hover over a point to identify the planet. Empty filters include all categories."),
-        control_row(explore_filter), _axes, *_provenance, _info, _chart])
+        explore_top = mo.vstack([_controls, _caption, mo.callout(mo.md("No points to plot. Clear a filter or switch an axis to linear."), kind="warn")])
+    return explore_top, filtered, plotted, scatter
+
+
+@app.cell
+def _(explore_top, filtered, mo, plotted, scatter, table_rows):
+    _selection = None if scatter is None else scatter.value
+    _brushed = bool(scatter is not None and scatter.selections.get("region"))
+    _rows = plotted.loc[plotted["pl_name"].isin(_selection["pl_name"])] if _brushed and _selection is not None and "pl_name" in _selection else (plotted.iloc[:0] if _brushed else filtered)
+    _cols = ["pl_name", "hostname", "discoverymethod", "star_class", "sy_dist", "pl_bmasse", "pl_rade", "pl_orbper", "pl_insol", "pl_eqt"]
+    explore_view = mo.vstack([explore_top, mo.md(f"### {'Brushed planets' if _brushed else 'Matching catalog rows'} ({len(_rows):,})\nDouble-click the plot to clear a brush. When unbrushed, this table includes rows omitted from the plot."), mo.ui.table(table_rows(_rows, _cols), selection=None, page_size=10)])
     return (explore_view,)
 
 
 @app.cell
-def _(controls, fields, mo):
-    group_a = controls("Transit")
-    group_b = controls("Radial Velocity")
-    comparison_metric = mo.ui.dropdown(fields, value="Planet mass (Earth masses)", label="Distribution")
-    comparison_log = mo.ui.checkbox(value=True, label="Log scale")
-    return comparison_log, comparison_metric, group_a, group_b
-
-
-@app.cell
-def _(alt, comparison_log, comparison_metric, control_row, fields, filtered, group_a, group_b, labels, mo, pd):
-    _a, _b = filtered(group_a.value), filtered(group_b.value)
-    _metric = comparison_metric.value
-    _summaries, _plot_parts, _notes = [], [], []
-    for _name, _group in [("A", _a), ("B", _b)]:
-        _values = _group[_metric].dropna()
-        _plot_values = _values[_values.gt(0)] if comparison_log.value else _values
-        _plot_parts.append(pd.DataFrame({"Subset": _name, "Value": _plot_values}))
-        _notes.append(f"{_name}: {len(_plot_values):,} plotted, {len(_group) - len(_values):,} missing, {len(_values) - len(_plot_values):,} excluded by scale")
-    for _label, _column in fields.items():
-        _row = {"Property": _label}
-        for _name, _group in [("A", _a), ("B", _b)]:
-            _v = _group[_column].dropna()
-            _row[f"{_name} n"] = len(_v)
-            _row[f"{_name} median [Q1, Q3]"] = (f"{_v.median():.4g} [{_v.quantile(.25):.4g}, {_v.quantile(.75):.4g}]" if len(_v) else "—")
-        _summaries.append(_row)
-    _plot = pd.concat(_plot_parts, ignore_index=True)
-    _chart = mo.md("No values to plot for these filters and scale.")
-    if not _plot.empty:
-        _spec = alt.Chart(alt.InlineData(values=_plot.to_dict("records"))).mark_boxplot(size=34, extent="min-max").encode(
-            x=alt.X("Value:Q", title=labels[_metric], scale=alt.Scale(type="log" if comparison_log.value else "linear", zero=False)),
-            y=alt.Y("Subset:N", sort=["A", "B"], scale=alt.Scale(domain=["A", "B"])),
-            color=alt.Color("Subset:N", legend=None, scale=alt.Scale(domain=["A", "B"], range=["#3972c7", "#e17c31"])),
-        ).properties(width="container", height=150)
-        _chart = mo.ui.altair_chart(_spec, chart_selection=False, legend_selection=False)
-    compare_view = mo.vstack([mo.md("## Compare subsets\nSet the filters independently. Empty filters include all categories."),
-        mo.hstack([mo.vstack([mo.md(f"### A: {len(_a):,} planets"), control_row(group_a)]),
-                   mo.vstack([mo.md(f"### B: {len(_b):,} planets"), control_row(group_b)])], widths="equal", wrap=True, gap=2),
-        mo.md(f"**Overlap:** {len(_a.index.intersection(_b.index)):,} planets appear in both subsets."),
-        mo.hstack([comparison_metric, comparison_log], justify="start", align="center", wrap=True, gap=1),
-        _chart, mo.md("; ".join(_notes) + ". Boxes span Q1 to Q3, with a median line and min–max whiskers."),
-        mo.md("### Summary across properties\nThe table uses all available values, including zero, regardless of the chart scale."),
-        mo.ui.table(pd.DataFrame(_summaries), selection=None, pagination=False)])
+def _(alt, catalog, cohort_a, cohort_b, compare_log, compare_metric, labels, mo, pd, subset):
+    _a, _b = cohort_a.value, cohort_b.value
+    _frames = {"A": subset(catalog, _a["methods"], _a["stars"], _a["bands"]), "B": subset(catalog, _b["methods"], _b["stars"], _b["bands"])}
+    _details, _ecdfs = [], []
+    _v = compare_metric.value
+    for _name, _frame in _frames.items():
+        _raw = _frame[_v].dropna()
+        _vals = _raw[_raw.gt(0)] if compare_log.value else _raw
+        _q = _vals.quantile([.25, .5, .75]) if len(_vals) else pd.Series([float("nan")]*3, index=[.25, .5, .75])
+        _details.append({"Cohort": _name, "Planets matched": len(_frame), "In distribution": len(_vals), "Missing": len(_frame)-len(_raw), "Nonpositive omitted": len(_raw)-len(_vals), "25th percentile": _q[.25], "Median": _q[.5], "75th percentile": _q[.75]})
+        if len(_vals):
+            _freq = _vals.value_counts().sort_index()
+            _ecdfs.append(pd.DataFrame({"value": _freq.index, "fraction": _freq.cumsum().to_numpy()/len(_vals), "Cohort": _name}))
+    _overlap = len(set(_frames["A"]["pl_name"]) & set(_frames["B"]["pl_name"]))
+    _chart = mo.md("No eligible values in either cohort. Try broader filters or linear scale.")
+    if _ecdfs:
+        _base = alt.Chart(pd.concat(_ecdfs, ignore_index=True)).encode(
+            x=alt.X("value:Q", title=labels[_v], scale=alt.Scale(type="log" if compare_log.value else "linear", zero=False)),
+            y=alt.Y("fraction:Q", title="Share at or below value", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
+            color=alt.Color("Cohort:N", scale=alt.Scale(domain=["A", "B"], range=["#2563eb", "#b45309"]), legend=alt.Legend(orient="top")),
+            tooltip=["Cohort:N", alt.Tooltip("value:Q", title=labels[_v], format=".4~g"), alt.Tooltip("fraction:Q", title="Share at or below", format=".1%")],
+        )
+        _chart = mo.ui.altair_chart((_base.mark_line(interpolate="step-after") + _base.mark_point(size=12, opacity=.2)).properties(width="container", height=280), chart_selection=False, legend_selection=False)
+    compare_view = mo.vstack([
+        mo.md("### Compare two cohorts\nSet the cohorts independently. An empty filter means all values; the cohorts can overlap."),
+        mo.hstack(list(cohort_a.elements.values()), wrap=True), mo.hstack(list(cohort_b.elements.values()), wrap=True),
+        mo.hstack([compare_metric, compare_log], wrap=True),
+        mo.md(f"**{_overlap:,} planets match both cohorts.** Each curve is normalized to its own plotted count. Quantiles use the same eligible values as the curves."),
+        _chart, mo.ui.table(pd.DataFrame(_details).round(4), selection=None),
+    ])
     return (compare_view,)
 
 
 @app.cell
-def _(mo):
-    world_query = mo.ui.text(value="TRAPPIST-1", label="Planet or host name")
-    world_multi = mo.ui.checkbox(label="Multi-planet systems only")
-    return world_multi, world_query
+def _(alt, catalog, labels, mo, multi_only, planet_picker, system_picker, table_rows):
+    _row = catalog.loc[catalog["pl_name"].eq(planet_picker.value)].iloc[0]
+    _fields = ["hostname", "discoverymethod", "disc_year", "disc_facility", "sy_dist", "pl_bmasse", "pl_rade", "pl_orbper", "pl_insol", "pl_eqt", "pl_orbsmax", "pl_orbeccen", "pl_dens", "star_class", "st_spectype", "st_teff", "st_rad", "st_mass", "st_met", "sy_snum", "sy_pnum"]
+    _record = table_rows(_row[_fields].to_frame().T, _fields).T.reset_index()
+    _record.columns = ["Property", "Catalog value"]
+    _record["Catalog value"] = _record["Catalog value"].fillna("Unreported").astype(str)
+    _siblings = catalog.loc[catalog["hostname"].eq(_row["hostname"])].sort_values("pl_orbper")
+    _cols = ["pl_name", "pl_orbper", "pl_rade", "pl_bmasse", "pl_insol", "pl_eqt", "discoverymethod"]
+    planet_view = mo.vstack([planet_picker, mo.md(f"### {_row['pl_name']}\nHost: **{_row['hostname']}**. {len(_siblings)} planet(s) from this host appear in the CSV."), mo.ui.table(_record, selection=None, pagination=False), mo.md("### Same host, ordered by period"), mo.ui.table(table_rows(_siblings, _cols), selection=None)])
+
+    _system = catalog.loc[catalog["hostname"].eq(system_picker.value)].sort_values("pl_orbper")
+    _host_counts = catalog["hostname"].value_counts()
+    _index = catalog.groupby("hostname", as_index=False).agg(Listed=("pl_name", "size"), Reported=("sy_pnum", "max"), Distance_pc=("sy_dist", "median"))
+    if multi_only.value:
+        _index = _index.loc[_index["Listed"].gt(1)]
+    _index = _index.sort_values(["Listed", "hostname"], ascending=[False, True]).rename(columns={"hostname": "Host", "Listed": "Planets in CSV", "Reported": "Reported planet count (max)", "Distance_pc": "Distance (pc, median)"})
+    _reported = ", ".join(str(int(v)) for v in sorted(_system["sy_pnum"].dropna().unique())) or "unreported"
+    _stellar = ", ".join(sorted(_system["st_spectype"].dropna().unique())) or "unreported"
+    _orbit = _system.loc[_system["pl_orbper"].gt(0) & _system["pl_rade"].gt(0)]
+    _orbit_view = mo.md("No positive period–radius pairs in the selected system.")
+    if len(_orbit):
+        _orbit_view = mo.ui.altair_chart(alt.Chart(_orbit[_cols]).mark_circle(size=105, color="#2563eb").encode(
+            x=alt.X("pl_orbper:Q", title="Orbital period (days, log)", scale=alt.Scale(type="log")),
+            y=alt.Y("pl_rade:Q", title=labels["pl_rade"], scale=alt.Scale(zero=False)),
+            tooltip=[alt.Tooltip(c, title=labels[c]) for c in _cols],
+        ).properties(width="container", height=245), chart_selection=False, legend_selection=False)
+    systems_view = mo.vstack([
+        system_picker, mo.md(f"### {system_picker.value}\n**{len(_system)} planets in this CSV**; reported system planet count: **{_reported}**. Reported stellar spectral type: **{_stellar}**.\n\n{len(_orbit)} planet(s) plotted; period is a proxy for orbital ordering, not a spatial map."),
+        _orbit_view, mo.ui.table(table_rows(_system, _cols), selection=None),
+        mo.md("### Host directory\nUse the host picker above to open a system. Directory filters do not change the selected system."), multi_only,
+        mo.md(f"{len(_index):,} hosts in the directory; {int(_host_counts.gt(1).sum()):,} hosts have multiple planets listed in the full CSV."),
+        mo.ui.table(_index, selection=None, page_size=10),
+    ])
+    return planet_view, systems_view
 
 
 @app.cell
-def _(data, mo, world_multi, world_query):
-    _query = (world_query.value or "").strip()
-    _base = data[data["Catalog system size"].gt(1)] if world_multi.value else data
-    _hits = _base[_base["pl_name"].str.contains(_query, case=False, regex=False) | _base["hostname"].str.contains(_query, case=False, regex=False)]
-    _shown = _hits.sort_values("pl_name")["pl_name"].head(150).tolist()
-    _exact = next((n for n in _shown if n.casefold() == _query.casefold()), None)
-    world_pick = mo.ui.dropdown(_shown, value=_exact or (_shown[0] if _shown else None), label="Inspect planet", searchable=True)
-    match_note = mo.md(f"**{len(_hits):,} matching planets.** Showing the first 150 by name; type a more specific name to narrow the list." if len(_hits) > 150 else f"**{len(_hits):,} matching planets.**")
-    return match_note, world_pick
+def _(catalog, compare_view, explore_view, mo, planet_view, systems_view):
+    mo.vstack([
+        mo.md("# Exoplanet Explorer\nExplore planet properties, compare catalog subsets, and inspect worlds and their neighbors."),
+        mo.hstack([
+            mo.stat(value=f"{len(catalog):,}", label="Planets", caption="Rows in exoplanets.csv"),
+            mo.stat(value=f"{catalog['hostname'].nunique():,}", label="Hosts", caption="Distinct host names in CSV"),
+            mo.stat(value=str(catalog['discoverymethod'].nunique()), label="Discovery methods", caption="Distinct methods in CSV"),
+        ], wrap=True),
+        mo.ui.tabs({"Explore": explore_view, "Compare": compare_view, "Planets": planet_view, "Systems": systems_view}),
+        mo.accordion({"Data and interpretation": mo.md(f"""
+**Source:** `exoplanets.csv`, loaded next to the app. One row per planet in this file. `pl_bmasse` is the catalog's mass field; the CSV does not distinguish mass provenance or include per-value uncertainties.
 
+**Host classes:** Taken from the leading spectral class (including subdwarf prefixes); white dwarfs and other types are separate. {int(catalog['star_class'].eq('Unreported').sum()):,} planet rows have no reported type; no class is inferred from stellar temperature. Distance bands are in parsecs and retain an Unreported group.
 
-@app.cell
-def _(alt, data, fields, match_note, mo, pd, world_multi, world_pick, world_query):
-    _controls = mo.hstack([world_query, world_multi, world_pick], justify="start", align="center", wrap=True, gap=1)
-    _body = mo.md("No planet selected. Try a different planet or host name.")
-    if world_pick.value:
-        _planet = data.loc[data["pl_name"].eq(world_pick.value)].iloc[0]
-        _host = _planet["hostname"]
-        _neighbors = data.loc[data["hostname"].eq(_host)].sort_values("pl_orbper")
-
-        def _show(v):
-            return "Not listed" if pd.isna(v) else (f"{v:.5g}" if isinstance(v, float) else str(v))
-
-        _planet_facts = {**fields, "Discovery method": "discoverymethod", "Discovery year": "disc_year", "Facility": "disc_facility",
-            "Semimajor axis (AU)": "pl_orbsmax", "Density (g/cm³)": "pl_dens", "Eccentricity": "pl_orbeccen"}
-        _host_facts = {"Reported spectral type": "st_spectype", "Grouped class": "Star class", "Effective temperature (K)": "st_teff",
-            "Stellar radius (solar radii)": "st_rad", "Stellar mass (solar masses)": "st_mass", "Metallicity (dex)": "st_met",
-            "Catalog star count": "sy_snum", "Reported planet count": "sy_pnum"}
-        _facts = mo.vstack([mo.vstack([mo.md("#### Planet properties"), mo.ui.table(pd.DataFrame({"Property": list(_planet_facts), "Value": [_show(_planet[k]) for k in _planet_facts.values()]}), selection=None, pagination=False)]),
-            mo.vstack([mo.md("#### Host properties (selected planet row)"), mo.ui.table(pd.DataFrame({"Property": list(_host_facts), "Value": [_show(_planet[k]) for k in _host_facts.values()]}), selection=None, pagination=False)])], gap=1)
-        _tab_cols = {"pl_name": "Planet", "pl_orbper": "Orbital period (days)", "pl_orbsmax": "Semimajor axis (AU)",
-            "pl_bmasse": "Mass (Earth masses)", "pl_rade": "Radius (Earth radii)", "pl_insol": "Insolation (Earth fluxes)", "pl_eqt": "Equilibrium temperature (K)"}
-        _chart_rows = _neighbors.loc[_neighbors["pl_orbper"].gt(0), ["pl_name", "pl_orbper"]].assign(
-            Role=lambda d: d["pl_name"].eq(world_pick.value).map({True: "Selected", False: "Other planet"}))
-        _orbit = mo.md("No positive orbital periods listed.")
-        if len(_chart_rows):
-            _spec = alt.Chart(_chart_rows).mark_circle(size=130).encode(
-                x=alt.X("pl_orbper:Q", title="Orbital period (days, log scale)", scale=alt.Scale(type="log")),
-                y=alt.Y("pl_name:N", title=None, sort=alt.EncodingSortField(field="pl_orbper", order="ascending")),
-                color=alt.Color("Role:N", legend=None, scale=alt.Scale(domain=["Selected", "Other planet"], range=["#e17c31", "#3972c7"])),
-                tooltip=[alt.Tooltip("pl_name:N", title="Planet"), alt.Tooltip("pl_orbper:Q", title="Period (days)", format=".5~g"), "Role:N"],
-            ).properties(width="container", height=max(65, 26*len(_chart_rows)))
-            _orbit = mo.ui.altair_chart(_spec, chart_selection=False, legend_selection=False)
-        _body = mo.vstack([mo.md(f"### {world_pick.value}\nHost: **{_host}**"), _facts,
-            mo.md(f"### {_host} system\n**{len(_neighbors)} planets in this file.** Orange marks the selected world. The chart compares periods, not orbit shapes or positions."),
-            _orbit, mo.ui.table(_neighbors[list(_tab_cols)].rename(columns=_tab_cols), selection=None, pagination=False)])
-    inspect_view = mo.vstack([mo.md("## Inspect a world or system\nSearch by planet or host name. The full system is shown from the catalog, independently of filters in the other tabs."), _controls, match_note, _body])
-    return (inspect_view,)
-
-
-@app.cell
-def _(compare_view, explore_view, inspect_view, intro, mo):
-    mo.vstack([intro, mo.ui.tabs({"Relationships": explore_view, "Compare": compare_view, "Systems": inspect_view}),
-        mo.accordion({"Data and interpretation": mo.md("""
-- **Source:** `exoplanets.csv`, one row per planet. Systems are grouped by exact host name. The number of rows per host can differ from the reported planet count.
-- **Host class:** first letter of the reported spectral type, after trimming and converting to uppercase. Non-OBAFGKM entries are **Other**; blank values are **Unknown**. Classes are not inferred from temperature, and do not distinguish luminosity classes.
-- **Distance:** catalog distance in parsecs. Unknown distances are kept unless filtered out or used as an axis. The distance bands are fixed, not quantiles.
-- **Measurements:** mass is the catalog's `pl_bmasse` (best available mass); this file does not identify the measurement or estimation method per value. Blank values are not imputed. Equilibrium temperature is not surface temperature or a habitability verdict.
-- **Interpretation:** discovery methods target and detect different planets. Distributions describe this catalog, not occurrence rates. Planets sharing a host are not independent observations.
-""")})])
+**Interpretation:** Comparisons describe this catalog, not occurrence rates. Discovery methods have different selection effects, planets sharing a host are not independent, and missing values can shift the displayed distributions. Equilibrium temperature is not measured surface temperature. Zero insolation remains in linear views; log views exclude it and report the exclusion. Reported system counts may differ from the number of rows in this file.
+""")}),
+    ])
     return
 
 
