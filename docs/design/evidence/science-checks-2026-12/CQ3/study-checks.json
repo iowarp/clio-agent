@@ -1,0 +1,170 @@
+{
+  "study": "e_1f8dcd3de0c1",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_cf150ae7a7b5"
+    ],
+    "statement": [
+      "Tool run succeeds"
+    ],
+    "role": [
+      "evidence"
+    ],
+    "kind": [
+      ""
+    ],
+    "method": [
+      "run_python value, shell_bash exit_code, write_file created"
+    ],
+    "basis": [
+      "mechanism test"
+    ],
+    "status": [
+      "open"
+    ],
+    "state": [
+      "mixed"
+    ],
+    "runs": [
+      3.0
+    ],
+    "passes": [
+      1.0
+    ],
+    "failures": [
+      2.0
+    ],
+    "inconclusive": [
+      0.0
+    ],
+    "declared_after_run": [
+      false
+    ],
+    "changed_after_outcome": [
+      false
+    ],
+    "approved_in_plan": [
+      false
+    ],
+    "serves": [
+      "e_1f8dcd3de0c1"
+    ],
+    "ideas": [
+      "e_ea9d0a6858e4"
+    ],
+    "branch": [
+      "sess_1bcd1e662c35"
+    ],
+    "branch_title": [
+      "CQ3 check resolution three runs"
+    ],
+    "newest_outcome": [
+      "e_1b888d6df583"
+    ],
+    "resolved_at": [
+      "2026-12-19T09:24:47.665157+00:00"
+    ]
+  },
+  "totalRows": 1,
+  "matchedRows": 1,
+  "returnedRows": 1,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0
+    ]
+  },
+  "cached": false
+}
