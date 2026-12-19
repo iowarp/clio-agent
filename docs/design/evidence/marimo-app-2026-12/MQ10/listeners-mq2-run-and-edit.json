@@ -1,48 +1,64 @@
-[
-  {
-    "pid": 42368,
-    "name": "python.exe",
-    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 28147 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-token --watch",
-    "listeners": []
-  },
-  {
-    "pid": 49204,
-    "name": "python.exe",
-    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 28148 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-edit-token --skip-update-check",
-    "listeners": [
-      {
-        "laddr": "127.0.0.1:28148",
-        "status": "LISTEN"
-      }
-    ]
-  },
-  {
-    "pid": 49860,
-    "name": "marimo.exe",
-    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 28148 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-edit-token --skip-update-check",
-    "listeners": []
-  },
-  {
-    "pid": 50656,
-    "name": "python.exe",
-    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 28147 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-token --watch",
-    "listeners": [
-      {
-        "laddr": "127.0.0.1:28147",
-        "status": "LISTEN"
-      }
-    ]
-  },
-  {
-    "pid": 50776,
-    "name": "marimo.exe",
-    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpSzf4KO\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 28147 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-token --watch",
-    "listeners": []
-  },
-  {
-    "pid": 52664,
-    "name": "python.exe",
-    "cmdline": "D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\python.exe D:\\scratch-verif-marimo\\home\\cache\\uv-shared\\builds-v0\\.tmpLsjw71\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 28148 --token-password-file D:\\scratch-verif-marimo\\home\\state\\scratch\\Desktop\\sess_22118d978216\\marimo-edit-token --skip-update-check",
-    "listeners": []
-  }
-]
+{
+  "processes": [
+    {
+      "ProcessId": 44444,
+      "ParentProcessId": 30384,
+      "Name": "marimo.exe",
+      "CommandLine": "\"D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmp3ziNDj\\Scripts\\marimo.exe\" run oscillator_app.py --headless --host 127.0.0.1 -p 39147 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_37c60ea2b91d\\osc-marimo.token --watch"
+    },
+    {
+      "ProcessId": 34792,
+      "ParentProcessId": 44444,
+      "Name": "python.exe",
+      "CommandLine": "\"D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmp3ziNDj\\Scripts\\python.exe\" \"D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmp3ziNDj\\Scripts\\marimo.exe\" run oscillator_app.py --headless --host 127.0.0.1 -p 39147 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_37c60ea2b91d\\osc-marimo.token --watch"
+    },
+    {
+      "ProcessId": 51036,
+      "ParentProcessId": 34792,
+      "Name": "python.exe",
+      "CommandLine": "\"D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmp3ziNDj\\Scripts\\python.exe\" \"D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmp3ziNDj\\Scripts\\marimo.exe\" run oscillator_app.py --headless --host 127.0.0.1 -p 39147 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_37c60ea2b91d\\osc-marimo.token --watch"
+    },
+    {
+      "ProcessId": 45952,
+      "ParentProcessId": 32140,
+      "Name": "python.exe",
+      "CommandLine": "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"try{[Console]::OutputEncoding=[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)}catch{};$OutputEncoding=[System.Text.UTF8Encoding]::new($false);foreach($c in 'Get-Content','Select-String','Import-Csv'){$PSDefaultParameterValues[\\\"${c}:Encoding\\\"]='UTF8'};if($PSVersionTable.PSEdition -eq 'Desktop'){$p=@($env:HTTPS_PROXY,$env:ALL_PROXY,$env:HTTP_PROXY)|?{$_ -like 'http://*'}|select -First 1;if($p){try{[System.Net.WebRequest]::DefaultWebProxy=New-Object System.Net.WebProxy($p,$true)}catch{}}};if($PSVersionTable.PSEdition -eq 'Desktop'){foreach($a in 'curl','wget','sc'){try{$ExecutionContext.SessionState.InvokeProvider.Item.Remove([string[]]\\\"alias:\\$a\\\",$false,$true,$true)}catch{}};$ExecutionContext.SessionState.PSVariable.Remove('a')};$f='D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_37c60ea2b91d\\osc-edit.token'; try { & $env:CLIO_PYTHON -c \\\"import secrets,sys; from pathlib import Path; Path(sys.argv[1]).write_text(secrets.token_urlsafe(24),encoding='ascii')\\\" $f; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with 'marimo>=0.21.1' --with altair marimo edit oscillator_app.py --headless --host 127.0.0.1 -p 39148 --token-password-file $f --skip-update-check } finally { Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue }\""
+    },
+    {
+      "ProcessId": 24764,
+      "ParentProcessId": 45952,
+      "Name": "python.exe",
+      "CommandLine": "\"C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe\"  -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"try{[Console]::OutputEncoding=[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)}catch{};$OutputEncoding=[System.Text.UTF8Encoding]::new($false);foreach($c in 'Get-Content','Select-String','Import-Csv'){$PSDefaultParameterValues[\\\"${c}:Encoding\\\"]='UTF8'};if($PSVersionTable.PSEdition -eq 'Desktop'){$p=@($env:HTTPS_PROXY,$env:ALL_PROXY,$env:HTTP_PROXY)|?{$_ -like 'http://*'}|select -First 1;if($p){try{[System.Net.WebRequest]::DefaultWebProxy=New-Object System.Net.WebProxy($p,$true)}catch{}}};if($PSVersionTable.PSEdition -eq 'Desktop'){foreach($a in 'curl','wget','sc'){try{$ExecutionContext.SessionState.InvokeProvider.Item.Remove([string[]]\\\"alias:\\$a\\\",$false,$true,$true)}catch{}};$ExecutionContext.SessionState.PSVariable.Remove('a')};$f='D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_37c60ea2b91d\\osc-edit.token'; try { & $env:CLIO_PYTHON -c \\\"import secrets,sys; from pathlib import Path; Path(sys.argv[1]).write_text(secrets.token_urlsafe(24),encoding='ascii')\\\" $f; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with 'marimo>=0.21.1' --with altair marimo edit oscillator_app.py --headless --host 127.0.0.1 -p 39148 --token-password-file $f --skip-update-check } finally { Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue }\""
+    },
+    {
+      "ProcessId": 39708,
+      "ParentProcessId": 9124,
+      "Name": "marimo.exe",
+      "CommandLine": "\"D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmph1gLfv\\Scripts\\marimo.exe\" edit oscillator_app.py --headless --host 127.0.0.1 -p 39148 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_37c60ea2b91d\\osc-edit.token --skip-update-check"
+    },
+    {
+      "ProcessId": 22660,
+      "ParentProcessId": 39708,
+      "Name": "python.exe",
+      "CommandLine": "\"D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmph1gLfv\\Scripts\\python.exe\" \"D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmph1gLfv\\Scripts\\marimo.exe\" edit oscillator_app.py --headless --host 127.0.0.1 -p 39148 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_37c60ea2b91d\\osc-edit.token --skip-update-check"
+    },
+    {
+      "ProcessId": 37064,
+      "ParentProcessId": 22660,
+      "Name": "python.exe",
+      "CommandLine": "\"D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmph1gLfv\\Scripts\\python.exe\" \"D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmph1gLfv\\Scripts\\marimo.exe\" edit oscillator_app.py --headless --host 127.0.0.1 -p 39148 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_37c60ea2b91d\\osc-edit.token --skip-update-check"
+    }
+  ],
+  "listeners": [
+    {
+      "LocalAddress": "127.0.0.1",
+      "LocalPort": 39148,
+      "OwningProcess": 37064
+    },
+    {
+      "LocalAddress": "127.0.0.1",
+      "LocalPort": 39147,
+      "OwningProcess": 51036
+    }
+  ]
+}
