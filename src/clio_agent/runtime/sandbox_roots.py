@@ -400,8 +400,15 @@ def effective_write_roots(
         _add(paths.mcp_build_cache_dir())
         from clio_agent.plugins.service import plugin_store_root  # noqa: PLC0415 - avoid cycle
 
-        # Plugin servers keep PLUGIN_DATA in the store, which a deep home puts outside it.
-        _add(plugin_store_root() / "data")
+        # Plugin servers keep PLUGIN_DATA (and relay's 0600 bundle handoff) in the store,
+        # which a deep home puts outside user_data_dir.
+        store_root = plugin_store_root()
+        _add(store_root / "data")
+        handoff_dir = store_root / "handoff"
+        home_drive = paths.user_data_dir().drive.lower() if sys.platform == "win32" else ""
+        if not (home_drive and handoff_dir.drive and handoff_dir.drive.lower() != home_drive):
+            _create_granted_root(handoff_dir)
+        _add(handoff_dir)
         for cache in _platform_tool_cache_dirs():
             _add(cache)
 
