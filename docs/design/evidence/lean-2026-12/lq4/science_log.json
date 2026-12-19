@@ -1,0 +1,338 @@
+{
+  "session_id": "sess_c1bc08b54a5c",
+  "in_study": true,
+  "study": "e_0ab9cda589de",
+  "root_session_id": "sess_c1bc08b54a5c",
+  "branches": [
+    {
+      "session_id": "sess_c1bc08b54a5c",
+      "title": "LQ4 existing v4.27.0 project",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_5fbd6394c3c74249baa432a9414e4503",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_0ab9cda589de",
+      "study": "e_0ab9cda589de",
+      "branch": "sess_c1bc08b54a5c",
+      "session": "sess_c1bc08b54a5c",
+      "type": "question",
+      "fields": {
+        "statement": "Can Lean 4 verify that m + n = n + m for all natural numbers m and n?",
+        "scope": ""
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T12:41:22.565377+00:00",
+      "invocation": "call_7779a73f57e9",
+      "status_reason": "The Lean kernel verified the exact universal equality.",
+      "status_at": "2026-12-19T12:44:24.175421+00:00",
+      "status_branch": "sess_c1bc08b54a5c"
+    },
+    {
+      "id": "e_1fa78250da5e",
+      "study": "e_0ab9cda589de",
+      "branch": "sess_c1bc08b54a5c",
+      "session": "sess_c1bc08b54a5c",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Natural-number addition is commutative, and Lean's Nat.add_comm proves the exact universal statement.",
+        "refuting_prediction": "The proposed proof does not check at the requested type.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_0ab9cda589de"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T12:41:30.251581+00:00",
+      "invocation": "call_cd78a5312861",
+      "status_reason": "Nat.add_comm proves the statement at the requested type.",
+      "status_at": "2026-12-19T12:44:24.210809+00:00",
+      "status_branch": "sess_c1bc08b54a5c"
+    },
+    {
+      "id": "e_1cb3784c30eb",
+      "study": "e_0ab9cda589de",
+      "branch": "sess_c1bc08b54a5c",
+      "session": "sess_c1bc08b54a5c",
+      "type": "experiment",
+      "fields": {
+        "method": "Compile a theorem at the requested type and independently check its kernel verdict and axiom dependencies."
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_1fa78250da5e"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T12:41:36.146963+00:00",
+      "invocation": "call_3320e65c71d5",
+      "status_reason": "The independent verdict passed, reporting no axiom dependencies.",
+      "status_at": "2026-12-19T12:44:24.279306+00:00",
+      "status_branch": "sess_c1bc08b54a5c"
+    },
+    {
+      "id": "e_9caf001edbfe",
+      "study": "e_0ab9cda589de",
+      "branch": "sess_c1bc08b54a5c",
+      "session": "sess_c1bc08b54a5c",
+      "type": "check",
+      "fields": {
+        "statement": "Lean proves natural-number addition commutative for all m and n.",
+        "role": "objective",
+        "method": "lean_verdict.py exit_code",
+        "basis": "The requested universal equality, with no added hypotheses.",
+        "kind": "lean_proof"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_1fa78250da5e"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T12:41:36.186172+00:00",
+      "invocation": "call_67a7afd67d6d",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_ca6b6b27f187",
+            "value": "pass",
+            "hypothesis": "e_1fa78250da5e",
+            "experiment": "e_1cb3784c30eb",
+            "branch": "sess_c1bc08b54a5c",
+            "at": "2026-12-19T12:44:07.476455+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_1fa78250da5e",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_ca6b6b27f187"
+            ]
+          }
+        ],
+        "newest_outcome": "e_ca6b6b27f187",
+        "resolved_at": "2026-12-19T12:44:07.476455+00:00",
+        "question": "e_0ab9cda589de"
+      }
+    },
+    {
+      "id": "e_ca6b6b27f187",
+      "study": "e_0ab9cda589de",
+      "branch": "sess_c1bc08b54a5c",
+      "session": "sess_c1bc08b54a5c",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_c1bc08b54a5c/call_92e9ca59253c"
+        ],
+        "result": "Lean 4.27.0 verified natAdditionComm (m n : Nat) : m + n = n + m with no axiom dependencies.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_c1bc08b54a5c/call_92e9ca59253c",
+          "field": "exit_code",
+          "value": "pass",
+          "raw": 0
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_92e9ca59253c",
+            "tool": "shell_bash",
+            "args": {
+              "command": "& $env:CLIO_UV run --no-project 'D:\\scratch-verif-lean\\h1\\config\\plugins\\snapshots\\clio\\b6813684fd7b79a9\\plugins\\lean\\skills\\lean-verdict\\scripts\\lean_verdict.py' 'ExtProofs/NatAdditionComm.lean' natAdditionComm; exit $LASTEXITCODE",
+              "cwd": "D:\\scratch-verif-lean\\workspaces\\ws_lq4\\ext_proj"
+            },
+            "started_at": "2026-12-19T12:43:14.144553+00:00",
+            "completed_at": "2026-12-19T12:44:01.850457+00:00",
+            "result_sha256": "186b2073e6c3f56561f592703a005f70462b234f21c2c411eefe451cd1f89657",
+            "reference": "call:sess_c1bc08b54a5c/call_92e9ca59253c",
+            "session": "sess_c1bc08b54a5c",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": [
+          {
+            "call_id": "call_92e9ca59253c",
+            "direction": "used",
+            "role": "used",
+            "evidence": "schema-arg",
+            "artifact_id": "",
+            "sha256": "01a3c5833f3937331a8026515223969fdc43437e979996754b21f489e0976305",
+            "external_ref": "external:D:\\scratch-verif-lean\\workspaces\\ws_lq4\\ext_proj\\ExtProofs\\NatAdditionComm.lean",
+            "authority": "",
+            "name": "",
+            "version": null,
+            "path": "D:\\scratch-verif-lean\\workspaces\\ws_lq4\\ext_proj\\ExtProofs\\NatAdditionComm.lean",
+            "arg": "command_paths",
+            "note": "",
+            "net_domain": "",
+            "net_mechanism": "",
+            "net_at": "",
+            "net_resolved_ip": "",
+            "fence_proven": false,
+            "cross_workspace_bind": false
+          }
+        ]
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_1cb3784c30eb"
+        },
+        {
+          "relation": "check",
+          "to": "e_9caf001edbfe"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T12:44:07.476455+00:00",
+      "invocation": "call_c1a357147792"
+    },
+    {
+      "id": "e_e761f38dc680",
+      "study": "e_0ab9cda589de",
+      "branch": "sess_c1bc08b54a5c",
+      "session": "sess_c1bc08b54a5c",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Statement fidelity: m and n each range over all inhabitants of Nat, Lean's natural numbers; + is natural-number addition. The conclusion equates the sums in opposite orders. No hypotheses were added. This is a direct reading of the kernel-reported theorem type.",
+        "strength": "strong",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_ca6b6b27f187"
+        },
+        {
+          "relation": "supports",
+          "to": "e_1fa78250da5e"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T12:44:14.519656+00:00",
+      "invocation": "call_7689991465bf"
+    },
+    {
+      "id": "e_e7cface17fd5",
+      "study": "e_0ab9cda589de",
+      "branch": "sess_c1bc08b54a5c",
+      "session": "sess_c1bc08b54a5c",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Lean 4 verifies commutativity of addition for every pair of natural numbers.",
+        "claims": [
+          {
+            "text": "natAdditionComm proves m + n = n + m for arbitrary m and n of type Nat, without additional hypotheses or axiom dependencies.",
+            "cites": [
+              "e_ca6b6b27f187",
+              "e_e761f38dc680"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [],
+        "relation": "answers",
+        "unvalidated": [
+          "No empirical test was performed or needed: the claim is solely a formal identity on Lean's Nat type."
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_0ab9cda589de"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T12:44:18.490271+00:00",
+      "invocation": "call_8a13285ba6de",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_9caf001edbfe",
+            "role": "objective",
+            "status": "open",
+            "state": "pass"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_9caf001edbfe",
+            "status": "open",
+            "cited": [
+              "e_ca6b6b27f187"
+            ],
+            "hypothesis": "e_1fa78250da5e",
+            "verdict": "supported",
+            "verdict_reason": "Nat.add_comm proves the statement at the requested type.",
+            "others": [],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [
+          {
+            "artifact": "D:\\scratch-verif-lean\\workspaces\\ws_lq4\\ext_proj\\ExtProofs\\NatAdditionComm.lean",
+            "versions": [
+              {
+                "version": null,
+                "sha256": "01a3c5833f3937331a8026515223969fdc43437e979996754b21f489e0976305",
+                "observations": [
+                  "e_ca6b6b27f187"
+                ]
+              }
+            ]
+          }
+        ],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_0ab9cda589de/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 11,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

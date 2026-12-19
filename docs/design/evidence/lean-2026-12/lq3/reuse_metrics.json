@@ -1,0 +1,31 @@
+{
+  "pre_lq3": {
+    "elan": {
+      "files": 20353,
+      "bytes": 3990954259
+    },
+    "mathlib_cache": {
+      "files": 9228,
+      "bytes": 487089071
+    },
+    "mathlib_pkg": {
+      "files": 142766,
+      "bytes": 7369404908
+    }
+  },
+  "post_lq3": {
+    "elan": {
+      "files": 20353,
+      "bytes": 3990954259
+    },
+    "mathlib_cache": {
+      "files": 9228,
+      "bytes": 487089071
+    },
+    "mathlib_pkg": {
+      "files": 142766,
+      "bytes": 7369404908
+    }
+  },
+  "identical": true
+}

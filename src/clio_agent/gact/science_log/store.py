@@ -799,11 +799,31 @@ class ScienceLog:
             if row["relation"] not in CROSS_STUDY_RELATIONS:
                 continue
             target = self.find_entry(row["to"], workspace_of=session_id)
-            if target is None or target["study"] == study:
+            if target is None:
                 raise EntryRejected(
                     "link_target_unknown",
                     f"{row['to']!r} is not an entry of another study in this workspace: "
                     "builds_on names the conclusion or the question a new study starts from",
+                )
+            if target["study"] == study:
+                question_id = (
+                    target["id"]
+                    if target["type"] == "question"
+                    else next(
+                        (
+                            link["to"]
+                            for link in target.get("links") or ()
+                            if link.get("relation") == "question"
+                        ),
+                        study,
+                    )
+                )
+                raise EntryRejected(
+                    "link_target_unknown",
+                    f"{row['to']!r} is in this same study ({study!r}), whereas builds_on "
+                    "links to an earlier study in this workspace; when a new question "
+                    "changes or follows up an earlier question in the same study, link "
+                    f"that question ({question_id!r}) with reframes",
                 )
             types = LINKS[entry_type][row["relation"]][0]
             if target["type"] not in types:

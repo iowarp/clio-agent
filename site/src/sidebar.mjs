@@ -60,6 +60,7 @@ export const sidebar = [
 			{ label: 'Design a board with KiCad', slug: 'docs/kicad' },
 			{ label: 'Ocean and weather science', slug: 'docs/ocean-and-weather' },
 			{ label: 'Quantum programs with IBM Quantum', slug: 'docs/ibm-quantum' },
+			{ label: 'Prove mathematics with Lean', slug: 'docs/lean' },
 			{
 				label: 'Run work on other computers', collapsed: true,
 				items: [

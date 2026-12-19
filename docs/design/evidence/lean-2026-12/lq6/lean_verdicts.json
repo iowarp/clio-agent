@@ -1,0 +1,106 @@
+[
+  {
+    "call_id": "call_cb1ac584ea38",
+    "exit_code": 1,
+    "parsed_verdict": {
+      "verdict": "not_proved",
+      "reasons": [
+        "build_failed"
+      ],
+      "theorem": "GrayScott.classify",
+      "file": "Proofs/GrayScott.lean",
+      "module": "Proofs.GrayScott",
+      "project": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+      "toolchain": "leanprover/lean4:v4.38.0-rc1",
+      "kind": null,
+      "statement": null,
+      "axioms": null,
+      "axioms_beyond_standard": null,
+      "standard_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "build": {
+        "command": "lake build Proofs.GrayScott",
+        "exit_code": 1
+      },
+      "errors": [
+        {
+          "file": "Proofs/GrayScott.lean",
+          "line": 66,
+          "column": 32,
+          "message": "Type mismatch\n  (div_eq_iff hu).mp rfl\nhas type\n  ?m.1044 = ?m.1044 / u * u\nbut is expected to have type\n  v * u = F + k"
+        }
+      ],
+      "sorries": [],
+      "kernel_check_off": []
+    }
+  },
+  {
+    "call_id": "call_a2131101c12f",
+    "exit_code": 0,
+    "parsed_verdict": {
+      "verdict": "proved",
+      "reasons": [],
+      "theorem": "GrayScott.classify",
+      "file": "Proofs/GrayScott.lean",
+      "module": "Proofs.GrayScott",
+      "project": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+      "toolchain": "leanprover/lean4:v4.38.0-rc1",
+      "kind": "theorem",
+      "statement": "GrayScott.classify (F k u v : \u211d) (hF : 0 < F) (ha : 0 < F + k) :\n  GrayScott.Nontrivial F k u v \u2194\n    0 \u2264 GrayScott.discr F k \u2227\n      v = (F + k) / u \u2227 (u = (1 + \u221a(GrayScott.discr F k)) / 2 \u2228 u = (1 - \u221a(GrayScott.discr F k)) / 2)",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "axioms_beyond_standard": [],
+      "standard_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "build": {
+        "command": "lake build Proofs.GrayScott",
+        "exit_code": 0
+      },
+      "errors": [],
+      "sorries": [],
+      "kernel_check_off": []
+    }
+  },
+  {
+    "call_id": "call_2d68a017731a",
+    "exit_code": 0,
+    "parsed_verdict": {
+      "verdict": "proved",
+      "reasons": [],
+      "theorem": "GrayScott.exists_iff",
+      "file": "Proofs/GrayScott.lean",
+      "module": "Proofs.GrayScott",
+      "project": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+      "toolchain": "leanprover/lean4:v4.38.0-rc1",
+      "kind": "theorem",
+      "statement": "GrayScott.exists_iff (F k : \u211d) (hF : 0 < F) (ha : 0 < F + k) :\n  (\u2203 u v, GrayScott.Nontrivial F k u v) \u2194 0 \u2264 GrayScott.discr F k",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "axioms_beyond_standard": [],
+      "standard_axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "build": {
+        "command": "lake build Proofs.GrayScott",
+        "exit_code": 0
+      },
+      "errors": [],
+      "sorries": [],
+      "kernel_check_off": []
+    }
+  }
+]

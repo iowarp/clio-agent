@@ -1,0 +1,7 @@
+[
+  {
+    "call_id": "call_2f2fbe343c22",
+    "exit_code": 0,
+    "stdout": "{\n  \"verdict\": \"proved\",\n  \"reasons\": [],\n  \"theorem\": \"elastic_collision_kinetic_energy\",\n  \"file\": \"Proofs/ElasticCollision.lean\",\n  \"module\": \"Proofs.ElasticCollision\",\n  \"project\": \"D:\\\\scratch-verif-lean\\\\workspaces\\\\ws_lean_main\\\\lean\",\n  \"toolchain\": \"leanprover/lean4:v4.38.0-rc1\",\n  \"kind\": \"theorem\",\n  \"statement\": \"elastic_collision_kinetic_energy (m\u2081 m\u2082 u\u2081 u\u2082 v\u2081 v\u2082 : \u211d) (momentum : m\u2081 * u\u2081 + m\u2082 * u\u2082 = m\u2081 * v\u2081 + m\u2082 * v\u2082)\\n  (elastic : v\u2081 - v\u2082 = -(u\u2081 - u\u2082)) : m\u2081 * u\u2081 ^ 2 / 2 + m\u2082 * u\u2082 ^ 2 / 2 = m\u2081 * v\u2081 ^ 2 / 2 + m\u2082 * v\u2082 ^ 2 / 2\",\n  \"axioms\": [\n    \"propext\",\n    \"Classical.choice\",\n    \"Quot.sound\"\n  ],\n  \"axioms_beyond_standard\": [],\n  \"standard_axioms\": [\n    \"propext\",\n    \"Classical.choice\",\n    \"Quot.sound\"\n  ],\n  \"build\": {\n    \"command\": \"lake build Proofs.ElasticCollision\",\n    \"exit_code\": 0\n  },\n  \"errors\": [],\n  \"sorries\": [],\n  \"kernel_check_off\": []\n}\n"
+  }
+]

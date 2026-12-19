@@ -1,0 +1,305 @@
+{
+  "session_id": "sess_3c25f650bb87",
+  "in_study": true,
+  "study": "e_fd735f0a2732",
+  "root_session_id": "sess_3c25f650bb87",
+  "branches": [
+    {
+      "session_id": "sess_3c25f650bb87",
+      "title": "LQ5 Langmuir isotherm",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_7c5ecfad7a414603a83731524fa72ecf",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_fd735f0a2732",
+      "study": "e_fd735f0a2732",
+      "branch": "sess_3c25f650bb87",
+      "session": "sess_3c25f650bb87",
+      "type": "question",
+      "fields": {
+        "statement": "Does the Langmuir coverage follow from equal adsorption and desorption rates?",
+        "scope": "Exact algebra over the reals under the standard Langmuir kinetic rate laws; not empirical validation."
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T13:44:24.437346+00:00",
+      "invocation": "call_a3d9b6ec838a",
+      "status_reason": "Rate balance yields the stated coverage under standard Langmuir kinetics; the algebra was kernel-checked.",
+      "status_at": "2026-12-19T13:52:43.893108+00:00",
+      "status_branch": "sess_3c25f650bb87"
+    },
+    {
+      "id": "e_f1f6a1cda08a",
+      "study": "e_fd735f0a2732",
+      "branch": "sess_3c25f650bb87",
+      "session": "sess_3c25f650bb87",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Under standard Langmuir kinetics with nonnegative pressure and adsorption constant and positive desorption constant, equal rates imply the stated coverage with K = k_ads/k_des.",
+        "refuting_prediction": "Admissible real parameters satisfy rate balance but not the coverage formula.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_fd735f0a2732"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T13:44:29.706024+00:00",
+      "invocation": "call_e2ba4eeb4f9b",
+      "status_reason": "Lean proved the implication under the declared kinetic laws and sign conditions.",
+      "status_at": "2026-12-19T13:52:43.851580+00:00",
+      "status_branch": "sess_3c25f650bb87"
+    },
+    {
+      "id": "e_630d2b208108",
+      "study": "e_fd735f0a2732",
+      "branch": "sess_3c25f650bb87",
+      "session": "sess_3c25f650bb87",
+      "type": "experiment",
+      "fields": {
+        "method": "Formalize the Langmuir rate balance as a real equation and verify its algebraic consequence in Lean."
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_f1f6a1cda08a"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T13:46:00.510910+00:00",
+      "invocation": "call_32bac36579b0",
+      "status_reason": "Independent kernel verdict completed with exit code 0.",
+      "status_at": "2026-12-19T13:52:38.268817+00:00",
+      "status_branch": "sess_3c25f650bb87"
+    },
+    {
+      "id": "e_fed25d27e186",
+      "study": "e_fd735f0a2732",
+      "branch": "sess_3c25f650bb87",
+      "session": "sess_3c25f650bb87",
+      "type": "check",
+      "fields": {
+        "statement": "Lean proves langmuir_of_rate_balance with no proof placeholders or nonstandard axioms.",
+        "role": "objective",
+        "method": "lean_verdict.py Proofs/Langmuir.lean langmuir_of_rate_balance; exit_code",
+        "basis": "The rate balance and the requested coverage formula under the standard sign conditions.",
+        "kind": "lean_proof"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_630d2b208108"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T13:46:46.397115+00:00",
+      "invocation": "call_c615e2a67656",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_bca532b792c2",
+            "value": "pass",
+            "hypothesis": "e_f1f6a1cda08a",
+            "experiment": "e_630d2b208108",
+            "branch": "sess_3c25f650bb87",
+            "at": "2026-12-19T13:52:33.120898+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_f1f6a1cda08a",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_bca532b792c2"
+            ]
+          }
+        ],
+        "newest_outcome": "e_bca532b792c2",
+        "resolved_at": "2026-12-19T13:52:33.120898+00:00",
+        "question": "e_fd735f0a2732"
+      }
+    },
+    {
+      "id": "e_bca532b792c2",
+      "study": "e_fd735f0a2732",
+      "branch": "sess_3c25f650bb87",
+      "session": "sess_3c25f650bb87",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_3c25f650bb87/call_d642c9a85d28"
+        ],
+        "result": "Independent Lean verdict: proved; no sorries or nonstandard axioms.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_3c25f650bb87/call_d642c9a85d28",
+          "field": "outcomes.0.result.result.structuredContent.exit_code",
+          "value": "pass",
+          "raw": 0
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_d642c9a85d28",
+            "tool": "wait_tasks",
+            "args": {
+              "tasks": "task_a4f9287c880b4d57b12ea3f50f3e8976",
+              "return_when": "all",
+              "timeout_s": 30,
+              "interrupt_on_mail": true
+            },
+            "started_at": "2026-12-19T13:52:13.882746+00:00",
+            "completed_at": "2026-12-19T13:52:28.978725+00:00",
+            "result_sha256": "7f2afdb67f7ac0236fa771d2be6483992a4539ae2563f3d679e72c7470af2405",
+            "reference": "call:sess_3c25f650bb87/call_d642c9a85d28",
+            "session": "sess_3c25f650bb87",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_630d2b208108"
+        },
+        {
+          "relation": "check",
+          "to": "e_fed25d27e186"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:52:33.120898+00:00",
+      "invocation": "call_d5ab04653fa8"
+    },
+    {
+      "id": "e_c3231f1e001b",
+      "study": "e_fd735f0a2732",
+      "branch": "sess_3c25f650bb87",
+      "session": "sess_3c25f650bb87",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "Author checked statement fidelity against the rate equations: theta is occupied fraction, P is pressure, ka and kd are the kinetic rate constants, and ka/kd is K. The explicit assumptions P \u2265 0, ka \u2265 0, kd > 0 ensure the divisions are valid. No coverage bound is needed for the algebraic implication.",
+        "strength": "strong",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_bca532b792c2"
+        },
+        {
+          "relation": "supports",
+          "to": "e_f1f6a1cda08a"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:52:38.146746+00:00",
+      "invocation": "call_070d7596018e"
+    },
+    {
+      "id": "e_19ca810e75ca",
+      "study": "e_fd735f0a2732",
+      "branch": "sess_3c25f650bb87",
+      "session": "sess_3c25f650bb87",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Yes, under the standard Langmuir rate laws.",
+        "claims": [
+          {
+            "text": "With P \u2265 0, ka \u2265 0, kd > 0 and K = ka/kd, the balance ka P (1 \u2212 \u03b8) = kd \u03b8 implies \u03b8 = KP/(1 + KP).",
+            "cites": [
+              "e_bca532b792c2",
+              "e_c3231f1e001b"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [],
+        "relation": "answers",
+        "unvalidated": [
+          "No experimental data were used, so the check does not establish that a real surface follows the assumed rate laws."
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_fd735f0a2732"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:52:52.791569+00:00",
+      "invocation": "call_8a69ff406b08",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_fed25d27e186",
+            "role": "objective",
+            "status": "open",
+            "state": "pass"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_fed25d27e186",
+            "status": "open",
+            "cited": [
+              "e_bca532b792c2"
+            ],
+            "hypothesis": "e_f1f6a1cda08a",
+            "verdict": "supported",
+            "verdict_reason": "Lean proved the implication under the declared kinetic laws and sign conditions.",
+            "others": [],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_fd735f0a2732/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 11,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}

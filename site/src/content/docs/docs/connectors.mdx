@@ -389,6 +389,18 @@ it, on X11, Wayland, Windows and macOS. It needs its driver program, which CLIO'
 install with your approval, and it asks once whether its server may run outside the
 sandbox. See [Let CLIO operate desktop applications](/docs/desktop-control/).
 
+### Lean
+
+Runs [lean-lsp-mcp](https://github.com/oOo0oOo/lean-lsp-mcp) (`0.33.0`) through `uvx` to
+state and prove mathematics in Lean 4 with Mathlib, checked by the Lean kernel on this
+computer. It comes with the `lean` plugin (`install-lean`, `prove-in-lean`,
+`lean-verdict`). The server starts and lists its tools even before Lean is installed; the
+agent can install `elan` for your user account and download Mathlib's prebuilt cache with
+your approval, or work in an existing Lean project set in its optional **Lean project
+folder** row. Proofs are checked locally on this computer, while library searches
+(LeanSearch, Loogle, Lean Finder and premise search) send the search query to those public
+services. See [Prove mathematics with Lean](/docs/lean/).
+
 ## Plugins CLIO includes
 
 These plugins bring skills together with an MCP server, and are enabled the same way.
