@@ -2,13 +2,13 @@ PQ21 — clio-agent and gact-tui stay L0; paper-twin knowledge resides solely in
 ================================================================================================
 
 Commits checked:
-- clio-agent: 5a30fb88b (branch claude/pensive-carson-bs4jtd-paper-twin)
-- external/gact-tui: 73b3967bf (branch claude/pensive-carson-bs4jtd-paper-twin)
-- external/clio-agent-marketplace: 62e728d70764257e27cc0c4a8a787439cb617db3 (branch claude/pensive-carson-bs4jtd-paper-twin)
+- clio-agent: branch claude/pensive-carson-bs4jtd-paper-twin (including `session_export_document_media.py`, `routes/session_export.py`, `session_export_archive.py`, `session_export_document.py`, and `site/src/lib/published-conversations.ts`)
+- external/gact-tui: 177a37593 (branch claude/pensive-carson-bs4jtd-paper-twin)
+- external/clio-agent-marketplace: bfbc8496 (branch claude/pensive-carson-bs4jtd-paper-twin; `plugins/paper-twin` 1.0.0 introduced in 62e728d7)
 
-1. Search across clio-agent Python/runtime source (`src/`) for paper-twin terms and test-paper literals
-   Pattern: `paper[-_]twin|Valicourt|Pearson|555476|9304003|Gray-Scott`
-   Result: 0 matches.
+1. Search across clio-agent Python/runtime source (`src/**/*.py`) and site TypeScript (`site/src/*.{ts,tsx}`) for paper-twin terms and test-paper author literals
+   - `src/**/*.py` pattern `paper[-_]twin|Valicourt|Pearson|555476|9304003|Gray-Scott`: 0 matches.
+   - `site/src/*.{ts,tsx}` pattern `\btwin\b|Valicourt|Pearson`: 0 matches.
 
 2. Search across clio-agent Python source (`src/**/*.py`) for `\btwin\b`
    Result: 34 matches across 21 files — every occurrence is generic runtime/systems terminology

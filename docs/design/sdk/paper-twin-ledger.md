@@ -111,12 +111,20 @@ scoring, fixed-version verification, annotated PDF check, and neutral-wording sw
   and `paper/annotated.pdf` verified with `7` `/Highlight` annotations at the finding passages), and
   `PQ29` (full sweep across all `280` items in `PQ22`, `PQ24`, `PQ25`, `PQ26`, and `PQ27`: **`0`
   causes attributed and `0` persons named**).
+- Added the general `omit_document_renders` (`Omit document images`) option to CLIO's Export menu
+  (`PT-D3`: `src/clio_agent/gact/session_export_document_media.py`, `routes/session_export.py`,
+  `session_export_archive.py`, `session_export_document.py`, and `external/gact-tui` `177a37593`),
+  live-verified on the running stack (`docs/design/evidence/paper-twin-2026-12/export-omit-document-images/`),
+  pushed untouched CLIO HTML exports of Paper A (`44,650,780` B) and Paper B (`54,862,361` B) to
+  `JaimeCernuda/clio-exports` (`fca99fdc7a136dc53088a92f32e275e10ced1f46`), pinned them in
+  `site/src/lib/published-conversations.ts`, authored
+  `site/src/content/docs/docs/examples/paper-twin.mdx` (plus `examples/index.mdx`, `sidebar.mjs`,
+  `exports.mdx`), and updated the bundled `guide` plugin docs (`export-docs-markdown.mjs --check`
+  clean).
 
 **In progress.**
 
-- Adding `omit_document_renders` (`Omit document images`) to CLIO's Export dialog, re-exporting and
-  publishing untouched Paper A & Paper B HTML archives to `JaimeCernuda/clio-exports`, and authoring
-  `site/src/content/docs/docs/examples/paper-twin.mdx`.
+- None. All qualification rows, export/publication deliverables, and site docs are complete.
 
 **Waiting on.**
 
@@ -129,7 +137,8 @@ scoring, fixed-version verification, annotated PDF check, and neutral-wording sw
 | --- | --- | --- | --- |
 | clio-agent | `claude/pensive-carson-bs4jtd-paper-twin` | `36e8db76a`, merged `e062b258`, `-marimo` `8d781427`, and `-checks` `cd37e34ee` | updated on commit |
 | clio-agent-marketplace | `claude/pensive-carson-bs4jtd-paper-twin` | `f4ddb9c`, merged `92b7d54a`, `-marimo` `c7dc3a28`, and `-checks` `bfbc8496` | `bfbc8496` |
-| gact-tui | `claude/pensive-carson-bs4jtd-paper-twin` | `5ee0b518b`, merged `0cc1e7f74`, `-marimo` `b6af4fe4`, and `-checks` `502d0145` | `502d0145` |
+| gact-tui | `claude/pensive-carson-bs4jtd-paper-twin` | `5ee0b518b`, merged `0cc1e7f74`, `-marimo` `b6af4fe4`, and `-checks` `502d0145` | `177a37593` |
+| clio-exports (`JaimeCernuda/clio-exports`) | `claude/pensive-carson-bs4jtd-paper-twin` | `main` | `fca99fdc7a136dc53088a92f32e275e10ced1f46` |
 | clio-schemas | none | pinned by clio-agent `pyproject.toml`. Not changed by this plan | unchanged |
 
 **Base.**
@@ -180,6 +189,25 @@ values, JSON `shell_bash` stdout, and exit codes, plus `cd37e34ee` for task-wrap
 envelopes) and merged `--no-ff` into `claude/pensive-carson-bs4jtd-paper-twin` (`204edb04c`).
 Verified live in `sess_6028077175c1`: all 22 quantitative evidence checks and 5 study targets
 resolved cleanly through `outcome` with zero `measurement_field_unknown` errors.
+
+**PT-D3 (settled). General `Omit document images` (`omit_document_renders`) export option and untouched published exports.**
+Neither Paper A (`Optica Open Access Publishing Agreement`) nor Paper B (unverified arXiv deposit)
+permits republishing rendered manuscript pages, and published evidence must be CLIO's own untouched
+HTML export. Added `omit_document_renders: bool = False` across `clio-agent`
+(`src/clio_agent/gact/session_export_document_media.py`, `routes/session_export.py`,
+`session_export_archive.py`, `session_export_document.py`) and `external/gact-tui` (`177a37593`:
+`Omit document images` option in the Export menu and `Document image omitted from this export`
+placeholder card naming the source document and page range). Verified live across parent and child
+sessions (`0` page renders, `0` base64 PDF blobs, all app/marimo/chart images retained;
+`docs/design/evidence/paper-twin-2026-12/export-omit-document-images/`), pushed untouched HTML
+exports to `JaimeCernuda/clio-exports` on `claude/pensive-carson-bs4jtd-paper-twin`
+(`fca99fdc7a136dc53088a92f32e275e10ced1f46`: `papers/Optics-Express-1600G-conversation.html`,
+`44,650,780` B, `sha256: bd3a9a4a685730a3ad5fa6c99b950f2deb910d38c35b606c23bfa0326782774c`;
+`papers/Gray-Scott-patterns-conversation.html`, `54,862,361` B,
+`sha256: cbb2f9ce1de6331864a7d752f731d64aec31ab1ad19066d295a7e45e87111d7f`), pinned that commit in
+`site/src/lib/published-conversations.ts` (`/conversations/papers/optics-interface/` and
+`/conversations/papers/gray-scott/`), and authored `site/src/content/docs/docs/examples/paper-twin.mdx`
+and `site/src/content/docs/docs/exports.mdx`.
 
 ## Decisions, as implemented
 

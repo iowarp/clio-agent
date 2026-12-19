@@ -25,6 +25,9 @@ const quantumExports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-expo
 // The Helene dashboard and its conversation, at the clio-exports commit that holds both.
 const hdf5Exports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-exports/2491664fae6e48cc8d040228a56dfdd0f0dda0e1/';
 
+// Reproducibility companion sessions exported with document images omitted.
+const paperExports = 'https://raw.githubusercontent.com/JaimeCernuda/clio-exports/fca99fdc7a136dc53088a92f32e275e10ced1f46/';
+
 /** Every published conversation, served at /conversations/<collection>/<slug>/. */
 export const conversationCollections: readonly ConversationCollection[] = [
   {
@@ -79,6 +82,17 @@ export const conversationCollections: readonly ConversationCollection[] = [
         sha256: '5bfa67c2d99e08dddd1c214ccecd9898441597142922d267f06e23f3b4bd344b' },
       { slug: 'helene-conversation', file: 'Hurricane-Helene-conversation.html', bytes: 64518605,
         sha256: '9064e3203011a2f4a02e5e2107490348bac67e1d8bbd0904cff6b9a0c815fdac' },
+    ],
+  },
+  {
+    // Reproducibility companions built from two papers, exported with document images omitted.
+    id: 'papers',
+    release: `${paperExports}papers/`,
+    conversations: [
+      { slug: 'optics-interface', file: 'Optics-Express-1600G-conversation.html', bytes: 44650780,
+        sha256: 'bd3a9a4a685730a3ad5fa6c99b950f2deb910d38c35b606c23bfa0326782774c' },
+      { slug: 'gray-scott', file: 'Gray-Scott-patterns-conversation.html', bytes: 54862361,
+        sha256: 'cbb2f9ce1de6331864a7d752f731d64aec31ab1ad19066d295a7e45e87111d7f' },
     ],
   },
 ];

@@ -19,6 +19,11 @@ from clio_agent.gact.artifacts.storage import (
     resolve_workspace_state_artifact_path,
 )
 from clio_agent.gact.routes.workspace_file_policy import is_internal_workspace_file_directory
+from clio_agent.gact.session_export_document_media import (
+    DocumentRenderIndex,
+    scrub_snapshot_document_renders,
+    scrub_transcript_document_renders,
+)
 from clio_agent.gact.session_export_recorded_read import recorded_read_bytes
 from clio_agent.gact.session_export_viewer import write_archive_review
 from clio_agent.platform_paths import path_is_within, win_extended_path
@@ -42,9 +47,17 @@ def build_session_export(
     transcript: dict[str, Any],
     mode: ExportMode,
     visual_review: dict[str, Any] | None = None,
+    *,
+    omit_document_renders: bool = False,
 ) -> Path:
     """Deliver one HTML for Transcript, or a file bundle for Effects and Full."""
-    path = build_archive(app, transcript, mode, visual_review)
+    path = build_archive(
+        app,
+        transcript,
+        mode,
+        visual_review,
+        omit_document_renders=omit_document_renders,
+    )
     if mode != "transcript":
         return path
     fd, filename = tempfile.mkstemp(prefix="clio-session-export-", suffix=".html")
@@ -226,7 +239,13 @@ def _snapshot_workspace_file(archive: zipfile.ZipFile, source: Path, name: str) 
 
 
 def _snapshot_workspace_folder(
-    archive: zipfile.ZipFile, manifest: dict[str, Any], root: Path, prefix: str
+    archive: zipfile.ZipFile,
+    manifest: dict[str, Any],
+    root: Path,
+    prefix: str,
+    *,
+    wid: str = "",
+    render_index: DocumentRenderIndex | None = None,
 ) -> None:
     """Copy one workspace folder at export time; an unreadable path is declared, never fatal.
 
@@ -277,6 +296,11 @@ def _snapshot_workspace_folder(
                 continue
             if not path_is_within(resolved, walk_root):
                 raise ValueError(f"workspace file escaped its root: {_display_path(source)}")
+            if render_index is not None:
+                omitted_info = render_index.omitted_for_path(_display_path(source), wid=wid)
+                if omitted_info is not None:
+                    omissions.append(omitted_info.omission_entry(path=_display_path(source)))
+                    continue
             result = _snapshot_workspace_file(
                 archive, source, f"{prefix}/{source.relative_to(walk_root).as_posix()}"
             )
@@ -288,6 +312,8 @@ def include_tool_outputs(
     app: FastAPI,
     transcript: dict[str, Any],
     manifest: dict[str, Any],
+    *,
+    render_index: DocumentRenderIndex | None = None,
 ) -> None:
     """Include complete output files from each owning session's canonical store.
 
@@ -323,6 +349,11 @@ def include_tool_outputs(
                     {"path": str(source), "reason": "tool_output_not_regular_file"}
                 )
                 continue
+            if render_index is not None:
+                omitted_info = render_index.omitted_for_spill_file(sid, source)
+                if omitted_info is not None:
+                    manifest["omissions"].append(omitted_info.omission_entry(session_id=sid))
+                    continue
             entry = _write_file(archive, source, f"tool-output/{_segment(sid)}/{source.name}")
             entry["source_path"] = str(source)
             entry["session_id"] = sid
@@ -336,6 +367,8 @@ def build_archive(
     transcript: dict[str, Any],
     mode: ExportMode,
     visual_review: dict[str, Any] | None = None,
+    *,
+    omit_document_renders: bool = False,
 ) -> Path:
     """Write an archive to a temporary file using bounded-memory file copies.
 
@@ -347,17 +380,23 @@ def build_archive(
     """
     registry = get_registry(app)
     ids, transforms = _effects(app, transcript) if mode != "transcript" else (set(), [])
+    render_index: DocumentRenderIndex | None = None
+    extra_omissions: list[dict[str, Any]] = []
+    if omit_document_renders:
+        render_index = DocumentRenderIndex(app, transcript)
+        transcript, extra_omissions = scrub_transcript_document_renders(transcript, render_index)
     transcript = {**transcript, "mode": mode, "transforms": transforms}
     manifest: dict[str, Any] = {
         "schema": "clio.session-export.manifest.v1",
         "mode": mode,
+        "omit_document_renders": omit_document_renders,
         "delivery": "single_html" if mode == "transcript" else "zip_bundle",
         "session_id": transcript["session"]["id"],
         "files": [],
         "artifacts": [],
         "skill_files": [],
         "workspace_folders": [],
-        "omissions": [],
+        "omissions": list(extra_omissions),
         "workspace_snapshot": "export_time" if mode == "full" else "not_included",
         "excluded_directories": [*sorted(_EXCLUDED_DIRS), *_EXCLUDED_DIR_PATTERNS]
         if mode == "full"
@@ -372,7 +411,7 @@ def build_archive(
         with zipfile.ZipFile(
             path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True
         ) as archive:
-            include_tool_outputs(archive, app, transcript, manifest)
+            include_tool_outputs(archive, app, transcript, manifest, render_index=render_index)
             for aid in sorted(ids):
                 found = registry.get_by_artifact_id(aid)
                 if found is None:
@@ -381,6 +420,15 @@ def build_archive(
                     )
                     continue
                 record, version = found
+                if render_index is not None:
+                    omitted_art = render_index.omitted_for_path(
+                        str(version.path or record.name),
+                        wid=record.workspace_id,
+                        sha256=version.sha256 or "",
+                    )
+                    if omitted_art is not None:
+                        manifest["omissions"].append(omitted_art.omission_entry(artifact_id=aid))
+                        continue
                 roots = _roots(app, record.workspace_id)
                 owned = resolve_owned_artifact_path(
                     app, version, workspace_root=roots[0] if roots else None
@@ -473,6 +521,11 @@ def build_archive(
                         {"path": original, "reason": "consumed_input_unavailable"}
                     )
                     continue
+                if render_index is not None:
+                    omitted_input = render_index.omitted_for_path(original, sha256=sha or "")
+                    if omitted_input is not None:
+                        manifest["omissions"].append(omitted_input.omission_entry(path=original))
+                        continue
                 identity = f"{original}\0{sha or 'export_time'}".encode()
                 name = f"effects/inputs/{hashlib.sha256(identity).hexdigest()[:16]}/{_segment(original_name)}"
                 entry = _write_file(archive, source, name, expected_sha=sha)
@@ -503,7 +556,14 @@ def build_archive(
                                 }
                             )
                             continue
-                        _snapshot_workspace_folder(archive, manifest, root, prefix)
+                        _snapshot_workspace_folder(
+                            archive,
+                            manifest,
+                            root,
+                            prefix,
+                            wid=wid,
+                            render_index=render_index,
+                        )
             for name, data in {
                 "transcript.json": json.dumps(transcript, ensure_ascii=False, indent=2).encode(),
                 **{
@@ -554,7 +614,19 @@ def build_archive(
                     "sha256": hashlib.sha256(readme).hexdigest(),
                 }
             )
-            write_archive_review(archive, transcript, manifest, visual_review)
+            review_payload = visual_review
+            if (
+                render_index is not None
+                and isinstance(visual_review, dict)
+                and isinstance(visual_review.get("snapshot"), dict)
+            ):
+                review_payload = {
+                    **visual_review,
+                    "snapshot": scrub_snapshot_document_renders(
+                        visual_review["snapshot"], render_index, manifest
+                    ),
+                }
+            write_archive_review(archive, transcript, manifest, review_payload)
             archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
         for wid, hashes in shas.items():
             register_export_gc_roots(app, wid, hashes)

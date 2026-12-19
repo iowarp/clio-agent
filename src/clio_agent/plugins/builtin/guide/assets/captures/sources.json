@@ -807,6 +807,34 @@
     "source": "site/src/assets/captures/papers/paper-threads-on-v2.png",
     "hash": "bdd27ce424ada9d2"
   },
+  "paper-twin-export-omit-document-images": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-export-omit-document-images.png",
+    "hash": "d8ffc0d8a70d5800"
+  },
+  "paper-twin-gray-scott-log-axis": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-gray-scott-log-axis.png",
+    "hash": "aa11773fb3beafca"
+  },
+  "paper-twin-gray-scott-region-comment": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-gray-scott-region-comment.png",
+    "hash": "d0fc900e1e4db8b8"
+  },
+  "paper-twin-gray-scott-science-log": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-gray-scott-science-log.png",
+    "hash": "7fd1c473f90a6c04"
+  },
+  "paper-twin-gray-scott-validation": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-gray-scott-validation.png",
+    "hash": "363d2d663c2312fe"
+  },
+  "paper-twin-optics-twin": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-optics-twin.png",
+    "hash": "1fb693ae34906df7"
+  },
+  "paper-twin-optics-validation": {
+    "source": "site/src/assets/captures/paper-twin/paper-twin-optics-validation.png",
+    "hash": "0f289cb95299a428"
+  },
   "paper-venue-checks": {
     "source": "site/src/assets/captures/papers/paper-venue-checks.png",
     "hash": "71f3339436b69e08"

@@ -14,6 +14,10 @@ from starlette.types import Receive, Scope, Send
 from clio_agent.gact.routes.content_disposition import content_disposition
 from clio_agent.gact.session_export import build_transcript
 from clio_agent.gact.session_export_archive import ExportMode, build_session_export
+from clio_agent.gact.session_export_document_media import (
+    DocumentRenderIndex,
+    scrub_transcript_document_renders,
+)
 from clio_agent.gact.session_export_downloads import ExportDownloads
 from clio_agent.gact.session_export_review import review_summary
 from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
@@ -35,6 +39,7 @@ class VisualExport(BaseModel):
     """An offline review request; optional payloads follow the chosen scope."""
 
     mode: ExportMode = "transcript"
+    omit_document_renders: bool = False
     visual_review: VisualReview
 
 
@@ -105,7 +110,12 @@ def register_session_export_routes(app: FastAPI) -> None:
         try:
             transcript = await asyncio.to_thread(build_transcript, app, sid)
             path = await asyncio.to_thread(
-                build_session_export, app, transcript, body.mode, body.visual_review.model_dump()
+                build_session_export,
+                app,
+                transcript,
+                body.mode,
+                body.visual_review.model_dump(),
+                omit_document_renders=body.omit_document_renders,
             )
             name = str(transcript["session"].get("title") or sid)
             name = "".join(c if c.isalnum() or c in "._-" else "-" for c in name).strip(".-") or sid
@@ -116,15 +126,30 @@ def register_session_export_routes(app: FastAPI) -> None:
             raise _error(409, "session_export_failed", str(exc)) from exc
 
     @app.get("/v1/sessions/{sid}/export", response_model=None)
-    async def export_session(sid: str, mode: ExportMode | None = None) -> Any:
+    async def export_session(
+        sid: str, mode: ExportMode | None = None, omit_document_renders: bool = False
+    ) -> Any:
         """Return raw JSON by default, or a portable ZIP for an explicit export mode."""
         if app.state.sessions.get(sid) is None:
             raise _error(404, "not_found", f"session not found: {sid}")
         try:
             transcript = await asyncio.to_thread(build_transcript, app, sid)
             if mode is None:
+                if omit_document_renders:
+                    cleaned, _ = await asyncio.to_thread(
+                        lambda: scrub_transcript_document_renders(
+                            transcript, DocumentRenderIndex(app, transcript)
+                        )
+                    )
+                    return cleaned
                 return transcript
-            path: Path = await asyncio.to_thread(build_session_export, app, transcript, mode)
+            path: Path = await asyncio.to_thread(
+                build_session_export,
+                app,
+                transcript,
+                mode,
+                omit_document_renders=omit_document_renders,
+            )
         except (OSError, ValueError) as exc:
             raise _error(409, "session_export_failed", str(exc)) from exc
         return _ExportFileResponse(
@@ -149,7 +174,12 @@ def register_session_export_routes(app: FastAPI) -> None:
         try:
             transcript = await asyncio.to_thread(build_transcript, app, sid)
             path = await asyncio.to_thread(
-                build_session_export, app, transcript, body.mode, body.visual_review.model_dump()
+                build_session_export,
+                app,
+                transcript,
+                body.mode,
+                body.visual_review.model_dump(),
+                omit_document_renders=body.omit_document_renders,
             )
         except (OSError, ValueError) as exc:
             raise _error(409, "session_export_failed", str(exc)) from exc
