@@ -73,7 +73,7 @@ https://clio.iowarp.ai/docs/<path>/ (an `index` page is its folder).
 - `docs/flows.md`: **Flows and workflows**. Run several agents on one question as a council, an arena, or a workflow of steps; follow the run, steer it, and decide which flows may run.
 - `docs/subagents.md`: **Subagents**. The subagents CLIO can hand work to, a copy of the agent and the read-only explore, planner and review roles, and the forks an agent makes to try another direction.
 - `docs/commands.md`: **Commands and @ mentions**. Run a command with /, bring in a subagent, workflow, flow or tool server with @, and write your own commands.
-- `docs/science-log.md`: **Science log**. Ask CLIO to answer a question by experiment, then follow its hypotheses, measurements, evidence and conclusions in the Science log.
+- `docs/science-log.md`: **Science log**. Ask CLIO to answer a question by experiment, then follow its ideas, runs, checks, findings and report in the Science log.
 - `docs/models-and-usage.md`: **Models and usage**. See what each connected account has used and has left, let CLIO run parts of the work on other models, and decide which accounts it may spend.
 - `docs/injections.md`: **Updates during a conversation**. Understand reminders, background results and recovered context that appear while CLIO works.
 - `docs/long-running-work.md`: **Continue work over time**. Give CLIO a finishing condition, monitor a running job or schedule a future check, then inspect and stop that work.
