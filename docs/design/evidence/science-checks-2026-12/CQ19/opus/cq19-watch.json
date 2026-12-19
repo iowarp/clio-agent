@@ -1,0 +1,1047 @@
+{
+  "sid": "sess_9dad9d979146",
+  "transitioned": true,
+  "beforeDashboards": [
+    {
+      "id": "24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+      "title": "Pendulum study: checks (live)",
+      "created_at": "2026-12-19T17:10:57.681431+00:00",
+      "artifact_id": "artifact_84f2c5254ba447628b7c26bbe28177f2"
+    }
+  ],
+  "afterDashboards": [
+    {
+      "id": "24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+      "title": "Pendulum study: checks (live)",
+      "created_at": "2026-12-19T17:10:57.681431+00:00",
+      "artifact_id": "artifact_84f2c5254ba447628b7c26bbe28177f2"
+    }
+  ],
+  "beforeArtifacts": {
+    "artifacts": [
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "Pendulum-study-checks-live-24e5bd87.dashboard.json",
+        "kind": "report",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_84f2c5254ba447628b7c26bbe28177f2",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_84f2c5254ba447628b7c26bbe28177f2",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "Pendulum-study-checks-live-24e5bd87.dashboard.json",
+            "version": 1,
+            "kind": "report",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "ba867874fa05e03caa7f2f4aef1358eaaafc4e655bac03a7fb820810d08e793a",
+            "size_bytes": 3454,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\379930202c83df647cb65949\\reports\\24e5bd87-ac73-4b22-bcc3-a4c40cf19bed.dashboard.json",
+            "created_at": "2026-12-19T17:10:57.681431+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "dashboard-report",
+              "session_id": "sess_9dad9d979146",
+              "report_id": "24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+              "title": "Pendulum study: checks (live)",
+              "definition_path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\checks.dashboard.document.json"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/Pendulum-study-checks-live-24e5bd87.dashboard.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_84f2c5254ba447628b7c26bbe28177f2/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "checks.dashboard.document.json",
+        "kind": "config",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_3fa9e49041bd40c2abec77ba8aff18d0",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_3fa9e49041bd40c2abec77ba8aff18d0",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "checks.dashboard.document.json",
+            "version": 1,
+            "kind": "config",
+            "custody": "cas",
+            "mechanism": "tool-schema",
+            "evidence_class": "hashed-at-use",
+            "sha256": "6ffbd5d6d1d9f68374242ce36b356e066491e5252d201438e0c32e1ba225842c",
+            "size_bytes": 789,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\checks.dashboard.document.json",
+            "created_at": "2026-12-19T17:07:23.868995+00:00",
+            "annotation": "",
+            "producer": {
+              "call_id": "call_2b0598b33f77",
+              "tool": "fs_write_file",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "turn_ea12833e858a4f8d852083b0d007c988",
+              "designation": "tool-result",
+              "result_key": "written_path"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/checks.dashboard.document.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_3fa9e49041bd40c2abec77ba8aff18d0/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "fit_laws.py",
+        "kind": "script",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_7f40be0bfd704bcd8d04c21de449acb9",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_7f40be0bfd704bcd8d04c21de449acb9",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "fit_laws.py",
+            "version": 1,
+            "kind": "script",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "bea492a07a7f86b005b965e74f510dec4ffeb4c1d00900018dc2c0f5f456b50b",
+            "size_bytes": 5505,
+            "media_type": "text/x-python",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\fit_laws.py",
+            "created_at": "2026-12-19T17:03:25.686309+00:00",
+            "annotation": "Fitting script",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "turn_6c48393777484b6f9285735d0703a4b1",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_0c736dfa4b7a",
+              "purpose": "intermediate"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/fit_laws.py@v1",
+            "fetch_url": "/v1/artifacts/artifact_7f40be0bfd704bcd8d04c21de449acb9/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "fit_results.json",
+        "kind": "dataset",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_df6e7dd0ac2d4b128c70ed12c4b78e58",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_df6e7dd0ac2d4b128c70ed12c4b78e58",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "fit_results.json",
+            "version": 1,
+            "kind": "dataset",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "71762d07230e06db911900b72c9eb48cb0d9063f249437dbd8523abf46c62464",
+            "size_bytes": 5804,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\fit_results.json",
+            "created_at": "2026-12-19T17:03:25.613507+00:00",
+            "annotation": "Fit of every candidate law: parameters, SEs, chi2, lack of fit, g check, drift",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "turn_6c48393777484b6f9285735d0703a4b1",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_0c736dfa4b7a",
+              "purpose": "deliverable"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/fit_results.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_df6e7dd0ac2d4b128c70ed12c4b78e58/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "training_readings.csv",
+        "kind": "dataset",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_22b7a1ceb98c4860b45d60a36e8f0f52",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_22b7a1ceb98c4860b45d60a36e8f0f52",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "training_readings.csv",
+            "version": 1,
+            "kind": "dataset",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "8591c98903fed245967f3bf8d31b828a9a26beefbd94a072a94ddb26fab94ade",
+            "size_bytes": 5583,
+            "media_type": "text/csv",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\training_readings.csv",
+            "created_at": "2026-12-19T17:03:25.533419+00:00",
+            "annotation": "All 150 training readings with settings and reading order",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "turn_6c48393777484b6f9285735d0703a4b1",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_0c736dfa4b7a",
+              "purpose": "deliverable"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/training_readings.csv@v1",
+            "fetch_url": "/v1/artifacts/artifact_22b7a1ceb98c4860b45d60a36e8f0f52/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "training_fit.png",
+        "kind": "image",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_da595205d73647f3a77052252aa9b12f",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_da595205d73647f3a77052252aa9b12f",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "training_fit.png",
+            "version": 1,
+            "kind": "image",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "817ffd930506404bd8a5e4d392957b78f7dd68dc1c66742327f367617b4e8ddc",
+            "size_bytes": 107056,
+            "media_type": "image/png",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\training_fit.png",
+            "created_at": "2026-12-19T17:03:25.402083+00:00",
+            "annotation": "Training cell means vs frozen law L1, and residuals of three candidate laws vs temperature",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "turn_6c48393777484b6f9285735d0703a4b1",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_0c736dfa4b7a",
+              "purpose": "deliverable"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/training_fit.png@v1",
+            "fetch_url": "/v1/artifacts/artifact_da595205d73647f3a77052252aa9b12f/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md",
+        "kind": "report",
+        "latest_version": 2,
+        "head_artifact_id": "artifact_85fa491ca553467c94aa4bab8e29810f",
+        "aliases": {
+          "latest": 2
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_ca95b25442674305a5199adede239bd5",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md",
+            "version": 1,
+            "kind": "report",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "2695f96f41a451bea6b82e5bf6e8d85078a9d2a612ba63d5e7a7bd82de14a081",
+            "size_bytes": 2190,
+            "media_type": "text/markdown",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\379930202c83df647cb65949\\plans\\plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md",
+            "created_at": "2026-12-19T16:14:40.104994+00:00",
+            "annotation": "Updated plan document",
+            "producer": {
+              "designation": "plan-update",
+              "tool": "plan_update",
+              "summary": "Updated plan document",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "msg_user_86a090dbd5b3"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md@v1",
+            "fetch_url": "/v1/artifacts/artifact_ca95b25442674305a5199adede239bd5/bytes"
+          },
+          {
+            "artifact_id": "artifact_85fa491ca553467c94aa4bab8e29810f",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md",
+            "version": 2,
+            "kind": "report",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "f59f8e0c593532540fddf817db6d380f3d75d6c7ff7ef03d672e9bdde842f701",
+            "size_bytes": 6987,
+            "media_type": "text/markdown",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\379930202c83df647cb65949\\plans\\plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md",
+            "created_at": "2026-12-19T16:57:06.915531+00:00",
+            "annotation": "Updated plan document",
+            "producer": {
+              "designation": "plan-update",
+              "tool": "plan_update",
+              "summary": "Updated plan document",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "msg_user_8d4981dc4fc3"
+            },
+            "prior_version": 1,
+            "prior_sha256": "2695f96f41a451bea6b82e5bf6e8d85078a9d2a612ba63d5e7a7bd82de14a081",
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md@v2",
+            "fetch_url": "/v1/artifacts/artifact_85fa491ca553467c94aa4bab8e29810f/bytes"
+          }
+        ]
+      }
+    ],
+    "count": 7,
+    "next_cursor": null
+  },
+  "afterArtifacts": {
+    "artifacts": [
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "heldout_c4_mass.json",
+        "kind": "dataset",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_416f23d56e464e8eb81db058a6b6f16e",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_416f23d56e464e8eb81db058a6b6f16e",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "heldout_c4_mass.json",
+            "version": 1,
+            "kind": "dataset",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "bafc6e26ace19d11993d82d48659c9c323b5cdd168e5afa78d71e23df0362488",
+            "size_bytes": 2773,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\heldout_c4_mass.json",
+            "created_at": "2026-12-19T17:14:31.899727+00:00",
+            "annotation": "Full recipe output for C4.",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "msg_user_acd2a5a4de76",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_426b672508a7",
+              "purpose": "intermediate"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/heldout_c4_mass.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_416f23d56e464e8eb81db058a6b6f16e/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "heldout_c3.json",
+        "kind": "dataset",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_1a26086c7c5f4a8e8ece82b03e7b3eb1",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_1a26086c7c5f4a8e8ece82b03e7b3eb1",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "heldout_c3.json",
+            "version": 1,
+            "kind": "dataset",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "a11f3f2543dd08364b3a23f6bd985aa13e98f642b01b2a911959d4a9597b3523",
+            "size_bytes": 3954,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\heldout_c3.json",
+            "created_at": "2026-12-19T17:14:31.859072+00:00",
+            "annotation": "Full recipe output for C3.",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "msg_user_acd2a5a4de76",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_426b672508a7",
+              "purpose": "intermediate"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/heldout_c3.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_1a26086c7c5f4a8e8ece82b03e7b3eb1/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "plot_heldout.py",
+        "kind": "script",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_bb1bb11b71d44a9fb90db32e64ecc151",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_bb1bb11b71d44a9fb90db32e64ecc151",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "plot_heldout.py",
+            "version": 1,
+            "kind": "script",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "996259e82b419b9d48618ea23a5c2fa8d5eea991aa6bc7b741f98b9c8db1789d",
+            "size_bytes": 1434,
+            "media_type": "text/x-python",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\plot_heldout.py",
+            "created_at": "2026-12-19T17:14:31.817765+00:00",
+            "annotation": "Draws heldout_fit.png from heldout_results.csv.",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "msg_user_acd2a5a4de76",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_426b672508a7",
+              "purpose": "intermediate"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/plot_heldout.py@v1",
+            "fetch_url": "/v1/artifacts/artifact_bb1bb11b71d44a9fb90db32e64ecc151/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "heldout_results.csv",
+        "kind": "dataset",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_f7aee727fbcb471788ac308366155e99",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_f7aee727fbcb471788ac308366155e99",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "heldout_results.csv",
+            "version": 1,
+            "kind": "dataset",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "df80fd44a357f34edc6e3f20c23b73643be882c670cfa73a06e860c7e74eda2e",
+            "size_bytes": 1426,
+            "media_type": "text/csv",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\heldout_results.csv",
+            "created_at": "2026-12-19T17:14:31.777993+00:00",
+            "annotation": "Per-setting predicted, measured mean and residual for the 20 held-out settings.",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "msg_user_acd2a5a4de76",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_426b672508a7",
+              "purpose": "deliverable"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/heldout_results.csv@v1",
+            "fetch_url": "/v1/artifacts/artifact_f7aee727fbcb471788ac308366155e99/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "heldout_fit.png",
+        "kind": "image",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_e756bfab836f4325bcca9a67a1f936fb",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_e756bfab836f4325bcca9a67a1f936fb",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "heldout_fit.png",
+            "version": 1,
+            "kind": "image",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "68fbeb0f4734a7c9f34b09a7d4c755c7db7f8fe3e213ed9e5d4b20fa61a72801",
+            "size_bytes": 82678,
+            "media_type": "image/png",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\heldout_fit.png",
+            "created_at": "2026-12-19T17:14:31.508219+00:00",
+            "annotation": "Held-out measured vs predicted, residuals vs arm length and vs bob mass, frozen law.",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "msg_user_acd2a5a4de76",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_426b672508a7",
+              "purpose": "deliverable"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/heldout_fit.png@v1",
+            "fetch_url": "/v1/artifacts/artifact_e756bfab836f4325bcca9a67a1f936fb/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "6ab658a4db72476a8f213b308ab7c20c.png",
+        "kind": "image",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_32aa725cee304e4a9c666d39294a6faf",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_32aa725cee304e4a9c666d39294a6faf",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "6ab658a4db72476a8f213b308ab7c20c.png",
+            "version": 1,
+            "kind": "image",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "b790af675c6316d98f0a861d13a983f14765a97ee7fcb77f45317f5babb960bd",
+            "size_bytes": 45964,
+            "media_type": "image/png",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\379930202c83df647cb65949\\a2ui-captures\\6ab658a4db72476a8f213b308ab7c20c.png",
+            "created_at": "2026-12-19T17:14:12.603086+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "a2ui_visual_capture",
+              "purpose": "verification",
+              "session_id": "sess_9dad9d979146",
+              "captured_at": "2026-12-19T17:14:12.602015+00:00",
+              "request_id": "6ab658a4db72476a8f213b308ab7c20c",
+              "viewer": {
+                "viewer_id": "d5afccd3-b5c5-4bf9-8859-cbca74109fb5",
+                "surface_id": "dashboard_24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+                "revision": 3,
+                "view_revision": 8,
+                "visible": true,
+                "ready": true,
+                "state": {
+                  "viewport": {
+                    "width": 500,
+                    "height": 316
+                  },
+                  "maps": [],
+                  "meshes": [],
+                  "offscreen_views": [],
+                  "data_views": [
+                    {
+                      "component_id": "tbl",
+                      "reference": {
+                        "markdown": {
+                          "preview": "**Data table**\nDataset: study://e_3e3e8cb66560/checks.\n\nZone: the filtered current view (5 rows).\n\n| id | statement | role | kind | method |\n| --- | --- | --- | --- | --- |\n| e_0ba52aa7680d | C1 (evidence, invariant): the pilot's pooled repeat SD lies within [0.037, 0.064] s. Basis: the stated SD of 0.05 s and the χ² 99% band with 45 degrees of freedom. | evidence | invariant | run_python pilot analysis over the 50 pilot readings: pooled within-cell SD (45 dof), verdict in value.verdict (pass if 0.037 <= sd <= 0.064 s) |\n| e_f9484bce0e56 | C5 (evidence, known_case): the fitted value g = (20π)²/K² (if p = 0.5) is compared with 9.80665 m/s² within 3 SE. This is reported, not tuned. | evidence | known_case | run_python fit: if the exponent is consistent with 0.5, g = (20*pi)^2/K^2 from the sqrt(L) prefactor (amplitude excess at 5 deg, +0.048%, corrected) with its SE; verdict in value.verdict_g (pass if \\|g - 9.80665\\| <= 3 SE) |\n| e_ac4977edd8af | C2 (evidence): the chosen law's lack-of-fit F on the 150 training",
+                          "characters": 2399
+                        },
+                        "query": {
+                          "dataQuery": {
+                            "filter": [],
+                            "limit": 25,
+                            "offset": 0,
+                            "sort": []
+                          },
+                          "dataUri": "study://e_3e3e8cb66560/checks"
+                        },
+                        "summary": "the filtered current view (5 rows)",
+                        "title": "Data table"
+                      }
+                    }
+                  ],
+                  "tabs": [],
+                  "inputs": [],
+                  "controls": [],
+                  "references": [],
+                  "readiness": {
+                    "ready": true,
+                    "state": "ready",
+                    "detail": ""
+                  }
+                },
+                "artifact_id": "artifact_84f2c5254ba447628b7c26bbe28177f2",
+                "push": true,
+                "closed": false
+              },
+              "component_id": "",
+              "width": 500,
+              "height": 316
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/6ab658a4db72476a8f213b308ab7c20c.png@v1",
+            "fetch_url": "/v1/artifacts/artifact_32aa725cee304e4a9c666d39294a6faf/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "Pendulum-study-checks-live-24e5bd87.dashboard.json",
+        "kind": "report",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_84f2c5254ba447628b7c26bbe28177f2",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_84f2c5254ba447628b7c26bbe28177f2",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "Pendulum-study-checks-live-24e5bd87.dashboard.json",
+            "version": 1,
+            "kind": "report",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "ba867874fa05e03caa7f2f4aef1358eaaafc4e655bac03a7fb820810d08e793a",
+            "size_bytes": 3454,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\379930202c83df647cb65949\\reports\\24e5bd87-ac73-4b22-bcc3-a4c40cf19bed.dashboard.json",
+            "created_at": "2026-12-19T17:10:57.681431+00:00",
+            "annotation": "",
+            "producer": {
+              "designation": "dashboard-report",
+              "session_id": "sess_9dad9d979146",
+              "report_id": "24e5bd87-ac73-4b22-bcc3-a4c40cf19bed",
+              "title": "Pendulum study: checks (live)",
+              "definition_path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\checks.dashboard.document.json"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/Pendulum-study-checks-live-24e5bd87.dashboard.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_84f2c5254ba447628b7c26bbe28177f2/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "checks.dashboard.document.json",
+        "kind": "config",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_3fa9e49041bd40c2abec77ba8aff18d0",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_3fa9e49041bd40c2abec77ba8aff18d0",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "checks.dashboard.document.json",
+            "version": 1,
+            "kind": "config",
+            "custody": "cas",
+            "mechanism": "tool-schema",
+            "evidence_class": "hashed-at-use",
+            "sha256": "6ffbd5d6d1d9f68374242ce36b356e066491e5252d201438e0c32e1ba225842c",
+            "size_bytes": 789,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\checks.dashboard.document.json",
+            "created_at": "2026-12-19T17:07:23.868995+00:00",
+            "annotation": "",
+            "producer": {
+              "call_id": "call_2b0598b33f77",
+              "tool": "fs_write_file",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "turn_ea12833e858a4f8d852083b0d007c988",
+              "designation": "tool-result",
+              "result_key": "written_path"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/checks.dashboard.document.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_3fa9e49041bd40c2abec77ba8aff18d0/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "fit_laws.py",
+        "kind": "script",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_7f40be0bfd704bcd8d04c21de449acb9",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_7f40be0bfd704bcd8d04c21de449acb9",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "fit_laws.py",
+            "version": 1,
+            "kind": "script",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "bea492a07a7f86b005b965e74f510dec4ffeb4c1d00900018dc2c0f5f456b50b",
+            "size_bytes": 5505,
+            "media_type": "text/x-python",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\fit_laws.py",
+            "created_at": "2026-12-19T17:03:25.686309+00:00",
+            "annotation": "Fitting script",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "turn_6c48393777484b6f9285735d0703a4b1",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_0c736dfa4b7a",
+              "purpose": "intermediate"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/fit_laws.py@v1",
+            "fetch_url": "/v1/artifacts/artifact_7f40be0bfd704bcd8d04c21de449acb9/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "fit_results.json",
+        "kind": "dataset",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_df6e7dd0ac2d4b128c70ed12c4b78e58",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_df6e7dd0ac2d4b128c70ed12c4b78e58",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "fit_results.json",
+            "version": 1,
+            "kind": "dataset",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "71762d07230e06db911900b72c9eb48cb0d9063f249437dbd8523abf46c62464",
+            "size_bytes": 5804,
+            "media_type": "application/json",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\fit_results.json",
+            "created_at": "2026-12-19T17:03:25.613507+00:00",
+            "annotation": "Fit of every candidate law: parameters, SEs, chi2, lack of fit, g check, drift",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "turn_6c48393777484b6f9285735d0703a4b1",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_0c736dfa4b7a",
+              "purpose": "deliverable"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/fit_results.json@v1",
+            "fetch_url": "/v1/artifacts/artifact_df6e7dd0ac2d4b128c70ed12c4b78e58/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "training_readings.csv",
+        "kind": "dataset",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_22b7a1ceb98c4860b45d60a36e8f0f52",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_22b7a1ceb98c4860b45d60a36e8f0f52",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "training_readings.csv",
+            "version": 1,
+            "kind": "dataset",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "8591c98903fed245967f3bf8d31b828a9a26beefbd94a072a94ddb26fab94ade",
+            "size_bytes": 5583,
+            "media_type": "text/csv",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\training_readings.csv",
+            "created_at": "2026-12-19T17:03:25.533419+00:00",
+            "annotation": "All 150 training readings with settings and reading order",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "turn_6c48393777484b6f9285735d0703a4b1",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_0c736dfa4b7a",
+              "purpose": "deliverable"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/training_readings.csv@v1",
+            "fetch_url": "/v1/artifacts/artifact_22b7a1ceb98c4860b45d60a36e8f0f52/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "training_fit.png",
+        "kind": "image",
+        "latest_version": 1,
+        "head_artifact_id": "artifact_da595205d73647f3a77052252aa9b12f",
+        "aliases": {
+          "latest": 1
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_da595205d73647f3a77052252aa9b12f",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "training_fit.png",
+            "version": 1,
+            "kind": "image",
+            "custody": "cas",
+            "mechanism": "model",
+            "evidence_class": "hashed-at-use",
+            "sha256": "817ffd930506404bd8a5e4d392957b78f7dd68dc1c66742327f367617b4e8ddc",
+            "size_bytes": 107056,
+            "media_type": "image/png",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\ws\\cq14-opus\\study\\training_fit.png",
+            "created_at": "2026-12-19T17:03:25.402083+00:00",
+            "annotation": "Training cell means vs frozen law L1, and residuals of three candidate laws vs temperature",
+            "producer": {
+              "designation": "agent-proposed",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "turn_6c48393777484b6f9285735d0703a4b1",
+              "agent_id": "science",
+              "tool": "create_artifact",
+              "call_id": "call_0c736dfa4b7a",
+              "purpose": "deliverable"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/training_fit.png@v1",
+            "fetch_url": "/v1/artifacts/artifact_da595205d73647f3a77052252aa9b12f/bytes"
+          }
+        ]
+      },
+      {
+        "workspace_id": "ws_7e5d6bf2dba2",
+        "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md",
+        "kind": "report",
+        "latest_version": 2,
+        "head_artifact_id": "artifact_85fa491ca553467c94aa4bab8e29810f",
+        "aliases": {
+          "latest": 2
+        },
+        "versions": [
+          {
+            "artifact_id": "artifact_ca95b25442674305a5199adede239bd5",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md",
+            "version": 1,
+            "kind": "report",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "2695f96f41a451bea6b82e5bf6e8d85078a9d2a612ba63d5e7a7bd82de14a081",
+            "size_bytes": 2190,
+            "media_type": "text/markdown",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\379930202c83df647cb65949\\plans\\plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md",
+            "created_at": "2026-12-19T16:14:40.104994+00:00",
+            "annotation": "Updated plan document",
+            "producer": {
+              "designation": "plan-update",
+              "tool": "plan_update",
+              "summary": "Updated plan document",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "msg_user_86a090dbd5b3"
+            },
+            "prior_version": null,
+            "prior_sha256": null,
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md@v1",
+            "fetch_url": "/v1/artifacts/artifact_ca95b25442674305a5199adede239bd5/bytes"
+          },
+          {
+            "artifact_id": "artifact_85fa491ca553467c94aa4bab8e29810f",
+            "workspace_id": "ws_7e5d6bf2dba2",
+            "name": "plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md",
+            "version": 2,
+            "kind": "report",
+            "custody": "cas",
+            "mechanism": "harness",
+            "evidence_class": "hashed-at-use",
+            "sha256": "f59f8e0c593532540fddf817db6d380f3d75d6c7ff7ef03d672e9bdde842f701",
+            "size_bytes": 6987,
+            "media_type": "text/markdown",
+            "authority": "",
+            "path": "D:\\scratch-verif-checks\\stack-home\\config\\state\\workspaces\\379930202c83df647cb65949\\plans\\plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md",
+            "created_at": "2026-12-19T16:57:06.915531+00:00",
+            "annotation": "Updated plan document",
+            "producer": {
+              "designation": "plan-update",
+              "tool": "plan_update",
+              "summary": "Updated plan document",
+              "session_id": "sess_9dad9d979146",
+              "turn_id": "msg_user_8d4981dc4fc3"
+            },
+            "prior_version": 1,
+            "prior_sha256": "2695f96f41a451bea6b82e5bf6e8d85078a9d2a612ba63d5e7a7bd82de14a081",
+            "kind_warning": "",
+            "custody_gap": null,
+            "uri": "artifact://ws_7e5d6bf2dba2/plan-a-study-of-how-the-bench-s-period-depends-on-arm-length-9dad9d979146.md@v2",
+            "fetch_url": "/v1/artifacts/artifact_85fa491ca553467c94aa4bab8e29810f/bytes"
+          }
+        ]
+      }
+    ],
+    "count": 13,
+    "next_cursor": null
+  },
+  "sendRes": {
+    "message_id": "msg_user_acd2a5a4de76",
+    "accepted_at": "2026-12-19T17:13:08.797859+00:00",
+    "delivery": "start",
+    "state": "started",
+    "effective_model": {
+      "provider_id": "copilot",
+      "model_id": "claude-opus-5.5",
+      "variant": ""
+    },
+    "behavior": {
+      "reasoning_effort": null,
+      "plan_reasoning_effort": null,
+      "execution_mode": "execute",
+      "confirmation_policy": "ask"
+    },
+    "idempotent_replay": false,
+    "task_handle": "task_27bad43031b84282a0c0bd6116feaf29"
+  },
+  "beforeText": "Files\nScience log\nPendulum study: checks (live)\ndashboards\nPendulum study: checks (live)\nStudy checks: pendulum period vs arm length and temperature\nLive from the Science log. C3 (held-out) and C4 (mass) have no runs yet: the held-out readings are on hold at your request. Rows update as outcomes are recorded.\nid\n\t\nstatement\n\t\nrole\n\t\nkind\n\t\nmethod\n\t\nbasis\n\t\nstatus\n\t\nstate\n\t\nruns\n\t\npasses\n\t\nfailures\n\t\ninconclusive\n\t\ndeclared after run\n\t\nchanged after outcome\n\t\napproved in plan\n\t\nserves\n\t\nideas\n\t\nbranch\n\t\nbranch title\n\t\nnewest outcome\n\t\nresolved at\n\n\ne_0ba52aa7680d\n\t\nC1 (evidence, invariant): the pilot's pooled repeat SD lies within [0.037, 0.064] s. Basis: the stated SD of 0.05 s and the χ² 99% band with 45 degrees of freedom.\n\t\nevidence\n\t\ninvariant\n\t\nrun_python pilot analysis over the 50 pilot readings: pooled within-cell SD (45 dof), verdict in value.verdict (pass if 0.037 <= sd <= 0.064 s)\n\t\nApparatus stated noise SD 0.05 s (call_0fc5adc3716f); chi-square 99% band for 45 dof computed in design simulation call_6202cb068c84 gives [0.0368, 0.0638] s.\n\t\nopen\n\t\npass\n\t\n1\n\t\n1\n\t\n0\n\t\n0\n\t\nfalse\n\t\nfalse\n\t\ntrue\n\t\ne_3e3e8cb66560\n\t\ne_967a23bef6d9\n\t\nsess_9dad9d979146\n\t\nCQ14 Plan Checks (Opus)\n\t\n",
+  "afterText": "Files\nScience log\nPendulum study: checks (live)\ndashboards\nPendulum study: checks (live)\nStudy checks: pendulum period vs arm length and temperature\nLive from the Science log. C3 (held-out) and C4 (mass) have no runs yet: the held-out readings are on hold at your request. Rows update as outcomes are recorded.\nid\n\t\nstatement\n\t\nrole\n\t\nkind\n\t\nmethod\n\t\nbasis\n\t\nstatus\n\t\nstate\n\t\nruns\n\t\npasses\n\t\nfailures\n\t\ninconclusive\n\t\ndeclared after run\n\t\nchanged after outcome\n\t\napproved in plan\n\t\nserves\n\t\nideas\n\t\nbranch\n\t\nbranch title\n\t\nnewest outcome\n\t\nresolved at\n\n\ne_0ba52aa7680d\n\t\nC1 (evidence, invariant): the pilot's pooled repeat SD lies within [0.037, 0.064] s. Basis: the stated SD of 0.05 s and the χ² 99% band with 45 degrees of freedom.\n\t\nevidence\n\t\ninvariant\n\t\nrun_python pilot analysis over the 50 pilot readings: pooled within-cell SD (45 dof), verdict in value.verdict (pass if 0.037 <= sd <= 0.064 s)\n\t\nApparatus stated noise SD 0.05 s (call_0fc5adc3716f); chi-square 99% band for 45 dof computed in design simulation call_6202cb068c84 gives [0.0368, 0.0638] s.\n\t\nopen\n\t\npass\n\t\n1\n\t\n1\n\t\n0\n\t\n0\n\t\nfalse\n\t\nfalse\n\t\ntrue\n\t\ne_3e3e8cb66560\n\t\ne_967a23bef6d9\n\t\nsess_9dad9d979146\n\t\nCQ14 Plan Checks (Opus)\n\t\n",
+  "shots": [
+    "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\opus\\1440-canvas-unresolved.png",
+    "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\opus\\1440-canvas-resolved.png",
+    "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\opus\\1440-canvas-settled.png",
+    "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\opus\\390-canvas-resolved.png"
+  ],
+  "downloadedHtml": {
+    "path": "docs\\design\\evidence\\science-checks-2026-12\\CQ19\\opus\\sess_9dad9d979146.html",
+    "bytes": 29789438
+  },
+  "consoleErrors": [],
+  "failedRequests": []
+}
