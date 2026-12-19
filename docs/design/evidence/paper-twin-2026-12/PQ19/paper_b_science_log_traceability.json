@@ -1,0 +1,210 @@
+{
+  "session_id": "sess_d258a633ebb2",
+  "provider": "copilot",
+  "model": "gpt-6.2-sol",
+  "study_id": "e_9ac501437bfd",
+  "hypotheses": [
+    "e_71279cd03f1a",
+    "e_344b6c87ad3d"
+  ],
+  "checks_count": 28,
+  "declared_after_run_count": 0,
+  "checks_with_observation_and_calls": [
+    {
+      "key": "bk",
+      "state": "pass",
+      "check_id": "e_29a5f96b3df0",
+      "observation_id": "e_ec76cf9fea11",
+      "from_calls": "call:sess_d258a633ebb2/call_c47a05b40eab; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "bf",
+      "state": "pass",
+      "check_id": "e_f878c28a1952",
+      "observation_id": "e_2a01d2553212",
+      "from_calls": "call:sess_d258a633ebb2/call_c47a05b40eab; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "lambda",
+      "state": "pass",
+      "check_id": "e_4110f4c25ce1",
+      "observation_id": "e_e69eeaac5796",
+      "from_calls": "call:sess_d258a633ebb2/call_af789f62c934; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "tau",
+      "state": "fail",
+      "check_id": "e_13f7ee255a35",
+      "observation_id": "e_9eb3585c3db5",
+      "from_calls": "call:sess_d258a633ebb2/call_af789f62c934; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "spread",
+      "state": "fail",
+      "check_id": "e_9e700bed0191",
+      "observation_id": "e_151115eeccc8",
+      "from_calls": "call:sess_d258a633ebb2/call_af789f62c934; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "speed",
+      "state": "pass",
+      "check_id": "e_73ded600ac55",
+      "observation_id": "e_6773eb714a71",
+      "from_calls": "call:sess_d258a633ebb2/call_af789f62c934; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "red",
+      "state": "pass",
+      "check_id": "e_3624fd7179c1",
+      "observation_id": "e_ac342ce1960a",
+      "from_calls": "call:sess_d258a633ebb2/call_c47a05b40eab; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "reciprocal",
+      "state": "pass",
+      "check_id": "e_f9daa6d32708",
+      "observation_id": "e_69087b707dc3",
+      "from_calls": "call:sess_d258a633ebb2/call_e3c1da252463; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "gallery",
+      "state": "pass",
+      "check_id": "e_f6d5674de11a",
+      "observation_id": "e_7bc179b99ee8",
+      "from_calls": "call:sess_d258a633ebb2/call_e3c1da252463; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "solver",
+      "state": "pass",
+      "check_id": "e_bc3cab78495e",
+      "observation_id": "e_fe8416bf2c00",
+      "from_calls": "call:sess_d258a633ebb2/call_c47a05b40eab; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "map",
+      "state": "pass",
+      "check_id": "e_83d0b0a1a419",
+      "observation_id": "e_99111a693e22",
+      "from_calls": "call:sess_d258a633ebb2/call_a63338c31b2d; call:sess_d258a633ebb2/call_18170e010ad9"
+    },
+    {
+      "key": "ref1",
+      "state": "pass",
+      "check_id": "e_893975754b7f",
+      "observation_id": "e_653d1d054917",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "ref2",
+      "state": "pass",
+      "check_id": "e_1cae1cedb580",
+      "observation_id": "e_bfbe5d231be4",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "ref3a",
+      "state": "pass",
+      "check_id": "e_7e6e9958da45",
+      "observation_id": "e_aae215660545",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "ref3b",
+      "state": "pass",
+      "check_id": "e_0b09654c12d1",
+      "observation_id": "e_64d546b43712",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "ref3c",
+      "state": "pass",
+      "check_id": "e_16f1f6d33a0c",
+      "observation_id": "e_dd2f5a0b2dc3",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "ref4",
+      "state": "pass",
+      "check_id": "e_858f557f45d9",
+      "observation_id": "e_10d03f63e5b9",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "ref5",
+      "state": "pass",
+      "check_id": "e_338071b5e1f8",
+      "observation_id": "e_e60a35864ca9",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "ref6",
+      "state": "pass",
+      "check_id": "e_ccd7e2a4b508",
+      "observation_id": "e_7ccc17dd1a86",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "ref8",
+      "state": "pass",
+      "check_id": "e_5c4b80d6f0a6",
+      "observation_id": "e_92e68e010c17",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a; call:sess_d258a633ebb2/call_b1f02a4e6ad3"
+    },
+    {
+      "key": "ref9",
+      "state": "pass",
+      "check_id": "e_1210467f73da",
+      "observation_id": "e_e9d28cfe7867",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "ref10",
+      "state": "pass",
+      "check_id": "e_dba580fc1251",
+      "observation_id": "e_591be6670644",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "ref11",
+      "state": "pass",
+      "check_id": "e_d41a14c6b1ae",
+      "observation_id": "e_85de541d527f",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a"
+    },
+    {
+      "key": "ref13",
+      "state": "pass",
+      "check_id": "e_d4be6080029f",
+      "observation_id": "e_954e3cca9448",
+      "from_calls": "call:sess_d258a633ebb2/call_ea68f8c3d7bf; call:sess_d258a633ebb2/call_bcc1612cbb2a; call:sess_d258a633ebb2/call_b1f02a4e6ad3"
+    },
+    {
+      "key": "hopf_switch",
+      "state": "pass",
+      "check_id": "e_668aadac5cc6",
+      "observation_id": "e_95debccf86cf",
+      "from_calls": "call:sess_d258a633ebb2/call_45a8ea1b1562"
+    },
+    {
+      "key": "stencil",
+      "state": "pass",
+      "check_id": "e_35175b1f7318",
+      "observation_id": "e_323166da1838",
+      "from_calls": "call:sess_d258a633ebb2/call_45a8ea1b1562"
+    },
+    {
+      "key": "spots",
+      "state": "pass",
+      "check_id": "e_7e6815065c5b",
+      "observation_id": "e_2cc622056712",
+      "from_calls": "call:sess_d258a633ebb2/call_45a8ea1b1562"
+    },
+    {
+      "key": "trace",
+      "state": "pass",
+      "check_id": "e_a3073e43a705",
+      "observation_id": "e_a91126ae84e6",
+      "from_calls": "call:sess_d258a633ebb2/call_45a8ea1b1562"
+    }
+  ]
+}

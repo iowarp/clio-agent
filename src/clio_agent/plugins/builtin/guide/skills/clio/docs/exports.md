@@ -20,6 +20,7 @@ before sending it.
 | A figure for a slide or draft | **PNG image** in a supported visual's download menu. | The rendered image; no interactive controls. |
 | A dashboard to explore | **HTML dashboard** in the dashboard viewer. | The report, captured data, and supported local interactions. |
 | Your questions, answers, and recorded work | Session **Download HTML**. | One readable review file with its viewer resources. |
+| A conversation about a paywalled or licensed document | **Omit attached document content**, then **Download HTML** or **Download ZIP**. | The review, Science log, and app captures, with copied passages and rendered document pages replaced by placeholders. |
 | The conversation and its session files | **Artifacts**, then **Download ZIP**. | The review, recorded traces, and captured session inputs and outputs. |
 | The investigation and the current workspace | **Workspace files**, then **Download ZIP**. | The session export plus registered workspace files as they exist now. |
 
@@ -33,8 +34,13 @@ For the dashboard's exact buttons and actual output files,
 1. Open the conversation's **⋯** menu at the upper right, or the conversation's
    menu in the left sidebar. Choose **Export**.
 
-2. For a review of the conversation, leave both checkboxes clear and choose
-   **Download HTML**.
+2. For a review of the conversation, leave the checkboxes clear and choose
+   **Download HTML**. If the session read a paywalled or licensed document whose
+   text or pages you cannot redistribute, check **Omit attached document content**
+   first. The menu lists how many copied passages and rendered images will be
+   omitted per document, and replaces each one in the archive with a short
+   placeholder naming the document and page while keeping the agent's own short
+   quotes, tool calls, Science logs, and app captures intact.
 
 3. Open the downloaded HTML in your browser. The recipient can read it without
    CLIO installed or running.

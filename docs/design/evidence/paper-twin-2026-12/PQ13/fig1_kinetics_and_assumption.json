@@ -1,0 +1,75 @@
+{
+  "session_id": "sess_d258a633ebb2",
+  "provider": "copilot",
+  "model": "gpt-6.2-sol",
+  "kinetics_assumption": [
+    {
+      "parameter": "Kinetics",
+      "value_taken": "Solve UV=F+k at V>0; discriminant zero gives F=4(F+k)^2. Trace zero implies V\u00b2=k.",
+      "reason": "Rebuild choice or omitted derivation (not fitted)",
+      "depends_on_it": "Fig. 1",
+      "group": "Fig. 1",
+      "fitted": false,
+      "fitted_to_claim": null
+    }
+  ],
+  "kinetics_checks": [
+    {
+      "key": "bk",
+      "location": "p. 6, Fig. 1",
+      "quantity": "k at nonzero double-zero",
+      "reported_value": 0.0625,
+      "low": 0.06245,
+      "high": 0.06255,
+      "recomputed_value": 0.0625,
+      "difference": 0.0,
+      "state": "pass",
+      "role": "evidence",
+      "runs": 1,
+      "declared_after_run": false,
+      "statement": "k at nonzero double-zero: require [0.06245, 0.06255]",
+      "check_id": "e_29a5f96b3df0",
+      "observation_id": "e_ec76cf9fea11",
+      "from_calls": "call:sess_d258a633ebb2/call_c47a05b40eab; call:sess_d258a633ebb2/call_bcc1612cbb2a",
+      "basis": "p. 6, Fig. 1; user-selected factor-of-two for explicitly rough estimates, otherwise printed precision or stated interval."
+    },
+    {
+      "key": "bf",
+      "location": "p. 6, Fig. 1",
+      "quantity": "F at nonzero double-zero",
+      "reported_value": 0.0625,
+      "low": 0.06245,
+      "high": 0.06255,
+      "recomputed_value": 0.0625,
+      "difference": 0.0,
+      "state": "pass",
+      "role": "evidence",
+      "runs": 1,
+      "declared_after_run": false,
+      "statement": "F at nonzero double-zero: require [0.06245, 0.06255]",
+      "check_id": "e_f878c28a1952",
+      "observation_id": "e_2a01d2553212",
+      "from_calls": "call:sess_d258a633ebb2/call_c47a05b40eab; call:sess_d258a633ebb2/call_bcc1612cbb2a",
+      "basis": "p. 6, Fig. 1; user-selected factor-of-two for explicitly rough estimates, otherwise printed precision or stated interval."
+    },
+    {
+      "key": "hopf_switch",
+      "location": "p. 3 and Fig. 1 caption",
+      "quantity": "First Lyapunov coefficient crosses from negative to positive at k in [0.0345,0.0355] on physical Hopf branch",
+      "reported_value": null,
+      "low": null,
+      "high": null,
+      "recomputed_value": 0.03515625000000679,
+      "difference": null,
+      "state": "pass",
+      "role": "evidence",
+      "runs": 1,
+      "declared_after_run": false,
+      "statement": "First Lyapunov coefficient crosses from negative to positive at k in [0.0345,0.0355] on physical Hopf branch",
+      "check_id": "e_668aadac5cc6",
+      "observation_id": "e_95debccf86cf",
+      "from_calls": "call:sess_d258a633ebb2/call_45a8ea1b1562",
+      "basis": "p. 3 and Fig. 1 caption; printed precision"
+    }
+  ]
+}

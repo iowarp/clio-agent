@@ -1,0 +1,12 @@
+{
+  "session_id": "sess_d258a633ebb2",
+  "watched_file": "twins/patt-sol-9304003/view.json",
+  "mechanism": "mo.watch.file(base / \"view.json\") in dedicated watch cell + atomic os.replace in refresh_view.py",
+  "observed_transitions": [
+    "Rebuild. 12 of 63 settings. A structured state is not a Greek-label verification.",
+    "Rebuild. 13 of 63 settings. A structured state is not a Greek-label verification.",
+    "Rebuild. 14 of 63 settings. A structured state is not a Greek-label verification."
+  ],
+  "main_frame_navigations_during_updates": 1,
+  "browser_reloads": 0
+}

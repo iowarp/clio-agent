@@ -1,0 +1,424 @@
+{
+  "coverage_count": 23,
+  "coverage": [
+    {
+      "panel": "Fig. 1",
+      "page": 2,
+      "source_topic": "Technology growth",
+      "status": "Rebuilt",
+      "method_or_blocker": "Annualization from legend multipliers; historical points not reconstructed."
+    },
+    {
+      "panel": "Fig. 2",
+      "page": 3,
+      "source_topic": "Pluggable, NPO and CPO architectures",
+      "status": "Context",
+      "method_or_blocker": "Schematic, not numerical model output."
+    },
+    {
+      "panel": "Fig. 3",
+      "page": 4,
+      "source_topic": "1D versus 2D chiplet layouts",
+      "status": "Partial",
+      "method_or_blocker": "Ideal row scaling only; routing and mechanical feasibility not simulated."
+    },
+    {
+      "panel": "Fig. 4",
+      "page": 4,
+      "source_topic": "Full-radix topology",
+      "status": "Partial",
+      "method_or_blocker": "Switch count arithmetic in worked example; schematic not copied."
+    },
+    {
+      "panel": "Fig. 5",
+      "page": 5,
+      "source_topic": "Stacked-die assembly",
+      "status": "Partial",
+      "method_or_blocker": "Edge density and fiber count; no device fabrication model."
+    },
+    {
+      "panel": "Fig. 6",
+      "page": 7,
+      "source_topic": "EO/OE models and eye diagrams",
+      "status": "Not rebuilt",
+      "method_or_blocker": "Need measured/EM transfer files, nonlinear coefficients, stimulus, receiver equalization, jitter and noise."
+    },
+    {
+      "panel": "Fig. 7",
+      "page": 9,
+      "source_topic": "Power delivery network",
+      "status": "Context",
+      "method_or_blocker": "Topology schematic; original circuit and extraction files not provided."
+    },
+    {
+      "panel": "Fig. 8",
+      "page": 9,
+      "source_topic": "Rail voltage and spectral content",
+      "status": "Not rebuilt",
+      "method_or_blocker": "Need Touchstone networks, current stimuli, rail and probe definitions."
+    },
+    {
+      "panel": "Fig. 9",
+      "page": 10,
+      "source_topic": "Impedance, phase, impulse and step response",
+      "status": "Not rebuilt",
+      "method_or_blocker": "Need power network transfer functions; only a generic sign check is possible."
+    },
+    {
+      "panel": "Fig. 10",
+      "page": 10,
+      "source_topic": "Packaged modules",
+      "status": "Context",
+      "method_or_blocker": "Photographs and dimensions; no mechanical CAD or qualification records."
+    },
+    {
+      "panel": "Fig. 11",
+      "page": 11,
+      "source_topic": "Characterization hardware",
+      "status": "Context",
+      "method_or_blocker": "Test setup schematic and photograph; no instrument records."
+    },
+    {
+      "panel": "Fig. 12",
+      "page": 12,
+      "source_topic": "TX eyes and TDECQ",
+      "status": "Not rebuilt",
+      "method_or_blocker": "Need lane-level sampled eyes and instrument processing/calibration."
+    },
+    {
+      "panel": "Fig. 13",
+      "page": 13,
+      "source_topic": "Thermal performance, 25 and 85 \u00b0C",
+      "status": "Not rebuilt",
+      "method_or_blocker": "Need temperature-resolved lane data, TDECQ and BER counts."
+    },
+    {
+      "panel": "Fig. 14",
+      "page": 14,
+      "source_topic": "MR versus LR SerDes BER",
+      "status": "Partial",
+      "method_or_blocker": "Reported LR-to-KP4 margin arithmetic only; raw error counts and equalizer settings absent."
+    },
+    {
+      "panel": "Fig. 15",
+      "page": 14,
+      "source_topic": "2-km sensitivity and crosstalk",
+      "status": "Not rebuilt",
+      "method_or_blocker": "Need lane-10 OMA/BER sweeps, observation durations and calibration."
+    },
+    {
+      "panel": "Fig. 16",
+      "page": 15,
+      "source_topic": "Loss tolerance and FEC margin",
+      "status": "Partial",
+      "method_or_blocker": "Scalar loss budget only; need per-lane loss sweep, error counters and frame histograms."
+    },
+    {
+      "panel": "Fig. 17",
+      "page": 16,
+      "source_topic": "PCIe 6.0 optical feasibility",
+      "status": "Not rebuilt",
+      "method_or_blocker": "Need four OMA/BER sweeps and test observation statistics."
+    },
+    {
+      "panel": "Table 1",
+      "page": 3,
+      "source_topic": "Interconnect technology comparison",
+      "status": "Context",
+      "method_or_blocker": "Estimates at 100 Gb/s/lane; no common scenario data to recompute the ranges."
+    },
+    {
+      "panel": "Headline: line and nominal rates",
+      "page": 5,
+      "source_topic": "Throughput conventions",
+      "status": "Rebuilt",
+      "method_or_blocker": "Nominal class, demonstrated line rate and supported line rate kept separate."
+    },
+    {
+      "panel": "Headline: module power",
+      "page": 12,
+      "source_topic": "Energy normalization",
+      "status": "Partial",
+      "method_or_blocker": "Reported wattage is an input; energy is computed, not remeasured."
+    },
+    {
+      "panel": "Headline: temperature",
+      "page": 12,
+      "source_topic": "Operation at 85 \u00b0C",
+      "status": "Not rebuilt",
+      "method_or_blocker": "No raw thermal measurements."
+    },
+    {
+      "panel": "Headline: reach",
+      "page": 14,
+      "source_topic": "2 km SMF",
+      "status": "Not rebuilt",
+      "method_or_blocker": "No source BER versus OMA measurements."
+    },
+    {
+      "panel": "Headline: electrical tolerance",
+      "page": 16,
+      "source_topic": "58 dB at test endpoint",
+      "status": "Partial",
+      "method_or_blocker": "Loss arithmetic only; BER acceptance not independently established."
+    }
+  ],
+  "assumptions": [
+    {
+      "parameter": "Growth interval",
+      "value_taken": "2 years",
+      "reason": "Fig. 1 legend",
+      "depends_on_it": "Relative series normalized to 1 at year zero, not historical points",
+      "group": "Growth",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Row scaling",
+      "value_taken": "Identical 6.9 mm edges; 1\u20134 rows",
+      "reason": "Ideal linear scaling, no routing penalty asserted",
+      "depends_on_it": "Edge density",
+      "group": "Density",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Energy denominator",
+      "value_taken": "One directional bank line rate",
+      "reason": "Matches convention in \u00a76.1; not a bidirectional sum",
+      "depends_on_it": "Module and ELS energy metrics",
+      "group": "Energy",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Frequency",
+      "value_taken": "Losses quoted at paper reference frequencies",
+      "reason": "Do not rescale scalar loss absent spectra",
+      "depends_on_it": "Loss budgets",
+      "group": "Loss",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "BER",
+      "value_taken": "Printed worst LR and KP4 values are inputs",
+      "reason": "Not a measurement replication or inferred statistics",
+      "depends_on_it": "BER margin",
+      "group": "BER",
+      "fitted": false,
+      "fitted_to_claim": null
+    },
+    {
+      "parameter": "Device/measurement inputs",
+      "value_taken": "not stated or unavailable",
+      "reason": "PDF pp. 7\u201317 and data availability statement",
+      "depends_on_it": "Simulation and laboratory curves",
+      "group": "Coverage",
+      "fitted": false,
+      "fitted_to_claim": null
+    }
+  ],
+  "findings": [
+    {
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "page": 1,
+      "anchor_text": "processors",
+      "pass": "Internal agreement",
+      "class": "shown",
+      "tested": "Processor FLOPS growth",
+      "result": "73.205 vs 75 %/year; tolerance \u00b10.5.",
+      "observation_id": "e_e85d48617c39"
+    },
+    {
+      "location": "\u00a71\u20132; Figs. 3 and 5",
+      "page": 5,
+      "anchor_text": "492",
+      "pass": "Internal agreement",
+      "class": "shown",
+      "tested": "Edge density, 2 row(s)",
+      "result": "492.75 vs 492 Gb/s/mm; tolerance \u00b10.5.",
+      "observation_id": "e_a7766bf2ec2e"
+    },
+    {
+      "location": "\u00a71\u20132; Figs. 3 and 5",
+      "page": 5,
+      "anchor_text": "985",
+      "pass": "Internal agreement",
+      "class": "shown",
+      "tested": "Edge density, 4 row(s)",
+      "result": "985.51 vs 985 Gb/s/mm; tolerance \u00b10.5.",
+      "observation_id": "e_3a254f7f5e2c"
+    },
+    {
+      "location": "\u00a71",
+      "page": 5,
+      "anchor_text": "112 Gbps",
+      "pass": "Mathematics",
+      "class": "shown",
+      "tested": "Literal 16 \u00d7 112-Gb/s parenthetical",
+      "result": "1.792 vs 1.6 Tb/s; tolerance \u00b10.05.",
+      "observation_id": "e_37f76f593c25"
+    },
+    {
+      "location": "\u00a71 vs \u00a72 and Fig. 16 caption",
+      "page": 5,
+      "anchor_text": "28GHz",
+      "pass": "Mathematics",
+      "class": "shown",
+      "tested": "Nyquist if operating at 106.25 Gb/s PAM4",
+      "result": "26.562 vs 28 GHz; tolerance \u00b10.5. 28 GHz is the loss reference and equals Nyquist at 112 Gb/s.",
+      "observation_id": "e_d504ac2d06b1"
+    },
+    {
+      "location": "Fig. 1",
+      "page": 2,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "Technology growth",
+      "result": "Annualization from legend multipliers; historical points not reconstructed.",
+      "observation_id": null
+    },
+    {
+      "location": "Fig. 6",
+      "page": 7,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "EO/OE models and eye diagrams",
+      "result": "Need measured/EM transfer files, nonlinear coefficients, stimulus, receiver equalization, jitter and noise.",
+      "observation_id": null
+    },
+    {
+      "location": "Fig. 8",
+      "page": 9,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "Rail voltage and spectral content",
+      "result": "Need Touchstone networks, current stimuli, rail and probe definitions.",
+      "observation_id": null
+    },
+    {
+      "location": "Fig. 9",
+      "page": 10,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "Impedance, phase, impulse and step response",
+      "result": "Need power network transfer functions; only a generic sign check is possible.",
+      "observation_id": null
+    },
+    {
+      "location": "Fig. 12",
+      "page": 12,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "TX eyes and TDECQ",
+      "result": "Need lane-level sampled eyes and instrument processing/calibration.",
+      "observation_id": null
+    },
+    {
+      "location": "Fig. 13",
+      "page": 13,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "Thermal performance, 25 and 85 \u00b0C",
+      "result": "Need temperature-resolved lane data, TDECQ and BER counts.",
+      "observation_id": null
+    },
+    {
+      "location": "Fig. 14",
+      "page": 14,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "MR versus LR SerDes BER",
+      "result": "Reported LR-to-KP4 margin arithmetic only; raw error counts and equalizer settings absent.",
+      "observation_id": null
+    },
+    {
+      "location": "Fig. 15",
+      "page": 14,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "2-km sensitivity and crosstalk",
+      "result": "Need lane-10 OMA/BER sweeps, observation durations and calibration.",
+      "observation_id": null
+    },
+    {
+      "location": "Fig. 16",
+      "page": 15,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "Loss tolerance and FEC margin",
+      "result": "Scalar loss budget only; need per-lane loss sweep, error counters and frame histograms.",
+      "observation_id": null
+    },
+    {
+      "location": "Fig. 17",
+      "page": 16,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "PCIe 6.0 optical feasibility",
+      "result": "Need four OMA/BER sweeps and test observation statistics.",
+      "observation_id": null
+    },
+    {
+      "location": "Table 1",
+      "page": 3,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "Interconnect technology comparison",
+      "result": "Estimates at 100 Gb/s/lane; no common scenario data to recompute the ranges.",
+      "observation_id": null
+    },
+    {
+      "location": "Headline: temperature",
+      "page": 12,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "Operation at 85 \u00b0C",
+      "result": "No raw thermal measurements.",
+      "observation_id": null
+    },
+    {
+      "location": "Headline: reach",
+      "page": 14,
+      "anchor_text": "",
+      "pass": "Data",
+      "class": "not tested",
+      "tested": "2 km SMF",
+      "result": "No source BER versus OMA measurements.",
+      "observation_id": null
+    },
+    {
+      "location": "Fig. 13(b)",
+      "page": 13,
+      "anchor_text": "Fig. 13.",
+      "pass": "Internal agreement",
+      "class": "reading",
+      "tested": "Thermal BER bound",
+      "result": "Visual reading only: lane 11 appears more than one decade apart; not tested against raw paired counters.",
+      "observation_id": null
+    },
+    {
+      "location": "References other than 24",
+      "page": 17,
+      "anchor_text": "",
+      "pass": "References",
+      "class": "not tested",
+      "tested": "Bibliographic agreement",
+      "result": "Only reference 24 was externally compared in this release.",
+      "observation_id": null
+    }
+  ]
+}

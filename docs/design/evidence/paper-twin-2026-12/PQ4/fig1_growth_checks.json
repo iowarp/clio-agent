@@ -1,0 +1,96 @@
+{
+  "two_year_multipliers": {
+    "Processor": 3,
+    "Switch": 2,
+    "DRAM": 1.6,
+    "Interconnect": 1.4,
+    "Ethernet": 1.4,
+    "AI": 400
+  },
+  "annual_rates_pct_per_year": {
+    "g_lane": 18.32159566199232,
+    "g_switch": 41.42135623730952,
+    "g_cpu": 73.20508075688772,
+    "g_ai": 1900.0,
+    "g_dram": 26.491106406735177,
+    "g_interconnect": 18.32159566199232
+  },
+  "checks": [
+    {
+      "check_id": "e_6cab0d213c04",
+      "observation_id": "e_b2059aef0899",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Ethernet lane growth: 20 %/year \u00b1 5 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "quantity": "Ethernet lane growth",
+      "reported_value": 20.0,
+      "recomputed_value": 18.32159566199232,
+      "difference": -1.678404338007681,
+      "basis": "PDF p. 1, \u00a71; inputs in Fig. 1, p. 2; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_886e3909ca4f",
+      "observation_id": "e_61d0a9c6848f",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Switch capacity growth: 40 %/year \u00b1 5 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "quantity": "Switch capacity growth",
+      "reported_value": 40.0,
+      "recomputed_value": 41.42135623730952,
+      "difference": 1.4213562373095172,
+      "basis": "PDF p. 1, \u00a71; inputs in Fig. 1, p. 2; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_26327037bcb0",
+      "observation_id": "e_e85d48617c39",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "Processor FLOPS growth: 75 %/year \u00b1 0.5 (absolute)",
+      "role": "evidence",
+      "state": "fail",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "quantity": "Processor FLOPS growth",
+      "reported_value": 75.0,
+      "recomputed_value": 73.20508075688772,
+      "difference": -1.7949192431122754,
+      "basis": "PDF p. 1, \u00a71; inputs in Fig. 1, p. 2; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    },
+    {
+      "check_id": "e_424ad438d391",
+      "observation_id": "e_dcff9952e834",
+      "from_calls": [
+        "call:sess_6028077175c1/call_50ec436d9bd4",
+        "call:sess_6028077175c1/call_e50b45bf78ed"
+      ],
+      "statement": "AI parameter growth: 2000 %/year \u00b1 500 (absolute)",
+      "role": "evidence",
+      "state": "pass",
+      "runs": 1,
+      "declared_after_run": false,
+      "location": "\u00a71; inputs in Fig. 1, p. 2",
+      "quantity": "AI parameter growth",
+      "reported_value": 2000.0,
+      "recomputed_value": 1900.0,
+      "difference": -100.0,
+      "basis": "PDF p. 1, \u00a71; inputs in Fig. 1, p. 2; user-approved display rounding; exact for counts, nearest decade for \u2018almost\u2019."
+    }
+  ]
+}

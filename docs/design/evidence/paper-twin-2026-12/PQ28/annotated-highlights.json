@@ -1,0 +1,92 @@
+{
+  "paper_id": "math_cs_01",
+  "annotated_pdf": "D:\\scratch-verif-paper-twin\\workspaces\\spot-audit\\twins\\math_cs_01\\paper\\annotated.pdf",
+  "page_count": 14,
+  "highlight_count": 7,
+  "highlights": [
+    {
+      "page": 4,
+      "subtype": "/Highlight",
+      "rect": [
+        126.71983,
+        239.439764,
+        499.417372,
+        254.479604
+      ],
+      "quad_points_count": 8,
+      "contents": "[shown | Agreement with itself] Lemma 1.3, Remark 1; compare Lemma 3.2, p. 6 — tested: Remark 1 identifies ρ with μ; their declared source and target must match.; result: Lemma 1.3 defines μ:Y**→E††. Remark 1 gives ρ:E††→Y** and calls it μ. These ordered endpoints are opposite; p. 6 identifies ρ with μ⁻¹ instead."
+    },
+    {
+      "page": 5,
+      "subtype": "/Highlight",
+      "rect": [
+        126.7178,
+        272.54914,
+        502.915138,
+        284.504308
+      ],
+      "quad_points_count": 8,
+      "contents": "[shown | Mathematics] Proposition 2.3; invoked on p. 10 in Theorem 4.1 — tested: For T(z,w)=z+conj(w) on complex ℓ¹₂, the norm-one map should not increase the level-two minimal matrix norm.; result: Let X=ℓ¹₂(C), Y=C, T(z,w)=z+conj(w). Its real operator norm is 1 by the triangle inequality and equality at (1,0). At level 2, take the coordinate matrices A=[[1,i],[i,−1]], B=conj(A). The minimal input norm is sup ||aA+bB|| over |a|,|b|≤1. Since A*B=0 and A*A, B*B are four times complementary rank-one projections, this norm is 2. The output A+conj(B)=2A has norm 4. Thus the claimed equality of norms fails (cb norm ≥2). Theorem 4.1 invokes this proposition; this example does not disprove Theorem 4.1 or decide the estimate for its particular projection q."
+    },
+    {
+      "page": 7,
+      "subtype": "/Highlight",
+      "rect": [
+        126.71961,
+        391.35996,
+        488.5599,
+        406.51972
+      ],
+      "quad_points_count": 8,
+      "contents": "[shown | Mathematics] Theorem 3.3(1), proof — tested: The printed J²=I should hold for the real preadjoint of multiplication by i on the Euclidean plane.; result: On the Euclidean real dual plane let L_i=[[0,−1],[1,0]]. The real preadjoint is J=L_iᵀ. Then J²e₁=−e₁, not +e₁ as printed. The negative sign agrees with the parenthetical adjoint equation and the complex-structure criterion on p. 4."
+    },
+    {
+      "page": 10,
+      "subtype": "/Highlight",
+      "rect": [
+        126.71983,
+        242.439862,
+        494.610338,
+        257.479702
+      ],
+      "quad_points_count": 8,
+      "contents": "[shown | Agreement with itself] Theorem 4.1, proof, restriction of Q — tested: The complex Paulsen system S(Y) should be contained in the declared real domain of Q for the restriction Q|S(Y) as written.; result: Q is defined on the real Paulsen system, whose two diagonal scalars are required to be real (p. 9). For Y=C, iI₂ belongs to the complex system S(Y), but neither diagonal entry is real. Hence the restriction Q|S(Y) is not defined as written. The subsequent rigidity step uses the real system instead."
+    },
+    {
+      "page": 10,
+      "subtype": "/Highlight",
+      "rect": [
+        138.59975,
+        255.389042,
+        491.779107,
+        267.34421
+      ],
+      "quad_points_count": 8,
+      "contents": "[shown | Agreement with itself] Theorem 4.1 proof, cross-reference to Corollary 4.5 — tested: The specifically cited remark below Corollary 4.5 describes the block-system trick invoked on p. 10.; result: The remark following Corollary 4.5 on p. 12 discusses TROs, approximately unital algebras and quaternions; it does not describe the block-system trick cited here. The explicit description is on p. 9, before Lemma 3.5."
+    },
+    {
+      "page": 13,
+      "subtype": "/Highlight",
+      "rect": [
+        130.91965,
+        311.31928,
+        489.12065,
+        321.31928
+      ],
+      "quad_points_count": 8,
+      "contents": "[shown | References] Reference [9] — tested: Printed volume and article number of [9] agree with independently identifiable publication metadata.; result: Reference [9] prints volume 90, article 49. Crossref DOI 10.1007/s00020-021-02665-1, matched by title, records volume 93, article 49."
+    },
+    {
+      "page": 13,
+      "subtype": "/Highlight",
+      "rect": [
+        144.12067,
+        132.03952,
+        295.80067,
+        142.03952
+      ],
+      "quad_points_count": 8,
+      "contents": "[shown | References] Reference [18] — tested: Printed volume and page range of [18] agree with independently identifiable publication metadata.; result: Reference [18] prints volume 362, pages 385–4431. Crossref DOI 10.1090/S0002-9947-10-05034-8, matched by title, records volume 362, pages 4385–4431."
+    }
+  ]
+}
