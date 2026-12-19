@@ -38,6 +38,7 @@ from typing import Any
 from clio_agent import paths
 from clio_agent.gact.browser.settings import BrowserError
 from clio_agent.runtime import package_preparation, trace
+from clio_agent.runtime.bundled_archives import EXTRACT_DIR_ENV
 
 __all__ = [
     "MANIFEST",
@@ -139,11 +140,14 @@ def _managed_document_node() -> Path | None:
             roots.extend(entry / "py" for entry in sorted(dr_cache.iterdir()) if entry.is_dir())
         except OSError:
             pass
-    for base in (
+    bases = [
         Path(sys.prefix),
         Path(sys.executable).resolve().parent.parent,
         Path(sys.prefix).parent,
-    ):
+    ]
+    if extracted := os.environ.get(EXTRACT_DIR_ENV):
+        bases.append(Path(extracted))
+    for base in bases:
         doc_py = base / "documents" / "python"
         if doc_py.is_dir():
             roots.append(doc_py)

@@ -1,8 +1,7 @@
 """Scholarly sources, one adapter each, normalized to :class:`PaperRecord`.
 
 Every source here answers without a key (Semantic Scholar only with the person's
-key). Field paths are pinned by recorded fixtures in ``tests/test_search/fixtures``.
-The ``readable_url`` each record carries is where its text can be read with
+key). The ``readable_url`` each record carries is where its text can be read with
 ``web_fetch``: an arXiv abstract page, PMC/Europe PMC full text, an open-access
 landing page, an OSTI full-text link, else the DOI resolver.
 """

@@ -7,6 +7,12 @@ verified with live models. This module runs once after startup catalog discovery
 if no provider is configured yet, it selects the first Ready provider's recommended
 model, persists the choice into ``config.yaml`` (so the person can still change it
 at any time), and publishes ``lm.provider.changed``.
+
+"Unconfigured" means the person has chosen nothing anywhere. A model picked in the
+composer lives on the session and in the session defaults, not in ``config.yaml``,
+and the agent bound for it has no ``app.state.lm_config``. Those homes are
+configured: the default is never applied over them, and never while a provider's
+support is being restored (its readiness is transient, not a verdict).
 """
 
 from __future__ import annotations
@@ -14,10 +20,13 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+
+    from clio_agent.arc.memory import ARCMemory
+    from clio_agent.providers.catalog_types import ProviderKind
 
 logger = logging.getLogger(__name__)
 
@@ -78,9 +87,59 @@ def _first_overlay_model(provider_id: str) -> str:
     return str(first).strip()
 
 
-def _apply_auto_default_sync(app: "FastAPI", arc: object, provider_id: str, model: str) -> None:
-    import copy as _copy  # noqa: PLC0415
+#: Typed reasons the default is not applied (logged as ``auto_default_lm_skipped``).
+AUTO_DEFAULT_SKIP_AGENT_BOUND = "agent_bound_for_person_choice"
+AUTO_DEFAULT_SKIP_SESSION_DEFAULTS = "session_defaults_model_selected"
+AUTO_DEFAULT_SKIP_SESSION_MODEL = "session_model_selected"
+AUTO_DEFAULT_SKIP_SUPPORT_RESTORING = "provider_support_restoring"
 
+
+class _AutoDefaultSkipped(Exception):
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def person_choice_skip_reason(app: "FastAPI") -> str:
+    """Why the person's own choice (or a restore in flight) rules the default out, or ``""``.
+
+    The person's choice: an agent already bound (only a session's model pick binds one
+    when ``config.yaml`` names no provider), a model in the session defaults, or a model
+    on the newest conversation. A provider support restore in flight makes every
+    readiness answer transient, so no default is chosen from it.
+    """
+    if getattr(app.state, "agent", None) is not None:
+        return AUTO_DEFAULT_SKIP_AGENT_BOUND
+    defaults_store = getattr(app.state, "session_defaults", None)
+    if defaults_store is not None:
+        try:
+            defaults = defaults_store.get()
+        except Exception as exc:  # noqa: BLE001 - an unreadable store is not a choice
+            logger.warning(
+                "auto_default_lm_session_defaults_unreadable reason=session_defaults_unreadable"
+                " error=%r",
+                exc,
+            )
+        else:
+            if defaults.provider_id and defaults.model_id:
+                return AUTO_DEFAULT_SKIP_SESSION_DEFAULTS
+    sessions = getattr(app.state, "sessions", None)
+    most_recent = getattr(sessions, "most_recent", None)
+    if callable(most_recent):
+        session = most_recent()
+        model = getattr(session, "model", None) or {}
+        if model.get("provider_id") and model.get("model_id"):
+            return AUTO_DEFAULT_SKIP_SESSION_MODEL
+    from clio_agent.providers.support_restore import RESTORER  # noqa: PLC0415
+
+    if any(job.state == "restoring" for job in RESTORER.jobs()):
+        return AUTO_DEFAULT_SKIP_SUPPORT_RESTORING
+    return ""
+
+
+def _apply_auto_default_sync(
+    app: "FastAPI", arc: "ARCMemory | None", provider_id: str, model: str
+) -> None:
     from clio_agent.gact.server_boot import ensure_agent_sdk_preloaded  # noqa: PLC0415
 
     ensure_agent_sdk_preloaded()
@@ -99,14 +158,16 @@ def _apply_auto_default_sync(app: "FastAPI", arc: object, provider_id: str, mode
     from clio_agent.gact.tool_observer import _install_tool_runtime_hooks  # noqa: PLC0415
     from clio_agent.providers.lm_spec import spec_from_config  # noqa: PLC0415
 
-    cfg = LMProviderConfig(provider=provider_id, provider_id=provider_id, model=model)
+    cfg = LMProviderConfig(
+        provider=cast("ProviderKind", provider_id), provider_id=provider_id, model=model
+    )
+    if getattr(app.state, "agent", None) is not None:
+        # An agent was bound for the person's own pick while this default was being
+        # prepared: theirs stands.
+        raise _AutoDefaultSkipped(AUTO_DEFAULT_SKIP_AGENT_BOUND)
     new_lm = create_lm(cfg)
     new_adapter = create_chat_adapter(cfg)
-    existing = getattr(app.state, "agent", None)
-    if existing is not None:
-        agent = _copy.copy(existing)
-    else:
-        agent = ClioAgent(verbose=False, arc=arc, provider_config=cfg)
+    agent = ClioAgent(verbose=False, arc=arc, provider_config=cfg)
     agent.rebind_lms(cfg)
     install_process_default_lm(new_lm, new_adapter)
 
@@ -161,6 +222,10 @@ async def select_first_ready_provider_if_unconfigured(app: "FastAPI") -> tuple[s
         return None
     if getattr(app.state, "no_agent", False):
         return None
+    skip = person_choice_skip_reason(app)
+    if skip:
+        logger.info("auto_default_lm_skipped reason=%s", skip)
+        return None
     for provider_id in _AUTO_DEFAULT_ORDER:
         model = _ready_model_for(app, provider_id)
         if not model:
@@ -168,6 +233,9 @@ async def select_first_ready_provider_if_unconfigured(app: "FastAPI") -> tuple[s
         try:
             arc = await process_arc_off_loop(app)
             await asyncio.to_thread(_apply_auto_default_sync, app, arc, provider_id, model)
+        except _AutoDefaultSkipped as skipped:
+            logger.info("auto_default_lm_skipped reason=%s", skipped.reason)
+            return None
         except Exception as exc:  # noqa: BLE001 - logged with typed reason; user can still pick
             logger.warning(
                 "auto_default_lm_failed provider=%s model=%s reason=auto_default_bind_failed error=%r",

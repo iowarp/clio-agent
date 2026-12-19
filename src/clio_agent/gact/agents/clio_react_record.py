@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from dspy.lm15 import (
@@ -304,25 +304,55 @@ class StepRecorder:
                     value = rendered[notification]
                     emit_injection(source, str(value.get("text", "")), agent_id=self.expert_id)
 
-    def injections(self, injections: Sequence[tuple[str, str]]) -> None:
-        """Record changed CLIO additions; retain identical existing context for prefix reuse.
+    def _delete_segments(self, ids: Sequence[str]) -> None:
+        """Tombstone replaced or retired state segments and note the prefix reset."""
+        if self.arc is None or not ids:
+            return
+        from clio_agent.providers.stateful_common import (  # noqa: PLC0415
+            note_prefix_reset_for_active_scope,
+        )
 
-        State (the plan, the todos, the session's facts) is recorded only when it differs
-        from the copy of its source still in context. An event note
-        (:func:`clio_agent.injections.marks.fired`) is recorded once per firing, even when
-        its words repeat an earlier one; state the agent wrote itself
-        (:func:`~clio_agent.injections.marks.held_by`) is skipped while the call that
-        wrote it is in context. A source whose reminder is switched off is not recorded
-        (traced ``injection_inactive``; :mod:`clio_agent.injections`).
+        try:
+            self.arc.delete_segments(self.session, self.scope, list(ids))
+        except Exception as exc:  # noqa: BLE001 - re-raised typed, never swallowed
+            raise ContextWriteError(self.scope, "delete", exc) from exc
+        note_prefix_reset_for_active_scope("ops_reset")
+
+    def injections(
+        self,
+        injections: Sequence[tuple[str, str]],
+        *,
+        retire: Iterable[str] = (),
+    ) -> None:
+        """Keep at most one current copy of each CLIO state source; retain identical copies
+        for prefix reuse and leave event notes untouched.
+
+        State (the plan, plan mode, the todos, open views, the session's facts) is retained
+        untouched while its text matches the copy in context. When it changes, prior live
+        copies of that source are tombstoned before the current copy is written so the model
+        never reads stale and current state side by side. When a state source leaves (empty
+        text, switched-off reminder, or named in ``retire`` without a current replacement),
+        its live copy is tombstoned. An event note (:func:`clio_agent.injections.marks.fired`)
+        is recorded once per firing and never retired as state; state the agent wrote itself
+        (:func:`~clio_agent.injections.marks.held_by`) is skipped while the call that wrote
+        it is in context, while any older stale copy of that source is still tombstoned.
         """
         from clio_agent.injections import active  # noqa: PLC0415
 
-        injections = [
-            (src, text) for src, text in injections if active(src, session_id=self.session)
-        ]
-        if self.arc is None or not injections:
+        if self.arc is None:
             return
+        retire_sources: set[str] = set(retire)
+        offered: list[tuple[str, str]] = []
+        for src, text in injections:
+            if active(src, session_id=self.session):
+                offered.append((src, text))
+            elif not getattr(text, "firing_id", "") and not getattr(text, "notification_ids", ()):
+                retire_sources.add(src)
+        if not offered and not retire_sources:
+            return
+
         latest: dict[str, str] = {}
+        live_state_ids: dict[str, list[str]] = {}
         included_ids: set[str] = set()
         firings: set[str] = set()
         called: set[str] = set()
@@ -332,29 +362,103 @@ class StepRecorder:
             if getattr(seg, "kind", "") == "tool_call":
                 called.add(str(content.get("name") or ""))
             elif getattr(seg, "kind", "") == "user" and content.get("actor") == "algorithm":
-                latest[str(content.get("source"))] = str(content.get("text"))
-                firings.add(str(content.get("firing_id") or ""))
-        for source, text in injections:
+                src = str(content.get("source") or "")
+                firing_id = str(content.get("firing_id") or "")
+                if firing_id:
+                    firings.add(firing_id)
+                elif not content.get("notification_ids"):
+                    latest[src] = str(content.get("text") or "")
+                    live_state_ids.setdefault(src, []).append(str(seg.id))
+
+        to_tombstone: list[str] = []
+        seen_active_state: set[str] = set()
+        pending_writes: list[tuple[str, str, dict[str, Any], tuple[Any, ...]]] = []
+        pending_state_index: dict[str, int] = {}
+
+        for source, text in offered:
             identities = getattr(text, "notification_ids", ())
             if identities and all(identity in included_ids for identity in identities):
                 continue
             firing, holder = getattr(text, "firing_id", ""), getattr(text, "held_by", "")
-            if (firing and firing in firings) or (holder and holder in called):
-                continue
-            if text and (firing or latest.get(source) != text):
-                record: dict[str, Any] = {"text": str(text), "source": source, "actor": "algorithm"}
-                identities = getattr(text, "notification_ids", ())
+            if firing:
+                if firing in firings or not text:
+                    continue
+                record: dict[str, Any] = {
+                    "text": str(text),
+                    "source": source,
+                    "actor": "algorithm",
+                    "firing_id": firing,
+                }
                 if identities:
                     record["notification_ids"] = list(identities)
-                if firing:
-                    record["firing_id"] = firing
-                    firings.add(firing)
                 if pieces := getattr(text, "pieces", ()):  # attributed spans (prompt_pieces)
                     record["pieces"] = [dict(piece) for piece in pieces]
-                self._write("user", record, 0, "")
+                firings.add(firing)
                 included_ids.update(identities)
-                emit_injection(source, str(text), agent_id=self.expert_id)
-                latest[source] = text
+                pending_writes.append((source, str(text), record, identities))
+                continue
+
+            is_state = not identities
+            if not text:
+                if is_state and live_state_ids.get(source):
+                    to_tombstone.extend(live_state_ids.pop(source))
+                    latest.pop(source, None)
+                continue
+
+            if is_state:
+                seen_active_state.add(source)
+
+            if holder and holder in called:
+                # The agent's own call carries the current copy; retire any older stale
+                # injection of the same source so stale and current never coexist.
+                if is_state and live_state_ids.get(source) and latest.get(source) != str(text):
+                    to_tombstone.extend(live_state_ids.pop(source))
+                    latest.pop(source, None)
+                continue
+
+            if is_state and latest.get(source) == str(text):
+                # Identical state: keep the single newest live copy for prefix reuse,
+                # and clean up any pre-existing duplicates of the same source.
+                prior = live_state_ids.get(source, [])
+                if len(prior) > 1:
+                    to_tombstone.extend(prior[:-1])
+                    live_state_ids[source] = prior[-1:]
+                continue
+
+            if is_state and live_state_ids.get(source):
+                to_tombstone.extend(live_state_ids.pop(source))
+
+            record = {"text": str(text), "source": source, "actor": "algorithm"}
+            if identities:
+                record["notification_ids"] = list(identities)
+            if pieces := getattr(text, "pieces", ()):  # attributed spans (prompt_pieces)
+                record["pieces"] = [dict(piece) for piece in pieces]
+            included_ids.update(identities)
+            if is_state:
+                latest[source] = str(text)
+                if source in pending_state_index:
+                    pending_writes[pending_state_index[source]] = (
+                        source,
+                        str(text),
+                        record,
+                        identities,
+                    )
+                else:
+                    pending_state_index[source] = len(pending_writes)
+                    pending_writes.append((source, str(text), record, identities))
+            else:
+                pending_writes.append((source, str(text), record, identities))
+
+        for src in retire_sources - seen_active_state:
+            if live_state_ids.get(src):
+                to_tombstone.extend(live_state_ids.pop(src))
+
+        if to_tombstone:
+            self._delete_segments(to_tombstone)
+
+        for source, rendered_text, record, _identities in pending_writes:
+            self._write("user", record, 0, "")
+            emit_injection(source, rendered_text, agent_id=self.expert_id)
 
     def arrivals(self, arrivals: Sequence[tuple[str, str]], step: int) -> None:
         """Record what arrived mid-turn, in order; the projection reads them back.
@@ -366,15 +470,32 @@ class StepRecorder:
             actor = "user" if source == "steer" else "algorithm"
             record: dict[str, Any] = {"text": str(text), "source": source, "actor": actor}
             identities = getattr(text, "notification_ids", ())
+            live_segments = (
+                self.arc.render_working_set(self.session, self.scope)
+                if identities or source == "task_change"
+                else ()
+            )
             if identities:
                 existing = {
                     identity
-                    for segment in self.arc.render_working_set(self.session, self.scope)
+                    for segment in live_segments
                     for identity in segment.content.get("notification_ids", [])
                 }
                 if all(identity in existing for identity in identities):
                     continue
                 record["notification_ids"] = list(identities)
+            if source == "task_change":
+                # Keep only the latest task_change live in context so repeated updates
+                # never accumulate dozens of stale change notices.
+                stale_ids = [
+                    segment.id
+                    for segment in live_segments
+                    if segment.kind == "user"
+                    and segment.content.get("actor") == "algorithm"
+                    and segment.content.get("source") == "task_change"
+                ]
+                if stale_ids:
+                    self._delete_segments(stale_ids)
             self._write("user", record, step, "")
             if actor == "algorithm":
                 emit_injection(source, str(text), agent_id=self.expert_id)
@@ -426,7 +547,8 @@ class StepRecorder:
         }
         if not thinking_complete:
             thought["thinking_incomplete"] = True
-        writes: list[tuple[str, dict[str, Any]]] = [("thought", thought)]
+        has_thought = bool((text or "").strip() or thinking or not calls)
+        writes: list[tuple[str, dict[str, Any]]] = [("thought", thought)] if has_thought else []
         collections: list[tuple[int, dict[str, Any], tuple[str, ...], str]] = []
         rows: list[dict[str, Any]] = []
         for call in calls:
@@ -473,7 +595,7 @@ class StepRecorder:
         mark("")
         ids = self._write_many(writes, step, span)  # the step as one write (one lane put)
         mark("record_write")
-        thought_id = ids[0] if ids else ""
+        thought_id = ids[0] if (ids and has_thought) else ""
         for position, observation, notifications, call_id in collections:
             from clio_agent.gact.task_access import TaskAccessDenied
 

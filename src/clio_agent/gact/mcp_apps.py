@@ -693,10 +693,22 @@ def _make_mcp_app_observer(app: FastAPI):
 
 
 def install_mcp_app_runtime(app: FastAPI) -> None:
-    """Install the per-app registry and private raw-result observer."""
+    """Install the per-app registry and private raw-result observer (idempotent)."""
 
     _registry(app)
-    app.state.pending_mcp_app_observer = _make_mcp_app_observer(app)
+    if getattr(app.state, "pending_mcp_app_observer", None) is None:
+        app.state.pending_mcp_app_observer = _make_mcp_app_observer(app)
+
+
+def mcp_app_observer(app: FastAPI) -> Callable[..., Any]:
+    """Return the app's MCP App observer, installing the runtime on first use.
+
+    The ``mcp`` route group mounts lazily, so a tool call can complete before it
+    does; the observer must exist then too or the call's view is lost.
+    """
+
+    install_mcp_app_runtime(app)
+    return app.state.pending_mcp_app_observer
 
 
 def _bound_executor(app: FastAPI, sid: str, record: Any = None) -> Any:
@@ -706,6 +718,10 @@ def _bound_executor(app: FastAPI, sid: str, record: Any = None) -> Any:
     # A view's own call goes to the fleet whose server drew it, even after its
     # conversation moved to another fleet (a connector value change, take 1s gap 15).
     executor = mcp_app_fleet.drawing_fleet(record) if record is not None else None
+    if executor is None:
+        from clio_agent.gact import plugin_page_fleet  # noqa: PLC0415
+
+        executor = plugin_page_fleet.borrowed_executor(app, sid, agent)
     if executor is None:
         resolver = getattr(agent, "_active_tool_executor", None)
         executor = resolver() if callable(resolver) else getattr(agent, "tool_executor", None)
@@ -747,7 +763,7 @@ async def _run_bound(
         try:
             with (
                 _gact_app_context(app),
-                _tool_session_context(sid),
+                _tool_session_context(sid, residency=True),
                 view_call_transcript.collecting(app, sid),  # never inside an open turn
                 call_origin.scope("view"),  # the server sees the view's call (FP-D7)
             ):

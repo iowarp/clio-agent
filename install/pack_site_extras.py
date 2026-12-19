@@ -237,11 +237,15 @@ from __future__ import annotations
 
 import importlib
 import importlib.machinery
+import os
 import sys
+import threading
 from pathlib import Path
 
 _EXTRAS_TOP_LEVELS: frozenset[str] = frozenset({{{formatted}}})
 _EXTRACTED_STAMP = ".clio-bundle-extracted"
+# Where a read-only runtime's bundles extract (clio_agent.runtime.bundled_archives).
+_EXTRACT_DIR_ENV = "CLIO_BUNDLE_EXTRACT_DIR"
 
 
 def _runtime_root() -> Path:
@@ -256,46 +260,64 @@ def _runtime_root() -> Path:
     return Path(sys.prefix).resolve().parent
 
 
+def _ready_extras(runtime: Path) -> Path | None:
+    candidates = [runtime / "site-extras"]
+    if extracted := os.environ.get(_EXTRACT_DIR_ENV):
+        candidates.append(Path(extracted) / "site-extras")
+    for candidate in candidates:
+        if (candidate / _EXTRACTED_STAMP).is_file():
+            return candidate
+    return None
+
+
+def _expose(extras: Path) -> None:
+    extras_str = str(extras)
+    if extras_str not in sys.path:
+        sys.path.append(extras_str)
+    importlib.invalidate_caches()
+
+
 class _SiteExtrasFinder:
-    """Fallback meta_path finder that joins background site-extras extraction on demand."""
+    """Meta_path finder that unpacks site-extras on the first import that needs it.
+
+    Every thread importing an extras package waits for the same extraction (its locks
+    are in ``ensure_bundled_archive``); only a thread's own nested imports skip it.
+    """
 
     def __init__(self, runtime: Path) -> None:
         self._runtime = runtime
-        self._extras_dir = runtime / "site-extras"
-        self._active = False
+        self._local = threading.local()
 
     def find_spec(self, fullname: str, path=None, target=None):
-        if self._active or path is not None:
+        if path is not None or getattr(self._local, "active", False):
             return None
         top = fullname.split(".", 1)[0].lower()
         if top not in _EXTRAS_TOP_LEVELS:
             return None
-        self._active = True
+        self._local.active = True
         try:
-            extras_str = str(self._extras_dir)
-            if not (self._extras_dir / _EXTRACTED_STAMP).is_file():
+            extras = _ready_extras(self._runtime)
+            if extras is None:
                 from clio_agent.runtime.bundled_archives import ensure_bundled_archive
 
-                ensure_bundled_archive("site-extras", runtime=self._runtime)
-            if self._extras_dir.is_dir() and extras_str not in sys.path:
-                sys.path.append(extras_str)
-            importlib.invalidate_caches()
+                extras = ensure_bundled_archive("site-extras", runtime=self._runtime)
+            if extras is None or not extras.is_dir():
+                return None
+            _expose(extras)
             try:
                 sys.meta_path.remove(self)
             except ValueError:
                 pass
             return importlib.machinery.PathFinder.find_spec(fullname, None, target)
         finally:
-            self._active = False
+            self._local.active = False
 
 
 def install() -> None:
     runtime = _runtime_root()
-    extras_dir = runtime / "site-extras"
-    extras_str = str(extras_dir)
-    if (extras_dir / _EXTRACTED_STAMP).is_file():
-        if extras_str not in sys.path:
-            sys.path.append(extras_str)
+    extras = _ready_extras(runtime)
+    if extras is not None:
+        _expose(extras)
         return
     if (runtime / "optional" / "site-extras.tar").is_file():
         if not any(isinstance(f, _SiteExtrasFinder) for f in sys.meta_path):

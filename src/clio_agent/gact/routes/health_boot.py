@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 DOCTOR_BOOT_COLLECTION_IN_PROGRESS = "doctor_boot_collection_in_progress"
+#: Typed reason: provider support is being restored, so no doctor report is cached.
+BOOT_DOCTOR_CACHE_RESTORE_IN_FLIGHT = "provider_support_restore_in_flight"
 
 
 def start_boot_collection(app: "FastAPI", collect: Callable[["FastAPI"], RuntimeReport]) -> None:
@@ -47,11 +49,15 @@ def start_boot_collection(app: "FastAPI", collect: Callable[["FastAPI"], Runtime
     from clio_agent.gact.routes.boot_doctor_cache import (  # noqa: PLC0415
         compute_boot_doctor_fingerprint,
         load_cached_boot_report,
+        provider_support_restoring,
         save_cached_boot_report,
     )
 
     fingerprint = compute_boot_doctor_fingerprint()
-    cached = load_cached_boot_report(fingerprint)
+    restoring = provider_support_restoring()
+    cached = None if restoring else load_cached_boot_report(fingerprint)
+    if restoring:
+        logger.info("boot doctor cache bypassed reason=%s", BOOT_DOCTOR_CACHE_RESTORE_IN_FLIGHT)
     if cached is not None:
         import time  # noqa: PLC0415
 
@@ -75,10 +81,18 @@ def start_boot_collection(app: "FastAPI", collect: Callable[["FastAPI"], Runtime
             from clio_agent.gact import boot_timing, first_chat_gate  # noqa: PLC0415
 
             await first_chat_gate.wait_for_background_slot(app)
+            restoring_at_start = provider_support_restoring()
             report = await boot_timing.timed(
                 app, "first_doctor_pass", asyncio.to_thread(collect, app)
             )
-            save_cached_boot_report(fingerprint, report)
+            if restoring_at_start or provider_support_restoring():
+                # Its provider rows describe support that is still being installed:
+                # a later launch must probe again, not reuse them.
+                logger.info(
+                    "boot doctor cache not saved reason=%s", BOOT_DOCTOR_CACHE_RESTORE_IN_FLIGHT
+                )
+            else:
+                save_cached_boot_report(fingerprint, report)
         except Exception as exc:  # noqa: BLE001 - typed log; the next health call collects anew
             logger.warning("health boot collection failed reason=doctor_boot_failed error=%r", exc)
 

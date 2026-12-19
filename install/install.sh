@@ -117,6 +117,19 @@ die_with() { local code="$1"; shift; printf "${RED}xx ${RESET} %s\n" "$*" >&2; e
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# github_releases PER_PAGE: the published release list from the GitHub API. The
+# anonymous quota is 60 requests an hour per address, which shared addresses (labs,
+# CI runners) exhaust; GITHUB_TOKEN or GH_TOKEN, when set, is sent to raise it.
+github_releases() {
+  local url="https://api.github.com/repos/iowarp/clio-agent/releases?per_page=$1"
+  local token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+  if [ -n "$token" ]; then
+    curl --proto '=https' --tlsv1.2 -fsSL --compressed -H "Authorization: Bearer $token" "$url"
+  else
+    curl --proto '=https' --tlsv1.2 -fsSL --compressed "$url"
+  fi
+}
+
 # PyPI package spelling and GitHub tag spelling differ for beta releases.
 release_tag() {
   local version="${1#v}"
@@ -232,7 +245,7 @@ desktop_tag() {
   elif [ "$OPT_DEV" = 1 ]; then
     # The newest release, pre-releases included, never a draft (an authenticated
     # listing includes drafts; tag_name precedes draft in each release object).
-    curl --proto '=https' --tlsv1.2 -fsSL "https://api.github.com/repos/iowarp/clio-agent/releases?per_page=30" \
+    github_releases 30 \
       | awk '/"tag_name": *"v/ { tag=$0; sub(/.*"tag_name": *"/, "", tag); sub(/".*/, "", tag) }
              /"draft": *false/ && tag != "" && !found { print tag; found=1 }
              /"draft": *true/ { tag="" }'
@@ -1919,7 +1932,7 @@ else
     need_uv
     # Compressed: the list is ~8.6 MB of JSON. Python 3.14 is the one the release pins
     # (.python-version) and that the runtime archive decoder uses, so uv downloads it once.
-    package_version="$(curl -fsSL --compressed "https://api.github.com/repos/iowarp/clio-agent/releases?per_page=100" \
+    package_version="$(github_releases 100 \
       | uv run --quiet --no-project --python 3.14 --with packaging python -c '
 import json, re, sys
 from packaging.version import InvalidVersion, Version

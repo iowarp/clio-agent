@@ -336,13 +336,20 @@ def runtime_read_roots() -> tuple[Path, ...]:
 
     keep = [Path(sys.prefix), Path(sys.base_prefix), Path(__file__).resolve().parents[1]]
     try:
+        from clio_agent.gact.storage.cluster_resource_graph import (  # noqa: PLC0415
+            resolve_storage_root,
+        )
+
+        default_sources = paths.user_data_dir() / "connected-sources"
+        resolved_sources = resolve_storage_root(default_sources)
         keep += [
             paths.user_cache_dir(),
             paths.mcp_build_cache_dir(),
             paths.shared_uv_cache_dir(),
             paths.plugin_store_dir(),
             paths.service_data_root() / "services",
-            paths.user_data_dir() / "connected-sources",
+            default_sources,
+            *([] if resolved_sources == default_sources else [resolved_sources]),
         ]
     except (paths.HomeDirectoryUnavailable, ValueError):
         pass

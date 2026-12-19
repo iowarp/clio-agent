@@ -7,6 +7,7 @@ managed install) and skips otherwise.
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -113,7 +114,11 @@ def test_the_workspace_lists_the_checks_of_the_template_the_paper_matches(
         return row
 
     monkeypatch.setattr(routes, "build_row", build_row)
-    monkeypatch.setattr(routes, "_paper_version", lambda app, a, s: (None, None, "paper/main.tex"))
+    # A resolved paper always has a version; this one has no workspace path to read back.
+    version = SimpleNamespace(path="")
+    monkeypatch.setattr(
+        routes, "_paper_version", lambda app, a, s: (None, version, "paper/main.tex")
+    )
     with TestClient(build_app(sessions_path=tmp_path / "sessions.json")) as client:
         report = client.get("/v1/artifacts/artifact_x/latex", params={"session_id": "sess_x"})
     assert report.status_code == 200, report.text

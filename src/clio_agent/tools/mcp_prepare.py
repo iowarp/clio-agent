@@ -202,9 +202,11 @@ _SYNC_BOOL_FLAGS = frozenset(
 class PrepareError(RuntimeError):
     """A typed preparation failure: ``reason`` is a :data:`PREPARE_REASONS` key."""
 
-    def __init__(self, reason: str, detail: str) -> None:
+    def __init__(self, reason: str, detail: str, *, command: str = "") -> None:
         self.reason = reason
         self.detail = detail
+        #: The declared launcher a ``LAUNCHER_MISSING`` names (DC5: typed, not parsed).
+        self.command = command
         super().__init__(f"{reason}: {detail}")
 
 
@@ -835,7 +837,9 @@ def provision(namespace: str, spec: Any, *, cwd: str | None = None) -> str:
 
         resolved = resolve_launcher(str(spec.command))
         if not resolved:
-            raise PrepareError(LAUNCHER_MISSING, f"{spec.command!r} is not on PATH")
+            raise PrepareError(
+                LAUNCHER_MISSING, f"{spec.command!r} is not on PATH", command=str(spec.command)
+            )
         plan = provision_plan(spec, resolved)
     if isinstance(plan, str):
         if plan == PROVISION_UNSUPPORTED_LAUNCHER:

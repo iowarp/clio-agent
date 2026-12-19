@@ -72,8 +72,13 @@ def _record_egress_denied(
         from clio_agent.gact.runtime.permission_policies import (  # noqa: PLC0415
             NETWORK_EGRESS_REQUEST_KIND,
         )
+        from clio_agent.gact.trace_attribution import workspace_trace_id  # noqa: PLC0415
 
-        session_id = session_id or _active_session_for_workspace(app, workspace_id)
+        session_id = (
+            session_id
+            or _active_session_for_workspace(app, workspace_id)
+            or workspace_trace_id(workspace_id)
+        )
         _emit_semantic_event(
             app,
             session_id,
@@ -89,6 +94,7 @@ def _record_egress_denied(
                 "host": host,
                 "workspace_id": workspace_id,
             },
+            workspace_id=workspace_id,
         )
     except (ClioError, OSError, RuntimeError, ValueError) as exc:  # the denial stands unrecorded
         logger.debug("egress deny record skipped error=%r", exc)

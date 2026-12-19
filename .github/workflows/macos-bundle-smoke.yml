@@ -1,13 +1,19 @@
 name: macOS packaged startup
 
 on:
+  # Every PR to main proves the packaged first chat; develop runs it when a change
+  # touches packaging.
   pull_request:
-    branches: [develop, main]
+    branches: [main]
+  push:
+    branches: [develop]
     paths:
       - 'install/**'
       - 'branding/clio/tauri.clio.conf.json'
       - 'uv.lock'
       - 'scripts/smoke_macos_bundle.py'
+      - 'scripts/smoke_first_chat.py'
+      - 'scripts/scripted_model_server.py'
       - '.github/workflows/macos-bundle-smoke.yml'
   workflow_dispatch: {}
 

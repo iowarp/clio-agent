@@ -78,11 +78,18 @@ $OfficeErr = $null
 $BytecodeProc = $null
 $BytecodeLog = $null
 $BytecodeErr = $null
+# Stop-ClioProcessTree ID: end process ID and its children. A tree that ended on its own in
+# the meantime makes taskkill.exe report "not found" on stderr, which Windows PowerShell
+# turns into a terminating NativeCommandError under ErrorActionPreference Stop.
+function Stop-ClioProcessTree([int]$Id) {
+    $ErrorActionPreference = 'Continue'
+    try { & taskkill.exe /T /F /PID $Id 2>&1 | Out-Null } catch { }
+}
 function Stop-BytecodePrepare {
     if ($script:BytecodeProc -and -not $script:BytecodeProc.HasExited) {
         $current = Get-Process -Id $script:BytecodeProc.Id -ErrorAction SilentlyContinue
         if ($current -and $current.StartTime -eq $script:BytecodeProc.StartTime) {
-            & taskkill /T /F /PID $script:BytecodeProc.Id *> $null
+            Stop-ClioProcessTree $script:BytecodeProc.Id
             $script:BytecodeProc.WaitForExit()
         }
     }
@@ -92,7 +99,7 @@ function Stop-OfficePrepare {
     if ($script:OfficeProc -and -not $script:OfficeProc.HasExited) {
         $current = Get-Process -Id $script:OfficeProc.Id -ErrorAction SilentlyContinue
         if ($current -and $current.StartTime -eq $script:OfficeProc.StartTime) {
-            & taskkill /T /F /PID $script:OfficeProc.Id *> $null
+            Stop-ClioProcessTree $script:OfficeProc.Id
             $script:OfficeProc.WaitForExit()
         }
     }
@@ -100,7 +107,7 @@ function Stop-OfficePrepare {
     Remove-ClioOfficeTreeFetch
     $fetch = if ($script:PrefetchJob) { $script:PrefetchJob.Process }
     if ($fetch -and -not $fetch.HasExited) {
-        & taskkill /T /F /PID $fetch.Id *> $null
+        Stop-ClioProcessTree $fetch.Id
         $fetch.WaitForExit()
     }
     $script:PrefetchJob = $null
@@ -110,7 +117,7 @@ function Stop-OfficePrepare {
 function Remove-ClioOfficeTreeFetch {
     if (-not $script:OfficeTreeScratch) { return }
     $fetch = $script:OfficeTreeFetch
-    if ($fetch -and -not $fetch.HasExited) { & taskkill.exe /T /F /PID $fetch.Id 2>&1 | Out-Null }
+    if ($fetch -and -not $fetch.HasExited) { Stop-ClioProcessTree $fetch.Id }
     $script:ClioSideFetches = @($script:ClioSideFetches | Where-Object { $_ -ne $fetch })
     $script:OfficeTreeFetch = $null
     if ($env:CLIO_INSTALL_DOWNLOADS -and $env:CLIO_INSTALL_DOWNLOADS.StartsWith($script:OfficeTreeScratch)) {
@@ -683,7 +690,7 @@ function Complete-ClioProviderSupport {
 # Stop-ClioProviderSupport: end the provider support job and wheel fetch still running.
 function Stop-ClioProviderSupport {
     foreach ($job in $script:ProviderJob, $script:ClioProviderWheel) {
-        if ($job -and -not $job.Process.HasExited) { & taskkill.exe /T /F /PID $job.Process.Id 2>&1 | Out-Null }
+        if ($job -and -not $job.Process.HasExited) { Stop-ClioProcessTree $job.Process.Id }
     }
     $script:ProviderJob = $null
     $script:ClioProviderWheel = $null
@@ -692,7 +699,7 @@ function Stop-ClioProviderSupport {
 # Stop-ClioSideFetches: end the side fetches still running (with their curl.exe).
 function Stop-ClioSideFetches {
     foreach ($process in $script:ClioSideFetches) {
-        if (-not $process.HasExited) { & taskkill.exe /T /F /PID $process.Id 2>&1 | Out-Null }
+        if (-not $process.HasExited) { Stop-ClioProcessTree $process.Id }
     }
     $script:ClioSideFetches = @()
 }
@@ -767,13 +774,18 @@ function ConvertFrom-ClioReleaseTag([string]$Tag) {
 # of every asset into an object, about 5 s; compressed it is ~0.7 MB, and only these
 # fields are read. Each field is matched as a key (quotes inside JSON strings are
 # escaped); a list they do not account for is read with Invoke-RestMethod instead.
+# The anonymous API quota is 60 requests an hour per address, which shared addresses
+# (labs, CI runners) exhaust; GITHUB_TOKEN or GH_TOKEN, when set, is sent to raise it.
 function Get-ClioReleaseList {
     $uri = 'https://api.github.com/repos/iowarp/clio-agent/releases?per_page=100'
+    $token = if ($env:GITHUB_TOKEN) { $env:GITHUB_TOKEN } else { $env:GH_TOKEN }
     $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($curl) {
         $file = Join-Path ([IO.Path]::GetTempPath()) ("clio-releases-" + [guid]::NewGuid() + '.json')
         try {
-            & $curl.Source --proto '=https' --tlsv1.2 --fail --silent --show-error --location --compressed --retry 3 --output $file $uri
+            $auth = @()
+            if ($token) { $auth = @('-H', "Authorization: Bearer $token") }
+            & $curl.Source --proto '=https' --tlsv1.2 --fail --silent --show-error --location --compressed --retry 3 @auth --output $file $uri
             if ($LASTEXITCODE -eq 0) {
                 $text = [IO.File]::ReadAllText($file)
                 $fields = [regex]::Matches($text, '"tag_name":\s*"([^"\\]*)"[\s\S]*?"draft":\s*(true|false)[\s\S]*?"published_at":\s*(?:"([^"\\]*)"|null)')
@@ -787,6 +799,9 @@ function Get-ClioReleaseList {
         } finally {
             Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
         }
+    }
+    if ($token) {
+        return Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers @{ Authorization = "Bearer $token" }
     }
     return Invoke-RestMethod -UseBasicParsing -Uri $uri
 }
@@ -1602,7 +1617,7 @@ function Start-ClioUnpackers([string]$Dir, $Item, [string[]]$Parts = $null, [boo
         $info.Arguments = "-x -f - --strip-components 1 -C `"$Dir`" $part"
         $info.UseShellExecute = $false
         $info.RedirectStandardInput = $true
-        [Diagnostics.Process]::Start($info)
+        Start-ClioStdinProcess $info
     })
     $script:ClioFeed = [hashtable]::Synchronized(@{ Length = [int64]-1; Abort = $false })
     $script:ClioFeeders = @(foreach ($unpacker in $script:ClioUnpackers) {
@@ -1612,6 +1627,27 @@ function Start-ClioUnpackers([string]$Dir, $Item, [string[]]$Parts = $null, [boo
     })
 }
 
+# Start-ClioStdinProcess INFO: start INFO with a redirected stdin that carries raw bytes.
+# Windows PowerShell writes a redirected stdin through the console's input encoding, and
+# when that is UTF-8 (chcp 65001, Windows' "Use Unicode UTF-8" setting, CI runners) it
+# first writes a UTF-8 byte-order mark into the pipe: tar.exe then reads a stream that is
+# not an archive ("Unrecognized archive format"). The same code page without the mark is
+# in place while the process starts.
+function Start-ClioStdinProcess($Info) {
+    $saved = $null
+    try {
+        $current = [Console]::InputEncoding
+        if ($current.CodePage -eq 65001 -and $current.GetPreamble().Length -gt 0) {
+            [Console]::InputEncoding = New-Object Text.UTF8Encoding $false
+            $saved = $current
+        }
+    } catch { $saved = $null }
+    try {
+        return [Diagnostics.Process]::Start($Info)
+    } finally {
+        if ($saved) { try { [Console]::InputEncoding = $saved } catch { } }
+    }
+}
 # Stop-ClioUnpackers LENGTH: the archive is complete at LENGTH bytes (feed it to the end),
 # or -1 (the download failed: stop now). Sets $ClioUnpacked to the fewest bytes any
 # unpacker was fed.
@@ -1980,6 +2016,31 @@ function Complete-ClioBackground($job) {
     return $job.Process.ExitCode
 }
 
+# Stop-ClioOrphanedInstallSteps ROOT: end the setup steps an interrupted installer left
+# running from the environment under ROOT, and say whether any were ended. Only an
+# installer's own steps qualify (the store migration, managed-package setup, provider
+# support and bytecode compile), and only while the installer that started each one is
+# gone: its parent no longer exists, or the parent's ID now names a newer process. A CLIO
+# a person started is never ended here.
+function Stop-ClioOrphanedInstallSteps([string]$Root) {
+    $steps = @('clio_agent.runtime.document_install', 'clio_agent.gact.store_migrate_command', 'precompile_runtime.py', 'provider_support.py')
+    $all = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+    $byId = @{}
+    foreach ($proc in $all) { $byId[[int]$proc.ProcessId] = $proc }
+    $ended = $false
+    foreach ($proc in $all) {
+        if (-not $proc.ExecutablePath -or -not $proc.ExecutablePath.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $line = [string]$proc.CommandLine
+        if (-not ($steps | Where-Object { $line.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 })) { continue }
+        $parent = $byId[[int]$proc.ParentProcessId]
+        if ($parent -and $parent.CreationDate -and $proc.CreationDate -and $parent.CreationDate -le $proc.CreationDate) { continue }
+        Say "Ending setup step $($proc.ProcessId) left running by an interrupted install: $line"
+        Stop-ClioProcessTree ([int]$proc.ProcessId)
+        try { Wait-Process -Id ([int]$proc.ProcessId) -Timeout 15 -ErrorAction SilentlyContinue } catch { }
+        $ended = $true
+    }
+    return $ended
+}
 # Set-ClioVenvAside VENV: rename the installed environment to VENV.previous and return
 # that path ('' when nothing is installed). The rename is one step, so a CLIO that still
 # runs from VENV leaves it whole and stops the install: moving it file by file would
@@ -1988,10 +2049,15 @@ function Set-ClioVenvAside([string]$Venv) {
     if (-not (Test-Path -LiteralPath $Venv)) { return '' }
     $previous = "$Venv.previous"
     Remove-ClioTreeLater $previous
+    $root = [IO.Path]::GetFullPath($Venv).TrimEnd('\') + '\'
     try {
         [IO.Directory]::Move($Venv, $previous)
     } catch {
-        $root = [IO.Path]::GetFullPath($Venv).TrimEnd('\') + '\'
+        if (Stop-ClioOrphanedInstallSteps $root) {
+            for ($attempt = 0; $attempt -lt 5; $attempt++) {
+                try { [IO.Directory]::Move($Venv, $previous); return $previous } catch { Start-Sleep -Seconds 1 }
+            }
+        }
         $users = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) })
         $detail = if ($users.Count) { ' These processes run from it: ' + (($users | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" } | Select-Object -First 6) -join '; ') + '.' } else { '' }
         Die "CLIO is still running from $Venv, so it cannot be replaced.$detail Stop it ('clio stop', or quit CLIO Desktop; CLIO's services, such as model servers, may need ending too) and run this installer again; the installed CLIO is unchanged."
@@ -2307,7 +2373,7 @@ if (-not $OptSource -and $RuntimePlan) {
         Stop-ClioSideFetches
         Stop-ClioProviderSupport
         if ($DocJob) {
-            try { & taskkill.exe /T /F /PID $DocJob.Process.Id 2>&1 | Out-Null; $DocJob.Process.WaitForExit() } catch { }
+            Stop-ClioProcessTree $DocJob.Process.Id; try { $DocJob.Process.WaitForExit() } catch { }
             $DocJob = $null
             $DocsMigrate = $false
         }

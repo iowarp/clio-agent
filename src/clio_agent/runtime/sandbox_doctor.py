@@ -33,10 +33,11 @@ def emit_boot_state_event(app: Any, state: "sb.SandboxResult | None") -> None:
         return
     try:
         from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
+        from clio_agent.gact.trace_attribution import SYSTEM_TRACE_ID  # noqa: PLC0415
 
         _emit_semantic_event(
             app,
-            "",
+            SYSTEM_TRACE_ID,
             "sandbox.state",
             status="completed",
             summary=(

@@ -62,6 +62,8 @@ def error_code_for_status(status_code: int) -> str:
         return "validation_error"
     if status_code in {401, 403}:
         return "permission_error"
+    if status_code == 423:
+        return "vault_locked"
     return "internal_error" if status_code >= 500 else "request_error"
 
 
@@ -271,6 +273,36 @@ def install_error_envelope(app: FastAPI) -> None:
 def install_typed_error_handlers(app: FastAPI) -> None:
     """Register HTTP and request-validation errors in the GACT envelope."""
     from clio_agent.gact.task_history import RecordingUnconfirmed
+    from clio_agent.secrets import SecretStoreBlockedError, SecretVaultLockedError
+
+    @app.exception_handler(SecretVaultLockedError)
+    async def _vault_locked(_request: object, _exc: SecretVaultLockedError) -> JSONResponse:
+        return JSONResponse(
+            status_code=423,
+            content=ErrorEnvelope(
+                error=ErrorInfo(
+                    error="vault_locked",
+                    message=(
+                        "The encrypted credential vault is locked. "
+                        "Unlock it in Security settings or run `clio auth unlock`."
+                    ),
+                    recoverable=True,
+                )
+            ).model_dump(exclude_none=True),
+        )
+
+    @app.exception_handler(SecretStoreBlockedError)
+    async def _secret_store_blocked(_request: object, exc: SecretStoreBlockedError) -> JSONResponse:
+        return JSONResponse(
+            status_code=409,
+            content=ErrorEnvelope(
+                error=ErrorInfo(
+                    error="secret_store_policy_blocked",
+                    message=str(exc) or "Sign-in storage is blocked by organization policy.",
+                    recoverable=False,
+                )
+            ).model_dump(exclude_none=True),
+        )
 
     @app.exception_handler(RecordingUnconfirmed)
     async def _recording_unconfirmed(_request: object, exc: RecordingUnconfirmed) -> JSONResponse:

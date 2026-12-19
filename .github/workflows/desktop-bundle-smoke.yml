@@ -1,14 +1,20 @@
 name: Linux and Windows packaged startup
 
 on:
+  # Every PR to main proves the packaged first chat; develop runs it when a change
+  # touches packaging.
   pull_request:
-    branches: [develop, main]
+    branches: [main]
+  push:
+    branches: [develop]
     paths:
       - 'install/**'
       - 'branding/**'
       - 'uv.lock'
       - 'external/gact-tui'
       - 'scripts/smoke_desktop_package.py'
+      - 'scripts/smoke_first_chat.py'
+      - 'scripts/scripted_model_server.py'
       - 'scripts/ci/runtime_bytecode_audit.py'
       - '.github/workflows/desktop-bundle-smoke.yml'
   workflow_dispatch: {}
@@ -218,12 +224,16 @@ jobs:
             install_kind = 'fresh_ci_install'
           } | ConvertTo-Json | Set-Content -LiteralPath "$env:RUNNER_TEMP/installer-timing.json" -Encoding utf8
           if ($installer.ExitCode -ne 0) { throw "Installer failed: $($installer.ExitCode)" }
-          # NSIS has already run --prepare-runtime; record the bytecode before any launch (#1979).
+          # The setup lays down the shell only; the first launch unpacks the runtime and
+          # runs the one-time setup step behind the window, so it owns the cold deadline.
+          uv run --no-project --python 3.14 --with psutil scripts/smoke_desktop_package.py "$installDir/clio-desktop.exe" --evidence-dir "$env:RUNNER_TEMP/startup-evidence" --boot-log "$env:LOCALAPPDATA/ai.iowarp.clio.desktop/logs/backend-boot.log" --agent-home "$installDir/data/clio-agent" --timeout 1200
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $runtimeDir = Join-Path $installDir 'data/bundled-runtime/gact-runtime'
-          if (-not (Test-Path -LiteralPath (Join-Path $runtimeDir 'runtime.json'))) { throw "No prepared runtime at $runtimeDir" }
+          if (-not (Test-Path -LiteralPath (Join-Path $runtimeDir 'runtime.json'))) { throw "First launch prepared no runtime at $runtimeDir" }
           "CLIO_INSTALLED_RUNTIME=$runtimeDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          # The runtime exists only after the first launch, so the drift report (#1979)
+          # covers what later launches write into it.
           uv run --no-project --python 3.14 scripts/ci/runtime_bytecode_audit.py snapshot --runtime $runtimeDir --out "$env:RUNNER_TEMP/runtime-audit/before.json"
-          uv run --no-project --python 3.14 --with psutil scripts/smoke_desktop_package.py "$installDir/clio-desktop.exe" --evidence-dir "$env:RUNNER_TEMP/startup-evidence" --boot-log "$env:LOCALAPPDATA/ai.iowarp.clio.desktop/logs/backend-boot.log" --agent-home "$installDir/data/clio-agent"
       - name: Measure subsequent Windows startup with the same managed packages
         if: runner.os == 'Windows'
         shell: pwsh
@@ -277,6 +287,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: installed-startup-${{ matrix.os }}
+          # Named files only: a run's core-shm holds Windows AF_UNIX sockets the upload
+          # cannot stat.
           path: |
             ${{ runner.temp }}/startup-evidence/receipt.json
             ${{ runner.temp }}/startup-evidence/desktop.log
@@ -288,7 +300,11 @@ jobs:
             ${{ runner.temp }}/installer-start.json
             ${{ runner.temp }}/installer-timeout-processes.json
             ${{ runner.temp }}/installer-timing.json
-            ${{ runner.temp }}/startup-evidence-repeat/
+            ${{ runner.temp }}/startup-evidence-repeat/receipt.json
+            ${{ runner.temp }}/startup-evidence-repeat/desktop.log
+            ${{ runner.temp }}/startup-evidence-repeat/backend.json
+            ${{ runner.temp }}/startup-evidence-repeat/failure.json
+            ${{ runner.temp }}/startup-evidence-repeat/boot.log
             ${{ runner.temp }}/runtime-audit/report.json
           if-no-files-found: warn
           retention-days: 7

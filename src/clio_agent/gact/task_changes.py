@@ -271,7 +271,10 @@ def _publish(history: Any, current: TaskSnapshot, found: list[dict[str, Any]]) -
                 f"change:{current.handle}:{current.updated_at}:subscriber:{recipient}:"
                 f"{subscription.generation}"
             )
-            if history.mail_item(recipient, identity) is not None:
+            if history.mail_item(recipient, identity) is not None or any(
+                item.kind == "task_change" and item.handle == current.handle
+                for item in history.pending_mail(recipient)
+            ):
                 continue
             if content is None:
                 from clio_agent.gact.relay_run_views import (  # noqa: PLC0415

@@ -277,6 +277,23 @@ class FlowceptProvenanceProvider:
         self._workflow_status: dict[str, str] = {}
         self._published_agents: set[str] = set()
         self._closed = False
+        from clio_agent.gact.provenance.flowcept_spool import (  # noqa: PLC0415
+            FlowceptWriteAheadSpool,
+        )
+
+        self._spool = FlowceptWriteAheadSpool(confirm_fn=self._confirm_task_ids)
+
+    def _confirm_task_ids(self, task_ids: list[str]) -> set[str] | None:
+        if not task_ids:
+            return set()
+        rows = self._flowcept_class.db.task_query(
+            filter={"task_id": {"$in": task_ids}},
+            projection=["task_id"],
+            limit=len(task_ids),
+        )
+        if rows is None:
+            return None
+        return {str(row.get("task_id") or "") for row in rows if isinstance(row, dict)}
 
     def _included(self, event_type: str) -> bool:
         included = any(
@@ -381,7 +398,7 @@ class FlowceptProvenanceProvider:
 
     def _metadata(self, event: SemanticEvent, workflow_id: str, campaign_id: str) -> dict[str, Any]:
         clio = {
-            "event_id": event.span_id,
+            "event_id": event.event_id or event.span_id,
             "event_type": event.event_type,
             "event_status": event.status,
             "schema_version": event.schema_version,
@@ -451,8 +468,21 @@ class FlowceptProvenanceProvider:
             subtype = self._vocabulary.PROV_AGENT.AGENT_TOOL
         elif event.event_type.startswith("artifact."):
             subtype = "artifact_provenance_summary"
+        task_id = _stable_id("task", event.event_id or event.span_id)
+        from clio_agent.gact.provenance.flowcept_spool import SpoolRecord  # noqa: PLC0415
+
+        self._spool.append(
+            SpoolRecord(
+                task_id=task_id,
+                session_id=event.session_id,
+                event_id=event.event_id or event.span_id,
+                event_type=event.event_type,
+                occurred_at=event.occurred_at,
+                payload=event.to_dict(),
+            )
+        )
         task = self._task_module.FlowceptTask(
-            task_id=_stable_id("task", event.span_id),
+            task_id=task_id,
             workflow_id=workflow_id,
             campaign_id=campaign_id,
             activity_id=event.event_type,
@@ -528,11 +558,13 @@ class FlowceptProvenanceProvider:
         """Delegate liveness checks to Flowcept."""
         return dict(self._flowcept_class.services_status())
 
+    def spool_health(self) -> dict[str, Any]:
+        """Return write-ahead spool size, confirmation status, and note."""
+        return self._spool.health()
+
     def flush(self) -> None:
-        """No-op: see the class-level ``flush_durable``/``flush_note``
-        comment above for why Flowcept has no safe, repeatable drain to
-        proxy through to (only a one-time, terminal ``stop()``)."""
-        return
+        """Reconcile the write-ahead spool against Flowcept DB confirmation."""
+        self._spool.reconcile_once()
 
     def close(self) -> None:
         """Drain Flowcept transport and persistence services."""

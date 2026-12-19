@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any, Literal
-
-if TYPE_CHECKING:
-    from clio_agent.flows.context import FlowCall
+from typing import Any, Literal
 
 OUTCOME_FIELD_SPEC: tuple[str, str, Any] = (
     "outcome",
@@ -111,12 +108,14 @@ class FlowCall:
         label: str = "",
         title: str = "",
         report_outcome: bool = False,
+        follow_up_handle: str = "",
     ) -> None:
         self.ctx = ctx
         self.model = model
         self.label = label.strip()
         self.title = title.strip()
         self.report_outcome = bool(report_outcome)
+        self.follow_up_handle = follow_up_handle.strip()
         self.target = target
         self.kind = kind
         self.name = name

@@ -16,6 +16,9 @@ inside-out with the hardened runtime; see ``install/macos-signing.md``.
 live backend report its web search sources and run an Office render. After each stage the
 seal must verify, nothing in the bundle may change, and no ``__pycache__/*.pyc``
 may be newer than ``Info.plist`` (#1979).
+
+A bundled smoke also has the packaged backend answer a first chat from the scripted
+model (``smoke_first_chat.py``): a file question answered through its file tool.
 """
 
 from __future__ import annotations
@@ -28,12 +31,16 @@ import plistlib
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import zipfile
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from smoke_first_chat import ScriptedModel, first_chat  # noqa: E402
 
 
 def verify(app: Path) -> None:
@@ -348,6 +355,31 @@ def check_bundled_git(git_core: Path, root: Path) -> None:
     print(f"Bundled git checked out a submodule at {head[:9]}", flush=True)
 
 
+def bundled_git_core(app: Path, runtime: Path, env: dict[str, str]) -> Path:
+    """The app's own git, as CLIO resolves it: git ships packed and is unpacked on
+    first use into CLIO's cache (never into the sealed app), so ask the app's runtime."""
+    resolve = (
+        "import sys; from pathlib import Path; "
+        "from clio_agent.runtime.git_executable import bundled_git_root; "
+        "root = bundled_git_root(Path(sys.argv[1])); "
+        "print(root or '')"
+    )
+    root = subprocess.run(
+        [str(runtime / "python/bin/python3.14"), "-I", "-B", "-X", "utf8", "-c", resolve]
+        + [str(runtime)],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    ).stdout.strip()
+    if not root:
+        raise ValueError("Bundled app has no git")
+    if Path(root).resolve().is_relative_to(app.resolve()):
+        raise RuntimeError(f"Bundled git was unpacked into the app: {root}")
+    return Path(root) / "libexec/git-core"
+
+
 def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
     """Launch the native app and require readiness from the real bundled backend.
 
@@ -381,12 +413,13 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
             if exercise:
                 prepare_runtime(app, env)
                 require_sealed(app, before, "--prepare-runtime")
-            check_bundled_git(runtime / "git/libexec/git-core", root / "git")
+            check_bundled_git(bundled_git_core(app, runtime, env), root / "git")
             with socket.socket() as listener:
                 listener.bind(("127.0.0.1", 0))
                 port = listener.getsockname()[1]
             token = "macos-bundle-smoke"
             env["GACT_BUNDLED_RUNTIME_DIR"] = str(runtime)
+            model = ScriptedModel()
             with (root / "backend.log").open("wb") as log:
                 backend = subprocess.Popen(
                     [str(app / "Contents/MacOS/clio-agent"), "--port", str(port), "--token", token],
@@ -417,6 +450,10 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
                         raise TimeoutError(
                             "Packaged sidecar did not become ready within 90 seconds"
                         )
+                    print(
+                        f"Packaged first chat: {first_chat(f'http://127.0.0.1:{port}', token, model)}",
+                        flush=True,
+                    )
                     if exercise:
                         office_env = {**env, "GACT_BUNDLED_RUNTIME_DIR": str(runtime)}
                         use_web_search(port, token)
@@ -428,6 +465,7 @@ def smoke(app: Path, *, bundled: bool, exercise: bool = False) -> None:
                     launch_desktop(app, root, env)
                 finally:
                     stop(backend)
+                    model.close()
                     print((root / "backend.log").read_text(errors="replace"))
         else:
             launch_desktop(app, root, env)

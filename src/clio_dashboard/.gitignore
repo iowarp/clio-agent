@@ -1,0 +1,9 @@
+# Keep built dashboard assets tracked so wheel/sdist installs serve /dashboard
+# without requiring a Node/pnpm build at install time.
+!dist/
+!dist/**
+
+# Never commit Node dependencies or compiled Lingui JS artifacts if regenerated
+web/node_modules/
+web/.vite/
+web/src/i18n/locales/*/messages.mjs

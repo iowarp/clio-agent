@@ -155,6 +155,11 @@ class EgressRecord:
     network: str = ""
     group: str = ""
     alive: Optional[Callable[[], bool]] = field(default=None, compare=False, repr=False)
+    on_prompt: Optional[Callable[[], None]] = field(default=None, compare=False, repr=False)
+
+
+_WAIT_NOTICE_HEADER = "x-clio-wait-notice"
+_ERROR_HEADER = "X-Clio-Error"
 
 
 #: The registered egress recorder (set from the gact lifespan once ARC is live). ``None``
@@ -389,6 +394,7 @@ class Chokepoint:
         (off the pump), attributed to ``child_id``.
         """
         upstream: Optional[socket.socket] = None
+        dial_target: Optional[tuple[str, int]] = None
         try:
             client.settimeout(_CONNECT_READ_TIMEOUT_S)
             header = self._read_request_head(client)
@@ -413,7 +419,9 @@ class Chokepoint:
                 if target is None or _is_relay(target):
                     client.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
                     return
+            wants_wait_notice = _header_value(header, _WAIT_NOTICE_HEADER) == "1"
             if classified and target is not None and not is_udp_association(target):
+                dial_target = target
                 addresses, network = _resolve_target(*target)
             if target is not None and is_udp_association(target):
                 serve_udp_association(self, client, child_id)  # gated + recorded per datagram peer
@@ -421,13 +429,30 @@ class Chokepoint:
             if target is not None:
                 # HTTPS: open the tunnel, then pump opaque TLS bytes (domain-level only).
                 host, port = target
+                dial_target = target
+                prompt_sent = False
+
+                def _notify_prompt() -> None:
+                    nonlocal prompt_sent
+                    if not prompt_sent:
+                        prompt_sent = True
+                        _send_wait_notice(client, "approval")
+
                 # Deny-mode gate (B5 #979.5): consult BEFORE dialing so a blocked domain never
                 # opens an upstream socket. Allow-all when no gate is wired (B4 default).
                 if not self._gate_allows(
-                    child_id, host, port, "connect", network=network, alive=_peer_alive(client)
+                    child_id,
+                    host,
+                    port,
+                    "connect",
+                    network=network,
+                    alive=_peer_alive(client),
+                    on_prompt=_notify_prompt if wants_wait_notice else None,
                 ):
                     client.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                     return
+                if prompt_sent:
+                    _send_wait_notice(client, "dialing")
                 if classified and addresses and _upstream_proxy(host.strip("[]"), "https") is None:
                     # Dial the addresses just classified, so a second lookup cannot swap them.
                     upstream = _dial_addresses(addresses, _CONNECT_READ_TIMEOUT_S)
@@ -457,6 +482,7 @@ class Chokepoint:
             # The request VERB (``method``) is visible here (unlike CONNECT) — the write-gate's
             # only honest classification signal — so it is threaded into BOTH gate + record.
             host, port, origin_head, method = forward
+            dial_target = (host, port)
             if not self._gate_allows(
                 child_id, host, port, "http", method, alive=_peer_alive(client)
             ):
@@ -475,11 +501,13 @@ class Chokepoint:
             upstream.sendall(origin_head)
             client.settimeout(None)
             self._carry_tunnel(client, upstream, host)
-        except (OSError, ValueError):
-            try:
-                client.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
-            except OSError:
-                pass
+        except (OSError, ValueError) as exc:
+            detail = (
+                _format_dial_error(dial_target[0], dial_target[1], exc)
+                if dial_target is not None
+                else ""
+            )
+            _send_bad_gateway(client, detail)
         finally:
             # Once carried, these are this thread's copies; the pump holds the connection.
             _safe_close(client)
@@ -548,6 +576,7 @@ class Chokepoint:
         network: str = "",
         group: str = "",
         alive: Optional[Callable[[], bool]] = None,
+        on_prompt: Optional[Callable[[], None]] = None,
     ) -> bool:
         """Consult the deny-mode / write gate for one egress (B5 #979.5, N2). ``True`` = allow.
 
@@ -583,6 +612,7 @@ class Chokepoint:
                     network=network,
                     group=group,
                     alive=alive,
+                    on_prompt=on_prompt,
                 )
             )
         except Exception as exc:  # noqa: BLE001 — a gate wiring bug must never sever egress
@@ -739,6 +769,60 @@ def _peer_alive(client: socket.socket) -> Callable[[], bool]:
             return False
 
     return alive
+
+
+def _header_value(head: bytes, name: str) -> str:
+    """Case-insensitive header lookup on a raw HTTP request head (``""`` when absent)."""
+    for raw in head.split(b"\r\n")[1:]:
+        key, _sep, value = raw.decode("latin-1", "replace").partition(":")
+        if key.strip().lower() == name:
+            return value.strip()
+    return ""
+
+
+def _send_wait_notice(client: socket.socket, state: str) -> None:
+    """Send an interim ``102 Processing`` head telling an opted-in shim what the proxy waits on."""
+    try:
+        client.sendall(f"HTTP/1.1 102 Processing\r\nX-Clio-Wait: {state}\r\n\r\n".encode("latin-1"))
+    except OSError:
+        pass
+
+
+def _format_dial_error(host: str, port: int, exc: BaseException) -> str:
+    """Human-readable reason why the chokepoint could not reach ``host:port``."""
+    target = f"[{host}]:{port}" if ":" in host and not host.startswith("[") else f"{host}:{port}"
+    if isinstance(exc, TimeoutError):
+        reason = "connection timed out"
+    elif isinstance(exc, ConnectionRefusedError):
+        reason = "connection refused"
+    elif isinstance(exc, OSError):
+        reason = (exc.strerror or str(exc) or exc.__class__.__name__).strip()
+    else:
+        reason = (str(exc) or exc.__class__.__name__).strip()
+    reason = " ".join(reason.splitlines()).strip()
+    return f"could not reach {target}: {reason}" if reason else f"could not reach {target}"
+
+
+def _send_bad_gateway(client: socket.socket, detail: str = "") -> None:
+    """Reply ``502 Bad Gateway``, carrying ``detail`` in ``X-Clio-Error`` and the body."""
+    clean = " ".join(detail.splitlines()).strip()
+    try:
+        if clean:
+            body = (clean + "\n").encode("utf-8", "replace")
+            header_val = clean.encode("latin-1", "replace").decode("latin-1")
+            head = (
+                "HTTP/1.1 502 Bad Gateway\r\n"
+                f"{_ERROR_HEADER}: {header_val}\r\n"
+                "Content-Type: text/plain; charset=utf-8\r\n"
+                f"Content-Length: {len(body)}\r\n"
+                "Connection: close\r\n"
+                "\r\n"
+            ).encode("latin-1")
+            client.sendall(head + body)
+        else:
+            client.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")
+    except OSError:
+        pass
 
 
 def _safe_close(sock: socket.socket) -> None:

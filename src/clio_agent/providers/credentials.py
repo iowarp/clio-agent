@@ -96,21 +96,32 @@ def resolve_argonne_token() -> str:
     triggers an interactive OAuth flow (this runs from ``/health``, ``/doctor``
     and TUI introspection where blocking on a browser would be hostile).
     """
-    override = (
-        os.environ.get("CLIO_ARGONNE_TOKEN", "").strip()
-        or os.environ.get("ALCF_INFERENCE_TOKEN", "").strip()
-    )
-    if override:
-        return override
+    from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
+
+    if env_credentials_allowed():
+        override = (
+            os.environ.get("CLIO_ARGONNE_TOKEN", "").strip()
+            or os.environ.get("ALCF_INFERENCE_TOKEN", "").strip()
+        )
+        if override:
+            return override
 
     try:
+        from clio_agent.grants.errors import GrantError  # noqa: PLC0415
         from clio_agent.providers.argonne_auth import (  # noqa: PLC0415
             GlobusUnavailable,
+            acquire_remote_argonne_token,
             get_access_token,
             tokens_exist,
         )
     except Exception:  # pragma: no cover - import-time error  # noqa: BLE001 - import-time failure yields an empty token
         return ""
+
+    # Remote cluster grant takes precedence and fails closed on revocation
+    # (never falls back to stale tokens or empty strings).
+    remote_tok = acquire_remote_argonne_token()
+    if remote_tok is not None:
+        return remote_tok
 
     # No stored token → surface "" (don't drive interactive OAuth from here).
     if not tokens_exist():
@@ -121,6 +132,8 @@ def resolve_argonne_token() -> str:
         # (reason=argonne_login_required) instead of blocking server boot /
         # health / doctor on an interactive Globus login.
         return get_access_token(allow_interactive=False)
+    except GrantError:
+        raise
     except GlobusUnavailable:
         # Logged elsewhere; let the downstream error message guide the user.
         return ""
@@ -169,7 +182,27 @@ def resolve(provider: str, credential_ref: str = "") -> str:
     if account:
         # Named per-account credential: a distinct, keyed source. No fallback
         # to the default env var — a missing named credential returns "".
-        return os.environ.get(_named_account_env_var(provider, account), "")
+        from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
+
+        if not env_credentials_allowed():
+            return ""
+        return os.environ.get(_named_account_env_var(provider, account), "").strip()
+
+    # Default cloud ref: remote gateway_proxy grant takes precedence on remote
+    # sites so long-lived API keys never leave the workstation (returns an
+    # ephemeral gateway ticket; propagates GrantError directly when revoked so
+    # the shared turn-failure boundary reports grant revocation, not missing key).
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    remote = get_active_remote_grant_session()
+    if (
+        remote is not None
+        and remote.covers_provider(provider)
+        and remote.is_gateway_proxy(provider)
+    ):
+        return remote.acquire_provider_credential(provider).credential
 
     # Default cloud ref: the well-known per-provider env var, read-only.
     # provider_id only, never runtime_kind (Part 3): llama.cpp and vLLM share
@@ -179,13 +212,16 @@ def resolve(provider: str, credential_ref: str = "") -> str:
     # keyless.
     # A key a client saved (the durable store) wins over the env var.
     from clio_agent.providers.api_key_store import stored_api_key  # noqa: PLC0415
+    from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
 
     saved = stored_api_key(provider)
     if saved:
         return saved
+    if not env_credentials_allowed():
+        return ""
     env_var = _CLOUD_API_KEY_ENV.get(provider)
     if env_var:
-        return os.environ.get(env_var, "")
+        return os.environ.get(env_var, "").strip()
     return ""
 
 

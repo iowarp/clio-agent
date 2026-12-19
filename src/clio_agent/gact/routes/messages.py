@@ -233,6 +233,33 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
         paused = sess.status in {"waiting_user", "waiting_permission"}
         return frozenset({live_id}) if live_id and (owns_turn or paused) else frozenset()
 
+    @app.get("/v1/sessions/{sid}/injections")
+    async def get_injection_bodies(sid: str, ids: str, message_id: str = "") -> dict[str, Any]:
+        """Full injection blocks that the transcript list names by reference."""
+
+        from clio_agent.gact.injection_bodies import MAX_INJECTION_BODIES, injection_bodies
+
+        sess = app.state.sessions.get(sid)
+        if sess is None:
+            raise _session_not_found(sid)
+        part_ids = list(dict.fromkeys(value for value in ids.split(",") if value))
+        if not part_ids or len(part_ids) > MAX_INJECTION_BODIES:
+            raise HTTPException(
+                status_code=422,
+                detail=ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="validation_error",
+                        message=f"ids must name 1 to {MAX_INJECTION_BODIES} injections",
+                        details={"session_id": sid, "count": len(part_ids)},
+                        recoverable=True,
+                    )
+                ).model_dump(exclude_none=True),
+            )
+        live = _live_assistant_message(sid)
+        return await run_off_loop(
+            lambda: injection_bodies(app, sid, part_ids, message_id=message_id, live=live)
+        )
+
     @app.get("/v1/sessions/{sid}/tools")
     async def get_tool_bodies(sid: str, ids: str, message_id: str = "") -> dict[str, Any]:
         """The whole rows of tool calls the transcript list names by reference.
@@ -637,6 +664,12 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                             links[handle] = {"child_session_id": task.owner.session_id}
                 return links
 
+            from clio_agent.gact.protocol.v3.artifact_projection import (  # noqa: PLC0415
+                artifact_created_at_lookup,
+            )
+
+            artifact_created_at = artifact_created_at_lookup(app)
+
             def project(
                 page_rows: list[Message],
                 *,
@@ -652,6 +685,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                     catalogs=catalogs,
                     active_message_ids=active_ids,
                     bodies=False,
+                    artifact_created_at=artifact_created_at,
                 )
 
             # A paged read is bounded by size as well as count: one message holds
@@ -671,6 +705,7 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
                         catalogs=catalogs,
                         active_message_ids=active_ids,
                         bodies=False,
+                        artifact_created_at=artifact_created_at,
                     )
                     tool_rows = {str(tool["id"]): tool for tool in single["tools"]}
                     size = 0
@@ -706,12 +741,17 @@ def register_messages_routes(app: FastAPI, deps: "GactDeps") -> None:
             snapshot["next_cursor"] = next_cursor
             return JSONResponse(content=snapshot)
 
+        from clio_agent.gact.protocol.v3.injection_reference import bound_v2_message_wire
+
         return await run_off_loop(
             project_for_request,
             request,
             v3=project_v3,
             v2=lambda: {
-                "messages": [normalize_thought_ownership(m).to_wire() for m in rows],
+                "messages": [
+                    bound_v2_message_wire(normalize_thought_ownership(m).to_wire(), sid)
+                    for m in rows
+                ],
                 "next_cursor": next_cursor,
             },
         )

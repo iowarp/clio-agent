@@ -895,6 +895,18 @@ KEY_NOTES: dict[str, str] = {
         "Seconds a shell command may run when the caller passes no timeout; 0 (default) means "
         "no timeout: the command runs until it exits or the turn is cancelled."
     ),
+    "limits.shell_foreground_background_after_s": (
+        "Seconds a foreground shell command runs before it moves to a background task and the "
+        "call returns its handle and the output so far; the command keeps running and nothing "
+        "is stopped. 0 never moves it. A positive timeout_s from the caller that is shorter "
+        "still kills it first. Default 60."
+    ),
+    "limits.shell_leftover_background_after_s": (
+        "Seconds a foreground shell command whose own process has exited waits for the "
+        "programs it started (an application, a server) before the call returns; the command "
+        "then becomes a background task that still owns them, so cancel ends them. 0 waits "
+        "until they have all exited. Default 3."
+    ),
     "limits.shell_max_command_chars": (
         "Max character length of a shell command string the tool accepts; stays under the "
         "Windows 32,767-char command line. Longer scripts: write a file, then run it."

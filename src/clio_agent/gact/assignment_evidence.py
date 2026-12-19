@@ -50,18 +50,37 @@ def select_assignment_evidence(
     return pins
 
 
+def _matches_pinned_turn(history: TaskHistory, task: TaskSnapshot, pin: AssignmentEvidence) -> bool:
+    if (
+        task.owner == pin.owner
+        and task.terminal_at == pin.terminal_at
+        and task.result == pin.result
+        and task.status == pin.status
+    ):
+        return True
+    if task.owner != pin.owner or task.details is None:
+        return False
+    details = AssignmentDetails.model_validate(history.read_content(task.details))
+    return any(
+        turn.result == pin.result
+        and turn.terminal_at == pin.terminal_at
+        and turn.status == pin.status
+        for turn in details.turns
+    )
+
+
 def validate_assignment_evidence(
     history: TaskHistory, caller: TaskCaller, pins: tuple[AssignmentEvidence, ...]
 ) -> None:
     """Recheck ownership, access and exact captured results before creation or input commitment."""
     with history.serialized():
+        access = TaskAccess(history, caller)
         for pin in pins:
-            current = _pin(history, caller, pin.handle)
+            task = access.require(pin.handle, "read")
             if (
-                current.owner != pin.owner
-                or current.result != pin.result
-                or current.status != pin.status
-                or current.terminal_at != pin.terminal_at
+                task.owner.human_id != caller.human_id
+                or not access.in_scope(task, "tree")
+                or not _matches_pinned_turn(history, task, pin)
             ):
                 raise ValueError("Delegated evidence changed; select the result again")
 
@@ -89,8 +108,16 @@ def render_delegation(history: TaskHistory, handle: str, payload: dict[str, Any]
     task, details = validate_delegation_evidence(history, handle)
     pins = details.input_evidence
     assignment = payload.get("assignment")
-    if not isinstance(assignment, str) or assignment != task.description:
+    is_follow_up = bool(payload.get("follow_up"))
+    if not isinstance(assignment, str) or (not is_follow_up and assignment != task.description):
         raise ValueError("Delegation's original assignment changed")
+    if is_follow_up:
+        evidence_handles = payload.get("evidence_handles")
+        if isinstance(evidence_handles, list) and evidence_handles:
+            wanted = {str(h) for h in evidence_handles if isinstance(h, str) and h}
+            pins = tuple(pin for pin in pins if pin.handle in wanted)
+        else:
+            pins = ()
     text = assignment
     context = payload.get("launch_context", {})
     if not isinstance(context, dict):

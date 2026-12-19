@@ -23,7 +23,7 @@ from clio_agent.gact.routes.storage_inputs import (
 )
 from clio_agent.gact.routes.storage_sftp import register_storage_sftp_routes
 from clio_agent.gact.storage.auth import application
-from clio_agent.gact.storage.boundary import source_policy_change
+from clio_agent.gact.storage.boundary import ActiveTurnsBlockingError, source_policy_change
 from clio_agent.gact.storage.desktop_upload import UploadedSource, publish_uploaded_source
 from clio_agent.gact.storage.drafts import SourceDrafts
 from clio_agent.gact.storage.github_oauth import account_url
@@ -54,14 +54,17 @@ from clio_agent.gact.storage.task_controls import (
     submit_source_action,
     validate_task_owner,
 )
+from clio_agent.gact.types import ErrorEnvelope, ErrorInfo
 
 T = TypeVar("T")
 
 
 def register_connected_storage_routes(app: FastAPI) -> None:
     """Register host-owned sources, trusted auth and separately named lifecycle operations."""
+    from clio_agent.gact.storage.cluster_resource_graph import resolve_storage_root  # noqa: PLC0415
+
     service = StorageService(
-        paths.user_data_dir() / "connected-sources",
+        resolve_storage_root(paths.user_data_dir() / "connected-sources"),
         paths.user_config_dir() / "storage-auth" / "credentials.json",
     )
     app.state.connected_storage = service
@@ -143,8 +146,27 @@ def register_connected_storage_routes(app: FastAPI) -> None:
     async def run(action: Callable[[], T]) -> T:
         nonlocal controller_loop
         controller_loop = asyncio.get_running_loop()
+        from clio_agent.secrets import (  # noqa: PLC0415
+            SecretStoreBlockedError,
+            SecretVaultLockedError,
+        )
+
         try:
             return await asyncio.to_thread(action)
+        except (SecretVaultLockedError, SecretStoreBlockedError):
+            raise
+        except ActiveTurnsBlockingError as exc:
+            raise HTTPException(
+                409,
+                ErrorEnvelope(
+                    error=ErrorInfo(
+                        error="active_turns_blocking",
+                        message=str(exc),
+                        details={"blocking_turns": exc.blocking_turns},
+                        recoverable=True,
+                    )
+                ).model_dump(exclude_none=True),
+            ) from exc
         except KeyError as exc:
             raise HTTPException(404, "Storage reference not found") from exc
         except PermissionError as exc:
@@ -154,7 +176,7 @@ def register_connected_storage_routes(app: FastAPI) -> None:
 
     async def change_access(action: Callable[[], T]) -> T:
         def update() -> T:
-            with source_policy_change(getattr(app.state, "agent", None)):
+            with source_policy_change(getattr(app.state, "agent", None), app=app):
                 return action()
 
         async with source_changes:
@@ -193,8 +215,16 @@ def register_connected_storage_routes(app: FastAPI) -> None:
             link_available = link_available and (
                 not record.configuration.target_id or record.configuration.ssh_origin == "clio"
             )
+        cred_loc = service.auth.credential_location(record)
+        if cred_loc is None and record.source.provider == "obsidian":
+            cred_loc = service.obsidian_account.credential_location()
         return {
             **record.source.model_dump(mode="json"),
+            **(
+                {"credential_location": cred_loc.model_dump(mode="json")}
+                if cred_loc is not None
+                else {}
+            ),
             **({"account_url": account_url()} if record.source.provider == "github" else {}),
             "connected": record.connected,
             "origin": record.origin,
@@ -206,12 +236,12 @@ def register_connected_storage_routes(app: FastAPI) -> None:
             or service.auth.connected(record),
             "account_authenticated": record.source.provider
             in {"google_drive", "globus", "github", "ndp"}
-            and service.auth.account_connected(
+            and service.auth.account_credential_status(
                 record.principal,
                 record.source.owner.clio_id,
                 record.source.provider,
                 record.source.owner.host_id,
-            ),
+            )[0],
             "access_without_signin": (
                 record.source.provider in {"google_drive", "github"}
                 and record.source.mode == "read_only"
@@ -486,7 +516,7 @@ def register_connected_storage_routes(app: FastAPI) -> None:
                 if body.private_key
                 else "configured"
             )
-            service.auth.save_sftp_credentials(record, body)
+            service.auth.save_sftp_credentials(record, body, remember=body.remember)
             try:
                 with service.adapter(record):
                     pass

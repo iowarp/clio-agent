@@ -419,6 +419,16 @@ foreach ($dir in @($KitDirs | Where-Object { $_ } | ForEach-Object { "$_".Trim()
 }
 if ($KitPythonUsed) { Warn "Kept $KitPython and ${KitRecord}, since a clio-kit still runs on that Python" }
 
+# ---- purge OS keyring entries before removing the installed runtime --
+if ($Purge -and (Test-Path -LiteralPath $AgentPython)) {
+    Say "Purging stored credentials for this CLIO home"
+    $SavedPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $AgentPython -c 'from clio_agent.ui.auth_cli import run_auth_cli; raise SystemExit(run_auth_cli(["purge-home", "--yes"]))' 2>$null
+    } finally { $ErrorActionPreference = $SavedPreference }
+}
+
 # ---- remove files ----------------------------------------------------
 foreach ($f in @($LauncherCmd, $LauncherPs1)) {
     if (Test-Path $f) { Say "Removing $f"; Remove-Item $f -Force -ErrorAction SilentlyContinue }

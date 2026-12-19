@@ -139,7 +139,7 @@ def _allocate_core_and_index(
         [
             stored
             for stored in documents
-            if _effective_tier(stored) == "core" and getattr(stored.document, "live_facts", ())
+            if _effective_tier(stored) == "core" and getattr(stored.document, "live_facts", None)
         ],
         key=lambda stored: _core_order_key(stored, scope_rank),
     )
@@ -150,7 +150,7 @@ def _allocate_core_and_index(
             if _effective_tier(stored) == "index"
             and (
                 stored.name.category not in SINGLETON_CATEGORIES
-                or bool(getattr(stored.document, "live_facts", ()))
+                or bool(getattr(stored.document, "live_facts", None))
             )
         ],
         key=_newest_key,

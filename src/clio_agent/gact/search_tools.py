@@ -121,23 +121,54 @@ def _signature(entry: CatalogEntry) -> str:
     return f"{entry.name}({', '.join(args)})"
 
 
-def _server_instructions(found: Iterable[CatalogEntry]) -> list[dict[str, str]]:
+def _server_instructions(
+    found: Iterable[CatalogEntry],
+    *,
+    already_live: str = "",
+) -> list[dict[str, str]]:
     """The whole instructions of each server whose tools a search loads, once each.
 
     The prompt's deferred listing carries only a short form; loading a server's tools
-    is when its own guidance for them matters.
+    is when its own guidance for them matters. Servers whose exact instructions block
+    is already live in the active working set are omitted until compaction folds it away.
     """
     from clio_agent.tools.mcp_server_instructions import instructions_for  # noqa: PLC0415
 
     rows: list[dict[str, str]] = []
     for owner in dict.fromkeys(entry.owner for entry in found):
         if text := instructions_for(owner):
+            block = f"## {owner} server instructions\n{text}"
+            if already_live and block in already_live:
+                continue
             rows.append({"name": owner, "instructions": text})
     return rows
 
 
+def _live_observation_text(loop: Any) -> str:
+    """Concatenated text of live observation segments in ``loop``'s active scope."""
+    arc = getattr(loop, "arc", None)
+    session = getattr(loop, "session", "")
+    scope = getattr(loop, "scope", "")
+    if arc is None or not session or not scope:
+        return ""
+    try:
+        segments = arc.render_working_set(session, scope)
+    except Exception:  # noqa: BLE001 - best-effort dedup; never block tool search
+        return ""
+    parts = [
+        str((getattr(seg, "content", None) or {}).get("text") or "")
+        for seg in segments
+        if getattr(seg, "kind", "") == "observation"
+    ]
+    return "\n".join(parts)
+
+
 def search_result(
-    catalog: ToolCatalog | None, query: str, limit: int = 0
+    catalog: ToolCatalog | None,
+    query: str,
+    limit: int = 0,
+    *,
+    already_live: str = "",
 ) -> tuple[str, dict[str, Any]]:
     """The model's text and the structured result of one search (``limit`` 0: the default)."""
     limit = max(1, min(int(limit or search_limit()), search_max()))
@@ -159,7 +190,7 @@ def search_result(
         ],
         "missing": missing,
         "deferred_total": len(catalog),
-        "servers": _server_instructions(found),
+        "servers": _server_instructions(found, already_live=already_live),
     }
     lines: list[str] = []
     if found:
@@ -327,14 +358,15 @@ def build_search_tools_tool() -> Any:
         """Load the schemas of deferred tools by exact name or keywords."""
         loop = active_loop()
         catalog = getattr(getattr(loop, "agent", None), "_clio_deferred_catalog", None)
-        text, structured = search_result(catalog, query, limit)
+        live = _live_observation_text(loop)
+        text, structured = search_result(catalog, query, limit, already_live=live)
         # Servers still starting: wait for the ones nothing has listed yet (a search
         # cannot read what is not listed), then say what is still starting either way.
         still = _starting_servers(_ctx.active_app(), _ctx.active_session_id())
         if mount_starting.unlisted(still):
             mount_starting.wait_for_unlisted(still)
             catalog = getattr(getattr(loop, "agent", None), "_clio_deferred_catalog", None)
-            text, structured = search_result(catalog, query, limit)
+            text, structured = search_result(catalog, query, limit, already_live=live)
             still = _starting_servers(_ctx.active_app(), _ctx.active_session_id())
         if still:
             text = f"{text}\n\n{mount_starting.note(still)}"

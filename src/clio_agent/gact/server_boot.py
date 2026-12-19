@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 from clio_agent import paths
@@ -109,10 +111,12 @@ _MARKETPLACE_RETRY_BACKOFF_S: tuple[float, ...] = (2.0, 5.0)
 def start_plugin_sync(app: FastAPI) -> asyncio.Task:
     """Install or refresh the shipped default marketplace in the background.
 
-    Does not hold ``/v1/health`` readiness or the first chat: ``PluginService``
-    serves installed and built-in plugins immediately while this task syncs
-    marketplace plugins off the event loop, with bounded automatic retries on
-    transient failure and visible status on ``/v1/health``.
+    Does not hold ``/v1/health`` readiness: ``PluginService`` serves installed and
+    built-in plugins immediately while this task syncs marketplace plugins off the event
+    loop, with bounded automatic retries on transient failure and visible status on
+    ``/v1/health``. It waits behind the first-chat gate, which a new conversation's first
+    message opens at once because that message waits for this sync
+    (``message_submission.await_toolset_upgrade``).
     """
     from clio_agent.gact import boot_timing  # noqa: PLC0415
 
@@ -288,17 +292,45 @@ def ensure_mcp_sdk_preloaded() -> None:
     with _MCP_SDK_PRELOAD_LOCK:
         if _MCP_SDK_PRELOADED:
             return
-        import fastmcp  # noqa: F401, PLC0415
-        import fastmcp.client.client  # noqa: F401, PLC0415
-        import mcp  # noqa: F401, PLC0415
-        import mcp.client  # noqa: F401, PLC0415
-        import mcp.client._probe  # noqa: F401, PLC0415
-        import mcp.client.auth  # noqa: F401, PLC0415
-        import mcp.client.auth.oauth2  # noqa: F401, PLC0415
-        import mcp.client.session  # noqa: F401, PLC0415
-        import mcp.client.stdio  # noqa: F401, PLC0415
+        for attempt in range(1, _MCP_SDK_IMPORT_ATTEMPTS + 1):
+            try:
+                _import_mcp_sdk()
+                break
+            except _IMPORT_DEADLOCK as exc:
+                # A thread outside this lock imported an ``mcp`` submodule first and holds
+                # its module lock while it waits for the package this import is running.
+                # Python breaks that cycle by failing this side; the other import then
+                # completes, and importing again finds the modules it loaded.
+                if attempt == _MCP_SDK_IMPORT_ATTEMPTS:
+                    raise
+                logger.warning(
+                    "MCP SDK import met a concurrent import reason=mcp_sdk_import_deadlock "
+                    "attempt=%d; importing again: %s",
+                    attempt,
+                    exc,
+                )
+                time.sleep(0.05 * attempt)
 
         _MCP_SDK_PRELOADED = True
+
+
+_MCP_SDK_IMPORT_ATTEMPTS = 5
+#: CPython's import-lock cycle error (``importlib._bootstrap._DeadlockError``).
+_IMPORT_DEADLOCK: type[BaseException] = getattr(
+    sys.modules["importlib._bootstrap"], "_DeadlockError", RuntimeError
+)
+
+
+def _import_mcp_sdk() -> None:
+    import fastmcp  # noqa: F401, PLC0415
+    import fastmcp.client.client  # noqa: F401, PLC0415
+    import mcp  # noqa: F401, PLC0415
+    import mcp.client  # noqa: F401, PLC0415
+    import mcp.client._probe  # noqa: F401, PLC0415
+    import mcp.client.auth  # noqa: F401, PLC0415
+    import mcp.client.auth.oauth2  # noqa: F401, PLC0415
+    import mcp.client.session  # noqa: F401, PLC0415
+    import mcp.client.stdio  # noqa: F401, PLC0415
 
 
 _DSPY_PRELOAD_LOCK = threading.Lock()
@@ -413,11 +445,11 @@ def start_task_runtime(
 
 
 def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.Task[None]:
-    """Start optional background prep only after ``task_runtime_ready`` completes.
+    """Start background prep only after ``task_runtime_ready`` completes.
 
-    Starting Chromium, Office/document-stack preparation, provider support restores,
-    and ``openai``/``numpy``/``pyarrow`` preload after the conversation screen is live
-    keeps 100% of CPU, disk, and scanner capacity for first-launch boot on every OS.
+    Provider support restores start at once: a recorded provider's chat needs them.
+    Chromium, Office/document-stack preparation and bundled archives also wait for
+    the first chat (``first_chat_gate``), so they never compete with first-launch boot.
     """
 
     async def _run() -> None:
@@ -427,17 +459,19 @@ def start_after_ready(app: FastAPI, readiness: asyncio.Future[None]) -> asyncio.
             raise
         except Exception:  # noqa: BLE001
             return
-        from clio_agent.gact import first_chat_gate  # noqa: PLC0415
+        from clio_agent.gact import first_chat_gate, provider_support_boot  # noqa: PLC0415
 
+        # Restoring the support a recorded provider lost (an update replaced the
+        # runtime) is what the person's first chat needs, so it is not queued
+        # behind the first chat with the optional work.
+        provider_support_boot.run_claimed(app)
         await first_chat_gate.wait_for_background_slot(app)
-        from clio_agent.gact import provider_support_boot  # noqa: PLC0415
         from clio_agent.runtime import bundled_archives  # noqa: PLC0415
 
         app.state.bundled_archives_task = asyncio.get_running_loop().create_task(
             asyncio.to_thread(bundled_archives.extract_all_bundled_archives),
             name="clio-bundled-archives",
         )
-        provider_support_boot.run_claimed(app)
         start_browser_prepare(app)
         start_managed_packages_prepare(app)
 
@@ -576,7 +610,10 @@ async def close_request_owners(app: "FastAPI") -> None:
     sign_ins = getattr(app.state, "mcp_sign_ins", None)
     if sign_ins is not None:
         await sign_ins.close()
-    await asyncio.to_thread(app.state.document_store.close)
+    # Created lazily by the first document request (get_document_store); none to close otherwise.
+    document_store = getattr(app.state, "document_store", None)
+    if document_store is not None:
+        await asyncio.to_thread(document_store.close)
 
 
 _PROCESS_ARC_LOCK = threading.Lock()
@@ -645,8 +682,9 @@ def _construct_process_arc(app: "FastAPI") -> Any:
 
 
 def _record_context_mode(app: "FastAPI", mode: Any) -> None:
-    """Record which context mode this boot runs in (a trace-only boot event, sid ``""``)."""
+    """Record which context mode this boot runs in (a trace-only boot event)."""
     from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
+    from clio_agent.gact.trace_attribution import SYSTEM_TRACE_ID  # noqa: PLC0415
 
     summary = (
         f"CLIO runs in History mode ({mode.reason}): context in memory only, nothing durable."
@@ -655,7 +693,7 @@ def _record_context_mode(app: "FastAPI", mode: Any) -> None:
     )
     _emit_semantic_event(
         app,
-        "",
+        SYSTEM_TRACE_ID,
         "context.mode",
         status="completed",
         summary=summary,

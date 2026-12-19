@@ -498,7 +498,7 @@ def verify(api: Api, ledger: Ledger, phase: str) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
     settled = phase == "settled"
 
-    def add(kind: str, **detail: Any) -> None:
+    def add(kind: str, /, **detail: Any) -> None:
         findings.append({"type": kind, "phase": phase, **detail})
 
     with ledger.lock:

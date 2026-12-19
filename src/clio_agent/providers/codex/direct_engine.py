@@ -115,6 +115,9 @@ from clio_agent.providers.codex.wire_validation import (
     _error_message as _error_message,
 )
 from clio_agent.providers.codex.wire_validation import (
+    _with_optional_tool_arguments as _with_optional_tool_arguments,
+)
+from clio_agent.providers.codex.wire_validation import (
     _with_reasoning_summary as _with_reasoning_summary,
 )
 from clio_agent.providers.stateful_common import (
@@ -309,8 +312,24 @@ class AsyncCodexDirectEngine:
 
     async def _call(self, request: Request, key: tuple[str, ...] | None, out: StreamSink) -> None:
         try:
+            from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+                get_active_remote_grant_session,
+            )
+
+            remote = get_active_remote_grant_session()
+            if remote is not None and remote.covers_provider("codex"):
+                from clio_agent.providers.codex.credentials import (  # noqa: PLC0415
+                    CodexCredentialMissingError,
+                    remote_grant_codex_credential,
+                )
+
+                try:
+                    remote_grant_codex_credential()
+                except CodexCredentialMissingError as exc:
+                    raise AuthError(str(exc), provider="codex") from exc
             _check_media(request)  # typed refusal of oversized attachments before any send
             request = _with_reasoning_summary(request)
+            request = _with_optional_tool_arguments(request)
             request = self._file_inputs.prepare(request)
             try:
                 await self._send(request, key, out)
@@ -454,10 +473,23 @@ def default_wire() -> Any:
     """
     from dspy.lm15 import OpenAICodexLM  # noqa: PLC0415
 
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
     from clio_agent.providers.codex.credentials import (  # noqa: PLC0415
         CodexCredentialStore,
         codex_cli_auth_path,
+        remote_grant_codex_credential,
     )
+
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider("codex"):
+        _, account_id = remote_grant_codex_credential()
+        return OpenAICodexLM(
+            api_key=lambda: remote_grant_codex_credential()[0],
+            account_id=account_id,
+            originator=c.ORIGINATOR,
+        )
 
     store = CodexCredentialStore()
     credential = store.load()

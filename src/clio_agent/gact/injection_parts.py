@@ -65,6 +65,16 @@ def emit_injection(source: str, text: str, *, call_id: str = "", agent_id: str =
     if transcript is None:
         _append_live_assistant_part(app, session_id, part)
         return True
+    # Avoid recording the exact same injection twice in one live assistant turn.
+    existing_parts = getattr(transcript, "parts", None) or ()
+    for prior in reversed(existing_parts):
+        if (
+            getattr(prior, "type", None) == "injection"
+            and getattr(prior, "source", "") == source
+            and getattr(prior, "text", "") == text
+            and str((getattr(prior, "metadata", None) or {}).get("call_id") or "") == call_id
+        ):
+            return False
     if transcript.append_part(part) is None:
         logger.warning(
             "injection dropped reason=%s session=%s source=%s",

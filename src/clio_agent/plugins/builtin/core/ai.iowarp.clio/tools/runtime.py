@@ -57,3 +57,8 @@ workspace_resource_wait = native_tool("workspace_resource_wait")
 workspace_resource_read = native_tool("workspace_resource_read")
 workspace_resource_search = native_tool("workspace_resource_search")
 workspace_resource_structure = native_tool("workspace_resource_structure")
+
+# Site-agnostic remote CLIO deployment over clio-relay + JARVIS + unified grants.
+deploy_remote_clio = native_tool("deploy_remote_clio", defer=False)
+run_remote_clio_turn = native_tool("run_remote_clio_turn", defer=False)
+stop_remote_clio = native_tool("stop_remote_clio", defer=True)

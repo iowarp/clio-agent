@@ -21,6 +21,7 @@ def approved_source(
 ) -> SourceRecord | None:
     """Find an existing exact approval without creating a source or opening a transport."""
     root = body.root
+    configuration = body.configuration
     if body.provider in {"local", "obsidian"}:
         from clio_agent.gact.storage.adapters import LocalSource
 
@@ -33,6 +34,12 @@ def approved_source(
         from clio_agent.gact.storage.s3_source import S3Location
 
         root = S3Location.parse(root).root
+    elif body.provider == "globus":
+        from clio_agent.gact.storage.globus import globus_location
+
+        collection_id, root = globus_location(root, configuration.collection_id)
+        if collection_id != configuration.collection_id:
+            configuration = configuration.model_copy(update={"collection_id": collection_id})
     return next(
         (
             record
@@ -43,7 +50,7 @@ def approved_source(
             and record.source.provider == body.provider
             and record.source.root == root
             and record.source.mode == body.mode
-            and record.configuration == body.configuration
+            and record.configuration == configuration
         ),
         None,
     )
@@ -171,7 +178,9 @@ def prepare_connect(
             approved_source_id,
         )
     from clio_agent.gact.storage.ndp_source import public_selection
+    from clio_agent.gact.storage.transfers import check_grant_active
 
+    check_grant_active(provider)
     public_ndp = provider == "ndp" and public_selection(service.store, existing)
     if (
         provider in {"github", "google_drive", "globus", "ndp", "s3"}
@@ -309,7 +318,7 @@ def build_connected_data_connect_tool() -> Any:
                         },
                         {"type": "null"},
                     ],
-                    "description": "Nonsecret provider settings. For NDP use discovered endpoint_id and selected resource_ids; public resources require no sign-in. For S3 the root is bucket/prefix and settings give s3_region, s3_endpoint_url for S3-compatible stores, and s3_access (anonymous for public buckets; keys are entered by the person in Settings).",
+                    "description": "Nonsecret provider settings. For Globus pass collection_id (or encode it in root as globus://<collection-uuid>/path). For NDP use discovered endpoint_id and selected resource_ids; public resources require no sign-in. For S3 the root is bucket/prefix and settings give s3_region, s3_endpoint_url for S3-compatible stores, and s3_access (anonymous for public buckets; keys are entered by the person in Settings).",
                 },
             },
             presentation=setup_presentation,

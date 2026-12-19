@@ -1,39 +1,32 @@
-"""Durable OAuth token storage across process restarts (#1285, C1-S5 item 5).
-
-Before this module, ``tools/mcp_runtime.py::_oauth_provider_from_config``
-defaulted to a process-local in-memory ``TokenStorage`` when a caller
-supplied no ``config.storage`` -- every restart forced a fresh OAuth flow
-even against a server the user already authorized.
-:class:`DurableFileTokenStorage` persists the SDK's own ``TokenStorage``
-protocol (``get_tokens``/``set_tokens``/``get_client_info``/
-``set_client_info``) to a single JSON file under the user's config dir,
-keyed by server URL and, for saved connections, their name. Discovery happens
-after storage construction; validated authorization-server metadata and absolute
-token expiry are retained alongside the SDK credentials for subsequent clients.
-The runtime verifies the persisted client issuer before using that metadata.
-``_oauth_provider_from_config`` uses this storage by default; an explicit
-``MCPAuthConfig(storage=...)`` always wins.
-"""
+"""Durable OAuth token & static secret storage for MCP servers, backed by ``SecretStore``."""
 
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any
+
+from clio_schemas.secret_storage import CredentialLocationInfo
 
 from clio_agent import paths
 from clio_agent.runtime import trace
+from clio_agent.secrets import (
+    SecretStore,
+    SecretStoreBlockedError,
+    SecretVaultLockedError,
+    get_secret_store,
+    migrate_legacy_secrets,
+)
 
 if TYPE_CHECKING:
     from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
 __all__ = ["DurableFileTokenStorage"]
 
-_SCHEMA = "clio-agent.mcp-oauth-tokens.v1"
 _FILE_BASENAME = "mcp_oauth_tokens.json"
+_SERVER_SECRETS_KEY = "clio-server-secrets"
 _lock = threading.Lock()
 
 
@@ -41,14 +34,25 @@ def _default_path() -> Path:
     return paths.secret_file(_FILE_BASENAME)
 
 
+def _resolve_store(path: Path | None) -> tuple[SecretStore, Path]:
+    target_path = path or _default_path()
+    try:
+        default_dir = paths.secret_store_dir().resolve()
+    except paths.HomeDirectoryUnavailable:
+        default_dir = None
+    if path is not None and (default_dir is None or path.parent.resolve() != default_dir):
+        return SecretStore(secret_dir=path.parent, override="file"), target_path
+    return get_secret_store(), target_path
+
+
 class DurableFileTokenStorage:
-    """Disk-persisted SDK token storage for one server and optional saved connection.
+    """``SecretStore``-backed SDK token storage for one server and optional saved connection.
 
     Args:
         server_url: The MCP server URL this instance's tokens/client-info are
             scoped to -- never shared across a different ``server_url`` (H8:
             credentials never reused across authorization servers).
-        path: Override for the backing JSON file (tests only; defaults to
+        path: Override for the backing directory (tests only; defaults to
             ``paths.secret_store_dir() / "mcp_oauth_tokens.json"``).
         connection_id: Saved connection name; isolates separate accounts at the same URL.
     """
@@ -63,77 +67,91 @@ class DurableFileTokenStorage:
             if connection_id
             else server_url
         )
-        self._path = path or _default_path()
+        self._explicit_path = path
+        self._isolated_store: SecretStore | None = None
         with _lock:
-            self._generation = (self._load_entries().get(self._entry_key) or {}).get(
-                "generation", 0
-            )
+            self._generation = self._current_generation()
 
     @property
     def server_url(self) -> str:
         return self._server_url
 
-    def _load_entries(self) -> dict[str, dict[str, object]]:
-        try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError) as exc:
-            trace.event("TOOLS", "mcp_oauth_storage_unreadable path=%s reason=%s", self._path, exc)
-            return {}
-        if raw.get("schema") != _SCHEMA:
-            trace.event(
-                "TOOLS",
-                "mcp_oauth_storage_schema_mismatch got=%s want=%s",
-                raw.get("schema"),
-                _SCHEMA,
-            )
-            return {}
-        entries = raw.get("entries")
-        return entries if isinstance(entries, dict) else {}
+    def _store(self) -> SecretStore:
+        if self._isolated_store is not None:
+            return self._isolated_store
+        store, legacy_path = _resolve_store(self._explicit_path)
+        if self._explicit_path is not None and store is not get_secret_store():
+            self._isolated_store = store
+        if legacy_path.is_file():
+            migrate_legacy_secrets(store, config_dir=legacy_path.parent.parent)
+        return store
 
-    def _save_entries(self, entries: dict[str, dict[str, object]]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(".tmp")
-        payload = json.dumps({"schema": _SCHEMA, "entries": entries}, indent=1)
-        # #1285 review round (SHOULD 5): create the tmp file AT 0o600 from the
-        # moment it exists -- writing via `tmp.write_text(...)` then chmod-ing
-        # the FINAL path afterward left a real window where an OAuth token
-        # bundle sat on disk at the default (umask-derived, typically
-        # world-readable) mode between creation and the chmod call. `os.open`'s
-        # mode has no group/other bits to mask, so it applies exactly
-        # regardless of umask, and `os.replace` preserves the source file's
-        # mode on POSIX, so no window opens at the final path either.
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(payload)
-        os.replace(tmp, self._path)
-        # Best-effort OS file-permission restriction (POSIX only -- os.chmod on
-        # Windows cannot express owner-only ACLs; the user profile directory's
-        # own ACL is Windows's access boundary for this file, same posture as
-        # every other clio_agent user-config file). The file is already 0o600
-        # from creation above; this re-asserts it defensively (e.g. a
-        # filesystem/rename implementation that does not preserve mode). A
-        # failure here is a real security-control gap, never a silent swallow
-        # (#1285 review round SHOULD 5): it reaches the trace, typed.
+    @property
+    def _tokens_key(self) -> str:
+        return f"mcp-oauth/{self._entry_key}/tokens"
+
+    @property
+    def _client_key(self) -> str:
+        return f"mcp-oauth/{self._entry_key}/client"
+
+    @property
+    def _meta_key(self) -> str:
+        return f"mcp-oauth/{self._entry_key}/meta"
+
+    def _secret_prefix(self) -> str:
+        if self._server_url == _SERVER_SECRETS_KEY and self.connection_id:
+            return f"mcp-secret/{self.connection_id}/"
+        if self.connection_id:
+            return f"mcp-secret/{self._entry_key}/"
+        return f"mcp-secret/{self._entry_key}/"
+
+    def _meta_extra(self) -> dict[str, Any]:
+        meta = self._store().get_metadata(self._meta_key)
+        if meta is not None and isinstance(meta.extra, dict):
+            return dict(meta.extra)
+        return {}
+
+    def _save_meta_extra(self, extra: dict[str, Any]) -> None:
+        self._store().set_metadata(
+            self._meta_key,
+            {
+                "provider": "mcp",
+                "source_id": self.connection_id or self._server_url,
+                "extra": extra,
+            },
+        )
+
+    def _current_generation(self) -> int:
+        gen = self._meta_extra().get("generation", 0)
+        return int(gen) if isinstance(gen, int) else 0
+
+    def _load_token_blob(self) -> dict[str, Any] | None:
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
+        store = self._store()
         try:
-            os.chmod(self._path, 0o600)
-        except OSError as exc:
-            trace.event(
-                "TOOLS",
-                "mcp_oauth_storage_chmod_failed path=%s reason=%s",
-                self._path,
-                exc,
+            raw = get_local_issuer(store).acquire_local_secret(
+                "mcp",
+                secret_key=self._tokens_key,
+                resource=f"mcp:{self._server_url}",
             )
+        except (SecretStoreBlockedError, SecretVaultLockedError):
+            return None
+        if not raw:
+            return None
+        try:
+            loaded = json.loads(raw)
+        except ValueError:
+            return None
+        return loaded if isinstance(loaded, dict) else None
 
     async def get_tokens(self) -> "OAuthToken | None":
         """Return the persisted token bundle, or ``None`` on a miss/unreadable entry."""
-
         from mcp.shared.auth import OAuthToken
 
         with _lock:
-            entry = self._load_entries().get(self._entry_key)
-        raw = entry.get("tokens") if entry else None
+            blob = self._load_token_blob()
+        raw = blob.get("tokens") if blob else None
         if raw is None:
             return None
         try:
@@ -152,75 +170,97 @@ class DurableFileTokenStorage:
         from mcp.shared.auth import OAuthToken
 
         with _lock:
-            entry = self._load_entries().get(self._entry_key) or {}
-        if entry.get("generation", 0) != self._generation:
+            if self._current_generation() != self._generation:
+                return False
+            blob = self._load_token_blob()
+        if not blob:
             return False
         try:
-            return bool(OAuthToken.model_validate(entry.get("tokens")).access_token)
+            return bool(OAuthToken.model_validate(blob.get("tokens")).access_token)
         except (ValueError, TypeError):
             return False
 
     def clear(self, *, client_only: bool = False) -> None:
         """Forget this connection's credentials, preserving other server entries."""
         with _lock:
-            entries = self._load_entries()
+            store = self._store()
             if client_only:
-                entry = dict(entries.get(self._entry_key) or {})
-                entry.pop("client_info", None)
-                entries[self._entry_key] = entry
-            else:
-                previous = entries.get(self._entry_key) or {}
-                generation = previous.get("generation", 0)
-                entries[self._entry_key] = {
-                    "generation": int(generation) + 1 if isinstance(generation, int) else 1
-                }
-            self._save_entries(entries)
+                store.delete_secret(self._client_key)
+                return
+            next_gen = self._current_generation() + 1
+            store.delete_secret(self._tokens_key)
+            store.delete_secret(self._client_key)
+            self._save_meta_extra({"generation": next_gen})
 
     def authorization_context(self) -> dict[str, object]:
         """Read the validated SDK metadata and absolute expiry needed after restart."""
         with _lock:
-            entry = self._load_entries().get(self._entry_key) or {}
-            if entry.get("generation", 0) != self._generation:
+            if self._current_generation() != self._generation:
                 return {}
-            context = entry.get("authorization_context")
-            return dict(context) if isinstance(context, dict) else {}
+            extra = self._meta_extra()
+            context = extra.get("authorization_context")
+            if isinstance(context, dict):
+                return dict(context)
+            blob = self._load_token_blob() or {}
+            fallback = blob.get("authorization_context")
+            return dict(fallback) if isinstance(fallback, dict) else {}
 
     def save_authorization_context(self, metadata: dict[str, object], issuer: str | None) -> None:
         """Persist SDK-validated discovery metadata without changing credential ownership."""
         with _lock:
-            entries = self._load_entries()
-            entry = dict(entries.get(self._entry_key) or {})
-            if entry.get("generation", 0) != self._generation:
+            if self._current_generation() != self._generation:
                 return
-            entry["authorization_context"] = {"metadata": metadata, "issuer": issuer}
-            entries[self._entry_key] = entry
-            self._save_entries(entries)
+            extra = self._meta_extra()
+            extra["authorization_context"] = {"metadata": metadata, "issuer": issuer}
+            self._save_meta_extra(extra)
 
     def token_expiry(self) -> float | None:
         """Return the original expiry, never a new lifetime measured from process start."""
         with _lock:
-            entry = self._load_entries().get(self._entry_key) or {}
-            expiry = entry.get("token_expires_at")
-            return float(expiry) if isinstance(expiry, (int, float)) else None
+            tok_meta = self._store().get_metadata(self._tokens_key)
+            if tok_meta is not None and tok_meta.expires_at is not None:
+                return float(tok_meta.expires_at)
+            extra = self._meta_extra()
+            expiry = extra.get("token_expires_at")
+            if isinstance(expiry, (int, float)):
+                return float(expiry)
+            blob = self._load_token_blob() or {}
+            blob_exp = blob.get("token_expires_at")
+            return float(blob_exp) if isinstance(blob_exp, (int, float)) else None
 
     async def set_tokens(self, tokens: "OAuthToken") -> None:
         """Persist the token bundle for this instance's server URL."""
-
         try:
             with _lock:
-                entries = self._load_entries()
-                entry = dict(entries.get(self._entry_key) or {})
-                if entry.get("generation", 0) != self._generation:
+                if self._current_generation() != self._generation:
                     return  # An in-flight refresh cannot restore credentials after sign-out.
-                entry["tokens"] = tokens.model_dump(mode="json", exclude_none=True)
-                entry["token_expires_at"] = (
+                expires_at = (
                     time.time() + tokens.expires_in if tokens.expires_in is not None else None
                 )
-                entries[self._entry_key] = entry
-                self._save_entries(entries)
-        except Exception as exc:  # noqa: BLE001 - a durability failure must never break the OAuth
-            # flow itself; the token still lives for THIS process (the caller's live
-            # OAuthClientProvider state), just not across a restart.
+                extra = self._meta_extra()
+                blob: dict[str, Any] = {
+                    "tokens": tokens.model_dump(mode="json", exclude_none=True),
+                    "token_expires_at": expires_at,
+                    "generation": self._generation,
+                }
+                if "authorization_context" in extra:
+                    blob["authorization_context"] = extra["authorization_context"]
+                self._store().set_secret(
+                    self._tokens_key,
+                    json.dumps(blob, separators=(",", ":"), sort_keys=True),
+                    metadata={
+                        "provider": "mcp",
+                        "source_id": self.connection_id or self._server_url,
+                        "export_class": "access_token_only",
+                        "expires_at": expires_at,
+                        "label": f"MCP OAuth tokens ({self.connection_id or self._server_url})",
+                    },
+                )
+                extra["generation"] = self._generation
+                if expires_at is not None:
+                    extra["token_expires_at"] = expires_at
+                self._save_meta_extra(extra)
+        except Exception as exc:  # noqa: BLE001 - durability-only failure
             trace.event(
                 "TOOLS",
                 "mcp_oauth_storage_tokens_store_failed server=%s reason=%s",
@@ -230,37 +270,68 @@ class DurableFileTokenStorage:
 
     def secret_values(self) -> dict[str, str]:
         """A connection's secrets the person typed (CN8); never returned to a client."""
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
         with _lock:
-            entry = self._load_entries().get(self._entry_key) or {}
-        secrets = entry.get("secrets")
-        return {str(k): str(v) for k, v in secrets.items()} if isinstance(secrets, dict) else {}
+            store = self._store()
+            issuer = get_local_issuer(store)
+            prefix = self._secret_prefix()
+            found: dict[str, str] = {}
+            for scope_key in store.list_metadata(prefix):
+                name = scope_key[len(prefix) :]
+                try:
+                    val = issuer.acquire_local_secret(
+                        "mcp",
+                        secret_key=scope_key,
+                        resource=f"mcp:{self._server_url}",
+                    )
+                except (SecretStoreBlockedError, SecretVaultLockedError):
+                    continue
+                if val is not None:
+                    found[name] = val
+            return found
 
     def set_secret_values(self, values: dict[str, str | None]) -> None:
         """Store (or, with ``None``, forget) secrets beside this connection's credentials."""
         with _lock:
-            entries = self._load_entries()
-            entry = dict(entries.get(self._entry_key) or {})
-            secrets = dict(cast("dict[str, object]", entry.get("secrets") or {}))
+            store = self._store()
+            prefix = self._secret_prefix()
             for key, value in values.items():
+                scope_key = f"{prefix}{key}"
                 if value:
-                    secrets[key] = value
+                    store.set_secret(
+                        scope_key,
+                        value,
+                        metadata={
+                            "provider": "mcp",
+                            "source_id": self.connection_id or self._server_url,
+                            "export_class": "static_secret",
+                            "label": f"MCP secret ({self.connection_id or self._server_url}/{key})",
+                        },
+                    )
                 else:
-                    secrets.pop(key, None)
-            entry["secrets"] = secrets
-            entries[self._entry_key] = entry
-            self._save_entries(entries)
+                    store.delete_secret(scope_key)
 
     async def get_client_info(self) -> "OAuthClientInformationFull | None":
         """Return the persisted dynamically-registered client info, or ``None``."""
-
         from mcp.shared.auth import OAuthClientInformationFull
 
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
         with _lock:
-            entry = self._load_entries().get(self._entry_key)
-        raw = entry.get("client_info") if entry else None
-        if raw is None:
+            store = self._store()
+            try:
+                raw_text = get_local_issuer(store).acquire_local_secret(
+                    "mcp",
+                    secret_key=self._client_key,
+                    resource=f"mcp:{self._server_url}",
+                )
+            except (SecretStoreBlockedError, SecretVaultLockedError):
+                return None
+        if not raw_text:
             return None
         try:
+            raw = json.loads(raw_text)
             return OAuthClientInformationFull.model_validate(raw)
         except Exception as exc:  # noqa: BLE001 - malformed entry degrades to re-registration
             trace.event(
@@ -273,16 +344,25 @@ class DurableFileTokenStorage:
 
     async def set_client_info(self, client_info: "OAuthClientInformationFull") -> None:
         """Persist dynamically-registered client info for this instance's server URL."""
-
         try:
             with _lock:
-                entries = self._load_entries()
-                entry = dict(entries.get(self._entry_key) or {})
-                if entry.get("generation", 0) != self._generation:
+                if self._current_generation() != self._generation:
                     return
-                entry["client_info"] = client_info.model_dump(mode="json", exclude_none=True)
-                entries[self._entry_key] = entry
-                self._save_entries(entries)
+                payload = json.dumps(
+                    client_info.model_dump(mode="json", exclude_none=True),
+                    separators=(",", ":"),
+                    sort_keys=True,
+                )
+                self._store().set_secret(
+                    self._client_key,
+                    payload,
+                    metadata={
+                        "provider": "mcp",
+                        "source_id": self.connection_id or self._server_url,
+                        "export_class": "static_secret",
+                        "label": f"MCP OAuth client ({self.connection_id or self._server_url})",
+                    },
+                )
         except Exception as exc:  # noqa: BLE001 - see set_tokens: durability-only failure
             trace.event(
                 "TOOLS",
@@ -290,3 +370,7 @@ class DurableFileTokenStorage:
                 self._server_url,
                 exc,
             )
+
+    def credential_location(self) -> CredentialLocationInfo:
+        """Return non-secret provenance describing where this MCP connection's credentials live."""
+        return self._store().location_for(self._tokens_key)

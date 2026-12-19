@@ -197,6 +197,14 @@ def _structured_probe_error(
     exit_code: int | None = None,
 ) -> dict[str, Any]:
     """Return structured ``{message, code, detail, ...}`` for a failed MCP probe."""
+    from clio_agent.tools import start_failure  # noqa: PLC0415
+
+    if (typed := start_failure.describe(exc)) is not None:  # DC5: typed, with the path
+        return {
+            "message": redact_mcp_text(typed.message, private),
+            "code": typed.code,
+            "detail": typed.detail,
+        }
     prep = _find_prepare_error(exc)
     if prep is not None:
         return {
@@ -585,7 +593,29 @@ def register_mcp_configuration_routes(app: FastAPI) -> None:
             labels = await asyncio.to_thread(user_mcp_labels)
         except McpUserConfigurationError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
         from clio_agent.tools.mcp_stderr import stderr_log_for_server  # noqa: PLC0415
+
+        secret_store = get_secret_store()
+
+        def _mcp_cred_loc(
+            server_name: str, server_spec: Mapping[str, Any]
+        ) -> dict[str, Any] | None:
+            secret_keys = sorted(secret_store.list_metadata(prefix=f"mcp-secret/{server_name}/"))
+            if secret_keys:
+                return secret_store.location_for(secret_keys[0]).model_dump(mode="json")
+            url = server_spec.get("url")
+            if isinstance(url, str) and url.strip():
+                auth_cfg = server_spec.get("auth")
+                conn_id = (
+                    str(auth_cfg.get("connection_id") or server_name)
+                    if isinstance(auth_cfg, Mapping)
+                    else server_name
+                )
+                storage = DurableFileTokenStorage(server_url=url.strip(), connection_id=conn_id)
+                if secret_store.get_metadata(storage._tokens_key) is not None:
+                    return storage.credential_location().model_dump(mode="json")
+            return None
 
         return {
             "servers": [
@@ -597,6 +627,11 @@ def register_mcp_configuration_routes(app: FastAPI) -> None:
                     "transport": str(spec.get("transport") or "stdio"),
                     "always_load": bool(spec.get("always_load")),
                     "spec": redact_mcp_spec(dict(spec)),
+                    **(
+                        {"credential_location": cred_loc}
+                        if (cred_loc := _mcp_cred_loc(name, spec)) is not None
+                        else {}
+                    ),
                     **(
                         {"stderr_log": log_info}
                         if (log_info := stderr_log_for_server(name)) is not None

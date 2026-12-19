@@ -61,16 +61,22 @@ _DEFERRED_SUBPATH_MARKERS: tuple[str, ...] = (
     "/artifacts",
     "/attempts",
     "/context",
+    "/coordination-grants",
     "/dashboards",
     "/diffs",
     "/export",
     "/fork",
+    "/interactions",
+    "/message-state",
     "/move",
+    "/pending-steers",
     "/retry",
     "/schedules",
     "/sources",
     "/trace",
     "/provenance",
+    "/questions",
+    "/queued-messages",
     "/references",
     "/agent",
     "/agent-tasks",
@@ -311,6 +317,11 @@ def _route_tier(path: str, method: str = "GET", query_string: bytes = b"") -> in
         ):
             return 1
         return 0
+    if path.startswith("/v1/workspaces/"):
+        from clio_agent.gact.lazy_routes_tier2 import workspace_tier2_group  # noqa: PLC0415
+
+        if workspace_tier2_group(path) is not None:
+            return 2
     if any(marker in path for marker in _DEFERRED_SUBPATH_MARKERS):
         return 2
     if path.endswith(_DEFERRED_SUBPATH_ENDINGS):
@@ -516,6 +527,13 @@ def register_boot_health_route(app: FastAPI) -> None:
         )
 
 
+def _is_spa_route(route: Any) -> bool:
+    """Whether ``route`` is the web UI's catch-all mount, which must stay last."""
+    from clio_agent.gact.web_mount import WEB_ROUTE_NAME  # noqa: PLC0415
+
+    return getattr(route, "name", None) == WEB_ROUTE_NAME
+
+
 class DeferredRoutes:
     """Owns two-tier lazy registration of chat-core (Tier 1) and per-prefix Tier-2 routes."""
 
@@ -529,15 +547,21 @@ class DeferredRoutes:
         self.chat_mounted = False
         self.mounted = False
 
+    def has_route(self, scope: Scope) -> bool:
+        """Whether a mounted API route (not the SPA fallback) matches ``scope``."""
+        from starlette.routing import Match  # noqa: PLC0415
+
+        for route in list(self._app.router.routes):
+            if _is_spa_route(route):
+                continue
+            match, _ = route.matches(scope)
+            if match is not Match.NONE:
+                return True
+        return False
+
     def _keep_spa_last(self) -> None:
         routes = self._app.router.routes
-        # The web UI is a Mount at "/", whose own ``path`` Starlette stores as "".
-        tail = [
-            r
-            for r in routes
-            if getattr(r, "path", None) in {"/", "/{path:path}"}
-            or (getattr(r, "name", None) == "web" and getattr(r, "path", None) == "")
-        ]
+        tail = [r for r in routes if _is_spa_route(r)]
         if tail:
             head = [r for r in routes if r not in tail]
             routes[:] = head + tail
@@ -595,6 +619,9 @@ class DeferredRoutes:
         )
 
         mount_tier2_group(group, self._app, self._deps, self._session_store_path, self._data_dir)
+        # The new routes land after the SPA catch-all; reorder before publishing the group
+        # as mounted, or a concurrent request for it is answered by the SPA's API 404.
+        self._keep_spa_last()
         self._mounted_groups.add(group)
         if len(self._mounted_groups) >= len(ALL_TIER2_GROUPS):
             self.mounted = True
@@ -607,7 +634,6 @@ class DeferredRoutes:
             if group in self._mounted_groups:
                 return
             self._mount_group_locked(group)
-            self._keep_spa_last()
 
     def mount_for_path(self, path: str) -> None:
         """Mount only the Tier-2 route group(s) needed by ``path``."""
@@ -632,7 +658,6 @@ class DeferredRoutes:
                 return
             for group in ALL_TIER2_GROUPS:
                 self._mount_group_locked(group)
-            self._keep_spa_last()
             self.mounted = True
 
 
@@ -661,6 +686,10 @@ class LazyRoutesMiddleware:
                     await asyncio.to_thread(self._deferred.mount_chat_core)
                 elif tier == 2:
                     await asyncio.to_thread(self._deferred.mount_for_path, path)
+                # The prefix maps only narrow what mounts first; a path they place in the
+                # wrong group must still reach its route instead of answering 404.
+                if tier and not self._deferred.mounted and not self._deferred.has_route(scope):
+                    await asyncio.to_thread(self._deferred.mount_all)
             if scope.get("method") not in {"GET", "HEAD", "OPTIONS"} and path.startswith(
                 "/v1/providers"
             ):

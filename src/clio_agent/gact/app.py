@@ -478,6 +478,20 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Collect the capabilities snapshot now, so the first probe already finds it.
     capabilities_snapshot.start(app)
 
+    try:
+        from clio_agent.secrets import get_secret_store, migrate_legacy_secrets  # noqa: PLC0415
+
+        migrate_legacy_secrets(get_secret_store())
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Secret store startup migration skipped: %s", exc)
+
+    try:
+        from clio_agent.telemetry.exporter import get_telemetry_service  # noqa: PLC0415
+
+        get_telemetry_service().record_secret_store_health()
+    except Exception:  # noqa: BLE001
+        pass
+
     readiness: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     app.state.task_runtime_start = readiness
     # Optional background preparation (Chromium, Office/document stack, provider restores,
@@ -1330,6 +1344,12 @@ def build_app(
 
     # The Exception backstop is registered by install_error_envelope above,
     # paired with the middleware it must agree with.
+
+    # Telemetry dashboard (`src/clio_dashboard`), mounted at /dashboard before the
+    # optional web UI catch-all so /dashboard works with or without CLIO_WEB_DIR.
+    from clio_dashboard import mount_dashboard  # noqa: PLC0415
+
+    mount_dashboard(app)
 
     # Optional web UI (`clio web`, CLIO_WEB_DIR), mounted LAST so every /v1 route wins.
     from clio_agent.gact.web_mount import mount_web_ui  # noqa: PLC0415

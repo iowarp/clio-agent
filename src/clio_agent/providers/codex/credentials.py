@@ -23,6 +23,8 @@ import threading
 import time
 from pathlib import Path
 
+from clio_schemas.secret_storage import CredentialLocationInfo
+
 from clio_agent import paths
 from clio_agent.providers.codex import constants as c
 from clio_agent.providers.codex.errors import (
@@ -37,32 +39,68 @@ from clio_agent.providers.codex.oauth import (
 from clio_agent.providers.codex.oauth import (
     refresh_token as _refresh_token_request,
 )
-from clio_agent.tools.atomic_json_store import AtomicJsonFileStore
+from clio_agent.secrets import (
+    SecretStore,
+    SecretStoreBlockedError,
+    SecretVaultLockedError,
+    get_secret_store,
+    migrate_legacy_secrets,
+)
 
 __all__ = ["CodexCredentialStore"]
 
-_SCHEMA = "clio-agent.codex-credential.v1"
 _FILE_BASENAME = "codex_credential.json"
-_ENTRY_KEY = "default"
+_SCOPE_KEY = "provider-oauth/codex/default"
 
 
 def _default_path() -> Path:
     return paths.secret_file(_FILE_BASENAME)
 
 
+def _resolve_store(path: Path | None) -> tuple[SecretStore, Path]:
+    target_path = path or _default_path()
+    try:
+        default_dir = paths.secret_store_dir().resolve()
+    except paths.HomeDirectoryUnavailable:
+        default_dir = None
+    if path is not None and (default_dir is None or path.parent.resolve() != default_dir):
+        return SecretStore(secret_dir=path.parent, override="file"), target_path
+    return get_secret_store(), target_path
+
+
 class CodexCredentialStore:
     """Load, persist, refresh, and delete the machine's Codex credential."""
 
     def __init__(self, *, path: Path | None = None) -> None:
-        self._store = AtomicJsonFileStore(
-            path or _default_path(), schema=_SCHEMA, trace_tag="PROVIDERS"
-        )
+        self._explicit_path = path
         self._refresh_lock = threading.Lock()
+
+    def _secret_store(self) -> SecretStore:
+        store, legacy_path = _resolve_store(self._explicit_path)
+        if legacy_path.is_file():
+            migrate_legacy_secrets(store, config_dir=legacy_path.parent.parent)
+        return store
 
     def load(self) -> CodexCredential | None:
         """Return the stored credential, or ``None`` when never signed in / logged out."""
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
 
-        raw = self._store.read_entries().get(_ENTRY_KEY)
+        store = self._secret_store()
+        try:
+            payload = get_local_issuer(store).acquire_local_secret(
+                "codex",
+                secret_key=_SCOPE_KEY,
+                resource="model:codex",
+                min_ttl_s=max(0, int(c.REFRESH_MARGIN_MS // 1000)),
+            )
+        except (SecretStoreBlockedError, SecretVaultLockedError):
+            return None
+        if not payload:
+            return None
+        try:
+            raw = json.loads(payload)
+        except ValueError:
+            return None
         if not isinstance(raw, dict):
             return None
         credential = CodexCredential.from_dict(raw)
@@ -72,17 +110,52 @@ class CodexCredentialStore:
 
     def save(self, credential: CodexCredential) -> None:
         """Persist ``credential``, atomically replacing any previous one."""
-
-        entries = self._store.read_entries()
-        entries[_ENTRY_KEY] = credential.to_dict()
-        self._store.write_entries(entries)
+        store = self._secret_store()
+        payload = json.dumps(credential.to_dict(), separators=(",", ":"), sort_keys=True)
+        store.set_secret(
+            _SCOPE_KEY,
+            payload,
+            metadata={
+                "provider": "codex",
+                "account_id": credential.account_id,
+                "export_class": "access_token_only",
+                "expires_at": float(credential.expires_at_ms) / 1000.0,
+                "label": "Codex OAuth",
+            },
+        )
 
     def logout(self) -> None:
-        """Delete the stored credential (A.4). A no-op when already signed out."""
+        """Delete the stored CLIO Codex credential (leaves ``~/.codex/auth.json`` untouched)."""
+        store = self._secret_store()
+        store.delete_secret(_SCOPE_KEY)
+        try:
+            from clio_agent.grants import get_local_issuer  # noqa: PLC0415
 
-        entries = self._store.read_entries()
-        if entries.pop(_ENTRY_KEY, None) is not None:
-            self._store.write_entries(entries)
+            get_local_issuer(store).revoke_all_for_provider("codex", reason="provider_sign_out")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def location(self) -> CredentialLocationInfo:
+        """Return non-secret provenance for the active Codex credential."""
+        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+            get_active_remote_grant_session,
+        )
+
+        remote = get_active_remote_grant_session()
+        if remote is not None and remote.covers_provider("codex"):
+            return remote.location_for("codex")
+        store = self._secret_store()
+        if self.is_signed_in():
+            return store.location_for(_SCOPE_KEY)
+        if codex_cli_signed_in():
+            return CredentialLocationInfo(
+                backend="external_cli",
+                store_label="Codex CLI",
+                scope=str(codex_cli_auth_path()),
+                locked=False,
+                policy_locked=store.posture().policy_locked,
+            )
+        return store.location_for(_SCOPE_KEY)
 
     def is_signed_in(self) -> bool:
         return self.load() is not None
@@ -171,8 +244,63 @@ def codex_cli_signed_in() -> bool:
     return bool(tokens.get("access_token") and tokens.get("account_id"))
 
 
+_REMOTE_CODEX_REVOCATION_WIRED: set[int] = set()
+
+
+def remote_grant_codex_credential() -> tuple[str, str]:
+    """Acquire ``(access_token, account_id)`` from an active remote grant.
+
+    Subscribes kept WebSocket teardown to the remote grant's revocation signal
+    and fails closed with :class:`CodexCredentialMissingError` carrying the
+    typed grant error code (e.g. ``grant_revoked``) when revoked.
+    """
+    from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    remote = get_active_remote_grant_session()
+    if remote is None or not remote.covers_provider("codex"):
+        raise CodexCredentialMissingError()
+    rid = id(remote)
+    if rid not in _REMOTE_CODEX_REVOCATION_WIRED:
+        _REMOTE_CODEX_REVOCATION_WIRED.add(rid)
+
+        def _teardown(_push: object) -> None:
+            from clio_agent.providers.codex.direct_engine import close_all  # noqa: PLC0415
+
+            close_all()
+
+        remote.on_revoked(_teardown)
+    resp = remote.acquire_provider_credential("codex")
+    token = (resp.credential or "").strip()
+    if not token:
+        raise GrantError(
+            "provider_credential_unavailable",
+            "Remote grant returned an empty Codex token.",
+            detail={
+                "grant_id": remote.grant.grant_id,
+                "provider_id": "codex",
+                "target_site": remote.grant.target_site,
+            },
+        )
+    account_id = ""
+    for k, v in (resp.headers or {}).items():
+        if k.lower() == "chatgpt-account-id":
+            account_id = str(v).strip()
+            break
+    return token, account_id
+
+
 def direct_signed_in(store: CodexCredentialStore | None = None) -> bool:
-    """Whether Codex direct can authenticate: CLIO's own sign-in, else the Codex CLI login."""
+    """Whether Codex direct can authenticate: remote grant, CLIO sign-in, or Codex CLI."""
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider("codex"):
+        return bool(remote.connected and not remote.revoked)
     return (store or CodexCredentialStore()).is_signed_in() or codex_cli_signed_in()
 
 
@@ -186,6 +314,17 @@ def direct_auth_headers(store: CodexCredentialStore | None = None) -> dict[str, 
     Raises:
         CodexCredentialMissingError: neither sign-in exists.
     """
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider("codex"):
+        token, account_id = remote_grant_codex_credential()
+        headers = {"Authorization": f"Bearer {token}"}
+        if account_id:
+            headers["chatgpt-account-id"] = account_id
+        return headers
     store = store or CodexCredentialStore()
     if store.is_signed_in():
         credential = store.get_valid_credential()

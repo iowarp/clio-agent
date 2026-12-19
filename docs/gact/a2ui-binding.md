@@ -295,18 +295,11 @@ changes: the same `select_catalog`, the same `create_a2ui_surface` producer
 tool, the same `POST /v1/sessions/{sid}/a2ui/actions` dispatcher route this
 document already describes.
 
-`tests/test_gact/test_a2ui_pack_composability.py` is the CI-run proof: it
-installs this real plugin (and the plugins it requires, from the pinned
-submodule) into an isolated plugin store, adds it to a session's agent, and —
-against an otherwise unmodified server — asserts the catalog is producible
-with its file/sidecar/instructions, is listed in both `GET /v1/capabilities`
-and a client-preference-first `select_catalog`, that `create_a2ui_surface`
-renders the plugin's own worked example (parsed straight out of
-`instructions.md`, so the test cannot drift from the docs), and that
-`earthscope.stations.selected` round-trips through the idle, duplicate, and
-waiting-user delivery paths.
-`tests/test_real_cases/test_earthscope_interactive.py` carries the
-live-provider twin of the same three scenes.
+`tests/test_real_cases/test_earthscope_interactive.py` is the live proof:
+with this real plugin installed, the catalog is producible, listed in
+`GET /v1/capabilities` and `select_catalog`, renders through
+`create_a2ui_surface`, and `earthscope.stations.selected` round-trips through
+the idle, duplicate and waiting-user delivery paths.
 
 ## Catalog selection
 
@@ -531,9 +524,7 @@ reason.
 - `gact/turn_spawn.py::_launch` — a child's FIRST staged user message. This
   dict is a fixed literal (`{"agent_task_id": ..., "spawned_by": ...}`),
   never a copy of the parent's message metadata, so it structurally cannot
-  carry the renderer keys — no strip call is needed here; the invariant is
-  proven by
-  `tests/test_gact/test_a2ui_capabilities.py::test_spawn_child_turn_never_forwards_renderer_metadata`.
+  carry the renderer keys — no strip call is needed here.
 - `gact/agent_message_transport.py::message_in_process` is a NEUTRAL
   transport shared by two callers with different semantics, so the decision
   lives with the caller, not the transport:
@@ -759,14 +750,8 @@ byte-for-byte identical explicit set either way (`Accept`/`Content-Type`/
 `X-GACT-Version`/`X-A2UI-Version`/optional `Authorization`) — neither ever
 sets `Origin` itself; a browser's `Origin` comes solely from the browser
 engine auto-attaching `window.location.origin`. The guard must therefore
-never treat a present-vs-absent `Origin` as a signal either way:
-`tests/test_gact/test_a2ui_desktop_parity.py` vendors both transports' real
-header sets and the real `a2uiClientCapabilities` body shape/catalog ids
-under `tests/fixtures/a2ui_client_metadata/` (no raw Tauri network capture
-exists in gact-tui to vendor verbatim — the desktop e2e suite drives a real
-WebView rather than recording HTTP — so that fixture is derived from the
-Rust bridge source above) and proves both are remembered byte-for-byte
-identically.
+never treat a present-vs-absent `Origin` as a signal either way, and both
+transports' metadata is remembered byte-for-byte identically.
 
 Consequence for a plugin/catalog author: nothing in a catalog's sidecar or
 instructions may assume "this session is a browser" or "this session is

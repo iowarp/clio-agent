@@ -332,17 +332,15 @@ def join_namespace(
     A running turn keeps the fleet it started with (#1244), so a connector enabled
     while it runs (connector discovery) is not in it. Its namespace is installed in
     ``executor`` from the saved connection and its tools merged into the executor's
-    table: the listing the enable just made (:mod:`clio_agent.connectors.listing`),
-    else a fresh one. ``spec`` is the conversation's declared spec
+    table: the spec's own listing (cached for its exact launcher, or a start with its
+    values). ``spec`` is the conversation's declared spec
     (:func:`conversation_spec`); without it the spec is built from ``declaration``.
     Returns the prefixed tools; raises :class:`ConnectorJoinError`.
     """
 
-    from clio_agent.connectors import listing  # noqa: PLC0415
     from clio_agent.errors import CancellationError  # noqa: PLC0415
     from clio_agent.tools.mcp_config import spec_from_declaration  # noqa: PLC0415
     from clio_agent.tools.mcp_discovery import ensure_namespace  # noqa: PLC0415
-    from clio_agent.tools.mcp_tools_changed import prefixed_namespace_tools  # noqa: PLC0415
 
     specs = getattr(executor, "_clio_namespace_specs", None)
     merge = getattr(executor, "merge_namespace_tools", None)
@@ -365,12 +363,11 @@ def join_namespace(
     mounted = specs.get(namespace) == spec
     if not mounted:
         _install(executor, namespace, spec, root)
-    connector = str(getattr(spec, "connector", "") or namespace)
-    kept = listing.offered(connector, listing.last_listed(connector))
     try:
-        tools = (
-            prefixed_namespace_tools(namespace, kept) if kept else ensure_namespace(namespace, spec)
-        )
+        # Listed by this spec: its own cached listing (same launcher, arguments and
+        # environment) or a start with its values. The connector's last listing was made
+        # by whatever values it ran with then, so it says nothing of this server.
+        tools = ensure_namespace(namespace, spec)
     except CancellationError:
         raise  # the person stopped the turn: not a listing failure
     except Exception as exc:  # noqa: BLE001 - typed for the caller
@@ -382,7 +379,7 @@ def join_namespace(
         namespace,
         root or "-",
         len(tools),
-        "last_listing" if kept else "listed",
+        "listed",
         "already" if mounted else "now",
     )
     return dict(tools)

@@ -13,8 +13,7 @@ per GACT session (`src/clio_agent/providers/copilot/`).
 ## What CLIO switches off
 
 Every Copilot agent feature that could act on the machine or read ambient state
-is disabled explicitly in `providers/copilot/options.py`, and
-`tests/test_providers/test_copilot_options.py` pins each flag:
+is disabled explicitly in `providers/copilot/options.py`:
 
 - no built-in or MCP tools, no skills, memory, hooks, custom instructions or
   config discovery; the only tools are CLIO's own, allowlisted as client tools

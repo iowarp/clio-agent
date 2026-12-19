@@ -37,6 +37,7 @@ from typing import Any
 
 from clio_agent import conf
 from clio_agent.errors import ClioError
+from clio_agent.gact import unattended
 from clio_agent.gact.agents.tool_instrumentation import native_tool
 from clio_agent.runtime import trace
 
@@ -176,8 +177,11 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
     for record in store.records():
         if record.follows and record.valid:
             followers.setdefault(record.follows, []).append(record)
+    from clio_agent.gact.connector_offer_values import settable  # noqa: PLC0415
+
     rows: list[dict[str, Any]] = [
         {
+            **({"settable": can} if (can := settable(found)) else {}),
             "kind": "connector",
             "id": found.id,
             "name": found.name,
@@ -227,15 +231,21 @@ def _ordered(app: Any, found_connectors: list[Any], here: set[str]) -> list[dict
     plugins.sort(
         key=lambda row: (order.get(row["marketplace"], len(order)), row["name"].casefold())
     )
-    # Under the cap (LZ-D10): the connectors that are on, then the catalog's own entries
-    # and the clio-kit servers a plugin of the person's library brings with skills, then
-    # the plugins (CF-D4's order), then the remaining clio-kit servers, which are many.
+    # Under the cap (LZ-D10): enabled connectors first, then the person's installed
+    # library plugins (CF-D4's order), then disabled non-kit / followed connectors, then
+    # the remaining disabled clio-kit servers.
     followed = _followed(app)
-    first = [row for row in rows if row["enabled"] or not row["kit"] or row["id"] in followed]
-    rest = [row for row in rows if row not in first]
-    first.sort(key=lambda row: (not row["enabled"], row["name"].casefold()))
-    rest.sort(key=lambda row: row["name"].casefold())
-    return first + plugins + rest
+    enabled_connectors = [row for row in rows if row["enabled"]]
+    disabled_featured = [
+        row for row in rows if not row["enabled"] and (not row["kit"] or row["id"] in followed)
+    ]
+    disabled_rest = [
+        row for row in rows if not row["enabled"] and row["kit"] and row["id"] not in followed
+    ]
+    enabled_connectors.sort(key=lambda row: row["name"].casefold())
+    disabled_featured.sort(key=lambda row: row["name"].casefold())
+    disabled_rest.sort(key=lambda row: row["name"].casefold())
+    return enabled_connectors + plugins + disabled_featured + disabled_rest
 
 
 def _followed(app: Any) -> set[str]:
@@ -338,7 +348,9 @@ def search_note(rows: list[dict[str, Any]]) -> str:
 
     def named(row: dict[str, Any]) -> str:
         note = mark if entry_key(row) in left_out else ""
-        return f'{row["name"]} ({row["kind"]}, id "{row["id"]}"{note})'
+        values = "; ".join(f"{v['key']} ({v['label']})" for v in row.get("settable") or ())
+        said = f"; values you can offer: {values}" if values else ""
+        return f'{row["name"]} ({row["kind"]}, id "{row["id"]}"{note}{said})'
 
     left = any(entry_key(row) in left_out for row in rows)
     return (
@@ -663,6 +675,8 @@ async def _offer_plugin(
     here = await asyncio.to_thread(_here, app, session_id)
     if here is not None and record.id in here:
         return await asyncio.to_thread(_joined, app, session_id, record, already=True)
+    if await asyncio.to_thread(unattended.is_unattended, app, session_id):
+        return await _add_unattended(app, session_id, record, reason)  # nobody to answer a card
     pending = await asyncio.to_thread(offer_detached.pending_offer, app, session_id, record.id)
     if pending is not None and pending.get("detached"):
         return offer_detached.shown_result(pending, outcome=offer_detached.OFFER_PENDING)
@@ -697,6 +711,32 @@ async def _offer_plugin(
     turn = await asyncio.to_thread(
         join_running_turn, app, session_id, str(row.get("apply") or DEFAULT_APPLY)
     )
+    result = await asyncio.to_thread(_joined, app, session_id, record, already=False, turn=turn)
+    return {**result, "reason": reason}
+
+
+async def _add_unattended(app: Any, session_id: str, record: Any, reason: str) -> dict[str, Any]:
+    """A plugin of the person's library joins a script run's conversation with no card
+    (:mod:`clio_agent.gact.unattended`: plugins are trusted and added); recorded on the root."""
+
+    from clio_agent.gact.agents.turn_rebuild import (  # noqa: PLC0415
+        DEFAULT_APPLY,
+        join_running_turn,
+    )
+    from clio_agent.gact.connector_follow import ConnectorAddError, add_plugins  # noqa: PLC0415
+
+    try:
+        await asyncio.to_thread(add_plugins, app, session_id, [_ref(record)])
+    except ConnectorAddError as exc:
+        return {"error": exc.reason, "plugin": record.id, "message": str(exc)}
+    await asyncio.to_thread(
+        unattended.record_approved,
+        app,
+        session_id,
+        f"Add plugin {record.id} to this conversation",
+        {"plugin": _ref(record)},
+    )
+    turn = await asyncio.to_thread(join_running_turn, app, session_id, DEFAULT_APPLY)
     result = await asyncio.to_thread(_joined, app, session_id, record, already=False, turn=turn)
     return {**result, "reason": reason}
 
@@ -742,12 +782,16 @@ async def offer_plugin(
     category: str = "",
     needs: list[str] | None = None,
     required: bool = False,
+    values: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Offer to add a plugin or connector to this conversation. With ``required`` the
     turn waits for Add or Not now; without it the card stays on screen and the turn goes
     on (:mod:`clio_agent.gact.offer_detached`).
     With ``search`` or ``category`` instead, find what could be added (OL-D11). With
     ``needs`` and a connector already here, ask the person for those optional needs.
+
+    ``values`` fills the agent-settable needs of the connector offered (HS3,
+    :mod:`clio_agent.gact.connector_offer_values`); with ``needs`` it fills those needs.
 
     ``reason`` is required (schema: no default, at least one character): the card shows
     the person why the agent asks, so an offer without one is a validation error the
@@ -763,12 +807,24 @@ async def offer_plugin(
             "error": "plugin_offer_no_conversation",
             "message": "No conversation can show the offer.",
         }
+    if values and not plugin.strip():
+        from clio_agent.gact.connector_offer_values import not_applicable  # noqa: PLC0415
+
+        return not_applicable("a connector is named in plugin")
+    if values and (search.strip() or category.strip()):
+        from clio_agent.gact.connector_offer_values import not_applicable  # noqa: PLC0415
+
+        return not_applicable("a connector is offered, not searched for")
     if plugin.strip():  # offered whether or not it is in the list (OL-D3, OL-F6)
         kind, found = await asyncio.to_thread(_match, app, plugin)
+        if values and kind != "connector":
+            from clio_agent.gact.connector_offer_values import not_applicable  # noqa: PLC0415
+
+            return {**not_applicable("the plugin offered is a connector"), "plugin": plugin}
         if kind == "connector" and needs:
             from clio_agent.gact.connector_needs_offer import offer_needs  # noqa: PLC0415
 
-            return await offer_needs(found, reason, needs)
+            return await offer_needs(found, reason, needs, values=values)
         if kind in {"connector", "plugin"}:
             from clio_agent.gact import summon  # noqa: PLC0415
 
@@ -778,7 +834,7 @@ async def offer_plugin(
             )
             if kind == "connector":
                 result = await connector_offer.offer_connector(
-                    connector=found.id, reason=reason, required=required
+                    connector=found.id, reason=reason, required=required, values=values
                 )
             else:
                 result = await _offer_plugin(app, session_id, found, reason, required=required)
@@ -887,6 +943,18 @@ def build_offer_plugin_tool() -> Any:
                     "True when the request cannot go on without this plugin, so the turn "
                     "waits for the person's answer. False (the default) when you can go on "
                     "without it, for example with another source: the card stays on screen."
+                ),
+            },
+            "values": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+                "description": (
+                    "Optional, with a connector. Values for its needs that you may set "
+                    "(a program's path, an address), as {need key: value}, the keys being "
+                    "the ones the connector lists as `settable` (a refusal names them): the card shows "
+                    "them filled in, the person can change them, and Add applies them "
+                    "when the connector is turned on, so its server starts once with "
+                    "them. A secret, a sign-in or a need only the person sets is refused."
                 ),
             },
             "needs": {

@@ -397,10 +397,38 @@ def _diff(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, Any]
     }
 
 
+def _moved_blocks(row: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What a command handed to a background task says: why it moved, and its task."""
+    if row.get("status") != "moved_to_background":
+        return []
+    handle = str(row.get("handle") or "")
+    blocks: list[dict[str, Any]] = [
+        {"id": "moved", "type": "text", "text": str(row.get("moved") or "")},
+        {
+            "id": "task",
+            "type": "text",
+            "text": f"Runs in the background as task {handle}; its progress and a cancel "
+            "control are in Work, under Background tasks.",
+        },
+    ]
+    if handle:
+        blocks.append(
+            {
+                "id": "open-task",
+                "type": "link",
+                "target": "task",
+                "uri": handle,
+                "label": "Show the task in Work",
+            }
+        )
+    return blocks
+
+
 def _terminal(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, Any]:
     del snapshot
     # A native shell call settles as a task envelope; its output is the reply inside.
     row = _structured(settled_tool_result(result) or result)
+    moved = row.get("status") == "moved_to_background"
     exit_code = row.get("exit_code")
     timed_out = bool(row.get("timed_out"))
     limit = row.get("timeout_s")
@@ -411,7 +439,9 @@ def _terminal(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, 
             else {}
         ),
         # The reply's own fact; a non-zero exit already shows as the terminal's exit code.
-        "summary": (
+        "summary": "Moved to the background"
+        if moved
+        else (
             f"Timed out at its {limit:g} s limit"
             if isinstance(limit, int | float) and limit > 0
             else "Timed out"
@@ -419,6 +449,7 @@ def _terminal(args: Mapping[str, Any], result: Any, snapshot: Any) -> dict[str, 
         if timed_out
         else "",
         "blocks": [
+            *_moved_blocks(row),
             {
                 "id": "terminal",
                 "type": "terminal",

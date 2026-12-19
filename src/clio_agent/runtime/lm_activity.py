@@ -456,46 +456,6 @@ def note_lm_provider_thinking_delta(text: str, *, provider: str = "") -> None:
         pass
 
 
-def note_lm_token_event(content: str, reasoning: str, *, field: str = "answer") -> None:
-    """Emit an ``lm.token.delta`` semantic event onto the highway (durable trace +
-    ARC live fold). Answer text rides ``delta`` (reaches SSE); reasoning rides the
-    redacted ``reasoning`` key (heartbeat on SSE, full in trace). Best-effort."""
-    if not content and not reasoning:
-        return
-    try:
-        from clio_agent.gact.context import (  # noqa: PLC0415
-            active_app,
-            active_session_id,
-            active_trace_id,
-            active_turn_id,
-        )
-        from clio_agent.gact.runtime.globals import _emit_semantic_event  # noqa: PLC0415
-        from clio_agent.gact.semantic_events import (  # noqa: PLC0415
-            LM_TOKEN_DELTA,
-            lm_token_delta_payload,
-        )
-    except Exception:  # noqa: BLE001 - app unavailable (CLI/optimizer paths)
-        return
-    app = active_app()
-    sid = active_session_id()
-    if app is None or not sid:
-        return
-    try:
-        _emit_semantic_event(
-            app,
-            sid,
-            LM_TOKEN_DELTA,
-            turn_id=active_turn_id(),
-            trace_id=active_trace_id(),
-            status="running",
-            summary="LM token delta.",
-            payload=lm_token_delta_payload(content=content, reasoning=reasoning, field=field),
-            detail_level="semantic",
-        )
-    except Exception:  # noqa: BLE001,S110 - capture must never break a call
-        pass
-
-
 # Hard ceiling on how long a single in-flight LM call is trusted as "progress".
 # Past this, the call is assumed wedged and stops refreshing the watchdog so the
 # turn can be aborted. Generous by default: a local 9B reasoning model generating

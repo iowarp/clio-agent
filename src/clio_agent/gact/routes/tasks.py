@@ -21,7 +21,7 @@ from clio_agent.arc.task_types import (
     TaskSnapshot,
 )
 from clio_agent.errors import ClioError
-from clio_agent.gact import conversation_stop_hold
+from clio_agent.gact import conversation_restart_hold, conversation_stop_hold
 from clio_agent.gact.auth import configured_bearer_token, has_valid_bearer
 from clio_agent.gact.fleet.child_model import recorded_choice
 from clio_agent.gact.human_controls import intervene
@@ -153,6 +153,7 @@ def agent_task_view(app: Any, task: dict[str, Any]) -> dict[str, Any]:
         "created_at": task["created_at"],
         "updated_at": task["updated_at"],
         "run_label": task["label"],
+        "wake_trigger": task.get("wake_trigger"),
         "error_reason": process["error_reason"],
         "model_choice": process["model_choice"],
     }
@@ -307,19 +308,39 @@ def register_task_routes(app: FastAPI) -> None:
                 successor = restarted_as(app.state.task_history, task.handle)
                 if successor:
                     run["restarted_as"] = successor
-                run["usage"] = {"calls": call_models(app, run["calls"])}
-                # The diagram needs timestamps, not one full agent projection per node.
-                # Read these from the same authorized task view and history lane.
-                handles = {task.handle, *(row["handle"] for row in run["calls"] if row["handle"])}
+                # The diagram needs timestamps and models for every step, not one
+                # full agent projection per node. Read these from the same
+                # authorized task view and history lane.
+                handles: set[str] = {task.handle}
+
+                def _collect_handles(rows: Any) -> None:
+                    if not isinstance(rows, list):
+                        return
+                    for row in rows:
+                        if isinstance(row, dict) and row.get("handle"):
+                            handles.add(str(row["handle"]))
+
+                _collect_handles(run.get("calls"))
+                _collect_handles(run.get("execution"))
+                _collect_handles((run.get("view") or {}).get("steps"))
+                authorized_handles: list[str] = []
                 run["timings"] = {}
                 for child_handle in handles:
                     snapshot = app.state.task_history.task_snapshot(child_handle)
                     if snapshot is not None and snapshot.owner.human_id == task.owner.human_id:
+                        authorized_handles.append(child_handle)
                         run["timings"][child_handle] = {
                             "created_at": snapshot.created_at,
                             "updated_at": snapshot.updated_at,
                             "terminal_at": snapshot.terminal_at,
                         }
+                run["usage"] = {
+                    "calls": call_models(
+                        app,
+                        run["calls"],
+                        extra_handles=tuple(h for h in authorized_handles if h != task.handle),
+                    )
+                }
                 step_usage: dict[str, Any] = {}
                 for step in run.get("steps") or []:
                     inv = str(step.get("invocation") or "")
@@ -510,6 +531,7 @@ def register_task_routes(app: FastAPI) -> None:
             raise HTTPException(400, str(error)) from error
         if action != "pause":
             conversation_stop_hold.resume(app.state.sessions, sid)
+            conversation_restart_hold.release(app.state.sessions, sid)
         return {
             **effect,
             "session_id": task.owner.session_id,

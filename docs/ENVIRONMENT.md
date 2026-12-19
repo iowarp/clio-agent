@@ -2,7 +2,7 @@
 
 # Environment variable reference
 
-Every `CLIO_*` / `ALCF_*` variable the agent reads, derived from the source tree by `scripts/gen_env_reference.py`. Discovery covers `conf.resolve(...)` calls (module-qualified or imported), single-hop config-resolve helpers (a function forwarding its `key`/`env`/`default` into `conf.resolve`, e.g. `_resolve_positive_int(...)`), literal `os.environ` / `os.getenv` reads, single-hop env-read helpers (e.g. `_env_int("CLIO_...")`), and injected env mappings that default to `os.environ`; dynamically named variables (`CLIO_CRED_*`) and variables consumed outside the Python tree are curated. Regenerate after adding or renaming a knob; `tests/test_docs/test_env_reference.py` fails on drift.
+Every `CLIO_*` / `ALCF_*` variable the agent reads, derived from the source tree by `scripts/gen_env_reference.py`. Discovery covers `conf.resolve(...)` calls (module-qualified or imported), single-hop config-resolve helpers (a function forwarding its `key`/`env`/`default` into `conf.resolve`, e.g. `_resolve_positive_int(...)`), literal `os.environ` / `os.getenv` reads, single-hop env-read helpers (e.g. `_env_int("CLIO_...")`), and injected env mappings that default to `os.environ`; dynamically named variables (`CLIO_CRED_*`) and variables consumed outside the Python tree are curated. Regenerate after adding or renaming a knob; CI runs `scripts/gen_env_reference.py --check`, which fails on drift.
 
 ## Configured knobs (config file -> env -> default)
 
@@ -192,6 +192,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_HOOKS_MANAGED_CONFIG` | `hooks.managed_config` | str | _(unset)_ | `src/clio_agent/gact/hooks/dispatcher.py` |
 | `CLIO_HOOKS_STOP_LOOP_CAP` | `hooks.stop_loop_cap` | int | `8` | `src/clio_agent/gact/hooks/stop_loop.py` |
 | `CLIO_HOOKS_TRUST_STORE` | `hooks.trust_store` | str | _(unset)_ | `src/clio_agent/gact/hooks/dispatcher.py` |
+| `CLIO_HUB_ENABLED` | `hub.enabled` | bool | `false` | `src/clio_agent/hub/routes.py` |
 | `CLIO_INTERACTIONS_PROJECTION_LIMIT` | `gact.interactions.projection_limit` | int | `200` | `src/clio_agent/gact/routes/interactions.py` |
 | `CLIO_LEDGER_A2UI_MESSAGES_MAX` | `gact.ledger_retention.a2ui_messages.max` | int | `512` | `src/clio_agent/gact/a2ui.py` |
 | `CLIO_LEDGER_CONTEXT_FRAMES_MAX` | `gact.ledger_retention.context_frames.max` | int | `200` | `src/clio_agent/gact/runtime/retention.py` |
@@ -243,6 +244,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_MAX_CONCURRENT_AGENT_TASKS` | `agent_tasks.max_concurrent` | int | `3` | `src/clio_agent/gact/agent_task_limits.py` |
 | `CLIO_MAX_FILE_SIZE_BYTES` | `tools.file_policy.max_file_size_bytes` | str | `1073741824` | `src/clio_agent/tools/file_policy.py` |
 | `CLIO_MAX_FORKS_PER_TASK` | `agent_tasks.max_forks_per_task` | int | `0` | `src/clio_agent/gact/agent_task_limits.py` |
+| `CLIO_MAX_INLINE_RESULT_TOKENS` | `tools.max_inline_result_tokens` | int | `6000` | `src/clio_agent/tools/result_room.py` |
 | `CLIO_MAX_LM_CALL_S` | `limits.lm_call_s` | float | `1800.0` | `src/clio_agent/runtime/lm_activity.py` |
 | `CLIO_MCP_APP_DOWNLOAD_MAX_BYTES` | `gact.mcp_apps.download_max_bytes` | int | `67108864` | `src/clio_agent/gact/mcp_app_downloads.py` |
 | `CLIO_MCP_APP_REGISTRY_LIMIT` | `gact.mcp_apps.registry_limit` | int | `64` | `src/clio_agent/gact/mcp_apps.py` |
@@ -289,13 +291,20 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_PLUGINS_OFFER_LISTED` | `plugins.offer_listed` | int | `20` | `src/clio_agent/gact/plugin_offer.py` |
 | `CLIO_PLUGIN_STORE` | `plugins.store_root` | str | _(unset)_ | `src/clio_agent/plugins/service.py` |
 | `CLIO_PORT` | `gact.port` | int | `17800` | `src/clio_agent/server_port.py` |
+| `CLIO_PROVENANCE_AGENTIC_STORE` | `provenance.agentic.store` | str | `native` | `src/clio_agent/provenance_config.py` |
+| `CLIO_PROVENANCE_ARTIFACTS_PROVIDER` | `provenance.artifacts.provider` | str | `native` | `src/clio_agent/telemetry/exporter.py` |
 | `CLIO_PROVENANCE_ATTENTION` | `provenance.attention` | str | `false` | `src/clio_agent/provenance_config.py` |
 | `CLIO_PROVENANCE_ATTENTION_FILES_DIR` | `provenance.attention.files_dir` | str | _(unset)_ | `src/clio_agent/gact/attention/files.py` |
 | `CLIO_PROVENANCE_ATTENTION_TOKENIZER` | `provenance.attention.tokenizer` | str | _(unset)_ | `src/clio_agent/gact/attention/tokenizer_source.py` |
+| `CLIO_PROVENANCE_DEV_FACTORY` | `provenance.dev_factory.callable` | str | _(unset)_ | `src/clio_agent/provenance_config.py` |
+| `CLIO_PROVENANCE_FLOWCEPT_SPOOL_MAX_MB` | `provenance.agentic.flowcept.spool_max_mb` | int | `256` | `src/clio_agent/gact/provenance/flowcept_spool.py` |
 | `CLIO_PROVENANCE_JSONL_PATH` | `provenance.agentic.jsonl.path` | str | _(unset)_ | `src/clio_agent/gact/provenance/factory.py` |
 | `CLIO_PROVENANCE_KVNORM` | `provenance.kvnorm` | bool | `false` | `src/clio_agent/provenance_config.py` |
-| `CLIO_PROVENANCE_PROVIDERS` | `provenance.agentic.providers` | list | `jsonl` | `src/clio_agent/provenance_config.py` |
-| `CLIO_PROVENANCE_QUERY_DEFAULT` | `provenance.agentic.query_default` | str | `native` | `src/clio_agent/gact/provenance/handoff.py` |
+| `CLIO_PROVENANCE_MAX_REMOTE_TIER` | `provenance.agentic.max_remote_tier` | str | `metadata` | `src/clio_agent/gact/routes/policy.py` |
+| `CLIO_PROVENANCE_NATIVE_MAX_SEGMENT_MB` | `provenance.agentic.native.max_segment_mb` | float | `50.0` | `src/clio_agent/gact/provenance/jsonl_rotation.py` |
+| `CLIO_PROVENANCE_NATIVE_MAX_TOTAL_MB` | `provenance.agentic.native.max_total_mb` | float | `1024.0` | `src/clio_agent/gact/provenance/jsonl_rotation.py` |
+| `CLIO_PROVENANCE_NATIVE_PATH` | `provenance.agentic.native.path` | str | _(unset)_ | `src/clio_agent/provenance_config.py` |
+| `CLIO_PROVENANCE_NATIVE_RETENTION_DAYS` | `provenance.agentic.native.retention_days` | int | `30` | `src/clio_agent/gact/provenance/jsonl_rotation.py` |
 | `CLIO_PROVENANCE_QUEUE_SIZE` | `provenance.agentic.queue_size` | int | `4096` | `src/clio_agent/gact/provenance/factory.py` |
 | `CLIO_PROVIDER_COMPONENT_INDEX_URL` | `providers.component_updates.index_url` | str | `https://pypi.org/pypi` | `src/clio_agent/providers/components/pypi.py` |
 | `CLIO_PROVIDER_COMPONENT_TTL_S` | `providers.component_updates.ttl_s` | float | `3600.0` | `src/clio_agent/providers/components/pypi.py` |
@@ -305,6 +314,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_RECALL_INDEX_REBUILD_DELAY_S` | `gact.recall_index.rebuild_delay_s` | float | `2.0` | `src/clio_agent/gact/recall_index.py` |
 | `CLIO_RELEASE_MANIFEST_URL` | `system.release_manifest_url` | str | `https://github.com/iowarp/clio-agent/releases/latest/download/latest-lite.json` | `src/clio_agent/gact/routes/latest_release.py` |
 | `CLIO_RESIDENT_LEDGERS_ACTIVE_ARC_BYTES` | `gact.resident_ledgers.active_session_arc_bytes` | int | `67108864` | `src/clio_agent/gact/resident_ledgers.py` |
+| `CLIO_RESIDENT_LEDGERS_ACTIVE_LEDGER_BYTES` | `gact.resident_ledgers.active_session_ledger_bytes` | int | `67108864` | `src/clio_agent/gact/resident_ledgers.py` |
 | `CLIO_RESIDENT_LEDGERS_MAX` | `gact.resident_ledgers.max_sessions` | int | `512` | `src/clio_agent/gact/resident_ledgers.py` |
 | `CLIO_RESIDENT_LEDGERS_MAX_BYTES` | `gact.resident_ledgers.max_bytes` | int | `536870912` | `src/clio_agent/gact/resident_ledgers.py` |
 | `CLIO_RESIDENT_LEDGERS_SWEEP_S` | `gact.resident_ledgers.sweep_interval_s` | float | `15.0` | `src/clio_agent/gact/resident_ledgers.py` |
@@ -354,6 +364,13 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_SEARCH_WEB_AUTO_SWITCH` | `search.web.auto_switch` | bool | `false` | `src/clio_agent/search/settings.py` |
 | `CLIO_SEARCH_WEB_DISABLED` | `search.web.disabled` | list | `no_names` _(computed)_ | `src/clio_agent/search/settings.py` |
 | `CLIO_SEARCH_WEB_ORDER` | `search.web.order` | list | `list(WEB_VENDORS)` _(computed)_ | `src/clio_agent/search/settings.py` |
+| `CLIO_SECRETS_ALLOWED_ISSUER_LOCATIONS` | `secrets.allowed_issuer_locations` | str | _(unset)_ | `src/clio_agent/policy/loader.py` |
+| `CLIO_SECRETS_ALLOW_ENV_CREDENTIAL_SEEDING` | `secrets.allow_env_credential_seeding` | bool | `true` | `src/clio_agent/policy/loader.py` |
+| `CLIO_SECRETS_ALLOW_REMOTE_GRANT_FORWARDING` | `secrets.allow_remote_grant_forwarding` | bool | `true` | `src/clio_agent/policy/loader.py` |
+| `CLIO_SECRETS_FORBID_PLAINTEXT_FILE_FALLBACK` | `secrets.forbid_plaintext_file_fallback` | bool | `false` | `src/clio_agent/policy/loader.py` |
+| `CLIO_SECRETS_MAX_REMOTE_GRANT_TTL_S` | `secrets.max_remote_grant_ttl_s` | str | _(unset)_ | `src/clio_agent/policy/loader.py` |
+| `CLIO_SECRETS_MODE` | `secrets.mode` | str | `os_preferred` | `src/clio_agent/policy/loader.py` |
+| `CLIO_SECRETS_REQUIRE_REVOKE_ON_SIGNOUT` | `secrets.require_revoke_on_signout` | bool | `true` | `src/clio_agent/policy/loader.py` |
 | `CLIO_SEMANTIC_TRACE_CONFIG` | `trace.semantic_config` | str | _(unset)_ | `src/clio_agent/gact/provenance/factory.py` |
 | `CLIO_SEMANTIC_TRACE_DETAIL` | `trace.detail_level` | str | `semantic` | `src/clio_agent/gact/_params.py` |
 | `CLIO_SEMANTIC_TRACE_FACTORY` | `trace.semantic_factory` | str | _(unset)_ | `src/clio_agent/gact/provenance/factory.py` |
@@ -366,6 +383,8 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_SESSION_RECALL_MAX_SESSIONS` | `gact.session_recall.max_sessions` | int | `5000` | `src/clio_agent/gact/runtime/session_recall_search.py` |
 | `CLIO_SHELL_DEFAULT_OUTPUT_BYTES` | `limits.shell_default_output_bytes` | int | `32768` | `src/clio_agent/tools/servers/shell_server.py` |
 | `CLIO_SHELL_DEFAULT_TIMEOUT_S` | `limits.shell_default_timeout_s` | float | `0.0` | `src/clio_agent/tools/servers/shell_server.py` |
+| `CLIO_SHELL_FOREGROUND_BACKGROUND_AFTER_S` | `limits.shell_foreground_background_after_s` | float | `60.0` | `src/clio_agent/tools/servers/shell_server.py` |
+| `CLIO_SHELL_LEFTOVER_BACKGROUND_AFTER_S` | `limits.shell_leftover_background_after_s` | float | `3.0` | `src/clio_agent/tools/servers/shell_server.py` |
 | `CLIO_SHELL_MAX_COMMAND_CHARS` | `limits.shell_max_command_chars` | int | `16000` | `src/clio_agent/tools/servers/shell_server.py` |
 | `CLIO_SHELL_MAX_OUTPUT_BYTES` | `limits.shell_max_output_bytes` | int | `131072` | `src/clio_agent/tools/servers/shell_server.py` |
 | `CLIO_SHELL_MAX_TIMEOUT_S` | `limits.shell_max_timeout_s` | float | `0.0` | `src/clio_agent/tools/servers/shell_server.py` |
@@ -386,6 +405,15 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_TASKS_STORAGE_CONCURRENCY` | `gact.tasks.storage.concurrency` | int | `_DEFAULT_CONCURRENCY['storage']` _(computed)_ | `src/clio_agent/tools/native_roots.py` |
 | `CLIO_TASKS_STORAGE_QUEUE` | `gact.tasks.storage.queue` | str | _(unset)_ | `src/clio_agent/tools/native_roots.py` |
 | `CLIO_TASKS_STORAGE_URL` | `gact.tasks.storage.url` | str | `memory://` | `src/clio_agent/tools/native_roots.py` |
+| `CLIO_TELEMETRY_ENABLED` | `telemetry.enabled` | bool | `false` | `src/clio_agent/gact/routes/policy.py` |
+| `CLIO_TELEMETRY_EXPORT_TIMEOUT_S` | `telemetry.export_timeout_s` | float | `5.0` | `src/clio_agent/telemetry/config.py` |
+| `CLIO_TELEMETRY_FLUSH_INTERVAL_S` | `telemetry.flush_interval_s` | float | `15.0` | `src/clio_agent/telemetry/config.py` |
+| `CLIO_TELEMETRY_IDENTITY_MODE` | `telemetry.identity_mode` | str | `anonymous` | `src/clio_agent/telemetry/config.py` |
+| `CLIO_TELEMETRY_ORG_UNIT` | `telemetry.org_unit` | str | _(unset)_ | `src/clio_agent/telemetry/config.py` |
+| `CLIO_TELEMETRY_ROLLOUT_RING` | `telemetry.rollout_ring` | str | `general` | `src/clio_agent/telemetry/config.py` |
+| `CLIO_TELEMETRY_SPOOL_MAX_AGE_DAYS` | `telemetry.spool.max_age_days` | int | `7` | `src/clio_agent/telemetry/config.py` |
+| `CLIO_TELEMETRY_SPOOL_MAX_MB` | `telemetry.spool.max_mb` | int | `128` | `src/clio_agent/telemetry/config.py` |
+| `CLIO_TELEMETRY_SUBJECT_ID` | `telemetry.subject_id` | str | _(unset)_ | `src/clio_agent/telemetry/config.py` |
 | `CLIO_TEXT_TOOL_PROTOCOL` | `lm.text_tool_protocol` | str | `invoke` | `src/clio_agent/lm/engines/invoke_calls.py` |
 | `CLIO_TOOLS_CALLERS` | `tools.callers` | mapping | `{}` _(computed)_ | `src/clio_agent/tools/tool_settings.py` |
 | `CLIO_TOOLS_CALL_WORKERS` | `tools.call_workers` | int | `32` | `src/clio_agent/gact/agents/tool_concurrency.py` |
@@ -409,7 +437,7 @@ These resolve through `clio_agent.conf`: a value under the dotted key in `config
 | `CLIO_TOOLS_WRITE_AHEAD` | `tools.write_ahead` | str | `non_read_only` | `src/clio_agent/gact/external_read_only.py` |
 | `CLIO_TOOL_RESULT_CHARS` | `limits.tool_result_chars` | int | `12000` | `src/clio_agent/gact/assignment_evidence.py` |
 | `CLIO_TOOL_RESULT_SHARE` | `tools.result_share` | float | `0.125` | `src/clio_agent/tools/result_room.py` |
-| `CLIO_TOOL_STRUCTURED_BYTES` | `limits.tool_structured_bytes` | int | `262144` | `src/clio_agent/gact/structured_wire_bound.py` |
+| `CLIO_TOOL_STRUCTURED_BYTES` | `limits.tool_structured_bytes` | int | `32768` | `src/clio_agent/gact/structured_wire_bound.py` |
 | `CLIO_TRANSCRIPT_FILE` | `transcript.file` | bool | `true` | `src/clio_agent/gact/transcript_file.py` |
 | `CLIO_TRANSCRIPT_PAGE_CHARS` | `limits.transcript_page_chars` | int | `1048576` | `src/clio_agent/gact/protocol/v3/tool_reference.py` |
 | `CLIO_TRANSIENT_PROVIDER_RETRY_DELAYS` | `limits.transient_provider_retry_delays` | list | _(unset)_ | `src/clio_agent/agent.py` |
@@ -428,15 +456,17 @@ These deliberately bypass the config store (a shared file must not be able to re
 
 | Environment variable | Tier | Read in |
 | --- | --- | --- |
-| `ALCF_INFERENCE_TOKEN` | secret | `src/clio_agent/providers/argonne_auth.py`, `src/clio_agent/providers/credentials.py` |
+| `ALCF_INFERENCE_TOKEN` | secret | `src/clio_agent/providers/credentials.py` |
 | `CLIO_AGENT_DATA_DIR` | unmigrated | `src/clio_agent/paths.py` |
 | `CLIO_AGENT_HOME` | unmigrated | `src/clio_agent/arc/clio_core_effective_runtime.py` |
 | `CLIO_AGENT_PACKAGE_OVERLAY` | unmigrated | `src/clio_agent/runtime/package_overlay.py` |
 | `CLIO_AGENT_STATE_DIR` | unmigrated | `src/clio_agent/paths.py` |
-| `CLIO_ARGONNE_TOKEN` | secret | `src/clio_agent/providers/argonne_auth.py`, `src/clio_agent/providers/credentials.py` |
+| `CLIO_ARGONNE_TOKEN` | secret | `src/clio_agent/providers/credentials.py` |
 | `CLIO_AUTH_TOKEN` | secret | `src/clio_agent/gact/auth.py`, `src/clio_agent/gact/desktop_boot.py` |
 | `CLIO_BIN_DIR` | unmigrated | `src/clio_agent/gact/infrastructure/native_service_platform.py`, `src/clio_agent/gact/infrastructure/node_models.py`, `src/clio_agent/runtime/tool_isolation.py` |
 | `CLIO_BOOTSTRAP_SYNC_SECONDS` | unmigrated | `src/clio_agent/runtime/office_bootstrap.py` |
+| `CLIO_BOOTSTRAP_TOKEN` | unmigrated | `src/clio_agent/remote_deploy/jarvis_repo/clio_remote/clio_remote/clio_agent/supervisor.py` |
+| `CLIO_BUNDLE_EXTRACT_DIR` | unmigrated | `src/clio_agent/gact/browser/driver.py`, `src/clio_agent/runtime/document_stack/process.py` |
 | `CLIO_CODEX_RELEASE_TOKEN` | unmigrated | `src/clio_agent/runtime/codex_windows_helpers.py` |
 | `CLIO_CODEX_VARIANT` | unmigrated | `src/clio_agent/runtime/status.py` |
 | `CLIO_CORE_ATTACH_ONLY` | unmigrated | `src/clio_agent/arc/home_runtime.py` |
@@ -457,22 +487,37 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_ENV_FILE` | bootstrap | `src/clio_agent/env_file.py` |
 | `CLIO_FROM_SCRATCH` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py`, `src/clio_agent/gact/infrastructure/reuse.py` |
 | `CLIO_GACT_CAPABILITIES_REFRESH_S` | unmigrated | `src/clio_agent/gact/capabilities_snapshot.py` |
+| `CLIO_GACT_LOCAL_URL` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
 | `CLIO_GIT` | unmigrated | `src/clio_agent/runtime/git_executable.py` |
+| `CLIO_GRANT_BUNDLE_FILE` | unmigrated | `src/clio_agent/grants/remote_broker.py` |
 | `CLIO_HOME_IMPORT_EXPORTER` | unmigrated | `src/clio_agent/arc/home_import.py` |
 | `CLIO_HOST_STATE_DIR` | unmigrated | `src/clio_agent/paths.py` |
+| `CLIO_HUB_ENROLLMENT_TOKEN` | unmigrated | `src/clio_agent/policy/loader.py` |
+| `CLIO_HUB_INGEST_TOKEN` | unmigrated | `src/clio_agent/hub/routes.py` |
 | `CLIO_INSTALL_CORE_READY` | unmigrated | `src/clio_agent/runtime/document_install.py` |
 | `CLIO_INSTALL_DEFER_OPTIONAL` | unmigrated | `src/clio_agent/runtime/managed_packages_bg.py` |
 | `CLIO_INSTALL_DOWNLOADS` | unmigrated | `src/clio_agent/runtime/document_stack/office.py` |
 | `CLIO_INSTALL_KIT_READY` | unmigrated | `src/clio_agent/runtime/install_tool_servers.py` |
 | `CLIO_KIT_CACHE_DIR` | unmigrated | `src/clio_agent/connectors/kit_readiness.py`, `src/clio_agent/runtime/disk_gc.py`, `src/clio_agent/runtime/fleet_runtime_paths.py`, `src/clio_agent/runtime/sandbox_roots.py`, `src/clio_agent/tools/desktop_mcp_runtime.py`, `src/clio_agent/tools/mcp_environment.py`, `src/clio_agent/tools/mcp_environment_relocation.py` |
-| `CLIO_LM_API_KEY` | secret | `src/clio_agent/config.py`, `src/clio_agent/providers/model_discovery/overlay.py`, `src/clio_agent/runtime/status.py` |
+| `CLIO_LM_API_KEY` | secret | `src/clio_agent/config.py`, `src/clio_agent/providers/api_key_store.py`, `src/clio_agent/providers/model_discovery/overlay.py`, `src/clio_agent/runtime/status.py` |
 | `CLIO_LOG` | unmigrated | `src/clio_agent/runtime/log_sources.py` |
+| `CLIO_MANAGED_POLICY_PATH` | unmigrated | `src/clio_agent/policy/loader.py` |
+| `CLIO_MCP_APP_MAX_KEPT_FRAMES` | unmigrated | `src/clio_agent/gact/mcp_app_closed_views.py` |
 | `CLIO_PERMISSION_POLICIES` | unmigrated | `src/clio_agent/runtime/read_rules.py` |
 | `CLIO_PERSON_GIT_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PERSON_GIT_SSH_COMMAND` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
 | `CLIO_PERSON_SSH` | unmigrated | `src/clio_agent/runtime/net_git_ssh.py` |
+| `CLIO_PROVENANCE_PROVIDERS` | unmigrated | `src/clio_agent/provenance_config.py` |
+| `CLIO_RELAY_BIN` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
+| `CLIO_RELAY_CONFIG_DIR` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
+| `CLIO_RELAY_HOME` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
+| `CLIO_RELAY_ISSUER_SOCK` | unmigrated | `src/clio_agent/grants/remote_broker.py` |
+| `CLIO_RELAY_SITES` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
+| `CLIO_RELAY_STATE_DIR` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
+| `CLIO_REMOTE_PYTHON` | unmigrated | `src/clio_agent/remote_deploy/orchestrator.py` |
 | `CLIO_RUNTIME_STATE_DIR` | unmigrated | `src/clio_agent/arc/clio_core_config.py`, `src/clio_agent/arc/clio_core_effective_runtime.py`, `src/clio_agent/arc/home_runtime.py` |
 | `CLIO_SANDBOX_MODE` | unmigrated | `src/clio_agent/gact/routes/boot_doctor_cache.py`, `src/clio_agent/gact/sandbox_setup.py` |
+| `CLIO_SECRET_STORE` | unmigrated | `src/clio_agent/secrets/backends.py`, `src/clio_agent/secrets/protocol.py` |
 | `CLIO_SECRET_VARIABLES` | unmigrated | `src/clio_agent/gact/infrastructure/node_service.py` |
 | `CLIO_SEMANTIC_TRACE_BACKEND` | unmigrated | `src/clio_agent/provenance_config.py` |
 | `CLIO_SHUTDOWN_BUDGET_S` | unmigrated | `src/clio_agent/gact/shutdown_budget.py` |
@@ -484,7 +529,11 @@ These deliberately bypass the config store (a shared file must not be able to re
 | `CLIO_STORAGE_NDP_CLIENT_ID` | unmigrated | `src/clio_agent/gact/storage/ndp_oauth.py` |
 | `CLIO_STORAGE_NDP_ENDPOINTS` | unmigrated | `src/clio_agent/gact/storage/ndp_catalog.py` |
 | `CLIO_STORAGE_NDP_ISSUER` | unmigrated | `src/clio_agent/gact/storage/ndp_oauth.py` |
+| `CLIO_STORAGE_ROOT` | unmigrated | `src/clio_agent/gact/storage/cluster_resource_graph.py` |
+| `CLIO_TELEMETRY_AUTH_TOKEN` | unmigrated | `src/clio_agent/telemetry/config.py` |
 | `CLIO_UDP_EGRESS` | unmigrated | `src/clio_agent/runtime/net_udp_client.py` |
+| `CLIO_VAULT_PASSPHRASE` | unmigrated | `src/clio_agent/secrets/encrypted_vault.py` |
+| `CLIO_VAULT_PASSPHRASE_FD` | unmigrated | `src/clio_agent/secrets/encrypted_vault.py` |
 | `CLIO_VLLM_ATTN_CONNECTOR` | unmigrated | `src/clio_agent/gact/infrastructure/native_vllm.py` |
 
 ## Owned elsewhere

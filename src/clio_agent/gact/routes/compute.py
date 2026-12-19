@@ -135,6 +135,15 @@ def _sites_paths(record: Any | None) -> list[Path]:
     return paths
 
 
+def _format_spend_ask(raw: Any) -> str | None:
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        return stripped or None
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw > 0:
+        return f"{float(raw):g} node-hours"
+    return None
+
+
 def _normalize_site_entry(entry: Mapping[str, Any], index: int) -> dict[str, Any]:
     site_id = (
         _str(entry.get("id"))
@@ -145,7 +154,17 @@ def _normalize_site_entry(entry: Mapping[str, Any], index: int) -> dict[str, Any
     name = _str(entry.get("label")) or _str(entry.get("name")) or site_id
     raw_config = entry.get("config")
     config: Mapping[str, Any] = raw_config if isinstance(raw_config, Mapping) else {}
-    protocol = _str(entry.get("protocol")) or _str(entry.get("kind")) or _str(config.get("kind"))
+    raw_defaults = entry.get("defaults")
+    defaults: Mapping[str, Any] = raw_defaults if isinstance(raw_defaults, Mapping) else {}
+    raw_spend = entry.get("spend")
+    spend: Mapping[str, Any] = raw_spend if isinstance(raw_spend, Mapping) else {}
+    adapter = _str(entry.get("adapter")) or _str(config.get("adapter"))
+    protocol = (
+        _str(entry.get("protocol"))
+        or adapter
+        or _str(entry.get("kind"))
+        or _str(config.get("kind"))
+    )
     address = (
         _str(entry.get("address"))
         or _str(entry.get("host"))
@@ -155,15 +174,28 @@ def _normalize_site_entry(entry: Mapping[str, Any], index: int) -> dict[str, Any
         or ""
     )
     scheduler = _str(entry.get("scheduler")) or _str(config.get("scheduler"))
-    account = _str(entry.get("account")) or _str(config.get("account"))
+    account = (
+        _str(entry.get("account")) or _str(defaults.get("account")) or _str(config.get("account"))
+    )
     queue = (
         _str(entry.get("partition"))
         or _str(entry.get("queue"))
+        or _str(defaults.get("partition"))
+        or _str(defaults.get("queue"))
         or _str(config.get("partition"))
         or _str(config.get("queue"))
     )
-    security = _str(entry.get("security")) or _str(config.get("security"))
-    spending = _str(entry.get("spending")) or _str(config.get("spending"))
+    security = (
+        _str(entry.get("security"))
+        or _str(entry.get("policy"))
+        or _str(config.get("security"))
+        or _str(config.get("policy"))
+    )
+    spending = (
+        _str(entry.get("spending"))
+        or _format_spend_ask(spend.get("ask"))
+        or _str(config.get("spending"))
+    )
     is_local = (
         (protocol or "").lower() in {"local", "localhost"}
         or address.lower() in {"local", "localhost", "127.0.0.1", "::1"}
@@ -245,6 +277,7 @@ def _normalize_job_state(phase: str | None, outcome: str | None, raw_state: str 
         "canceled",
         "timed_out",
         "timeout",
+        "time_limit",
     }:
         if state in {"pending", "submitted"}:
             return "queued"
@@ -254,7 +287,7 @@ def _normalize_job_state(phase: str | None, outcome: str | None, raw_state: str 
             return "completed"
         if state == "canceled":
             return "cancelled"
-        if state == "timeout":
+        if state in {"timeout", "time_limit"}:
             return "timed_out"
         return state
     p = (phase or "").strip().lower()
@@ -270,7 +303,7 @@ def _normalize_job_state(phase: str | None, outcome: str | None, raw_state: str 
             return "completed"
         if o in {"cancelled", "declined"}:
             return "cancelled"
-        if o in {"timed_out", "past_limit"}:
+        if o in {"timed_out", "time_limit", "past_limit"}:
             return "timed_out"
         if o == "failed":
             return "failed"
@@ -407,13 +440,16 @@ def _normalize_job_dict(
         site_label = _str(raw.get("site_label")) or site_id
     phase = _str(raw.get("phase"))
     outcome = _str(raw.get("outcome"))
+    if outcome is None and isinstance(raw.get("end"), Mapping):
+        outcome = _str(raw["end"].get("how"))
     observed_state = _normalize_job_state(
         phase, outcome, _str(raw.get("state") or raw.get("status"))
     )
+    submitted_at = _str(raw.get("submitted_at"))
     started_at = _str(raw.get("started_at"))
     ended_at = _str(raw.get("ended_at"))
     updated_at = _str(raw.get("updated_at")) or _str(raw.get("observed_at"))
-    observed_at = updated_at or ended_at or started_at or fallback_observed_at
+    observed_at = updated_at or ended_at or started_at or submitted_at or fallback_observed_at
     # A recorded active state is never presented as current: only live cluster
     # confirmation may report running/queued/ending.
     unverified_active = state_source != "live" and observed_state in _ACTIVE_STATES
@@ -422,10 +458,14 @@ def _normalize_job_dict(
     state_label = _format_state_label(state_source, observed_state, observed_at)
     raw_step = _str(raw.get("step"))
     if state_source == "live":
-        step = f"Live · {raw_step}" if raw_step else "Live"
+        step = f"Live: {raw_step}" if raw_step else "Live"
     else:
-        step = f"{state_label} · {raw_step}" if raw_step else state_label
-    time_limit_s = _num(raw.get("time_limit_s") or raw.get("walltime_s"))
+        step = f"{state_label}: {raw_step}" if raw_step else state_label
+    charge_raw = raw.get("charge")
+    charge_walltime = charge_raw.get("walltime_s") if isinstance(charge_raw, Mapping) else None
+    time_limit_s = _num(
+        raw.get("time_limit_s") or raw.get("walltime_s") or raw.get("time_limit") or charge_walltime
+    )
     time_used_s = _compute_time_used_s(
         raw,
         started_at,
@@ -447,6 +487,12 @@ def _normalize_job_dict(
         or fallback_label
         or (f"Job {job_id}" if job_id else operation_id)
     )
+    exit_raw = raw.get("exit_code")
+    exit_code = (
+        int(exit_raw) if isinstance(exit_raw, int) and not isinstance(exit_raw, bool) else None
+    )
+    clocks = dict(raw["clocks"]) if isinstance(raw.get("clocks"), Mapping) else None
+    current = raw.get("current") if isinstance(raw.get("current"), bool) else None
     return {
         "operation_id": operation_id,
         "job_id": job_id,
@@ -464,6 +510,9 @@ def _normalize_job_dict(
         "kind": _str(raw.get("kind")),
         "phase": effective_phase,
         "outcome": None if unverified_active else outcome,
+        "exit_code": None if unverified_active else exit_code,
+        "jarvis_state": _str(raw.get("jarvis_state")),
+        "native_state": _str(raw.get("native_state")),
         "state": state,
         "state_source": state_source,
         "last_seen_state": observed_state,
@@ -471,8 +520,12 @@ def _normalize_job_dict(
         "state_label": state_label,
         "step": step,
         "progress": progress,
+        "submitted_at": submitted_at,
         "started_at": started_at,
         "ended_at": ended_at,
+        "clocks": clocks,
+        "log": _str(raw.get("log")),
+        "current": current,
         "updated_at": observed_at,
         "time_used_s": time_used_s,
         "time_limit_s": time_limit_s,
@@ -533,34 +586,41 @@ def _jobs_from_task_history(app: FastAPI) -> list[dict[str, Any]]:
                 or _str(getattr(task, "terminal_at", None))
                 or _str(getattr(task, "created_at", None))
             )
-            normalized = _normalize_job_dict(
-                job_raw,
-                handle=str(getattr(task, "handle", "") or "") or None,
-                session_id=sid or None,
-                session_title=session_title,
-                workspace_id=workspace_id,
-                fallback_label=_str(getattr(task, "label", None)),
-                state_source="recorded",
-                fallback_observed_at=fallback_observed_at,
-            )
-            if normalized is not None:
-                jobs.append(normalized)
+            from clio_agent.gact.relay_job_runs import expand_card_to_raw_jobs  # noqa: PLC0415
+
+            for expanded in expand_card_to_raw_jobs(job_raw):
+                normalized = _normalize_job_dict(
+                    expanded,
+                    handle=str(getattr(task, "handle", "") or "") or None,
+                    session_id=sid or None,
+                    session_title=session_title,
+                    workspace_id=workspace_id,
+                    fallback_label=_str(getattr(task, "label", None)),
+                    state_source="recorded",
+                    fallback_observed_at=fallback_observed_at,
+                )
+                if normalized is not None:
+                    jobs.append(normalized)
     return jobs
 
 
 def _jobs_from_recorded_sources(app: FastAPI) -> tuple[list[dict[str, Any]], bool]:
     """Merge recorded jobs from ``task_history`` and ``clio-relay``'s operation store."""
+    from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
+        compute_job_key,
+        drop_superseded_placeholders,
+    )
     from clio_agent.gact.routes._compute_operations import read_relay_operations  # noqa: PLC0415
 
     task_jobs = _jobs_from_task_history(app)
     op_jobs, has_store = read_relay_operations(app, normalize_job_fn=_normalize_job_dict)
     by_op: dict[str, dict[str, Any]] = {}
     for job in task_jobs:
-        key = job["operation_id"] or job.get("job_id") or ""
+        key = compute_job_key(job)
         if key:
             by_op[key] = dict(job)
     for job in op_jobs:
-        key = job["operation_id"] or job.get("job_id") or ""
+        key = compute_job_key(job)
         if not key:
             continue
         existing = by_op.get(key)
@@ -586,6 +646,7 @@ def _jobs_from_recorded_sources(app: FastAPI) -> tuple[list[dict[str, Any]], boo
             for field in ("job_id", "kind", "scheduler", "partition", "account", "started_at"):
                 if not existing.get(field) and job.get(field):
                     existing[field] = job[field]
+    drop_superseded_placeholders(by_op)
     return list(by_op.values()), has_store
 
 
@@ -637,16 +698,21 @@ async def _query_relay_jobs_live(
 def _merge_jobs(
     recorded: list[dict[str, Any]], live_jobs: list[dict[str, Any]], site: str | None
 ) -> list[dict[str, Any]]:
+    from clio_agent.gact.relay_job_runs import (  # noqa: PLC0415
+        compute_job_key,
+        drop_superseded_placeholders,
+    )
+
     by_key: dict[str, dict[str, Any]] = {}
     job_id_index: dict[tuple[str, str], str] = {}
     for job in recorded:
-        key = job["operation_id"] or job.get("job_id") or ""
+        key = compute_job_key(job)
         if key:
             by_key[key] = dict(job)
             if job.get("job_id"):
                 job_id_index[((job.get("site_id") or "").lower(), str(job["job_id"]))] = key
     for job in live_jobs:
-        key = job["operation_id"] or job.get("job_id") or ""
+        key = compute_job_key(job)
         if not key:
             continue
         existing_key = key if key in by_key else None
@@ -674,6 +740,7 @@ def _merge_jobs(
                     if existing_val is not None and existing_val != "" and existing_val != []:
                         merged[meta_field] = existing_val
             by_key[key] = merged
+    drop_superseded_placeholders(by_key)
     result = list(by_key.values())
     if site:
         needle = site.strip().lower()
@@ -740,6 +807,8 @@ async def _pull_relay_results(
                 args: dict[str, Any] = {}
                 if body.site:
                     args["site"] = body.site
+                if candidate in ("files_read", "files"):
+                    args["op"] = "read" if body.path else "list"
                 if body.path:
                     args["path"] = body.path
                 elif candidate == "describe":
@@ -806,17 +875,21 @@ def register_compute_routes(app: FastAPI) -> None:
                 for s in site_entries
                 if s.get("id") or s.get("name")
             }
-            open_ops = [
-                (str(job.get("site_id") or "") or None, str(job.get("operation_id") or ""))
-                for job in sorted(
-                    recorded,
-                    key=lambda item: str(item.get("last_seen_at") or item.get("updated_at") or ""),
-                    reverse=True,
+            open_ops = list(
+                dict.fromkeys(
+                    (str(job.get("site_id") or "") or None, str(job.get("operation_id") or ""))
+                    for job in sorted(
+                        recorded,
+                        key=lambda item: str(
+                            item.get("last_seen_at") or item.get("updated_at") or ""
+                        ),
+                        reverse=True,
+                    )
+                    if job.get("operation_id")
+                    and str(job.get("phase") or "") != "planned"
+                    and str(job.get("last_seen_state") or "") in (_ACTIVE_STATES | {"unknown"})
                 )
-                if job.get("operation_id")
-                and str(job.get("phase") or "") != "planned"
-                and str(job.get("last_seen_state") or "") in (_ACTIVE_STATES | {"unknown"})
-            ]
+            )
             if known_sites or sites_info.get("server_ready") or recorded:
                 live_jobs, live_error, site_errors = await _query_relay_jobs_live(
                     app,

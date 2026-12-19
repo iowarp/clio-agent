@@ -10,11 +10,14 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from clio_schemas.secret_storage import CredentialLocationInfo
+
 from clio_agent.runtime.obsidian_client_runtime import (
     CLIENT_VERSION,
     ManagedObsidianClient,
     ObsidianClientError,
 )
+from clio_agent.secrets.windows_acl import restrict_to_current_user
 
 
 class ObsidianAccount:
@@ -35,6 +38,9 @@ class ObsidianAccount:
         config = self.private_root / "config"
         home.mkdir(parents=True, exist_ok=True, mode=0o700)
         config.mkdir(parents=True, exist_ok=True, mode=0o700)
+        restrict_to_current_user(self.private_root)
+        restrict_to_current_user(home)
+        restrict_to_current_user(config)
         environment = dict(os.environ)
         # An ambient token must never select a different account than this CLIO login.
         environment.pop("OBSIDIAN_AUTH_TOKEN", None)
@@ -121,7 +127,21 @@ class ObsidianAccount:
                 )
             if not self.token_path.is_file():
                 raise ObsidianClientError("The official client did not save the sign-in.")
+            restrict_to_current_user(self.token_path.parent)
+            restrict_to_current_user(self.token_path)
             return self.status()
+
+    def credential_location(self) -> CredentialLocationInfo:
+        """Return non-secret provenance for Obsidian CLI's owner-only token file."""
+        from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
+        return CredentialLocationInfo(
+            backend="external_cli",
+            store_label="Obsidian Headless CLI",
+            scope="storage-obsidian/auth_token",
+            locked=False,
+            policy_locked=get_secret_store().posture().policy_locked,
+        )
 
     def logout(self) -> dict[str, Any]:
         """Sign out only this managed client, preserving vault contents."""

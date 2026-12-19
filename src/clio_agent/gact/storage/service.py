@@ -25,7 +25,7 @@ from clio_agent.gact.storage.models import CreateSource, SourceRecord, TransferO
 from clio_agent.gact.storage.sftp import SftpSource
 from clio_agent.gact.storage.ssh_target import SshTargetSource
 from clio_agent.gact.storage.store import SourceStore
-from clio_agent.gact.storage.transfers import materialize, remove_owned_tree
+from clio_agent.gact.storage.transfers import check_grant_active, materialize, remove_owned_tree
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +152,13 @@ class StorageService:
             if body.mode not in capabilities.supported_modes:
                 raise ValueError("This SSH connection currently supports read-only transfers")
         root = body.root
+        configuration = body.configuration
+        if body.provider == "globus":
+            from clio_agent.gact.storage.globus import globus_location
+
+            collection_id, root = globus_location(root, configuration.collection_id)
+            if collection_id != configuration.collection_id:
+                configuration = configuration.model_copy(update={"collection_id": collection_id})
         if body.provider == "ndp":
             from clio_agent.gact.storage.ndp_catalog import NDPSelection
 
@@ -241,7 +248,7 @@ class StorageService:
         )
         record = SourceRecord(
             source=source,
-            configuration=body.configuration,
+            configuration=configuration,
             principal=self.principal,
             workspace_root=str(workspace_root.resolve()) if workspace_root else "",
         )
@@ -294,10 +301,17 @@ class StorageService:
         if body.provider != record.source.provider:
             raise ValueError("Connect a new source to use a different provider")
         root = drive_folder_id(body.root) if body.provider == "google_drive" else body.root
+        configuration = body.configuration
+        if body.provider == "globus":
+            from clio_agent.gact.storage.globus import globus_location
+
+            collection_id, root = globus_location(root, configuration.collection_id)
+            if collection_id != configuration.collection_id:
+                configuration = configuration.model_copy(update={"collection_id": collection_id})
         changed = (
             root != record.source.root
             or body.mode != record.source.mode
-            or body.configuration != record.configuration
+            or configuration != record.configuration
         )
         if changed:
             if not self.can_edit_location(record):
@@ -365,6 +379,7 @@ class StorageService:
     def adapter(self, record: SourceRecord) -> Iterator[SourceAdapter | GlobusSource]:
         """Open a private provider connection; never return its credentials to a caller."""
         source = record.source
+        check_grant_active(source.provider)
         if source.provider == "obsidian":
             from clio_agent.gact.storage.obsidian import ObsidianSource
 
@@ -468,14 +483,47 @@ class StorageService:
                 current = self.store.update_operation(operation.id, cancel_requested=True)
             with self.adapter(record) as adapter:
                 if isinstance(adapter, GlobusSource):
-                    result = (
-                        adapter.poll_existing_job(self.store, current, workspace_root)
-                        if existing_job_only
-                        else adapter.poll(self.store, current, workspace_root)
+                    use_native_transfer = bool(
+                        existing_job_only
+                        or current.native_job_id
+                        or current.native_request
+                        or record.configuration.destination_collection_id
+                        or receiving_destination(self.store)[0]
                     )
-                    if progress is not None:
-                        progress(result.bytes_done, result.bytes_total)
-                    return result.state in {"completed", "failed", "cancelled"}
+                    if use_native_transfer:
+                        result = (
+                            adapter.poll_existing_job(self.store, current, workspace_root)
+                            if existing_job_only
+                            else adapter.poll(self.store, current, workspace_root)
+                        )
+                        if progress is not None:
+                            progress(result.bytes_done, result.bytes_total)
+                        return result.state in {"completed", "failed", "cancelled"}
+                    from clio_agent.gact.storage.globus_download import (  # noqa: PLC0415
+                        download_source,
+                    )
+
+                    logger.info(
+                        "globus_download_transport: source=%s operation=%s transport=globus_https "
+                        "reason=no_receiving_collection",
+                        record.source.id,
+                        current.id,
+                    )
+                    try:
+                        with download_source(adapter, self.auth) as https_adapter:
+                            materialize(
+                                self.store,
+                                record,
+                                https_adapter,
+                                workspace_root,
+                                current,
+                                progress=progress,
+                            )
+                    finally:
+                        settled_op = self.store.get("operation", current.id, TransferOperation)
+                        if settled_op.state in {"completed", "failed", "cancelled"}:
+                            self.store.update_operation(current.id, provider_cleanup_confirmed=True)
+                    return True
                 if existing_job_only:
                     raise ValueError("Existing-job continuation is unavailable for this provider")
                 materialize(self.store, record, adapter, workspace_root, current, progress=progress)
@@ -504,10 +552,18 @@ class StorageService:
             return True
 
         def retiring() -> bool:
-            return (
-                record.source.provider == "globus"
-                and shutdown_requested is not None
-                and shutdown_requested()
+            if (
+                record.source.provider != "globus"
+                or shutdown_requested is None
+                or not shutdown_requested()
+            ):
+                return False
+            current = self.store.get("operation", operation.id, TransferOperation)
+            return bool(
+                current.native_job_id
+                or current.native_request
+                or record.configuration.destination_collection_id
+                or receiving_destination(self.store)[0]
             )
 
         interrupted = False
@@ -586,6 +642,7 @@ class StorageService:
             return bool(
                 record.configuration.destination_collection_id
                 or receiving_destination(self.store)[0]
+                or self.auth.connected(record)
             )
         return True
 

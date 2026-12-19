@@ -44,7 +44,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from clio_schemas.secret_storage import CredentialLocationInfo
+
+from clio_agent.secrets import (
+    SecretStoreBlockedError,
+    SecretVaultLockedError,
+    env_credentials_allowed,
+    get_secret_store,
+)
+
 logger = logging.getLogger("clio_agent.providers.argonne_auth")
+
+_SCOPE_KEY = "provider-oauth/argonne/default"
+_ENV_TOKEN_VARS: tuple[str, ...] = ("CLIO_ARGONNE_TOKEN", "ALCF_INFERENCE_TOKEN")
 
 # ---------------------------------------------------------------------------
 # Constants — match alcf-agentics-workflow exactly so tokens are shared.
@@ -178,9 +190,11 @@ def _domain_error_handler(app: Any, error: Any, *, allow_interactive: bool = Tru
             "argonne login required: interactive Globus login is disabled for "
             "passive probes (reason=argonne_login_required)"
         )
-    globus_sdk = _require_globus()
+    _require_globus()
+    from globus_sdk.gare import GlobusAuthorizationParameters  # type: ignore[import-not-found]
+
     logger.warning("Globus auth error %r — re-running login flow", error)
-    auth_params = globus_sdk.gare.GlobusAuthorizationParameters(**_session_requirements())
+    auth_params = GlobusAuthorizationParameters(**_session_requirements())
     app.login(auth_params=auth_params)
 
 
@@ -189,19 +203,109 @@ def _domain_error_handler(app: Any, error: Any, *, allow_interactive: bool = Tru
 # ---------------------------------------------------------------------------
 
 
+def _load_stored_argonne_map() -> dict[str, dict[str, Any]]:
+    import json  # noqa: PLC0415
+
+    from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
+    store = get_secret_store()
+    try:
+        raw = get_local_issuer(store).acquire_local_secret(
+            "argonne",
+            secret_key=_SCOPE_KEY,
+            resource="argonne:inference",
+            resource_server=GATEWAY_CLIENT_ID,
+        )
+    except (SecretStoreBlockedError, SecretVaultLockedError):
+        return {}
+    if not raw:
+        return {}
+    try:
+        loaded = json.loads(raw)
+    except ValueError:
+        return {}
+    if isinstance(loaded, dict):
+        # Accept either flat ``{rs: {...}}`` or legacy Globus ``{"by_resource_server": ...}``
+        by_rs = loaded.get("by_resource_server")
+        if isinstance(by_rs, dict):
+            return {str(k): dict(v) for k, v in by_rs.items() if isinstance(v, dict)}
+        return {str(k): dict(v) for k, v in loaded.items() if isinstance(v, dict)}
+    return {}
+
+
+def _save_stored_argonne_map(by_rs: dict[str, dict[str, Any]]) -> None:
+    import json  # noqa: PLC0415
+
+    store = get_secret_store()
+    if not by_rs:
+        store.delete_secret(_SCOPE_KEY)
+        return
+    exp: float | None = None
+    gw = by_rs.get(GATEWAY_CLIENT_ID)
+    if isinstance(gw, dict) and isinstance(gw.get("expires_at_seconds"), (int, float)):
+        exp = float(gw["expires_at_seconds"])
+    payload = json.dumps(by_rs, separators=(",", ":"), sort_keys=True)
+    store.set_secret(
+        _SCOPE_KEY,
+        payload,
+        metadata={
+            "provider": "argonne",
+            "export_class": "access_token_only",
+            "expires_at": exp,
+            "label": "Argonne / ALCF Globus OAuth",
+        },
+    )
+
+
+def _build_token_storage(globus_sdk: Any) -> Any:
+    """Return a Globus ``TokenStorage`` backed by CLIO's :class:`SecretStore`."""
+    from globus_sdk.token_storage import (  # type: ignore[import-not-found]
+        TokenStorage,
+        TokenStorageData,
+    )
+
+    class _SecretStoreGlobusTokenStorage(TokenStorage):
+        def __init__(self) -> None:
+            super().__init__(namespace="DEFAULT")
+
+        def store_token_data_by_resource_server(self, token_data_by_resource_server: Any) -> None:
+            current = _load_stored_argonne_map()
+            for rs, td in token_data_by_resource_server.items():
+                if hasattr(td, "to_dict"):
+                    current[str(rs)] = dict(td.to_dict())
+                elif isinstance(td, dict):
+                    current[str(rs)] = dict(td)
+            _save_stored_argonne_map(current)
+
+        def get_token_data_by_resource_server(self) -> dict[str, Any]:
+            raw_map = _load_stored_argonne_map()
+            out: dict[str, Any] = {}
+            for rs, item in raw_map.items():
+                try:
+                    out[rs] = TokenStorageData.from_dict(item)
+                except Exception:  # noqa: BLE001
+                    continue
+            return out
+
+        def remove_token_data(self, resource_server: str) -> bool:
+            current = _load_stored_argonne_map()
+            if resource_server not in current:
+                return False
+            del current[resource_server]
+            _save_stored_argonne_map(current)
+            return True
+
+    return _SecretStoreGlobusTokenStorage()
+
+
 def _build_user_app(force: bool = False, *, allow_interactive: bool = True) -> Any:
     """Instantiate (and optionally re-login) the Globus ``UserApp``.
 
-    The UserApp persists tokens at ``TOKENS_PATH`` (managed by Globus
-    SDK). On first call without an existing token, the SDK prints a
-    URL the user must visit and paste back a code; afterwards the
-    refresh token keeps things going for ~6 months.
-
-    ``allow_interactive`` is threaded into the token-validation error
-    handler so passive callers (health / doctor / handshake) get a
-    ``reason=argonne_login_required`` error instead of a blocking login.
+    Tokens are persisted in CLIO's :class:`SecretStore` via a custom Globus
+    ``TokenStorage`` adapter instead of plaintext ``~/.globus/app/.../tokens.json``.
     """
     globus_sdk = _require_globus()
+    from globus_sdk.gare import GlobusAuthorizationParameters  # type: ignore[import-not-found]
 
     class _Handler:
         def __call__(self, app: Any, error: Any) -> None:
@@ -213,12 +317,13 @@ def _build_user_app(force: bool = False, *, allow_interactive: bool = True) -> A
         scope_requirements={GATEWAY_CLIENT_ID: [GATEWAY_SCOPE]},
         config=globus_sdk.GlobusAppConfig(
             request_refresh_tokens=True,
+            token_storage=_build_token_storage(globus_sdk),
             token_validation_error_handler=_Handler(),
         ),
     )
 
     if force:
-        auth_params = globus_sdk.gare.GlobusAuthorizationParameters(**_session_requirements())
+        auth_params = GlobusAuthorizationParameters(**_session_requirements())
         app.login(auth_params=auth_params)
 
     return app
@@ -273,26 +378,101 @@ def token_paths() -> tuple[str, ...]:
     return tuple(out)
 
 
+def _active_remote_argonne_session() -> Any | None:
+    """Return the active ``RemoteGrantSession`` when it covers ALCF/Argonne."""
+    from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+        get_active_remote_grant_session,
+    )
+
+    remote = get_active_remote_grant_session()
+    if remote is not None and remote.covers_provider("argonne"):
+        return remote
+    return None
+
+
+def acquire_remote_argonne_token() -> str | None:
+    """Acquire a short-lived ALCF gateway bearer token from an active remote grant.
+
+    Returns ``None`` when no remote grant covers Argonne. Propagates
+    :class:`GrantError` directly when the grant is revoked, expired, or
+    unavailable so callers fail closed without falling back to stale tokens.
+    """
+    remote = _active_remote_argonne_session()
+    if remote is None:
+        return None
+    resp = remote.acquire_provider_credential("argonne", resource_server=GATEWAY_CLIENT_ID)
+    return resp.credential.strip()
+
+
 def tokens_exist() -> bool:
-    """Whether stored tokens exist on disk (cheap, no globus import)."""
+    """Whether stored ALCF tokens exist in the active ``SecretStore`` (or remote grant)."""
+    remote = _active_remote_argonne_session()
+    if remote is not None:
+        return not remote.revoked
+    from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
+    store = get_secret_store()
+    if store.get_metadata(_SCOPE_KEY) is not None:
+        return True
+    try:
+        if get_local_issuer(store).acquire_local_secret(
+            "argonne",
+            secret_key=_SCOPE_KEY,
+            resource="argonne:inference",
+        ):
+            return True
+    except (SecretStoreBlockedError, SecretVaultLockedError):
+        return False
     return any(os.path.isfile(path) for path in token_paths())
+
+
+def env_token_var(*, respect_policy: bool = True) -> str:
+    """Return the ALCF environment variable supplying a bearer token, or ``""``."""
+    if respect_policy and not env_credentials_allowed():
+        return ""
+    for var in _ENV_TOKEN_VARS:
+        if os.environ.get(var, "").strip():
+            return var
+    return ""
+
+
+def credential_location() -> CredentialLocationInfo:
+    """Return non-secret provenance describing where ALCF credentials come from."""
+    remote = _active_remote_argonne_session()
+    if remote is not None:
+        return remote.location_for("argonne")
+    store = get_secret_store()
+    # An environment token wins outright over stored Globus tokens when policy allows it.
+    return store.location_for_or_env(_SCOPE_KEY, env_var=env_token_var(respect_policy=False))
 
 
 def readiness() -> tuple[str, str, bool]:
     """Return ``(status, status_message, is_authenticated)`` for an ALCF preset.
 
     The one place this is computed (mirrors ``_codex_readiness`` /
-    ``_claude_code_readiness`` living beside their own providers): an env
-    token wins outright; otherwise missing the 'argonne' extra is
-    ``install_required`` regardless of sign-in state (a stored token can
-    outlive the runtime that saved it), then no stored token or a stored
-    token that fails to refresh is ``auth_required``, else ``ready``.
+    ``_claude_code_readiness`` living beside their own providers): an active
+    remote grant or env token wins outright (without requiring ``globus-sdk``
+    on remote compute nodes); otherwise missing the 'argonne' extra is
+    ``install_required``, then no stored token or a stored token that fails to
+    refresh is ``auth_required``, else ``ready``.
     """
-    env_token = (
-        os.environ.get("CLIO_ARGONNE_TOKEN", "").strip()
-        or os.environ.get("ALCF_INFERENCE_TOKEN", "").strip()
-    )
-    if env_token:
+    remote = _active_remote_argonne_session()
+    if remote is not None:
+        from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+
+        try:
+            tok = acquire_remote_argonne_token()
+        except GrantError as exc:
+            site = str(exc.detail.get("target_site") or remote.grant.target_site or "")
+            return (
+                "auth_required",
+                exc.format_user_message(provider_label="ALCF Sophia", target_site=site),
+                False,
+            )
+        if tok:
+            return "ready", f"ALCF grant active on {remote.grant.target_site}", True
+        return "auth_required", "ALCF remote grant returned no access token", False
+    if env_token_var():
         return "ready", "ALCF token present in environment", True
     if not sdk_available():
         from clio_agent.providers.support_restore import missing_support_status  # noqa: PLC0415
@@ -347,6 +527,29 @@ def sign_out() -> None:
             app.logout()
         except Exception as exc:  # noqa: BLE001 - best-effort revoke, deletion still proceeds
             logger.warning("ALCF token revocation failed (removing local tokens anyway): %s", exc)
+    else:
+        # Even without globus-sdk installed, attempt direct RFC 7009 revocation
+        # of any tokens held in SecretStore before purging them.
+        stored_map = _load_stored_argonne_map()
+        if stored_map:
+            from clio_agent.secrets.revocation import revoke_globus_bundle  # noqa: PLC0415
+
+            for rs_tokens in stored_map.values():
+                try:
+                    revoke_globus_bundle(rs_tokens, client_id=AUTH_CLIENT_ID)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("ALCF fallback revocation failed: %s", exc)
+    try:
+        store = get_secret_store()
+        store.delete_secret(_SCOPE_KEY)
+        from clio_agent.grants import get_local_issuer  # noqa: PLC0415
+
+        get_local_issuer(store).revoke_all_for_provider("globus", reason="provider_sign_out")
+        get_local_issuer(store).revoke_all_for_provider("argonne", reason="provider_sign_out")
+    except (SecretStoreBlockedError, SecretVaultLockedError):
+        pass
+    except Exception:  # noqa: BLE001
+        pass
     for path in token_paths():
         try:
             os.remove(path)
@@ -371,6 +574,9 @@ def get_access_token(force_refresh: bool = False, *, allow_interactive: bool = T
         GlobusAuthError: OAuth flow failed (bad creds, network, …) or a
             passive probe needs an interactive login.
     """
+    remote_tok = acquire_remote_argonne_token()
+    if remote_tok is not None:
+        return remote_tok
     try:
         authorizer = _get_authorizer(force=force_refresh, allow_interactive=allow_interactive)
         # ensure_valid_token refreshes silently when within the
@@ -391,6 +597,11 @@ def check_auth_status() -> bool:
     "ALCF auth: ok / login required" badge without forcing every
     health check to spawn a browser.
     """
+    if _active_remote_argonne_session() is not None:
+        try:
+            return bool(acquire_remote_argonne_token())
+        except Exception:  # noqa: BLE001
+            return False
     try:
         if not tokens_exist():
             return False
@@ -518,6 +729,11 @@ def complete_authentication(flow_id: str, authorization_code: str) -> None:
             normalized_flow_id[:6],
             type(exc).__name__,
         )
+        if getattr(exc, "http_status", None) == 400 and "invalid_grant" in str(exc).lower():
+            raise GlobusAuthError(
+                "This Globus sign-in code has expired or was already used. "
+                "Start sign-in over to get a fresh code."
+            ) from exc
         raise GlobusAuthError(f"Could not complete ALCF sign-in: {exc}") from exc
     with _pending_authentications_lock:
         _finished_authentications[normalized_flow_id] = time.monotonic() + _AUTH_FLOW_TTL_SECONDS

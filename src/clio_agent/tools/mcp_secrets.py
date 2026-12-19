@@ -22,6 +22,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from clio_agent.runtime.report_redaction import is_sensitive_name
+from clio_agent.secrets.migration import NON_SECRET_HTTP_HEADERS
 from clio_agent.tools.mcp_oauth_storage import DurableFileTokenStorage
 
 if TYPE_CHECKING:
@@ -89,7 +90,11 @@ def move_out(document: Mapping[str, Any]) -> tuple[dict[str, Any], list[str]]:
             for item, value in values.items():
                 if not isinstance(value, str) or "${" in value or not value.strip():
                     continue
-                if not is_sensitive_name(str(item)):
+                if section == "headers":
+                    # Treat every HTTP header as secret except known non-secret metadata headers.
+                    if str(item).strip().lower() in NON_SECRET_HTTP_HEADERS:
+                        continue
+                elif not is_sensitive_name(str(item)):
                     continue
                 key = _key(section, str(item))
                 changes[key] = value

@@ -63,6 +63,7 @@ from clio_agent.tools.task_client import (
     submission_failure,
 )
 from clio_agent.tools.task_receipt import accepted_result
+from clio_agent.tools.tool_observation import HARNESS_QUIET_CALL
 
 logger = logging.getLogger(__name__)
 
@@ -321,6 +322,7 @@ class ExternalTasks:
         pool_owner: Any = None,
         stopped_under: Callable[[], bool] | None = None,
         on_connected: Callable[[], None] | None = None,
+        quiet: bool | None = None,
     ) -> Any:
         """Confirm custody before one SDK tools/call; uncertain replies are never replayed.
 
@@ -332,6 +334,7 @@ class ExternalTasks:
         """
         if self._closing:
             raise ValueError("External task observation is closing")
+        is_quiet = bool(HARNESS_QUIET_CALL.get()) if quiet is None else quiet
         public = dict(arguments)
         description = public.pop("_clio_task_description", None) or safe_description(name, public)
         if not isinstance(description, str) or len(description) > 2000:
@@ -343,12 +346,94 @@ class ExternalTasks:
         if on_connected is not None:
             on_connected()
         try:
+            if is_quiet:
+                return await self._call_quiet(host, name, public, progress_handler, stopped_under)
             return await self._call(
                 host, name, public, description, progress_handler, lease, stopped_under
             )
         finally:
             external_task_connections.release(host, lease)
             self._schedule_retirement(host)
+
+    async def _call_quiet(
+        self,
+        host: ExternalConnection,
+        name: str,
+        public: dict[str, Any],
+        progress_handler: Callable[[float, float | None, str | None], Awaitable[None]] | None,
+        stopped_under: Callable[[], bool] | None = None,
+    ) -> Any:
+        """Dispatch a backend/UI-initiated MCP call without recording a task/run row."""
+        assert host.client is not None
+        if host.tools is None or name not in host.tools:
+            host.tools = {tool.name: tool for tool in await host.client.list_tools()}
+        component = host.tools.get(name)
+        if component is None:
+            raise ValueError("Tool is unavailable on the selected server")
+        sid = context.active_session_id()
+        handle = "quiet_" + uuid4().hex
+        content = content_reference(sid or "", {"tool": name, "arguments": dict(public)})
+        binding = TaskSubmission(
+            handle,
+            name,
+            content,
+            getattr(component, "version", None),
+            component.output_schema,
+            argument_digest(public),
+            caller=tree_root(self.app, sid) if sid else None,
+        )
+        heard = [asyncio.get_running_loop().time()]
+
+        async def report_progress(
+            progress: float, total: float | None, message: str | None
+        ) -> None:
+            heard[0] = asyncio.get_running_loop().time()
+            if progress_handler is not None:
+                await progress_handler(progress, total, message)
+
+        async def submit() -> Any:
+            client = host.client
+            if client is None:
+                raise ValueError("External task transport is unavailable before submission")
+            with client.submission(binding):
+                meta = with_locale(caller_meta())
+                return await client.call_tool(
+                    name,
+                    public,
+                    raise_on_error=False,
+                    progress_handler=report_progress,
+                    meta=meta,
+                )
+
+        rpc = asyncio.create_task(submit())
+        host.rpcs.add(rpc)
+        rpc.add_done_callback(lambda finished: self._rpc_retired(host, finished))
+        try:
+            reply = await external_call_stall.await_reply(
+                rpc,
+                server=host.cache_key[0] or host.backend.server,
+                tool=name,
+                heard=heard,
+                connected=lambda: host.client is not None and host.client.is_connected(),
+                progress_handler=progress_handler,
+            )
+            if getattr(reply, "is_error", False) and stopped_under is not None and stopped_under():
+                raise ConnectionError(
+                    f"{SERVER_STOPPED_UNDER_CALL}: {name} was unanswered when its "
+                    f"server stopped ({_reply_text(reply)})"
+                )
+            return reply
+        except asyncio.CancelledError:
+            if not rpc.done():
+                rpc.cancel()
+            raise
+        except Exception as error:
+            reason = external_task_connections.failure_reason(host, error)
+            external_task_connections.note_failure(host, error)
+            return mcp_types.CallToolResult(
+                content=[mcp_types.TextContent(type="text", text=reason)],
+                is_error=True,
+            )
 
     async def _call(
         self,

@@ -10,18 +10,11 @@ flow for tests that just want "POST + return the assistant".
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
-from contextlib import ExitStack
-from functools import wraps
-from pathlib import Path
 from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-
-from tests.test_arc.conftest import core_arc as core_arc
-from tests.test_gact.spotter_records import watcher_world as watcher_world
 
 
 @pytest.fixture
@@ -40,31 +33,6 @@ def no_session_facts(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.fixture
-def tool_declaration_scope() -> Iterator[None]:
-    """Restore the caller context when testing declaration producers directly."""
-    from clio_agent.gact.agents.tool_instrumentation import _DECLARED_STRUCTURED_CONTENT
-
-    token = _DECLARED_STRUCTURED_CONTENT.set(None)
-    try:
-        yield
-    finally:
-        _DECLARED_STRUCTURED_CONTENT.reset(token)
-
-
-@pytest.fixture(name="world")
-def question_world(tmp_path: Path) -> Iterator[tuple[Any, TestClient, str]]:
-    """Share the actual Question application fixture with its answer regressions."""
-    from clio_agent.gact.app import build_app
-    from tests.test_gact.task_records import record_assignment_fixture
-
-    app = build_app(sessions_path=tmp_path / "sessions.json")
-    with TestClient(app) as client:
-        sid = client.post("/v1/sessions", json={"title": "Questions"}).json()["id"]
-        record_assignment_fixture(app, sid)
-        yield app, client, sid
-
-
 @pytest.fixture(autouse=True)
 def _released_controller(monkeypatch: pytest.MonkeyPatch) -> None:
     """Deploy plans built here come from a released CLIO, not this test checkout's commit."""
@@ -72,66 +40,6 @@ def _released_controller(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             f"clio_agent.gact.infrastructure.{owner}.controller_commit", lambda: None
         )
-
-
-@pytest.fixture(autouse=True)
-def a2ui_session_lifespan(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[None]:
-    """Own real app startup and shutdown for the retained A2UI client helper."""
-    module = request.module
-    original = getattr(module, "_session_client", None)
-    if not callable(original) or original.__module__ != "tests.test_gact.test_a2ui_v3":
-        yield
-        return
-    with ExitStack() as stack:
-
-        @wraps(original)
-        def started(*args: Any, **kwargs: Any) -> Any:
-            client, session_id, path = original(*args, **kwargs)
-            stack.enter_context(client)
-            return client, session_id, path
-
-        monkeypatch.setattr(module, "_session_client", started)
-        yield
-
-
-@pytest.fixture
-def native_builtin_lifespan(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Own real native app lifespans and dispatch opted-in tool calls through MCP."""
-    from fastapi import FastAPI
-
-    from clio_agent.gact import context
-    from clio_agent.gact.agents.tool_instrumentation import _clio_native_tool_class
-    from tests.test_gact.task_records import record_assignment_fixture
-
-    tool_class = _clio_native_tool_class()
-    original = tool_class.__call__
-    with ExitStack() as stack:
-
-        @wraps(original)
-        def invoke(tool: Any, *positional: Any, **keywords: Any) -> Any:
-            app, sid = context.active_app(), context.active_session_id()
-            if isinstance(app, FastAPI) and sid and getattr(tool.func, "_clio_builtin", False):
-                if not getattr(app.state, "native_tools", None):
-                    stack.enter_context(TestClient(app))
-                if app.state.task_history.latest_assignment(sid) is None:
-                    record_assignment_fixture(app, sid)
-                tool = app.state.builtin_boundary.bind(tool)
-            return original(tool, *positional, **keywords)
-
-        monkeypatch.setattr(tool_class, "__call__", invoke)
-        yield
-
-
-@pytest.fixture
-def builtin_tool_context(world: tuple[Any, TestClient, str]) -> Iterator[None]:
-    """Bind an actual Core assignment and MCP boundary for standalone tool checks."""
-    from tests.test_gact.task_records import active_turn_fixture
-
-    app, _client, session_id = world
-    with active_turn_fixture(app, session_id):
-        yield
 
 
 @pytest.fixture(autouse=True)

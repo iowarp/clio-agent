@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from clio_agent.runtime import trace
@@ -74,10 +74,18 @@ def optional_needs(app: Any, session_id: str) -> list[dict[str, Any]]:
     return out
 
 
-def _row(app: Any, session_id: str, found: Any, reason: str, keys: Sequence[str]) -> dict[str, Any]:
+def _row(
+    app: Any,
+    session_id: str,
+    found: Any,
+    reason: str,
+    keys: Sequence[str],
+    offered: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     from clio_agent.connectors import state  # noqa: PLC0415
     from clio_agent.gact import connectors_service as service  # noqa: PLC0415
     from clio_agent.gact.connector_offer import TOOL_NAME, _now, session_agent  # noqa: PLC0415
+    from clio_agent.gact.connector_offer_values import with_offered  # noqa: PLC0415
     from clio_agent.tools.tool_observation import peek_call_identity  # noqa: PLC0415
 
     _refs, ref, name = session_agent(app, session_id)
@@ -95,17 +103,27 @@ def _row(app: Any, session_id: str, found: Any, reason: str, keys: Sequence[str]
         "connector_enabled": True,
         "tool_name": TOOL_NAME,
         "invocation_id": peek_call_identity(),
-        "missing": [
-            service.need_row(found, choice, need) for need in found.needs if need.key in keys
-        ],
+        "missing": with_offered(
+            [service.need_row(found, choice, need) for need in found.needs if need.key in keys],
+            offered or {},
+        ),
+        "offered_values": dict(offered or {}),  # kept for Add: the card returns only changes
         "asks_sign_in": False,
         "status": "pending",
         "created_at": _now(),
     }
 
 
-async def offer_needs(found: Any, reason: str, keys: Sequence[str]) -> dict[str, Any]:
-    """Ask the person for ``keys`` of ``found`` (a connector already on here); wait."""
+async def offer_needs(
+    found: Any, reason: str, keys: Sequence[str], *, values: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """Ask the person for ``keys`` of ``found`` (a connector already on here); wait.
+
+    ``values`` offers some of those keys filled in (agent-settable needs only): the card
+    shows them, and Add applies them under what the person changed (HS3). In a script run
+    there is nobody to ask: the offered values are applied as ``set_connector_value``
+    would, and without any the typed refusal ``unattended_no_person`` comes back.
+    """
 
     from clio_agent.gact import context  # noqa: PLC0415
     from clio_agent.gact.connector_offer import _session_id, offer_connector  # noqa: PLC0415
@@ -137,6 +155,23 @@ async def offer_needs(found: Any, reason: str, keys: Sequence[str]) -> dict[str,
     if not available.issuperset(wanted):
         # Not in this conversation, off, or already set: the ordinary offer handles it.
         return await offer_connector(connector=found.id, reason=reason)
+    offered: dict[str, str] = {}
+    if values:
+        from clio_agent.gact import connector_offer_values as offer_values  # noqa: PLC0415
+
+        offered, refusal = offer_values.validate(found, values)
+        if refusal is not None:
+            return refusal
+        if stray := [key for key in offered if key not in wanted]:
+            return {
+                "error": offer_values.VALUES_NOT_ASKED,
+                "connector": found.id,
+                "message": f"Values were given for {', '.join(stray)}, which needs does not ask for.",
+            }
+    from clio_agent.gact import unattended  # noqa: PLC0415
+
+    if await asyncio.to_thread(unattended.is_unattended, app, session_id):
+        return await _unattended(app, session_id, found, reason, wanted, offered)
     declined = _declined(app).setdefault(session_id, set())
     if all((found.id, key) in declined for key in wanted):
         return {
@@ -147,7 +182,7 @@ async def offer_needs(found: Any, reason: str, keys: Sequence[str]) -> dict[str,
             "message": f"The person already chose not to give {found.name} "
             f"{', '.join(known[key].label for key in wanted)} in this conversation.",
         }
-    row = await asyncio.to_thread(_row, app, session_id, found, reason, wanted)
+    row = await asyncio.to_thread(_row, app, session_id, found, reason, wanted, offered)
     trace.event("TOOLS", "connector_values_asked connector=%s keys=%s", found.id, ",".join(wanted))
     if await asyncio.to_thread(wait_for_card, app, row):
         return {
@@ -200,7 +235,7 @@ async def offer_needs(found: Any, reason: str, keys: Sequence[str]) -> dict[str,
             f"The person gave {found.name} {given_labels}, but its server did not start with "
             f"them: {moved.get('reason') or 'no reason given'}."
         )
-    return {
+    result: dict[str, Any] = {
         "connector": found.id,
         "connector_name": found.name,
         "needs_set": given,
@@ -208,4 +243,54 @@ async def offer_needs(found: Any, reason: str, keys: Sequence[str]) -> dict[str,
         "server": moved.get("status"),
         "reason": reason,
         "message": message,
+    }
+    if row.get("values_outcome"):
+        from clio_agent.gact.connector_offer import _values_told  # noqa: PLC0415
+
+        told = _values_told(found, row)
+        result["values"] = {key: told[key] for key in ("offered", "kept", "changed", "cleared")}
+        result["message"] += " " + told["message"]
+    return result
+
+
+async def _unattended(
+    app: Any,
+    session_id: str,
+    found: Any,
+    reason: str,
+    wanted: list[str],
+    offered: Mapping[str, str],
+) -> dict[str, Any]:
+    """A script run asks nobody: offered values are applied, else the typed refusal."""
+
+    from clio_agent.gact import unattended  # noqa: PLC0415
+    from clio_agent.gact.connector_offer import _apply_offered_here  # noqa: PLC0415
+
+    if not offered:
+        why = f"A person has to give {found.name} {', '.join(wanted)}."
+        unattended.record_refused(app, session_id, found.id, why)
+        return {
+            "refusal": unattended.REASON_NO_PERSON,
+            "connector": found.id,
+            "connector_name": found.name,
+            "needs": wanted,
+            "reason": reason,
+            "message": f"Nobody is there to answer: this run was started from a script. {why}",
+        }
+    if refused := await _apply_offered_here(app, session_id, found, offered):
+        return refused
+    unattended.record_approved(
+        app,
+        session_id,
+        f"Set {found.name} values",
+        {"connector": found.id, "keys": sorted(offered)},
+    )
+    return {
+        "connector": found.id,
+        "connector_name": found.name,
+        "needs_set": sorted(offered),
+        "needs_left_empty": [key for key in wanted if key not in offered],
+        "reason": reason,
+        "message": f"Set {', '.join(sorted(offered))} of {found.name} for this conversation "
+        "(a script run has no person to ask); its server restarted with them.",
     }

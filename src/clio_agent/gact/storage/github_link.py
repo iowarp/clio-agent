@@ -172,6 +172,41 @@ class GitHubLink:
         purpose = _PURPOSE[consumer]
         entry = self._account()
         if entry is None:
+            if (remote := self.auth._remote_session(PROVIDER)) is not None:
+                from clio_agent.grants.errors import format_grant_error_message  # noqa: PLC0415
+
+                site = remote.grant.target_site
+                if remote.revoked:
+                    return self._blocked(
+                        consumer,
+                        "grant_revoked",
+                        format_grant_error_message(
+                            "grant_revoked",
+                            provider_label="GitHub",
+                            target_site=site,
+                        ),
+                        token_kind="remote_grant",
+                    )
+                if not remote.connected:
+                    return self._blocked(
+                        consumer,
+                        "transport_unavailable",
+                        format_grant_error_message(
+                            "transport_unavailable",
+                            provider_label="GitHub",
+                            target_site=site,
+                        ),
+                        token_kind="remote_grant",
+                    )
+                return GitHubLinkStatus(consumer, True, token_kind="remote_grant")
+            store = self.auth.secret_store()
+            if store.posture().locked and store.list_metadata(f"storage-oauth/{PROVIDER}/"):
+                return self._blocked(
+                    consumer,
+                    "vault_locked",
+                    "The encrypted credential vault is locked. "
+                    f"Unlock it in Security settings to use GitHub for {purpose}.",
+                )
             return self._blocked(
                 consumer,
                 NOT_LINKED,
@@ -255,6 +290,8 @@ class GitHubLink:
     def credential(self, consumer: str, *, refresh_within: float = 60.0) -> tuple[str, int]:
         """``(token, seconds left)`` for ``consumer``; :class:`GitHubLinkUnavailable` if not."""
 
+        from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+
         status = self._link_status(consumer)
         if not status.usable:
             raise GitHubLinkUnavailable(status)
@@ -262,6 +299,14 @@ class GitHubLink:
             return self.auth.account_token(
                 self.principal, self.clio_id, PROVIDER, refresh_within=refresh_within
             )
+        except GrantError as exc:
+            blocked = self._blocked(
+                consumer,
+                exc.code,
+                exc.format_user_message(provider_label="GitHub"),
+                token_kind=status.token_kind,
+            )
+            raise GitHubLinkUnavailable(blocked) from exc
         except PermissionError as exc:
             after = self._link_status(consumer)
             if after.usable:
@@ -286,7 +331,8 @@ class GitHubLink:
 
         consumers = {consumer: self.status(consumer).wire() for consumer in CONSUMERS}
         return {
-            "linked": self._account() is not None,
+            "linked": self._account() is not None
+            or self.auth._remote_session(PROVIDER) is not None,
             "consumers": consumers,
             "link_step": LINK_STEP,
             "account_url": account_url(),

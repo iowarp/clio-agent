@@ -157,7 +157,13 @@ def _emit_boundary(
     reason: str = "",
 ) -> None:
     """Emit one ``boundary.granted``/``boundary.revoked`` semantic event (SSE-listed). Guarded."""
-    sid = session_id or _active_session_for_workspace(app, workspace_id)
+    from clio_agent.gact.trace_attribution import workspace_trace_id  # noqa: PLC0415
+
+    sid = (
+        session_id
+        or _active_session_for_workspace(app, workspace_id)
+        or workspace_trace_id(workspace_id)
+    )
     payload: dict[str, Any] = {
         "kind": kind,
         "scope": scope,
@@ -187,6 +193,7 @@ def _emit_boundary(
                 "workspace_id": workspace_id,
             },
             payload=payload,
+            workspace_id=workspace_id,
         )
     except Exception as exc:  # noqa: BLE001 - a boundary record must never break the mutation
         logger.warning(
@@ -706,6 +713,9 @@ def _prompt_egress(
         publish_permission(
             app, "permission.requested", owner_session_id=row["session_id"], payload=row
         )
+    on_prompt = getattr(rec, "on_prompt", None)
+    if callable(on_prompt):
+        on_prompt()
     with track(True, session_id=str(row.get("session_id") or "") or None), _track_wait(row):
         resolved, gone = _await_egress_answer(evt, rec)
     with _PENDING_EGRESS_LOCK:

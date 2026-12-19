@@ -89,6 +89,12 @@ def publish_server_credentials(
 
     path = credential_record_path(port, state_dir=state_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        os.chmod(path.parent, 0o700)
+    else:
+        from clio_agent.secrets.windows_acl import restrict_to_current_user  # noqa: PLC0415
+
+        restrict_to_current_user(path.parent)
     payload = {
         "schema": RECORD_SCHEMA,
         "port": int(port),
@@ -101,6 +107,10 @@ def publish_server_credentials(
         json.dump(payload, handle)
     os.chmod(staging, 0o600)
     atomic_replace(staging, path)
+    if os.name == "nt":
+        from clio_agent.secrets.windows_acl import restrict_to_current_user  # noqa: PLC0415
+
+        restrict_to_current_user(path)
     return path
 
 

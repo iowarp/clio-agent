@@ -140,6 +140,7 @@ def _schedule_backoff_retry(
             card_versions=card_versions,
         )
 
+    loop: asyncio.AbstractEventLoop | None
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:

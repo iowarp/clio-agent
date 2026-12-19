@@ -930,7 +930,7 @@ def _output_frame_signals(
     signal = _follow_signal(descriptor)
 
     if signal == "file-count":
-        count_keys = ("frame_count", "frames", "file_count")
+        count_keys: tuple[str, ...] = ("frame_count", "frames", "file_count")
     elif signal == "mtime":
         count_keys = ("frame_count", "frames")
     else:

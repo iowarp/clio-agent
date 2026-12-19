@@ -16,6 +16,13 @@ from clio_agent.gact.provenance.protocol import (
     ProviderHealth,
     ProviderReceipt,
 )
+from clio_agent.gact.provenance.tiers import (
+    PrivacyTier,
+    ProjectedMetadataEvent,
+    effective_tier,
+    normalize_tier,
+    project_event_for_tier,
+)
 
 if TYPE_CHECKING:
     from clio_agent.gact.semantic_events import SemanticEvent
@@ -26,9 +33,29 @@ logger = logging.getLogger(__name__)
 class _ProviderWorker:
     """One bounded queue and worker for one provider."""
 
-    def __init__(self, provider: ProvenanceProvider, *, queue_size: int) -> None:
+    def __init__(
+        self,
+        provider: ProvenanceProvider,
+        *,
+        queue_size: int,
+        privacy_tier: PrivacyTier | None = None,
+        policy_max_tier: PrivacyTier | None = None,
+        session_salt: str = "",
+    ) -> None:
         self.provider = provider
         self.queue: queue.Queue[SemanticEvent | None] = queue.Queue(maxsize=queue_size)
+        default_tier = normalize_tier(
+            str(getattr(provider, "default_tier", "full") or "full"), default="full"
+        )
+        max_allowed = normalize_tier(
+            str(getattr(provider, "max_allowed_tier", "full") or "full"), default="full"
+        )
+        self.effective_tier: PrivacyTier = effective_tier(
+            configured_tier=privacy_tier or default_tier,
+            max_allowed_tier=max_allowed,
+            policy_max_tier=policy_max_tier,
+        )
+        self._session_salt = session_salt
         # flush_durable/flush_note are OPTIONAL provider instance attributes
         # (not part of the required Protocol surface -- only the flush()
         # METHOD is required) read ONCE here, at construction, since they are
@@ -64,7 +91,8 @@ class _ProviderWorker:
     def submit(self, event: SemanticEvent) -> ProviderReceipt:
         """Enqueue without blocking the semantic highway.
 
-        Counts ``queued``, never ``accepted``: this call only proves the event
+        Applies the dispatcher privacy gate before enqueueing. Counts
+        ``queued``, never ``accepted``: this call only proves the event
         reached the queue. Whether the provider actually wrote it is decided in
         :meth:`_run`, where the provider's own outcome is known.
         """
@@ -74,10 +102,25 @@ class _ProviderWorker:
                 self.health.status = "unavailable"
                 self.health.last_error = "provider worker is closed"
             return ProviderReceipt.FAILED
+        projected: SemanticEvent = event
+        if self.effective_tier != "full":
+            result = project_event_for_tier(
+                event,
+                self.effective_tier,
+                session_salt=self._session_salt,
+            )
+            if result is None:
+                with self._lock:
+                    self.health.filtered += 1
+                return ProviderReceipt.FILTERED
+            if isinstance(result, ProjectedMetadataEvent):
+                projected = result.to_semantic_event()
+            else:
+                projected = result
         try:
             # Counted under the same lock as the put, so the count order is the queue order.
             with self._progress:
-                self.queue.put_nowait(event)
+                self.queue.put_nowait(projected)
                 self._submitted += 1
         except queue.Full:
             with self._lock:
@@ -225,7 +268,15 @@ class _ProviderWorker:
 class ProvenanceDispatcher:
     """SemanticTraceBackend-compatible bounded provider dispatcher."""
 
-    def __init__(self, providers: list[ProvenanceProvider], *, queue_size: int = 4096) -> None:
+    def __init__(
+        self,
+        providers: list[ProvenanceProvider],
+        *,
+        queue_size: int = 4096,
+        provider_tiers: dict[str, PrivacyTier] | None = None,
+        policy_max_remote_tier: PrivacyTier | None = None,
+        session_salt: str = "",
+    ) -> None:
         self.name = providers[0].name if len(providers) == 1 else "provenance"
         if len(providers) == 1:
             provider = providers[0]
@@ -236,10 +287,45 @@ class ProvenanceDispatcher:
                 self.config = provider.config  # type: ignore[attr-defined]
             if hasattr(provider, "default_root"):
                 self.default_root = provider.default_root  # type: ignore[attr-defined]
+        tier_map = provider_tiers or {}
+        self._session_salt = session_salt
+        self._metadata_subscribers_lock = threading.Lock()
+        self._metadata_subscribers: list[Callable[[ProjectedMetadataEvent], None]] = []
+        self._metadata_subscriber_warned = False
         self._workers = {
-            provider.name: _ProviderWorker(provider, queue_size=queue_size)
+            provider.name: _ProviderWorker(
+                provider,
+                queue_size=queue_size,
+                privacy_tier=tier_map.get(provider.name),
+                policy_max_tier=(
+                    policy_max_remote_tier if provider.name not in {"jsonl", "native"} else None
+                ),
+                session_salt=session_salt if provider.name not in {"jsonl", "native"} else "",
+            )
             for provider in providers
         }
+        # Thin hook: wire Plane B OpenTelemetry subscriber (metadata-only allow-list).
+        try:
+            from clio_agent.telemetry.exporter import get_telemetry_service  # noqa: PLC0415
+
+            self.subscribe_metadata(get_telemetry_service().on_metadata_event)
+        except Exception as exc:
+            logger.debug("telemetry_subscriber_attach_skipped error=%s", exc)
+
+    def subscribe_metadata(self, consumer: Callable[[ProjectedMetadataEvent], None]) -> None:
+        """Attach a Plane B telemetry consumer that receives ``ProjectedMetadataEvent`` only.
+
+        Metadata subscribers are never exposed as provenance providers.
+        """
+        with self._metadata_subscribers_lock:
+            if consumer not in self._metadata_subscribers:
+                self._metadata_subscribers.append(consumer)
+
+    def unsubscribe_metadata(self, consumer: Callable[[ProjectedMetadataEvent], None]) -> None:
+        """Detach a previously registered Plane B metadata consumer."""
+        with self._metadata_subscribers_lock:
+            if consumer in self._metadata_subscribers:
+                self._metadata_subscribers.remove(consumer)
 
     @property
     def provider_names(self) -> tuple[str, ...]:
@@ -271,6 +357,24 @@ class ProvenanceDispatcher:
         """Fan out without blocking on any provider."""
         for worker in self._workers.values():
             worker.submit(event)
+        with self._metadata_subscribers_lock:
+            subscribers = tuple(self._metadata_subscribers)
+        if subscribers:
+            projected = ProjectedMetadataEvent.from_semantic_event(
+                event, session_salt=self._session_salt
+            )
+            for consumer in subscribers:
+                try:
+                    consumer(projected)
+                except Exception as exc:  # noqa: BLE001 - telemetry consumer cannot disrupt turns
+                    if not self._metadata_subscriber_warned:
+                        self._metadata_subscriber_warned = True
+                        logger.warning(
+                            "telemetry metadata subscriber failed (event_type=%s): %s: %s",
+                            event.event_type,
+                            type(exc).__name__,
+                            exc,
+                        )
 
     def session_events(self, session_id: str) -> Iterator[dict[str, Any]]:
         """Read the first complete local journal, draining its dispatcher queue.

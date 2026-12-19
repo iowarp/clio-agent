@@ -49,10 +49,17 @@ def session_data_status(app: Any, sid: str) -> dict[str, Any]:
         authenticated = service.auth.account_connected(
             service.principal, service.store.clio_id, provider
         )
+        remote = service.auth._remote_session(provider)
+        grant_error = (
+            "grant_revoked"
+            if remote is not None and remote.revoked
+            else ("transport_unavailable" if remote is not None and not remote.connected else None)
+        )
         accounts.append(
             {
                 "provider": provider,
                 "authenticated": authenticated,
+                **({"grant_error": grant_error} if grant_error else {}),
                 "sign_in_available": bool(
                     ndp_configuration()[1]
                     if provider == "ndp"
@@ -127,11 +134,15 @@ def session_data_status(app: Any, sid: str) -> dict[str, Any]:
                 "owner": source.owner.model_dump(mode="json"),
             }
         )
+    from clio_agent.gact.storage.cluster_resource_graph import (  # noqa: PLC0415
+        cluster_staging_status,
+    )
     from clio_agent.gact.storage.storage_usage import storage_usage  # noqa: PLC0415
 
     return {
         "status": "available",
         "storage": storage_usage(service.store.root, [row["id"] for row in sources]),
+        "cluster_staging": cluster_staging_status(service.store.root),
         "clio_id": service.store.clio_id,
         "workspace_id": session.workspace_id,
         "workspace_folders": [
@@ -171,11 +182,26 @@ def setup_presentation(args: Mapping[str, Any], result: Any, structured: Any) ->
         return {"summary": "Connected data is unavailable", "blocks": []}
     lines = ["### Workspace folders"]
     lines.extend(f"- `{folder['path']}` ({folder['role']})" for folder in row["workspace_folders"])
+    cluster = row.get("cluster_staging")
+    if isinstance(cluster, Mapping) and cluster.get("storage_on_shared_fs"):
+        lines.extend(["", "### Cluster staging"])
+        lines.append(f"- Staging root: `{cluster.get('storage_root', '')}` (shared filesystem)")
+        if cluster.get("resource_graph_path"):
+            lines.append(f"- Resource graph: `{cluster['resource_graph_path']}`")
+        if cluster.get("globus_collection_declared") and cluster.get("globus_collection"):
+            lines.append(f"- Globus collection: `{cluster['globus_collection']}`")
     lines.extend(["", "### Accounts", "| Provider | Sign-in |", "| --- | --- |"])
-    lines.extend(
-        f"| {account['provider']} | {'Signed in' if account['authenticated'] else 'Signed out'} |"
-        for account in row["accounts"]
-    )
+    for account in row["accounts"]:
+        grant_error = account.get("grant_error")
+        if account["authenticated"]:
+            status_label = "Signed in"
+        elif grant_error == "grant_revoked":
+            status_label = "Signed out (grant revoked)"
+        elif grant_error == "transport_unavailable":
+            status_label = "Signed out (relay unavailable)"
+        else:
+            status_label = "Signed out"
+        lines.append(f"| {account['provider']} | {status_label} |")
     lines.extend(["", "### Attached sources"])
     lines.extend(
         f"- {source['label']} ({source['provider']}, {source['link_access']}, "

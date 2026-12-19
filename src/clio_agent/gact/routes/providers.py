@@ -270,7 +270,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             try:
                 from clio_agent.providers import argonne_auth  # noqa: PLC0415
 
-                authed = (
+                authed = bool(argonne_auth.env_token_var()) or (
                     argonne_auth.tokens_exist()
                     and argonne_auth.sdk_available()
                     and argonne_auth.check_auth_status()
@@ -302,8 +302,83 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         overlay_default = model_discovery.overlay_default_model(preset.id, preset.provider)
         return overlay_default or preset.suggested_model
 
+    def _provider_credential_location(preset: "LMProviderPreset") -> dict[str, Any] | None:
+        try:
+            if preset.id == "codex":
+                from clio_agent.providers.codex.credentials import (  # noqa: PLC0415
+                    CodexCredentialStore,
+                )
+
+                loc = CodexCredentialStore().location()
+                return loc.model_dump(mode="json") if loc is not None else None
+            if preset.id == "claude_code":
+                from clio_agent.providers.model_discovery import (  # noqa: PLC0415
+                    claude_code as claude_code_discovery,
+                )
+
+                return claude_code_discovery.credential_location().model_dump(mode="json")
+            if preset.provider == "argonne":
+                from clio_agent.providers import argonne_auth  # noqa: PLC0415
+
+                loc = argonne_auth.credential_location()
+                return loc.model_dump(mode="json") if loc is not None else None
+            if preset.id == "copilot":
+                from clio_agent.gact.routes.provider_auth_copilot import (  # noqa: PLC0415
+                    copilot_vault_connected,
+                )
+                from clio_agent.providers.copilot import auth as copilot_auth  # noqa: PLC0415
+                from clio_agent.secrets import get_secret_store  # noqa: PLC0415
+
+                storage_svc = getattr(app.state, "connected_storage", None)
+                store = (
+                    storage_svc.auth.secret_store()
+                    if storage_svc is not None
+                    else get_secret_store()
+                )
+                if copilot_vault_connected(app):
+                    if storage_svc is not None:
+                        loc = storage_svc.auth.account_location("github")
+                    else:
+                        active_keys = sorted(
+                            k
+                            for k, m in store.list_metadata("storage-oauth/github/").items()
+                            if not m.extra.get("invalid")
+                        )
+                        loc = store.location_for(active_keys[-1])
+                    return loc.model_dump(mode="json")
+                raw_env_var = copilot_auth.gh_env_token_var(respect_policy=False)
+                if raw_env_var and store.env_credentials_allowed():
+                    return store.environment_location(raw_env_var).model_dump(mode="json")
+                if copilot_auth.gh_cli_token():
+                    detail = (
+                        f"Environment variable {raw_env_var} ignored: "
+                        "environment credentials are disabled by policy."
+                        if raw_env_var and not store.env_credentials_allowed()
+                        else ""
+                    )
+                    return copilot_auth.gh_cli_location(
+                        policy_locked=store.posture().policy_locked,
+                        detail=detail,
+                    ).model_dump(mode="json")
+                loc = store.location_for_or_env(
+                    "storage-oauth/github/default",
+                    env_var=raw_env_var,
+                )
+                return loc.model_dump(mode="json")
+            if preset.requires_api_key:
+                from clio_agent.providers.api_key_store import (  # noqa: PLC0415
+                    ProviderApiKeyStore,
+                )
+
+                loc = ProviderApiKeyStore().location(preset.id)
+                return loc.model_dump(mode="json") if loc is not None else None
+        except Exception:  # noqa: BLE001
+            return None
+        return None
+
     def _provider_to_wire(preset: "LMProviderPreset") -> dict[str, Any]:
         auth_methods, is_authed = _provider_auth_state(preset)
+        cred_loc = _provider_credential_location(preset)
         return {
             "id": preset.id,
             "name": preset.label,
@@ -313,6 +388,7 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
             "api_base": with_saved_address(preset).api_base,
             "env_keys": (["CLIO_LM_API_KEY"] if preset.requires_api_key else []),
             "description": preset.description,
+            **({"credential_location": cred_loc} if cred_loc is not None else {}),
             "metadata": {
                 "provider_kind": preset.provider,
                 "requires_api_key": preset.requires_api_key,
@@ -678,6 +754,18 @@ def register_providers_routes(app: FastAPI, deps: "GactDeps") -> None:
         except Exception as exc:  # noqa: BLE001
             # Nothing mutated process-global env / dspy settings, so a failed
             # bind leaves them untouched — no restore needed.
+            from clio_agent.gact.stream_failures import grant_error_info  # noqa: PLC0415
+
+            grant_info = grant_error_info(
+                exc,
+                provider_id=req.provider_id or req.provider,
+                details={"original_error": type(exc).__name__},
+            )
+            if grant_info is not None:
+                raise HTTPException(
+                    status_code=403,
+                    detail=ErrorEnvelope(error=grant_info).model_dump(exclude_none=True),
+                ) from exc
             raise HTTPException(
                 status_code=400,
                 detail=ErrorEnvelope(
