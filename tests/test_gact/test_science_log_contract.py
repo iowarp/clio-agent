@@ -863,3 +863,382 @@ def test_an_export_names_its_format_and_refuses_an_empty_one(study: Study) -> No
     _frame(study)
     assert study.tool("export_measurements", None, "xlsx")["reason"] == "export_format_invalid"
     assert study.tool("export_measurements", None, "csv")["reason"] == "export_empty"
+
+
+def test_kernel_execute_emits_structured_value_and_preserves_model_text_repr(
+    tmp_path: Path,
+) -> None:
+    from clio_agent.gact.code_mode import kernel_main
+    from clio_agent.gact.code_mode.tool import model_text
+
+    loop = asyncio.new_event_loop()
+    try:
+        namespace: dict[str, Any] = {"__name__": "__main__"}
+        cases = [
+            ("True", True, "True"),
+            ("'pass'", "pass", "'pass'"),
+            ("{'ok': True, 'count': 3}", {"ok": True, "count": 3}, "{'ok': True, 'count': 3}"),
+        ]
+        with open(tmp_path / "kernel_capture.log", "wb+") as capture:
+            for code, expected_value, expected_repr in cases:
+                done = kernel_main._execute(loop, namespace, code, capture)
+                assert done["ok"] is True
+                assert done["value"] == expected_value
+                assert type(done["value"]) is type(expected_value)
+                assert done["value_repr"] == expected_repr
+                # Must stay strict-JSON serializable (allow_nan=False).
+                json.dumps(done, allow_nan=False)
+                rendered = model_text(
+                    {
+                        "status": "completed",
+                        "output": done["output"],
+                        "value": done["value"],
+                        "value_repr": done["value_repr"],
+                        "error": done["error"],
+                        "calls": 0,
+                        "failed_calls": 0,
+                    }
+                )
+                assert f"Value: {expected_repr}" in rendered
+    finally:
+        loop.close()
+
+    # Non-finite floats and cyclic containers degrade safely without raising or producing NaN.
+    cyclic: dict[str, Any] = {}
+    cyclic["self"] = cyclic
+    structured_nan = kernel_main._structured_value({"bad": float("nan"), "loop": cyclic})
+    assert isinstance(structured_nan["bad"], str)
+    assert isinstance(structured_nan["loop"], str)
+    json.dumps(structured_nan, allow_nan=False)
+
+
+def test_shell_bash_json_stdout_spilled_stdout_and_plain_text_errors(
+    study: Study, tmp_path: Path
+) -> None:
+    ids = _frame(study)
+    check = _check(study, ids["question"])["id"]
+    payload = {
+        "no_match": True,
+        "by_entry": [
+            {"err": 0.0125, "matching": True},
+            {"err": 0.4, "matching": False},
+        ],
+    }
+    shell_call = study.call(
+        "shell_bash",
+        {"exit_code": 0, "stdout": json.dumps(payload), "stderr": ""},
+    )
+    obs_pass = study.entry(
+        "observation",
+        {
+            "from_calls": [shell_call],
+            "measurements": [
+                {
+                    "metric": "entry0_err",
+                    "source": {"call": shell_call, "field": "stdout.by_entry.0.err"},
+                }
+            ],
+            "outcome": {"call": shell_call, "field": "stdout.no_match"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_pass["accepted"], obs_pass
+    entry_pass = study.entries()[obs_pass["id"]]
+    assert entry_pass["fields"]["outcome"]["value"] == "pass"
+    assert entry_pass["fields"]["outcome"]["raw"] is True
+    assert entry_pass["fields"]["measurements"][0]["value"] == 0.0125
+
+    obs_fail = study.entry(
+        "observation",
+        {
+            "from_calls": [shell_call],
+            "outcome": {"call": shell_call, "field": "stdout.by_entry.1.matching"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_fail["accepted"], obs_fail
+    assert study.entries()[obs_fail["id"]]["fields"]["outcome"]["value"] == "fail"
+
+    spill_file = tmp_path / "stdout_spill.txt"
+    spill_file.write_text(json.dumps({"no_match": True, "count": 7}), encoding="utf-8")
+    spilled_call = study.call(
+        "shell_bash",
+        {
+            "exit_code": 0,
+            "stdout": '{"no_match": ',
+            "stdout_truncated": True,
+            "stdout_spill": {"path": str(spill_file)},
+            "stderr": "",
+        },
+    )
+    obs_spill = study.entry(
+        "observation",
+        {
+            "from_calls": [spilled_call],
+            "measurements": [
+                {
+                    "metric": "spilled_count",
+                    "source": {"call": spilled_call, "field": "stdout.count"},
+                }
+            ],
+            "outcome": {"call": spilled_call, "field": "stdout.no_match"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_spill["accepted"], obs_spill
+    entry_spill = study.entries()[obs_spill["id"]]
+    assert entry_spill["fields"]["outcome"]["value"] == "pass"
+    assert entry_spill["fields"]["measurements"][0]["value"] == 7
+
+    plain_call = study.call(
+        "shell_bash",
+        {"exit_code": 0, "stdout": "all checks finished without json\n", "stderr": ""},
+    )
+    rejected = study.entry(
+        "observation",
+        {
+            "from_calls": [plain_call],
+            "outcome": {"call": plain_call, "field": "stdout.no_match"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert rejected["accepted"] is False
+    assert rejected["reason"] == "measurement_field_unknown"
+    assert "plain text, not a JSON object or list" in rejected["error"]
+
+
+def test_background_task_citation_via_wait_tasks_and_settled_launch_receipt(
+    study: Study, tmp_path: Path
+) -> None:
+    from clio_agent.arc.task_types import TaskOwner, TaskSnapshot
+
+    ids = _frame(study)
+    check = _check(study, ids["question"])["id"]
+
+    # 1. Citing wait_tasks outcomes (nested value.ok and nested exit_code).
+    wait_code = study.call(
+        "wait_tasks",
+        {
+            "outcomes": [
+                {
+                    "handle": "t_wait_1",
+                    "status": "completed",
+                    "result": {"status": "completed", "value": {"ok": True, "score": 0.91}},
+                }
+            ]
+        },
+    )
+    obs_wait_code = study.entry(
+        "observation",
+        {
+            "from_calls": [wait_code],
+            "measurements": [
+                {
+                    "metric": "bg_score",
+                    "source": {"call": wait_code, "field": "outcomes.0.result.value.score"},
+                }
+            ],
+            "outcome": {"call": wait_code, "field": "outcomes.0.result.value.ok"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_wait_code["accepted"], obs_wait_code
+    entry_wait_code = study.entries()[obs_wait_code["id"]]
+    assert entry_wait_code["fields"]["outcome"]["value"] == "pass"
+    assert entry_wait_code["fields"]["measurements"][0]["value"] == 0.91
+
+    wait_shell = study.call(
+        "wait_tasks",
+        {
+            "outcomes": [
+                {
+                    "handle": "t_wait_2",
+                    "status": "completed",
+                    "result": {"exit_code": 2, "stdout": ""},
+                }
+            ]
+        },
+    )
+    obs_wait_shell = study.entry(
+        "observation",
+        {
+            "from_calls": [wait_shell],
+            "outcome": {"call": wait_shell, "field": "outcomes.0.result.exit_code"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_wait_shell["accepted"], obs_wait_shell
+    assert study.entries()[obs_wait_shell["id"]]["fields"]["outcome"]["value"] == "fail"
+
+    # Saved result_path on a wait_tasks outcome resolves through the saved JSON file.
+    saved_result = tmp_path / "task_result.json"
+    saved_result.write_text(json.dumps({"exit_code": 0}), encoding="utf-8")
+    wait_saved = study.call(
+        "wait_tasks",
+        {
+            "outcomes": [
+                {"handle": "t_wait_3", "status": "completed", "result_path": str(saved_result)}
+            ]
+        },
+    )
+    obs_saved = study.entry(
+        "observation",
+        {
+            "from_calls": [wait_saved],
+            "outcome": {"call": wait_saved, "field": "outcomes.0.result.exit_code"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_saved["accepted"], obs_saved
+    assert study.entries()[obs_saved["id"]]["fields"]["outcome"]["value"] == "pass"
+
+    # 2. Citing a settled background launch receipt backed by app.state.task_history.
+    history = study.app.state.task_history
+    now_iso = datetime.now(timezone.utc).isoformat()
+    handle = "t_bg_settled_1"
+    result_ref = history.write_content(
+        study.sid,
+        {
+            "status": "completed",
+            "value": {"ok": True, "err": 0.003},
+            "value_repr": "{'ok': True, 'err': 0.003}",
+        },
+    )
+    history.record_snapshot(
+        TaskSnapshot(
+            handle=handle,
+            kind="Code",
+            owner=TaskOwner(human_id="local", session_id=study.sid, assignment_id="assign_bg_1"),
+            label="bg verification",
+            invocation_id="inv_bg_settled_1",
+            tool="run_code_task",
+            created_at=now_iso,
+            updated_at=now_iso,
+            status="completed",
+            settlement="confirmed",
+            terminal_at=now_iso,
+            result=result_ref,
+        ),
+        observation_id="obs_bg_settled_1",
+    )
+    launch_call = study.call("run_python", {"accepted": True, "handle": handle})
+    obs_launch = study.entry(
+        "observation",
+        {
+            "from_calls": [launch_call],
+            "measurements": [
+                {"metric": "bg_err", "source": {"call": launch_call, "field": "value.err"}}
+            ],
+            "outcome": {"call": launch_call, "field": "value.ok"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_launch["accepted"], obs_launch
+    entry_launch = study.entries()[obs_launch["id"]]
+    assert entry_launch["fields"]["outcome"]["value"] == "pass"
+    assert entry_launch["fields"]["measurements"][0]["value"] == 0.003
+
+    # A still-running background launch receipt produces a clear pending-task error.
+    pending_handle = "t_bg_pending_1"
+    history.record_snapshot(
+        TaskSnapshot(
+            handle=pending_handle,
+            kind="Code",
+            owner=TaskOwner(human_id="local", session_id=study.sid, assignment_id="assign_bg_2"),
+            label="bg still running",
+            invocation_id="inv_bg_pending_1",
+            tool="run_code_task",
+            created_at=now_iso,
+            updated_at=now_iso,
+            status="running",
+            activity="executing",
+        ),
+        observation_id="obs_bg_pending_1",
+    )
+    pending_call = study.call("run_python", {"accepted": True, "handle": pending_handle})
+    obs_pending = study.entry(
+        "observation",
+        {
+            "from_calls": [pending_call],
+            "outcome": {"call": pending_call, "field": "value.ok"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_pending["accepted"] is False
+    assert obs_pending["reason"] == "measurement_field_unknown"
+    assert "has not finished yet" in obs_pending["error"]
+
+    # 3. Real 3-layer NativeTools task envelope (foreground shell_bash, wait_tasks, TaskHistory).
+    def _native_envelope(
+        handle_id: str, structured_payload: dict[str, object]
+    ) -> dict[str, object]:
+        return {
+            "handle": handle_id,
+            "status": "completed",
+            "pending": False,
+            "result": {
+                "task_id": f"mcp_{handle_id}",
+                "status": "completed",
+                "result": {
+                    "content": [{"type": "text", "text": json.dumps(structured_payload)}],
+                    "structuredContent": structured_payload,
+                    "isError": False,
+                },
+            },
+        }
+
+    fg_shell_env = study.call(
+        "shell_bash",
+        _native_envelope(
+            "task_fg_shell_1",
+            {
+                "command": "python verify.py",
+                "exit_code": 0,
+                "stdout": json.dumps({"no_match": True, "by_entry": [{"matching": 4}]}),
+                "stderr": "",
+            },
+        ),
+    )
+    obs_fg_shell = study.entry(
+        "observation",
+        {
+            "from_calls": [fg_shell_env],
+            "measurements": [
+                {
+                    "metric": "matched_rows",
+                    "source": {"call": fg_shell_env, "field": "stdout.by_entry.0.matching"},
+                }
+            ],
+            "outcome": {"call": fg_shell_env, "field": "stdout.no_match"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_fg_shell["accepted"], obs_fg_shell
+    assert study.entries()[obs_fg_shell["id"]]["fields"]["outcome"]["value"] == "pass"
+    assert study.entries()[obs_fg_shell["id"]]["fields"]["measurements"][0]["value"] == 4
+
+    wait_env = study.call(
+        "wait_tasks",
+        {
+            "outcomes": [
+                _native_envelope(
+                    "task_bg_py_env",
+                    {
+                        "status": "completed",
+                        "value": {"ok": False},
+                        "value_repr": "{'ok': False}",
+                    },
+                )
+            ]
+        },
+    )
+    obs_wait_env = study.entry(
+        "observation",
+        {
+            "from_calls": [wait_env],
+            "outcome": {"call": wait_env, "field": "outcomes.0.result.value.ok"},
+        },
+        {"experiment": ids["experiment"], "check": check},
+    )
+    assert obs_wait_env["accepted"], obs_wait_env
+    assert study.entries()[obs_wait_env["id"]]["fields"]["outcome"]["value"] == "fail"
