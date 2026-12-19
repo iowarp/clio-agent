@@ -24,8 +24,9 @@ def approved_plan_resume_text(
     base = (
         f"{_CONSTRAINT_LIFT_HEADER} The person approved your plan at {plan_file}. Plan mode is "
         "over, and the approved plan is now the task, even where the original request asked only "
-        "for a plan. Carry it out yourself through to completion and validation, without stopping "
-        "to ask whether to proceed."
+        "for a plan. Carry out the approved plan through to completion and validation (including "
+        "any workflow or delegated branches the plan specifies), without stopping to ask whether "
+        "to proceed."
     )
     consent = (
         " Each action will be put to the person for approval as you take it."
@@ -49,7 +50,12 @@ def approved_plan_resume_text(
             "for each item; in a study, an item that a run can decide is logged as a check with "
             "plan_item set to its item number (giving plan_item in place of statement, so the "
             "check takes the approved item's text and supplies that item's evidence from its "
-            "recorded runs)."
+            "recorded runs). Where a study plan tests multiple hypotheses (H1, H2, ...), branch "
+            "separation in the Science log comes from isolated run_workflow (isolate=True, one "
+            'target="self" step per hypothesis logging its own experiment and individual per-run '
+            "observations) rather than running inline on the root branch even when pilot-sized; "
+            "linking its handle with plan_update(waiting_on=[handle]) lets this turn end cleanly "
+            "and stay responsive to status checks until the workflow wakes the conversation."
         )
     else:
         checklist_block = ""
