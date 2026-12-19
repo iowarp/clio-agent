@@ -11,17 +11,23 @@ what it waits on, `outside` with the host or the cause outside the code.
 
 ## Where this stands
 
-Updated 18 December 2026, first work block.
+Updated 19 December 2026 by the coordinator, from the files on the branch. The builder was
+stopped by a usage limit during its first work block, and the list it had written here ran
+ahead of what it had finished. This is what exists.
 
 **Done.**
 
-- The plugin `paper-twin` 0.1.0 with its two skills, its fragment and its scripts (PT1 to
-  PT20 as text and scripts). `clio-agent plugin check` passes on it.
-- The scripts are tested where they run with no stack: the generator test, the reference
-  comparison, the PDF annotation, the claims, assumptions, findings and checks tables, the
-  set summary, the leak scan.
-- Paper B's PDF, SPOT's annotations (kept outside every workspace) and the titles of the two
-  SPOT subsets are fetched. Lemma's published twin answers from here and has not been read.
+- Two scripts of `audit-paper` in the marketplace (`55e7a6a`, saved unfinished and untested):
+  `plugins/paper-twin/skills/audit-paper/scripts/generator_test.py` (PT17) and
+  `compare_references.py` (the references pass of PT16). Neither has a recorded run.
+- Paper B's PDF and SPOT's annotations were fetched to the building machine, which is
+  temporary. Both can be fetched again from the hosts in the table below.
+- The network findings below, and the open point PT-N1 on Paper A's licence.
+
+**Not started.** `plugin.json`, both `SKILL.md` files, the fragment, the two readers, the
+claims, assumptions, findings and checks tables, the PDF annotation script, the set summary,
+the notebook, and every qualification row. `clio-agent plugin check` has not been run on the
+plugin, because there is no `plugin.json` yet.
 
 **In progress.** Nothing is running.
 
