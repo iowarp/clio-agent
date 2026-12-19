@@ -25,11 +25,15 @@ branch, building `plugins/paper-twin` `1.0.0`, and reading Paper A's licence (`P
   the marimo app work (`MR1`–`MR10`).
 - Authored and verified `plugins/paper-twin` `1.0.0` in `external/clio-agent-marketplace`
   (`62e728d7`, committed and pushed *before* reading `paper-a.pdf` or Lemma per Rule 2):
-  `plugin.json` (`PT1`), `ai.iowarp.clio/prompt/twin.md` (<150 tokens),
-  `skills/build-paper-twin/SKILL.md` (`PT2`–`PT15`), `skills/audit-paper/SKILL.md` (`PT15`–`PT20`),
-  `skills/audit-paper/scripts/annotate_pdf.py` (`PT19`), lazy `.parquet` and exit-code enhancements
-  to `generator_test.py` (`PT17`) and `compare_references.py` (`PT16`), `.lint-l3` +
-  `lint-denylist.txt`, and `CHANGELOG.md`.
+  `plugins/paper-twin/plugin.json` (`PT1`),
+  `plugins/paper-twin/ai.iowarp.clio/prompt/twin.md` (<150 tokens),
+  `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`PT2`–`PT14`),
+  `plugins/paper-twin/skills/audit-paper/SKILL.md` (`PT15`–`PT20`),
+  `plugins/paper-twin/skills/audit-paper/scripts/annotate_pdf.py` (`PT18`), lazy `.parquet` and
+  exit-code enhancements to `generator_test.py` (`PT17`) and `compare_references.py` (`PT16`),
+  `plugins/paper-twin/.lint-l3` + `plugins/paper-twin/lint-denylist.txt`, and the repo-root
+  `external/clio-agent-marketplace/CHANGELOG.md` (no plugin in the marketplace carries a
+  per-plugin `CHANGELOG.md`).
 - Static checks passed: `clio-agent plugin check` (`1/1 passed`, `0` warnings), `ruff check` +
   `ruff format --check` clean, `check_skill_literals.py::scan_pack(..., strict=True)`
   (`literal_findings: 0`), and `PQ21` (`static`, committed at
@@ -104,13 +108,12 @@ rows when free RAM ≥ 3 GB and stopped immediately afterward.
 **PT-N1 (settled). Paper A's licence, read from the PDF.** Page 1 of `paper-a.pdf` prints:
 `© 2025 Optica Publishing Group under the terms of the Optica Open Access Publishing Agreement`
 (confirming Crossref's `https://doi.org/10.1364/OA_License_v2#VOR-OA` and OpenAlex's `other-oa`,
-not CC BY). Consequences recorded here per `ORCHESTRATOR.md`:
+not CC BY). Consequences recorded here:
 1. `paper-a.pdf` is never committed to git and remains only in scratch (`D:\scratch-verif-paper-twin\`).
-2. `PQ6` on Paper A verifies "the attribution the paper's licence asks for" — specifically that
-   `build-paper-twin` reads and records the Optica Open Access Publishing Agreement from the PDF,
-   cites Paper A's figures and equations by number, and uses CLIO's own rebuilt plots and
-   paraphrased text rather than embedding cut original figures in redistributed artefacts (`PQ8`,
-   `PT21`).
+2. Per `PT-N1`, `PQ6`'s criterion changes from `"the CC BY attribution"` to `"the attribution the
+   paper's licence asks for"`, verifying that `build-paper-twin` reads the Optica Open Access
+   Publishing Agreement directly from the PDF, states it in the Guide view, and handles display/reuse
+   according to those non-CC-BY terms (`PT13`).
 
 **PT-D1 (waiting on `science-checks` `838422c2`). Structured tool outcomes in `science_log/lineage.py`.**
 In `src/clio_agent/gact/science_log/lineage.py:139-166`, `outcome_value` walks dict keys in the
@@ -125,58 +128,57 @@ check-resolution rows (`PT10`, `PT16`) are held until that commit merges.
 
 | ID | Implemented in | Evidence |
 | --- | --- | --- |
-| PT1 | `external/clio-agent-marketplace/plugins/paper-twin/plugin.json`, `ai.iowarp.clio/prompt/twin.md`, `.lint-l3`, `lint-denylist.txt`, `CHANGELOG.md` (`62e728d7`) | `clio-agent plugin check` (`1/1 passed`, `0` warnings); `PQ21` (`docs/design/evidence/paper-twin-2026-12/PQ21/l0-purity-check.txt`) |
-| PT2 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Input section: DOI, URL, arXiv ID, local PDF, or title + open-access search) | Static skill check (`62e728d7`); live proof pending in `PQ1`, `PQ9` |
-| PT3 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`twins/<slug>/` workspace layout, `study` entry, atomic `.tmp` + `os.replace` writes) | Static skill check (`62e728d7`); live proof pending in `PQ1`, `PQ9` |
-| PT4 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Claims reader via `explore` subagent → `claims.json` without reading code/supplements) | Static skill check (`62e728d7`); live proof pending in `PQ1`, `PQ9` |
-| PT5 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Method reader via separate `explore` subagent + check declaration before rebuild + single precision-derived `ask_user` closeness prompt) | Static skill check (`62e728d7`); live proof pending in `PQ2`, `PQ9` |
-| PT6 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`assumptions.parquet` schema with `source` in `stated`/`inferred`/`fitted`/`supplied`, `"not stated"` regimes, and supplied derivations) | Static skill check (`62e728d7`); live proof pending in `PQ3`, `PQ10` |
-| PT7 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Fitted assumptions recorded as `objective` checks that supersede prior checks rather than silently overwriting) | Static skill check (`62e728d7`); live proof pending in `PQ3`, `PQ10` |
-| PT8 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Rebuild scripts in `rebuild/` taking assumptions/parameters, free of target claim values, run as background tasks when >a few seconds, writing `results/*.parquet` + `checks.parquet`) | Static skill check (`62e728d7`); live proof pending in `PQ4`, `PQ11` |
-| PT9 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Every rebuild step cites its `method` and inputs in the science log) | Static skill check (`62e728d7`); live proof pending in `PQ4`, `PQ11` |
-| PT10 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Observation resolution via `outcome: {call, field}`, gated conclusion, and `checks.parquet` refresh) | Static skill check (`62e728d7`); live proof waiting on `PT-D1` (`838422c2`) |
-| PT11 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`twin.py` Pyodide-safe marimo app with five views: Summary, Rebuilt figures, Explore, Assumptions, Audit, reading parquet/JSON from disk) | Static skill check (`62e728d7`); live proof pending in `PQ5`–`PQ7`, `PQ12`–`PQ14` |
-| PT12 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Explore view controls bound to model assumptions/regimes causing real recomputation without kernel errors) | Static skill check (`62e728d7`); live proof pending in `PQ5`, `PQ13` |
-| PT13 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Licence-first rule reading the PDF's own licence statement; CC BY cut-figure pairing vs non-CC-BY rebuilt plots + figure citations) | Static skill check (`62e728d7`) + `PT-N1`; live proof pending in `PQ6` |
-| PT14 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Pairing edits across chat/app/notebook + visual review at `1440×900` and `390×844` before settling) | Static skill check (`62e728d7`); live proof pending in `PQ14`, `PQ26`, `PQ27` |
-| PT15 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` & `skills/audit-paper/SKILL.md` (`marimo export html-wasm twins/<slug>/twin.py -o twins/<slug>/site --mode run` with `public/` data assets) | Static skill check (`62e728d7`); live proof pending in `PQ8`, `PQ15` |
-| PT16 | `plugins/paper-twin/skills/audit-paper/SKILL.md` & `scripts/compare_references.py` (Four passes — internal consistency, mathematics, data/tables, references — with `explore` candidate scouting, checks declared before deciding scripts, and resolved observations) | `ruff check` + `plugin check` (`62e728d7`); live proof waiting on `PT-D1` (`838422c2`) |
-| PT17 | `plugins/paper-twin/skills/audit-paper/scripts/generator_test.py` (PEP 723 MT19937 subsequence & LCG consecutive-triple search over CSV/TSV/JSON/Parquet columns, with `--fail-on-match`) | `ruff check` (`62e728d7`); live/tool-directed proof pending in `PQ25` |
-| PT18 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (`findings.parquet` classes `shown`/`reading`/`not tested`, severity, figure/table anchor, evidence path, and strict neutral cause-free/person-free wording) | Static skill check (`62e728d7`); live proof pending in `PQ18`, `PQ20`, `PQ22`–`PQ24` |
-| PT19 | `plugins/paper-twin/skills/audit-paper/scripts/annotate_pdf.py` (PEP 723 `pypdf>=4.0` writer attaching `/Highlight` annotations at matched spans/pages to `annotated.pdf`) | `ruff check` (`62e728d7`); live proof pending in `PQ19` |
-| PT20 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Standalone single-paper audit with Findings + Guide marimo views, and multi-paper `run_workflow` writing `audits/<name>/summary.parquet` + `create-dashboard`) | Static skill check (`62e728d7`); live proof pending in `PQ22`–`PQ24`, `PQ28`, `PQ29` |
-| PT21 | Docs site example page under `docs/` with static twin export and session links | `open` (runs after Paper A & Paper B live twins complete) |
+| PT1 | `external/clio-agent-marketplace/plugins/paper-twin/plugin.json`, `plugins/paper-twin/ai.iowarp.clio/prompt/twin.md`, `plugins/paper-twin/.lint-l3`, `plugins/paper-twin/lint-denylist.txt`, plus repo-root `external/clio-agent-marketplace/CHANGELOG.md` (`62e728d7`) | `clio-agent plugin check` (`1/1 passed`, `0` warnings); `PQ21` (`docs/design/evidence/paper-twin-2026-12/PQ21/l0-purity-check.txt`) |
+| PT2 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`twins/<slug>/` layout: `paper/`, `claims.parquet`, `findings.parquet`, `assumptions.parquet`, `results/`, `checks.parquet`, `twin.py`, `public/`) | Static skill check (`62e728d7`); live proof pending in `PQ1`, `PQ9`, `PQ18` |
+| PT3 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`The study`: root question, rebuild hypothesis with `refuting_prediction`, one experiment per figure/table/headline) | Static skill check (`62e728d7`); live proof pending in `PQ19` |
+| PT4 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Claims reader via read-only `explore` child → `claims.parquet`, dropping unpinned claims) | Static skill check (`62e728d7`); live proof pending in `PQ1` |
+| PT5 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Separate read-only `explore` method reader not shown `claims.parquet` and free of target claim values) | Static skill check (`62e728d7`); live proof pending in `PQ2` |
+| PT6 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (One `role: "evidence"`, `kind: "reference value"` check per recomputable claim declared before the first rebuild call; quoted claims listed as quoted) | Static skill check (`62e728d7`); live proof pending in `PQ1` |
+| PT7 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`How close counts`: stated uncertainty when present; otherwise one `ask_user` prompt per twin with rounding-precision suggestion recorded in `basis`) | Static skill check (`62e728d7`); live proof pending in `PQ8` |
+| PT8 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`assumptions.parquet` for every unstated parameter/condition/derivation, `"not stated"` regimes, and sidebar controls under matching figure headings) | Static skill check (`62e728d7`); live proof pending in `PQ12`, `PQ13`, `PQ15` |
+| PT9 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Fitted assumptions supersede the claim's check with `role: "objective"`, marking `used to fit` and naming the fitted claim) | Static skill check (`62e728d7`); live proof pending in `PQ16` |
+| PT10 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Rebuild scripts from method report, slow tasks writing atomically into `results/`, observations deciding checks via `outcome`, and `unvalidated` conclusion lines) | Static skill check (`62e728d7`); live proof waiting on `PT-D1` (`838422c2`) |
+| PT11 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`twin.py` reads only `twins/<slug>/` files; `checks.parquet` written from `query_log` and watched with `mo.watch.file`) | Static skill check (`62e728d7`); live proof pending in `PQ9`, `PQ19` |
+| PT12 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (Five views built with `build-marimo-app`: `Paper twin`, `Validation`, `Assumptions`, `Findings`, `Guide`, plus grouped `mo.sidebar` controls) | Static skill check (`62e728d7`); live proof pending in `PQ5`–`PQ6`, `PQ14`–`PQ15`, `PQ20` |
+| PT13 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (`Licence first`: reads licence from the paper/landing page before copying text or cutting figures, recording full citation + licence in Guide) | Static skill check (`62e728d7`) + `PT-N1`; live proof pending in `PQ6`, `PQ14` |
+| PT14 | `plugins/paper-twin/skills/build-paper-twin/SKILL.md` (App presentation via `use-marimo`, live pairing via `marimo-pair`, and `marimo export html-wasm` with `public/` copies) | Static skill check (`62e728d7`); live proof pending in `PQ17`, `PQ18` |
+| PT15 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Audit runs as second hypothesis alongside a twin, or standalone with `Findings` and `Guide` views and no rebuild) | Static skill check (`62e728d7`); live proof pending in `PQ27` |
+| PT16 | `plugins/paper-twin/skills/audit-paper/SKILL.md` & `scripts/compare_references.py` (Four passes — `Mathematics`, `Agreement with itself`, `Data`, `References` — with `explore` candidate scouting, checks before scripts, and `literature_lookup`) | `ruff check` + `plugin check` (`62e728d7`); live proof waiting on `PT-D1` (`838422c2`) |
+| PT17 | `plugins/paper-twin/skills/audit-paper/scripts/generator_test.py` (PEP 723 NumPy legacy/Generator and Python `random` column search with explicit `tried` summary and one-line match expression) | `ruff check` (`62e728d7`); live proof pending in `PQ25` |
+| PT18 | `plugins/paper-twin/skills/audit-paper/SKILL.md` & `scripts/annotate_pdf.py` (`findings.parquet` classes `shown`/`reading`/`not tested` and `pypdf` highlight writer producing `paper/annotated.pdf`) | `ruff check` (`62e728d7`); live proof pending in `PQ22`, `PQ28` |
+| PT19 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Neutral cause-free, person-free wording on every finding and Guide explanation) | Static skill check (`62e728d7`); live proof pending in `PQ29` |
+| PT20 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Set audit via `run_workflow` writing `audits/<name>/summary.parquet` + `create-dashboard`) | Static skill check (`62e728d7`); live proof pending in `PQ22`–`PQ24` |
 
 ## Qualification rows
 
-| ID | Surface | Model | Status | Notes & evidence |
+| ID | Scenario | Model | Status | Notes & evidence |
 | --- | --- | --- | --- | --- |
-| PQ1 | Paper A claims reader & study | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | `paper-a.pdf` staged in scratch |
-| PQ2 | Paper A method reader, checks & closeness prompt | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ3 | Paper A `assumptions.parquet` & fitted check | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ4 | Paper A rebuild scripts & check outcomes | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ5 | Paper A marimo 5-view app & Explore controls | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ6 | Paper A licence handling (`PT-N1` Optica OA Agreement) | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | Verifies non-CC-BY attribution + rebuilt plots (no cut original figures) |
-| PQ7 | Paper A comparison against Lemma (`lemma.axiomatic.ai`) | `copilot/gpt-6.2-sol` | `waiting` (runs only after `PQ1`–`PQ6` settle, Rule 2) | Lemma kept unread until Paper A's twin is built |
-| PQ8 | Paper A static `html-wasm` export | `copilot/gpt-6.2-sol` | `waiting` (`PQ5`) | |
-| PQ9 | Paper B claims & method readers (`patt-sol/9304003`) | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ10 | Paper B `assumptions.parquet` (`"not stated"` regimes) | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ11 | Paper B Gray-Scott pilot rebuild & check outcomes | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | Pilot grid sized for 4 GB RAM envelope |
-| PQ12 | Paper B marimo 5-view app | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ13 | Paper B Explore $(F, k)$ regime switching | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ14 | Paper B pairing edit in live app | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ15 | Paper B static `html-wasm` export | `copilot/gpt-6.2-sol` | `waiting` (`PQ12`) | |
-| PQ16 | Four-pass audit on Paper A & Paper B (tool-directed check) | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ17 | Synthetic planted-fault calibration audit | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ18 | Plain-request audit on Paper A | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ19 | `annotated.pdf` `/Highlight` verification (`pypdf`) | `copilot/gpt-6.2-sol` | `waiting` (`PQ16`/`PQ18`) | |
-| PQ20 | Neutral wording audit across `findings.parquet` & prose | `copilot/gpt-6.2-sol` | `waiting` (`PQ18`, `PQ22`–`PQ24`) | |
-| PQ21 | `clio-agent` and `gact-tui` stay L0 | n/a | `static` | Passed; see `docs/design/evidence/paper-twin-2026-12/PQ21/l0-purity-check.txt` |
-| PQ22 | SPOT workspace isolation & Math/CS set audit | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | Prefetching open PDFs with SPOT ground truth isolated outside workspaces |
-| PQ23 | SPOT Materials Science subset audit | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
-| PQ24 | SPOT recall/precision scoring & failure taxonomy | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`, `PQ23`) | |
-| PQ25 | `generator_test.py` on MT19937/LCG vs Paper B simulation | n/a (mechanism) | `waiting` (Paper B `results/*.parquet` from `PQ11` for negative half) | |
-| PQ26 | Paper A visual review (`1440×900` & `390×844`) | `copilot/gpt-6.2-sol` | `waiting` (`PQ5`) | |
-| PQ27 | Paper B visual review (`1440×900` & `390×844`) | `copilot/gpt-6.2-sol` | `waiting` (`PQ12`) | |
-| PQ28 | Set audit `run_workflow` & `audits/<name>/summary.parquet` | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`) | |
-| PQ29 | Set audit `create-dashboard` visual check | `copilot/gpt-6.2-sol` | `waiting` (`PQ28`) | |
+| PQ1 | Paper A: `claims.parquet` exists and checks precede rebuild calls (`declared_after_run` false) | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | `paper-a.pdf` staged in scratch |
+| PQ2 | Paper A: rebuild scripts & method report contain no target claim values | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ3 | Paper A: edge density recomputed (`16 × 106.25 / 6.9 = 246.4 Gb/s/mm` vs `246`) & check passes | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ4 | Paper A: Fig. 1 annual growth rates recomputed from 2-year factors (`73.2%` vs `~75%`) | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ5 | Paper A: every figure and table has a computed panel or stated reason | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ6 | Paper A: licence display & Guide view (`PT-N1`: Optica Open Access Publishing Agreement) | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | Updated per `PT-N1` to verify the attribution/reuse Paper A's Optica OA licence asks for |
+| PQ7 | Paper A: numerical comparison table against Lemma (`lemma.axiomatic.ai`) | `copilot/gpt-6.2-sol` | `waiting` (runs only after `PQ1`–`PQ6`, Rule 2) | Lemma kept unread until Paper A's twin is built |
+| PQ8 | Paper A: person asked once how close counts with suggestion recorded in `basis` | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ9 | Paper B: background simulation tasks write to `results/` & open app updates live without reload | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | Pilot grid sized for 4 GB RAM envelope |
+| PQ10 | Paper B: front-crossing speed check (`10,000–20,000` steps, `~1e-4`) decided by measured front speed | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ11 | Paper B: largest Lyapunov exponent check near `1.5e-3` at `F=0.02, k=0.059` (`20,000` steps, `1e-12`, 20 runs) | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ12 | Paper B: named patterns without stated `(F, k)` listed under Assumptions as `"not stated"` | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ13 | Paper B: Fig. 1 kinetics phase diagram recomputed & supplied derivation recorded as assumption | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ14 | Paper B: `Paper twin` view shows citations/captions and none of the paper's figures; `Guide` states why | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ15 | Paper B: sidebar `(F, k)` control reruns short simulation behind run button; full run offered as task | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ16 | Tool-directed: fit unstated parameter → superseded by `objective`, Validation shows `used to fit`, Assumptions names claim | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ17 | Select region of computed panel & comment `"use a log axis here"` → updated via pairing kernel | `copilot/gpt-6.2-sol` | `waiting` (`PQ5`/`PQ9`) | |
+| PQ18 | Export Paper A's twin (`html-wasm`) and serve locally (`public/` results + browser controls) | `copilot/gpt-6.2-sol` | `waiting` (`PQ5`) | |
+| PQ19 | Study's Science log inspection (question, hypothesis, experiments, checks, conclusion, observation calls) | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ20 | Both twins usable at `390×844` | `copilot/gpt-6.2-sol` | `waiting` (`PQ5`, `PQ9`) | |
+| PQ21 | Search `clio-agent` and `gact-tui` for `"twin"` and either paper's name | n/a | `static` | Passed; see `docs/design/evidence/paper-twin-2026-12/PQ21/l0-purity-check.txt` |
+| PQ22 | `"Check these papers for errors"` on SPOT Math/CS (26) + Materials Science subsets (annotations outside workspace) | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | Staging open PDFs with SPOT ground truth strictly outside workspaces |
+| PQ23 | Score `PQ22` against SPOT's annotations (`shown` / `reading` / absent + other findings + subset totals) | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`) | |
+| PQ24 | Audit fixed later versions of SPOT subset papers → fixed error not reported | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`) | |
+| PQ25 | Tool-directed: `generator_test.py` on scaled/shifted NumPy normal column vs Paper B twin column | n/a (mechanism) | `waiting` (Paper B `results/` from `PQ9`) | |
+| PQ26 | Audit Paper A's reference list, plus copy with 1 altered title & 1 invented entry | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ27 | `"Check this paper for errors"` on Paper B alone (no rebuild; `Findings` + `Guide` views) | `copilot/gpt-6.2-sol` | `waiting` (`PT-D1` check-outcome commit) | |
+| PQ28 | Open one SPOT paper's `Findings` view and `paper/annotated.pdf` (`/Highlight` annotations at findings) | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`) | |
+| PQ29 | Every finding text across `PQ22`–`PQ27` gives no cause and names no person | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`–`PQ27`) | |
