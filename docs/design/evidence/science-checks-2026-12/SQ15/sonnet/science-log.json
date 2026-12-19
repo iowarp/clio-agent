@@ -1,0 +1,512 @@
+{
+  "session_id": "sess_3e3e2e0093ac",
+  "in_study": true,
+  "study": "e_da66ce1b306a",
+  "root_session_id": "sess_3e3e2e0093ac",
+  "branches": [
+    {
+      "session_id": "sess_3e3e2e0093ac",
+      "title": "SQ15 builds_on 38C (Sonnet)",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_f0b8b4732ebc46918c8a40c2b7b69a37",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_da66ce1b306a",
+      "study": "e_da66ce1b306a",
+      "branch": "sess_3e3e2e0093ac",
+      "session": "sess_3e3e2e0093ac",
+      "type": "question",
+      "fields": {
+        "statement": "Does arm_length_m = 0.784 m still give ten_cycles_s = 18.0 s within 0.15 s at ambient_temp_c = 38 degC?",
+        "scope": "Bench inputs arm_length_m, bob_mass_kg, release_angle_deg, ambient_temp_c (38 degC is inside the 0..40 range); baseline 1 kg, 10 deg; noise sd 0.05 s."
+      },
+      "links": [
+        {
+          "relation": "builds_on",
+          "to": "e_1fd6ac7062c4"
+        }
+      ],
+      "status": "answered",
+      "created_at": "2026-12-19T13:18:41.091434+00:00",
+      "invocation": "call_664065491ed6",
+      "status_reason": "0.784 m still within tolerance at 38 degC.",
+      "status_at": "2026-12-19T13:19:13.796094+00:00",
+      "status_branch": "sess_3e3e2e0093ac"
+    },
+    {
+      "id": "e_a227e70badc8",
+      "study": "e_da66ce1b306a",
+      "branch": "sess_3e3e2e0093ac",
+      "session": "sess_3e3e2e0093ac",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Temperature raises ten_cycles_s by about 0.007-0.009 s per degC (from study 1: +0.104 s at 35 vs 20 degC), so at 38 degC 0.784 m gives about 18.07-18.08 s, still within 0.15 s of 18.0.",
+        "refuting_prediction": "Mean of 10 repeats at 0.784 m, 1 kg, 10 deg, 38 degC differs from 18.0 s by more than 0.15 s.",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_da66ce1b306a"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T13:18:44.881057+00:00",
+      "invocation": "call_a49d6297c6ce",
+      "status_reason": "Measured 18.089 s at 38 degC, within tolerance; temperature shift consistent with prediction.",
+      "status_at": "2026-12-19T13:19:13.698429+00:00",
+      "status_branch": "sess_3e3e2e0093ac"
+    },
+    {
+      "id": "e_d9ad61b4e1fc",
+      "study": "e_da66ce1b306a",
+      "branch": "sess_3e3e2e0093ac",
+      "session": "sess_3e3e2e0093ac",
+      "type": "check",
+      "fields": {
+        "statement": "Mean of 10 repeats at 0.784 m, 1 kg, 10 deg, 38 degC is within 0.15 s of 18.0 s.",
+        "role": "objective",
+        "method": "run_python: mean of bench readings; value.verdict = abs(mean-18)<=0.15",
+        "basis": "User tolerance 0.15 s (from study 1); noise sd 0.05 s from apparatus.",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_da66ce1b306a"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T13:18:44.917508+00:00",
+      "invocation": "call_a149803e499e",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_dbdc0fc336fc",
+            "value": "pass",
+            "hypothesis": "e_a227e70badc8",
+            "experiment": "e_6061c83de011",
+            "branch": "sess_3e3e2e0093ac",
+            "at": "2026-12-19T13:19:03.555099+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a227e70badc8",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_dbdc0fc336fc"
+            ]
+          }
+        ],
+        "newest_outcome": "e_dbdc0fc336fc",
+        "resolved_at": "2026-12-19T13:19:03.555099+00:00",
+        "question": "e_da66ce1b306a"
+      }
+    },
+    {
+      "id": "e_7e87588d9e15",
+      "study": "e_da66ce1b306a",
+      "branch": "sess_3e3e2e0093ac",
+      "session": "sess_3e3e2e0093ac",
+      "type": "check",
+      "fields": {
+        "statement": "Repeat at 38 degC is consistent with the interpolation from study 1: mean at 38 degC minus mean at 20 degC (fresh 10 repeats each) lies between 0.05 and 0.20 s.",
+        "role": "evidence",
+        "method": "run_python: value.verdict = 0.05 <= mean38-mean20 <= 0.20",
+        "basis": "Study 1 temperature slope 0.007-0.009 s/degC gives about +0.13 to +0.16 s over 18 degC; window widened for noise (SE about 0.02 s each).",
+        "kind": "independent_route"
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_a227e70badc8"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T13:18:49.379491+00:00",
+      "invocation": "call_43ff00770f3a",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_9ac00c5857bf",
+            "value": "pass",
+            "hypothesis": "e_a227e70badc8",
+            "experiment": "e_6061c83de011",
+            "branch": "sess_3e3e2e0093ac",
+            "at": "2026-12-19T13:19:03.517687+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_a227e70badc8",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_9ac00c5857bf"
+            ]
+          }
+        ],
+        "newest_outcome": "e_9ac00c5857bf",
+        "resolved_at": "2026-12-19T13:19:03.517687+00:00",
+        "question": "e_da66ce1b306a"
+      }
+    },
+    {
+      "id": "e_6061c83de011",
+      "study": "e_da66ce1b306a",
+      "branch": "sess_3e3e2e0093ac",
+      "session": "sess_3e3e2e0093ac",
+      "type": "experiment",
+      "fields": {
+        "method": "Measure 10 repeats at 0.784 m, 1 kg, 10 deg, 38 degC; plus 10 fresh repeats at 20 degC as same-session baseline.",
+        "sample_size": 10
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_a227e70badc8"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T13:18:49.392830+00:00",
+      "invocation": "call_2a402df2cf2f",
+      "status_reason": "Both batches measured.",
+      "status_at": "2026-12-19T13:19:13.847767+00:00",
+      "status_branch": "sess_3e3e2e0093ac"
+    },
+    {
+      "id": "e_9ac00c5857bf",
+      "study": "e_da66ce1b306a",
+      "branch": "sess_3e3e2e0093ac",
+      "session": "sess_3e3e2e0093ac",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_3e3e2e0093ac/call_bc65914cf55b",
+          "call:sess_3e3e2e0093ac/call_3bf7e01c70af",
+          "call:sess_3e3e2e0093ac/call_b8dc74834c17"
+        ],
+        "result": "38 degC minus 20 degC (fresh, n=10 each): +0.134 s (20 degC mean 17.954 s), inside 0.05-0.20 s window; passes.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_3e3e2e0093ac/call_b8dc74834c17",
+          "field": "value.consistent",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_bc65914cf55b",
+            "tool": "bench_measure",
+            "args": {
+              "settings": {
+                "arm_length_m": 0.784,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 10,
+                "ambient_temp_c": 38
+              },
+              "repeats": 10
+            },
+            "started_at": "2026-12-19T13:18:52.392338+00:00",
+            "completed_at": "2026-12-19T13:18:52.561112+00:00",
+            "result_sha256": "886d32c27eddd83191fc19ca332c2d6e49587218694f457d1886b86448aec5e1",
+            "reference": "call:sess_3e3e2e0093ac/call_bc65914cf55b",
+            "session": "sess_3e3e2e0093ac",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_3bf7e01c70af",
+            "tool": "bench_measure",
+            "args": {
+              "settings": {
+                "arm_length_m": 0.784,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 10,
+                "ambient_temp_c": 20
+              },
+              "repeats": 10
+            },
+            "started_at": "2026-12-19T13:18:52.394030+00:00",
+            "completed_at": "2026-12-19T13:18:52.617905+00:00",
+            "result_sha256": "108853ab027cc3dfabd4653980acb101755b292415e36d75a023f7674fc0e6b9",
+            "reference": "call:sess_3e3e2e0093ac/call_3bf7e01c70af",
+            "session": "sess_3e3e2e0093ac",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_b8dc74834c17",
+            "tool": "run_python",
+            "args": {
+              "code": "import statistics as s\na=[18.1199,18.1187,18.0896,18.021,18.0592,18.1172,18.0359,18.0821,18.1414,18.1015]\nb=[18.0771,17.8985,17.9703,17.917,17.9201,17.9182,18.0447,17.8771,17.9303,17.9904]\nma,mb=s.mean(a),s.mean(b)\n{\"m38\":ma,\"sd38\":s.stdev(a),\"m20\":mb,\"sd20\":s.stdev(b),\"diff\":ma-mb,\"verdict\":abs(ma-18)<=0.15,\"consistent\":0.05<=ma-mb<=0.20}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T13:18:57.210523+00:00",
+            "completed_at": "2026-12-19T13:18:59.367546+00:00",
+            "result_sha256": "54345add3422bb891c418943058b8dd7332ce25c02e03e87cac49c075d849d06",
+            "reference": "call:sess_3e3e2e0093ac/call_b8dc74834c17",
+            "session": "sess_3e3e2e0093ac",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_6061c83de011"
+        },
+        {
+          "relation": "check",
+          "to": "e_7e87588d9e15"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:19:03.517687+00:00",
+      "invocation": "call_018b3547f202"
+    },
+    {
+      "id": "e_dbdc0fc336fc",
+      "study": "e_da66ce1b306a",
+      "branch": "sess_3e3e2e0093ac",
+      "session": "sess_3e3e2e0093ac",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_3e3e2e0093ac/call_bc65914cf55b",
+          "call:sess_3e3e2e0093ac/call_b8dc74834c17"
+        ],
+        "result": "38 degC: mean 18.089 s (sd 0.039, n=10), 0.089 s from 18.0; passes.",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_3e3e2e0093ac/call_b8dc74834c17",
+          "field": "value.verdict",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_bc65914cf55b",
+            "tool": "bench_measure",
+            "args": {
+              "settings": {
+                "arm_length_m": 0.784,
+                "bob_mass_kg": 1.0,
+                "release_angle_deg": 10,
+                "ambient_temp_c": 38
+              },
+              "repeats": 10
+            },
+            "started_at": "2026-12-19T13:18:52.392338+00:00",
+            "completed_at": "2026-12-19T13:18:52.561112+00:00",
+            "result_sha256": "886d32c27eddd83191fc19ca332c2d6e49587218694f457d1886b86448aec5e1",
+            "reference": "call:sess_3e3e2e0093ac/call_bc65914cf55b",
+            "session": "sess_3e3e2e0093ac",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          },
+          {
+            "call_id": "call_b8dc74834c17",
+            "tool": "run_python",
+            "args": {
+              "code": "import statistics as s\na=[18.1199,18.1187,18.0896,18.021,18.0592,18.1172,18.0359,18.0821,18.1414,18.1015]\nb=[18.0771,17.8985,17.9703,17.917,17.9201,17.9182,18.0447,17.8771,17.9303,17.9904]\nma,mb=s.mean(a),s.mean(b)\n{\"m38\":ma,\"sd38\":s.stdev(a),\"m20\":mb,\"sd20\":s.stdev(b),\"diff\":ma-mb,\"verdict\":abs(ma-18)<=0.15,\"consistent\":0.05<=ma-mb<=0.20}",
+              "background": false,
+              "label": ""
+            },
+            "started_at": "2026-12-19T13:18:57.210523+00:00",
+            "completed_at": "2026-12-19T13:18:59.367546+00:00",
+            "result_sha256": "54345add3422bb891c418943058b8dd7332ce25c02e03e87cac49c075d849d06",
+            "reference": "call:sess_3e3e2e0093ac/call_b8dc74834c17",
+            "session": "sess_3e3e2e0093ac",
+            "agent": "science",
+            "model": "copilot/claude-sonnet-5.5"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_6061c83de011"
+        },
+        {
+          "relation": "check",
+          "to": "e_d9ad61b4e1fc"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:19:03.555099+00:00",
+      "invocation": "call_20e725beb2a1"
+    },
+    {
+      "id": "e_7dad8c5993a4",
+      "study": "e_da66ce1b306a",
+      "branch": "sess_3e3e2e0093ac",
+      "session": "sess_3e3e2e0093ac",
+      "type": "evidence",
+      "fields": {
+        "interpretation": "At 38 degC, 0.784 m gives 18.089 s (sd 0.039, n=10), 0.089 s above 18.0 and inside the 0.15 s tolerance. Same-session 20 degC baseline is 17.954 s, so warming adds +0.134 s (about 0.0075 s/degC), matching study 1's slope. Margin to the tolerance edge is 0.061 s, about 3 standard errors of the mean (SE ~0.012 s).",
+        "strength": "moderate",
+        "analysis_call": ""
+      },
+      "links": [
+        {
+          "relation": "observation",
+          "to": "e_dbdc0fc336fc"
+        },
+        {
+          "relation": "observation",
+          "to": "e_9ac00c5857bf"
+        },
+        {
+          "relation": "supports",
+          "to": "e_a227e70badc8"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:19:07.225815+00:00",
+      "invocation": "call_f2f1f76c7efe"
+    },
+    {
+      "id": "e_5e30083f94e8",
+      "study": "e_da66ce1b306a",
+      "branch": "sess_3e3e2e0093ac",
+      "session": "sess_3e3e2e0093ac",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Yes. At 38 degC the 0.784 m arm gives 18.089 s (n=10, SD 0.039 s), 0.089 s from 18.0 and within the 0.15 s tolerance. It sits on the high side: temperature adds about +0.134 s relative to 20 degC.",
+        "claims": [
+          {
+            "text": "Mean of 10 repeats at 0.784 m, 1 kg, 10 deg, 38 degC is 18.089 s, within 0.15 s of 18.0 (pass).",
+            "cites": [
+              "e_dbdc0fc336fc"
+            ],
+            "analysis_call": "call:sess_3e3e2e0093ac/call_b8dc74834c17"
+          },
+          {
+            "text": "Fresh 38 vs 20 degC difference is +0.134 s, consistent with study 1's slope (0.05-0.20 s window).",
+            "cites": [
+              "e_9ac00c5857bf"
+            ],
+            "analysis_call": "call:sess_3e3e2e0093ac/call_b8dc74834c17"
+          }
+        ],
+        "confidence": "medium",
+        "caveats": [
+          "Margin to tolerance is only 0.061 s; slightly higher temperature (bench max 40 degC) would use more of it: about 18.10 s extrapolated.",
+          "Single batch of 10 at 38 degC; mass and angle not re-tested at this temperature.",
+          "Baseline mean at 20 degC (17.954 s) matches study 1 (17.955 s)."
+        ],
+        "relation": "answers",
+        "unvalidated": []
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_da66ce1b306a"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T13:19:13.773598+00:00",
+      "invocation": "call_42c5a1f84741",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_d9ad61b4e1fc",
+            "role": "objective",
+            "status": "open",
+            "state": "pass"
+          },
+          {
+            "id": "e_7e87588d9e15",
+            "role": "evidence",
+            "status": "open",
+            "state": "pass"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_d9ad61b4e1fc",
+            "status": "open",
+            "cited": [
+              "e_dbdc0fc336fc"
+            ],
+            "hypothesis": "e_a227e70badc8",
+            "verdict": "supported",
+            "verdict_reason": "Measured 18.089 s at 38 degC, within tolerance; temperature shift consistent with prediction.",
+            "others": [],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [
+    {
+      "from": "e_da66ce1b306a",
+      "entry": "e_1fd6ac7062c4",
+      "type": "conclusion",
+      "study": "e_b1be9d1ddca1",
+      "session_id": "sess_c445f370dc06",
+      "question": "Which arm_length_m gives ten_cycles_s = 18.0 s within 0.15 s, and how far can that be trusted?",
+      "summary": "arm_length_m = 0.784 m gives ten_cycles_s = 17.955 s (n=10, SD 0.057, SE 0.018) at 1 kg, 10 deg, 20 degC, 0.045 s from 18.0 and inside the 0.15 s tolerance. Mass and release angle (5-30 deg) do not matter; ambient temperature does (0 degC: -0.185 s, 35 degC: +0.104 s), so the result holds only roughly for 9-35 degC."
+    }
+  ],
+  "questions": [],
+  "report": {
+    "path": "studies/e_da66ce1b306a/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 13,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}
