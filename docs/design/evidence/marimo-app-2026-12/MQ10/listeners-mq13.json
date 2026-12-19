@@ -1,0 +1,46 @@
+{
+  "marimo_listeners": [
+    {
+      "pid": 26744,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 53435,
+      "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
+    },
+    {
+      "pid": 26744,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 52824,
+      "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
+    },
+    {
+      "pid": 44084,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 50675,
+      "cmdline": "D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmpqfKYHq\\Scripts\\python.exe D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmpqfKYHq\\Scripts\\marimo.exe run exoplanet_explorer.py --headless --host 127.0.0.1 -p 50675 --token-passw"
+    },
+    {
+      "pid": 42420,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 54614,
+      "cmdline": "D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmplqm5cp\\Scripts\\python.exe D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmplqm5cp\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 54614 --token-password-"
+    },
+    {
+      "pid": 40780,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 61413,
+      "cmdline": "D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmpGs54dD\\Scripts\\python.exe D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmpGs54dD\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 61413 --token-password"
+    },
+    {
+      "pid": 26744,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 61521,
+      "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
+    }
+  ]
+}

@@ -1,21 +1,11 @@
 {
-  "session_id": "sess_f7e2dbbad4c0",
-  "workspace_id": "ws_7cefa967f2e3",
-  "commit": "768670082",
-  "marketplace_commit": "893b4946",
-  "provider": "copilot",
-  "model": "gpt-6.2-sol",
-  "prompt": "Give me a version I can put on a web page.",
-  "export_folder": "oscillator-web",
-  "public_files": [
-    "oscillator.csv",
-    "oscillator_bootstrap.json"
+  "url": "http://127.0.0.1:18817/",
+  "folder": "D:\\scratch-verif-marimo\\ws-oscillator\\oscillator-site",
+  "publicFiles": [
+    "public/oscillator.csv",
+    "public/bootstrap-results.json"
   ],
-  "http_check": {
-    "webConsole": [],
-    "webFailed": [],
-    "phoneWebConsole": [],
-    "phoneWebFailed": []
-  },
-  "told_open_from_disk": false
+  "toldOpenFromDisk": false,
+  "consoleErrors": [],
+  "failedRequests": []
 }

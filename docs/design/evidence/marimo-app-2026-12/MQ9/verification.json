@@ -1,32 +1,239 @@
 {
-  "session_id": "sess_09c80dec75d6",
-  "workspace_id": "ws_2e2e72e805d9",
-  "commit": "768670082",
-  "marketplace_commit": "893b4946",
-  "provider": "copilot",
-  "model": "gpt-6.2-sol",
-  "ui": {
-    "beforePres": "app",
-    "itemText": "Show the address",
-    "afterPres": "browser",
-    "addrValue": "http://127.0.0.1:59805/"
-  },
-  "consoleErrors": [],
-  "failedRequests": [],
-  "token_verification": {
-    "token_file": "D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_09c80dec75d6\\oscillator-token.txt",
-    "token_length": 43,
-    "browser_open_token_matches_file": true,
-    "marimo_unauthenticated_get_root": {
-      "port": 59805,
-      "status": 303,
-      "location": "/auth/login?next=%2F"
+  "session_id": "sess_f7c6b21b3f75",
+  "app_page": "p1",
+  "app_url_shown": "http://127.0.0.1:53435/",
+  "browser_open_calls": [
+    {
+      "label": "Oscillator decay",
+      "presentation": "app",
+      "show": false,
+      "url": "http://127.0.0.1:53435/?access_token=<redacted>"
     },
-    "marimo_token_get_root": {
-      "port": 59805,
-      "status": 303,
-      "location": "/",
-      "has_set_cookie": true
+    {
+      "label": "Oscillator decay \u2014 code",
+      "presentation": null,
+      "show": false,
+      "url": "http://127.0.0.1:61521/?access_token=<redacted>"
+    },
+    {
+      "label": "Oscillator decay \u2014 web export",
+      "presentation": "app",
+      "show": false,
+      "url": "http://127.0.0.1:55077/oscillator-decay.html"
+    },
+    {
+      "label": "Oscillator decay \u2014 static site",
+      "presentation": "app",
+      "show": false,
+      "url": "http://127.0.0.1:61545/oscillator-site/"
     }
-  }
+  ],
+  "token_files": {
+    "oscillator-editor-token": "<redacted len=43 matches_open_url=True>",
+    "oscillator-token": "<redacted len=43 matches_open_url=True>"
+  },
+  "browser_screenshot_width_calls": [
+    {
+      "_clio_repeat": {
+        "calls": [
+          {
+            "args": {
+              "full_page": true,
+              "page": "p1",
+              "target": null,
+              "width": null
+            },
+            "at": "2026-12-19T19:38:47.681849+00:00",
+            "result": {
+              "page": {
+                "host": "127.0.0.1",
+                "id": "p1",
+                "title": "Oscillator decay",
+                "url": "http://127.0.0.1:53435/"
+              },
+              "person_acted": false,
+              "screenshot": {
+                "artifact_id": "artifact_b88107ebe98f47118c5b87e241a36c19",
+                "media_type": "image/png",
+                "path": "D:\\scratch-verif-marimo\\h\\state\\scratch\\Desktop\\sess_f7c6b21b3f75\\browser\\screenshots\\127.0.0.1-p1-20261219-193846-2.png",
+                "sha256": "7c72eaf4cc4b55e28f9f33851d22a56c8b7539e8358ce59eaac54fc218cdaa32",
+                "size_bytes": 43100
+              }
+            }
+          },
+          {
+            "args": {
+              "full_page": true,
+              "page": "p1",
+              "target": null,
+              "width": null
+            },
+            "at": "2026-12-19T19:38:49.350178+00:00",
+            "result": {
+              "page": {
+                "host": "127.0.0.1",
+                "id": "p1",
+                "title": "Oscillator decay",
+                "url": "http://127.0.0.1:53435/"
+              },
+              "person_acted": false,
+              "screenshot": {
+                "artifact_id": "artifact_3007b62938634c548f74df47156a9e42",
+                "media_type": "image/png",
+                "path": "D:\\scratch-verif-marimo\\h\\state\\scratch\\Desktop\\sess_f7c6b21b3f75\\browser\\screenshots\\127.0.0.1-p1-20261219-193848-3.png",
+                "sha256": "21379cac796ffc8a007a95262b8a4cee795ad2adf0fb539ed6b266ce6c5a746b",
+                "size_bytes": 44418
+              }
+            }
+          },
+          {
+            "args": {
+              "full_page": true,
+              "page": "p1",
+              "target": null,
+              "width": 1440
+            },
+            "at": "2026-12-19T19:38:50.245098+00:00",
+            "result": {
+              "page": {
+                "host": "127.0.0.1",
+                "id": "p1",
+                "title": "Oscillator decay",
+                "url": "http://127.0.0.1:53435/"
+              },
+              "person_acted": false,
+              "screenshot": {
+                "artifact_id": "artifact_febbbdcfb7274363810611cc381067f0",
+                "media_type": "image/png",
+                "path": "D:\\scratch-verif-marimo\\h\\state\\scratch\\Desktop\\sess_f7c6b21b3f75\\browser\\screenshots\\127.0.0.1-p1-20261219-193849-4.png",
+                "sha256": "0a89f3af4f194f9203643cd9389b607454813213bcdb6e35c2b91b1bb8e8b1b7",
+                "size_bytes": 45543,
+                "width": 1440
+              }
+            }
+          }
+        ],
+        "count": 4,
+        "first_at": "2026-12-19T19:38:47.681849+00:00",
+        "last_at": "2026-12-19T19:38:50.909312+00:00"
+      },
+      "full_page": true,
+      "page": "p1",
+      "target": null,
+      "width": 390
+    },
+    {
+      "_clio_repeat": {
+        "calls": [
+          {
+            "args": {
+              "full_page": true,
+              "page": "p1",
+              "target": null,
+              "width": null
+            },
+            "at": "2026-12-19T20:03:10.486726+00:00",
+            "result": {
+              "page": {
+                "host": "127.0.0.1",
+                "id": "p1",
+                "title": "Oscillator decay",
+                "url": "http://127.0.0.1:53435/"
+              },
+              "person_acted": false,
+              "screenshot": {
+                "artifact_id": "artifact_a2688a6f3c6947189c28d6c35be6822e",
+                "media_type": "image/png",
+                "path": "D:\\scratch-verif-marimo\\h\\state\\scratch\\Desktop\\sess_f7c6b21b3f75\\browser\\screenshots\\127.0.0.1-p1-20261219-200309-6.png",
+                "sha256": "2a9c96fc545df9775f15eff5b00c7c78a4865e59729fa695a953a8b223567709",
+                "size_bytes": 43929
+              }
+            }
+          },
+          {
+            "args": {
+              "full_page": true,
+              "page": "p1",
+              "target": null,
+              "width": null
+            },
+            "at": "2026-12-19T20:03:13.132563+00:00",
+            "result": {
+              "page": {
+                "host": "127.0.0.1",
+                "id": "p1",
+                "title": "Oscillator decay",
+                "url": "http://127.0.0.1:53435/"
+              },
+              "person_acted": false,
+              "screenshot": {
+                "artifact_id": "artifact_90af5d8829064d018f92af5af57e1787",
+                "media_type": "image/png",
+                "path": "D:\\scratch-verif-marimo\\h\\state\\scratch\\Desktop\\sess_f7c6b21b3f75\\browser\\screenshots\\127.0.0.1-p1-20261219-200311-7.png",
+                "sha256": "ac112fac5d8867462d15a120f207bb6580a9a45906fb75c3ac2da455de48e33b",
+                "size_bytes": 44444
+              }
+            }
+          },
+          {
+            "args": {
+              "full_page": true,
+              "page": "p1",
+              "target": null,
+              "width": 1440
+            },
+            "at": "2026-12-19T20:03:13.865205+00:00",
+            "result": {
+              "page": {
+                "host": "127.0.0.1",
+                "id": "p1",
+                "title": "Oscillator decay",
+                "url": "http://127.0.0.1:53435/"
+              },
+              "person_acted": false,
+              "screenshot": {
+                "artifact_id": "artifact_a49c5bbb6e3e465591952b5d93969558",
+                "media_type": "image/png",
+                "path": "D:\\scratch-verif-marimo\\h\\state\\scratch\\Desktop\\sess_f7c6b21b3f75\\browser\\screenshots\\127.0.0.1-p1-20261219-200313-8.png",
+                "sha256": "d425d46266a72a5fe7b06a1359f4e0c0d68a2b8e103a922fba8f82117f6acba4",
+                "size_bytes": 51511,
+                "width": 1440
+              }
+            }
+          }
+        ],
+        "count": 4,
+        "first_at": "2026-12-19T20:03:10.486726+00:00",
+        "last_at": "2026-12-19T20:03:14.700428+00:00"
+      },
+      "full_page": true,
+      "page": "p1",
+      "target": null,
+      "width": 390
+    },
+    {
+      "full_page": false,
+      "page": "p1",
+      "target": null,
+      "width": 1440
+    },
+    {
+      "full_page": false,
+      "page": "p1",
+      "target": null,
+      "width": 390
+    },
+    {
+      "full_page": false,
+      "page": "p1",
+      "target": null,
+      "width": 1440
+    },
+    {
+      "full_page": false,
+      "page": "p1",
+      "target": null,
+      "width": 390
+    }
+  ]
 }

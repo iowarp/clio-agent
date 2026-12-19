@@ -2,7 +2,12 @@
   "terms": [
     "oscillator",
     "damping",
-    "decay_rate"
+    "decay_rate",
+    "exoplanet",
+    "trappist",
+    "pl_bmasse",
+    "pl_rade",
+    "st_spectype"
   ],
   "hits": [
     "external\\gact-tui\\web\\src\\components\\clio\\orbit-camera-controls.ts:213: controls.enableDamping = false;",
@@ -13,5 +18,6 @@
     "external\\gact-tui\\web\\src\\lib\\attention-sound.ts:50: oscillator.start(start);",
     "external\\gact-tui\\web\\src\\lib\\attention-sound.ts:51: oscillator.stop(start + 0.18);",
     "external\\gact-tui\\web\\src\\lib\\attention-sound.ts:53: oscillator.addEventListener('ended', () => void context.close(), { once: true });"
-  ]
+  ],
+  "marimo_plugin_skill_hits": []
 }

@@ -1,349 +1,232 @@
-{
-  "session_id": "sess_f7e2dbbad4c0",
-  "commit": "768670082",
-  "listeners": [
-    {
-      "pid": 39636,
-      "ip": "127.0.0.1",
-      "port": 28644,
-      "name": "python.exe",
-      "cmd_head": "D:\\scratch-verif-paper-twin\\clio-home\\cache\\uv-shared\\builds-v0\\.tmpt4Ma75\\Scripts\\python.exe D:\\scratch-verif-paper-twin\\clio-home\\cache\\uv-shared\\builds-v0\\.tmpt4Ma75\\Scripts\\marimo.exe run twin.py --headless --host 12"
-    },
-    {
-      "pid": 47404,
-      "ip": "127.0.0.1",
-      "port": 50837,
-      "name": "codex.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-15bb11fb-8056 --permission-profile clio -C D:\\scratch-verif-marimo\\home2\\data\\workspace -- D:\\scratch"
-    },
-    {
-      "pid": 44536,
-      "ip": "127.0.0.1",
-      "port": 18819,
-      "name": "node.exe",
-      "cmd_head": "C:\\Program Files\\nodejs\\node.exe D:\\scratch-verif-marimo\\tmp\\ui_driver.mjs"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 61807,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 14836,
-      "ip": "127.0.0.1",
-      "port": 28811,
-      "name": "clio-run.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\iowarp_core\\bin\\clio-run.exe start"
-    },
-    {
-      "pid": 31240,
-      "ip": "127.0.0.1",
-      "port": 64227,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py "
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 59421,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 26684,
-      "ip": "127.0.0.1",
-      "port": 57454,
-      "name": "codex.exe",
-      "cmd_head": "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-6a9f9f95-48136 --permission-profi"
-    },
-    {
-      "pid": 47752,
-      "ip": "127.0.0.1",
-      "port": 50681,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py "
-    },
-    {
-      "pid": 44528,
-      "ip": "127.0.0.1",
-      "port": 65166,
-      "name": "codex.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-37b6cdfc-8056 --permission-profile clio -C D:\\scratch-verif-marimo\\ws-clean-76867 -- D:\\scratch-verif"
-    },
-    {
-      "pid": 44528,
-      "ip": "127.0.0.1",
-      "port": 65170,
-      "name": "codex.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-37b6cdfc-8056 --permission-profile clio -C D:\\scratch-verif-marimo\\ws-clean-76867 -- D:\\scratch-verif"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 55239,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 42464,
-      "ip": "127.0.0.1",
-      "port": 57849,
-      "name": "python.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpmdOwcq\\Scripts\\python.exe D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpmdOwcq\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 64211,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 31260,
-      "ip": "127.0.0.1",
-      "port": 60663,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\src\\clio_agent\\runtime\\net_udp_client.py "
-    },
-    {
-      "pid": 8056,
-      "ip": "::1",
-      "port": 62370,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 63545,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 14928,
-      "ip": "127.0.0.1",
-      "port": 64217,
-      "name": "codex.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-37b6cdfc-8056 --permission-profile clio -C D:\\scratch-verif-marimo\\ws-clean-76867 -- D:\\scratch-verif"
-    },
-    {
-      "pid": 35176,
-      "ip": "127.0.0.1",
-      "port": 18813,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe tests\\browser\\fixtures\\site\\server.py --port 18813 --tls-port 18814 --state D:\\scratch-verif-marimo\\fixture-site"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 51960,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 39144,
-      "ip": "127.0.0.1",
-      "port": 50812,
-      "name": "codex.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-15bb11fb-8056 --permission-profile clio -C D:\\scratch-verif-marimo\\home2\\data\\workspace -- D:\\scratch"
-    },
-    {
-      "pid": 27740,
-      "ip": "127.0.0.1",
-      "port": 51962,
-      "name": "codex.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-37b6cdfc-8056 --permission-profile clio -C D:\\scratch-verif-marimo\\ws-clean-76867 -- D:\\scratch-verif"
-    },
-    {
-      "pid": 8056,
-      "ip": "::1",
-      "port": 57849,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 35176,
-      "ip": "127.0.0.1",
-      "port": 18814,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe tests\\browser\\fixtures\\site\\server.py --port 18813 --tls-port 18814 --state D:\\scratch-verif-marimo\\fixture-site"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 57157,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 18811,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 14836,
-      "ip": "127.0.0.1",
-      "port": 28812,
-      "name": "clio-run.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\iowarp_core\\bin\\clio-run.exe start"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 64090,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 52740,
-      "ip": "127.0.0.1",
-      "port": 53961,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py "
-    },
-    {
-      "pid": 28136,
-      "ip": "127.0.0.1",
-      "port": 59144,
-      "name": "python.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpGPTXvs\\Scripts\\python.exe D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpGPTXvs\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0."
-    },
-    {
-      "pid": 38080,
-      "ip": "127.0.0.1",
-      "port": 49868,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py "
-    },
-    {
-      "pid": 26684,
-      "ip": "127.0.0.1",
-      "port": 57455,
-      "name": "codex.exe",
-      "cmd_head": "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-6a9f9f95-48136 --permission-profi"
-    },
-    {
-      "pid": 8056,
-      "ip": "::1",
-      "port": 50681,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 8056,
-      "ip": "::1",
-      "port": 59144,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 64089,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 14836,
-      "ip": "127.0.0.1",
-      "port": 28813,
-      "name": "clio-run.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\iowarp_core\\bin\\clio-run.exe start"
-    },
-    {
-      "pid": 49092,
-      "ip": "127.0.0.1",
-      "port": 63721,
-      "name": "codex.exe",
-      "cmd_head": "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dd1d1ca8-48136 --permission-profi"
-    },
-    {
-      "pid": 14836,
-      "ip": "127.0.0.1",
-      "port": 28814,
-      "name": "clio-run.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\iowarp_core\\bin\\clio-run.exe start"
-    },
-    {
-      "pid": 27740,
-      "ip": "127.0.0.1",
-      "port": 51963,
-      "name": "codex.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-37b6cdfc-8056 --permission-profile clio -C D:\\scratch-verif-marimo\\ws-clean-76867 -- D:\\scratch-verif"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 64091,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 47404,
-      "ip": "127.0.0.1",
-      "port": 50836,
-      "name": "codex.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-15bb11fb-8056 --permission-profile clio -C D:\\scratch-verif-marimo\\home2\\data\\workspace -- D:\\scratch"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 63915,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 50810,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 21168,
-      "ip": "127.0.0.1",
-      "port": 53524,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\src\\clio_agent\\runtime\\net_udp_client.py "
-    },
-    {
-      "pid": 40252,
-      "ip": "127.0.0.1",
-      "port": 62370,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py "
-    },
-    {
-      "pid": 8056,
-      "ip": "127.0.0.1",
-      "port": 51606,
-      "name": "python.exe",
-      "cmd_head": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
-    },
-    {
-      "pid": 39144,
-      "ip": "127.0.0.1",
-      "port": 50813,
-      "name": "codex.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-15bb11fb-8056 --permission-profile clio -C D:\\scratch-verif-marimo\\home2\\data\\workspace -- D:\\scratch"
-    },
-    {
-      "pid": 49092,
-      "ip": "127.0.0.1",
-      "port": 63722,
-      "name": "codex.exe",
-      "cmd_head": "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-dd1d1ca8-48136 --permission-profi"
-    },
-    {
-      "pid": 14928,
-      "ip": "127.0.0.1",
-      "port": 64218,
-      "name": "codex.exe",
-      "cmd_head": "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe sandbox --include-managed-config -p clio-sb-37b6cdfc-8056 --permission-profile clio -C D:\\scratch-verif-marimo\\ws-clean-76867 -- D:\\scratch-verif"
-    }
-  ]
-}
+[
+  {
+    "pid": 2632,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:55847"
+  },
+  {
+    "pid": 2632,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:55848"
+  },
+  {
+    "pid": 12516,
+    "name": "clio-run.exe",
+    "laddr": "127.0.0.1:28811"
+  },
+  {
+    "pid": 12516,
+    "name": "clio-run.exe",
+    "laddr": "127.0.0.1:28814"
+  },
+  {
+    "pid": 12516,
+    "name": "clio-run.exe",
+    "laddr": "127.0.0.1:28812"
+  },
+  {
+    "pid": 12516,
+    "name": "clio-run.exe",
+    "laddr": "127.0.0.1:28813"
+  },
+  {
+    "pid": 13600,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:63587"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "::1:54614"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:60637"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:52830"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:50674"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:56148"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:63397"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:51588"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:18811"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:57514"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:51524"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:61521"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "::1:57813"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:53435"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "::1:61413"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "::1:63587"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:55704"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:49461"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:52829"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:60906"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:60217"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "::1:55320"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "::1:51312"
+  },
+  {
+    "pid": 26744,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:60904"
+  },
+  {
+    "pid": 28832,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:55320"
+  },
+  {
+    "pid": 33492,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:51525"
+  },
+  {
+    "pid": 33492,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:51526"
+  },
+  {
+    "pid": 33712,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:51592"
+  },
+  {
+    "pid": 33712,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:51593"
+  },
+  {
+    "pid": 33864,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:55706"
+  },
+  {
+    "pid": 33864,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:55707"
+  },
+  {
+    "pid": 40780,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:61413"
+  },
+  {
+    "pid": 42420,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:54614"
+  },
+  {
+    "pid": 44420,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:60219"
+  },
+  {
+    "pid": 44420,
+    "name": "codex.exe",
+    "laddr": "127.0.0.1:60218"
+  },
+  {
+    "pid": 49496,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:55711"
+  },
+  {
+    "pid": 52064,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:18814"
+  },
+  {
+    "pid": 52064,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:18813"
+  },
+  {
+    "pid": 52616,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:51312"
+  },
+  {
+    "pid": 53876,
+    "name": "python.exe",
+    "laddr": "127.0.0.1:57813"
+  }
+]

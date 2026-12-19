@@ -1,15 +1,37 @@
 {
-  "session_id": "sess_f7e2dbbad4c0",
-  "workspace_id": "ws_7cefa967f2e3",
-  "commit": "768670082",
-  "marketplace_commit": "893b4946",
-  "provider": "copilot",
-  "model": "gpt-6.2-sol",
-  "prompt": "And one I can email.",
-  "single_file": "oscillator-email.html",
-  "single_file_size_bytes": 104555,
-  "stated_needs_network": true,
-  "note_on_bootstrap_result": "Because oscillator.csv (10.9 KB) was also outside the notebook and --single-file carries no public/ folder, the agent staged oscillator_email.py with both oscillator.csv and the 6.2 KB oscillator_bootstrap.json inlined as Python byte literals so the attachment opens from disk without missing files, and therefore reported that saved bootstrap results were embedded rather than omitted.",
-  "phone_console_errors": [],
-  "phone_failed_requests": []
+  "pages": [
+    {
+      "id": "p1",
+      "label": "Oscillator decay",
+      "presentation": "browser",
+      "url": "http://127.0.0.1:53435/",
+      "title": "Oscillator decay",
+      "closed": false
+    },
+    {
+      "id": "p3",
+      "label": "Oscillator decay — web export",
+      "presentation": "app",
+      "url": "http://127.0.0.1:55077/oscillator-decay.html",
+      "title": "Oscillator decay",
+      "closed": false
+    },
+    {
+      "id": "p4",
+      "label": "Oscillator decay — static site",
+      "presentation": "app",
+      "url": "http://127.0.0.1:61545/oscillator-site/",
+      "title": "Oscillator decay",
+      "closed": false
+    },
+    {
+      "id": "p5",
+      "label": "",
+      "presentation": "browser",
+      "url": "file:///D:/scratch-verif-marimo/ws-oscillator/oscillator-decay.html",
+      "title": "Oscillator decay",
+      "closed": false
+    }
+  ],
+  "consoleErrors": []
 }

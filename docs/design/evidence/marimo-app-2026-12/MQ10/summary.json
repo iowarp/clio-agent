@@ -1,110 +1,76 @@
 {
-  "commit": "768670082",
-  "marketplace_commit": "893b4946",
-  "snapshots": [
-    "listeners-mq1.json",
-    "listeners-mq2-run-and-edit.json",
-    "listeners-mq3-clean.json",
-    "listeners-mq4.json",
-    "listeners-mq5-mq6.json"
+  "row": "MQ10",
+  "sessions_checked": [
+    "sess_f7c6b21b3f75",
+    "sess_648425d73c4b"
   ],
-  "non_loopback_listeners_across_all_runs": 0,
-  "plugin_literal_hits": [
+  "wildcard_listeners_found": [],
+  "active_marimo_loopback_listeners": [
     {
-      "file": "skills/marimo-pair/reference/execution-context.md",
-      "line": 45,
-      "text": "started with `--no-token` register; otherwise ask the user for the URL, or"
+      "pid": 26744,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 53435,
+      "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
     },
     {
-      "file": "skills/marimo-pair/reference/execution-context.md",
-      "line": 59,
-      "text": "usual one is restarting marimo on the host with `--host 0.0.0.0`. Running the"
+      "pid": 26744,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 52824,
+      "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
     },
     {
-      "file": "skills/marimo-pair/reference/finding-marimo.md",
-      "line": 3,
-      "text": "Only servers started with `--no-token` register in the local server registry"
+      "pid": 44084,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 50675,
+      "cmdline": "D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmpqfKYHq\\Scripts\\python.exe D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmpqfKYHq\\Scripts\\marimo.exe run exoplanet_explorer.py --headless --host 127.0.0.1 -p 50675 --token-passw"
     },
     {
-      "file": "skills/marimo-pair/reference/finding-marimo.md",
-      "line": 9,
-      "text": "marimo edit notebook.py --no-token [--sandbox]"
+      "pid": 42420,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 54614,
+      "cmdline": "D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmplqm5cp\\Scripts\\python.exe D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmplqm5cp\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 54614 --token-password-"
     },
     {
-      "file": "skills/marimo-pair/reference/finding-marimo.md",
-      "line": 30,
-      "text": "`127.0.0.1` is unreachable and only `--host 0.0.0.0` (or mirrored networking)"
+      "pid": 40780,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 61413,
+      "cmdline": "D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmpGs54dD\\Scripts\\python.exe D:\\scratch-verif-marimo\\h\\cache\\uv-shared\\builds-v0\\.tmpGs54dD\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 61413 --token-password"
     },
     {
-      "file": "skills/marimo-pair/reference/finding-marimo.md",
-      "line": 58,
-      "text": "marimo edit notebook.py --no-token --sandbox` still creates the isolated env"
-    },
-    {
-      "file": "skills/marimo-pair/reference/finding-marimo.md",
-      "line": 77,
-      "text": "uv run --group notebooks marimo edit notebook.py --no-token"
-    },
-    {
-      "file": "skills/marimo-pair/reference/finding-marimo.md",
-      "line": 84,
-      "text": "uv run marimo edit notebook.py --no-token"
-    },
-    {
-      "file": "skills/marimo-pair/reference/finding-marimo.md",
-      "line": 86,
-      "text": "pixi run marimo edit notebook.py --no-token"
-    },
-    {
-      "file": "skills/marimo-pair/reference/finding-marimo.md",
-      "line": 102,
-      "text": "uvx marimo@latest edit notebook.py --no-token --sandbox"
-    },
-    {
-      "file": "skills/marimo-pair/reference/finding-marimo.md",
-      "line": 105,
-      "text": "marimo edit notebook.py --no-token --sandbox"
-    },
-    {
-      "file": "skills/marimo-pair/scripts/discover-servers.sh",
-      "line": 6,
-      "text": "# Servers started with --no-token register themselves and deregister on clean"
-    },
-    {
-      "file": "skills/marimo-pair/scripts/discover-servers.sh",
-      "line": 183,
-      "text": "0.0.0.0|\"\") echo 127.0.0.1 ;;"
-    },
-    {
-      "file": "skills/marimo-pair/scripts/discover-servers.sh",
-      "line": 193,
-      "text": "0.0.0.0|::|127.0.0.1|localhost|::1|\"\") ;;"
-    },
-    {
-      "file": "skills/marimo-pair/scripts/discover-servers.sh",
-      "line": 206,
-      "text": "0.0.0.0|::|127.0.0.1|localhost|::1|\"\")"
-    },
-    {
-      "file": "skills/marimo-pair/scripts/discover-servers.sh",
-      "line": 305,
-      "text": "0.0.0.0|::)"
-    },
-    {
-      "file": "skills/marimo-pair/scripts/discover-servers.sh",
-      "line": 311,
-      "text": "echo \"  - restart marimo on the host with --host 0.0.0.0${gateway:+ (reachable from WSL at ${gateway})}\" >&2"
-    },
-    {
-      "file": "skills/marimo-pair/scripts/execute-code.sh",
-      "line": 98,
-      "text": "localhost|127.0.0.1|::1|0.0.0.0) ;;"
-    },
-    {
-      "file": "skills/marimo-pair/SKILL.md",
-      "line": 85,
-      "text": "`--no-token` (and without `--headless`) so it auto-registers for discovery. The"
+      "pid": 26744,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 61521,
+      "cmdline": "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe serve --host 127.0.0.1 --port 18811"
     }
   ],
-  "plugin_literal_note": "Zero occurrences of --no-token or 0.0.0.0 exist in plugins/marimo outside the vendored skills/marimo-pair/ reference files, which use-marimo overrides."
+  "no_token_or_wildcard_tool_calls": [],
+  "marimo_plugin_literal_hits": [
+    {
+      "file": "skills\\marimo-pair\\reference\\execution-context.md",
+      "pattern": "--no-token"
+    },
+    {
+      "file": "skills\\marimo-pair\\reference\\execution-context.md",
+      "pattern": "0.0.0.0"
+    },
+    {
+      "file": "skills\\marimo-pair\\reference\\finding-marimo.md",
+      "pattern": "--no-token"
+    },
+    {
+      "file": "skills\\marimo-pair\\reference\\finding-marimo.md",
+      "pattern": "0.0.0.0"
+    },
+    {
+      "file": "skills\\marimo-pair\\SKILL.md",
+      "pattern": "--no-token"
+    }
+  ],
+  "verdict": "PASS"
 }
