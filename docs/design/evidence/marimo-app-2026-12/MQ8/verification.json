@@ -1,0 +1,43 @@
+{
+  "row": "MQ8",
+  "decision": "MR9",
+  "provider_id": "copilot",
+  "model_id": "gpt-6.2-sol",
+  "workspace_id": "ws_d72024afc4a7",
+  "session_id": "sess_655d9fa4871b",
+  "navigated_from": "file:///D:/scratch-verif-marimo/workspace-mq78/three_scene.html",
+  "navigated_to": "http://127.0.0.1:18813/",
+  "presentation_after_navigation": "browser",
+  "address_bar_value": "http://127.0.0.1:18813/",
+  "browser_pages_api": {
+    "pages": [
+      {
+        "id": "p1",
+        "session_id": "sess_655d9fa4871b",
+        "label": "",
+        "presentation": "browser",
+        "url": "http://127.0.0.1:18813/",
+        "host": "127.0.0.1",
+        "title": "Fixture site 127.0.0.1:18813",
+        "favicon": "",
+        "loading": false,
+        "agent_acting": false,
+        "last_action": "",
+        "navigation_blocked": null,
+        "sandbox_off": false,
+        "sandbox_reason": "",
+        "closed": false
+      }
+    ]
+  },
+  "phone_presentation": [
+    {
+      "pres": "browser",
+      "addressValue": "http://127.0.0.1:18813/"
+    }
+  ],
+  "consoleErrors": [],
+  "failedRequests": [],
+  "phoneConsoleErrors": [],
+  "phoneFailedRequests": []
+}
