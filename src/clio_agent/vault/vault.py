@@ -1997,7 +1997,10 @@ class Vault:
                 str(getattr(exc, "reason", None) or getattr(exc, "code", None) or "").strip()
                 or "unreachable"
             )
-            error_detail = f"Could not reach site {record.site_label}: {exc}"
+            error_detail = (
+                f"Could not reach {record.site_label} yet. CLIO will remove the saved copy "
+                "next time that machine is reachable."
+            )
 
         minted_deleted: builtins.list[str] = []
         sessions_revoked: builtins.list[str] = []

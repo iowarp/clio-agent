@@ -28,6 +28,7 @@ from clio_schemas.vault import (
     CredentialMissing,
     Renewal,
     SignedInOrigin,
+    SignInRequired,
     Upkeep,
     VaultError,
 )
@@ -330,33 +331,24 @@ class StorageAuth:
         min_ttl_s: int = 0,
         resource_server: str | None = None,
     ) -> Entries:
-        del resource_server
+        del min_ttl_s, resource_server
         vault = self.vault()
         entries: Entries = dict(self._read_bindings(vault))
-        min_life = timedelta(seconds=max(0, int(min_ttl_s)))
         for canon in _STORAGE_OAUTH_PROVIDERS:
             try:
                 infos = vault.list(provider=canon)
             except (SecretStoreBlockedError, SecretVaultLockedError):
                 continue
             for info in infos:
-                cred: Credential | None = None
-                if min_ttl_s > 0:
-                    try:
-                        cred = vault.get(canon, account=info.account, min_life=min_life)
-                    except (VaultError, SecretStoreBlockedError, SecretVaultLockedError):
-                        cred = None
-                if cred is None:
-                    try:
-                        raw = vault.store.get_entry_raw(info.id)
-                    except (SecretStoreBlockedError, SecretVaultLockedError):
-                        continue
-                    if raw:
-                        try:
-                            cred = Credential.model_validate_json(raw)
-                        except ValueError:
-                            continue
-                if cred is None:
+                try:
+                    raw = vault.store.get_entry_raw(info.id)
+                except (SecretStoreBlockedError, SecretVaultLockedError):
+                    continue
+                if not raw:
+                    continue
+                try:
+                    cred = Credential.model_validate_json(raw)
+                except ValueError:
                     continue
                 converted = _credential_to_entry(cred)
                 if converted is not None:
@@ -1399,13 +1391,12 @@ class StorageAuth:
                 raise PermissionError("Site vault returned empty credential material")
             return cred.secret.token.strip()
         with self._lock:
-            entries = self._entries(
-                min_ttl_s=max(0, int(refresh_within)),
-                resource_server=resource_server,
-            )
+            entries = self._entries()
+            selected = account_for(entries, record)
             entry = self._account(entries, record)
-            if not entry:
+            if not entry or selected is None:
                 raise PermissionError("Sign in to this source on the connected CLIO")
+            account_id, _ = selected
             tokens = entry.get("tokens")
             if not isinstance(tokens, dict):
                 raise PermissionError("Sign in to this source again")
@@ -1444,6 +1435,39 @@ class StorageAuth:
                     and (tokens.get("issuer"), tokens.get("client_id")) != ndp_oauth.configuration()
                 ):
                     raise PermissionError("The NDP realm or client changed; sign in again")
+                if resource_server is None and vault.identity.role == "home":
+                    canon = vault.catalog.canonical_id(record.source.provider)
+                    raw_vault_cred = vault.store.get_entry_raw(f"{canon}/{account_id}")
+                    stored_cred: Credential | None = None
+                    if raw_vault_cred:
+                        try:
+                            stored_cred = Credential.model_validate_json(raw_vault_cred)
+                        except ValueError:
+                            stored_cred = None
+                    if stored_cred is not None and stored_cred.renewal is not None:
+                        try:
+                            refreshed_cred = vault.get(
+                                canon,
+                                account=account_id,
+                                min_life=timedelta(seconds=max(0, int(refresh_within))),
+                            )
+                        except (SignInRequired, CredentialExpired) as exc:
+                            entry["invalid"] = True
+                            self._write_entries(entries)
+                            raise PermissionError(
+                                str(exc)
+                                or "Storage authorization was rejected; start sign-in again"
+                            ) from exc
+                        except VaultError as exc:
+                            raise ValueError(str(exc)) from exc
+                        if (
+                            not isinstance(refreshed_cred.secret, Bearer)
+                            or not refreshed_cred.secret.token.strip()
+                        ):
+                            raise ValueError(
+                                "Storage authorization returned no usable access token"
+                            )
+                        return refreshed_cred.secret.token.strip()
                 payload = {
                     "grant_type": "refresh_token",
                     "refresh_token": str(refresh),
