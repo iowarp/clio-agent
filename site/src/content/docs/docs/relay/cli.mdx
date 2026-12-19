@@ -20,6 +20,7 @@ The CLI calls endpoints *sites*. Run any command with `--help` for its options.
 | `site` | Add, edit, remove and clean sites |
 | `rendezvous` | Where services meet the relay's forwards |
 | `asks` | See and answer what the relay is asking, and sign in |
+| `vault` | Deliver, list, or release shared CLIO vault credentials on a site |
 | `worker` | The worker the relay places on a site. Nobody runs it by hand. |
 
 ## Where it keeps its files
@@ -43,7 +44,7 @@ Serve relay as an MCP server. Over stdio unless `--http` is given.
 | `--port` | `8766` | |
 | `--path` | `/mcp` | |
 | `--token-file` | | File holding the HTTP bearer token |
-| `--grant-file PROVIDER=PATH` | | A grant file the host keeps current. Repeatable. See [Asks and sign-in](/docs/relay/asks/#sign-ins-from-the-host). |
+| `--grant-file PROVIDER=PATH` | | A grant file an external host keeps current. Repeatable. See [Asks and sign-in](/docs/relay/asks/#sign-ins-shared-from-clio). |
 | `--tls-cert`, `--tls-key` | | Certificate and key, for HTTPS |
 
 ## connect
@@ -140,10 +141,22 @@ See [The rendezvous](/docs/relay/serve/#the-rendezvous).
 | `asks page <ask>` | Print a fresh address of relay's page for one ask |
 | `asks identities` | Show each sign-in relay knows, and where its token comes from |
 | `asks sign-in <provider>` | Sign in from this terminal: `globus`, `github` or `tacc` |
-| `asks sign-out <provider>` | Forget relay's own sign-in. A host's grant file stays the host's. |
+| `asks sign-out <provider>` | Forget relay's own sign-in. Sign-ins shared from CLIO are taken back in CLIO. |
 | `asks probe <provider>` | Try every endpoint a sign-in unlocks, and say which work |
 
 See [Asks and sign-in](/docs/relay/asks/).
+
+## vault
+
+CLIO uses `vault` to place, renew and remove shared credentials on a site; you can also
+inspect or release them from a terminal. See [Sign-ins and other machines](/docs/credentials/).
+
+| Command | Does |
+| --- | --- |
+| `vault where <site>` | Show where the site keeps its CLIO credential vault and whether it is supported |
+| `vault list <site>` | List shared credential entries currently stored on the site (metadata only, never secrets) |
+| `vault receive <site> [--handoff-file <path>]` | Deliver a delegated credential bundle to the site's vault |
+| `vault release <site> --delegation <id>` | Delete a shared delegation's entries from the site's vault |
 
 ## worker
 

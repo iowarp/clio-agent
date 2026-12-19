@@ -138,19 +138,31 @@ CLIO_LM_PROVIDER=openai OPENAI_API_KEY=sk-... clio start
 
 You can also set the provider in `config.yaml` with the keys `lm.provider`, `lm.api_base`, and `lm.model`. A value in the file wins over the environment variable. API keys are never read from config files. See [Configuration](docs/configuration.md).
 
-## How API keys are stored
+## How API keys and sign-ins are stored
 
-When you save a key in the app, CLIO writes it to `provider_api_keys.json` in your user configuration folder, readable only by you. For each provider, CLIO looks for a key in this order:
+When you save an API key or finish a provider sign-in in the app, CLIO stores it in its
+credential vault — your operating system's credential store (**macOS Keychain**,
+**Windows Credential Manager**, or **Secret Service** on Linux) when available, or a
+private `0600` vault file in your user configuration folder on a headless machine. In
+the development build, **Settings → Security** shows the active store and offers
+**Migrate saved credentials** to move keys from older files such as
+`provider_api_keys.json` or `~/.codex/auth.json` into the vault.
 
-1. The key saved in the app.
-2. The provider's own environment variable, such as `OPENAI_API_KEY`.
+For each provider, CLIO looks for credentials in this order:
+
+1. The key or sign-in stored in CLIO's vault.
+2. The provider's own environment variable, such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`.
 3. `CLIO_LM_API_KEY`.
 
-> **Note**
->
-> Saved keys are stored as plain text in that file, protected by file permissions. Keep your user configuration folder private.
+![Settings, Providers showing Anthropic API, GitHub Copilot, and ALCF Sophia through Tara stored in Windows Credential Manager alongside On other machines status and sharing switches](plugin-asset://guide/captures/providers.webp)
+*Settings → Providers reports where each key or sign-in is stored and whether it can be shared with another machine.*
+
+When your work runs on a cluster or cloud host configured on [the Compute page](docs/compute.md),
+you can share chosen provider keys and sign-ins with that machine for a bounded time from
+**Settings → Providers** or **Settings → Security**. See [Sign-ins and other machines](docs/credentials.md).
 
 ## Next steps
 
+- [Sign-ins and other machines](docs/credentials.md): See how CLIO stores credentials and shares them with a cluster or cloud host.
 - [Your first analysis](docs/examples/check-a-dataset.md): Try one small, checkable question with a fictional CSV.
 - [Troubleshooting](docs/troubleshooting.md): Fix a provider that will not connect.
