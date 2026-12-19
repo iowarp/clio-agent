@@ -59,6 +59,10 @@
     "source": "site/src/assets/tutorials/hybrid-qml/boundary-answer.png",
     "hash": "5bcd3cd33837bc33"
   },
+  "browser-app-show-address": {
+    "source": "site/src/assets/captures/browser/browser-app-show-address.png",
+    "hash": "7490f322dd164053"
+  },
   "cad-plugin": {
     "source": "site/src/assets/tutorials/wing-airflow/cad-plugin.png",
     "hash": "7743f1a7a80ab7cc"
@@ -742,6 +746,18 @@
   "magnetite-unit-cell": {
     "source": "site/src/assets/tutorials/chemistry/magnetite-unit-cell.png",
     "hash": "d698ff34a7fbf227"
+  },
+  "marimo-app-mode": {
+    "source": "site/src/assets/captures/browser/marimo-app-mode.png",
+    "hash": "f0649c0b9b51d6e4"
+  },
+  "marimo-bootstrap-watch": {
+    "source": "site/src/assets/captures/browser/marimo-bootstrap-watch.png",
+    "hash": "5e7597d22a5658a9"
+  },
+  "marimo-wasm-export": {
+    "source": "site/src/assets/captures/browser/marimo-wasm-export.png",
+    "hash": "d173424f231f2db5"
   },
   "marketplaces": {
     "source": "site/src/assets/captures/connectors/marketplaces.png",

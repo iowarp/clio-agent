@@ -406,3 +406,19 @@ revisions and the step file that took it.
 | `ocean-weather/profiles.png` | A profile stack CLIO showed from an Argo fetch's result, without the agent building it: one curve excluded, another picked (light, 1440 x 900 at 2x). | `scripts/cloud/checks/apps/profile_stack_pick.mjs` |
 | `ocean-weather/grid-editor.png` | The grid editor on a regional model's bathymetry (dark, 1440 x 900 at 1x, from the qualification run). | — |
 | `../carousel/oceanography/section-{dark,light}.webp` | The same section and T-S diagram for the home page, sidebar collapsed (1280 x 800 at 1.25x). | `scripts/cloud/checks/apps/view_slide.mjs` |
+
+## Browser app presentation and marimo apps (2026-12-19)
+
+Untouched dark-mode browser captures (1440 × 900 at one device pixel per CSS pixel) from the
+clean Windows qualification runs of the `oscillator.csv` marimo app (`clio-agent` `768670082`,
+`gact-tui` `b6af4fe4c`, `clio-agent-marketplace` `893b4946`, marimo `0.26.1`, provider
+`copilot`, model `gpt-6.2-sol`). The full record is in `docs/design/sdk/marimo-app-ledger.md`
+and `docs/design/evidence/marimo-app-2026-12/`.
+
+| File | Viewport | Source | What it shows |
+| --- | --- | --- | --- |
+| `browser/browser-app-show-address.png` | 1440 × 900 | `sess_09c80dec75d6` (`MQ9/01-app-menu-show-address.png`) | **Oscillator decay** open in app presentation with the **…** menu showing **Show the address** beside the pairing offset-fit reply. |
+| `browser/marimo-app-mode.png` | 1440 × 900 | `sess_f7e2dbbad4c0` (`MQ1/04-damping-0.10-sidebar-closed-desktop.png`) | **Oscillator decay** running in marimo app mode (code hidden, address row hidden, sidebar collapsed) showing the fitted curve at damping `0.10`. |
+| `browser/marimo-bootstrap-watch.png` | 1440 × 900 | `sess_f7e2dbbad4c0` (`MQ4/02-bootstrap-result-desktop-1440x900.png`) | Live **Bootstrap uncertainty** histogram (`8,800` refits at damping `0.05`) updated from the watched result file without a reload. |
+| `browser/marimo-wasm-export.png` | 1440 × 900 | `sess_f7e2dbbad4c0` (`MQ5/05-folder-export-http-bootstrap-histogram-1440x900.png`) | Exported WebAssembly folder app served over HTTP in a standalone browser, rendering the curve, sidebar, and stored bootstrap histogram from `public/`. |
+

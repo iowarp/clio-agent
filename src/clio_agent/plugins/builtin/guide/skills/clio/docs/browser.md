@@ -35,6 +35,23 @@ For a public page it can read directly, it fetches the page instead.
 - **Closing.** Deleting a conversation closes its pages. A subagent's pages close when
   its work ends. A page nobody uses or watches closes after 30 minutes.
 
+## App presentation
+
+When a page is content opened for you — an HTML file you open from **Files** or that the
+agent opens by path, or a local web app the agent opens as an app — the Browser tab shows
+the page's title in place of the address row, with **Reload**, **Comments**, and the **…**
+menu. Back, Forward, the address field, `@`, Downloads, and Open are hidden. Comments and
+region marks work the same way as on any page.
+
+To switch to the full browser row, open the **…** menu and choose **Show the address**.
+
+If the page navigates to another site — or, for a local HTML file, to another file — CLIO
+switches to the full browser row on its own and keeps it there, so you always see the
+address of a page that is no longer what was opened for you.
+
+![The Oscillator decay app open in the Browser tab in app presentation, showing only its title, Reload, Comments and the open overflow menu with Show the address at the bottom](plugin-asset://guide/captures/browser-app-show-address.webp)
+*A page opened in app presentation shows its title instead of the address row. Choose Show the address in the … menu to switch to the full browser row.*
+
 ## Which sites the agent may load
 
 The first time the agent loads a site in a conversation, CLIO asks you, with the site's
@@ -47,7 +64,9 @@ reaches a site the agent may not use yet, CLIO asks before the agent reads or ac
 on it. A page is refused only when its address is of a kind the browser does not open,
 or when CLIO cannot check the site; the panel then says so.
 
-The panel opens only web pages. Local files and browser-internal addresses are refused.
+HTML files inside the folders the conversation may read — its workspace, folders you
+allowed for it, and its scratch folder — open in the panel in app presentation. Local
+paths outside those folders and browser-internal addresses are refused.
 
 ## Sign-ins, passwords and files
 
@@ -159,6 +178,48 @@ works without Python installed on your computer and changes none of your environ
 
 The `marimo` plugin is not part of any agent by default. Add it to a conversation from
 the Agent panel, as described in [Agents and plugins](docs/agents-and-plugins.md).
+
+### Pairing and app mode
+
+The `marimo` plugin opens one `.py` notebook in two ways:
+
+- **Pairing (`marimo edit`)**, where you and the agent see the cells and code and share
+  the live Python kernel.
+- **App mode (`marimo run`)**, where code is hidden, controls sit in the sidebar, and the
+  page opens in app presentation.
+
+Both can be open at the same time on separate servers. When the agent updates a cell
+through the pairing kernel, the notebook saves and the app updates on its own (`--watch`)
+without a reload. Every server binds `127.0.0.1` and requires an access token.
+
+![The Oscillator decay marimo notebook open in app mode in the Browser tab, with code hidden, the sidebar collapsed, and the fitted decay curve shown beside the conversation](plugin-asset://guide/captures/marimo-app-mode.webp)
+*A marimo notebook opened in app mode: code and the address row stay out of the way while the controls remain in the sidebar.*
+
+### Slow cells and live results
+
+A computation that takes minutes or hours runs as a background task (or a relay run) and
+writes its result to a file in the workspace instead of computing when the app opens. The
+notebook watches that file (`mo.watch.file`), shows the previous stored result with when
+it finished while a new run is in progress, and updates in place with no reload when the
+file is replaced.
+
+![The Bootstrap uncertainty section of the Oscillator decay app open in the Browser tab, showing the 95% bootstrap interval, finished timestamp and histogram updated from a watched file beside the conversation](plugin-asset://guide/captures/marimo-bootstrap-watch.webp)
+*Results from a background bootstrap run appear in the open app without a reload, alongside when the stored result finished.*
+
+### Exporting for outside CLIO
+
+A notebook can be exported to WebAssembly (`marimo export html-wasm`) in two forms:
+
+- **A folder to host** on any static web host. Data and stored results placed in `public/`
+  beside the notebook travel with the folder so the exported app can read them over HTTP.
+  A folder export must be served over HTTP and does not open directly from disk; before
+  handing it over, the agent serves it locally and checks it in the browser.
+- **One HTML file to send** (`--single-file`), which opens directly in a browser that has
+  internet access (to load Pyodide and marimo's frontend) and does not carry a `public/`
+  folder on its own.
+
+![The exported Oscillator decay WebAssembly folder app running in a standalone browser over HTTP, showing the sidebar, fitted decay curve and bootstrap histogram loaded from public/](plugin-asset://guide/captures/marimo-wasm-export.webp)
+*A folder export served over HTTP in a standalone browser, reading its data and stored bootstrap results from public/.*
 
 ## Next steps
 

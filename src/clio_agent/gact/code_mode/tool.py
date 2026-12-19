@@ -331,8 +331,25 @@ def execute_script(
                 ),
                 all_bindings,
             )
+            from clio_agent.runtime.fence_loopback_resolve import (  # noqa: PLC0415
+                published_ports,
+                shell_identity,
+            )
+
+            workspace = getattr(kernel, "workspace", None)
+
+            def _current_loopback() -> dict[str, int]:
+                if not workspace:
+                    return {}
+                return {str(k): v for k, v in published_ports(shell_identity(workspace)).items()}
+
+            def _send_result(reply: dict[str, Any]) -> None:
+                if workspace and reply.get("type") == "result":
+                    reply = {**reply, "loopback": _current_loopback()}
+                kernel.send(reply)
+
             kernel.send(
-                {"type": "exec", "id": 1, "code": code}
+                {"type": "exec", "id": 1, "code": code, "loopback": _current_loopback()}
                 | ({"output_path": output_path} if output_path else {})
             )
             while True:
@@ -352,7 +369,7 @@ def execute_script(
                     note_progress(session)  # a working script is not a silent turn
                     if binding := str(message.get("binding") or ""):
                         uses_binding(grant_in(prepared.context), binding, all_bindings, agent.tools)
-                    dispatcher.submit(message, kernel.send)
+                    dispatcher.submit(message, _send_result)
                 elif message.get("type") == "started":
                     threads = int(message.get("threads") or 0)
                 elif message.get("type") == "done":

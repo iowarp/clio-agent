@@ -1,0 +1,29 @@
+{
+  "session_id": "sess_f7e2dbbad4c0",
+  "workspace_id": "ws_7cefa967f2e3",
+  "commit": "768670082",
+  "marketplace_commit": "893b4946",
+  "provider": "copilot",
+  "model": "gpt-6.2-sol",
+  "prompt": "Add a bootstrap of the decay rate with enough resamples that it takes a few minutes.",
+  "initial_run": {
+    "target_per_damping": 8800,
+    "total_refits": 26400,
+    "elapsed_s": 172.53,
+    "finished_at": "2026-12-19T12:51:17+00:00",
+    "result_path": "public/oscillator_bootstrap.json"
+  },
+  "live_watch_rerun_zero_reloads": {
+    "mid_status": "running",
+    "mid_attempted": 227,
+    "mid_target": 800,
+    "mid_updated_at": "2026-12-19T12:58:24+00:00",
+    "completed_status": "complete",
+    "completed_finished_at": "2026-12-19T12:58:32+00:00",
+    "reloads": 0
+  },
+  "desktop_console_errors": [],
+  "desktop_failed_requests": [],
+  "phone_console_errors": [],
+  "phone_failed_requests": []
+}

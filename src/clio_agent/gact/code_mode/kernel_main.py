@@ -46,6 +46,7 @@ import json
 import math
 import os
 import queue
+import socket
 import sys
 import tempfile
 import threading
@@ -57,6 +58,87 @@ _FLAGS = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
 _LIMIT = 1_000_000
 _MAX_VALUE_DEPTH = 8
 _MAX_VALUE_ITEMS = 256
+_LOOPBACK_PORTS: dict[int, int] = {}
+_LOOPBACK_INSTALLED = False
+_ORIG_GETADDRINFO = socket.getaddrinfo
+_ORIG_CONNECT = socket.socket.connect
+_ORIG_CONNECT_EX = socket.socket.connect_ex
+
+
+def _set_loopback_map(raw: Any) -> None:
+    global _LOOPBACK_PORTS
+    new_map: dict[int, int] = {}
+    if isinstance(raw, dict):
+        for inner, outer in raw.items():
+            try:
+                new_map[int(inner)] = int(outer)
+            except (TypeError, ValueError):
+                continue
+    _LOOPBACK_PORTS = new_map
+
+
+def _loopback_port(host: Any, port: Any) -> int | None:
+    ports = _LOOPBACK_PORTS
+    if not ports or not isinstance(host, str):
+        return None
+    if host.strip("[]").lower() not in ("127.0.0.1", "localhost", "::1"):
+        return None
+    if isinstance(port, int) and not isinstance(port, bool):
+        return ports.get(port)
+    if isinstance(port, str) and port.isdigit():
+        return ports.get(int(port))
+    return None
+
+
+def _install_loopback_redirect() -> None:
+    """Redirect loopback socket dials to the host ports CLIO published for workspace listeners."""
+    global _LOOPBACK_INSTALLED
+    if _LOOPBACK_INSTALLED:
+        return
+    _LOOPBACK_INSTALLED = True
+
+    def _getaddrinfo(
+        host: Any,
+        port: Any,
+        family: int = 0,
+        type: int = 0,
+        proto: int = 0,
+        flags: int = 0,
+    ) -> Any:
+        mapped = _loopback_port(host, port)
+        if mapped is not None:
+            target_family = socket.AF_INET if family == socket.AF_INET6 else family
+            return _ORIG_GETADDRINFO("127.0.0.1", mapped, target_family, type, proto, flags)
+        return _ORIG_GETADDRINFO(host, port, family, type, proto, flags)
+
+    def _rewrite_address(sock: socket.socket, address: Any) -> Any:
+        ports = _LOOPBACK_PORTS
+        if (
+            ports
+            and sock.family == socket.AF_INET
+            and isinstance(address, tuple)
+            and len(address) == 2
+        ):
+            host, port = address
+            if (
+                isinstance(host, str)
+                and host.lower() in ("127.0.0.1", "localhost")
+                and isinstance(port, int)
+                and not isinstance(port, bool)
+                and port in ports
+            ):
+                return ("127.0.0.1", ports[port])
+        return address
+
+    def _connect(self: socket.socket, address: Any) -> None:
+        _ORIG_CONNECT(self, _rewrite_address(self, address))
+
+    def _connect_ex(self: socket.socket, address: Any) -> int:
+        return _ORIG_CONNECT_EX(self, _rewrite_address(self, address))
+
+    socket.getaddrinfo = _getaddrinfo
+    socket.socket.connect = _connect  # type: ignore[assignment]
+    socket.socket.connect_ex = _connect_ex  # type: ignore[assignment]
 
 
 class ToolError(Exception):
@@ -412,6 +494,7 @@ def _execute(
 
 def main() -> None:
     """Serve scripts until stdin closes."""
+    _install_loopback_redirect()
     protocol = io.TextIOWrapper(os.fdopen(os.dup(1), "wb"), encoding="utf-8")
     host = _Host(protocol)
     requests = os.fdopen(os.dup(0), "r", encoding="utf-8")
@@ -429,6 +512,8 @@ def main() -> None:
             except json.JSONDecodeError:
                 continue
             if message.get("type") == "result":
+                if "loopback" in message:
+                    _set_loopback_map(message.get("loopback"))
                 host.answer(message)
             else:
                 work.put(message)
@@ -447,6 +532,7 @@ def main() -> None:
         if message.get("type") == "bind":
             host.send({"type": "bound", "failed": bindings.bind(message)})
         elif message.get("type") == "exec":
+            _set_loopback_map(message.get("loopback"))
             code = str(message.get("code") or "")
             path = str(message.get("output_path") or "")
             earlier = [t for t in threading.enumerate() if t not in own_threads]

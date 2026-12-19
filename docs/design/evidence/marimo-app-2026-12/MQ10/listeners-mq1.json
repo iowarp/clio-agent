@@ -1,0 +1,818 @@
+{
+  "session_id": "sess_f7e2dbbad4c0",
+  "commit": "768670082",
+  "marketplace_commit": "893b4946",
+  "listeners": [
+    {
+      "pid": 8096,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 28644,
+      "cmdline": [
+        "D:\\scratch-verif-paper-twin\\clio-home\\cache\\uv-shared\\builds-v0\\.tmpeqzIl9\\Scripts\\python.exe",
+        "D:\\scratch-verif-paper-twin\\clio-home\\cache\\uv-shared\\builds-v0\\.tmpeqzIl9\\Scripts\\marimo.exe",
+        "run",
+        "twin.py",
+        "--watch",
+        "--headless",
+        "--host",
+        "127.0.0.1",
+        "-p",
+        "28644",
+        "--token-password-file",
+        "D:\\scratch-verif-paper-twin\\clio-home\\state\\scratch\\Desktop\\sess_d258a633ebb2\\front-fit-token"
+      ]
+    },
+    {
+      "pid": 47404,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 50837,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-15bb11fb-8056",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-marimo\\home2\\data\\workspace",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\",\"TEMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\Temp\",\"TMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\Temp\",\"CLIO_FENCE_HOME_STATE\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\home-state\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:57157\",\"http_proxy\":\"http://127.0.0.1:57157\",\"HTTPS_PROXY\":\"http://127.0.0.1:57157\",\"https_proxy\":\"http://127.0.0.1:57157\",\"ALL_PROXY\":\"http://127.0.0.1:57157\",\"all_proxy\":\"http://127.0.0.1:57157\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:57157\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:57157\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:57157\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:57157\",\"FTP_PROXY\":\"http://127.0.0.1:57157\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:57157\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:57157\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:57157\",\"PIP_PROXY\":\"http://127.0.0.1:57157\",\"WS_PROXY\":\"http://127.0.0.1:57157\",\"WSS_PROXY\":\"http://127.0.0.1:57157\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:57157\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:57157\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- D:\\scratch-verif-marimo\\home2\\cache\\mcp\\ca1a7186f28c\\Scripts\\spack-mcp.exe"
+      ]
+    },
+    {
+      "pid": 52364,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 54193,
+      "cmdline": [
+        "D:\\scratch-verif-checks\\agent-venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-b55c4d6c-30048",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-checks\\stack-home\\config\\data\\workspace",
+        "--",
+        "D:\\scratch-verif-checks\\agent-venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-psychic-adventure\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-checks\\\\stack-home\\\\config\\\\cache\\\\sandbox\\\\846eb2d9de861f695c6dab9d\",\"TEMP\":\"D:\\\\scratch-verif-checks\\\\stack-home\\\\config\\\\cache\\\\sandbox\\\\846eb2d9de861f695c6dab9d\\\\Temp\",\"TMP\":\"D:\\\\scratch-verif-checks\\\\stack-home\\\\config\\\\cache\\\\sandbox\\\\846eb2d9de861f695c6dab9d\\\\Temp\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:51750\",\"http_proxy\":\"http://127.0.0.1:51750\",\"HTTPS_PROXY\":\"http://127.0.0.1:51750\",\"https_proxy\":\"http://127.0.0.1:51750\",\"ALL_PROXY\":\"http://127.0.0.1:51750\",\"all_proxy\":\"http://127.0.0.1:51750\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:51750\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:51750\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:51750\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:51750\",\"FTP_PROXY\":\"http://127.0.0.1:51750\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:51750\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:51750\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:51750\",\"PIP_PROXY\":\"http://127.0.0.1:51750\",\"WS_PROXY\":\"http://127.0.0.1:51750\",\"WSS_PROXY\":\"http://127.0.0.1:51750\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:51750\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:51750\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\scratch-verif-checks\\agent-venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-psychic-adventure\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-checks\\agent-venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-psychic-adventure\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- D:\\scratch-verif-checks\\stack-home\\config\\cache\\mcp\\9263dddab4bd\\Scripts\\spack-mcp.exe"
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 64090,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 35176,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 18814,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "tests\\browser\\fixtures\\site\\server.py",
+        "--port",
+        "18813",
+        "--tls-port",
+        "18814",
+        "--state",
+        "D:\\scratch-verif-marimo\\fixture-site"
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "::1",
+      "port": 59144,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 52488,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 63781,
+      "cmdline": [
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-dd1d1ca8-48136",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-paper-twin\\workspaces\\paper-b-final\\twins\\patt-sol-9304003",
+        "--",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-paper-twin\\\\clio-home\\\\cache\\\\sandbox\\\\7ff80ee991bbbd13f4d064f5\",\"TEMP\":\"D:\\\\scratch-verif-paper-twin\\\\tmp\\\\clio-w-9fef8e78ea31e9b9\",\"TMP\":\"D:\\\\scratch-verif-paper-twin\\\\tmp\\\\clio-w-9fef8e78ea31e9b9\",\"HTTP_PROXY\":\"http://127.0.0.1:63776\",\"http_proxy\":\"http://127.0.0.1:63776\",\"HTTPS_PROXY\":\"http://127.0.0.1:63776\",\"https_proxy\":\"http://127.0.0.1:63776\",\"ALL_PROXY\":\"http://127.0.0.1:63776\",\"all_proxy\":\"http://127.0.0.1:63776\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:63776\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:63776\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:63776\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:63776\",\"FTP_PROXY\":\"http://127.0.0.1:63776\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:63776\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:63776\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:63776\",\"PIP_PROXY\":\"http://127.0.0.1:63776\",\"WS_PROXY\":\"http://127.0.0.1:63776\",\"WSS_PROXY\":\"http://127.0.0.1:63776\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:63776\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:63776\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"try{[Console]::OutputEncoding=[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)}catch{};$OutputEncoding=[System.Text.UTF8Encoding]::new($false);foreach($c in 'Get-Content','Select-String','Import-Csv'){$PSDefaultParameterValues[\\\"${c}:Encoding\\\"]='UTF8'};if($PSVersionTable.PSEdition -eq 'Desktop'){$p=@($env:HTTPS_PROXY,$env:ALL_PROXY,$env:HTTP_PROXY)|?{$_ -like 'http://*'}|select -First 1;if($p){try{[System.Net.WebRequest]::DefaultWebProxy=New-Object System.Net.WebProxy($p,$true)}catch{}}};if($PSVersionTable.PSEdition -eq 'Desktop'){foreach($a in 'curl','wget','sc'){try{$ExecutionContext.SessionState.InvokeProvider.Item.Remove([string[]]\\\"alias:\\$a\\\",$false,$true,$true)}catch{}};$ExecutionContext.SessionState.PSVariable.Remove('a')};$s='D:\\scratch-verif-paper-twin\\clio-home\\state\\scratch\\Desktop\\sess_d258a633ebb2'; $env:HOME=$s; $env:USERPROFILE=$s; $env:MPLCONFIGDIR=Join-Path $s 'mpl'; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with marimo==0.26.1 --with matplotlib --with numpy marimo run twin.py --watch --headless --host 127.0.0.1 -p 28644 --token-password-file (Join-Path $s 'front-fit-token') 2>&1 | ForEach-Object { $_ -replace 'access_token=[^\\s]+','access_token=[redacted]' }\""
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 50810,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 52364,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 54195,
+      "cmdline": [
+        "D:\\scratch-verif-checks\\agent-venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-b55c4d6c-30048",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-checks\\stack-home\\config\\data\\workspace",
+        "--",
+        "D:\\scratch-verif-checks\\agent-venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-psychic-adventure\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-checks\\\\stack-home\\\\config\\\\cache\\\\sandbox\\\\846eb2d9de861f695c6dab9d\",\"TEMP\":\"D:\\\\scratch-verif-checks\\\\stack-home\\\\config\\\\cache\\\\sandbox\\\\846eb2d9de861f695c6dab9d\\\\Temp\",\"TMP\":\"D:\\\\scratch-verif-checks\\\\stack-home\\\\config\\\\cache\\\\sandbox\\\\846eb2d9de861f695c6dab9d\\\\Temp\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:51750\",\"http_proxy\":\"http://127.0.0.1:51750\",\"HTTPS_PROXY\":\"http://127.0.0.1:51750\",\"https_proxy\":\"http://127.0.0.1:51750\",\"ALL_PROXY\":\"http://127.0.0.1:51750\",\"all_proxy\":\"http://127.0.0.1:51750\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:51750\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:51750\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:51750\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:51750\",\"FTP_PROXY\":\"http://127.0.0.1:51750\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:51750\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:51750\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:51750\",\"PIP_PROXY\":\"http://127.0.0.1:51750\",\"WS_PROXY\":\"http://127.0.0.1:51750\",\"WSS_PROXY\":\"http://127.0.0.1:51750\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:51750\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:51750\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\scratch-verif-checks\\agent-venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-psychic-adventure\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-checks\\agent-venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-psychic-adventure\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- D:\\scratch-verif-checks\\stack-home\\config\\cache\\mcp\\9263dddab4bd\\Scripts\\spack-mcp.exe"
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 63771,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 47404,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 50836,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-15bb11fb-8056",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-marimo\\home2\\data\\workspace",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\",\"TEMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\Temp\",\"TMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\Temp\",\"CLIO_FENCE_HOME_STATE\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\home-state\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:57157\",\"http_proxy\":\"http://127.0.0.1:57157\",\"HTTPS_PROXY\":\"http://127.0.0.1:57157\",\"https_proxy\":\"http://127.0.0.1:57157\",\"ALL_PROXY\":\"http://127.0.0.1:57157\",\"all_proxy\":\"http://127.0.0.1:57157\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:57157\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:57157\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:57157\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:57157\",\"FTP_PROXY\":\"http://127.0.0.1:57157\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:57157\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:57157\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:57157\",\"PIP_PROXY\":\"http://127.0.0.1:57157\",\"WS_PROXY\":\"http://127.0.0.1:57157\",\"WSS_PROXY\":\"http://127.0.0.1:57157\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:57157\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:57157\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- D:\\scratch-verif-marimo\\home2\\cache\\mcp\\ca1a7186f28c\\Scripts\\spack-mcp.exe"
+      ]
+    },
+    {
+      "pid": 14836,
+      "name": "clio-run.exe",
+      "ip": "127.0.0.1",
+      "port": 28812,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\iowarp_core\\bin\\clio-run.exe",
+        "start"
+      ]
+    },
+    {
+      "pid": 17960,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 65162,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "-I",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-psychic-adventure\\src\\clio_agent\\runtime\\net_udp_client.py",
+        "socks5",
+        "--",
+        "D:\\scratch-verif-checks\\agent-venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-psychic-adventure\\src\\clio_agent\\runtime\\fence_loopback_agent.py",
+        "--",
+        "D:\\scratch-verif-checks\\stack-home\\config\\cache\\mcp\\9263dddab4bd\\Scripts\\spack-mcp.exe"
+      ]
+    },
+    {
+      "pid": 37624,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 63773,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-37b6cdfc-8056",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-marimo\\ws-clean-76867",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\",\"TEMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\\\\Temp\",\"TMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\\\\Temp\",\"CLIO_FENCE_HOME_STATE\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\\\\home-state\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:63771\",\"http_proxy\":\"http://127.0.0.1:63771\",\"HTTPS_PROXY\":\"http://127.0.0.1:63771\",\"https_proxy\":\"http://127.0.0.1:63771\",\"ALL_PROXY\":\"http://127.0.0.1:63771\",\"all_proxy\":\"http://127.0.0.1:63771\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:63771\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:63771\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:63771\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:63771\",\"FTP_PROXY\":\"http://127.0.0.1:63771\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:63771\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:63771\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:63771\",\"PIP_PROXY\":\"http://127.0.0.1:63771\",\"WS_PROXY\":\"http://127.0.0.1:63771\",\"WSS_PROXY\":\"http://127.0.0.1:63771\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:63771\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:63771\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -X utf8 D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\gact\\code_mode\\kernel_main.py"
+      ]
+    },
+    {
+      "pid": 37624,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 63772,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-37b6cdfc-8056",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-marimo\\ws-clean-76867",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\",\"TEMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\\\\Temp\",\"TMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\\\\Temp\",\"CLIO_FENCE_HOME_STATE\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\\\\home-state\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:63771\",\"http_proxy\":\"http://127.0.0.1:63771\",\"HTTPS_PROXY\":\"http://127.0.0.1:63771\",\"https_proxy\":\"http://127.0.0.1:63771\",\"ALL_PROXY\":\"http://127.0.0.1:63771\",\"all_proxy\":\"http://127.0.0.1:63771\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:63771\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:63771\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:63771\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:63771\",\"FTP_PROXY\":\"http://127.0.0.1:63771\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:63771\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:63771\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:63771\",\"PIP_PROXY\":\"http://127.0.0.1:63771\",\"WS_PROXY\":\"http://127.0.0.1:63771\",\"WSS_PROXY\":\"http://127.0.0.1:63771\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:63771\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:63771\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -X utf8 D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\gact\\code_mode\\kernel_main.py"
+      ]
+    },
+    {
+      "pid": 41432,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 63536,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "-I",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\src\\clio_agent\\runtime\\net_udp_client.py",
+        "socks5",
+        "--",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\src\\clio_agent\\runtime\\fence_loopback_agent.py",
+        "--",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Scripts\\uvx.exe",
+        "lean-lsp-mcp==0.33.0"
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "::1",
+      "port": 62370,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 18811,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 52488,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 63780,
+      "cmdline": [
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-dd1d1ca8-48136",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-paper-twin\\workspaces\\paper-b-final\\twins\\patt-sol-9304003",
+        "--",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-paper-twin\\\\clio-home\\\\cache\\\\sandbox\\\\7ff80ee991bbbd13f4d064f5\",\"TEMP\":\"D:\\\\scratch-verif-paper-twin\\\\tmp\\\\clio-w-9fef8e78ea31e9b9\",\"TMP\":\"D:\\\\scratch-verif-paper-twin\\\\tmp\\\\clio-w-9fef8e78ea31e9b9\",\"HTTP_PROXY\":\"http://127.0.0.1:63776\",\"http_proxy\":\"http://127.0.0.1:63776\",\"HTTPS_PROXY\":\"http://127.0.0.1:63776\",\"https_proxy\":\"http://127.0.0.1:63776\",\"ALL_PROXY\":\"http://127.0.0.1:63776\",\"all_proxy\":\"http://127.0.0.1:63776\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:63776\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:63776\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:63776\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:63776\",\"FTP_PROXY\":\"http://127.0.0.1:63776\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:63776\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:63776\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:63776\",\"PIP_PROXY\":\"http://127.0.0.1:63776\",\"WS_PROXY\":\"http://127.0.0.1:63776\",\"WSS_PROXY\":\"http://127.0.0.1:63776\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:63776\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:63776\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"try{[Console]::OutputEncoding=[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)}catch{};$OutputEncoding=[System.Text.UTF8Encoding]::new($false);foreach($c in 'Get-Content','Select-String','Import-Csv'){$PSDefaultParameterValues[\\\"${c}:Encoding\\\"]='UTF8'};if($PSVersionTable.PSEdition -eq 'Desktop'){$p=@($env:HTTPS_PROXY,$env:ALL_PROXY,$env:HTTP_PROXY)|?{$_ -like 'http://*'}|select -First 1;if($p){try{[System.Net.WebRequest]::DefaultWebProxy=New-Object System.Net.WebProxy($p,$true)}catch{}}};if($PSVersionTable.PSEdition -eq 'Desktop'){foreach($a in 'curl','wget','sc'){try{$ExecutionContext.SessionState.InvokeProvider.Item.Remove([string[]]\\\"alias:\\$a\\\",$false,$true,$true)}catch{}};$ExecutionContext.SessionState.PSVariable.Remove('a')};$s='D:\\scratch-verif-paper-twin\\clio-home\\state\\scratch\\Desktop\\sess_d258a633ebb2'; $env:HOME=$s; $env:USERPROFILE=$s; $env:MPLCONFIGDIR=Join-Path $s 'mpl'; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with marimo==0.26.1 --with matplotlib --with numpy marimo run twin.py --watch --headless --host 127.0.0.1 -p 28644 --token-password-file (Join-Path $s 'front-fit-token') 2>&1 | ForEach-Object { $_ -replace 'access_token=[^\\s]+','access_token=[redacted]' }\""
+      ]
+    },
+    {
+      "pid": 35176,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 18813,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "tests\\browser\\fixtures\\site\\server.py",
+        "--port",
+        "18813",
+        "--tls-port",
+        "18814",
+        "--state",
+        "D:\\scratch-verif-marimo\\fixture-site"
+      ]
+    },
+    {
+      "pid": 39144,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 50813,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-15bb11fb-8056",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-marimo\\home2\\data\\workspace",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\",\"TEMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\Temp\",\"TMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\Temp\",\"CLIO_FENCE_HOME_STATE\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\home-state\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:50810\",\"http_proxy\":\"http://127.0.0.1:50810\",\"HTTPS_PROXY\":\"http://127.0.0.1:50810\",\"https_proxy\":\"http://127.0.0.1:50810\",\"ALL_PROXY\":\"http://127.0.0.1:50810\",\"all_proxy\":\"http://127.0.0.1:50810\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:50810\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:50810\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:50810\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:50810\",\"FTP_PROXY\":\"http://127.0.0.1:50810\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:50810\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:50810\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:50810\",\"PIP_PROXY\":\"http://127.0.0.1:50810\",\"WS_PROXY\":\"http://127.0.0.1:50810\",\"WSS_PROXY\":\"http://127.0.0.1:50810\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:50810\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:50810\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- D:\\scratch-verif-marimo\\home2\\cache\\mcp\\1a6531ec9412\\Scripts\\clio-relay.exe serve"
+      ]
+    },
+    {
+      "pid": 44528,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 65166,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-37b6cdfc-8056",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-marimo\\ws-clean-76867",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\",\"TEMP\":\"D:\\\\scratch-verif-marimo\\\\tmp\\\\clio-w-4a78b6dca8721cc4\",\"TMP\":\"D:\\\\scratch-verif-marimo\\\\tmp\\\\clio-w-4a78b6dca8721cc4\",\"CLIO_FENCE_HOME_STATE\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\\\\home-state\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:63915\",\"http_proxy\":\"http://127.0.0.1:63915\",\"HTTPS_PROXY\":\"http://127.0.0.1:63915\",\"https_proxy\":\"http://127.0.0.1:63915\",\"ALL_PROXY\":\"http://127.0.0.1:63915\",\"all_proxy\":\"http://127.0.0.1:63915\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:63915\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:63915\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:63915\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:63915\",\"FTP_PROXY\":\"http://127.0.0.1:63915\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:63915\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:63915\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:63915\",\"PIP_PROXY\":\"http://127.0.0.1:63915\",\"WS_PROXY\":\"http://127.0.0.1:63915\",\"WSS_PROXY\":\"http://127.0.0.1:63915\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:63915\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:63915\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"try{[Console]::OutputEncoding=[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)}catch{};$OutputEncoding=[System.Text.UTF8Encoding]::new($false);foreach($c in 'Get-Content','Select-String','Import-Csv'){$PSDefaultParameterValues[\\\"${c}:Encoding\\\"]='UTF8'};if($PSVersionTable.PSEdition -eq 'Desktop'){$p=@($env:HTTPS_PROXY,$env:ALL_PROXY,$env:HTTP_PROXY)|?{$_ -like 'http://*'}|select -First 1;if($p){try{[System.Net.WebRequest]::DefaultWebProxy=New-Object System.Net.WebProxy($p,$true)}catch{}}};if($PSVersionTable.PSEdition -eq 'Desktop'){foreach($a in 'curl','wget','sc'){try{$ExecutionContext.SessionState.InvokeProvider.Item.Remove([string[]]\\\"alias:\\$a\\\",$false,$true,$true)}catch{}};$ExecutionContext.SessionState.PSVariable.Remove('a')};& $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with 'marimo>=0.21.1' --with scipy --with altair marimo run oscillator_app.py --headless --host 127.0.0.1 -p 59144 --token-password-file 'D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_f7e2dbbad4c0\\tmpjuza__vn' --watch\""
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 64089,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 14836,
+      "name": "clio-run.exe",
+      "ip": "127.0.0.1",
+      "port": 28813,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\iowarp_core\\bin\\clio-run.exe",
+        "start"
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 57157,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 14836,
+      "name": "clio-run.exe",
+      "ip": "127.0.0.1",
+      "port": 28811,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\iowarp_core\\bin\\clio-run.exe",
+        "start"
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 64091,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 14836,
+      "name": "clio-run.exe",
+      "ip": "127.0.0.1",
+      "port": 28814,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\iowarp_core\\bin\\clio-run.exe",
+        "start"
+      ]
+    },
+    {
+      "pid": 28136,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 59144,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpGPTXvs\\Scripts\\python.exe",
+        "D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpGPTXvs\\Scripts\\marimo.exe",
+        "run",
+        "oscillator_app.py",
+        "--headless",
+        "--host",
+        "127.0.0.1",
+        "-p",
+        "59144",
+        "--token-password-file",
+        "D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_f7e2dbbad4c0\\tmpjuza__vn",
+        "--watch"
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 63915,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 52740,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 53961,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "-I",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py",
+        "socks5",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py",
+        "--",
+        "D:\\scratch-verif-marimo\\home2\\cache\\mcp\\ca1a7186f28c\\Scripts\\spack-mcp.exe"
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 51606,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 30884,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 59507,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "-I",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\src\\clio_agent\\runtime\\net_udp_client.py",
+        "socks5",
+        "--",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\.venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-musical-chainsaw\\src\\clio_agent\\runtime\\fence_loopback_agent.py",
+        "--",
+        "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "try{[Console]::OutputEncoding=[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)}catch{};$OutputEncoding=[System.Text.UTF8Encoding]::new($false);foreach($c in 'Get-Content','Select-String','Import-Csv'){$PSDefaultParameterValues[\"${c}:Encoding\"]='UTF8'};if($PSVersionTable.PSEdition -eq 'Desktop'){$p=@($env:HTTPS_PROXY,$env:ALL_PROXY,$env:HTTP_PROXY)|?{$_ -like 'http://*'}|select -First 1;if($p){try{[System.Net.WebRequest]::DefaultWebProxy=New-Object System.Net.WebProxy($p,$true)}catch{}}};if($PSVersionTable.PSEdition -eq 'Desktop'){foreach($a in 'curl','wget','sc'){try{$ExecutionContext.SessionState.InvokeProvider.Item.Remove([string[]]\"alias:\\$a\",$false,$true,$true)}catch{}};$ExecutionContext.SessionState.PSVariable.Remove('a')};$s='D:\\scratch-verif-paper-twin\\clio-home\\state\\scratch\\Desktop\\sess_d258a633ebb2'; $env:HOME=$s; $env:USERPROFILE=$s; $env:MPLCONFIGDIR=Join-Path $s 'mpl'; & $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with marimo==0.26.1 --with matplotlib --with numpy marimo run twin.py --watch --headless --host 127.0.0.1 -p 28644 --token-password-file (Join-Path $s 'front-fit-token') 2>&1 | ForEach-Object { $_ -replace 'access_token=[^\\s]+','access_token=[redacted]' }"
+      ]
+    },
+    {
+      "pid": 44528,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 65170,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-37b6cdfc-8056",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-marimo\\ws-clean-76867",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\",\"TEMP\":\"D:\\\\scratch-verif-marimo\\\\tmp\\\\clio-w-4a78b6dca8721cc4\",\"TMP\":\"D:\\\\scratch-verif-marimo\\\\tmp\\\\clio-w-4a78b6dca8721cc4\",\"CLIO_FENCE_HOME_STATE\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\35eafe0ce2ab566709534bb1\\\\home-state\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:63915\",\"http_proxy\":\"http://127.0.0.1:63915\",\"HTTPS_PROXY\":\"http://127.0.0.1:63915\",\"https_proxy\":\"http://127.0.0.1:63915\",\"ALL_PROXY\":\"http://127.0.0.1:63915\",\"all_proxy\":\"http://127.0.0.1:63915\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:63915\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:63915\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:63915\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:63915\",\"FTP_PROXY\":\"http://127.0.0.1:63915\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:63915\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:63915\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:63915\",\"PIP_PROXY\":\"http://127.0.0.1:63915\",\"WS_PROXY\":\"http://127.0.0.1:63915\",\"WSS_PROXY\":\"http://127.0.0.1:63915\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:63915\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:63915\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"try{[Console]::OutputEncoding=[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)}catch{};$OutputEncoding=[System.Text.UTF8Encoding]::new($false);foreach($c in 'Get-Content','Select-String','Import-Csv'){$PSDefaultParameterValues[\\\"${c}:Encoding\\\"]='UTF8'};if($PSVersionTable.PSEdition -eq 'Desktop'){$p=@($env:HTTPS_PROXY,$env:ALL_PROXY,$env:HTTP_PROXY)|?{$_ -like 'http://*'}|select -First 1;if($p){try{[System.Net.WebRequest]::DefaultWebProxy=New-Object System.Net.WebProxy($p,$true)}catch{}}};if($PSVersionTable.PSEdition -eq 'Desktop'){foreach($a in 'curl','wget','sc'){try{$ExecutionContext.SessionState.InvokeProvider.Item.Remove([string[]]\\\"alias:\\$a\\\",$false,$true,$true)}catch{}};$ExecutionContext.SessionState.PSVariable.Remove('a')};& $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with 'marimo>=0.21.1' --with scipy --with altair marimo run oscillator_app.py --headless --host 127.0.0.1 -p 59144 --token-password-file 'D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_f7e2dbbad4c0\\tmpjuza__vn' --watch\""
+      ]
+    },
+    {
+      "pid": 39144,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 50812,
+      "cmdline": [
+        "D:\\scratch-verif-marimo\\venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-15bb11fb-8056",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-marimo\\home2\\data\\workspace",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\",\"TEMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\Temp\",\"TMP\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\Temp\",\"CLIO_FENCE_HOME_STATE\":\"D:\\\\scratch-verif-marimo\\\\home2\\\\cache\\\\sandbox\\\\98b10dd5fe1a910b2b8d95d0\\\\home-state\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:50810\",\"http_proxy\":\"http://127.0.0.1:50810\",\"HTTPS_PROXY\":\"http://127.0.0.1:50810\",\"https_proxy\":\"http://127.0.0.1:50810\",\"ALL_PROXY\":\"http://127.0.0.1:50810\",\"all_proxy\":\"http://127.0.0.1:50810\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:50810\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:50810\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:50810\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:50810\",\"FTP_PROXY\":\"http://127.0.0.1:50810\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:50810\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:50810\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:50810\",\"PIP_PROXY\":\"http://127.0.0.1:50810\",\"WS_PROXY\":\"http://127.0.0.1:50810\",\"WSS_PROXY\":\"http://127.0.0.1:50810\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:50810\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:50810\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- D:\\scratch-verif-marimo\\home2\\cache\\mcp\\1a6531ec9412\\Scripts\\clio-relay.exe serve"
+      ]
+    },
+    {
+      "pid": 45620,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 53436,
+      "cmdline": [
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-ec59df2b-29220",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-lean\\workspaces\\ws_lean_main",
+        "--",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-lean\\\\h1\\\\cache\\\\sandbox\\\\d8711f715c1a2d5ea8bc350d\",\"TEMP\":\"D:\\\\scratch-verif-lean\\\\h1\\\\cache\\\\sandbox\\\\d8711f715c1a2d5ea8bc350d\\\\Temp\",\"TMP\":\"D:\\\\scratch-verif-lean\\\\h1\\\\cache\\\\sandbox\\\\d8711f715c1a2d5ea8bc350d\\\\Temp\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:52902\",\"http_proxy\":\"http://127.0.0.1:52902\",\"HTTPS_PROXY\":\"http://127.0.0.1:52902\",\"https_proxy\":\"http://127.0.0.1:52902\",\"ALL_PROXY\":\"http://127.0.0.1:52902\",\"all_proxy\":\"http://127.0.0.1:52902\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:52902\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:52902\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:52902\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:52902\",\"FTP_PROXY\":\"http://127.0.0.1:52902\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:52902\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:52902\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:52902\",\"PIP_PROXY\":\"http://127.0.0.1:52902\",\"WS_PROXY\":\"http://127.0.0.1:52902\",\"WSS_PROXY\":\"http://127.0.0.1:52902\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:52902\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:52902\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Scripts\\uvx.exe lean-lsp-mcp==0.33.0"
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 63545,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 40252,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 62370,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "-I",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py",
+        "socks5",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py",
+        "--",
+        "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "try{[Console]::OutputEncoding=[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)}catch{};$OutputEncoding=[System.Text.UTF8Encoding]::new($false);foreach($c in 'Get-Content','Select-String','Import-Csv'){$PSDefaultParameterValues[\"${c}:Encoding\"]='UTF8'};if($PSVersionTable.PSEdition -eq 'Desktop'){$p=@($env:HTTPS_PROXY,$env:ALL_PROXY,$env:HTTP_PROXY)|?{$_ -like 'http://*'}|select -First 1;if($p){try{[System.Net.WebRequest]::DefaultWebProxy=New-Object System.Net.WebProxy($p,$true)}catch{}}};if($PSVersionTable.PSEdition -eq 'Desktop'){foreach($a in 'curl','wget','sc'){try{$ExecutionContext.SessionState.InvokeProvider.Item.Remove([string[]]\"alias:\\$a\",$false,$true,$true)}catch{}};$ExecutionContext.SessionState.PSVariable.Remove('a')};& $env:CLIO_UV run --no-project --python $env:CLIO_PYTHON --with 'marimo>=0.21.1' --with scipy --with altair marimo run oscillator_app.py --headless --host 127.0.0.1 -p 59144 --token-password-file 'D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_f7e2dbbad4c0\\tmpjuza__vn' --watch"
+      ]
+    },
+    {
+      "pid": 8056,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 61807,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\clio-agent.exe",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18811"
+      ]
+    },
+    {
+      "pid": 38080,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 49868,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "-I",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py",
+        "socks5",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\fence_loopback_agent.py",
+        "--",
+        "D:\\scratch-verif-marimo\\home2\\cache\\mcp\\1a6531ec9412\\Scripts\\clio-relay.exe",
+        "serve"
+      ]
+    },
+    {
+      "pid": 44536,
+      "name": "node.exe",
+      "ip": "127.0.0.1",
+      "port": 18819,
+      "cmdline": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "D:\\scratch-verif-marimo\\tmp\\ui_driver.mjs"
+      ]
+    },
+    {
+      "pid": 15520,
+      "name": "python.exe",
+      "ip": "127.0.0.1",
+      "port": 63782,
+      "cmdline": [
+        "C:\\Users\\jaime\\AppData\\Roaming\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+        "-I",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\runtime\\net_udp_client.py",
+        "socks5",
+        "--",
+        "D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe",
+        "-I",
+        "-X",
+        "utf8",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\\src\\clio_agent\\gact\\code_mode\\kernel_main.py"
+      ]
+    },
+    {
+      "pid": 45620,
+      "name": "codex.exe",
+      "ip": "127.0.0.1",
+      "port": 53437,
+      "cmdline": [
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Lib\\site-packages\\codex_cli_bin\\bin\\codex.exe",
+        "sandbox",
+        "--include-managed-config",
+        "-p",
+        "clio-sb-ec59df2b-29220",
+        "--permission-profile",
+        "clio",
+        "-C",
+        "D:\\scratch-verif-lean\\workspaces\\ws_lean_main",
+        "--",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Scripts\\python.exe",
+        "-I",
+        "-S",
+        "-B",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\src\\clio_agent\\runtime\\fence_container_env.py",
+        "{\"LOCALAPPDATA\":\"D:\\\\scratch-verif-lean\\\\h1\\\\cache\\\\sandbox\\\\d8711f715c1a2d5ea8bc350d\",\"TEMP\":\"D:\\\\scratch-verif-lean\\\\h1\\\\cache\\\\sandbox\\\\d8711f715c1a2d5ea8bc350d\\\\Temp\",\"TMP\":\"D:\\\\scratch-verif-lean\\\\h1\\\\cache\\\\sandbox\\\\d8711f715c1a2d5ea8bc350d\\\\Temp\",\"PSExecutionPolicyPreference\":\"RemoteSigned\",\"HTTP_PROXY\":\"http://127.0.0.1:52902\",\"http_proxy\":\"http://127.0.0.1:52902\",\"HTTPS_PROXY\":\"http://127.0.0.1:52902\",\"https_proxy\":\"http://127.0.0.1:52902\",\"ALL_PROXY\":\"http://127.0.0.1:52902\",\"all_proxy\":\"http://127.0.0.1:52902\",\"NO_PROXY\":\"localhost,127.0.0.1,::1\",\"no_proxy\":\"localhost,127.0.0.1,::1\",\"BUNDLE_HTTP_PROXY\":\"http://127.0.0.1:52902\",\"BUNDLE_HTTPS_PROXY\":\"http://127.0.0.1:52902\",\"DOCKER_HTTP_PROXY\":\"http://127.0.0.1:52902\",\"DOCKER_HTTPS_PROXY\":\"http://127.0.0.1:52902\",\"FTP_PROXY\":\"http://127.0.0.1:52902\",\"NPM_CONFIG_HTTP_PROXY\":\"http://127.0.0.1:52902\",\"NPM_CONFIG_HTTPS_PROXY\":\"http://127.0.0.1:52902\",\"NPM_CONFIG_PROXY\":\"http://127.0.0.1:52902\",\"PIP_PROXY\":\"http://127.0.0.1:52902\",\"WS_PROXY\":\"http://127.0.0.1:52902\",\"WSS_PROXY\":\"http://127.0.0.1:52902\",\"YARN_HTTP_PROXY\":\"http://127.0.0.1:52902\",\"YARN_HTTPS_PROXY\":\"http://127.0.0.1:52902\",\"BUNDLE_NO_PROXY\":\"localhost,127.0.0.1,::1\",\"NPM_CONFIG_NOPROXY\":\"localhost,127.0.0.1,::1\"}",
+        "D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Scripts\\python.exe -I D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\src\\clio_agent\\runtime\\net_udp_client.py socks5 -- D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Scripts\\python.exe -I -S D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\src\\clio_agent\\runtime\\fence_loopback_agent.py -- D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-miniature-winner\\.venv\\Scripts\\uvx.exe lean-lsp-mcp==0.33.0"
+      ]
+    }
+  ]
+}
