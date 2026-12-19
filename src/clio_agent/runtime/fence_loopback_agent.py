@@ -198,6 +198,21 @@ class Control:
                 return self.failed[port][1]
             return None if port in self.refused else Failed(0, self.closed)
 
+    def _outbound(
+        self, url: bool, host: bytes, port: int, failures: dict[str, Failed]
+    ) -> bytes | None:
+        del url
+        published = self.published(port)
+        if published is None:
+            return None
+        if isinstance(published, Failed):
+            failures[f"{host.decode('ascii')}:{port}"] = published
+            return b"127.0.0.1:%d" % published.notice if published.notice else None
+        host_port, same = published
+        if host_port == port and (host == b"127.0.0.1" or same):
+            return None
+        return b"127.0.0.1:%d" % host_port
+
     def outbound(self, url: bool, host: bytes, port: int) -> bytes | None:
         """The address the host uses for the server's ``host:port``, or ``None`` to keep it.
 
@@ -212,29 +227,31 @@ class Control:
         page) kept; either way :meth:`outgoing` adds why to the message.
         """
 
-        del url
-        published = self.published(port)
-        if published is None:
-            return None
-        if isinstance(published, Failed):
-            self._failures[f"{host.decode('ascii')}:{port}"] = published
-            return b"127.0.0.1:%d" % published.notice if published.notice else None
-        host_port, same = published
-        if host_port == port and (host == b"127.0.0.1" or same):
-            return None
-        return b"127.0.0.1:%d" % host_port
+        return self._outbound(url, host, port, self._failures)
 
     def outgoing(self, line: bytes) -> bytes:
-        """A line of the server's output as the host sees it (one thread calls this)."""
+        """A line of the server's stdout as the host sees it."""
 
-        self._failures = {}
-        line = rewrite(line, self.outbound)
-        if not self._failures:
+        failures: dict[str, Failed] = {}
+        line = rewrite(line, lambda url, host, port: self._outbound(url, host, port, failures))
+        if not failures:
             return line
-        notes = [failure_note(address, failed) for address, failed in self._failures.items()]
+        notes = [failure_note(address, failed) for address, failed in failures.items()]
         for note in notes:
-            print(note, file=sys.stderr, flush=True)
+            with contextlib.suppress(OSError, ValueError):
+                print(note, file=sys.stderr, flush=True)
         return annotate(line, notes)
+
+    def outgoing_stderr(self, line: bytes) -> bytes:
+        """A line of the server's stderr as the host sees it."""
+
+        failures: dict[str, Failed] = {}
+        line = rewrite(line, lambda url, host, port: self._outbound(url, host, port, failures))
+        if not failures:
+            return line
+        notes = [failure_note(address, failed) for address, failed in failures.items()]
+        suffix = ("" if line.endswith(b"\n") else "\n") + "\n".join(notes) + "\n"
+        return line + suffix.encode("utf-8")
 
     def inbound(self, url: bool, host: bytes, port: int) -> bytes | None:
         """The server's own address for a host port CLIO sends back, or ``None`` to keep it."""
@@ -343,13 +360,14 @@ def annotate(line: bytes, notes: list[str]) -> bytes:
     return json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode() + ending
 
 
-def _pump(source, sink, transform) -> None:
+def _pump(source, sink, transform, *, close_sink: bool = True) -> None:
     with contextlib.suppress(OSError, ValueError):  # the other end closed its stream
         while line := source.readline():
             sink.write(transform(line))
             sink.flush()
-    with contextlib.suppress(OSError):
-        sink.close()
+    if close_sink:
+        with contextlib.suppress(OSError):
+            sink.close()
 
 
 def main(argv: list[str]) -> int:
@@ -363,13 +381,23 @@ def main(argv: list[str]) -> int:
         return subprocess.call(command)
     # Even when CLIO cannot be reached the output is read: its fenced addresses then say so.
     control = Control(int(port), token)
-    server = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    server = subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
     threading.Thread(
         target=_pump,
         args=(sys.stdin.buffer, server.stdin, lambda line: rewrite(line, control.inbound)),
         daemon=True,
     ).start()
+    err_thread = threading.Thread(
+        target=_pump,
+        args=(server.stderr, sys.stderr.buffer, control.outgoing_stderr),
+        kwargs={"close_sink": False},
+        daemon=True,
+    )
+    err_thread.start()
     _pump(server.stdout, sys.stdout.buffer, control.outgoing)
+    err_thread.join(timeout=2.0)
     return server.wait()
 
 

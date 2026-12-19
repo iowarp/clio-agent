@@ -1,0 +1,11 @@
+{
+  "marimo_version": "0.26.1",
+  "live_marimo_run_bind": "127.0.0.1:28147",
+  "live_marimo_edit_binds": [
+    "127.0.0.1:28148",
+    "127.0.0.1:28149"
+  ],
+  "any_wildcard_bind": false,
+  "literal_hits_outside_marimo_pair": [],
+  "vendored_marimo_pair_hits_count": 19
+}
