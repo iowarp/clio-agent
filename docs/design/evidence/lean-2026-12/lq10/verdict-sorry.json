@@ -1,0 +1,38 @@
+{
+  "verdict": "not_proved",
+  "reasons": [
+    "sorry"
+  ],
+  "theorem": "VerdictNegativeControls.viaSorry",
+  "file": "Proofs/VerdictNegativeControls.lean",
+  "module": "Proofs.VerdictNegativeControls",
+  "project": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean",
+  "toolchain": "leanprover/lean4:v4.38.0-rc1",
+  "kind": "theorem",
+  "statement": "VerdictNegativeControls.viaSorry : True",
+  "axioms": [
+    "sorryAx"
+  ],
+  "axioms_beyond_standard": [
+    "sorryAx"
+  ],
+  "standard_axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "build": {
+    "command": "lake build Proofs.VerdictNegativeControls",
+    "exit_code": 0
+  },
+  "errors": [],
+  "sorries": [
+    {
+      "file": "Proofs/VerdictNegativeControls.lean",
+      "line": 3,
+      "column": 8,
+      "message": "declaration uses `sorry`"
+    }
+  ],
+  "kernel_check_off": []
+}
