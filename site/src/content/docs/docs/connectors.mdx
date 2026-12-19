@@ -18,6 +18,7 @@ import addByCommand from '../../../assets/captures/connectors/add-by-command.png
 import marketplaces from '../../../assets/captures/connectors/marketplaces.png';
 import earthdata from '../../../assets/captures/connectors/earthdata-results.png';
 import agentLoad from '../../../assets/captures/connectors/agent-load-card.png';
+import leanVerified from '../../../assets/captures/lean/lean-verified-verdict.png';
 
 <Aside type="note" title="Development build">
 Connectors are in the development build. v0.9.6.6 does not have them. See
@@ -400,6 +401,11 @@ your approval, or work in an existing Lean project set in its optional **Lean pr
 folder** row. Proofs are checked locally on this computer, while library searches
 (LeanSearch, Loogle, Lean Finder and premise search) send the search query to those public
 services. See [Prove mathematics with Lean](/docs/lean/).
+
+<Capture client:visible image={await captureImage(leanVerified)}
+  alt="A Langmuir isotherm proof in CLIO: the conversation states that Lean 4 kernel-checked both theorems with standard axioms and no sorry, beside Langmuir.lean open in the workbench"
+  caption="Proving the Langmuir isotherm equivalence and coverage range in Lean 4, with Langmuir.lean open beside the conversation."
+/>
 
 ## Plugins CLIO includes
 

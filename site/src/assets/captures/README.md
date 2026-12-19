@@ -422,3 +422,31 @@ and `docs/design/evidence/marimo-app-2026-12/`.
 | `browser/marimo-bootstrap-watch.png` | 1440 × 900 | `sess_f7e2dbbad4c0` (`MQ4/02-bootstrap-result-desktop-1440x900.png`) | Live **Bootstrap uncertainty** histogram (`8,800` refits at damping `0.05`) updated from the watched result file without a reload. |
 | `browser/marimo-wasm-export.png` | 1440 × 900 | `sess_f7e2dbbad4c0` (`MQ5/05-folder-export-http-bootstrap-histogram-1440x900.png`) | Exported WebAssembly folder app served over HTTP in a standalone browser, rendering the curve, sidebar, and stored bootstrap histogram from `public/`. |
 
+## Lean proof verification and studies (2026-12-19)
+
+Untouched dark-mode browser captures (1440 × 900 desktop and 390 × 844 touch phone) from
+real Windows qualification runs of the `lean` connector and plugin (`clio-agent`
+`1432d90ff`, `gact-tui` `eb382226f`, `clio-agent-marketplace` `f1241b1`, Lean
+`v4.38.0-rc2`, `lean-lsp-mcp` `0.33.0`, provider `copilot`, model `gpt-6.2-sol`),
+accompanying [Prove mathematics with Lean](../../content/docs/docs/lean.mdx) and the Lean
+entry in [Connectors](../../content/docs/docs/connectors.mdx). Qualification records and
+archived HTML exports live in `docs/design/sdk/lean-ledger.md` and
+`docs/design/evidence/lean-2026-12/`.
+
+| File | Viewport | Source | What it shows |
+| --- | --- | --- | --- |
+| `lean/lean-discover-card.png` | 1440 × 900 | Settings → Extensions (`ws_5baca3a8181d`) | **Lean** plugin card before enabling: 3 skills (`install-lean`, `lean-verdict`, `prove-in-lean`), 1 MCP server, optional **Lean project folder**, and **Enable**. |
+| `lean/lean-offer-card.png` | 1440 × 900 | `sess_e5a060758fb4` (plain Langmuir request) | **Add Lean to this conversation?** offer card after CLIO states the algebraic proof. |
+| `lean/lean-install-ask.png` | 1440 × 900 | `sess_e5a060758fb4` (pre-`elan`) | Pre-install consent question stating user-account `elan` scope and Mathlib prebuilt cache download size. |
+| `lean/lean-install-ask-phone.png` | 390 × 844 | `sess_e5a060758fb4` (touch phone) | The same pre-install consent question at phone width. |
+| `lean/lean-plan-card.png` | 1440 × 900 | `sess_e5a060758fb4` | **Plan** card (*Kernel-check the Langmuir isotherm theorem*) with objective acceptance checklist awaiting approval. |
+| `lean/lean-setup-progress.png` | 1440 × 900 | `sess_9d2054adbe2a` (`lq2/lq2-progress.png`) | Live progress while CLIO writes the `.lean` module and runs background toolchain and Mathlib setup. |
+| `lean/lean-verified-verdict.png` | 1440 × 900 | `sess_e5a060758fb4` | Kernel-checked Langmuir equivalence and `[0, 1)` range with standard axioms and `Langmuir.lean` open in the workbench. |
+| `lean/lean-verified-verdict-phone.png` | 390 × 844 | `sess_e5a060758fb4` (touch phone) | The verified Langmuir verdict and `Langmuir.lean` artifact at phone width. |
+| `lean/lean-failed-verdict.png` | 1440 × 900 | `sess_e5a060758fb4` (Turn 2: drop positivity) | Zero-desorption (`k_des = 0`) counterexample explanation beside kernel-checked `LangmuirWithoutPositivity.lean` in the workbench. |
+| `lean/lean-failed-verdict-phone.png` | 390 × 844 | `sess_e5a060758fb4` (touch phone) | The zero-desorption counterexample verdict at phone width. |
+| `lean/lean-study-log.png` | 1440 × 900 | `sess_e5a060758fb4` | **Science log** workbench (`Concluded`, `1 of 1 evidence checks passed`) beside the Langmuir study conclusion and unvalidated empirical scope. |
+| `lean/lean-export-menu.png` | 1440 × 900 | `sess_e5a060758fb4` | **Conversation menu → Export → Download HTML** with **Artifacts** and **Workspace files** options. |
+| `lean/lean-exported-html.png` | 1440 × 900 | `sess_3c25f650bb87` (`lq5/sess_3c25f650bb87.html`) | Standalone exported Langmuir study HTML archive opened offline on its **Science log** tab (`Concluded`, `1 of 1` targets met, and study map). |
+| `lean/lean-exported-html-phone.png` | 390 × 844 | `sess_3c25f650bb87` (`lq5/sess_3c25f650bb87.html`, touch phone) | The exported Langmuir study HTML archive opened offline at phone width, showing the verified derivation and `Langmuir.lean`. |
+
