@@ -19,36 +19,76 @@ session `session_01BHQAwsP6ido38KV6CcmvFu`.
 
 ## Where this stands
 
-Updated 18 December 2026.
+Updated 19 December 2026, at a save-and-stop the coordinator asked for (the work moves to
+another tool). Everything below is committed and pushed. No plan text was changed.
 
-- **Done.** Setup: clio-agent and gact-tui checked out on the branch; the handoff folder
-  unpacked to `/home/user/handoff/clio-verification-handoff/` with untouched copies in
-  `plans.orig/` and `briefs.orig/`; the brief and the plan read in full.
-- **Done.** The earlier builder's commit `2a18fc34` was read against the plan and SL14 and
-  kept: it implements CK1 to CK8 and CK14 with SL14's reading, the record of stops (SL9),
-  reading another study (SL12) and the checks source rows (CK13, clio-agent side). Its
-  contract test had one wrong assertion (the error envelope's key), now fixed. 14 tests
-  pass; `ruff check`, `ruff format --check` and `mypy src/` are clean.
-- **Done.** Plan binding (CK9 to CK11): `gact/plan_checks.py`, `plan_checklist.rows_with`,
-  `session_plan.update_plan`, `plan_reminder`, `goal_evidence`, `goal.py`, the core
-  `planning` skill. Contract test `::test_a_checklist_item_becomes_a_check_and_the_plan_closes_on_it`.
-- **Done.** CK13 in clio-schemas (`62108752`, version 0.9.12, `study://<study>/checks` in the
-  A2UI source pattern, corpus row `DataTable-study-checks-source`), pinned from clio-agent.
-- **Done.** CQ1 on Sonnet, live (evidence `CQ1/sonnet-turn.txt`, session `sess_91bb59200b0f`).
-- **In progress.** The redesigned tab in gact-tui (SL1 to SL8, SL11): core schema, a study
-  model in the person's words, the Map layout (a port of `Draw` in `build_scale.py`),
-  Findings, Checks grid, How we know. Nothing of it is committed yet.
-- **Next, in this order.** The tab; deleting the Lineage mode (SQ13); the export's checks
-  section (CK12); the report writer (SL10: a side-session posture in clio-agent plus the
-  viewer in gact-tui); the method text and the two recipes in the marketplace (CK15); the
-  `e2e/` journey (CK16; the scripted model needs a way to put an earlier call's id into a
-  later call's arguments); `science-ledger.md` corrections; the large-study fixture written
-  through the log's write path; every CQ and SQ row; the site pages (Done 5).
-- **How to run.** Stack: `bash scripts/cloud/stack.sh start` detached (it holds stdout);
-  the UI build needs `pnpm --filter @clio/hdf5-viewer build` once in `external/gact-tui`.
-  Live turns: `.claude/skills/verifier-clio/scripts/agent.py` (`workspace`, `session
-  --agent clio/science --add hidden-law-bench --approval bypass`, `say`).
-- **Waiting on.** Nothing. All four repositories are attached with push access.
+**Implemented and tested** (contract test `tests/test_gact/test_science_log_contract.py`,
+16 passed; `ruff check`, `ruff format --check`, `mypy src/` clean in clio-agent):
+
+- CK1 to CK8 and CK14 with SL14's reading; the record of stops (SL9, log side); reading
+  another study and `builds_on` (SL12, log side); `arises_from` (SL14).
+- CK9 to CK11, plan binding: `gact/plan_checks.py`, `plan_checklist.py`, `session_plan.py`,
+  `plan_reminder.py`, `goal_evidence.py`, `goal.py`, the core `planning` skill.
+- CK13: `study://<study>/checks` rows in clio-agent; the URI pattern in clio-schemas
+  `62108752` (0.9.12; its `pytest`, `ruff`, `pyright`, `export --verify` and `tsc` pass),
+  pinned from clio-agent's `pyproject.toml` and `uv.lock`.
+- CQ1 on Sonnet, live.
+
+**Implemented, not tested and never seen in a browser** (gact-tui `d926a5fb`; `pnpm typecheck`
+passes; `pnpm lint` passes up to the catalog check, which fails because the 143 new
+messages have no Spanish, Japanese or Greek translation yet; no screenshot was taken):
+
+- Core schema: `packages/core/src/v3/science-log.ts` (`check`, `derived`, `status_by`,
+  `stops`, `builds_on`, `questions`); the `checks` source in `table-query-rows.ts` and
+  `session-export-snapshot.ts`.
+- `web/src/components/clio/science-study-view.ts`: the study in SL1's words (ideas and runs
+  numbered, check states, header facts, `nameOf`, the answer's facts line).
+- `science-map-layout.ts` and `science-map.tsx` (SL4, SL5): a port of `Draw` from
+  `build_scale.py`, scope, zoom, minimap, opening at the answer.
+- `science-findings.tsx` (SL6, the waiting question of SL9, Builds on of SL12),
+  `science-how-we-know.tsx` (SL7), `science-checks-grid.tsx` with `RunDrawer` (SL8),
+  `science-marks.tsx` (`PaneResizeHandle` for SL11, marks, state tags).
+- `science-log-filter-bar.tsx` (`StudyHeader`, SL3, four modes of SL2) and
+  `science-log-tab.tsx` rewired. `ENTRY_TYPE_LABELS` now uses SL1's words.
+- The Lineage mode is deleted: `study-graph.tsx`, `study-graph-layout.ts`,
+  `study-graph-model.ts` and `science-log-views.tsx` are gone and nothing imports them
+  (SQ13 not yet recorded as a row).
+- `scripts/cloud/seed_study.py` and `docs/design/evidence/science-checks-2026-12/large-study/study.json`
+  (the large study of `build_scale.py` as data). The seeder ran once with the agent stopped
+  and wrote 50 runs, 20 ideas, 18 checks, 2 questions, a reframe, 2 conflicts and an
+  accepted conclusion through the tools; the log read returned them after a restart
+  (session `sess_21ac53974520`, study `e_41ca8b825472`, on this machine only). It records
+  no artifact versions, so the board's "wing.step v6, v7" line has nothing behind it yet.
+
+**Known loose ends in that code:** `t` macros with member expressions need `ph` names
+(docs/i18n.md); `science-how-we-know.tsx` has one over-long `t` expression in the
+"cites no run" branch; `onWriteReport` is a prop of `StudyHeader` with nothing behind it;
+the Map estimates card heights from text length and clamps lines; `StudyTree`
+(`study-tree.tsx`) is imported by nothing, so CK12's "Study tree" bullet is met by the
+Map's question card (targets as named marks) and not by that component.
+
+**Not started:**
+
+- SL10, the report writer (a side-session posture in `gact/side_sessions.py`, the
+  server-filled checks table, the viewer's labels, version, Out of date and Write again).
+- CK15: the method text in `run-a-study`, `science-log.method`, `experimental-design`, and
+  the recipes `check-held-out-prediction` (`hidden-law-bench`) and `check-run-as-configured`
+  (`clio-relay`). The marketplace branch holds only the earlier one-line commit `11eef7a`.
+- CK16's `e2e/` journey (the scripted model has no way to put an earlier call's id into a
+  later call's arguments; that needs adding to `scripts/scripted_model_server.py`) and the
+  `science-ledger.md` corrections.
+- The translations and `ph` names for the new copy; the SL11 handle on any pane not listed.
+- Every qualification row except CQ1 on Sonnet: CQ2 to CQ21, SQ1 to SQ21, on both models
+  where SL13 asks. CQ16's relay site was not attempted. The site pages (Done 5).
+
+**How to run.** Stack: `bash scripts/cloud/stack.sh start`, detached (it holds stdout);
+the UI build needs `pnpm --filter @clio/hdf5-viewer build` once in `external/gact-tui`.
+Live turns: `.claude/skills/verifier-clio/scripts/agent.py` (`workspace`, `session --agent
+clio/science --add hidden-law-bench --approval bypass`, `say`). Large study:
+`stack.sh agent-stop`, `uv run --no-sync python scripts/cloud/seed_study.py <study.json>
+--workspace <id>`, `stack.sh agent-start`.
+
+**Waiting on.** Nothing.
 
 ## Decisions
 
