@@ -21,6 +21,8 @@ from clio_agent.gact.artifacts.storage import (
 from clio_agent.gact.routes.workspace_file_policy import is_internal_workspace_file_directory
 from clio_agent.gact.session_export_document_media import (
     DocumentRenderIndex,
+    can_scrub_archive_text_file,
+    scrub_binary_or_text_bytes,
     scrub_snapshot_document_renders,
     scrub_transcript_document_renders,
 )
@@ -42,24 +44,26 @@ _CHUNK_BYTES = 1024 * 1024
 _SPOOL_MEMORY_BYTES = 8 * 1024 * 1024
 
 
-def build_session_export(
+def build_session_export_with_summary(
     app: FastAPI,
     transcript: dict[str, Any],
     mode: ExportMode,
     visual_review: dict[str, Any] | None = None,
     *,
+    omit_document_content: bool = False,
     omit_document_renders: bool = False,
-) -> Path:
-    """Deliver one HTML for Transcript, or a file bundle for Effects and Full."""
-    path = build_archive(
+) -> tuple[Path, dict[str, Any]]:
+    """Deliver one HTML for Transcript, or a ZIP for Effects/Full, plus omission counts."""
+    omit = bool(omit_document_content or omit_document_renders)
+    path, summary = build_archive_with_summary(
         app,
         transcript,
         mode,
         visual_review,
-        omit_document_renders=omit_document_renders,
+        omit_document_content=omit,
     )
     if mode != "transcript":
-        return path
+        return path, summary
     fd, filename = tempfile.mkstemp(prefix="clio-session-export-", suffix=".html")
     os.close(fd)
     result = Path(filename)
@@ -71,12 +75,33 @@ def build_session_export(
         ):
             for chunk in iter(lambda: source.read(1024 * 1024), b""):
                 target.write(chunk)
-        return result
+        return result, summary
     except BaseException:
         result.unlink(missing_ok=True)
         raise
     finally:
         path.unlink(missing_ok=True)
+
+
+def build_session_export(
+    app: FastAPI,
+    transcript: dict[str, Any],
+    mode: ExportMode,
+    visual_review: dict[str, Any] | None = None,
+    *,
+    omit_document_content: bool = False,
+    omit_document_renders: bool = False,
+) -> Path:
+    """Deliver one HTML for Transcript, or a file bundle for Effects and Full."""
+    path, _ = build_session_export_with_summary(
+        app,
+        transcript,
+        mode,
+        visual_review,
+        omit_document_content=omit_document_content,
+        omit_document_renders=omit_document_renders,
+    )
+    return path
 
 
 def _segment(value: str) -> str:
@@ -148,23 +173,52 @@ def _effects(app: FastAPI, transcript: dict[str, Any]) -> tuple[set[str], list[d
 
 
 def _write_file(
-    archive: zipfile.ZipFile, source: Path, name: str, *, expected_sha: str | None = None
+    archive: zipfile.ZipFile,
+    source: Path,
+    name: str,
+    *,
+    expected_sha: str | None = None,
+    render_index: DocumentRenderIndex | None = None,
+    try_scrub_utf8: bool = False,
 ) -> dict[str, Any]:
-    source = Path(win_extended_path(source))
-    before = source.stat()
+    ext_source = Path(win_extended_path(source))
+    before = ext_source.stat()
+    if (
+        render_index is not None
+        and render_index.has_passage_index
+        and before.st_size <= 32 * 1024 * 1024
+        and (try_scrub_utf8 or can_scrub_archive_text_file(source))
+    ):
+        raw = ext_source.read_bytes()
+        after = ext_source.stat()
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            raise ValueError(f"file changed during export: {ext_source}")
+        raw_sha = hashlib.sha256(raw).hexdigest()
+        if expected_sha and raw_sha != expected_sha:
+            raise ValueError(f"recorded artifact bytes changed: {ext_source}")
+        out_bytes, redacted = scrub_binary_or_text_bytes(
+            raw, suffix=source.suffix, index=render_index
+        )
+        archive.writestr(name, out_bytes)
+        out_sha = hashlib.sha256(out_bytes).hexdigest() if redacted else raw_sha
+        entry: dict[str, Any] = {"archive_path": name, "bytes": len(out_bytes), "sha256": out_sha}
+        if redacted:
+            entry["redacted"] = True
+        return entry
+
     digest = hashlib.sha256()
     size = 0
-    with source.open("rb") as stream, archive.open(name, "w", force_zip64=True) as target:
+    with ext_source.open("rb") as stream, archive.open(name, "w", force_zip64=True) as target:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
             size += len(chunk)
             target.write(chunk)
-    after = source.stat()
+    after = ext_source.stat()
     if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
-        raise ValueError(f"file changed during export: {source}")
+        raise ValueError(f"file changed during export: {ext_source}")
     sha = digest.hexdigest()
     if expected_sha and sha != expected_sha:
-        raise ValueError(f"recorded artifact bytes changed: {source}")
+        raise ValueError(f"recorded artifact bytes changed: {ext_source}")
     return {"archive_path": name, "bytes": size, "sha256": sha}
 
 
@@ -198,13 +252,48 @@ def _is_excluded_directory(name: str) -> bool:
     return name in _EXCLUDED_DIRS or is_internal_workspace_file_directory(name)
 
 
-def _snapshot_workspace_file(archive: zipfile.ZipFile, source: Path, name: str) -> dict[str, Any]:
+def _snapshot_workspace_file(
+    archive: zipfile.ZipFile,
+    source: Path,
+    name: str,
+    *,
+    render_index: DocumentRenderIndex | None = None,
+) -> dict[str, Any]:
     """Return the archived entry, or the omission for a file that cannot be read stably.
 
     Bytes are spooled first so an unreadable or changing file never leaves a
     partial ZIP entry. Only source-side errors become omissions; a failure to
     write the spool or the archive still fails the export.
     """
+    if (
+        render_index is not None
+        and render_index.has_passage_index
+        and can_scrub_archive_text_file(source)
+    ):
+        try:
+            before = source.stat()
+            if before.st_size <= 32 * 1024 * 1024:
+                raw = source.read_bytes()
+                after = source.stat()
+                if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns) or (
+                    len(raw) != after.st_size
+                ):
+                    return {"path": _display_path(source), "reason": "changed_during_export"}
+                out_bytes, redacted = scrub_binary_or_text_bytes(
+                    raw, suffix=source.suffix, index=render_index
+                )
+                archive.writestr(name, out_bytes)
+                entry: dict[str, Any] = {
+                    "archive_path": name,
+                    "bytes": len(out_bytes),
+                    "sha256": hashlib.sha256(out_bytes).hexdigest(),
+                }
+                if redacted:
+                    entry["redacted"] = True
+                return entry
+        except OSError as error:
+            return _unreadable(source, error)
+
     digest = hashlib.sha256()
     size = 0
     with tempfile.SpooledTemporaryFile(max_size=_SPOOL_MEMORY_BYTES) as spool:
@@ -299,10 +388,16 @@ def _snapshot_workspace_folder(
             if render_index is not None:
                 omitted_info = render_index.omitted_for_path(_display_path(source), wid=wid)
                 if omitted_info is not None:
+                    render_index.record_omitted_image(
+                        omitted_info, key=f"ws:{_display_path(source)}"
+                    )
                     omissions.append(omitted_info.omission_entry(path=_display_path(source)))
                     continue
             result = _snapshot_workspace_file(
-                archive, source, f"{prefix}/{source.relative_to(walk_root).as_posix()}"
+                archive,
+                source,
+                f"{prefix}/{source.relative_to(walk_root).as_posix()}",
+                render_index=render_index,
             )
             (omissions if "reason" in result else manifest["files"]).append(result)
 
@@ -352,9 +447,18 @@ def include_tool_outputs(
             if render_index is not None:
                 omitted_info = render_index.omitted_for_spill_file(sid, source)
                 if omitted_info is not None:
+                    render_index.record_omitted_image(
+                        omitted_info, key=f"spill:{sid}/{source.name}"
+                    )
                     manifest["omissions"].append(omitted_info.omission_entry(session_id=sid))
                     continue
-            entry = _write_file(archive, source, f"tool-output/{_segment(sid)}/{source.name}")
+            entry = _write_file(
+                archive,
+                source,
+                f"tool-output/{_segment(sid)}/{source.name}",
+                render_index=render_index,
+                try_scrub_utf8=True,
+            )
             entry["source_path"] = str(source)
             entry["session_id"] = sid
             entry["snapshot"] = "export_time"
@@ -368,28 +472,43 @@ def build_archive(
     mode: ExportMode,
     visual_review: dict[str, Any] | None = None,
     *,
+    omit_document_content: bool = False,
     omit_document_renders: bool = False,
 ) -> Path:
-    """Write an archive to a temporary file using bounded-memory file copies.
+    """Write an archive to a temporary file using bounded-memory file copies."""
+    path, _ = build_archive_with_summary(
+        app,
+        transcript,
+        mode,
+        visual_review,
+        omit_document_content=bool(omit_document_content or omit_document_renders),
+    )
+    return path
 
-    Effects includes exact recorded versions and consumed inputs. Full adds each
-    registered source folder at export time. Links are recorded, never followed.
-    A recorded artifact's read failure or changed hash fails the download, rather
-    than shipping bad bytes. A workspace snapshot path that cannot be read, or
-    that changes while it is read, is declared in ``omissions`` instead.
-    """
+
+def build_archive_with_summary(
+    app: FastAPI,
+    transcript: dict[str, Any],
+    mode: ExportMode,
+    visual_review: dict[str, Any] | None = None,
+    *,
+    omit_document_content: bool = False,
+) -> tuple[Path, dict[str, Any]]:
+    """Write an archive to a temporary file and return ``(path, document_omissions)``."""
     registry = get_registry(app)
     ids, transforms = _effects(app, transcript) if mode != "transcript" else (set(), [])
     render_index: DocumentRenderIndex | None = None
     extra_omissions: list[dict[str, Any]] = []
-    if omit_document_renders:
+    if omit_document_content:
         render_index = DocumentRenderIndex(app, transcript)
         transcript, extra_omissions = scrub_transcript_document_renders(transcript, render_index)
     transcript = {**transcript, "mode": mode, "transforms": transforms}
+    empty_summary: dict[str, Any] = {"documents": [], "total_passages": 0, "total_images": 0}
     manifest: dict[str, Any] = {
         "schema": "clio.session-export.manifest.v1",
         "mode": mode,
-        "omit_document_renders": omit_document_renders,
+        "omit_document_content": omit_document_content,
+        "omit_document_renders": omit_document_content,
         "delivery": "single_html" if mode == "transcript" else "zip_bundle",
         "session_id": transcript["session"]["id"],
         "files": [],
@@ -397,6 +516,7 @@ def build_archive(
         "skill_files": [],
         "workspace_folders": [],
         "omissions": list(extra_omissions),
+        "document_omissions": empty_summary,
         "workspace_snapshot": "export_time" if mode == "full" else "not_included",
         "excluded_directories": [*sorted(_EXCLUDED_DIRS), *_EXCLUDED_DIR_PATTERNS]
         if mode == "full"
@@ -427,6 +547,7 @@ def build_archive(
                         sha256=version.sha256 or "",
                     )
                     if omitted_art is not None:
+                        render_index.record_omitted_image(omitted_art, key=f"artifact:{aid}")
                         manifest["omissions"].append(omitted_art.omission_entry(artifact_id=aid))
                         continue
                 roots = _roots(app, record.workspace_id)
@@ -458,10 +579,26 @@ def build_archive(
                 retained = recorded_read_bytes(transcript, version) if source is not None else None
                 if retained is not None:
                     name = f"effects/{_segment(aid)}/{_segment(Path(record.name).name)}"
-                    archive.writestr(name, retained)
-                    manifest["files"].append(
-                        {"archive_path": name, "bytes": len(retained), "sha256": version.sha256}
+                    out_retained = retained
+                    redacted_retained = False
+                    if render_index is not None and render_index.has_passage_index:
+                        out_retained, redacted_retained = scrub_binary_or_text_bytes(
+                            retained, suffix=Path(record.name).suffix, index=render_index
+                        )
+                    archive.writestr(name, out_retained)
+                    ret_sha = (
+                        hashlib.sha256(out_retained).hexdigest()
+                        if redacted_retained
+                        else version.sha256
                     )
+                    file_entry: dict[str, Any] = {
+                        "archive_path": name,
+                        "bytes": len(out_retained),
+                        "sha256": ret_sha,
+                    }
+                    if redacted_retained:
+                        file_entry["redacted"] = True
+                    manifest["files"].append(file_entry)
                     item.update(
                         archive_path=name,
                         byte_source="recorded_tool_read",
@@ -474,7 +611,13 @@ def build_archive(
                     )
                 else:
                     name = f"effects/{_segment(aid)}/{_segment(Path(record.name).name)}"
-                    entry = _write_file(archive, source, name, expected_sha=version.sha256)
+                    entry = _write_file(
+                        archive,
+                        source,
+                        name,
+                        expected_sha=version.sha256,
+                        render_index=render_index,
+                    )
                     manifest["files"].append(entry)
                     item["archive_path"] = name
                     if version.sha256:
@@ -524,11 +667,14 @@ def build_archive(
                 if render_index is not None:
                     omitted_input = render_index.omitted_for_path(original, sha256=sha or "")
                     if omitted_input is not None:
+                        render_index.record_omitted_image(omitted_input, key=f"input:{original}")
                         manifest["omissions"].append(omitted_input.omission_entry(path=original))
                         continue
                 identity = f"{original}\0{sha or 'export_time'}".encode()
                 name = f"effects/inputs/{hashlib.sha256(identity).hexdigest()[:16]}/{_segment(original_name)}"
-                entry = _write_file(archive, source, name, expected_sha=sha)
+                entry = _write_file(
+                    archive, source, name, expected_sha=sha, render_index=render_index
+                )
                 entry["source_path"] = original
                 entry["snapshot"] = "recorded_hash" if sha else "export_time"
                 manifest["files"].append(entry)
@@ -626,11 +772,116 @@ def build_archive(
                         visual_review["snapshot"], render_index, manifest
                     ),
                 }
+            summary = (
+                render_index.document_omission_summary()
+                if render_index is not None
+                else empty_summary
+            )
+            manifest["document_omissions"] = summary
             write_archive_review(archive, transcript, manifest, review_payload)
             archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
         for wid, hashes in shas.items():
             register_export_gc_roots(app, wid, hashes)
-        return path
+        return path, manifest["document_omissions"]
     except BaseException:
         path.unlink(missing_ok=True)
         raise
+
+
+def preview_session_document_omissions(
+    app: FastAPI,
+    transcript: dict[str, Any],
+    mode: ExportMode = "transcript",
+) -> dict[str, Any]:
+    """Compute per-document counts of omitted passages and images for the Export dialog."""
+    render_index = DocumentRenderIndex(app, transcript)
+    scrub_transcript_document_renders(transcript, render_index)
+
+    for row in [transcript, *transcript.get("children", [])]:
+        sid = row["session"]["id"]
+        workspace = app.state.workspaces.get(row["session"]["workspace_id"])
+        if workspace is None:
+            continue
+        folder = spill_directory(workspace.root_path, session_id=sid)
+        if folder.name != sid or not folder.exists():
+            continue
+        if any(_is_link(parent) for parent in (folder, folder.parent, folder.parent.parent)):
+            continue
+        for source in sorted(folder.iterdir()):
+            try:
+                if _is_link(source) or not stat.S_ISREG(source.stat().st_mode):
+                    continue
+                omitted_info = render_index.omitted_for_spill_file(sid, source)
+                if omitted_info is not None:
+                    render_index.record_omitted_image(
+                        omitted_info, key=f"spill:{sid}/{source.name}"
+                    )
+                    continue
+                if render_index.has_passage_index and source.stat().st_size <= 32 * 1024 * 1024:
+                    scrub_binary_or_text_bytes(
+                        source.read_bytes(), suffix=source.suffix, index=render_index
+                    )
+            except OSError:
+                continue
+
+    registry = get_registry(app)
+    ids = _effects(app, transcript)[0] if mode != "transcript" else _artifact_ids(transcript)
+    for aid in sorted(ids):
+        found = registry.get_by_artifact_id(aid)
+        if found is None:
+            continue
+        record, version = found
+        omitted_art = render_index.omitted_for_path(
+            str(version.path or record.name),
+            wid=record.workspace_id,
+            sha256=version.sha256 or "",
+        )
+        if omitted_art is not None:
+            render_index.record_omitted_image(omitted_art, key=f"artifact:{aid}")
+            continue
+        if render_index.has_passage_index and version.path:
+            cpath = Path(version.path)
+            if can_scrub_archive_text_file(cpath):
+                try:
+                    ext_c = Path(win_extended_path(cpath))
+                    if ext_c.is_file() and ext_c.stat().st_size <= 32 * 1024 * 1024:
+                        scrub_binary_or_text_bytes(
+                            ext_c.read_bytes(), suffix=cpath.suffix, index=render_index
+                        )
+                except OSError:
+                    pass
+
+    if mode == "full":
+        wids = {row["session"]["workspace_id"] for row in [transcript, *transcript["children"]]}
+        for wid in sorted(wids):
+            for root in _roots(app, wid):
+                walk_root = Path(win_extended_path(root))
+                if not walk_root.is_dir():
+                    continue
+                for directory, dirs, files in os.walk(walk_root, followlinks=False):
+                    for dname in list(dirs):
+                        if _is_excluded_directory(dname):
+                            dirs.remove(dname)
+                    base = Path(directory)
+                    for fname in files:
+                        src = base / fname
+                        try:
+                            if _is_link(src) or not stat.S_ISREG(src.stat().st_mode):
+                                continue
+                            disp = _display_path(src)
+                            omitted_ws = render_index.omitted_for_path(disp, wid=wid)
+                            if omitted_ws is not None:
+                                render_index.record_omitted_image(omitted_ws, key=f"ws:{disp}")
+                                continue
+                            if (
+                                render_index.has_passage_index
+                                and can_scrub_archive_text_file(src)
+                                and src.stat().st_size <= 32 * 1024 * 1024
+                            ):
+                                scrub_binary_or_text_bytes(
+                                    src.read_bytes(), suffix=src.suffix, index=render_index
+                                )
+                        except OSError:
+                            continue
+
+    return {"mode": mode, **render_index.document_omission_summary()}

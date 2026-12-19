@@ -36,9 +36,11 @@ For the dashboard's exact buttons and actual output files,
 
 2. For a review of the conversation, leave the checkboxes clear and choose
    **Download HTML**. If the session read a paywalled or licensed document whose
-   pages you cannot redistribute, check **Omit document images** first so each
-   rendered document page is replaced by a short placeholder naming the document
-   and page while transcripts, tool calls, Science logs, and app captures stay.
+   text or pages you cannot redistribute, check **Omit attached document content**
+   first. The menu lists how many copied passages and rendered images will be
+   omitted per document, and replaces each one in the archive with a short
+   placeholder naming the document and page while keeping the agent's own short
+   quotes, tool calls, Science logs, and app captures intact.
 
 3. Open the downloaded HTML in your browser. The recipient can read it without
    CLIO installed or running.

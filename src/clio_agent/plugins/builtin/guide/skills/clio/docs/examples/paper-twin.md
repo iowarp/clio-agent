@@ -136,25 +136,29 @@ confirmation to supersede the evidence check with an `objective` check, marks th
 ![Science log tab of the exported Gray-Scott session showing Concluded, 1 of 1 targets met, 26 of 27 evidence checks passed, and the study graph including a human-approved check change](plugin-asset://guide/captures/paper-twin-gray-scott-science-log.webp)
 *The Gray–Scott study in the Science log, opened from the exported HTML review.*
 
-## Share without republishing licensed pages
+## Share without republishing licensed content
 
-During a session, reader agents often render pages of an attached PDF so a vision model
-can inspect equations, tables, and diagrams. Neither paper's licence permits
-republishing full-page renders inside a public transcript.
+During a session, reader and extraction tools copy passages from the source PDF into tool
+results and render pages so a vision model can inspect equations, tables, and diagrams.
+Neither paper's licence permits republishing the full text or full-page renders inside a
+public transcript.
 
-When exporting from the conversation menu (**⋯ → Export**), check **Omit document
-images** before choosing **Download HTML**. CLIO replaces every image rendered from an
-attached or source document with a short placeholder naming the document and page, while
-keeping the full transcript, tool calls, Science log, and screenshots of your own apps
+When exporting from the conversation menu (**⋯ → Export**), check **Omit attached
+document content** before choosing **Download HTML**. The export menu shows the count of
+omitted passages and images per document, and CLIO replaces every copied passage and
+rendered page from a read source document with a short placeholder naming the document
+and page (`Passage from paper-a.pdf, p. 3, omitted`), while keeping the agent's own
+short quotes and citations, tool calls, Science log, and screenshots of your own apps
 and charts untouched.
 
-![Conversation menu open on Export with Omit document images checked and Download HTML ready](plugin-asset://guide/captures/paper-twin-export-omit-document-images.webp)
-*Checking Omit document images strips rendered pages of source documents into placeholders so the untouched HTML export can be shared safely.*
+![Conversation menu open on Export with Omit attached document content checked, per-document omitted passage and image counts shown, and Download HTML ready](plugin-asset://guide/captures/paper-twin-export-omit-document-images.webp)
+*Checking Omit attached document content lists the omitted passages and images per document and replaces them with placeholders so the untouched HTML export can be shared safely.*
 
 ## Open the sessions
 
-Both files below are untouched CLIO HTML exports produced with **Omit document images**
-checked. Opening them runs locally in your browser without contacting any server.
+Both files below are untouched CLIO HTML exports produced with **Omit attached document
+content** checked. Opening them runs locally in your browser without contacting any
+server.
 
 - [Open the optical interface twin session](https://clio.iowarp.ai/conversations/papers/optics-interface/): The recorded Optics Express 1.6-Tbps session: blind reading passes, 22 pre-declared checks, marimo twin, WebAssembly export and Science log. 45 MB.
 
@@ -171,9 +175,10 @@ checked. Opening them runs locally in your browser without contacting any server
   Gray–Scott export includes the region-comment axis edit (`use a log axis here`) and a
   tool-directed follow-up demonstrating what happens when an unstated threshold is fitted
   to a reported number (superseding an evidence check into an objective check).
-- **Document page placeholders.** Expanding `View image` calls on `paper/pages/page-*.png`
-  inside the reader helper sessions shows `Document image omitted` placeholders in place
-  of the licensed paper pages; marimo app captures and region-comment crops remain intact.
+- **Document passage and page placeholders.** Tool outputs that extracted raw PDF text
+  carry `Passage from …, p. N, omitted` placeholders and `View image` calls on rendered
+  document pages show `Document image omitted` placeholders; short citations, marimo app
+  captures, and region-comment crops remain intact.
 
 > **Note**
 >
