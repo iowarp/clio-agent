@@ -173,18 +173,57 @@ def _clio_kit_declared_tools(spec: Any) -> list[Any]:
     return tools
 
 
-def _plugin_declared_tools(namespace: str, spec: Any) -> list[Any]:
-    """Return validated MCP ``Tool`` definitions from a plugin's declared tools file, if any."""
+def _plugin_root(spec: Any) -> Path | None:
+    """The installed plugin directory a server was declared in, when the spec carries one."""
 
     declared_path = getattr(spec, "declared_tools_path", None)
-    if not declared_path:
+    if declared_path:
+        return Path(str(declared_path)).parent
+    env = getattr(spec, "env", None) or {}
+    root = str(env.get("PLUGIN_ROOT") or env.get("CLAUDE_PLUGIN_ROOT") or "").strip()
+    return Path(root) if root else None
+
+
+def _plugin_declared_tools(namespace: str, spec: Any) -> list[Any]:
+    """Return validated MCP ``Tool`` definitions from the ``tools.json`` a plugin ships.
+
+    The file is beside the plugin's ``plugin.json`` and names the plugin version it was
+    listed from. A list made for another version is not used (typed trace
+    ``plugin_declared_tools_stale``): a server whose tools changed since would be searched
+    by names it no longer has, which is worse than waiting for its live list.
+    """
+
+    root = _plugin_root(spec)
+    if root is None:
         return []
-    path = Path(str(declared_path))
+    path = root / "tools.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    rows = payload.get("tools") if isinstance(payload, dict) else payload
+    rows: Any = payload
+    if isinstance(payload, dict):
+        listed_for = str(payload.get("plugin_version") or "").strip()
+        try:
+            manifest = json.loads((root / "plugin.json").read_text(encoding="utf-8"))
+            current = str(manifest.get("version") or "").strip()
+        except (OSError, ValueError, AttributeError):
+            current = ""
+        if listed_for and current and listed_for != current:
+            trace.event(
+                "TOOLS",
+                "plugin_declared_tools_stale namespace=%s path=%s listed_for=%s plugin=%s",
+                namespace,
+                path,
+                listed_for,
+                current,
+            )
+            return []
+        servers = payload.get("servers")
+        if isinstance(servers, dict) and isinstance(servers.get(namespace), list):
+            rows = servers[namespace]
+        else:
+            rows = payload.get("tools")
     tools = _validate_tools(rows)
     if tools:
         trace.event(

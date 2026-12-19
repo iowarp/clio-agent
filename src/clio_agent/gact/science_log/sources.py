@@ -8,6 +8,9 @@ study already records, so a view shows new entries without being rebuilt:
   observation's status and time and the branch's title; when the study has a current
   law, the rows of its measured metric gain ``law_value`` and every row ``law``.
 * ``entries``: one row per entry, with its type, branch, status, time and summary.
+* ``checks``: one row per check, with its statement, role, method, basis, status and
+  what the log derives for it: its state, how many runs it has and how they came out,
+  the ideas they sit under, and the reader's facts.
 * ``records/<view>``: every plugin record row of that view name across the study's
   sessions (``_meta["ai.iowarp.clio/ui_event"]`` on tool results), the newest event
   per ``(group, key)`` winning.
@@ -24,7 +27,7 @@ from clio_agent.gact.science_log.entries import EntryRejected
 from clio_agent.gact.science_log.formula import FormulaError, evaluate_formula, parse_formula
 
 STUDY_URI = re.compile(
-    r"^study://(?P<study>[A-Za-z0-9_-]+)/(?P<source>measurements|entries|records/(?P<view>[A-Za-z0-9_.-]+))$"
+    r"^study://(?P<study>[A-Za-z0-9_-]+)/(?P<source>measurements|entries|checks|records/(?P<view>[A-Za-z0-9_.-]+))$"
 )
 #: Hypothesis statuses that no longer stand as the study's law.
 _SET_ASIDE = frozenset({"refuted", "superseded", "withdrawn"})
@@ -48,8 +51,8 @@ def parse_study_uri(uri: str) -> tuple[str, str, str]:
     if match is None:
         raise EntryRejected(
             "study_uri_invalid",
-            "a study source is study://<study>/measurements, study://<study>/entries or "
-            "study://<study>/records/<view>",
+            "a study source is study://<study>/measurements, study://<study>/entries, "
+            "study://<study>/checks or study://<study>/records/<view>",
         )
     source = match.group("source")
     view = match.group("view") or ""
@@ -150,8 +153,46 @@ def _entry_rows(entries: list[dict[str, Any]], titles: dict[str, str]) -> list[d
             "summary": _summary(entry),
         }
         for entry in entries
-        if entry.get("type") not in {"status", "link"}
     ]
+
+
+def _check_rows(entries: list[dict[str, Any]], titles: dict[str, str]) -> list[dict[str, Any]]:
+    rows = []
+    for entry in entries:
+        if entry.get("type") != "check":
+            continue
+        fields = entry.get("fields") or {}
+        derived = entry.get("derived") or {}
+        rows.append(
+            {
+                "id": entry["id"],
+                "statement": str(fields.get("statement") or ""),
+                "role": str(fields.get("role") or ""),
+                "kind": str(fields.get("kind") or ""),
+                "method": str(fields.get("method") or ""),
+                "basis": str(fields.get("basis") or ""),
+                "status": entry.get("status", ""),
+                "state": derived.get("state", ""),
+                "runs": int(derived.get("runs") or 0),
+                "passes": int(derived.get("passes") or 0),
+                "failures": int(derived.get("failures") or 0),
+                "inconclusive": int(derived.get("inconclusive") or 0),
+                "declared_after_run": bool(derived.get("declared_after_run")),
+                "changed_after_outcome": bool(derived.get("changed_after_outcome")),
+                "approved_in_plan": bool(derived.get("approved_in_plan")),
+                "serves": ", ".join(
+                    row["to"] for row in entry.get("links") or () if row["relation"] == "serves"
+                ),
+                "ideas": ", ".join(
+                    str(idea.get("hypothesis") or "") for idea in derived.get("ideas") or ()
+                ),
+                "branch": entry["branch"],
+                "branch_title": titles.get(entry["branch"], entry["branch"]),
+                "newest_outcome": str(derived.get("newest_outcome") or ""),
+                "resolved_at": str(derived.get("resolved_at") or ""),
+            }
+        )
+    return rows
 
 
 def _record_rows(
@@ -202,6 +243,8 @@ def source_rows(app: Any, study: str, source: str, view: str = "") -> list[dict[
         return _measurement_rows(app, entries, titles)
     if source == "entries":
         return _entry_rows(entries, titles)
+    if source == "checks":
+        return _check_rows(entries, titles)
     return _record_rows(app, sessions, view, titles)
 
 

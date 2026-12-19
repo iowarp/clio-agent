@@ -1,18 +1,25 @@
 """The science log's tools, claimed by the ``science-log`` plugin.
 
 ``log_entry`` writes a finding, ``link`` adds a relation later, ``set_status``
-records a status change, ``query_log`` reads the study (measurements as rows), and
-``export_measurements`` writes measurements to a data file for the agent's own
-analysis. A refusal is a typed result (``accepted: false`` with a ``reason``); the
-log never judges whether a claim is right.
+records a status change, ``query_log`` reads a study (measurements as rows),
+``list_studies`` lists the workspace's studies, and ``export_measurements`` writes
+measurements to a data file for the agent's own analysis. A refusal is a typed result
+(``accepted: false`` with a ``reason``); the log never judges whether a claim is right.
+
+Two writes ask the person first, on the question path a fork's approval uses: waiving a
+check, and changing or withdrawing one that already has an outcome
+(:mod:`clio_agent.gact.science_log.approval`).
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from uuid import uuid4
 
 from clio_agent.gact.science_log.entries import ENTRY_TYPES, EntryRejected, type_signatures
+from clio_agent.gact.science_log.finish_state import undecided_after_conclusion
+from clio_agent.gact.science_log.unsettled import said
 
 #: Every tool name the ``science-log`` plugin may claim.
 SCIENCE_LOG_TOOLS: tuple[str, ...] = (
@@ -20,6 +27,7 @@ SCIENCE_LOG_TOOLS: tuple[str, ...] = (
     "link",
     "set_status",
     "query_log",
+    "list_studies",
     "export_measurements",
 )
 
@@ -60,16 +68,51 @@ def _summary(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def log_entry(type: str, fields: dict[str, Any], links: Any = None) -> dict[str, Any]:  # noqa: A002
+async def _decided(
+    app: Any, session_id: str, ask: dict[str, Any] | None, invocation: str
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """``(decision, refusal)`` for a write that may need the person's answer."""
+
+    if ask is None:
+        return None, None
+    from clio_agent.gact.science_log.approval import ask_person  # noqa: PLC0415
+
+    decision = await ask_person(app, session_id, ask, invocation)
+    if decision is None:
+        return None, {
+            "accepted": False,
+            "reason": "approval_pending",
+            "error": "approval_pending: the question to the person is still open",
+            "checks": [ask["check"]],
+        }
+    return decision, None
+
+
+async def log_entry(type: str, fields: dict[str, Any], links: Any = None) -> dict[str, Any]:  # noqa: A002
     """Write one entry of the study log."""
 
     from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
 
     app, session_id, invocation = _context()
+    log = science_log(app)
     try:
-        return _summary(science_log(app).write(session_id, type, fields, links, invocation))
+        ask = await asyncio.to_thread(log.approval_for_write, session_id, type, fields, links)
+        decision, waiting = await _decided(app, session_id, ask, invocation)
+        if waiting is not None:
+            return waiting
+        entry = await asyncio.to_thread(
+            log.write, session_id, type, fields, links, invocation, decision=decision
+        )
     except EntryRejected as refused:
         return refused.to_dict()
+    summary = _summary(entry)
+    if entry["type"] == "conclusion":
+        effective = await asyncio.to_thread(log.effective, entry["study"])
+        rows = undecided_after_conclusion(effective, entry["branch"])
+        if rows:
+            summary["unsettled"] = rows
+            summary["not_closed"] = said(rows)
+    return summary
 
 
 def link(from_id: str, relation: str, to_id: str) -> dict[str, Any]:
@@ -84,18 +127,50 @@ def link(from_id: str, relation: str, to_id: str) -> dict[str, Any]:
         return refused.to_dict()
 
 
-def set_status(entry_id: str, status: str, reason: str) -> dict[str, Any]:
+async def set_status(entry_id: str, status: str, reason: str) -> dict[str, Any]:
     """Record a status change of an entry, with its reason."""
 
     from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
 
     app, session_id, invocation = _context()
+    log = science_log(app)
     try:
-        return _summary(
-            science_log(app).set_status(session_id, entry_id, status, reason, invocation)
+        ask = await asyncio.to_thread(log.approval_for_status, session_id, entry_id, status, reason)
+        decision, waiting = await _decided(app, session_id, ask, invocation)
+        if waiting is not None:
+            return waiting
+        entry = await asyncio.to_thread(
+            log.set_status, session_id, entry_id, status, reason, invocation, decision=decision
         )
+        return {
+            **_summary(entry),
+            **({"answered_by": decision["answered_by"]} if decision else {}),
+        }
     except EntryRejected as refused:
         return refused.to_dict()
+
+
+def _study_to_read(log: Any, session_id: str, wanted: str) -> str:
+    """The caller's own study, or another study of its workspace named by id (SL12)."""
+
+    own = log.study_of(session_id)
+    if wanted and wanted != own:
+        if wanted in log.workspace_studies(session_id):
+            return wanted
+        if log.study_sessions(wanted):
+            raise EntryRejected(
+                "study_outside_workspace",
+                f"study {wanted!r} belongs to another workspace: a study reads the "
+                "studies of its own workspace",
+            )
+        raise EntryRejected("study_not_found", f"no study {wanted!r} on this server")
+    if own is None:
+        raise EntryRejected(
+            "study_missing",
+            "this session is not in a study: name one of the workspace's studies in "
+            "filter.study (list_studies lists them)",
+        )
+    return str(own)
 
 
 def _select(
@@ -104,10 +179,8 @@ def _select(
     from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
 
     log = science_log(app)
-    study = log.study_of(session_id)
-    if study is None:
-        raise EntryRejected("study_missing", "this session is not in a study")
     wanted = dict(filter or {})
+    study = _study_to_read(log, session_id, str(wanted.get("study") or ""))
     entries = log.effective(study)
 
     def keep(entry: dict[str, Any]) -> bool:
@@ -138,9 +211,10 @@ def _many(value: Any) -> set[str]:
 
 
 def query_log(filter: dict[str, Any] | None = None) -> dict[str, Any]:  # noqa: A002
-    """Read the study's entries, filtered; Observations' measurements also as rows."""
+    """Read a study's entries, filtered; Observations' measurements also as rows."""
 
     from clio_agent.gact.science_log.measurements import rows  # noqa: PLC0415
+    from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
 
     app, session_id, _invocation = _context()
     try:
@@ -152,6 +226,45 @@ def query_log(filter: dict[str, Any] | None = None) -> dict[str, Any]:  # noqa: 
         "branch": session_id,
         "entries": selected,
         "measurements": rows(selected),
+        "stops": science_log(app).stops(study),
+    }
+
+
+def study_summary(log: Any, study: str) -> dict[str, Any]:
+    """One study as ``list_studies`` and the tab's "Builds on" show it."""
+
+    entries = log.effective(study)
+    root = next((entry for entry in entries if entry["id"] == study), None)
+    everything = log.study_entries(study)
+
+    def count(kind: str) -> int:
+        return sum(1 for entry in entries if entry["type"] == kind)
+
+    return {
+        "study": study,
+        "question": str(((root or {}).get("fields") or {}).get("statement") or ""),
+        "session_id": str((root or {}).get("branch") or ""),
+        "concluded": any(
+            entry["type"] == "conclusion" and entry["status"] == "recorded" for entry in entries
+        ),
+        "ideas": count("hypothesis"),
+        "runs": count("observation"),
+        "checks": count("check"),
+        "last_written": str(everything[-1].get("created_at") or "") if everything else "",
+    }
+
+
+def list_studies() -> dict[str, Any]:
+    """The studies of this conversation's workspace."""
+
+    from clio_agent.gact.science_log.store import science_log  # noqa: PLC0415
+
+    app, session_id, _invocation = _context()
+    log = science_log(app)
+    own = log.study_of(session_id)
+    return {
+        "own_study": own or "",
+        "studies": [study_summary(log, study) for study in log.workspace_studies(session_id)],
     }
 
 
@@ -183,7 +296,7 @@ _TYPES = ", ".join(ENTRY_TYPES)
 def build_log_entry_tool() -> Any:
     return _native(
         log_entry,
-        "type,id,status,reason",
+        "type,id,status,reason,not_closed",
         name="log_entry",
         title="Log entry",
         desc=(
@@ -193,13 +306,28 @@ def build_log_entry_tool() -> Any:
             "unit?, conditions?}} (source.field is a path into the call's result, such as "
             "readings.0.value); a conclusion claim is {{text, cites, analysis_call?}}. An Observation "
             "cites the recorded calls behind it in from_calls (the call: reference each tool "
-            "result carries); a Conclusion's claims each cite entries. A view attaches a "
+            "result carries); a Conclusion's claims each cite entries. A check states what "
+            "must hold before the run that decides it: role objective is a target the work "
+            "must reach, role evidence a test that informs either way; method names the "
+            "engine and the result field that is the verdict, basis where the criterion and "
+            "its numbers came from; plan_item binds it to that item of the approved plan's "
+            "acceptance checklist and takes the item's text as its statement. An Observation "
+            "resolves a check with a check link and outcome {{call, field}}: the log copies "
+            "the verdict from that field of the cited call's result (true or false, the text "
+            "pass, fail or inconclusive, or a process's exit_code) and never takes it from "
+            "your words. Every run stays on the record under its idea. A Conclusion is "
+            "accepted when every check in its scope has an outcome, a claim cites a passing "
+            "run of each objective, and either an evidence check has an outcome or "
+            "unvalidated says what could not be checked here and why. A hypothesis may "
+            "record where it came from (arises_from: the results that prompted it or the "
+            "ideas it combines); a question may record the conclusion or question of an "
+            "earlier study it starts from (builds_on). A view attaches a "
             "dashboard this conversation published (dashboard_id: the report id "
             "publish_dashboard_report returned; build it with the create-dashboard skill) to "
             "the study; its charts and tables can read study://<study>/measurements, "
             "/entries or /records/<name>, which stay current as entries arrive. Returns the "
-            "entry id; "
-            "a refusal names its reason."
+            "entry id; a conclusion also returns the entries of its branch still shown as "
+            "undecided (not_closed); a refusal names its reason."
         ),
         args={
             "type": {"type": "string", "enum": list(ENTRY_TYPES)},
@@ -252,7 +380,10 @@ def build_set_status_tool() -> Any:
         name="set_status",
         title="Set entry status",
         desc="Record a status change of an entry (for a hypothesis: supported, refuted or "
-        "superseded), with the reason. The entry itself is never edited.",
+        "superseded), with the reason. The entry itself is never edited. Waiving a check "
+        "(status waived) asks the person first and records who answered; so does "
+        "withdrawing a check that already has an outcome. A no returns not_approved and "
+        "the check stays open.",
         args={
             "entry_id": {"type": "string"},
             "status": {"type": "string"},
@@ -270,9 +401,31 @@ def build_query_log_tool() -> Any:
         desc=(
             "Read the study's entries, every branch's, with sources and current status. "
             "filter may hold type, branch, status, ids, links_to (with relation), text and "
-            "limit. Observations' measurements also come back as rows."
+            "limit. Observations' measurements also come back as rows. A check comes back "
+            "with what the log derives for it (derived: its state, its runs, its outcomes "
+            "grouped by idea, and whether it was written after a run or changed after a "
+            "result), a conclusion with the checks in its scope, and stops lists the writes "
+            "the log refused and the person's decisions. filter.study reads another study "
+            "of this workspace by its id (list_studies gives the ids): what an earlier "
+            "study found can inform this one, and stays that study's record."
         ),
         args={"filter": {"anyOf": [{"type": "object"}, {"type": "null"}], "default": None}},
+        read_only=True,
+    )
+
+
+def build_list_studies_tool() -> Any:
+    return _native(
+        list_studies,
+        "own_study",
+        name="list_studies",
+        title="List studies",
+        desc=(
+            "List the studies of this workspace: each one's id, its root question, whether "
+            "it is concluded, how many ideas, runs and checks it holds and when it was last "
+            "written. Read one with query_log and filter.study."
+        ),
+        args={},
         read_only=True,
     )
 
@@ -300,7 +453,8 @@ BUILDERS = {
     "link": build_link_tool,
     "set_status": build_set_status_tool,
     "query_log": build_query_log_tool,
+    "list_studies": build_list_studies_tool,
     "export_measurements": build_export_measurements_tool,
 }
 
-__all__ = ["BUILDERS", "SCIENCE_LOG_TOOLS"]
+__all__ = ["BUILDERS", "SCIENCE_LOG_TOOLS", "study_summary"]

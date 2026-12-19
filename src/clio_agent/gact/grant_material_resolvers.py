@@ -146,6 +146,63 @@ def _resolve_claude_code(ctx: MaterialResolveContext) -> MaterialResolution | No
     )
 
 
+def _resolve_argonne(ctx: MaterialResolveContext) -> MaterialResolution | None:
+    """Resolve or refresh a short-lived ALCF Globus access token on the workstation.
+
+    Refresh tokens remain strictly in the workstation OS secret store and are
+    never returned. Only the short-lived bearer access token for the ALCF
+    inference gateway resource server is minted.
+    """
+    if ctx.issuer_location == "in_process_local":
+        return None
+    from clio_agent.providers import argonne_auth  # noqa: PLC0415
+
+    now = time.time()
+    target_rs = (ctx.resource_server or argonne_auth.GATEWAY_CLIENT_ID).strip()
+    token = ""
+    exp_s = now + float(ctx.spec.default_ttl_s)
+
+    # Check if the stored map already has a live token with sufficient TTL before
+    # triggering a workstation refresh.
+    stored = argonne_auth._load_stored_argonne_map()
+    if isinstance(stored, dict):
+        rs_entry = stored.get(target_rs)
+        if isinstance(rs_entry, dict):
+            raw_tok = str(rs_entry.get("access_token") or "").strip()
+            raw_exp = rs_entry.get("expires_at_seconds")
+            if raw_tok and isinstance(raw_exp, (int, float)):
+                margin = max(float(ctx.min_ttl_s), 60.0)
+                if float(raw_exp) - now >= margin:
+                    token = raw_tok
+                    exp_s = float(raw_exp)
+
+    if not token:
+        try:
+            token = argonne_auth.get_access_token(
+                force_refresh=bool(stored),
+                allow_interactive=False,
+            )
+        except Exception:  # noqa: BLE001
+            token = ""
+        if not token:
+            return None
+        # Re-read the refreshed expiry from SecretStore (never reading refresh_token).
+        refreshed_map = argonne_auth._load_stored_argonne_map()
+        if isinstance(refreshed_map, dict):
+            rs_entry = refreshed_map.get(target_rs)
+            if isinstance(rs_entry, dict):
+                raw_exp = rs_entry.get("expires_at_seconds")
+                if isinstance(raw_exp, (int, float)) and float(raw_exp) > now:
+                    exp_s = float(raw_exp)
+
+    return MaterialResolution(
+        credential=token,
+        credential_type="bearer",
+        expires_at_s=exp_s,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
 def _resolve_gateway_cloud_key(ctx: MaterialResolveContext) -> MaterialResolution | None:
     if not env_credentials_allowed():
         return None
@@ -174,6 +231,8 @@ def workstation_fallback_material_resolver(
     tokens or long-lived API keys over remote streams).
     """
     pid = ctx.provider_id.strip().lower()
+    if pid == "argonne":
+        return _resolve_argonne(ctx)
     if pid in {"copilot", "github"}:
         return _resolve_copilot_or_github(ctx)
     if pid == "codex":
@@ -186,5 +245,6 @@ def workstation_fallback_material_resolver(
 
 
 def ensure_workstation_grant_resolvers_registered(issuer: LocalIssuer) -> None:
-    """Attach the workstation fallback resolver onto ``issuer`` (idempotent)."""
+    """Attach workstation material resolvers onto ``issuer`` (idempotent)."""
+    issuer.register_material_resolver("argonne", _resolve_argonne)
     issuer.register_fallback_material_resolver(workstation_fallback_material_resolver)

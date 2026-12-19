@@ -314,6 +314,23 @@ def run_stop_hooks(
         cap=global_cap(),
     )
 
+    if result.redrive and completion is not None and completion.error:
+        # The turn itself failed (the provider refused, a usage limit): another turn would
+        # fail the same way, and the gate's question is one only a working turn can answer.
+        record_hook_reason(
+            "stop_redrive_skipped_turn_failed",
+            event=STOP,
+            session_id=session_id,
+            turn_id=turn_id,
+            error=str(completion.error.get("error") or completion.error.get("reason") or ""),
+            hook_ids=list(result.blocking_hook_ids),
+        )
+        return StopLoopResult(
+            reason=result.reason,
+            additional_context=result.additional_context,
+            new_state=prior,
+            blocking_hook_ids=result.blocking_hook_ids,
+        )
     # Persist the new counters (no fifth store: session.metadata, #948 pattern). Only
     # when we actually have a session record to update.
     if session is not None:

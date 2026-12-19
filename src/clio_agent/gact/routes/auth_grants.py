@@ -266,9 +266,11 @@ def register_auth_grants_routes(app: FastAPI) -> None:
                         }
                     },
                 )
+            seen_canonical: set[str] = set()
             for pid in body.providers:
-                norm = pid.strip().lower()
-                if norm:
+                norm = issuer.catalog.canonical_id(pid)
+                if norm and norm not in seen_canonical:
+                    seen_canonical.add(norm)
                     permissions.append(
                         GrantPermission(resource=f"{norm}:*", actions=["read", "write"])
                     )
@@ -325,6 +327,37 @@ def register_auth_grants_routes(app: FastAPI) -> None:
             grant_id=resp.grant.grant_id,
         )
         return out
+
+    @app.post("/v1/auth/grants/{grant_id}/bootstrap")
+    async def bootstrap_grant(grant_id: str, ttl_s: float = 300.0) -> dict[str, Any]:
+        """Convert a cached approved remote grant bundle into a single-use RAM bootstrap token.
+
+        Keeps the ephemeral Ed25519 leaf key strictly in workstation RAM until a remote job
+        or agent redeems ``claim_bootstrap`` once over ``clio-relay``'s ``0600`` Unix socket.
+        """
+        hub = get_issuer_stream_hub()
+        bundle = hub.pop_approved_bundle(grant_id)
+        if bundle is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "bootstrap_unavailable",
+                    "message": (f"No unconsumed remote grant bundle is available for {grant_id}."),
+                },
+            )
+        target_site = str(bundle.get("target_site") or "")
+        bounded_ttl = max(30.0, min(float(ttl_s), 900.0))
+        token = hub.register_bootstrap_bundle(
+            target_site=target_site,
+            bundle=bundle,
+            ttl_s=bounded_ttl,
+        )
+        return {
+            "grant_id": grant_id,
+            "target_site": target_site,
+            "bootstrap_token": token,
+            "ttl_s": bounded_ttl,
+        }
 
     @app.post("/v1/auth/grants/{grant_id}/revoke")
     async def revoke_grant(

@@ -17,7 +17,12 @@ from clio_agent.gact.builder.records import write_records
 from clio_agent.gact.builder.scope import ScopeRefused, build_scope, report_shown
 
 #: Every builder tool name a plugin may claim (``make_plugin`` is registered on its own).
-BUILDER_TOOLS: tuple[str, ...] = ("session_record", "optimize_scope", "optimize_report_shown")
+BUILDER_TOOLS: tuple[str, ...] = (
+    "session_record",
+    "optimize_scope",
+    "optimize_report_shown",
+    "plugin_files",
+)
 
 
 def _active() -> tuple[Any, str]:
@@ -68,6 +73,13 @@ async def optimize_report_shown(declined: list[dict[str, Any]] | None = None) ->
         return _refusal(exc, recorded=False)
 
 
+async def plugin_files(plugin: str) -> dict[str, Any]:
+    from clio_agent.gact.builder.plugin_files import plugin_files_of  # noqa: PLC0415
+
+    app, _session_id = _active()
+    return await asyncio.to_thread(plugin_files_of, app, plugin)
+
+
 def _native(func: Any, presentation: Any, **declaration: Any) -> Any:
     from clio_agent.gact.agents.tool_instrumentation import native_tool  # noqa: PLC0415
 
@@ -82,7 +94,9 @@ def build_session_record_tool() -> Any:
         desc=(
             "Write the full record of sessions (default: this conversation) into this "
             "conversation's scratch folder, children and flows included, and return each "
-            "file's path with a summary (turns, tool calls, children, size). Read the files "
+            "file's path with a summary (turns, tool calls, children, size, the person's "
+            "ratings of its answers). Each record's `ratings` holds every answer the person "
+            "gave a thumb or a comment, with the prompt and answer it belongs to. Read the files "
             "in run_code, not into context. Beside each, <id>.agent.json lists the plugins "
             "its agent carried. Only this conversation, sessions the person referenced with "
             "@ or by id, and the scope optimize_scope showed can be read (session_not_named)."
@@ -97,6 +111,24 @@ def build_session_record_tool() -> Any:
         },
         presentation=presentation.session_record,
         presentation_start=presentation.session_record_start,
+        read_only=True,
+    )
+
+
+def build_plugin_files_tool() -> Any:
+    return _native(
+        plugin_files,
+        name="plugin_files",
+        title="Plugin files",
+        desc=(
+            "The files of a plugin in the person's private marketplace, as written: each "
+            "file's path and text (skills, scripts, prompt fragments, plugin.json). For "
+            "reviewing a plugin from what it says, not from a description of it. A file "
+            "longer than 60,000 characters is cut and named in cut_at_chars; files that are "
+            "not text are named in not_text. plugin_not_found when there is no such plugin."
+        ),
+        args={"plugin": {"type": "string", "description": "The plugin's name."}},
+        presentation=presentation.plugin_files,
         read_only=True,
     )
 
@@ -151,6 +183,7 @@ def build_optimize_report_shown_tool() -> Any:
 
 BUILDERS = {
     "session_record": build_session_record_tool,
+    "plugin_files": build_plugin_files_tool,
     "optimize_scope": build_optimize_scope_tool,
     "optimize_report_shown": build_optimize_report_shown_tool,
 }

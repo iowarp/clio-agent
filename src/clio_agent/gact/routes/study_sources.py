@@ -1,7 +1,7 @@
 """``POST /v1/studies/{study}/table-query``: a view's live read of a study source.
 
 The body is the artifact table-query request plus ``source`` (``measurements``,
-``entries`` or ``records/<view>``). The source is built from the study's current
+``entries``, ``checks`` or ``records/<view>``). The source is built from the study's current
 record on every call, written to a temporary Parquet file, and run through the same
 filter, aggregate, downsample, sort and page pipeline as an artifact, so a view's chart
 reads a study exactly the way it reads a file. Nothing is cached: the next call sees

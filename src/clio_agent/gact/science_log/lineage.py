@@ -16,6 +16,11 @@ entry is rejected (``lineage_call_unknown``, ``lineage_call_outside_branch``). A
 measurement may name a field of a cited call's structured result instead of a value,
 and the log copies the value (``measurement_field_unknown`` when the result has no
 such field).
+
+An observation that resolves a check names the verdict the same way
+(``outcome: {call, field}``): the log reads the value at that field of the cited call's
+result and stores it as ``pass``, ``fail`` or ``inconclusive``. It compares nothing
+and computes nothing: the engine that ran returned the verdict.
 """
 
 from __future__ import annotations
@@ -145,9 +150,64 @@ def _field(value: Any, path: str) -> Any:
     return current
 
 
+def outcome_value(value: Any, field: str) -> str | None:
+    """A result's value as a check outcome, or ``None`` when it is not a verdict.
+
+    ``true`` and the text ``pass`` are a pass, ``false`` and the text ``fail`` a
+    failure, the text ``inconclusive`` is itself, and a process's ``exit_code`` passes
+    at 0 and fails at any other integer.
+    """
+
+    if isinstance(value, bool):
+        return "pass" if value else "fail"
+    if isinstance(value, str) and value.strip().lower() in {"pass", "fail", "inconclusive"}:
+        return value.strip().lower()
+    last = field.replace("[", ".").replace("]", "").replace("/", ".").rstrip(".").split(".")[-1]
+    if isinstance(value, int) and last == "exit_code":
+        return "pass" if value == 0 else "fail"
+    return None
+
+
+def _outcome(
+    fields: dict[str, Any], author: str, calls: dict[str, dict[str, Any]]
+) -> dict[str, Any] | None:
+    """The observation's outcome with its value copied from the cited call's result."""
+
+    named = fields.get("outcome")
+    if not named:
+        return None
+    _, call_id = parse_reference(named["call"], author)
+    call = calls.get(call_id)
+    if call is None:
+        raise EntryRejected(
+            "outcome_call_uncited",
+            f"the outcome names {named['call']!r}, a call the observation does not cite "
+            "in from_calls",
+        )
+    try:
+        raw = _field(json.loads(call.get("result_text") or "null"), named["field"])
+    except (KeyError, ValueError) as exc:
+        raise EntryRejected(
+            "measurement_field_unknown",
+            f"{named['call']} returned no field {named['field']!r}",
+        ) from exc
+    value = outcome_value(raw, named["field"])
+    if value is None:
+        shown = json.dumps(raw, default=str)
+        raise EntryRejected(
+            "outcome_value_invalid",
+            f"{named['field']!r} of {named['call']} holds "
+            f"{shown if len(shown) <= 80 else shown[:79] + '…'}, which is not a verdict: an "
+            "outcome is true or false, the text pass, fail or inconclusive, or a "
+            "process's exit_code",
+        )
+    return {"call": call["reference"], "field": named["field"], "value": value, "raw": raw}
+
+
 def observation_sources(app: Any, author: str, fields: dict[str, Any]) -> dict[str, Any]:
-    """``fields`` with ``lineage`` and ``artifacts`` filled from the cited calls and each
-    sourced measurement's value copied from its call's result."""
+    """``fields`` with ``lineage`` and ``artifacts`` filled from the cited calls, each
+    sourced measurement's value copied from its call's result, and the outcome's value
+    copied the same way."""
 
     if not fields.get("from_calls"):
         raise EntryRejected(
@@ -222,7 +282,21 @@ def observation_sources(app: Any, author: str, fields: dict[str, Any]) -> dict[s
         for call_id in calls
         for artifact in _artifacts(app, call_id)
     ]
-    return {**fields, "measurements": measurements, "lineage": lineage, "artifacts": artifacts}
+    outcome = _outcome(fields, author, calls)
+    return {
+        **fields,
+        "measurements": measurements,
+        "lineage": lineage,
+        "artifacts": artifacts,
+        **({"outcome": outcome} if outcome is not None else {}),
+    }
 
 
-__all__ = ["CALL_PREFIX", "call_reference", "find_call", "observation_sources", "parse_reference"]
+__all__ = [
+    "CALL_PREFIX",
+    "call_reference",
+    "find_call",
+    "observation_sources",
+    "outcome_value",
+    "parse_reference",
+]

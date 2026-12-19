@@ -55,10 +55,6 @@ class AskPerson(Exception):
     extra: dict[str, str] = field(default_factory=dict)
 
 
-class WaitingForPerson(Exception):
-    """Another caller's question is still unanswered after this caller's patience."""
-
-
 def _name(source: str) -> str:
     return DISPLAY_NAMES.get(source, source)
 
@@ -135,10 +131,15 @@ def exhausted(source: str, epoch: int, until: float, next_source: str) -> Decisi
 
 
 async def gate(decision: Decision) -> str:
-    """The person's answer to ``decision``: recorded, awaited, or asked now."""
+    """The person's answer to ``decision``: recorded, awaited, or asked now.
 
-    for _ in range(2):
-        state, value = SEARCH_LIMITS.claim(decision.topic)
+    One caller asks; every other caller of the same decision, in any conversation, waits
+    for that one answer for as long as the question stands. When the question is
+    withdrawn unanswered, a waiting caller asks it again.
+    """
+
+    while True:
+        state, value = SEARCH_LIMITS.claim(decision.topic, {"message": decision.message})
         if state == "answer":
             return value
         if state == "lead":
@@ -146,7 +147,16 @@ async def gate(decision: Decision) -> str:
         answer = await SEARCH_LIMITS.wait_for(decision.topic)
         if answer:
             return answer
-    raise WaitingForPerson(decision.topic)
+
+
+def question_closed(message: str) -> str:
+    """The harness closed, unanswered, the question that reads ``message``.
+
+    Returns the topic that was released (``""`` when the question was not a search
+    decision or was already answered).
+    """
+
+    return SEARCH_LIMITS.release_message(message)
 
 
 def apply_answer(topic: str, value: str) -> None:
@@ -183,11 +193,11 @@ __all__ = [
     "WEB_SOURCES_TOPIC",
     "AskPerson",
     "Decision",
-    "WaitingForPerson",
     "abandon",
     "apply_answer",
     "approval",
     "exhausted",
     "gate",
+    "question_closed",
     "web_approval",
 ]
