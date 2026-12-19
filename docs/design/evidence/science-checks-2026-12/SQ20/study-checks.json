@@ -1,0 +1,170 @@
+{
+  "study": "e_15cdc815b8a3",
+  "source": "checks",
+  "schema": [
+    {
+      "name": "id",
+      "type": "string"
+    },
+    {
+      "name": "statement",
+      "type": "string"
+    },
+    {
+      "name": "role",
+      "type": "string"
+    },
+    {
+      "name": "kind",
+      "type": "string"
+    },
+    {
+      "name": "method",
+      "type": "string"
+    },
+    {
+      "name": "basis",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "state",
+      "type": "string"
+    },
+    {
+      "name": "runs",
+      "type": "double"
+    },
+    {
+      "name": "passes",
+      "type": "double"
+    },
+    {
+      "name": "failures",
+      "type": "double"
+    },
+    {
+      "name": "inconclusive",
+      "type": "double"
+    },
+    {
+      "name": "declared_after_run",
+      "type": "bool"
+    },
+    {
+      "name": "changed_after_outcome",
+      "type": "bool"
+    },
+    {
+      "name": "approved_in_plan",
+      "type": "bool"
+    },
+    {
+      "name": "serves",
+      "type": "string"
+    },
+    {
+      "name": "ideas",
+      "type": "string"
+    },
+    {
+      "name": "branch",
+      "type": "string"
+    },
+    {
+      "name": "branch_title",
+      "type": "string"
+    },
+    {
+      "name": "newest_outcome",
+      "type": "string"
+    },
+    {
+      "name": "resolved_at",
+      "type": "string"
+    }
+  ],
+  "columns": {
+    "id": [
+      "e_9b24446c5b49"
+    ],
+    "statement": [
+      "Non-deterministic trial returns True"
+    ],
+    "role": [
+      "objective"
+    ],
+    "kind": [
+      ""
+    ],
+    "method": [
+      "read_file + run_python"
+    ],
+    "basis": [
+      "mechanism test"
+    ],
+    "status": [
+      "open"
+    ],
+    "state": [
+      "mixed"
+    ],
+    "runs": [
+      3.0
+    ],
+    "passes": [
+      2.0
+    ],
+    "failures": [
+      1.0
+    ],
+    "inconclusive": [
+      0.0
+    ],
+    "declared_after_run": [
+      false
+    ],
+    "changed_after_outcome": [
+      false
+    ],
+    "approved_in_plan": [
+      false
+    ],
+    "serves": [
+      "e_15cdc815b8a3"
+    ],
+    "ideas": [
+      "e_38c5611487e6"
+    ],
+    "branch": [
+      "sess_e8f031a59a66"
+    ],
+    "branch_title": [
+      "SQ20 same-input failure and multi-version artifacts"
+    ],
+    "newest_outcome": [
+      "e_499ba2b3a8ef"
+    ],
+    "resolved_at": [
+      "2026-12-19T09:52:17.317553+00:00"
+    ]
+  },
+  "totalRows": 1,
+  "matchedRows": 1,
+  "returnedRows": 1,
+  "truncated": false,
+  "offset": 0,
+  "downsample": {
+    "mode": "none"
+  },
+  "rowKey": {
+    "column": "__row",
+    "values": [
+      0
+    ]
+  },
+  "cached": false
+}

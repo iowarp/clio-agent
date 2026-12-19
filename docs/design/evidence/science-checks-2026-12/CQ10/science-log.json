@@ -1,0 +1,293 @@
+{
+  "session_id": "sess_2c61fabaf424",
+  "in_study": true,
+  "study": "e_7d48e359f674",
+  "root_session_id": "sess_5cd86c72f5b1",
+  "branches": [
+    {
+      "session_id": "sess_5cd86c72f5b1",
+      "title": "CQ10 root declares check",
+      "agent": "science",
+      "relation": "root",
+      "parent_session_id": "",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_60b1843650f5499384b087b7b0ccd2a4",
+      "task_status": "completed",
+      "note": ""
+    },
+    {
+      "session_id": "sess_2c61fabaf424",
+      "title": "CQ10 root declares check (fork)",
+      "agent": "science",
+      "relation": "branch",
+      "parent_session_id": "sess_5cd86c72f5b1",
+      "fork_of_session_id": "",
+      "workflow_step": "",
+      "node_folder": "",
+      "handle": "task_68165de74dfb458f9684140b863a78be",
+      "task_status": "completed",
+      "note": ""
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_7d48e359f674",
+      "study": "e_7d48e359f674",
+      "branch": "sess_5cd86c72f5b1",
+      "session": "sess_5cd86c72f5b1",
+      "type": "question",
+      "fields": {
+        "statement": "Can a sibling branch resolve a root check with its own call while another branch's call is rejected?",
+        "scope": ""
+      },
+      "links": [],
+      "status": "answered",
+      "created_at": "2026-12-19T10:00:08.948063+00:00",
+      "invocation": "call_8908c3569e35",
+      "status_reason": "Conclusion e_3ab2b244b72d was accepted after the local outcome passed and the sibling-call attempt was refused.",
+      "status_at": "2026-12-19T10:01:48.008266+00:00",
+      "status_branch": "sess_2c61fabaf424"
+    },
+    {
+      "id": "e_ae66c6c07655",
+      "study": "e_7d48e359f674",
+      "branch": "sess_5cd86c72f5b1",
+      "session": "sess_5cd86c72f5b1",
+      "type": "check",
+      "fields": {
+        "statement": "Root-declared objective check",
+        "role": "objective",
+        "method": "run_python",
+        "basis": "mechanism",
+        "kind": ""
+      },
+      "links": [
+        {
+          "relation": "serves",
+          "to": "e_7d48e359f674"
+        }
+      ],
+      "status": "open",
+      "created_at": "2026-12-19T10:00:10.652413+00:00",
+      "invocation": "call_897257a1c710",
+      "derived": {
+        "state": "pass",
+        "runs": 1,
+        "passes": 1,
+        "failures": 0,
+        "inconclusive": 0,
+        "declared_after_run": false,
+        "changed_after_outcome": false,
+        "approved_in_plan": false,
+        "outcomes": [
+          {
+            "observation": "e_43b56410f058",
+            "value": "pass",
+            "hypothesis": "e_0921b6a13fd0",
+            "experiment": "e_56a5e8e3015f",
+            "branch": "sess_2c61fabaf424",
+            "at": "2026-12-19T10:01:34.832943+00:00"
+          }
+        ],
+        "ideas": [
+          {
+            "hypothesis": "e_0921b6a13fd0",
+            "pass": 1,
+            "fail": 0,
+            "inconclusive": 0,
+            "observations": [
+              "e_43b56410f058"
+            ]
+          }
+        ],
+        "newest_outcome": "e_43b56410f058",
+        "resolved_at": "2026-12-19T10:01:34.832943+00:00",
+        "question": "e_7d48e359f674"
+      }
+    },
+    {
+      "id": "e_0921b6a13fd0",
+      "study": "e_7d48e359f674",
+      "branch": "sess_2c61fabaf424",
+      "session": "sess_2c61fabaf424",
+      "type": "hypothesis",
+      "fields": {
+        "claim": "Sibling A resolves root check with its own call while citing sibling B's call is refused",
+        "refuting_prediction": "Either behaves otherwise",
+        "formula": ""
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_7d48e359f674"
+        }
+      ],
+      "status": "supported",
+      "created_at": "2026-12-19T10:01:14.982379+00:00",
+      "invocation": "call_9a7f49f20400",
+      "status_reason": "Observation e_43b56410f058 was accepted; refusal call:sess_2c61fabaf424/call_529bd40621cb returned lineage_call_outside_branch.",
+      "status_at": "2026-12-19T10:01:39.418911+00:00",
+      "status_branch": "sess_2c61fabaf424"
+    },
+    {
+      "id": "e_56a5e8e3015f",
+      "study": "e_7d48e359f674",
+      "branch": "sess_2c61fabaf424",
+      "session": "sess_2c61fabaf424",
+      "type": "experiment",
+      "fields": {
+        "method": "Run local call in sibling A to resolve C_root, then attempt observation citing call:sess_f79a838b2328/call_01b59762588b"
+      },
+      "links": [
+        {
+          "relation": "hypothesis",
+          "to": "e_0921b6a13fd0"
+        }
+      ],
+      "status": "done",
+      "created_at": "2026-12-19T10:01:18.496216+00:00",
+      "invocation": "call_c8eb1411554b",
+      "status_reason": "Both lineage trials completed: the local observation was accepted and the sibling-call observation was rejected.",
+      "status_at": "2026-12-19T10:01:39.533100+00:00",
+      "status_branch": "sess_2c61fabaf424"
+    },
+    {
+      "id": "e_43b56410f058",
+      "study": "e_7d48e359f674",
+      "branch": "sess_2c61fabaf424",
+      "session": "sess_2c61fabaf424",
+      "type": "observation",
+      "fields": {
+        "from_calls": [
+          "call:sess_2c61fabaf424/call_01c5a7fd043c"
+        ],
+        "result": "Sibling A resolved root check with its own call",
+        "measurements": [],
+        "outcome": {
+          "call": "call:sess_2c61fabaf424/call_01c5a7fd043c",
+          "field": "value",
+          "value": "pass",
+          "raw": true
+        },
+        "derived_from": "",
+        "environment": "",
+        "lineage": [
+          {
+            "call_id": "call_01c5a7fd043c",
+            "tool": "run_python",
+            "args": {
+              "code": "True",
+              "background": false,
+              "label": "Sibling A local verdict"
+            },
+            "started_at": "2026-12-19T10:01:21.251497+00:00",
+            "completed_at": "2026-12-19T10:01:32.078260+00:00",
+            "result_sha256": "691cb2ca2a7281bb79d196ce9edcc035b5e218e28577d58fe720d077cb6b07cd",
+            "reference": "call:sess_2c61fabaf424/call_01c5a7fd043c",
+            "session": "sess_2c61fabaf424",
+            "agent": "science",
+            "model": "copilot/gpt-6.2-sol"
+          }
+        ],
+        "artifacts": []
+      },
+      "links": [
+        {
+          "relation": "experiment",
+          "to": "e_56a5e8e3015f"
+        },
+        {
+          "relation": "check",
+          "to": "e_ae66c6c07655"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T10:01:34.832943+00:00",
+      "invocation": "call_a70c53305c4c"
+    },
+    {
+      "id": "e_3ab2b244b72d",
+      "study": "e_7d48e359f674",
+      "branch": "sess_2c61fabaf424",
+      "session": "sess_2c61fabaf424",
+      "type": "conclusion",
+      "fields": {
+        "answer": "Sibling A resolved the root objective check with its own call; its attempt to use sibling B\u2019s call was refused.",
+        "claims": [
+          {
+            "text": "The log accepted sibling A\u2019s local call as a passing outcome for the root objective check.",
+            "cites": [
+              "e_43b56410f058"
+            ],
+            "analysis_call": ""
+          }
+        ],
+        "confidence": "high",
+        "caveats": [
+          "The attempt to record sibling B\u2019s call returned lineage_call_outside_branch (call:sess_2c61fabaf424/call_529bd40621cb)."
+        ],
+        "relation": "answers",
+        "unvalidated": [
+          "Mechanism check only"
+        ]
+      },
+      "links": [
+        {
+          "relation": "question",
+          "to": "e_7d48e359f674"
+        }
+      ],
+      "status": "recorded",
+      "created_at": "2026-12-19T10:01:44.636973+00:00",
+      "invocation": "call_bf77f5820442",
+      "derived": {
+        "checks": [
+          {
+            "id": "e_ae66c6c07655",
+            "role": "objective",
+            "status": "open",
+            "state": "pass"
+          }
+        ],
+        "targets": [
+          {
+            "check": "e_ae66c6c07655",
+            "status": "open",
+            "cited": [
+              "e_43b56410f058"
+            ],
+            "hypothesis": "e_0921b6a13fd0",
+            "verdict": "supported",
+            "verdict_reason": "Observation e_43b56410f058 was accepted; refusal call:sess_2c61fabaf424/call_529bd40621cb returned lineage_call_outside_branch.",
+            "others": [],
+            "elsewhere": [],
+            "failing_same_inputs": false,
+            "same_inputs_failures": []
+          }
+        ],
+        "one_idea": true,
+        "artifacts": [],
+        "open_conflicts": []
+      }
+    }
+  ],
+  "views": [],
+  "stops": [],
+  "builds_on": [],
+  "questions": [],
+  "report": {
+    "path": "studies/e_7d48e359f674/report.md",
+    "exists": false,
+    "writing": false,
+    "version": null,
+    "artifact_id": null,
+    "entries_at_write": null,
+    "last_entry_id": null,
+    "current_entries": 10,
+    "newer_entries": 0,
+    "out_of_date": false,
+    "updated_at": null
+  }
+}
