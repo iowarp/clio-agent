@@ -1,0 +1,19 @@
+{
+  "session_id": "sess_09c80dec75d6",
+  "workspace_id": "ws_2e2e72e805d9",
+  "commit": "768670082",
+  "marketplace_commit": "893b4946",
+  "provider": "copilot",
+  "model": "gpt-6.2-sol",
+  "prompt": "Fit an exponential with an offset instead.",
+  "pre_mq3_sha256": "ff19c99a0d28",
+  "post_mq3_sha256": "12bd22aa3d46",
+  "fs_write_file_calls_in_mq3": 0,
+  "fs_edit_file_calls_in_mq3": 0,
+  "shell_bash_calls_in_mq3": 0,
+  "browser_reopen_or_reload_in_mq3": 0,
+  "autosaved_via_pairing_kernel": true,
+  "live_updated_via_watch": true,
+  "phone_console_errors": [],
+  "phone_failed_requests": []
+}

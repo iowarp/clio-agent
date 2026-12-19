@@ -1,57 +1,32 @@
 {
-  "session_id": "sess_37c60ea2b91d",
-  "workspace_id": "ws_f9d473b833ca",
+  "session_id": "sess_09c80dec75d6",
+  "workspace_id": "ws_2e2e72e805d9",
+  "commit": "768670082",
+  "marketplace_commit": "893b4946",
   "provider": "copilot",
   "model": "gpt-6.2-sol",
-  "marketplace_commit": "893b4946",
-  "page_id": "p2",
   "ui": {
     "beforePres": "app",
     "itemText": "Show the address",
     "afterPres": "browser",
-    "addrValue": "http://127.0.0.1:52454/",
-    "buttons": [
-      "Back",
-      "Forward",
-      "Reload",
-      "Add to message",
-      "Comments",
-      "Downloads",
-      "Open in your browser",
-      "Open options",
-      "More actions"
-    ]
+    "addrValue": "http://127.0.0.1:59805/"
   },
   "consoleErrors": [],
   "failedRequests": [],
-  "page_state_after": {
-    "id": "p2",
-    "label": "Oscillator decay",
-    "presentation": "browser",
-    "url": "http://127.0.0.1:52454/",
-    "host": "127.0.0.1",
-    "title": "Oscillator decay",
-    "session_id": "sess_37c60ea2b91d"
-  },
   "token_verification": {
-    "token_file": "D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_37c60ea2b91d\\osc-marimo.token",
-    "token_length": 32,
+    "token_file": "D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_09c80dec75d6\\oscillator-token.txt",
+    "token_length": 43,
     "browser_open_token_matches_file": true,
     "marimo_unauthenticated_get_root": {
-      "port": 52454,
+      "port": 59805,
       "status": 303,
       "location": "/auth/login?next=%2F"
     },
     "marimo_token_get_root": {
-      "port": 52454,
+      "port": 59805,
       "status": 303,
       "location": "/",
       "has_set_cookie": true
     }
-  },
-  "ui_export_html": {
-    "menu_path": "Conversation menu -> Export -> Download HTML",
-    "bytes": 29264725,
-    "sha256": "4b8a406729a6154e6bee56bbccaba34249086d87b30f30bd77c011210315979b"
   }
 }

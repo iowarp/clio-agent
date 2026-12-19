@@ -1,54 +1,310 @@
-{
-  "session_id": "sess_2aa3832a1610",
-  "clio_agent_commit": "f2598461b",
-  "marketplace_commit": "893b4946",
-  "processes": [
-    {
-      "pid": 4116,
-      "name": "marimo.exe",
-      "cmd": "D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpQkbScV\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 8769 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_2aa3832a1610\\oscillator-token.txt --watch",
-      "listen": []
-    },
-    {
-      "pid": 29168,
-      "name": "python.exe",
-      "cmd": "D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpFSpXQJ\\Scripts\\python.exe D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpFSpXQJ\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 8770 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_2aa3832a1610\\oscillator-editor-token.txt --skip-update-check",
-      "listen": []
-    },
-    {
-      "pid": 35832,
-      "name": "python.exe",
-      "cmd": "D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpQkbScV\\Scripts\\python.exe D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpQkbScV\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 8769 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_2aa3832a1610\\oscillator-token.txt --watch",
-      "listen": []
-    },
-    {
-      "pid": 38788,
-      "name": "marimo.exe",
-      "cmd": "D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpFSpXQJ\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 8770 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_2aa3832a1610\\oscillator-editor-token.txt --skip-update-check",
-      "listen": []
-    },
-    {
-      "pid": 44364,
-      "name": "python.exe",
-      "cmd": "D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpFSpXQJ\\Scripts\\python.exe D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpFSpXQJ\\Scripts\\marimo.exe edit oscillator_app.py --headless --host 127.0.0.1 -p 8770 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_2aa3832a1610\\oscillator-editor-token.txt --skip-update-check",
-      "listen": [
-        "127.0.0.1:8770"
-      ]
-    },
-    {
-      "pid": 50824,
-      "name": "python.exe",
-      "cmd": "D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpQkbScV\\Scripts\\python.exe D:\\scratch-verif-marimo\\home2\\cache\\uv-shared\\builds-v0\\.tmpQkbScV\\Scripts\\marimo.exe run oscillator_app.py --headless --host 127.0.0.1 -p 8769 --token-password-file D:\\scratch-verif-marimo\\home2\\state\\scratch\\Desktop\\sess_2aa3832a1610\\oscillator-token.txt --watch",
-      "listen": [
-        "127.0.0.1:8769"
-      ]
-    },
-    {
-      "pid": 52568,
-      "name": "powershell.exe",
-      "cmd": "powershell.exe -NoProfile -NoLogo -NonInteractive -Command try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}; try { if (Microsoft.PowerShell.Utility\\Get-Variable -Name PSStyle -ErrorAction Ignore) { $PSStyle.OutputRendering = 'PlainText' } } catch {}; function Clear-Host {}; $global:LASTEXITCODE = 0; $__copilotExitCode = 1; $__copilotTerminatingError = $null; . { try { $global:LASTEXITCODE = 0\n$env:PYTHONIOENCODING = \"utf-8\"\n@'\nimport json, os, pathlib, re, psutil\n\nrepo = pathlib.Path(r\"D:\\Libraries\\Documents\\projects\\copilot-worktrees\\clio-agent\\jaimecernuda-legendary-enigma\")\nev = repo / \"docs\" / \"design\" / \"evidence\" / \"marimo-app-2026-12\"\n\nlisteners = []\nfor proc in psutil.process_iter([\"pid\", \"name\", \"cmdline\"]):\n    try:\n        cmd_list = proc.info[\"cmdline\"] or []\n        cmd = \" \".join(cmd_list)\n        if \"oscillator_app.py\" in cmd and (\"marimo\" in proc.info[\"name\"].lower() or \"-m marimo\" in cmd.lower() or \"marimo.exe\" in cmd.lower()):\n            conns = [f\"{c.laddr.ip}:{c.laddr.port}\" for c in proc.net_connections(kind=\"inet\") if c.status == psutil.CONN_LISTEN]\n            listeners.append({\"pid\": proc.info[\"pid\"], \"name\": proc.info[\"name\"], \"cmd\": cmd, \"listen\": conns})\n    except (psutil.NoSuchProcess, psutil.AccessDenied):\n        pass\n(ev / \"MQ10\" / \"listeners-mq3-clean.json\").write_text(json.dumps({\n    \"session_id\": \"sess_2aa3832a1610\",\n    \"clio_agent_commit\": \"f2598461b\",\n    \"marketplace_commit\": \"893b4946\",\n    \"processes\": listeners,\n    \"all_bound_to_127_0_0_1\": all(\n        all(addr.startswith(\"127.0.0.1:\") for addr in item[\"listen\"])\n        for item in listeners\n    ),\n}, indent=2) + \"\\n\", encoding=\"utf-8\", newline=\"\\n\")\nprint(\"MQ10_CLEAN_COUNT=\", len(listeners))\n\npat = re.compile(r\"marimo\", re.IGNORECASE)\npy_hits = []\nfor base in [repo / \"src\", repo / \"tests\"]:\n    for root, dirs, files in os.walk(base):\n        dirs[:] = [d for d in dirs if d not in (\"__pycache__\", \".git\")]\n        for fn in files:\n            if fn.endswith(\".py\"):\n                f = pathlib.Path(root) / fn\n                if pat.search(f.read_text(encoding=\"utf-8\", errors=\"replace\")):\n                    py_hits.append(str(f.relative_to(repo)))\n\nts_hits = []\ntui_root = repo / \"external\" / \"gact-tui\"\nfor root, dirs, files in os.walk(tui_root):\n    dirs[:] = [d for d in dirs if d not in (\"node_modules\", \"dist\", \".git\", \"target\", \"coverage\")]\n    for fn in files:\n        if fn.endswith((\".ts\", \".tsx\")):\n            f = pathlib.Path(root) / fn\n            if pat.search(f.read_text(encoding=\"utf-8\", errors=\"replace\")):\n                ts_hits.append(str(f.relative_to(tui_root)))\n\nmq11_data = {\n    \"clio_agent_commit\": \"f2598461b\",\n    \"gact_tui_commit\": \"b6af4fe4\",\n    \"clio_agent_py_matches\": py_hits,\n    \"gact_tui_ts_tsx_matches\": ts_hits,\n}\n(ev / \"MQ11\" / \"marimo-search.json\").write_text(json.dumps(mq11_data, indent=2) + \"\\n\", encoding=\"utf-8\", newline=\"\\n\")\nprint(\"MQ11_HITS=\", json.dumps(mq11_data))\n'@ | D:\\scratch-verif-marimo\\venv\\Scripts\\python.exe -\n } catch { $__copilotTerminatingError = $_ } finally { $__copilotSuccess = $?; if ($null -ne $__copilotTerminatingError) { $__copilotExitCode = 1 } elseif (-not $__copilotSuccess -and $LASTEXITCODE -is [int] -and $LASTEXITCODE -ne 0) { $__copilotExitCode = $LASTEXITCODE } elseif (-not $__copilotSuccess) { $__copilotExitCode = 1 } else { $__copilotExitCode = 0 } } } | Microsoft.PowerShell.Core\\Out-Default; if ($null -ne $__copilotTerminatingError) { throw $__copilotTerminatingError }; exit $__copilotExitCode",
-      "listen": []
-    }
-  ],
-  "all_bound_to_127_0_0_1": true
-}
+[
+  {
+    "pid": 7800,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 54804,
+    "is_marimo": true
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "::1",
+    "port": 54804,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 57551,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 64090,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "::1",
+    "port": 56948,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 52870,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 62621,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 18811,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 61807,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 53628,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 63275,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 56926,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 64089,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "::1",
+    "port": 64653,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 53605,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "::1",
+    "port": 57562,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 51893,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 59805,
+    "is_marimo": false
+  },
+  {
+    "pid": 8056,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 62625,
+    "is_marimo": false
+  },
+  {
+    "pid": 8228,
+    "name": "codex.exe",
+    "ip": "127.0.0.1",
+    "port": 57553,
+    "is_marimo": true
+  },
+  {
+    "pid": 8228,
+    "name": "codex.exe",
+    "ip": "127.0.0.1",
+    "port": 57554,
+    "is_marimo": true
+  },
+  {
+    "pid": 10592,
+    "name": "codex.exe",
+    "ip": "127.0.0.1",
+    "port": 62627,
+    "is_marimo": false
+  },
+  {
+    "pid": 10592,
+    "name": "codex.exe",
+    "ip": "127.0.0.1",
+    "port": 62628,
+    "is_marimo": false
+  },
+  {
+    "pid": 14836,
+    "name": "clio-run.exe",
+    "ip": "127.0.0.1",
+    "port": 28811,
+    "is_marimo": false
+  },
+  {
+    "pid": 14836,
+    "name": "clio-run.exe",
+    "ip": "127.0.0.1",
+    "port": 28814,
+    "is_marimo": false
+  },
+  {
+    "pid": 14836,
+    "name": "clio-run.exe",
+    "ip": "127.0.0.1",
+    "port": 28812,
+    "is_marimo": false
+  },
+  {
+    "pid": 14836,
+    "name": "clio-run.exe",
+    "ip": "127.0.0.1",
+    "port": 28813,
+    "is_marimo": false
+  },
+  {
+    "pid": 15208,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 59863,
+    "is_marimo": false
+  },
+  {
+    "pid": 30136,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 57562,
+    "is_marimo": true
+  },
+  {
+    "pid": 30560,
+    "name": "node.exe",
+    "ip": "127.0.0.1",
+    "port": 18819,
+    "is_marimo": false
+  },
+  {
+    "pid": 31260,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 60663,
+    "is_marimo": true
+  },
+  {
+    "pid": 35008,
+    "name": "codex.exe",
+    "ip": "127.0.0.1",
+    "port": 56932,
+    "is_marimo": true
+  },
+  {
+    "pid": 35008,
+    "name": "codex.exe",
+    "ip": "127.0.0.1",
+    "port": 56934,
+    "is_marimo": true
+  },
+  {
+    "pid": 35176,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 18814,
+    "is_marimo": false
+  },
+  {
+    "pid": 35176,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 18813,
+    "is_marimo": false
+  },
+  {
+    "pid": 39636,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 28644,
+    "is_marimo": true
+  },
+  {
+    "pid": 40760,
+    "name": "codex.exe",
+    "ip": "127.0.0.1",
+    "port": 60460,
+    "is_marimo": false
+  },
+  {
+    "pid": 40760,
+    "name": "codex.exe",
+    "ip": "127.0.0.1",
+    "port": 60459,
+    "is_marimo": false
+  },
+  {
+    "pid": 48760,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 51284,
+    "is_marimo": false
+  },
+  {
+    "pid": 49092,
+    "name": "codex.exe",
+    "ip": "127.0.0.1",
+    "port": 63722,
+    "is_marimo": true
+  },
+  {
+    "pid": 49092,
+    "name": "codex.exe",
+    "ip": "127.0.0.1",
+    "port": 63721,
+    "is_marimo": true
+  },
+  {
+    "pid": 49412,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 56948,
+    "is_marimo": true
+  },
+  {
+    "pid": 52428,
+    "name": "node.exe",
+    "ip": "127.0.0.1",
+    "port": 18812,
+    "is_marimo": false
+  },
+  {
+    "pid": 55364,
+    "name": "python.exe",
+    "ip": "127.0.0.1",
+    "port": 64653,
+    "is_marimo": true
+  }
+]
