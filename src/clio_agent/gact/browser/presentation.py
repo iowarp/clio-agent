@@ -133,7 +133,9 @@ def _body(
     page = _mapping(row.get("page"))
     page_id = str(page.get("id") or args.get("page") or "")
     if name == "browser_open":
-        return f"Opened {page_id}", _page_link(row)
+        # A page drawn as content has no address row, so the row says how it opened.
+        opened = f"Opened {page_id} as an app" if row.get("presentation") == "app" else ""
+        return opened or f"Opened {page_id}", _page_link(row)
     if name == "browser_pages":
         pages = [p for p in row.get("pages") or () if isinstance(p, Mapping)]
         lines = [f"{p.get('id')}: {p.get('label') or 'untitled'}, {p.get('url')}" for p in pages]
@@ -183,7 +185,8 @@ def _body(
             blocks.append(
                 {"id": "screenshot", "type": "text", "label": "Saved", "text": str(shot["path"])}
             )
-        return f"PNG, {size // 1024} KB" if size else "Screenshot", blocks
+        at = f" at {int(shot['width'])} px wide" if shot.get("width") else ""
+        return (f"PNG, {size // 1024} KB{at}" if size else f"Screenshot{at}"), blocks
     if name == "browser_evaluate":
         script = {
             "id": "expression",
