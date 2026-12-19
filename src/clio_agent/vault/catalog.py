@@ -320,7 +320,7 @@ def _builtin_providers() -> tuple[ProviderSpec, ...]:
                     refresh="none",
                     sign_in="none",
                     swarm_disallowed=True,
-                    swarm_off_reason_code="external_signin",
+                    swarm_off_reason_code="custom",
                     swarm_off_reason=(
                         "Sign in through CLIO first (setup-token) to use Claude Code in a swarm."
                     ),
