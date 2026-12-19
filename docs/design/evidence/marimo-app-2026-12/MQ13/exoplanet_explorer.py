@@ -51,23 +51,34 @@ def _(bands, data, mo):
             "methods": mo.ui.multiselect(methods, value=[method] if method else [], label="Discovery methods"),
             "stars": mo.ui.multiselect(classes, label="Host spectral classes"),
             "distance": mo.ui.multiselect(bands, label="Distance bands"),
-            "max_pc": mo.ui.number(start=0, stop=100000, step=1, value=0, label="Max distance (pc; 0 = no limit)"),
+            "max_pc": mo.ui.text(label="Max distance (pc)", placeholder="No limit", debounce=True, full_width=False),
             "multi": mo.ui.checkbox(label="Multi-planet systems only"),
         })
+
+    def distance_limit(value):
+        try:
+            limit = float(value)
+        except (TypeError, ValueError):
+            return None
+        return limit if 0 < limit < float("inf") else None
 
     def filtered(options):
         out = data
         for key, col in [("methods", "discoverymethod"), ("stars", "Star class"), ("distance", "Distance band")]:
             if options[key]:
                 out = out[out[col].isin(options[key])]
-        if options["max_pc"]:
-            out = out[out["sy_dist"].le(options["max_pc"])]
+        limit = distance_limit(options["max_pc"])
+        if limit is not None:
+            out = out[out["sy_dist"].le(limit)]
         if options["multi"]:
             out = out[out["Catalog system size"].gt(1)]
         return out
 
     def control_row(widget):
-        return mo.hstack([widget[k] for k in ("methods", "stars", "distance", "max_pc", "multi")], justify="start", align="center", wrap=True, gap=1)
+        return mo.vstack([
+            mo.hstack([widget[k] for k in ("methods", "stars", "distance", "multi")], justify="start", align="center", wrap=True, gap=1),
+            widget["max_pc"].style({"max-width": "245px", "padding-right": "12px"}),
+        ], gap=0.5)
 
     return control_row, controls, filtered
 
@@ -130,8 +141,16 @@ def _(alt, bands, color_by, control_row, explore_filter, filtered, labels, mo, x
         else:
             _spec = _spec.mark_circle(size=37, opacity=.54, color="#3972c7", clip=True)
         _chart = mo.ui.altair_chart(_spec.properties(width="container", height=355).configure_axis(gridOpacity=0.16), chart_selection=False, legend_selection=False)
+    _provenance = []
+    if {_x, _y} == {"pl_rade", "pl_bmasse"}:
+        _provenance.append(mo.callout(mo.md(
+            "**What makes the sharp mass–radius band?** It comes from values calculated by the "
+            "[NASA Exoplanet Archive](https://exoplanetarchive.ipac.caltech.edu/docs/pscp_about.html) "
+            "using a mass–radius formula when one of the two values was missing, not from independent "
+            "measurements of both properties. The CSV does not flag which individual values were calculated."
+        ), kind="info"))
     explore_view = mo.vstack([mo.md("## Relationships\nChoose two properties, then hover over a point to identify the planet. Empty filters include all categories."),
-        control_row(explore_filter), _axes, _info, _chart])
+        control_row(explore_filter), _axes, *_provenance, _info, _chart])
     return (explore_view,)
 
 
@@ -217,8 +236,8 @@ def _(alt, data, fields, match_note, mo, pd, world_multi, world_pick, world_quer
         _host_facts = {"Reported spectral type": "st_spectype", "Grouped class": "Star class", "Effective temperature (K)": "st_teff",
             "Stellar radius (solar radii)": "st_rad", "Stellar mass (solar masses)": "st_mass", "Metallicity (dex)": "st_met",
             "Catalog star count": "sy_snum", "Reported planet count": "sy_pnum"}
-        _facts = mo.hstack([mo.vstack([mo.md("#### Planet properties"), mo.ui.table(pd.DataFrame({"Property": list(_planet_facts), "Value": [_show(_planet[k]) for k in _planet_facts.values()]}), selection=None, pagination=False)]),
-            mo.vstack([mo.md("#### Host properties (selected planet row)"), mo.ui.table(pd.DataFrame({"Property": list(_host_facts), "Value": [_show(_planet[k]) for k in _host_facts.values()]}), selection=None, pagination=False)])], widths="equal", wrap=True)
+        _facts = mo.vstack([mo.vstack([mo.md("#### Planet properties"), mo.ui.table(pd.DataFrame({"Property": list(_planet_facts), "Value": [_show(_planet[k]) for k in _planet_facts.values()]}), selection=None, pagination=False)]),
+            mo.vstack([mo.md("#### Host properties (selected planet row)"), mo.ui.table(pd.DataFrame({"Property": list(_host_facts), "Value": [_show(_planet[k]) for k in _host_facts.values()]}), selection=None, pagination=False)])], gap=1)
         _tab_cols = {"pl_name": "Planet", "pl_orbper": "Orbital period (days)", "pl_orbsmax": "Semimajor axis (AU)",
             "pl_bmasse": "Mass (Earth masses)", "pl_rade": "Radius (Earth radii)", "pl_insol": "Insolation (Earth fluxes)", "pl_eqt": "Equilibrium temperature (K)"}
         _chart_rows = _neighbors.loc[_neighbors["pl_orbper"].gt(0), ["pl_name", "pl_orbper"]].assign(
