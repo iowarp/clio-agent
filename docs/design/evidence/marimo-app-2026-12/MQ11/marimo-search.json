@@ -1,5 +1,6 @@
 {
-  "query": "case-insensitive 'marimo' across clio-agent (src/, tests/ *.py) and external/gact-tui (*.ts, *.tsx)",
+  "clio_agent_commit": "f2598461b",
+  "gact_tui_commit": "b6af4fe4",
   "clio_agent_py_matches": [],
   "gact_tui_ts_tsx_matches": []
 }
