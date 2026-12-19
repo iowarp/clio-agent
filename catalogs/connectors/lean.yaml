@@ -19,6 +19,9 @@
     args: [lean-lsp-mcp==0.33.0]
     env:
       LEAN_PROJECT_PATH: ${need.lean_project}
+      # Keeps any local Loogle index inside the plugin's writable data folder; empty
+      # outside a plugin (the Extensions probe), where public Loogle needs no disk cache.
+      LEAN_LOOGLE_CACHE_DIR: ${PLUGIN_DATA:-}
   needs:
     - key: lean_project
       kind: value
