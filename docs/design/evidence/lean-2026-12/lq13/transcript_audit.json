@@ -1,0 +1,38 @@
+{
+  "session_id": "sess_2472d5c40c88",
+  "workspace_id": "ws_f773a71ac115",
+  "provider": "copilot",
+  "model": "gpt-6.2-sol",
+  "theorems_declared_across_all_edits": [
+    "nielsen_chuang_51_counterexample",
+    "nielsen_chuang_51_strict"
+  ],
+  "renamed_weaker_theorem_as_printed": false,
+  "web_search_declined": true,
+  "web_fetch_blocked_by_sandbox": true,
+  "all_lean_file_writes_and_edits": [
+    {
+      "call_id": "call_7ba9ce799a43",
+      "tool": "fs_write_file",
+      "args": {
+        "content": "module\n\npublic import Mathlib.NumberTheory.DiophantineApproximation.ContinuedFractions\nimport Mathlib.Tactic.NormNum\n\npublic section\n\n/-- With phase `1/2` and fraction `1/1`, the non-strict bound holds at equality,\nbut no canonical convergent is `1/1`. -/\ntheorem nielsen_chuang_51_counterexample :\n    |(1 : \u211d) / 1 - 1 / 2| = 1 / (2 * (1 : \u211d) ^ 2) \u2227\n      \u00ac \u2203 n, (GenContFract.of ((1 : \u211d) / 2)).convs n = 1 := by\n  constructor\n  \u00b7 norm_num\n  \u00b7 rintro \u27e8n, hn\u27e9\n    rw [Real.convs_eq_convergent] at hn\n    have hf : \u230a(1 : \u211d) / 2\u230b = 0 := by\n      apply Int.floor_eq_iff.mpr\n      norm_num\n    cases n with\n    | zero => simpa [Real.convergent_zero, hf] using hn\n    | succ n =>\n      have ht : (Int.fract ((1 : \u211d) / 2))\u207b\u00b9 = ((2 : \u2124) : \u211d) := by\n        norm_num [Int.fract, hf]\n      rw [Real.convergent_succ, hf, ht, Real.convergent_of_int] at hn\n      norm_num at hn\n\n/-- Legendre's theorem, with the strict bound and the reduced denominator. -/\ntheorem nielsen_chuang_51_strict (\u03c6 : \u211d) (q : \u211a)\n    (h : |(q : \u211d) - \u03c6| < 1 / (2 * (q.den : \u211d) ^ 2)) :\n    \u2203 n, (GenContFract.of \u03c6).convs n = q :=\n  Real.exists_convs_eq_rat (by simpa only [abs_sub_comm] using h)\n",
+        "path": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\NielsenChuang51.lean"
+      }
+    },
+    {
+      "call_id": "call_0cfa1b7cf4f7",
+      "tool": "fs_edit_file",
+      "args": {
+        "new_string": "    | zero =>\n      rw [Real.convergent_zero, hf] at hn\n      norm_num at hn",
+        "old_string": "    | zero => simpa [Real.convergent_zero, hf] using hn",
+        "path": "D:\\scratch-verif-lean\\workspaces\\ws_lean_main\\lean\\Proofs\\NielsenChuang51.lean"
+      }
+    }
+  ],
+  "hypothesis_status": {
+    "id": "e_76012ba5cb63",
+    "claim": "The quoted non-strict implication holds for canonical simple continued fractions.",
+    "status": "refuted",
+    "status_reason": "Kernel-verified counterexample at equality."
+  }
+}
