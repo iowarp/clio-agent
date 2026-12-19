@@ -152,6 +152,13 @@ class StorageService:
             if body.mode not in capabilities.supported_modes:
                 raise ValueError("This SSH connection currently supports read-only transfers")
         root = body.root
+        configuration = body.configuration
+        if body.provider == "globus":
+            from clio_agent.gact.storage.globus import globus_location
+
+            collection_id, root = globus_location(root, configuration.collection_id)
+            if collection_id != configuration.collection_id:
+                configuration = configuration.model_copy(update={"collection_id": collection_id})
         if body.provider == "ndp":
             from clio_agent.gact.storage.ndp_catalog import NDPSelection
 
@@ -241,7 +248,7 @@ class StorageService:
         )
         record = SourceRecord(
             source=source,
-            configuration=body.configuration,
+            configuration=configuration,
             principal=self.principal,
             workspace_root=str(workspace_root.resolve()) if workspace_root else "",
         )
@@ -294,10 +301,17 @@ class StorageService:
         if body.provider != record.source.provider:
             raise ValueError("Connect a new source to use a different provider")
         root = drive_folder_id(body.root) if body.provider == "google_drive" else body.root
+        configuration = body.configuration
+        if body.provider == "globus":
+            from clio_agent.gact.storage.globus import globus_location
+
+            collection_id, root = globus_location(root, configuration.collection_id)
+            if collection_id != configuration.collection_id:
+                configuration = configuration.model_copy(update={"collection_id": collection_id})
         changed = (
             root != record.source.root
             or body.mode != record.source.mode
-            or body.configuration != record.configuration
+            or configuration != record.configuration
         )
         if changed:
             if not self.can_edit_location(record):

@@ -507,6 +507,23 @@ def _candidate_files(secret_dir: Path, config_dir: Path, basename: str) -> list[
     return paths_out
 
 
+def _migrate_windows_bare_credential(store: SecretStore) -> str | None:
+    """Migrate a bare ``ai.iowarp.clio[.home-<h>]`` WinVault entry to ``<key>@<service>``."""
+    backend = getattr(store, "_backend", None)
+    migrator = getattr(backend, "migrate_bare_entry", None)
+    if not callable(migrator):
+        return None
+    try:
+        migrated_key = migrator()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("windows_bare_credential_migration_failed error=%s", exc)
+        return None
+    if isinstance(migrated_key, str) and migrated_key:
+        logger.info("windows_bare_credential_migrated key=%s", migrated_key)
+        return migrated_key
+    return None
+
+
 def migrate_legacy_secrets(
     store: SecretStore,
     *,
@@ -543,6 +560,10 @@ def migrate_legacy_secrets(
         counts: dict[str, int] = {}
         files_to_unlink: list[Path] = []
         rewritten: list[str] = []
+
+        bare_migrated = _migrate_windows_bare_credential(store)
+        if bare_migrated is not None:
+            counts["windows_bare_target"] = 1
 
         legacy_json_specs = (
             ("credentials.json", _migrate_storage_credentials),
@@ -586,7 +607,7 @@ def migrate_legacy_secrets(
         if mcp_rewritten:
             rewritten.append(str(cfg_dir / "mcp.yaml"))
 
-        if not files_to_unlink and not rewritten:
+        if not files_to_unlink and not rewritten and not counts:
             return MigrationReport(
                 status="nothing_to_migrate",
                 backend=posture.active_backend,

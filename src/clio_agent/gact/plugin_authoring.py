@@ -310,6 +310,9 @@ async def make_plugin(name: str, files: dict[str, str], variation_of: str = "") 
         "ref": f"{authored.PRIVATE_MARKETPLACE}/{name}",
         "marketplace": authored.PRIVATE_MARKETPLACE,
         **_version_view(version),
+        # Where the files are, so a reviewer reads them itself, not a retelling.
+        "folder": str(folder),
+        "files": sorted(files),
         "flows": [row["id"] for row in review["flows"]],
         "tools": [row["name"] for row in review["tools"]],
         "hooks": [row["id"] for row in review["hooks"]],

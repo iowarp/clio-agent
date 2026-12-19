@@ -340,7 +340,13 @@ def provider_label(provider_id: str) -> str:
     from clio_agent.providers.catalog import get_provider  # noqa: PLC0415
 
     preset = get_provider(provider_id)
-    return preset.label if preset is not None else provider_id
+    if preset is not None:
+        return preset.label
+    norm = provider_id.strip().lower()
+    if norm == "argonne":
+        sophia = get_provider("argonne_sophia")
+        return sophia.label if sophia is not None else "ALCF Sophia"
+    return provider_id
 
 
 def provider_failure_message(exc: BaseException, *, provider_label: str) -> str | None:

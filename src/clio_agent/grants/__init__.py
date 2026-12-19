@@ -48,6 +48,11 @@ from clio_agent.grants.gateway_proxy import (
     RemoteGatewayHttpProxy,
     WorkstationGatewayProxy,
 )
+from clio_agent.grants.inference_bridge import (
+    DEFAULT_INFERENCE_UPSTREAMS,
+    InferenceUpstreamSpec,
+    RemoteInferenceProxy,
+)
 from clio_agent.grants.local_issuer import (
     IssuerProtocol,
     LocalIssuer,
@@ -108,11 +113,14 @@ __all__ = [
     "CLIO_GRANT_BUNDLE_FILE_ENV",
     "CLIO_RELAY_ISSUER_SOCK_ENV",
     "DEFAULT_GATEWAY_UPSTREAMS",
+    "DEFAULT_INFERENCE_UPSTREAMS",
     "DEFAULT_PROVIDER_SPECS",
     "GATEWAY_HTTP_METHOD",
     "GRANT_SCHEMA_VERSION",
     "GatewayUpstreamSpec",
     "ISSUER_WIRE_SCHEMA_VERSION",
+    "InferenceUpstreamSpec",
+    "RemoteInferenceProxy",
     "AcquireCredentialRequest",
     "AcquireCredentialResponse",
     "CredentialClient",

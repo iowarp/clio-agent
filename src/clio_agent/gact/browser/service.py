@@ -39,7 +39,15 @@ from urllib.parse import urlsplit
 
 from clio_agent import paths
 from clio_agent.gact.approval_wait_timing import track_startup
-from clio_agent.gact.browser import certificates, failures, favicon, install, picker, settings
+from clio_agent.gact.browser import (
+    certificates,
+    failures,
+    favicon,
+    install,
+    page_presentation,
+    picker,
+    settings,
+)
 from clio_agent.gact.browser.driver_loop import driver_loop
 from clio_agent.gact.browser.settings import BrowserError, errors, page_errors
 from clio_agent.runtime import trace
@@ -124,6 +132,10 @@ class PageRecord:
     #: The browser is relaunching under this page (it keeps its id), or just did.
     relaunching: bool = False
     restarted: bool = False
+    #: How the Browser tab draws the page, and the place an ``app`` page was opened on
+    #: (:mod:`page_presentation`).
+    presentation: str = "browser"
+    presented_place: str = ""
 
     def host(self) -> str:
         return (urlsplit(self.url()).hostname or "").lower()
@@ -377,7 +389,14 @@ class BrowserService:
         return f"p{next(self._ids)}"
 
     async def _register(
-        self, session_id: str, label: str, page: Any, profile: Profile
+        self,
+        session_id: str,
+        label: str,
+        page: Any,
+        profile: Profile,
+        *,
+        presentation: str = page_presentation.BROWSER,
+        url: str | None = None,
     ) -> PageRecord:
         record = PageRecord(
             id=self._new_id(),
@@ -387,6 +406,7 @@ class BrowserService:
             page=page,
             lock=asyncio.Lock(),
         )
+        page_presentation.present(record, presentation, url)
         self.pages[record.id] = record
         await self._bind(record, page)
         self.publish(PAGE_OPENED, record)
@@ -403,9 +423,26 @@ class BrowserService:
         page.on("response", lambda response: self._on_response(record, response))
         page.on("close", lambda closed: self._forget(record) if closed is record.page else None)
         page.on("load", lambda _page: self._loaded(record))
+        page.on(
+            "framenavigated",
+            lambda frame: (
+                page_presentation.navigated(self, record, str(frame.url))
+                if frame.parent_frame is None
+                else None
+            ),
+        )
         await host_gate.attach(self, record)
 
-    async def open(self, session_id: str, label: str, call_ids: tuple[str, ...] = ()) -> PageRecord:
+    async def open(
+        self,
+        session_id: str,
+        label: str,
+        call_ids: tuple[str, ...] = (),
+        *,
+        presentation: str = page_presentation.BROWSER,
+        url: str | None = None,
+    ) -> PageRecord:
+        """A new page of ``session_id``, drawn as ``presentation`` for the ``url`` it will load."""
         open_pages = [p for p in self.pages.values() if not p.closed]
         if len(open_pages) >= settings.max_pages():
             mine = sum(1 for p in open_pages if p.session_id == session_id)
@@ -424,7 +461,14 @@ class BrowserService:
                 others=len(open_pages) - mine,
             )
         profile = await self.profile(session_id, call_ids=call_ids)
-        return await self._register(session_id, label, await profile.context.new_page(), profile)
+        return await self._register(
+            session_id,
+            label,
+            await profile.context.new_page(),
+            profile,
+            presentation=presentation,
+            url=url,
+        )
 
     async def _adopt(self, page: Any) -> None:
         """A page the page itself opened (a popup) belongs to its opener's session."""
@@ -729,6 +773,7 @@ class BrowserService:
             "id": record.id,
             "session_id": record.session_id,
             "label": record.label,
+            "presentation": record.presentation,
             "url": shown,
             "host": (urlsplit(shown).hostname or "").lower(),
             "title": record.title,

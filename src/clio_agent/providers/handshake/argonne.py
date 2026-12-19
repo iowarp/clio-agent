@@ -184,7 +184,25 @@ class ArgonneHandshake(ProviderHandshake):
         code — a stored sign-in that fails to produce a token is reported (and
         logged) rather than collapsed into a bare ``None``.
         """
+        from clio_agent.grants.errors import GrantError  # noqa: PLC0415
+        from clio_agent.providers import argonne_auth  # noqa: PLC0415
         from clio_agent.secrets import env_credentials_allowed  # noqa: PLC0415
+
+        try:
+            remote_tok = argonne_auth.acquire_remote_argonne_token()
+        except GrantError as exc:
+            lookup = PassiveTokenLookup(
+                token=None,
+                reason="argonne_stored_token_unusable",
+                detail=exc.format_user_message(
+                    provider_label="ALCF Sophia",
+                    target_site=str(exc.detail.get("target_site") or ""),
+                ),
+            )
+            logger.warning("argonne remote grant lookup failed: %s", lookup.error)
+            return lookup
+        if remote_tok:
+            return PassiveTokenLookup(token=remote_tok)
 
         if env_credentials_allowed():
             for var in _TOKEN_ENV_VARS:
@@ -194,8 +212,6 @@ class ArgonneHandshake(ProviderHandshake):
         # Fall back to an already-stored Globus token. ``tokens_exist`` is a
         # cheap on-disk check that does not import globus-sdk; only when a token
         # is present do we ask for it (force_refresh=False never prompts).
-        from clio_agent.providers import argonne_auth  # noqa: PLC0415
-
         if not argonne_auth.tokens_exist():
             return PassiveTokenLookup(token=None, reason="argonne_token_missing")
         try:

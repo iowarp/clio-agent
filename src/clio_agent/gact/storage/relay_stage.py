@@ -72,12 +72,9 @@ def _resolve_remote_items(
             return out
 
     if provider == "globus":
-        from clio_agent.gact.storage.globus import GlobusSource  # noqa: PLC0415
+        from clio_agent.gact.storage.globus import GlobusSource, globus_location  # noqa: PLC0415
 
-        collection = record.configuration.collection_id
-        if not collection:
-            raise ValueError(f"Globus source {record.source.id} has no collection_id")
-        root = record.source.root or "/"
+        collection, root = globus_location(record.source.root, record.configuration.collection_id)
         entries_meta: list[tuple[str, int | None]] = []
         if paths is not None:
             entries_meta = [(rel, None) for rel in paths]
@@ -231,7 +228,7 @@ async def stage_source_to_relay_site(
 
     try:
         for rel_path, _expected_size, source_spec in items:
-            if cancellation_requested is not None and cancellation_requested():
+            if cancellation_requested is not None and await join_off_loop(cancellation_requested):
                 await join_off_loop(
                     service.store.update_operation,
                     operation.id,
@@ -310,7 +307,7 @@ async def stage_source_to_relay_site(
                 bytes_total=eff_total,
             )
             if progress is not None:
-                progress(bytes_done, eff_total)
+                await join_off_loop(progress, bytes_done, eff_total)
 
         eff_total = max(total_expected, bytes_done)
         await join_off_loop(

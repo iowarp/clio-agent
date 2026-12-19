@@ -23,6 +23,17 @@ _ALL_LOCATIONS: list[IssuerLocation] = ["in_process_local", "laptop_relay", "org
 _PERSONAL_LOCATIONS: list[IssuerLocation] = ["in_process_local", "laptop_relay"]
 _LOCAL_ONLY: list[IssuerLocation] = ["in_process_local"]
 
+# Declarative preset aliases -> canonical grant provider_id.
+_PROVIDER_ALIASES: dict[str, str] = {
+    "argonne_sophia": "argonne",
+    "argonne_metis": "argonne",
+    "argonne_polaris": "argonne",
+    "argonne_aurora": "argonne",
+    "alcf": "argonne",
+    "alcf_sophia": "argonne",
+    "alcf_metis": "argonne",
+}
+
 
 def _llm_api_spec(provider_id: str, display_name: str) -> ProviderAuthSpec:
     return ProviderAuthSpec(
@@ -260,9 +271,14 @@ class ProviderCatalog:
         for spec in specs:
             self._specs[spec.provider_id.lower()] = spec
 
+    def canonical_id(self, provider_id: str) -> str:
+        """Normalize a provider or preset ID to its canonical grant catalog ID."""
+        key = provider_id.strip().lower()
+        return _PROVIDER_ALIASES.get(key, key)
+
     def get(self, provider_id: str) -> ProviderAuthSpec:
         """Return the spec for ``provider_id``, or fail closed with ``provider_not_supported``."""
-        key = provider_id.strip().lower()
+        key = self.canonical_id(provider_id)
         spec = self._specs.get(key)
         if spec is None:
             raise GrantError(
@@ -282,7 +298,7 @@ class ProviderCatalog:
 
     def has(self, provider_id: str) -> bool:
         """Return True if ``provider_id`` is registered."""
-        return provider_id.strip().lower() in self._specs
+        return self.canonical_id(provider_id) in self._specs
 
     def resolve_for_resource(
         self,

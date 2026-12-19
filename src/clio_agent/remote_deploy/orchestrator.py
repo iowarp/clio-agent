@@ -44,6 +44,7 @@ from clio_agent.grants import (
     GrantError,
     PlacementRequest,
     RevokeGrantRequest,
+    default_provider_catalog,
     get_issuer_stream_hub,
     get_local_issuer,
     plan_issuer_placement,
@@ -530,16 +531,27 @@ def _ensure_remote_active_lm(
     )
     active_pid = ""
     active_mid = ""
+    preset_id = pid
+    preset_provider = pid
+    preset_api_base = ""
     preset_model = ""
     if 200 <= gcode < 300 and isinstance(gbody, dict):
         active_pid = str(gbody.get("provider_id") or gbody.get("provider") or "").strip()
         active_mid = str(gbody.get("model") or "").strip()
-        for preset in gbody.get("presets") or []:
-            if isinstance(preset, dict) and str(preset.get("id") or "").strip() == pid:
-                preset_model = str(preset.get("suggested_model") or "").strip()
-                break
+        presets = [p for p in (gbody.get("presets") or []) if isinstance(p, dict)]
+        matched = next((p for p in presets if str(p.get("id") or "").strip() == pid), None)
+        if matched is None:
+            matched = next(
+                (p for p in presets if str(p.get("provider") or "").strip() == pid),
+                None,
+            )
+        if matched is not None:
+            preset_id = str(matched.get("id") or pid).strip()
+            preset_provider = str(matched.get("provider") or pid).strip()
+            preset_api_base = str(matched.get("api_base") or "").strip()
+            preset_model = str(matched.get("suggested_model") or "").strip()
 
-    if active_pid == pid and (not mid or active_mid == mid) and active_mid:
+    if active_pid in {pid, preset_id} and (not mid or active_mid == mid) and active_mid:
         return True, active_pid, active_mid, gcode, gbody
 
     target_model = mid or preset_model
@@ -548,9 +560,9 @@ def _ensure_remote_active_lm(
         method="PUT",
         bearer_token=bearer_token,
         body={
-            "provider": pid,
-            "provider_id": pid,
-            "api_base": "",
+            "provider": preset_provider,
+            "provider_id": preset_id,
+            "api_base": preset_api_base,
             "model": target_model,
             "api_key": "x",
         },
@@ -1073,7 +1085,8 @@ class RemoteDeployManager:
     ) -> dict[str, Any]:
         """Deploy an ephemeral grant-backed CLIO agent on ``site`` via ``clio-relay`` + JARVIS."""
         norm_site = site.strip()
-        norm_providers = sorted({str(p).strip().lower() for p in providers if str(p).strip()})
+        catalog = default_provider_catalog()
+        norm_providers = sorted({catalog.canonical_id(str(p)) for p in providers if str(p).strip()})
         if not norm_site:
             raise RemoteDeployError("invalid_site", "Target site name is required.")
         if not norm_providers:

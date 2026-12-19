@@ -16,7 +16,7 @@ import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from clio_agent.gact.browser import files
+from clio_agent.gact.browser import files, page_presentation
 from clio_agent.gact.browser.presence import resolve
 from clio_agent.gact.browser.service import PageRecord, service
 from clio_agent.gact.browser.settings import BrowserError
@@ -108,21 +108,37 @@ def _choice(value: Any, allowed: tuple[str, ...], name: str) -> str:
     return text
 
 
+#: The widths a screenshot may lay the page out at, and how long the page gets to settle.
+_MIN_SHOT_WIDTH, _MAX_SHOT_WIDTH = 240, 3840
+_RELAYOUT_MS = 400
+
+
 # ---- the tools ---------------------------------------------------------------------------
-def browser_open(url: str | None = None, label: str = "", show: bool = False) -> dict[str, Any]:
+def browser_open(
+    url: str | None = None,
+    label: str = "",
+    show: bool = False,
+    presentation: str | None = None,
+) -> dict[str, Any]:
     """Open a page for this conversation, loading ``url`` when given; returns its id.
 
     Pass ``show=True`` when the person asked to see the page so the UI brings the
-    shared Browser tab on screen in the workbench.
+    shared Browser tab on screen in the workbench. ``presentation`` is how the tab draws
+    the page: ``browser`` with the address row, or ``app`` for content the person reads
+    and operates, drawn under its label with no address row. Left out, a web address
+    opens as ``browser`` and a local file as ``app``.
     """
     app, session_id = _session()
+    chosen = page_presentation.choose(presentation, url)
     session = app.state.sessions.get(session_id) if app is not None else None
     name = label or str(getattr(session, "title", "") or "")
     from clio_agent.gact.approval_wait_timing import active_call_ids  # noqa: PLC0415
 
     svc = service()
     same = [page_info(r) for r in svc.session_pages(session_id) if url and _same_url(r, url)]
-    record = svc.wait(svc.open(session_id, name, call_ids=active_call_ids()))
+    record = svc.wait(
+        svc.open(session_id, name, call_ids=active_call_ids(), presentation=chosen, url=url)
+    )
     if url:
         svc.run(
             record, f"open {url}", lambda r: r.page.goto(url, wait_until="load"), navigates=True
@@ -142,7 +158,9 @@ def browser_open(url: str | None = None, label: str = "", show: bool = False) ->
                 "url": record.url(),
             },
         )
-    return _result(app, record, opened=True, label=record.label, **extra)
+    return _result(
+        app, record, opened=True, label=record.label, presentation=record.presentation, **extra
+    )
 
 
 def _same_url(record: PageRecord, url: str) -> bool:
@@ -367,16 +385,36 @@ def browser_wait(
     return _result(app, record, until=until)
 
 
-def browser_screenshot(page: str, target: Any = None, full_page: bool = False) -> dict[str, Any]:
-    """Write a PNG of the page (or one element) to scratch and return its path."""
+def browser_screenshot(
+    page: str, target: Any = None, full_page: bool = False, width: int | None = None
+) -> dict[str, Any]:
+    """Write a PNG of the page (or one element) to scratch and return its path.
+
+    ``width`` lays the page out that many pixels wide for the shot (a phone is about 390)
+    and puts it back as the person has it.
+    """
     app, record = _record(page)
     path = files.screenshot_path(record.session_id, record.id, record.host())
+    if width is not None and not _MIN_SHOT_WIDTH <= int(width) <= _MAX_SHOT_WIDTH:
+        raise BrowserError(
+            "browser_argument_invalid",
+            f"width is between {_MIN_SHOT_WIDTH} and {_MAX_SHOT_WIDTH} pixels",
+        )
 
     async def shoot(r: PageRecord) -> None:
-        if target is not None:
-            await (await resolve(r.page, target)).screenshot(path=str(path))
-        else:
-            await r.page.screenshot(path=str(path), full_page=bool(full_page))
+        shown = r.page.viewport_size
+        resized = width is not None and shown is not None and int(width) != shown["width"]
+        if resized and shown is not None and width is not None:
+            await r.page.set_viewport_size({"width": int(width), "height": shown["height"]})
+            await r.page.wait_for_timeout(_RELAYOUT_MS)  # the page lays itself out again
+        try:
+            if target is not None:
+                await (await resolve(r.page, target)).screenshot(path=str(path))
+            else:
+                await r.page.screenshot(path=str(path), full_page=bool(full_page))
+        finally:
+            if resized and shown is not None:
+                await r.page.set_viewport_size(shown)
 
     service().run(record, "screenshot", shoot)
     import hashlib  # noqa: PLC0415
@@ -387,6 +425,7 @@ def browser_screenshot(page: str, target: Any = None, full_page: bool = False) -
         "media_type": "image/png",
         "size_bytes": len(data),
         "sha256": hashlib.sha256(data).hexdigest(),
+        **({"width": int(width)} if width is not None else {}),
         **files.mint(app, record.session_id, path, image=True, page_url=record.url()),
     }
     return _result(app, record, screenshot=shot)
@@ -448,6 +487,16 @@ BUILDERS: dict[str, Callable[[], Any]] = {
         url={"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
         label={"type": "string", "default": ""},
         show={"type": "boolean", "default": False},
+        presentation={
+            "anyOf": [
+                {"type": "string", "enum": list(page_presentation.PRESENTATIONS)},
+                {"type": "null"},
+            ],
+            "default": None,
+            "description": "How the Browser tab draws the page: browser (with the address "
+            "row) or app (content under its label, no address row). Left out: browser for "
+            "a web address, app for a local file.",
+        },
     ),
     "browser_pages": _builder(browser_pages, "List pages", True),
     "browser_close": _builder(browser_close, "Close page", False, page=_PAGE),
@@ -506,6 +555,15 @@ BUILDERS: dict[str, Callable[[], Any]] = {
         page=_PAGE,
         target=_TARGET,
         full_page={"type": "boolean", "default": False},
+        width={
+            "anyOf": [
+                {"type": "integer", "minimum": _MIN_SHOT_WIDTH, "maximum": _MAX_SHOT_WIDTH},
+                {"type": "null"},
+            ],
+            "default": None,
+            "description": "Lay the page out this many pixels wide for the shot (a phone is "
+            "about 390); the page goes back to the person's size afterwards.",
+        },
     ),
     "browser_evaluate": _builder(
         browser_evaluate,

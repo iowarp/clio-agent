@@ -1242,3 +1242,139 @@ def test_background_task_citation_via_wait_tasks_and_settled_launch_receipt(
     )
     assert obs_wait_env["accepted"], obs_wait_env
     assert study.entries()[obs_wait_env["id"]]["fields"]["outcome"]["value"] == "fail"
+
+
+def test_finish_state_unifies_unsettled_and_narrows_work_after_last_entry(
+    study: Study,
+) -> None:
+    """Open conflicts and checks never trap undecided_after_conclusion; views, screenshots,
+    and dashboards never trigger work_after_last_entry while real runs still do."""
+    from clio_agent.gact.science_log.finish_state import (
+        empirical_calls_since,
+        undecided_after_conclusion,
+    )
+
+    q = study.entry("question", {"statement": "Does drag stay under 12 N?"})["id"]
+    h = study.entry(
+        "hypothesis",
+        {"claim": "Yes", "refuting_prediction": "Drag > 12 N"},
+        {"question": q},
+    )["id"]
+    h2 = study.entry(
+        "hypothesis",
+        {"claim": "Alternative model", "refuting_prediction": "Drag < 10 N"},
+        {"question": q},
+    )["id"]
+    exp = study.entry("experiment", {"method": "Measure drag"}, {"hypothesis": h})["id"]
+    chk = _check(study, q, role="objective")["id"]
+    run = study.call("run_python", {"status": "completed", "value": {"ok": True, "drag": 9.4}})
+    obs = study.entry(
+        "observation",
+        {
+            "from_calls": [run],
+            "measurements": [{"metric": "drag", "source": {"call": run, "field": "value.drag"}}],
+            "outcome": {"call": run, "field": "value.ok"},
+        },
+        {"experiment": exp, "check": chk},
+    )["id"]
+    ev = study.entry("evidence", {"strength": "strong"}, {"observation": [obs], "supports": h})[
+        "id"
+    ]
+    conflict = study.entry(
+        "conflict",
+        {"description": "CFD vs wind-tunnel offset of 0.4 N remains unexplained"},
+        {"between": [h, h2]},
+    )
+    assert conflict["accepted"], conflict
+
+    concl = study.entry(
+        "conclusion",
+        {
+            "claims": [{"text": "Drag is 9.4 N.", "entries": [ev]}],
+            "confidence": "high",
+            "caveats": "0.4 N offset noted.",
+            "relation": "answers",
+        },
+        {"question": q},
+    )
+    assert concl["accepted"], concl
+    # Question, hypotheses, and experiment are undecided; open conflict and open check are NOT.
+    effective = list(study.entries().values())
+    undecided = undecided_after_conclusion(effective, study.sid)
+    undecided_types = {row["type"] for row in undecided}
+    assert undecided_types == {"question", "hypothesis", "experiment"}
+    assert "conflict" not in undecided_types
+    assert "check" not in undecided_types
+
+    # Settle lifecycle entries; open conflict remains open and undecided becomes empty.
+    assert study.tool("set_status", exp, "done", "completed")["accepted"]
+    assert study.tool("set_status", h, "supported", "9.4 N <= 12 N")["accepted"]
+    assert study.tool("set_status", h2, "refuted", "9.4 N < 10 N")["accepted"]
+    assert study.tool("set_status", q, "answered", "settled")["accepted"]
+    assert undecided_after_conclusion(list(study.entries().values()), study.sid) == []
+
+    # Post-entry presentation/browser/screenshot calls (with real Part.id != Part.call_id) do NOT count.
+    since = "2026-12-19T12:00:00+00:00"
+    post_messages = [
+        Message(
+            id="msg_post_1",
+            session_id=study.sid,
+            role="assistant",
+            created_at="2026-12-19T12:01:00+00:00",
+            updated_at="2026-12-19T12:01:05+00:00",
+            parts=[
+                Part(
+                    id="prt_1",
+                    type="tool_call",
+                    call_id="c_dash",
+                    tool_name="publish_dashboard_report",
+                    input={"title": "Drag"},
+                    metadata={"started_at": "2026-12-19T12:01:01+00:00"},
+                ),
+                Part(
+                    id="prt_2",
+                    type="tool_call",
+                    call_id="c_py_shot",
+                    tool_name="run_python",
+                    input={"code": "p = browser.open('http://127.0.0.1:18802'); p.screenshot()"},
+                    metadata={"started_at": "2026-12-19T12:01:02+00:00"},
+                ),
+                Part(
+                    id="prt_3",
+                    type="tool_call",
+                    call_id="c_b_open",
+                    tool_name="browser_open",
+                    input={"url": "http://127.0.0.1:18802"},
+                    metadata={
+                        "started_at": "2026-12-19T12:01:02+00:00",
+                        "parent_call_id": "c_py_shot",
+                    },
+                ),
+                Part(
+                    id="prt_4",
+                    type="tool_call",
+                    call_id="c_b_shot",
+                    tool_name="browser_screenshot",
+                    input={"page_id": "p1"},
+                    metadata={
+                        "started_at": "2026-12-19T12:01:03+00:00",
+                        "parent_call_id": "c_py_shot",
+                    },
+                ),
+            ],
+        )
+    ]
+    assert empirical_calls_since(post_messages, since) == {}
+
+    # A real pure-Python computation DOES count, unless its tool_result failed.
+    post_messages[0].parts.append(
+        Part(
+            id="prt_5",
+            type="tool_call",
+            call_id="c_py_calc",
+            tool_name="run_python",
+            input={"code": "sum(range(100))"},
+            metadata={"started_at": "2026-12-19T12:02:00+00:00"},
+        )
+    )
+    assert dict(empirical_calls_since(post_messages, since)) == {"run_python": 1}
