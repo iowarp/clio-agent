@@ -75,6 +75,9 @@ def note_finish_check(loop: Any, call_names: list[str]) -> None:
         return
     count = getattr(loop, "_clio_finish_calls", 0) + len(call_names)
     loop._clio_finish_calls = count
+    used: set[str] = getattr(loop, "_clio_finish_tools", None) or set()
+    used.update(call_names)
+    loop._clio_finish_tools = used
     after = getattr(loop, "_clio_finish_after", None)
     if after is None:  # read once per turn: the loop lives for one turn
         after = loop._clio_finish_after = injections.param(
@@ -83,6 +86,8 @@ def note_finish_check(loop: Any, call_names: list[str]) -> None:
     if after <= 0 or count < after or not _check_applies(loop):
         return
     loop._clio_finish_checked = True
-    text = injections.render(FINISH_CHECK_SOURCE, {"calls": count})
+    # ``tools``: the names called so far this turn, so a plugin's text on this event can
+    # say what the turn has not used (a record it keeps, a view it shows) as a fact.
+    text = injections.render(FINISH_CHECK_SOURCE, {"calls": count, "tools": sorted(used)})
     if text:  # an event note: recorded even when an earlier turn's note had these words
         loop.recorder.injections([(FINISH_CHECK_SOURCE, injections.fired(text))])

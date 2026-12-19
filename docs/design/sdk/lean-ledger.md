@@ -13,9 +13,9 @@ Qualification rows use `LQ`. Status vocabulary: `passed (live)`, `static`, `done
 
 | Repository | Branch | Started from | Merged integration |
 | --- | --- | --- | --- |
-| `clio-agent` | `claude/pensive-carson-bs4jtd-lean` | `6f36dfc3f` (cut-off builder's unreviewed `catalogs/connectors/lean.yaml` + logos on `f16dfbb7e`) | `ab244c942` (`claude/pensive-carson-bs4jtd`, carrying `science-checks` `CK1`–`CK8`/`SL14`) -> `cf41f9044` |
-| `external/clio-agent-marketplace` | `claude/pensive-carson-bs4jtd-lean` | `5f3ff5d` (cut-off builder's unreviewed `lean_verdict.py` on `f4ddb9c`) | `185ad7b` (`claude/pensive-carson-bs4jtd`) -> `7c9d666` |
-| `external/gact-tui` | `claude/pensive-carson-bs4jtd` (unchanged) | `73b3967bf` | `73b3967bf` |
+| `clio-agent` | `claude/pensive-carson-bs4jtd-lean` | `6f36dfc3f` (cut-off builder's unreviewed `catalogs/connectors/lean.yaml` + logos on `f16dfbb7e`) | `ab244c942` -> `e062b258` (`claude/pensive-carson-bs4jtd` with `develop` + `science-checks` `CK1`–`CK8`/`SL14`) |
+| `external/clio-agent-marketplace` | `claude/pensive-carson-bs4jtd-lean` | `5f3ff5d` (cut-off builder's unreviewed `lean_verdict.py` on `f4ddb9c`) | `185ad7b` -> `92b7d54a` (`claude/pensive-carson-bs4jtd` with `develop`) -> `02e4a75` |
+| `external/gact-tui` | `claude/pensive-carson-bs4jtd` (unchanged) | `73b3967bf` | `0cc1e7f74` |
 
 ### Toolchain, server, model, and local-checks contract
 

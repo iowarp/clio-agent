@@ -100,24 +100,55 @@ def register_storage_account_routes(
         """Sign this user out of a provider on this CLIO, across workspaces."""
         if provider not in {"google_drive", "globus", "github", "ndp"}:
             raise HTTPException(404, "Connected account not found")
+        from clio_agent.auth.engine import get_auth_engine  # noqa: PLC0415
+        from clio_agent.auth.types import AuthError  # noqa: PLC0415
 
-        def sign_out() -> list[dict[str, Any]]:
+        def _require_idle() -> None:
             for record in service.store.list("source", SourceRecord):
                 if record.principal == service.principal and record.source.provider == provider:
                     service.require_idle(record)
-            outcomes = service.auth.sign_out(service.principal, service.store.clio_id, provider)
-            if provider == "github":
-                service.github.clear()
-            return [outcome.model_dump(mode="json") for outcome in outcomes]
 
-        revocation = await change_access(sign_out)
-        return {"signed_out": True, "revocation": revocation}
+        await run(_require_idle)
+        try:
+            snap = await get_auth_engine(app).sign_out(f"storage:{provider}:default")
+        except AuthError as exc:
+            raise HTTPException(exc.status_code, exc.message) from exc
+        return {"signed_out": True, "state": snap.state, "revocation": []}
 
     @app.post("/v1/storage/accounts/{provider}/auth/start")
     async def start_account_auth(
         provider: str, request: Request, body: StartSignIn | None = None
     ) -> dict[str, Any]:
         """Start a reusable login independently of connecting a folder."""
+        if provider in {"google_drive", "globus", "github", "ndp"}:
+            from clio_agent.auth.engine import get_auth_engine  # noqa: PLC0415
+            from clio_agent.auth.types import AuthError  # noqa: PLC0415
+
+            params: dict[str, Any] = {}
+            if body is not None:
+                if getattr(body, "desktop_redirect", None):
+                    params["desktop_redirect"] = body.desktop_redirect
+                if getattr(body, "local_browser", False):
+                    params["local_browser"] = True
+            try:
+                snap = await get_auth_engine(app).start_sign_in(
+                    f"storage:{provider}:default",
+                    redirect_uri=params.get("desktop_redirect"),
+                    params=params,
+                )
+            except AuthError as exc:
+                raise HTTPException(exc.status_code, exc.message) from exc
+            pf = snap.pending_flow
+            out: dict[str, Any] = {
+                "flow_id": pf.flow_id if pf else "",
+                "subject_id": snap.subject_id,
+                "state": snap.state,
+                "authorization_url": ((pf.authorization_url or pf.verification_url) if pf else ""),
+            }
+            if pf and pf.user_code:
+                out["user_code"] = pf.user_code
+                out["interval"] = pf.interval_s
+            return out
         return await run(
             lambda: start_browser_auth(
                 request,
@@ -127,8 +158,26 @@ def register_storage_account_routes(
         )
 
     @app.post("/v1/storage/accounts/{provider}/auth/complete")
-    async def complete_account_auth(provider: str, body: CompleteSignIn) -> dict[str, bool]:
+    async def complete_account_auth(provider: str, body: CompleteSignIn) -> dict[str, Any]:
         """Finish provider sign-in without creating a source or workspace attachment."""
+        if provider in {"google_drive", "globus", "github", "ndp"}:
+            from clio_agent.auth.engine import get_auth_engine  # noqa: PLC0415
+            from clio_agent.auth.types import AuthError  # noqa: PLC0415
+
+            try:
+                snap = await get_auth_engine(app).complete_sign_in(
+                    f"storage:{provider}:default",
+                    flow_id=body.flow_id,
+                    input_data={"callback_url": body.callback_url},
+                    await_probe=False,
+                )
+            except AuthError as exc:
+                raise HTTPException(exc.status_code, exc.message) from exc
+            return {
+                "authenticated": snap.state in ("checking", "ready"),
+                "state": snap.state,
+                "subject_id": snap.subject_id,
+            }
         completed = await change_access(
             lambda: service.auth.complete(
                 service.auth.account_login(service.principal, service.store.clio_id, provider),
@@ -137,6 +186,5 @@ def register_storage_account_routes(
             )
         )
         if completed and provider == "github":
-            # A new grant (possibly another account): clients holding the old one go.
             service.github.clear()
         return {"authenticated": completed}

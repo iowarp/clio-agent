@@ -511,35 +511,50 @@ def restart_every_fleet_at(agent: Any, reaper: WorkspaceExecutorReaper, root: st
 
 
 @contextmanager
-def residency_lease(agent: Any, root: str) -> Iterator[None]:
+def residency_lease(agent: Any, root: str, *, wait: bool = False) -> Iterator[None]:
     """Keep ``root``'s fleet resident without counting as a live turn.
 
     Takes the agent's ordinary fleet lease (so the reaper keeps the fleet) and records
-    the hold as residency, so a data-access change or a write-root grant can still
-    restart that idle fleet. Without a reaper the hold stays a plain lease (typed
-    trace): it then blocks those changes, the conservative side.
+    the hold as residency under the same lock acquisition, so a data-access change or
+    a write-root grant never observes a spurious turn lease and can still restart that
+    idle fleet. Without a reaper the hold stays a plain lease (typed trace): it then
+    blocks those changes, the conservative side.
     """
+    from clio_agent.runtime.source_policy_wait import await_source_policy_settled  # noqa: PLC0415
     from clio_agent.tools.workspace_root import canonical_workspace_root  # noqa: PLC0415
 
     key = canonical_workspace_root(root)
-    with agent.lease_workspace_fleet(root, wait=False):
-        reaper = getattr(agent, "_workspace_reaper", None)
-        if reaper is None or not key:
+    target = fleet_root(key)
+    reaper = getattr(agent, "_workspace_reaper", None)
+    state = getattr(agent, "_workspace_state", None)
+    if not key:
+        yield
+        return
+    if reaper is None or not callable(state):
+        with agent.lease_workspace_fleet(root, wait=wait):
             trace.event("TOOLS", "workspace_fleet_residency_untracked root=%s", root)
             yield
-            return
-        lock, _executors, _leases = agent._workspace_state()
+        return
+    workspace_state: Any = state()
+    lock, _executors, leases = workspace_state
+    with lock:
+        await_source_policy_settled(agent, lock, wait=wait)
+        leases[target] = leases.get(target, 0) + 1
+        reaper.residency[target] = reaper.residency.get(target, 0) + 1
+    try:
+        yield
+    finally:
         with lock:
-            reaper.residency[key] = reaper.residency.get(key, 0) + 1
-        try:
-            yield
-        finally:
-            with lock:
-                remaining = reaper.residency.get(key, 1) - 1
-                if remaining <= 0:
-                    reaper.residency.pop(key, None)
-                else:
-                    reaper.residency[key] = remaining
+            remaining = leases.get(target, 1) - 1
+            if remaining <= 0:
+                leases.pop(target, None)
+            else:
+                leases[target] = remaining
+            res_remaining = reaper.residency.get(target, 1) - 1
+            if res_remaining <= 0:
+                reaper.residency.pop(target, None)
+            else:
+                reaper.residency[target] = res_remaining
 
 
 ReaperFactory = Callable[..., WorkspaceExecutorReaper]

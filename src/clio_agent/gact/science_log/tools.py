@@ -18,6 +18,8 @@ from typing import Any
 from uuid import uuid4
 
 from clio_agent.gact.science_log.entries import ENTRY_TYPES, EntryRejected, type_signatures
+from clio_agent.gact.science_log.finish_state import undecided_after_conclusion
+from clio_agent.gact.science_log.unsettled import said
 
 #: Every tool name the ``science-log`` plugin may claim.
 SCIENCE_LOG_TOOLS: tuple[str, ...] = (
@@ -101,9 +103,16 @@ async def log_entry(type: str, fields: dict[str, Any], links: Any = None) -> dic
         entry = await asyncio.to_thread(
             log.write, session_id, type, fields, links, invocation, decision=decision
         )
-        return _summary(entry)
     except EntryRejected as refused:
         return refused.to_dict()
+    summary = _summary(entry)
+    if entry["type"] == "conclusion":
+        effective = await asyncio.to_thread(log.effective, entry["study"])
+        rows = undecided_after_conclusion(effective, entry["branch"])
+        if rows:
+            summary["unsettled"] = rows
+            summary["not_closed"] = said(rows)
+    return summary
 
 
 def link(from_id: str, relation: str, to_id: str) -> dict[str, Any]:
@@ -287,7 +296,7 @@ _TYPES = ", ".join(ENTRY_TYPES)
 def build_log_entry_tool() -> Any:
     return _native(
         log_entry,
-        "type,id,status,reason",
+        "type,id,status,reason,not_closed",
         name="log_entry",
         title="Log entry",
         desc=(
@@ -317,8 +326,8 @@ def build_log_entry_tool() -> Any:
             "publish_dashboard_report returned; build it with the create-dashboard skill) to "
             "the study; its charts and tables can read study://<study>/measurements, "
             "/entries or /records/<name>, which stay current as entries arrive. Returns the "
-            "entry id; "
-            "a refusal names its reason."
+            "entry id; a conclusion also returns the entries of its branch still shown as "
+            "undecided (not_closed); a refusal names its reason."
         ),
         args={
             "type": {"type": "string", "enum": list(ENTRY_TYPES)},

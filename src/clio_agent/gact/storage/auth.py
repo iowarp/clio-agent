@@ -22,7 +22,7 @@ from clio_schemas.connected_resources import ConnectedSource, ResourceOwner, Sou
 from clio_schemas.secret_storage import CredentialLocationInfo
 
 from clio_agent import paths
-from clio_agent.gact.storage import github_oauth, ndp_oauth, oauth_application
+from clio_agent.gact.storage import github_oauth, ndp_oauth, oauth_application, pending_store
 from clio_agent.gact.storage.accounts import (
     Entries,
     account_for,
@@ -393,6 +393,10 @@ class StorageAuth:
                     provider,
                 ):
                     self._remove_pending(key)
+            pending_store.purge(
+                self.secret_store(),
+                owner=(principal, clio_id, host_id, provider),
+            )
             self._exchanging = {
                 key: flow
                 for key, flow in self._exchanging.items()
@@ -771,10 +775,17 @@ class StorageAuth:
         pending.write_access = record.linked_access != "read_only"
         pending.declared_scopes = tuple(declared_scopes(app.provider))
         with self._lock:
+            now = time.time()
             for key, flow in list(self._pending.items()):
-                if flow.expires_at <= time.time() or flow.source_id == source.id:
+                if flow.expires_at <= now or flow.source_id == source.id:
                     self._remove_pending(key)
-            if len(self._pending) >= 100:
+            persisted_live = pending_store.purge(
+                self.secret_store(),
+                now=now,
+                source_id=source.id,
+            )
+            active_flows = set(self._pending.keys()) | set(persisted_live)
+            if len(active_flows) >= 100:
                 raise ValueError(
                     "Too many pending sign-in attempts; finish or cancel an existing attempt"
                 )
@@ -783,6 +794,8 @@ class StorageAuth:
                 app = replace(app, redirect_uri=pending.receiver.redirect_uri)
                 pending.app = app
             self._pending[identifier] = pending
+            if app.provider not in {"github", "ndp"}:
+                pending_store.save(self.secret_store(), identifier, pending)
         if app.provider in {"github", "ndp"}:
             try:
                 device = (
@@ -792,13 +805,14 @@ class StorageAuth:
                 )
             except Exception:
                 with self._lock:
-                    self._pending.pop(identifier, None)
+                    self._remove_pending(identifier)
                 raise
             with self._lock:
                 if self._pending.get(identifier) is not pending:
                     raise PermissionError("Sign-in was cancelled; start again")
                 pending.device = device
                 pending.expires_at = device.expires_at
+                pending_store.save(self.secret_store(), identifier, pending)
             return {
                 "flow_id": identifier,
                 "authorization_url": device.verification_uri,
@@ -837,10 +851,20 @@ class StorageAuth:
             "automatic_callback": pending.receiver is not None,
         }
 
+    def _get_pending(self, identifier: str) -> PendingSignIn | None:
+        pending = self._pending.get(identifier)
+        if pending is not None:
+            return pending
+        restored = pending_store.load(self.secret_store(), identifier)
+        if restored is not None:
+            self._pending[identifier] = restored
+        return restored
+
     def _remove_pending(self, identifier: str) -> PendingSignIn | None:
         pending = self._pending.pop(identifier, None)
         if pending is not None and pending.receiver is not None:
             pending.receiver.close()
+        pending_store.delete(self.secret_store(), identifier)
         return pending
 
     def complete(
@@ -852,9 +876,13 @@ class StorageAuth:
         client: httpx.Client | None = None,
     ) -> bool:
         """Exchange a callback URL only for the source and user that initiated it."""
+        if self.secret_store().posture().locked:
+            raise SecretVaultLockedError(
+                "Encrypted secret vault is locked. Unlock it in Security settings to sign in."
+            )
         with self._lock:
-            pending = self._pending.get(flow_id)
-            if pending is None:  # never started here, already finished, or lost with a restart
+            pending = self._get_pending(flow_id)
+            if pending is None:  # never started here or already finished
                 raise oauth_application.SignInUnknownError("Sign-in expired; start again")
             if pending.expires_at <= time.time():
                 self._remove_pending(flow_id)
@@ -912,9 +940,10 @@ class StorageAuth:
                 raise ValueError("Sign-in was not approved. Try again when you are ready.")
             if not state or not hmac.compare_digest(state, pending.state) or not code:
                 raise ValueError("The sign-in response is invalid or was not authorized")
-            # Consume before exchanging. A failed network exchange requires a fresh
-            # flow instead of permitting concurrent reuse of a one-time code.
-            self._remove_pending(flow_id)
+            # Guard against concurrent exchanges of the same flow, but keep the pending
+            # flow alive until the token exchange succeeds and grants are saved.
+            if flow_id in self._exchanging:
+                raise ValueError("Sign-in exchange is already in progress")
             self._exchanging[flow_id] = pending
         payload = {
             "grant_type": "authorization_code",
@@ -934,7 +963,10 @@ class StorageAuth:
                 self._exchanging.pop(flow_id, None)
             raise
         with self._lock:
-            if self._exchanging.pop(flow_id, None) is not pending:
+            if (
+                self._exchanging.pop(flow_id, None) is not pending
+                or self._pending.get(flow_id) is not pending
+            ):
                 raise PermissionError("Sign-in was cancelled; start again")
             entries = self._entries()
             previous = entries.get(source.id)
@@ -964,6 +996,7 @@ class StorageAuth:
                 "consent_scopes": consent_scopes,
             }
             self._write_entries(entries)
+            self._remove_pending(flow_id)
         self._changed()
         return True
 
@@ -976,20 +1009,23 @@ class StorageAuth:
     ) -> bool:
         """Poll under the auth lock so disconnect/sign-out cannot race a saved grant."""
         assert pending.device is not None
+        prior_interval = pending.device.interval
         try:
             tokens = (
                 ndp_oauth.poll(pending.device, pending.app, pending.verifier, client)
                 if pending.app.provider == "ndp"
                 else github_oauth.poll(pending.device, pending.app.client_id, client)
             )
-        except Exception:
-            self._pending.pop(flow_id, None)
+        except Exception as exc:
+            if "could not be reached" not in str(exc):
+                self._remove_pending(flow_id)
             raise
         if tokens is None:
+            if pending.device.interval != prior_interval:
+                pending_store.save(self.secret_store(), flow_id, pending)
             return False
         if self._pending.get(flow_id) is not pending:
             raise PermissionError("This sign-in was cancelled")
-        self._pending.pop(flow_id, None)
         entries = self._entries()
         account_id = "account_" + secrets.token_hex(16)
         entries[account_id] = {
@@ -1001,6 +1037,7 @@ class StorageAuth:
         }
         entries[record.source.id] = {**source_binding(record), "account_id": account_id}
         self._write_entries(entries)
+        self._remove_pending(flow_id)
         self._changed()
         return True
 
@@ -1020,7 +1057,22 @@ class StorageAuth:
                 app.token_url, data=payload, headers={"Accept": "application/json"}
             )
             if not response.is_success:
-                raise ValueError("Storage authorization was rejected; start sign-in again")
+                provider_error = ""
+                try:
+                    err_body = response.json()
+                    if isinstance(err_body, dict):
+                        provider_error = str(
+                            err_body.get("error_description")
+                            or err_body.get("message")
+                            or err_body.get("detail")
+                            or err_body.get("error")
+                            or ""
+                        ).strip()
+                except Exception:  # noqa: BLE001
+                    provider_error = response.text.strip()[:300]
+                raise ValueError(
+                    provider_error or "Storage authorization was rejected; start sign-in again"
+                )
             tokens = response.json()
             if app.provider == "github":
                 return github_oauth.token_bundle(tokens)
@@ -1254,15 +1306,16 @@ class StorageAuth:
             return grant_rows(entry, tokens, main_server)
 
     def cancel(self, record: SourceRecord, flow_id: str) -> None:
-        """Cancel only this owner's pending device flow without signing out other sources."""
+        """Cancel only this owner's pending sign-in flow without signing out other sources."""
         with self._lock:
-            flow = self._pending.get(flow_id)
+            flow = self._get_pending(flow_id)
             if flow and (flow.source_id, flow.principal, flow.clio_id) == (
                 record.source.id,
                 record.principal,
                 record.source.owner.clio_id,
             ):
                 self._remove_pending(flow_id)
+                self._exchanging.pop(flow_id, None)
 
     def account_name(self, principal: str, clio_id: str, provider: str) -> str:
         """Return a profile label only, never credential material or token role claims."""
@@ -1285,6 +1338,7 @@ class StorageAuth:
             for key, value in list(self._pending.items()):
                 if value.source_id == source_id:
                     self._remove_pending(key)
+            pending_store.purge(self.secret_store(), source_id=source_id)
             self._exchanging = {
                 key: value
                 for key, value in self._exchanging.items()

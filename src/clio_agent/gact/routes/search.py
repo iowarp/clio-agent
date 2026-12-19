@@ -244,7 +244,7 @@ def register_search_routes(app: FastAPI) -> None:
         )
         try:
             return await web_search(query)
-        except (broker.AskPerson, broker.WaitingForPerson) as exc:
+        except broker.AskPerson as exc:
             raise HTTPException(
                 status_code=409,
                 detail="this search service needs its operator to approve its sources in Settings",

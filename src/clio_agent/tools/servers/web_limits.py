@@ -10,8 +10,12 @@ paces calls is :mod:`clio_agent.search.scheduler`):
 
 and, per decision **topic** (``approve:<source>``, ``exhausted:<source>:<epoch>``),
 the one pending question many callers share: the first caller is the *leader*
-and asks; the others wait for the answer. A leader holds a lease; if its call is
-abandoned and the lease runs out, the next caller becomes leader and asks again.
+and asks; the others wait for the answer, for as long as the question stands. No
+clock ends that wait: a person is never timed out, and a caller that gave up after
+some minutes would go on without the answer everyone else is still waiting for.
+The wait ends when the person answers or when the question itself is withdrawn
+(its round is cancelled, or the harness closes the question: :meth:`release_message`);
+the next caller then becomes leader and asks again.
 
 All state is guarded by one ``threading.Lock`` (tool calls run on several threads
 and event loops); waiting happens outside the lock.
@@ -26,10 +30,6 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-#: How long a leader's unanswered question blocks others from asking again.
-QUESTION_LEASE_S = 20 * 60.0
-#: How long a waiting caller polls for another caller's answer before giving up.
-FOLLOWER_PATIENCE_S = 15 * 60.0
 _POLL_S = 0.5
 
 
@@ -71,7 +71,6 @@ class Topic:
     """One shared decision: a pending question or its answer."""
 
     leader: str = ""
-    lease_until: float = 0.0
     answer: str = ""
     answered_at: float = 0.0
     context: dict[str, Any] = field(default_factory=dict)
@@ -192,17 +191,14 @@ class SearchLimits:
         another caller's question is pending.
         """
 
-        now = time.time()
         with self._lock:
             current = self._topics.get(topic)
             if current is not None and current.answer:
                 return ("answer", current.answer)
-            if current is not None and current.leader and current.lease_until > now:
+            if current is not None and current.leader:
                 return ("wait", "")
             token = uuid.uuid4().hex
-            self._topics[topic] = Topic(
-                leader=token, lease_until=now + QUESTION_LEASE_S, context=dict(context or {})
-            )
+            self._topics[topic] = Topic(leader=token, context=dict(context or {}))
             return ("lead", token)
 
     def decide(self, topic: str, answer: str) -> None:
@@ -229,25 +225,36 @@ class SearchLimits:
             current = self._topics.get(topic)
             return current.answer if current is not None else ""
 
-    async def wait_for(self, topic: str, patience_s: float = FOLLOWER_PATIENCE_S) -> str:
-        """Wait for another caller's answer; ``""`` when none came in time.
+    def release_message(self, message: str) -> str:
+        """Withdraw the undecided topic whose question reads ``message``; its name, or ``""``.
 
-        Returns early with ``""`` when the leader's lease lapsed, so the caller
-        can claim the topic and ask itself.
+        The harness calls this when it closes a question nobody answered (the call that
+        asked was cancelled, the conversation ended), so the callers waiting on it stop
+        waiting for a card that no longer exists and one of them asks again.
         """
 
-        deadline = time.monotonic() + patience_s
-        while time.monotonic() < deadline:
+        with self._lock:
+            for topic, current in self._topics.items():
+                if not current.answer and current.context.get("message") == message:
+                    del self._topics[topic]
+                    return topic
+        return ""
+
+    async def wait_for(self, topic: str) -> str:
+        """Wait for another caller's question to be answered; ``""`` when it was withdrawn.
+
+        There is no patience limit: the wait lasts as long as the question stands. A
+        cancelled turn cancels this coroutine like any other.
+        """
+
+        while True:
             with self._lock:
                 current = self._topics.get(topic)
                 if current is None:
                     return ""
                 if current.answer:
                     return current.answer
-                if current.lease_until <= time.time():
-                    return ""
             await asyncio.sleep(_POLL_S)
-        return ""
 
     # -------------------------------------------------------------- declines
     def decline(self, source: str) -> None:

@@ -118,7 +118,9 @@ async def _async_tool_session_context(sid: str, *, turn_state: Any = None) -> As
 
 
 @contextmanager
-def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[None]:
+def _tool_session_context(
+    sid: str, *, lease_fleet: bool = True, residency: bool = False
+) -> Iterator[None]:
     """Bind the tool session id + workspace root + plugin MCP server set for the turn.
 
     The four tool-runtime hooks are resolved per tool call by the installed
@@ -131,6 +133,10 @@ def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[Non
     ``ClioAgent._active_tool_executor`` mounts exactly the servers of the
     session's resolved plugins into the per-workspace gateway, never every
     installed plugin's servers and never at boot.
+
+    Pass ``residency=True`` for non-turn work (background warmups, plugin-page
+    reads, view calls, server reconnects) so the fleet stays pinned against idle
+    reaping without masquerading as an active user turn.
     """
     from clio_agent.gact.agents.resolution import session_server_set  # noqa: PLC0415
     from clio_agent.gact.node_folders import session_node_folder  # noqa: PLC0415
@@ -139,6 +145,7 @@ def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[Non
         tool_server_set_context,
         tool_workspace_context,
     )
+    from clio_agent.tools.reaper import residency_lease  # noqa: PLC0415
     from clio_agent.tools.write_scope import (  # noqa: PLC0415
         tool_read_only_context,
         tool_write_root_context,
@@ -164,8 +171,13 @@ def _tool_session_context(sid: str, *, lease_fleet: bool = True) -> Iterator[Non
     lease_target = workspace_root or _rootless_lease_target(server_set)
     try:
         if lease_fleet and lease_target and callable(lease):
+            lease_ctx = (
+                residency_lease(agent, lease_target, wait=True)
+                if residency
+                else lease(lease_target)
+            )
             with (
-                lease(lease_target),
+                lease_ctx,
                 tool_workspace_context(workspace_root),
                 tool_write_root_context(node_folder),
                 tool_read_only_context(read_only),
