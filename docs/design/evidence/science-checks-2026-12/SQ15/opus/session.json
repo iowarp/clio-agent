@@ -1,0 +1,500 @@
+{
+  "id": "sess_6ef94e458a0c",
+  "workspace_id": "ws_84b36730c186",
+  "title": "SQ15 builds_on 38C (Opus)",
+  "status": "idle",
+  "created_at": "2026-12-19T13:18:12.209434+00:00",
+  "updated_at": "2026-12-19T13:22:44.100891+00:00",
+  "last_interaction_at": "2026-12-19T13:22:43.980417+00:00",
+  "message_count": 3,
+  "parent_session_id": "",
+  "model": {
+    "provider_id": "copilot",
+    "model_id": "claude-opus-5.5",
+    "variant": ""
+  },
+  "agent": {
+    "id": "science",
+    "mode": ""
+  },
+  "tokens_input": 2061754,
+  "tokens_output": 23914,
+  "cost_usd": 8.725296,
+  "mode": "edit",
+  "conversation_mode": "science",
+  "edit_mode": "diff",
+  "routing_mode": "auto",
+  "approval_mode": "bypass",
+  "metadata": {
+    "agent_ref": "clio/science",
+    "agent_delta": {
+      "add": [
+        "hidden-law-bench"
+      ],
+      "remove": []
+    },
+    "agent_resolution": "dade61c97b7ac0e699e92206197f8d332c8b020f56b57aa7b49e8c95e1464285",
+    "composer_queue_paused": false,
+    "memory_snapshot": {
+      "text": "## Memory\nCore memories loaded in full, followed by a newest-first summary index. Expand indexed or omitted memories on demand with memory_search or memory_read.\n\n### Index (1 documents, newest first; expand with memory_search or memory_read)\n- project/ws_84b36730c186/areas/pendulum-study-e-42361587cb31 (areas): Ongoing pendulum study e_42361587cb31 and where its report is kept in this workspace. [1 fact, 2026-12-19]",
+      "placement": "system_prompt",
+      "loaded": [],
+      "core": [],
+      "core_overflow": [],
+      "indexed": [
+        "project/ws_84b36730c186/areas/pendulum-study-e-42361587cb31"
+      ],
+      "omitted": 0,
+      "tokens": {
+        "core": 0,
+        "core_max": 1500,
+        "index": 45,
+        "index_max": 2000,
+        "total": 105
+      }
+    },
+    "loaded_tools": {
+      "pending": [
+        "bench_apparatus",
+        "bench_history",
+        "bench_measure",
+        "capture_a2ui_surface",
+        "view_image"
+      ],
+      "listed": []
+    },
+    "context_usage_by_scope": {
+      "science": {
+        "used_tokens": 100578,
+        "source": "provider",
+        "model": "copilot/claude-opus-5.5",
+        "cache_read_tokens": 42357,
+        "cache_write_tokens": 59887,
+        "cache_tokens_measured": true,
+        "prompt_breakdown": {
+          "method": "characters_div_4",
+          "tokens_estimated": 66554,
+          "media_items": 1,
+          "sections": [
+            {
+              "id": "system",
+              "label": "System prompt",
+              "tokens_estimated": 10046,
+              "count": 9,
+              "items": [
+                {
+                  "label": "Agent instructions",
+                  "tokens_estimated": 8927,
+                  "id": null
+                },
+                {
+                  "label": "Tools you load when needed",
+                  "tokens_estimated": 1014,
+                  "id": null
+                },
+                {
+                  "label": "Memory",
+                  "tokens_estimated": 105,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "tools",
+              "label": "Tool definitions",
+              "tokens_estimated": 19340,
+              "count": 46,
+              "items": [
+                {
+                  "label": "log_entry",
+                  "tokens_estimated": 1414,
+                  "id": null
+                },
+                {
+                  "label": "spawn_agent_task",
+                  "tokens_estimated": 1164,
+                  "id": null
+                },
+                {
+                  "label": "spawn_agents_parallel",
+                  "tokens_estimated": 1110,
+                  "id": null
+                },
+                {
+                  "label": "shell_bash",
+                  "tokens_estimated": 967,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_connect",
+                  "tokens_estimated": 843,
+                  "id": null
+                },
+                {
+                  "label": "offer_plugin",
+                  "tokens_estimated": 832,
+                  "id": null
+                },
+                {
+                  "label": "create_artifact",
+                  "tokens_estimated": 795,
+                  "id": null
+                },
+                {
+                  "label": "ask_user",
+                  "tokens_estimated": 781,
+                  "id": null
+                },
+                {
+                  "label": "plan_update",
+                  "tokens_estimated": 704,
+                  "id": null
+                },
+                {
+                  "label": "run_python",
+                  "tokens_estimated": 595,
+                  "id": null
+                },
+                {
+                  "label": "plan_exit",
+                  "tokens_estimated": 514,
+                  "id": null
+                },
+                {
+                  "label": "create_a2ui_surface",
+                  "tokens_estimated": 496,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_open",
+                  "tokens_estimated": 492,
+                  "id": null
+                },
+                {
+                  "label": "deploy_remote_clio",
+                  "tokens_estimated": 460,
+                  "id": null
+                },
+                {
+                  "label": "capture_a2ui_surface",
+                  "tokens_estimated": 458,
+                  "id": null
+                },
+                {
+                  "label": "update_a2ui_data_model",
+                  "tokens_estimated": 442,
+                  "id": null
+                },
+                {
+                  "label": "fs_search_text",
+                  "tokens_estimated": 416,
+                  "id": null
+                },
+                {
+                  "label": "fs_git_commit",
+                  "tokens_estimated": 407,
+                  "id": null
+                },
+                {
+                  "label": "create_memory",
+                  "tokens_estimated": 379,
+                  "id": null
+                },
+                {
+                  "label": "update_a2ui_components",
+                  "tokens_estimated": 365,
+                  "id": null
+                },
+                {
+                  "label": "show_in_workbench",
+                  "tokens_estimated": 363,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_download",
+                  "tokens_estimated": 340,
+                  "id": null
+                },
+                {
+                  "label": "load_skill",
+                  "tokens_estimated": 326,
+                  "id": null
+                },
+                {
+                  "label": "fs_read_file",
+                  "tokens_estimated": 315,
+                  "id": null
+                },
+                {
+                  "label": "fs_edit_file",
+                  "tokens_estimated": 291,
+                  "id": null
+                },
+                {
+                  "label": "query_log",
+                  "tokens_estimated": 290,
+                  "id": null
+                },
+                {
+                  "label": "wait_tasks",
+                  "tokens_estimated": 288,
+                  "id": null
+                },
+                {
+                  "label": "write_todos",
+                  "tokens_estimated": 282,
+                  "id": null
+                },
+                {
+                  "label": "run_remote_clio_turn",
+                  "tokens_estimated": 275,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_release",
+                  "tokens_estimated": 264,
+                  "id": null
+                },
+                {
+                  "label": "plan_enter",
+                  "tokens_estimated": 262,
+                  "id": null
+                },
+                {
+                  "label": "fs_write_file",
+                  "tokens_estimated": 260,
+                  "id": null
+                },
+                {
+                  "label": "connected_data_status",
+                  "tokens_estimated": 237,
+                  "id": null
+                },
+                {
+                  "label": "view_image",
+                  "tokens_estimated": 211,
+                  "id": null
+                },
+                {
+                  "label": "memory_search",
+                  "tokens_estimated": 210,
+                  "id": null
+                },
+                {
+                  "label": "fs_glob",
+                  "tokens_estimated": 195,
+                  "id": null
+                },
+                {
+                  "label": "fs_list_directory",
+                  "tokens_estimated": 189,
+                  "id": null
+                },
+                {
+                  "label": "search_tools",
+                  "tokens_estimated": 185,
+                  "id": null
+                },
+                {
+                  "label": "bench_measure",
+                  "tokens_estimated": 163,
+                  "id": null
+                },
+                {
+                  "label": "set_status",
+                  "tokens_estimated": 140,
+                  "id": null
+                },
+                {
+                  "label": "submit",
+                  "tokens_estimated": 122,
+                  "id": null
+                },
+                {
+                  "label": "bench_apparatus",
+                  "tokens_estimated": 121,
+                  "id": null
+                },
+                {
+                  "label": "link",
+                  "tokens_estimated": 106,
+                  "id": null
+                },
+                {
+                  "label": "bench_history",
+                  "tokens_estimated": 105,
+                  "id": null
+                },
+                {
+                  "label": "memory_read",
+                  "tokens_estimated": 86,
+                  "id": null
+                },
+                {
+                  "label": "list_studies",
+                  "tokens_estimated": 80,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "skills",
+              "label": "Skills",
+              "tokens_estimated": 17636,
+              "count": 3,
+              "items": [
+                {
+                  "label": "a2ui-catalog-clio-workspace / catalog.json#/components/clio.chart.v1",
+                  "tokens_estimated": 10715,
+                  "id": null
+                },
+                {
+                  "label": "run-a-study",
+                  "tokens_estimated": 4467,
+                  "id": null
+                },
+                {
+                  "label": "Skill descriptions",
+                  "tokens_estimated": 2454,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "messages",
+              "label": "Messages",
+              "tokens_estimated": 9005,
+              "count": 54,
+              "items": [
+                {
+                  "label": "Tool calls",
+                  "tokens_estimated": 8336,
+                  "id": null
+                },
+                {
+                  "label": "Assistant messages",
+                  "tokens_estimated": 623,
+                  "id": null
+                },
+                {
+                  "label": "User messages",
+                  "tokens_estimated": 46,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "results",
+              "label": "Tool results",
+              "tokens_estimated": 8869,
+              "count": 46,
+              "items": [
+                {
+                  "label": "run_python",
+                  "tokens_estimated": 3335,
+                  "id": null
+                },
+                {
+                  "label": "query_log",
+                  "tokens_estimated": 2049,
+                  "id": null
+                },
+                {
+                  "label": "search_tools",
+                  "tokens_estimated": 1144,
+                  "id": null
+                },
+                {
+                  "label": "log_entry",
+                  "tokens_estimated": 963,
+                  "id": null
+                },
+                {
+                  "label": "memory_read",
+                  "tokens_estimated": 270,
+                  "id": null
+                },
+                {
+                  "label": "create_artifact",
+                  "tokens_estimated": 262,
+                  "id": null
+                },
+                {
+                  "label": "set_status",
+                  "tokens_estimated": 230,
+                  "id": null
+                },
+                {
+                  "label": "ask_user",
+                  "tokens_estimated": 218,
+                  "id": null
+                },
+                {
+                  "label": "list_studies",
+                  "tokens_estimated": 187,
+                  "id": null
+                },
+                {
+                  "label": "bench_apparatus",
+                  "tokens_estimated": 118,
+                  "id": null
+                },
+                {
+                  "label": "create_a2ui_surface",
+                  "tokens_estimated": 82,
+                  "id": null
+                },
+                {
+                  "label": "view_image",
+                  "tokens_estimated": 11,
+                  "id": null
+                }
+              ]
+            },
+            {
+              "id": "reasoning",
+              "label": "Reasoning",
+              "tokens_estimated": 1658,
+              "count": 19,
+              "items": [
+                {
+                  "label": "Retained reasoning",
+                  "tokens_estimated": 1658,
+                  "id": null
+                }
+              ]
+            }
+          ]
+        },
+        "turn_id": "turn_41e1c80d42e649e8b2ed6d6eb297018a",
+        "recorded_at": "2026-12-19T13:22:43.503792+00:00"
+      }
+    },
+    "stop_loop": {
+      "count": 0,
+      "per_hook": {}
+    },
+    "artifacts": {
+      "count": 3,
+      "names": {
+        "make_chart.py": {
+          "v": 1,
+          "id": "artifact_1cd2f51bf2ef43d4b5ee3f252cfacaa4",
+          "kind": "script"
+        },
+        "readings.csv": {
+          "v": 1,
+          "id": "artifact_12be6f5add1b41e29ada3d31c7b9eac9",
+          "kind": "dataset"
+        },
+        "temp_vs_time.png": {
+          "v": 1,
+          "id": "artifact_0c4b421209e04e94b0c1eca525c37598",
+          "kind": "image"
+        }
+      },
+      "names_truncated": false
+    }
+  },
+  "archived": false
+}
