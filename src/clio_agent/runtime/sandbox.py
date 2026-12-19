@@ -464,6 +464,7 @@ def _child_cache_env(
 #: confined children read existing home configs and sign-ins without writing.
 MXC_CONTAINER_ENV_KEYS: tuple[str, ...] = ("LOCALAPPDATA", "TEMP", "TMP")
 MXC_HOME_STATE_ENV = "CLIO_FENCE_HOME_STATE"
+MXC_HOME_EXCLUDED_ENV = "CLIO_FENCE_HOME_EXCLUDED"
 _CONTAINER_ENV_SHIM = Path(__file__).with_name("fence_container_env.py")
 
 
@@ -480,15 +481,18 @@ def _mxc_container_env(
     state: SandboxResult,
     chosen: Optional[Mapping[str, str]] = None,
 ) -> dict[str, str]:
-    """``LOCALAPPDATA``/``TEMP``/``TMP``, ``CLIO_FENCE_HOME_STATE``, and the person's PowerShell
-    policy (:mod:`fence_powershell`) for inside the MXC container, else empty.
+    """``LOCALAPPDATA``/``TEMP``/``TMP``, ``CLIO_FENCE_HOME_STATE``,
+    ``CLIO_FENCE_HOME_EXCLUDED``, and the person's PowerShell policy (:mod:`fence_powershell`)
+    for inside the MXC container, else empty.
 
     They point at the child's cache folder (``paths.workspace_cache_dir`` of its first root):
     granted, under ``CLIO_AGENT_HOME`` and the same on every launch. ``USERPROFILE`` stays on
     the real user profile while ``CLIO_FENCE_HOME_STATE`` backs dot-folder runtime state for
-    Python tools via :mod:`_fence_site`. ``chosen`` carries values the caller picked in granted
-    territory (the shell's session scratch ``TEMP``), which win. Empty when the cache folder is
-    not in the child's write territory (MXC's profile stays).
+    Python tools via :mod:`_fence_site`, with secret/blocked exclusions passed in
+    ``CLIO_FENCE_HOME_EXCLUDED`` from :func:`read_rules.overlay_excluded_paths`. ``chosen``
+    carries values the caller picked in granted territory (the shell's session scratch
+    ``TEMP``), which win. Empty when the cache folder is not in the child's write territory
+    (MXC's profile stays).
     """
 
     if not write_roots or not _is_mxc(state):
@@ -522,11 +526,13 @@ def _mxc_container_env(
                 exc,
             )
             return {}
+    excluded = [str(path) for path in read_rules.overlay_excluded_paths()]
     environment = {
         "LOCALAPPDATA": str(cache_dir),
         "TEMP": str(temp),
         "TMP": str(temp),
         MXC_HOME_STATE_ENV: str(home_state),
+        MXC_HOME_EXCLUDED_ENV: json.dumps(excluded, separators=(",", ":")),
     }
     environment.update(
         {key: value for key, value in (chosen or {}).items() if key in MXC_CONTAINER_ENV_KEYS}

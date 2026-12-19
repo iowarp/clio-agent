@@ -73,8 +73,14 @@ updated).
     `~/.aws`, `~/.globus*`, `~/.netrc`, etc.). Commit `768670082` (`fence_container_env.py`,
     `_fence_site/sitecustomize.py`, `sandbox.py`) keeps `USERPROFILE` on the real user profile
     (verified: confined child reads real home dotfiles via `Path.home()` and refuses writes to
-    real home) while redirecting confined Python writes to non-credential dot-folder subpaths
-    under `~` into `CLIO_FENCE_HOME_STATE` without shadowing real host files.
+    real home) while redirecting confined Python writes to non-excluded dot-folder subpaths
+    under `~` into `CLIO_FENCE_HOME_STATE` without shadowing real host files; secret/blocked
+    exclusions are passed via `CLIO_FENCE_HOME_EXCLUDED` from
+    `read_rules.overlay_excluded_paths()` and `report_redaction.secret_locations()`.
+  - Codex MXC (`mxc-sdk` `ProcessContainer`) enforces via Windows `processmodel.dll` PSEC path
+    modes (`read`/`write`/`deny`/`enumerate`) with no bind-mount, path-redirect, or union-layer
+    primitive, so non-Python `~` writers remain read-only while `_fence_site` covers confined
+    Python children.
 - **Coordinator `plugin_change` harness question answered with evidence.**
   - Inspected `src/clio_agent/gact/agents/prompt_basis.py:258-267` and
     `src/clio_agent/gact/plugin_offer.py:480-499`: when `offer_plugin` applies mid-session
@@ -178,7 +184,7 @@ string has been redirected away.
 | --- | --- | --- | --- | --- |
 | MR1 | Two ways to open one notebook | marketplace `plugins/marimo/skills/use-marimo/SKILL.md` (`893b4946`), "Two ways to open one notebook"; one server section with `MODE` as `edit` or `run` | `clio-agent plugin check external/clio-agent-marketplace/plugins/marimo`: `ok plugin marimo@1.1.0`. Live (`copilot` / `gpt-6.2-sol`, `768670082`, `sess_f7e2dbbad4c0`): MQ1, MQ2 | passed (live) |
 | MR2 | The app server | the same skill, "Server, page and kernel": `marimo run ... --headless --host 127.0.0.1 -p PORT --token-password-file TOKEN_FILE --watch`, `--sandbox` for a script header; Windows loopback splice in `src/clio_agent/runtime/fence_loopback_resolve.py` (`15f6ea625`) | Live (`sess_f7e2dbbad4c0`): `marimo run oscillator_app.py --headless --host 127.0.0.1 -p ... --token-password-file ... --watch` (`MQ1/`, `MQ10/listeners-mq1.json`, `MQ10/summary.json`) | passed (live) |
-| MR3 | Both at once | the same skill, "Both at once"; Windows home-state overlay (`src/clio_agent/runtime/fence_container_env.py`, `_fence_site/sitecustomize.py`, `sandbox.py`, `768670082`) redirects non-credential `~/.*` state writes to `CLIO_FENCE_HOME_STATE` while preserving real `USERPROFILE` reads | Live (`sess_09c80dec75d6`, `ws_2e2e72e805d9`): `marimo run --watch` and `marimo edit` open together; pairing edit via `cm.get_context()` auto-saves `oscillator_app.py` (`ff19c99a0d28 -> 12bd22aa3d46`) and live-updates the app with `0` `fs_write_file`/`fs_edit_file`/`shell_bash`/reload calls (`MQ2/`, `MQ3/verification.json`) | passed (live) |
+| MR3 | Both at once | the same skill, "Both at once"; Windows home-state overlay (`src/clio_agent/runtime/fence_container_env.py`, `_fence_site/sitecustomize.py`, `sandbox.py`, `read_rules.py::overlay_excluded_paths`) redirects non-excluded `~/.*` state writes to `CLIO_FENCE_HOME_STATE` while preserving real `USERPROFILE` reads | Live (`sess_09c80dec75d6`, `ws_2e2e72e805d9`): `marimo run --watch` and `marimo edit` open together; pairing edit via `cm.get_context()` auto-saves `oscillator_app.py` (`ff19c99a0d28 -> 12bd22aa3d46`) and live-updates the app with `0` `fs_write_file`/`fs_edit_file`/`shell_bash`/reload calls (`MQ2/`, `MQ3/verification.json`) | passed (live) |
 | MR4 | The page | the same skill, "The page": `browser.open(url, label=..., presentation="app")`; marketplace `plugins/browser/ai.iowarp.clio/kernel/browser.py::Browser.open`; clio-agent `gact/browser/presentation_observer.py` (`d8224548d`) | Live (`sess_f7e2dbbad4c0`): `browser_open` opens `Oscillator decay` in `[data-presentation="app"]` with `?access_token=[redacted]` and hidden address row (`MQ1/`, `MR4-width/`, `showcase/`) | passed (live) |
 | MR5 | The fragment | marketplace `plugins/marimo/ai.iowarp.clio/prompt/use.md` (`893b4946`), one added sentence | `clio-agent plugin check` passes with no fragment budget warning for `marimo.use`; agent spontaneously calls `offer_plugin("marimo")` on plain MQ1 request and loads `use-marimo` + `build-marimo-app` mid-session via `plugin_change_note()` (`MQ1/00-offer-marimo-plugin-card.png`, `sess_f7e2dbbad4c0`, `sess_09c80dec75d6`) | passed (live) |
 | MR6 | The layout skill | marketplace `plugins/marimo/skills/build-marimo-app/SKILL.md` (`893b4946`), "Layout" and "Review it as the person sees it"; clio-agent `gact/browser/tools.py::browser_screenshot(width=)` (P3); gact-tui `tool-operations` showcase (`b6af4fe4c`) | Live (`sess_f7e2dbbad4c0`): `mo.sidebar` holds damping control; agent inspects desktop (`1440 px`) and phone (`390 px`) screenshots (`MQ1/`, `MQ12/`, `MR4-width/`, `showcase/`) | passed (live) |

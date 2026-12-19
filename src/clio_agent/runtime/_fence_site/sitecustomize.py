@@ -3,8 +3,10 @@
 Loaded via ``PYTHONPATH`` when ``CLIO_FENCE_HOME_STATE`` is set by
 :mod:`clio_agent.runtime.fence_container_env`. ``USERPROFILE`` remains on the real user
 profile so ``Path.home()`` and ``~`` read existing configs and sign-ins directly from the
-host, while writes to non-credential dot-folder subpaths under ``~`` land in the granted
+host, while writes to non-excluded dot-folder subpaths under ``~`` land in the granted
 per-workspace ``CLIO_FENCE_HOME_STATE`` upper layer without shadowing real host files.
+Secret and blocked paths come from ``CLIO_FENCE_HOME_EXCLUDED`` (populated at launch from
+:mod:`clio_agent.runtime.read_rules` and :mod:`clio_agent.runtime.report_redaction`).
 """
 
 from __future__ import annotations
@@ -13,24 +15,12 @@ import builtins
 import errno
 import importlib.machinery
 import io
+import json
 import os
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, AnyStr, Generic
-
-_EXCLUDED_DOTDIRS: frozenset[str] = frozenset(
-    {
-        ".ssh",
-        ".gnupg",
-        ".aws",
-        ".azure",
-        ".kube",
-        ".docker",
-        ".claude",
-        ".codex",
-        ".obsidian-headless",
-    }
-)
 
 _ACTIVE_ATTR = "_clio_fence_home_state_active"
 _WRITE_OPEN_MODES = ("w", "a", "x", "+")
@@ -46,14 +36,9 @@ def _strip_extended_prefix(path: str) -> str:
     return path
 
 
-def _is_eligible_dotdir_name(name: str) -> bool:
-    """Return True if a top-level home entry name is an eligible non-credential dotdir."""
-    if not name.startswith(".") or name in {".", ".."}:
-        return False
-    lower = name.lower()
-    if lower in _EXCLUDED_DOTDIRS or lower.startswith(".globus"):
-        return False
-    return True
+def _is_dotdir_name(name: str) -> bool:
+    """Return True if a top-level home entry name is a dotdir name."""
+    return name.startswith(".") and name not in {".", ".."}
 
 
 @dataclass(frozen=True)
@@ -114,16 +99,28 @@ class _DirEntryProxy(Generic[AnyStr]):
 class _MergedScandirIterator(Generic[AnyStr]):
     """Context-managed ``os.scandir`` iterator merging upper state and lower real entries."""
 
-    __slots__ = ("_state_it", "_real_it", "_caller_dir", "_only_dotdirs", "_seen")
+    __slots__ = (
+        "_overlay",
+        "_real_dir",
+        "_state_it",
+        "_real_it",
+        "_caller_dir",
+        "_only_dotdirs",
+        "_seen",
+    )
 
     def __init__(
         self,
+        overlay: _HomeStateOverlay,
+        real_dir: str,
         state_it: Any,
         real_it: Any | None,
         caller_dir: AnyStr,
         *,
         only_dotdirs: bool = False,
     ) -> None:
+        self._overlay = overlay
+        self._real_dir = real_dir
         self._state_it: Any | None = state_it
         self._real_it: Any | None = real_it
         self._caller_dir: AnyStr = caller_dir
@@ -148,7 +145,9 @@ class _MergedScandirIterator(Generic[AnyStr]):
                 self._state_it = None
                 break
             decoded = os.fsdecode(entry.name)
-            if self._only_dotdirs and not _is_eligible_dotdir_name(decoded):
+            if self._only_dotdirs and not _is_dotdir_name(decoded):
+                continue
+            if self._overlay.is_excluded_real(os.path.join(self._real_dir, decoded)):
                 continue
             self._seen.add(os.path.normcase(decoded))
             return _DirEntryProxy(entry, self._caller_dir)
@@ -182,13 +181,26 @@ class _MergedScandirIterator(Generic[AnyStr]):
 class _HomeStateOverlay:
     """Upper-layer dot-folder overlay backed by ``CLIO_FENCE_HOME_STATE``."""
 
-    def __init__(self, real_home: str, state_root: str) -> None:
+    def __init__(
+        self,
+        real_home: str,
+        state_root: str,
+        excluded: Iterable[str] = (),
+    ) -> None:
         self.real_home = os.path.abspath(_strip_extended_prefix(real_home))
         self.state_root = os.path.abspath(_strip_extended_prefix(state_root))
         self._real_home_norm = os.path.normcase(self.real_home).rstrip("\\/")
         self._real_home_prefix = self._real_home_norm + os.sep
         self._state_root_norm = os.path.normcase(self.state_root).rstrip("\\/")
         self._state_root_prefix = self._state_root_norm + os.sep
+        excluded_pairs: list[tuple[str, str]] = []
+        for item in excluded:
+            if not isinstance(item, str) or not item.strip():
+                continue
+            norm = os.path.normcase(os.path.abspath(_strip_extended_prefix(item))).rstrip("\\/")
+            if norm:
+                excluded_pairs.append((norm, norm + os.sep))
+        self._excluded: tuple[tuple[str, str], ...] = tuple(dict.fromkeys(excluded_pairs))
 
         # Capture unpatched stdlib primitives once before installing wrappers.
         self._orig_builtins_open = builtins.open
@@ -235,6 +247,13 @@ class _HomeStateOverlay:
         _, norm, _ = normalized
         return norm == self._real_home_norm
 
+    def is_excluded_real(self, real_path: str) -> bool:
+        """Return True if ``real_path`` matches or lies inside an excluded secret/blocked root."""
+        norm = os.path.normcase(os.path.abspath(_strip_extended_prefix(real_path))).rstrip("\\/")
+        return any(
+            norm == ex_norm or norm.startswith(ex_prefix) for ex_norm, ex_prefix in self._excluded
+        )
+
     def resolve(self, path: Any) -> _ResolvedPath | None:
         """Resolve an eligible dotdir path under ``REAL_HOME``, else ``None``."""
         normalized = self._normalize_input(path)
@@ -247,9 +266,11 @@ class _HomeStateOverlay:
             return None
         rel_str = os.path.relpath(clean_abs, self.real_home)
         rel = tuple(part for part in rel_str.split(os.sep) if part)
-        if not rel or not _is_eligible_dotdir_name(rel[0]):
+        if not rel or not _is_dotdir_name(rel[0]):
             return None
         real_target = os.path.join(self.real_home, *rel)
+        if self.is_excluded_real(real_target):
+            return None
         state_target = os.path.join(self.state_root, *rel)
         return _ResolvedPath(
             rel=rel,
@@ -461,11 +482,12 @@ class _HomeStateOverlay:
                 return overlay._orig_listdir(path)
             has_real = overlay._orig_isdir(real_dir)
             state_arg: str | bytes = os.fsencode(state_dir) if is_bytes else state_dir
-            state_entries: list[Any] = list(overlay._orig_listdir(state_arg))
-            if only_dotdirs:
-                state_entries = [
-                    name for name in state_entries if _is_eligible_dotdir_name(os.fsdecode(name))
-                ]
+            state_entries: list[Any] = [
+                name
+                for name in overlay._orig_listdir(state_arg)
+                if (not only_dotdirs or _is_dotdir_name(os.fsdecode(name)))
+                and not overlay.is_excluded_real(os.path.join(real_dir, os.fsdecode(name)))
+            ]
             if not has_real:
                 return state_entries
             seen = {os.path.normcase(os.fsdecode(name)) for name in state_entries}
@@ -493,7 +515,9 @@ class _HomeStateOverlay:
                 except BaseException:
                     state_it.close()
                     raise
-            return _MergedScandirIterator(state_it, real_it, caller_dir, only_dotdirs=only_dotdirs)
+            return _MergedScandirIterator(
+                overlay, real_dir, state_it, real_it, caller_dir, only_dotdirs=only_dotdirs
+            )
 
         def wrapped_unlink(path: Any, *, dir_fd: int | None = None) -> None:
             if dir_fd is None:
@@ -616,6 +640,15 @@ class _HomeStateOverlay:
         os.path.islink = wrapped_islink  # type: ignore[assignment]
 
 
+def _parse_excluded_env(raw: str) -> tuple[str, ...]:
+    if not raw.strip():
+        return ()
+    parsed = json.loads(raw)
+    if not isinstance(parsed, list):
+        raise ValueError("CLIO_FENCE_HOME_EXCLUDED must decode to a JSON list")
+    return tuple(str(item) for item in parsed if isinstance(item, str) and item.strip())
+
+
 def _activate() -> None:
     """Activate the Windows home-state overlay when configured by the fence shim."""
     if os.name != "nt":
@@ -630,7 +663,8 @@ def _activate() -> None:
     state_norm = os.path.normcase(os.path.abspath(_strip_extended_prefix(state_dir))).rstrip("\\/")
     if real_norm == state_norm:
         return
-    _HomeStateOverlay(userprofile, state_dir).install()
+    excluded = _parse_excluded_env(os.environ.get("CLIO_FENCE_HOME_EXCLUDED", ""))
+    _HomeStateOverlay(userprofile, state_dir, excluded).install()
     setattr(sys, _ACTIVE_ATTR, True)
 
 

@@ -11,7 +11,8 @@ folder inside the container, while ``USERPROFILE`` remains on the real user prof
 configs and sign-ins stay readable. When ``CLIO_FENCE_HOME_STATE`` is set, this shim prepends
 the sibling ``_fence_site`` directory to ``PYTHONPATH`` so Python tools get a writable upper
 state directory for dot-folder lockfiles and runtime state without shadowing existing host
-files or credential folders.
+files or the secret locations passed in ``CLIO_FENCE_HOME_EXCLUDED`` from ``read_rules`` and
+``report_redaction``.
 
 CLIO starts the child as ``python -I -S -B fence_container_env.py <json> <line>`` inside the
 container. This sets the variables in ``<json>`` and runs ``<line>``, the child's command line
