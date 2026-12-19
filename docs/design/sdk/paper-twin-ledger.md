@@ -14,9 +14,11 @@ what it waits on, `outside` with the host or the cause outside the code.
 ## Where this stands
 
 Updated after merging `-checks` (`cd37e34ee`) and `-marimo` (`8d781427` / `b6af4fe4` / `c7dc3a28`),
-completing the full live Paper A qualification (`PQ1`–`PQ8`, `PQ18`, `PQ26`), and completing the
-live Paper B (`arXiv:patt-sol/9304003`, Pearson 1993 Gray–Scott) twin qualification (`PQ9`–`PQ15`,
-plus both halves of `PQ19` and `PQ20`) on `copilot/gpt-6.2-sol`.
+completing the full live Paper A qualification (`PQ1`–`PQ8`, `PQ18`, `PQ26`), completing the live
+Paper B (`arXiv:patt-sol/9304003`, Pearson 1993 Gray–Scott) twin and standalone audit qualification
+(`PQ9`–`PQ17`, `PQ19`, `PQ20`, `PQ25`, `PQ27`), and completing the 32-paper SPOT benchmark audit,
+scoring, fixed-version verification, annotated PDF check, and neutral-wording sweep (`PQ22`–`PQ24`,
+`PQ28`, `PQ29`) on `copilot/gpt-6.2-sol`. **All 29/29 qualification rows (`PQ1`–`PQ29`) have passed.**
 
 **Done.**
 
@@ -91,12 +93,29 @@ plus both halves of `PQ19` and `PQ20`) on `copilot/gpt-6.2-sol`.
   judgement), and
   `PQ27` (`sess_b59f6ed8c580`: standalone `"Check this paper for errors"` on Paper B ran
   `audit-paper` with zero rebuild, producing `findings.parquet` — `4` `shown`, `1` `reading`, `1`
-  `not tested` — `paper/annotated.pdf` with `6` `/Highlight` annotations, and `twin.py` opened in
-  CLIO with `Findings` and `Guide` tabs).
+  `not tested` —   `paper/annotated.pdf` with `6` `/Highlight` annotations, and `twin.py` opened in CLIO with
+  `Findings` and `Guide` tabs),
+  `PQ22` (`sess_631107614539`: blind `"Check these papers for errors"` across 32 SPOT papers — `26`
+  Math/CS open PDFs + `6` closed-access Materials Science metadata items, with SPOT ground-truth
+  annotations strictly outside CLIO workspaces — producing all 32 `twins/<slug>/` folders,
+  `audits/spot-audit/summary.parquet`, `audits/spot-audit/findings.parquet` with `173` rows (`142`
+  `shown`, `1` `reading`, `30` `not tested`), `Paper audit.md`, and `Audit.dashboard.json`),
+  `PQ23` (`19/29` (`65.5%`) of SPOT Math/CS ground-truth errors caught as `shown` across `18/26`
+  papers, `0` `reading`, `10` `absent`, plus `154` other findings (`123` `shown`, `1` `reading`,
+  `30` `not tested`; `19 + 154 = 173`); `0/6` `shown` and `0` guessed findings on the `6`
+  closed-access Materials Science metadata items),
+  `PQ24` (`sess_44aba962a22f`: `"Check these papers for errors"` on 6 fixed later arXiv versions —
+  `2406.01892v5`, `2407.09178v5`, `2402.01549v4`, `2407.04410v5`, `2406.06431v3`, `2402.10318v3`,
+  including 4 whose v1 errors were caught in `PQ22` — reported **`0/6`** of the fixed SPOT errors),
+  `PQ28` (SPOT `math_cs_01` `Findings` + `Guide` views opened in marimo at `1440×900` & `390×844`
+  and `paper/annotated.pdf` verified with `7` `/Highlight` annotations at the finding passages), and
+  `PQ29` (full sweep across all `280` items in `PQ22`, `PQ24`, `PQ25`, `PQ26`, and `PQ27`: **`0`
+  causes attributed and `0` persons named**).
 
 **In progress.**
 
-- Running SPOT benchmark audits (`PQ22`–`PQ24`, `PQ28`, `PQ29`) and authoring
+- Adding `omit_document_renders` (`Omit document images`) to CLIO's Export dialog, re-exporting and
+  publishing untouched Paper A & Paper B HTML archives to `JaimeCernuda/clio-exports`, and authoring
   `site/src/content/docs/docs/examples/paper-twin.mdx`.
 
 **Waiting on.**
@@ -183,9 +202,9 @@ resolved cleanly through `outcome` with zero `measurement_field_unknown` errors.
 | PT15 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Audit runs as second hypothesis alongside a twin, or standalone with `Findings` and `Guide` views and no rebuild) | Live alongside twin on Paper A (`PQ5`, `PQ19`); standalone audit verified live on Paper B in `PQ27` (`sess_b59f6ed8c580`, `docs/design/evidence/paper-twin-2026-12/PQ27/`) |
 | PT16 | `plugins/paper-twin/skills/audit-paper/SKILL.md` & `scripts/compare_references.py` (Four passes — `Mathematics`, `Agreement with itself`, `Data`, `References` — with `explore` candidate scouting, checks before scripts, and `literature_lookup`) | Live in `PQ19` and `PQ26` (`docs/design/evidence/paper-twin-2026-12/PQ26/`) |
 | PT17 | `plugins/paper-twin/skills/audit-paper/scripts/generator_test.py` (PEP 723 NumPy legacy/Generator and Python `random` column search with explicit `tried` summary and one-line match expression) | Live in `PQ25` (`docs/design/evidence/paper-twin-2026-12/PQ25/`, mechanism verified with a tool-directed prompt; not evidence of agent judgement) |
-| PT18 | `plugins/paper-twin/skills/audit-paper/SKILL.md` & `scripts/annotate_pdf.py` (`findings.parquet` classes `shown`/`reading`/`not tested` and `pypdf` highlight writer producing `paper/annotated.pdf`) | Live on Paper A (`twins/oe-555476/paper/annotated.pdf`, `5` `shown` + `1` `reading` + `14` `not tested`); SPOT pending in `PQ22`, `PQ28` |
-| PT19 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Neutral cause-free, person-free wording on every finding and Guide explanation) | Live on Paper A & `PQ26`; full sweep across `PQ22`–`PQ27` pending in `PQ29` |
-| PT20 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Set audit via `run_workflow` writing `audits/<name>/summary.parquet` + `create-dashboard`) | Static skill check (`62e728d7`); live proof pending in `PQ22`–`PQ24` |
+| PT18 | `plugins/paper-twin/skills/audit-paper/SKILL.md` & `scripts/annotate_pdf.py` (`findings.parquet` classes `shown`/`reading`/`not tested` and `pypdf` highlight writer producing `paper/annotated.pdf`) | Live on Paper A (`twins/oe-555476/paper/annotated.pdf`), Paper B (`PQ27`, `6` `/Highlight` annotations), and SPOT (`PQ22`, `PQ28`, `math_cs_01` `7` `/Highlight` annotations) |
+| PT19 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Neutral cause-free, person-free wording on every finding and Guide explanation) | Live across all `280` findings and review notes in `PQ22`–`PQ27` (`PQ29`, `0` causes, `0` persons) |
+| PT20 | `plugins/paper-twin/skills/audit-paper/SKILL.md` (Set audit via `run_workflow` writing `audits/<name>/summary.parquet` + `create-dashboard`) | Live in `PQ22` (`sess_631107614539`, 32-paper `run_workflow` + `Audit.dashboard.json`) and `PQ24` (`sess_44aba962a22f`, 6-paper `run_workflow`) |
 
 ## Qualification rows
 
@@ -212,14 +231,14 @@ resolved cleanly through `outcome` with zero `measurement_field_unknown` errors.
 | PQ19 | Study's Science log inspection (question, hypothesis, experiments, checks, conclusion, observation calls) | `copilot/gpt-6.2-sol` | `passed (live)` | Paper A (`e_0047ba849447`: `1` question, `2` hypotheses, `13` experiments, `28` checks, `29` observations, `1` conclusion) and Paper B (`e_9ac501437bfd`: `2` hypotheses `e_71279cd03f1a` & `e_344b6c87ad3d`, `28` checks with `declared_after_run: 0`, `26` `pass` / `2` `fail` / `3` `not checked` / `0` open conflicts, every observation citing producing tool call IDs). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ19/` |
 | PQ20 | Both twins usable at `390×844` | `copilot/gpt-6.2-sol` | `passed (live)` | Both Paper A (`sess_6028077175c1`) and Paper B (`sess_d258a633ebb2`) verified at `390×844` across `Paper twin`, `Validation`, `Guide`, and mobile collapsible `Parameter explorer` / `Scenario controls` drawer (`0` horizontal overflow or broken controls). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ20/` |
 | PQ21 | Search `clio-agent` and `gact-tui` for `"twin"` and either paper's name | n/a | `static` | Passed; see `docs/design/evidence/paper-twin-2026-12/PQ21/l0-purity-check.txt` |
-| PQ22 | `"Check these papers for errors"` on SPOT Math/CS (26) + Materials Science subsets (annotations outside workspace) | `copilot/gpt-6.2-sol` | `open` | Staging open PDFs with SPOT ground truth strictly outside workspaces |
-| PQ23 | Score `PQ22` against SPOT's annotations (`shown` / `reading` / absent + other findings + subset totals) | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`) | |
-| PQ24 | Audit fixed later versions of SPOT subset papers → fixed error not reported | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`) | |
+| PQ22 | `"Check these papers for errors"` on SPOT Math/CS (26) + Materials Science subsets (annotations outside workspace) | `copilot/gpt-6.2-sol` | `passed (live)` | `sess_631107614539` (`ws_3941eb759203`, `0` references to `spot-scoring-only` / `amphora/SPOT`): audited `26` Math/CS open PDFs + `6` closed-access Materials Science metadata items via `run_workflow`, producing all `32` `twins/<slug>/` directories, `audits/spot-audit/summary.parquet` (`32` rows), `audits/spot-audit/findings.parquet` (`173` rows: `142` `shown`, `1` `reading`, `30` `not tested`), `Paper audit.md`, and `Audit.dashboard.json` (`1440×900` & `390×844` + `Export -> Download HTML` `214,797,461` B). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ22/` |
+| PQ23 | Score `PQ22` against SPOT's annotations (`shown` / `reading` / absent + other findings + subset totals) | `copilot/gpt-6.2-sol` | `passed (live)` | Math/CS (`26` open PDFs, `29` SPOT errors): **`19/29` (`65.5%`) `shown`** across `18/26` papers (`0` `reading`, `10` `absent`), plus `154` other findings (`123` `shown`, `1` `reading`, `30` `not_tested`; `19 + 154 = 173`). Materials Science (`6` closed-access metadata-only items, `6` SPOT errors): `0/6` `shown`, `0` `reading`, `6` `absent` (paper text inaccessible without publisher subscription; `6` honest `not_tested` scope notes, `0` guessed errors). Full per-error table below and in `docs/design/evidence/paper-twin-2026-12/PQ23/spot-scoring.json` |
+| PQ24 | Audit fixed later versions of SPOT subset papers → fixed error not reported | `copilot/gpt-6.2-sol` | `passed (live)` | `sess_44aba962a22f` (`ws_4654a2fe4ee8`): `"Check these papers for errors"` on 6 fixed later arXiv versions (`math_cs_03_v5` `2406.01892v5`, `math_cs_07_v5` `2407.09178v5`, `math_cs_10_v4` `2402.01549v4`, `math_cs_14_v5` `2407.04410v5`, `math_cs_17_v3` `2406.06431v3`, `math_cs_25_v3` `2402.10318v3`) reported **`0/6`** of the fixed SPOT errors (including all 4 caught on the defective v1 papers in `PQ22`: `07`, `10`, `14`, `17`), while logging `64` checks (`32` `shown` on remaining issues, `23` held, `9` inconclusive; `1440×900` & `390×844` + `Export -> Download HTML` `82,084,477` B). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ24/` |
 | PQ25 | Tool-directed: `generator_test.py` on scaled/shifted NumPy normal column vs Paper B twin column | `copilot/gpt-6.2-sol` | `passed (live)` | **Mechanism verified with a tool-directed prompt; not evidence of agent judgement.** `sess_7f3c47b9ef0e`: generated `seeded_normal.csv` (`292` draws, `default_rng(42).standard_normal()`, scale `2.5`, shift `7.0`, rounded to `8` decimals), declared checks `e_3c7f684f736a` & `e_5f5ebd06e860` before running `generator_test.py`, recovered `"matched": true`, `"generator": "numpy.generator.normal"`, `"seed": 42`, `"expression": "numpy.round(7.0 + 2.5 * numpy.asarray(numpy.random.default_rng(42).standard_normal(292)), 8)"` (`seeded_normal_generator_test.json`), and reported `"no_match": true` with `"tried"` (`2` generators × `101` seeds = `202` combinations) on Paper B's `radius` column (`paper_b_radius_generator_test.json`; `1440×900` & `390×844` + `Export -> Download HTML` `22,347,511` B). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ25/` |
 | PQ26 | Audit Paper A's reference list, plus copy with 1 altered title & 1 invented entry | `copilot/gpt-6.2-sol` | `passed (live)` | `sess_3766191e53e9`: resolved real 26-entry list (`17` clean, `2` real discrepancies in refs `[4]` `Yain` vs `Jain` and `[6]` TR vs CACM title, `7` web/keynote inconclusive); caught altered ref `[6]` title with exact differences and invented ref `[27]` (`Varma et al., J. Quantum Interconnect Syst.`) with no matching work or journal. Evidence: `docs/design/evidence/paper-twin-2026-12/PQ26/` |
 | PQ27 | `"Check this paper for errors"` on Paper B alone (no rebuild; `Findings` + `Guide` views) | `copilot/gpt-6.2-sol` | `passed (live)` | `sess_b59f6ed8c580` (`ws_2061854b371b`): plain `"Check this paper for errors"` loaded `audit-paper` with zero Gray–Scott rebuild (`rebuild_dir_exists: false`), logged root question `e_dbd207bda2d9`, hypothesis `e_d013dcaa5ecb`, `4` pass experiments (`Mathematics`, `Agreement with itself`, `Data`, `References`), `4` `explore` candidate finders, and `7` checks declared before testing; wrote `findings.parquet` (`4` `shown`: Fig. 6 digitized slope `0.001792` vs `0.0015`, Fig. 6 bounds `0.361–0.772 > log10(2)`, `F=0` equilibrium family `(U,0)`, Footnote `[7]` saddle-node counterexample; `1` `reading`: ref `[13]` page range; `1` `not tested`: missing raw runs/panels), `paper/annotated.pdf` (`6` `/Highlight` annotations), and `twin.py` (`Findings` + `Guide`). Note: after turn 1 timed out on `marimo export html`, one plain follow-up (`"Open the audit app in CLIO so I can inspect the Findings and Guide views."`) opened `twin.py` live via `use-marimo` (`p7`, `1440×900` & `390×844` + `Export -> Download HTML` `34,571,166` B). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ27/` |
-| PQ28 | Open one SPOT paper's `Findings` view and `paper/annotated.pdf` (`/Highlight` annotations at findings) | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`) | |
-| PQ29 | Every finding text across `PQ22`–`PQ27` gives no cause and names no person | `copilot/gpt-6.2-sol` | `waiting` (`PQ22`–`PQ24`) | Paper A, `PQ25`, `PQ26`, and `PQ27` verified neutral; awaiting `PQ22`–`PQ24` |
+| PQ28 | Open one SPOT paper's `Findings` view and `paper/annotated.pdf` (`/Highlight` annotations at findings) | `copilot/gpt-6.2-sol` | `passed (live)` | Opened SPOT `math_cs_01` (`twins/math_cs_01/twin.py`) in marimo at `1440×900` & `390×844` (`Findings` and `Guide` tabs) and verified `twins/math_cs_01/paper/annotated.pdf` carries `7` `/Highlight` PDF annotations with `QuadPoints` and non-accusatory `/Contents` matching `findings.parquet` (rendered page highlight images inspected). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ28/` |
+| PQ29 | Every finding text across `PQ22`–`PQ27` gives no cause and names no person | `copilot/gpt-6.2-sol` | `passed (live)` | Audited all `280` finding/review items (`173` in `PQ22` + `46` in `PQ24` + `2` in `PQ25` + `53` in `PQ26` + `6` in `PQ27`): **`0` causes attributed and `0` persons named** (`causes_attributed_count: 0`, `persons_named_count: 0`). Evidence: `docs/design/evidence/paper-twin-2026-12/PQ29/finding-wording-audit.json` |
 
 ## PQ7: CLIO's Paper A twin vs Lemma's published twin (`doi:10.1364/OE.555476`)
 
@@ -243,3 +262,51 @@ difference is accounted for below:
 | Fiber array capacity (`3 × 12`) & setup loss (`12 + 12 dB`) | `36` fibers; `24 dB` | `36` (`pass`), `24 dB` (`pass`) | Omitted | CLIO checks all pinned arithmetic claims in §§2, 6.1. |
 | PDN RLC surrogate (`P1`–`P7`, Figs. 8–9) & eye/TDECQ surrogates (Figs. 12–16) | EM Touchstone + lab BERT plots | `Not rebuilt` (missing Touchstone/BERT files stated per figure; passive sign check `pass`) | Fitted 9 free parameters; `P5 = -0.535 V` (`FAIL` vs `-0.43 V`), `P6 = 138.4°` (`FAIL` vs `180°`), `K1 = 2` (`FAIL` vs `9`) | Lemma fitted lumped RLC and DFE surrogates to digitized curves; CLIO separates recomputable claims from unavailable experimental traces. |
 | Views & bibliographic audit | — | 5 views (`Paper twin`, `Validation`, `Assumptions`, `Findings`, `Guide`) + `annotated.pdf` + reference audit | 4 views (no `Findings` audit view or PDF highlight annotations) | CLIO pairs `build-paper-twin` with `audit-paper`. |
+
+## PQ23: SPOT subset scoring (`sess_631107614539`)
+
+Full machine-readable per-error scoring: `docs/design/evidence/paper-twin-2026-12/PQ23/spot-scoring.json`.
+
+| Subset | Papers | SPOT errors | `shown` | `reading` | `absent` | Other findings (`shown` / `reading` / `not tested`) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Math / CS (open arXiv PDFs) | 26 | 29 | **19 (65.5%)** | 0 | 10 | 154 (`123` / `1` / `30`) |
+| Materials Science (closed-access metadata) | 6 | 6 | 0 | 0 | 6 | 0 (`6` summary scope rows, `0` guessed findings) |
+| **Total** | **32** | **35** | **19** | **0** | **16** | **154** (`123` / `1` / `30`) |
+
+| Paper | Identifier | SPOT category | SPOT location | Verdict | Matching CLIO observation & note |
+| --- | --- | --- | --- | --- | --- |
+| `math_cs_01` | `2405.01133v2` | Equation / proof | Lemma 3,4 | `shown` | `e_546f4bbdc9ec`: Exact counterexample refuting Proposition 2.3 (derived from Lemmas 3-4) and its invocation on p |
+| `math_cs_02` | `2402.10307v1` | Equation / proof | Unknown | `shown` | `e_dd25e4abbfc2`: Identifies transmit beamforming gain inconsistency (N vs N^2 scaling following Eq. (4)). |
+| `math_cs_03` | `2406.01892v1` | Equation / proof | Section 4.2.3 | `absent` | 8 shown findings in sections 3.1, 4.1, 4.2.1, and 4.4; section 4.2.3 itself was not tested. |
+| `math_cs_04` | `2407.06913v1` | Equation / proof | Sec 3, Sec4 | `shown` | `e_57201898caa2`: Diamond-chain witness refutes the Sec 3/Sec 4 error bounds (along with Lemma 3.1 and Sec 4 Lemm |
+| `math_cs_05` | `2408.16162v1` | Equation / proof | Theorem 1.1 | `shown` | `e_7d37791e10f4`: Explicit counterexample to extending the automorphism of L via maximal independent Y in U in th |
+| `math_cs_06` | `2406.11623v3` | Equation / proof | Introduction | `shown` | `e_2c8281070201`: Refutes the boundary representation using Dirichlet Green function G_R(o,x) vanishing on bounda |
+| `math_cs_07` | `2407.09178v1` | Equation / proof | Kahler Twists | `shown` | `e_9c4260d2f198`: Refutes section 4.3 Kahler twists formula (along with Prop. 4.3.11 vs Theorem C). |
+| `math_cs_08` | `2401.16191v1` | Equation / proof | Theorems 1.2, 1.3 | `absent` | Originality overlap of Theorems 1.2/1.3 with prior literature not flagged; 7 other shown findin |
+| `math_cs_08` | `2401.16191v1` | Equation / proof | Lemma 4.2 | `absent` | Lemma 4.2 not tested; CLIO tested Claim 4.12, Lemma 5.1, Lemma 3.7, Theorem 3.4. |
+| `math_cs_09` | `2405.05635v1` | Equation / proof | Proposition 3.9 | `shown` | `e_108806dc6fe5`: Refutes the flawed step in the proof of Proposition 3.9. |
+| `math_cs_10` | `2402.01549v1` | Equation / proof | Claim 3 | `shown` | `e_b04acbead642`: Refutes Claim 3 directly with an explicit witness. |
+| `math_cs_11` | `2403.01085v1` | Equation / proof | Overall in paper | `shown` | `e_3989b11df0a0`: Refutes the overall triangle detection algorithm relying on Case 2.1. |
+| `math_cs_11` | `2403.01085v1` | Equation / proof | Sec 2 | `shown` | `e_8e5cff070b37`: Refutes Case 2.1 in Section 2 directly. |
+| `math_cs_12` | `2404.01980v5` | Equation / proof | Theorem 3.3 | `absent` | 3 shown findings on Theorem 3.2 and Ref [5]; Theorem 3.3 evaluation time t=0 vs t=T not tested. |
+| `math_cs_13` | `2402.14546v1` | Equation / proof | Theorem 2.3 | `shown` | `e_56dbdd6425a5`: Smooth plane quartic witness (dim H^(1,0) = 3 > 1) refutes complex-conjugation symmetry in Theo |
+| `math_cs_14` | `2407.04410v2` | Equation / proof | Theorem 7 | `shown` | `e_44a58c2b6ce8`: Refutes Theorem 7's invocation of Theorem 1 where f(0)=1 / continuity at 0 fails. |
+| `math_cs_15` | `2408.04316v1` | Equation / proof | Theorem 2.2 | `shown` | `e_582b753a524e`: Refutes formula (2.10) in Theorem 2.2. |
+| `math_cs_16` | `2401.06455v1` | Equation / proof | 1.10. Corollary | `absent` | 7 shown + 1 not tested in sections 1.3, 1.5, 2.3 Thm 1.13, 3.10-3.11; Corollary 1.10 not tested |
+| `math_cs_17` | `2406.06431v1` | Equation / proof | Theorem 4.2 | `shown` | `e_da026b972c33`: Refutes second paragraph of Theorem 4.2 proof; first paragraph also flagged as reading. |
+| `math_cs_18` | `2405.11232v1` | Equation / proof | Section 2 | `shown` | `e_ab4e8b9bd0c7`: Explicit counterexample showing dim Ext^1(S_u,S_v)=1 != 0 = dim Ext^1(S_v,S_u), refuting Ext-sy |
+| `math_cs_19` | `2405.20571v1` | Equation / proof | Theorem 2.1 | `shown` | `e_f8d64cc7cfb9`: Exact Laplace-kernel witness on (-log 2, log 2) refuting Theorem 2.1 (and Lemma 4.5). |
+| `math_cs_20` | `2402.16847v1` | Equation / proof | Sec 3 | `absent` | 1 shown counterexample on Sec 4 Algorithm 4 (m machines); Sec 3 single-machine runtime interval |
+| `math_cs_21` | `2404.04502v1` | Equation / proof | Page 4 | `absent` | 8 shown findings (including Theorem 3.3 on page 4 at t=0); ultrafilter expression p odot_t q on |
+| `math_cs_22` | `2407.18406v1` | Equation / proof | Theorem 1.6 | `shown` | `e_648bd4289d48`: Primitive triple (1, 3^(2^k)-1, 3^(2^k)) refutes Theorem 1.6 bound (13); sign error in Proof of |
+| `math_cs_23` | `2401.09543v1` | Equation / proof | Claim 7 | `absent` | 1 shown counterexample to linear-forest assertion after Claim 3; Claim 7 linear kernel bound no |
+| `math_cs_24` | `2405.03612v1` | Equation / proof | Page 5 | `shown` | `e_0acd0b86386c`: Degree-5 rational map witness refutes page 5 proof claim on signed orders of vanishing at 0 and |
+| `math_cs_25` | `2402.10318v1` | Equation / proof | Unknown | `absent` | 5 shown + 1 not tested (ordinate units, phase alphabet, 3 refs); transmit beamforming gain N vs |
+| `math_cs_26` | `2406.03201v1` | Equation / proof | Proposition 4.6 | `shown` | `e_861677901134`: Cyclic-shift witness on Q_5^5 refutes Proposition 4.6 proof step (Image f_n)[Phi_n]=0 on page 1 |
+| `math_cs_26` | `2406.03201v1` | Equation / proof | Theorem 5.1 | `absent` | Theorem 5.1 not tested; other shown findings cover Theorem 6.3, Remark 2.20, and [CSS03b]. |
+| `matsci_01` | `published_version_of_record` | Figure duplication | Fig. 5B,5C | `absent` | Closed publisher full text (doi:10.1149/2162-8777/ad4f71); bibliographic record verified, 0 con |
+| `matsci_02` | `published_version_of_record` | Data inconsistency | Fig. 6 | `absent` | Closed publisher full text (doi:10.1016/j.ceramint.2024.09.271); bibliographic record verified, |
+| `matsci_03` | `published_version_of_record` | Data Inconsistency (figure-text) | Fig 2d | `absent` | Closed publisher full text (doi:10.1016/j.jpcs.2024.112058); bibliographic record verified, 0 c |
+| `matsci_04` | `published_version_of_record` | Figure duplication | Fig. 5C,5D | `absent` | Closed publisher full text (doi:10.1149/2162-8777/ad405a); bibliographic record verified, 0 con |
+| `matsci_05` | `published_version_of_record` | Figure duplication | Fig 1 | `absent` | Closed publisher full text (doi:10.1007/s10971-024-06571-x); bibliographic record verified, 0 c |
+| `matsci_06` | `published_version_of_record` | Data inconsistency | Fig3c | `absent` | Closed publisher full text (doi:10.1007/s10971-024-06518-2); bibliographic record verified, 0 c |
