@@ -254,6 +254,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Explicit vault role override.",
     )
+    parser.add_argument(
+        "--json",
+        dest="global_json",
+        action="store_true",
+        help="Emit JSON output.",
+    )
 
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -313,6 +319,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "global_json", False):
+        args.json = True
     return int(args.func(args))
 
 
