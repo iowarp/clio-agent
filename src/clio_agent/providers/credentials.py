@@ -107,13 +107,21 @@ def resolve_argonne_token() -> str:
             return override
 
     try:
+        from clio_agent.grants.errors import GrantError  # noqa: PLC0415
         from clio_agent.providers.argonne_auth import (  # noqa: PLC0415
             GlobusUnavailable,
+            acquire_remote_argonne_token,
             get_access_token,
             tokens_exist,
         )
     except Exception:  # pragma: no cover - import-time error  # noqa: BLE001 - import-time failure yields an empty token
         return ""
+
+    # Remote cluster grant takes precedence and fails closed on revocation
+    # (never falls back to stale tokens or empty strings).
+    remote_tok = acquire_remote_argonne_token()
+    if remote_tok is not None:
+        return remote_tok
 
     # No stored token → surface "" (don't drive interactive OAuth from here).
     if not tokens_exist():
@@ -124,6 +132,8 @@ def resolve_argonne_token() -> str:
         # (reason=argonne_login_required) instead of blocking server boot /
         # health / doctor on an interactive Globus login.
         return get_access_token(allow_interactive=False)
+    except GrantError:
+        raise
     except GlobusUnavailable:
         # Logged elsewhere; let the downstream error message guide the user.
         return ""

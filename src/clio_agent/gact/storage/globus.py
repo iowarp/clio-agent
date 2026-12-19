@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
+from urllib.parse import parse_qs, unquote, urlsplit
 from uuid import UUID
 
 import globus_sdk
@@ -38,6 +39,88 @@ def _wire_payload(value: Any) -> Any:
     return value
 
 
+def _parse_uuid(value: str) -> str | None:
+    try:
+        return str(UUID(value.strip()))
+    except (ValueError, AttributeError):
+        return None
+
+
+def globus_location(root: str, collection_id: str = "") -> tuple[str, str]:
+    """Normalize a Globus collection UUID and absolute POSIX collection path.
+
+    Accepts ``configuration.collection_id`` paired with an absolute path, or a
+    self-describing ``root`` such as ``globus://<uuid>/path``, ``<uuid>:/path``,
+    a Globus File Manager URL (``origin_id`` / ``origin_path``), or ``<uuid>``.
+    """
+    raw_root = root.strip()
+    raw_cid = collection_id.strip()
+    parsed_cid = ""
+    parsed_path = raw_root
+    from_uri = False
+
+    if raw_root.lower().startswith("globus://"):
+        parts = urlsplit(raw_root)
+        parsed_cid = parts.netloc.strip()
+        parsed_path = unquote(parts.path or "/")
+        from_uri = True
+    elif raw_root.lower().startswith(("https://", "http://")):
+        parts = urlsplit(raw_root)
+        params = parse_qs(parts.query)
+        origin_id = (params.get("origin_id") or [""])[0].strip()
+        if origin_id:
+            parsed_cid = origin_id
+            parsed_path = (params.get("origin_path") or ["/"])[0] or "/"
+            from_uri = True
+    elif ":" in raw_root and not raw_root.startswith("/"):
+        head, tail = raw_root.split(":", 1)
+        if _parse_uuid(head) is not None:
+            parsed_cid = head.strip()
+            tail = tail.strip()
+            parsed_path = "/" if not tail else ("/" + tail.lstrip("/"))
+            from_uri = True
+    elif not raw_cid and raw_root and not raw_root.startswith("/"):
+        head, sep, rest = raw_root.partition("/")
+        if _parse_uuid(head) is not None:
+            parsed_cid = head.strip()
+            parsed_path = "/" + rest if sep else "/"
+            from_uri = True
+
+    explicit_uuid = _parse_uuid(raw_cid) if raw_cid else None
+    if raw_cid and explicit_uuid is None:
+        raise ValueError(
+            "Provide a valid Globus collection UUID in configuration.collection_id "
+            "or root (for example globus://<collection-uuid>/path)"
+        )
+    parsed_uuid = _parse_uuid(parsed_cid) if parsed_cid else None
+    if parsed_cid and parsed_uuid is None:
+        raise ValueError(
+            "Provide a valid Globus collection UUID in configuration.collection_id "
+            "or root (for example globus://<collection-uuid>/path)"
+        )
+    if explicit_uuid and parsed_uuid and explicit_uuid != parsed_uuid:
+        raise ValueError("Globus collection_id does not match the collection UUID in root")
+
+    final_cid = explicit_uuid or parsed_uuid
+    if not final_cid:
+        raise ValueError(
+            "Provide a Globus collection UUID in configuration.collection_id "
+            "or root (for example globus://<collection-uuid>/path)"
+        )
+
+    if from_uri and not parsed_path:
+        parsed_path = "/"
+    if "\\" in parsed_path:
+        raise ValueError("Select an absolute path within the Globus collection")
+    posix_path = PurePosixPath(parsed_path)
+    if not posix_path.is_absolute() or ".." in posix_path.parts:
+        raise ValueError("Select an absolute path within the Globus collection")
+    normalized = posixpath.normpath(parsed_path)
+    if not normalized.startswith("/"):
+        normalized = "/" + normalized
+    return final_cid, normalized
+
+
 class GlobusStatusUnavailable(RuntimeError):
     """A transient provider response leaves the original job pending observation."""
 
@@ -57,12 +140,11 @@ class GlobusSource:
 
     def __init__(self, record: SourceRecord, token: str, *, client: Any = None) -> None:
         self.record = record
-        UUID(record.configuration.collection_id)
-        if (
-            not PurePosixPath(record.source.root).is_absolute()
-            or ".." in PurePosixPath(record.source.root).parts
-        ):
-            raise ValueError("Select an absolute path within the Globus collection")
+        collection_id, root = globus_location(
+            record.source.root, record.configuration.collection_id
+        )
+        self.collection_id = collection_id
+        self.root = root
         self.client = client or globus_sdk.TransferClient(
             authorizer=globus_sdk.AccessTokenAuthorizer(token)
         )
@@ -72,8 +154,8 @@ class GlobusSource:
         return [
             str(row["name"])
             for row in self.client.operation_ls(
-                self.record.configuration.collection_id,
-                path=posixpath.join(self.record.source.root, remote),
+                self.collection_id,
+                path=posixpath.join(self.root, remote),
             )
         ]
 
@@ -102,8 +184,8 @@ class GlobusSource:
                         raise InterruptedError("Globus folder indexing cancelled")
                     listing = list(
                         self.client.operation_ls(
-                            self.record.configuration.collection_id,
-                            path=posixpath.join(self.record.source.root, remote_parent),
+                            self.collection_id,
+                            path=posixpath.join(self.root, remote_parent),
                             limit=1000,
                             offset=offset,
                         )

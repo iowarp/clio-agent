@@ -26,7 +26,52 @@ from clio_agent.lm.admission import (
 class AdmittedLM(dspy.LM):
     """Bound calls across fresh LMs, copies, threads, event loops and models."""
 
+    def _enforce_remote_grant_active(self, call_kwargs: dict[str, Any]) -> None:
+        """Fail closed before any outbound model call if an active remote grant was revoked."""
+        from clio_agent.grants.remote_broker import (  # noqa: PLC0415
+            get_active_remote_grant_session,
+        )
+
+        remote = get_active_remote_grant_session()
+        if remote is None:
+            return
+        api_base = str(call_kwargs.get("api_base") or self.kwargs.get("api_base") or "").lower()
+        model_name = str(getattr(self, "model", "") or "").lower()
+        provider_hint = ""
+        if "inference-api.alcf.anl.gov" in api_base or "alcf" in api_base:
+            provider_hint = "argonne"
+        elif "/" in model_name:
+            provider_hint = model_name.split("/", 1)[0]
+
+        if provider_hint and remote.covers_provider(provider_hint):
+            remote.assert_active(provider_hint)
+            if remote._catalog.canonical_id(provider_hint) == "argonne":
+                from clio_agent.providers.argonne_auth import (  # noqa: PLC0415
+                    acquire_remote_argonne_token,
+                )
+
+                fresh = acquire_remote_argonne_token()
+                if fresh:
+                    self.kwargs["api_key"] = fresh
+                    call_kwargs["api_key"] = fresh
+        elif remote.revoked:
+            # Any single-provider grant that has been revoked must fail closed
+            # even when the model string is a generic openai/... proxy alias.
+            for covered in sorted(remote._providers):
+                if covered in {
+                    "argonne",
+                    "openai",
+                    "anthropic",
+                    "openrouter",
+                    "gemini",
+                    "copilot",
+                    "codex",
+                    "claude_code",
+                }:
+                    remote.assert_active(covered)
+
     def __call__(self, prompt: Any = None, *, messages: Any = None, **kwargs: Any) -> Any:
+        self._enforce_remote_grant_active(kwargs)
         key = endpoint_key(self, kwargs)
         for attempt in range(2):
             lease = RequestLease(key)
@@ -43,6 +88,7 @@ class AdmittedLM(dspy.LM):
         raise AssertionError("capacity recovery exhausted without a result or exception")
 
     async def acall(self, prompt: Any = None, *, messages: Any = None, **kwargs: Any) -> Any:
+        self._enforce_remote_grant_active(kwargs)
         key = endpoint_key(self, kwargs)
         for attempt in range(2):
             lease = RequestLease(key)

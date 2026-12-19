@@ -106,6 +106,7 @@ export const widgetFieldHelp = {
   'clio.raster-viewport.v1': {
     rasterUri: 'Reference to a registered raster artifact, or a binding to a selection so one viewer follows the selected row.',
     height: 'Height of the view in pixels, from 160 to 2000.',
+    overlay: 'A second, integer variable of the same NetCDF or zipped Zarr store drawn over the grid by category, as {variable, opacity}. 0 and missing cells stay clear; opacity runs from 0 to 1 and defaults to 0.5.',
   },
   'clio.slider.v1': {
     label: 'Describe the quantity the person is changing.',

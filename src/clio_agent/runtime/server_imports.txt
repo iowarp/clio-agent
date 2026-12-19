@@ -1154,7 +1154,6 @@ clio_agent/gact/routes/plugins.py
 clio_agent/gact/routes/prompts.py
 clio_agent/gact/routes/provenance.py
 clio_agent/gact/routes/provider_auth.py
-clio_agent/gact/routes/provider_auth_claude.py
 clio_agent/gact/routes/provider_auth_copilot.py
 clio_agent/gact/routes/provider_catalog.py
 clio_agent/gact/routes/provider_catalog_routes.py
